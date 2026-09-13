@@ -1,0 +1,987 @@
+"""变更服务层：所有写操作的唯一入口。
+
+职责
+----
+* 校验业务规则（金额为正、转账账户不能相同、基准币种不可删……）
+* 金额 / 汇率从十进制转成整数最小单位后落库
+* 跨资源的副作用（删账户时解除流水关联、删分组时清空组内账户……）
+* 把 ORM 对象交给 ``serializers`` 转成前端既有结构
+
+路由层只负责收参数、调这里、包响应。
+"""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+from sqlalchemy import or_
+
+from ..db.base import new_id
+from ..db.models import Account, Reconciliation, Transaction
+from ..domain.balances import compute_balances_minor, is_liability
+from ..domain.catalog import DEFAULT_CURRENCIES, DEFAULT_GROUPS, DEFAULT_TAGS
+from ..domain.installments import summary
+from ..domain.money import from_minor, to_minor, to_micro
+from ..repositories.base import RepositoryError
+from ..repositories.repos import Repositories
+from . import serializers as S
+from .seed import seed_demo_ledger, seed_reference_data
+
+
+# ==================================================================
+# 账户
+# ==================================================================
+def create_account(repos: Repositories, payload: dict) -> dict:
+    _require(payload.get("name"), "账户名不能为空")
+    _ensure_currency(repos, payload.get("currency"))
+    _ensure_group(repos, payload.get("group_id"))
+
+    account = repos.accounts.create({
+        "name": payload["name"],
+        "type": payload.get("type") or "debit",
+        "currency": payload.get("currency") or "CNY",
+        "group_id": payload.get("group_id"),
+        "initial_balance_minor": to_minor(payload.get("initial_balance") or 0),
+        "icon": payload.get("icon") or "",
+        "note": payload.get("note") or "",
+        "archived": bool(payload.get("archived")),
+        "cycle_start_day": _clamp(payload.get("cycle_start_day"), 1, 28, 1),
+        "cycle_end_day": _clamp(payload.get("cycle_end_day"), 1, 31, 31),
+    })
+    return S.account_out(account)
+
+
+def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
+    account = repos.accounts.get_or_404(account_id, "账户")
+    data = dict(payload)
+
+    if "currency" in data:
+        _ensure_currency(repos, data["currency"])
+    if "group_id" in data:
+        _ensure_group(repos, data["group_id"])
+    if "name" in data:
+        _require(data["name"], "账户名不能为空")
+    if "initial_balance" in data:
+        data["initial_balance_minor"] = to_minor(data.pop("initial_balance"))
+    if "cycle_start_day" in data:
+        data["cycle_start_day"] = _clamp(data["cycle_start_day"], 1, 28, 1)
+    if "cycle_end_day" in data:
+        data["cycle_end_day"] = _clamp(data["cycle_end_day"], 1, 31, 31)
+    if "archived" in data:
+        data["archived"] = bool(data["archived"])
+
+    account = repos.accounts.update(account, data)
+    return S.account_out(account, balance=_balance_of(repos, account.id))
+
+
+def delete_account(repos: Repositories, account_id: str) -> dict:
+    account = repos.accounts.get_or_404(account_id, "账户")
+    # 显式解除关联，不依赖数据库级联，行为在两种数据库下完全一致
+    for tx in repos.transactions.list(filters=[_or_account_refs(account_id)]):
+        if tx.account_id == account_id:
+            tx.account_id = None
+        if tx.to_account_id == account_id:
+            tx.to_account_id = None
+    repos.reconciliations.delete_where(Reconciliation.account_id == account_id)
+    repos.accounts.delete(account)
+    return {"id": account_id, "deleted": True}
+
+
+def toggle_account_archive(repos: Repositories, account_id: str) -> dict:
+    account = repos.accounts.get_or_404(account_id, "账户")
+    account.archived = not account.archived
+    repos.session.flush()
+    return S.account_out(account, balance=_balance_of(repos, account.id))
+
+
+# ==================================================================
+# 分组
+# ==================================================================
+def create_group(repos: Repositories, payload: dict) -> dict:
+    _require(payload.get("name"), "分组名称不能为空")
+    group = repos.groups.create({
+        "name": payload["name"],
+        "color": payload.get("color") or "#4f6ef7",
+        "sort": int(payload.get("sort") or (repos.groups.count() + 1)),
+    })
+    return S.group_out(group)
+
+
+def update_group(repos: Repositories, group_id: str, payload: dict) -> dict:
+    group = repos.groups.get_or_404(group_id, "账户分组")
+    data = dict(payload)
+    if "name" in data:
+        _require(data["name"], "分组名称不能为空")
+    if "sort" in data:
+        data["sort"] = int(data["sort"] or 1)
+    group = repos.groups.update(group, data)
+    return S.group_out(group)
+
+
+def delete_group(repos: Repositories, group_id: str) -> dict:
+    group = repos.groups.get_or_404(group_id, "账户分组")
+    affected = repos.accounts.unassign_group(group_id)
+    repos.groups.delete(group)
+    return {"id": group_id, "deleted": True, "unassignedAccounts": affected}
+
+
+# ==================================================================
+# 标签
+# ==================================================================
+def create_tag(repos: Repositories, payload: dict) -> dict:
+    name = payload.get("name")
+    _require(name, "标签名不能为空")
+    if repos.tags.name_exists(name):
+        raise RepositoryError("同名标签已存在")
+    tag = repos.tags.create({"name": name, "color": payload.get("color") or "#737b95"})
+    return S.tag_out(tag)
+
+
+def update_tag(repos: Repositories, tag_id: str, payload: dict) -> dict:
+    tag = repos.tags.get_or_404(tag_id, "标签")
+    data = dict(payload)
+    if "name" in data:
+        _require(data["name"], "标签名不能为空")
+        if repos.tags.name_exists(data["name"], exclude_id=tag_id):
+            raise RepositoryError("同名标签已存在")
+    tag = repos.tags.update(tag, data)
+    return S.tag_out(tag)
+
+
+def delete_tag(repos: Repositories, tag_id: str) -> dict:
+    tag = repos.tags.get_or_404(tag_id, "标签")
+    repos.tags.delete(tag)
+    return {"id": tag_id, "deleted": True}
+
+
+# ==================================================================
+# 交易对象
+# ==================================================================
+def create_party(repos: Repositories, payload: dict) -> dict:
+    _require(payload.get("name"), "交易对象名称不能为空")
+    party = repos.parties.create({
+        "name": payload["name"],
+        "kind": payload.get("kind") or "商户",
+        "tag_ids": payload.get("tag_ids") or [],
+    })
+    return S.party_out(party)
+
+
+def update_party(repos: Repositories, party_id: str, payload: dict) -> dict:
+    party = repos.parties.get_or_404(party_id, "交易对象")
+    data = dict(payload)
+    if "name" in data:
+        _require(data["name"], "交易对象名称不能为空")
+    party = repos.parties.update(party, data)
+    return S.party_out(party)
+
+
+def delete_party(repos: Repositories, party_id: str) -> dict:
+    party = repos.parties.get_or_404(party_id, "交易对象")
+    # 解除引用后再删，避免依赖级联行为差异
+    for tx in repos.transactions.list(filters=[Transaction.party_id == party_id]):
+        tx.party_id = None
+    repos.session.flush()
+    repos.parties.delete(party)
+    return {"id": party_id, "deleted": True}
+
+
+# ==================================================================
+# 币种
+# ==================================================================
+def create_currency(repos: Repositories, payload: dict) -> dict:
+    code = (payload.get("code") or "").strip().upper()
+    _require(code, "币种代码不能为空")
+    if repos.currencies.exists(code):
+        raise RepositoryError(f"币种 {code} 已存在")
+    row = repos.currencies.create({
+        "code": code,
+        "name": payload.get("name") or code,
+        "symbol": payload.get("symbol") or code,
+        "rate_micro": to_micro(payload.get("rate") or 1),
+    })
+    return S.currency_out(row)
+
+
+def update_currency(repos: Repositories, code: str, payload: dict) -> dict:
+    row = repos.currencies.get_or_404(code.upper(), "币种")
+    data = dict(payload)
+    if "rate" in data:
+        rate = Decimal(str(data.pop("rate") or 1))
+        if rate <= 0:
+            raise RepositoryError("汇率必须大于 0")
+        data["rate_micro"] = to_micro(rate)
+    row = repos.currencies.update(row, data)
+    return S.currency_out(row)
+
+
+def delete_currency(repos: Repositories, code: str) -> dict:
+    code = code.upper()
+    row = repos.currencies.get_or_404(code, "币种")
+    settings = repos.settings.get_singleton()
+    if code == settings.base_currency:
+        raise RepositoryError("不能删除基准币种")
+    if code in repos.currencies.codes_in_use():
+        raise RepositoryError("仍有账户或流水使用该币种，无法删除")
+    repos.currencies.delete(row)
+    return {"code": code, "deleted": True}
+
+
+# ==================================================================
+# 交易流水
+# ==================================================================
+def create_transaction(repos: Repositories, payload: dict) -> dict:
+    data = _prepare_transaction(repos, payload, partial=False)
+    tx = repos.transactions.create(data)
+    return S.transaction_out(tx)
+
+
+def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
+    tx = repos.transactions.get_or_404(tx_id, "交易")
+    current = S.transaction_out(tx)
+    merged = {**current, **{k: v for k, v in payload.items() if v is not None or k in payload}}
+    merged["date"] = payload.get("date", current["date"])
+    data = _prepare_transaction(repos, merged, partial=True)
+    tx = repos.transactions.update(tx, data)
+    return S.transaction_out(tx)
+
+
+def delete_transaction(repos: Repositories, tx_id: str) -> dict:
+    tx = repos.transactions.get_or_404(tx_id, "交易")
+    repos.transactions.delete(tx)
+    return {"id": tx_id, "deleted": True}
+
+
+def _prepare_transaction(repos: Repositories, payload: dict, *, partial: bool) -> dict:
+    """校验并转换交易入参。"""
+    tx_type = payload.get("type") or "expense"
+    if tx_type not in {"expense", "income", "transfer"}:
+        raise RepositoryError(f"未知交易类型：{tx_type}")
+
+    account_id = payload.get("account_id")
+    _require(account_id, "请选择账户")
+    account = repos.accounts.get(account_id)
+    if account is None:
+        raise RepositoryError(f"账户不存在：{account_id}", 404)
+
+    amount_minor = to_minor(payload.get("amount") or 0)
+    if amount_minor <= 0:
+        raise RepositoryError("金额必须大于 0")
+
+    to_account_id = payload.get("to_account_id")
+    if tx_type == "transfer":
+        _require(to_account_id, "请选择转入账户")
+        if to_account_id == account_id:
+            raise RepositoryError("转入账户不能与转出账户相同")
+        if repos.accounts.get(to_account_id) is None:
+            raise RepositoryError(f"转入账户不存在：{to_account_id}", 404)
+    else:
+        to_account_id = None
+
+    party_id = payload.get("party_id")
+    if party_id and repos.parties.get(party_id) is None:
+        party_id = None
+
+    installment_id = payload.get("installment_id")
+    if installment_id and repos.installments.get(installment_id) is None:
+        installment_id = None
+
+    currency = payload.get("currency") or account.currency
+    _ensure_currency(repos, currency)
+
+    date_value = payload.get("date") or dt.date.today()
+    if isinstance(date_value, str):
+        date_value = dt.date.fromisoformat(date_value)
+
+    tag_ids = payload.get("tag_ids")
+    if tag_ids is None and partial:
+        tag_ids = None  # 不修改
+
+    data: dict = {
+        "date": date_value,
+        "type": tx_type,
+        "account_id": account_id,
+        "to_account_id": to_account_id,
+        "amount_minor": amount_minor,
+        "currency": currency,
+        "category": payload.get("category") or "other",
+        "party_id": party_id,
+        "note": payload.get("note") or "",
+    }
+    if tag_ids is not None:
+        data["tag_ids"] = tag_ids
+    if installment_id:
+        data["installment_id"] = installment_id
+    period_index = payload.get("period_index")
+    if period_index is not None:
+        data["period_index"] = int(period_index)
+    return data
+
+
+# ==================================================================
+# 对账
+# ==================================================================
+def create_reconciliation(repos: Repositories, payload: dict) -> dict:
+    account_id = payload.get("account_id")
+    _require(account_id, "请选择账户")
+    account = repos.accounts.get(account_id)
+    if account is None:
+        raise RepositoryError(f"账户不存在：{account_id}", 404)
+
+    date_value = payload.get("date") or dt.date.today()
+    if isinstance(date_value, str):
+        date_value = dt.date.fromisoformat(date_value)
+
+    statement_minor = to_minor(payload.get("statement_balance") or 0)
+    system_minor = _balance_of(repos, account_id, up_to=date_value)
+    diff_minor = statement_minor - system_minor
+
+    row = repos.reconciliations.create({
+        "account_id": account_id,
+        "date": date_value,
+        "statement_balance_minor": statement_minor,
+        "system_balance_minor": system_minor,
+        "diff_minor": diff_minor,
+        "status": "balanced" if diff_minor == 0 else "diff",
+        "note": payload.get("note") or "",
+    })
+    return S.reconciliation_out(row)
+
+
+def update_reconciliation(repos: Repositories, recon_id: str, payload: dict) -> dict:
+    row = repos.reconciliations.get_or_404(recon_id, "对账记录")
+    data = dict(payload)
+    if "date" in data and isinstance(data["date"], str):
+        data["date"] = dt.date.fromisoformat(data["date"])
+    if "statement_balance" in data:
+        statement_minor = to_minor(data.pop("statement_balance"))
+        data["statement_balance_minor"] = statement_minor
+        data["diff_minor"] = statement_minor - int(row.system_balance_minor or 0)
+        data.setdefault("status", "balanced" if data["diff_minor"] == 0 else "diff")
+    row = repos.reconciliations.update(row, data)
+    return S.reconciliation_out(row)
+
+
+def delete_reconciliation(repos: Repositories, recon_id: str) -> dict:
+    row = repos.reconciliations.get_or_404(recon_id, "对账记录")
+    repos.reconciliations.delete(row)
+    return {"id": recon_id, "deleted": True}
+
+
+def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
+    """按差异生成一笔对账调整流水，并把状态置为 adjusted。"""
+    recon = repos.reconciliations.get_or_404(recon_id, "对账记录")
+    account = repos.accounts.get(recon.account_id)
+    if account is None:
+        raise RepositoryError("对账记录关联的账户已不存在", 404)
+
+    diff = int(recon.diff_minor or 0)
+    if diff == 0:
+        raise RepositoryError("无差异，无需调整")
+
+    liab = is_liability(account.type)
+    if diff > 0:
+        tx_type = "expense" if liab else "income"
+    else:
+        tx_type = "income" if liab else "expense"
+
+    symbol = _symbol(repos, account.currency)
+    note = (
+        f"对账调整（依据 {recon.date:%Y-%m-%d} 对账，"
+        f"差异 {symbol}{abs(from_minor(diff)):,.2f}）"
+    )
+
+    tx = repos.transactions.create({
+        "date": recon.date,
+        "type": tx_type,
+        "account_id": account.id,
+        "to_account_id": None,
+        "amount_minor": abs(diff),
+        "currency": account.currency,
+        "category": "other",
+        "party_id": None,
+        "tag_ids": ["t_adj"] if repos.tags.exists("t_adj") else [],
+        "note": note,
+    })
+    recon.status = "adjusted"
+    repos.session.flush()
+
+    return {"reconciliation": S.reconciliation_out(recon), "transaction": S.transaction_out(tx)}
+
+
+# ==================================================================
+# 分期计划
+# ==================================================================
+def create_installment(repos: Repositories, payload: dict) -> dict:
+    data = _prepare_installment(repos, payload)
+    inst = repos.installments.create(data)
+    return installment_with_summary(repos, inst)
+
+
+def update_installment(repos: Repositories, inst_id: str, payload: dict) -> dict:
+    inst = repos.installments.get_or_404(inst_id, "分期计划")
+    current = S.installment_out(inst)
+    merged = {**current, **payload}
+    data = _prepare_installment(repos, merged, partial=True)
+    inst = repos.installments.update(inst, data)
+    return installment_with_summary(repos, inst)
+
+
+def delete_installment(repos: Repositories, inst_id: str) -> dict:
+    inst = repos.installments.get_or_404(inst_id, "分期计划")
+    # 已记账的流水保留，仅解除关联（与原前端行为一致）
+    for tx in repos.transactions.by_installment(inst_id):
+        tx.installment_id = None
+    repos.session.flush()
+    repos.installments.delete(inst)
+    return {"id": inst_id, "deleted": True, "transactionsKept": True}
+
+
+def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> dict:
+    """为指定期数记一笔支出流水。"""
+    inst = repos.installments.get_or_404(inst_id, "分期计划")
+    account = repos.accounts.get(inst.account_id)
+    if account is None:
+        raise RepositoryError("分期计划关联的账户已不存在", 404)
+
+    info = summary(inst)
+    row = next((r for r in info["rows"] if r["index"] == period), None)
+    if row is None:
+        raise RepositoryError(f"第 {period} 期不存在")
+
+    tag_ids = [t.id for t in inst.tags]
+    if repos.tags.exists("t_inst") and "t_inst" not in tag_ids:
+        tag_ids.append("t_inst")
+
+    symbol = _symbol(repos, inst.currency)
+    note = f"{inst.name} 第 {row['index']}/{inst.periods} 期"
+    if row["fee"]:
+        note += f"（含手续费 {symbol}{row['fee']:,.2f}）"
+
+    tx = repos.transactions.create({
+        "date": dt.date.today(),
+        "type": "expense",
+        "account_id": inst.account_id,
+        "to_account_id": None,
+        "amount_minor": to_minor(row["total"]),
+        "currency": inst.currency,
+        "category": inst.category or "other",
+        "party_id": inst.party_id,
+        "tag_ids": tag_ids,
+        "note": note,
+        "installment_id": inst.id,
+        "period_index": row["index"],
+    })
+
+    if inst.paid_periods < row["index"]:
+        inst.paid_periods = row["index"]
+    if inst.paid_periods >= inst.periods:
+        inst.status = "done"
+    repos.session.flush()
+
+    return {
+        "transaction": S.transaction_out(tx),
+        "installment": installment_with_summary(repos, inst),
+    }
+
+
+def settle_installment(repos: Repositories, inst_id: str) -> dict:
+    """提前结清：把剩余各期一次性记为一笔支出。"""
+    inst = repos.installments.get_or_404(inst_id, "分期计划")
+    account = repos.accounts.get(inst.account_id)
+    if account is None:
+        raise RepositoryError("分期计划关联的账户已不存在", 404)
+
+    info = summary(inst)
+    unpaid = [r for r in info["rows"] if not r["paid"]]
+    if not unpaid:
+        raise RepositoryError("该分期已全部结清")
+
+    total = sum((r["total"] for r in unpaid), Decimal("0"))
+    symbol = _symbol(repos, inst.currency)
+
+    tx = repos.transactions.create({
+        "date": dt.date.today(),
+        "type": "expense",
+        "account_id": inst.account_id,
+        "to_account_id": None,
+        "amount_minor": to_minor(total),
+        "currency": inst.currency,
+        "category": inst.category or "other",
+        "party_id": inst.party_id,
+        "tag_ids": [t.id for t in inst.tags],
+        "note": f"{inst.name} 提前结清（共 {len(unpaid)} 期，{symbol}{total:,.2f}）",
+        "installment_id": inst.id,
+    })
+
+    inst.paid_periods = inst.periods
+    inst.status = "done"
+    repos.session.flush()
+
+    return {
+        "transaction": S.transaction_out(tx),
+        "installment": installment_with_summary(repos, inst),
+        "settledPeriods": len(unpaid),
+        "settledAmount": float(total),
+    }
+
+
+def toggle_installment_status(repos: Repositories, inst_id: str) -> dict:
+    inst = repos.installments.get_or_404(inst_id, "分期计划")
+    inst.status = "done" if inst.status == "active" else "active"
+    repos.session.flush()
+    return installment_with_summary(repos, inst)
+
+
+def _prepare_installment(repos: Repositories, payload: dict,
+                         *, partial: bool = False) -> dict:
+    name = payload.get("name")
+    _require(name, "请填写计划名称")
+
+    account_id = payload.get("account_id")
+    _require(account_id, "请选择扣款账户")
+    if repos.accounts.get(account_id) is None:
+        raise RepositoryError(f"账户不存在：{account_id}", 404)
+
+    periods = int(payload.get("periods") or 0)
+    if periods <= 0:
+        raise RepositoryError("期数必须大于 0")
+
+    paid_periods = int(payload.get("paid_periods") or 0)
+    if paid_periods > periods:
+        raise RepositoryError("已还期数不能大于总期数")
+    if paid_periods < 0:
+        raise RepositoryError("已还期数不能为负数")
+
+    total_minor = to_minor(payload.get("total_amount") or 0)
+    if total_minor <= 0:
+        raise RepositoryError("总金额必须大于 0")
+
+    currency = payload.get("currency") or "CNY"
+    _ensure_currency(repos, currency)
+
+    start_date = payload.get("start_date") or dt.date.today()
+    if isinstance(start_date, str):
+        start_date = dt.date.fromisoformat(start_date)
+
+    party_id = payload.get("party_id")
+    if party_id and repos.parties.get(party_id) is None:
+        party_id = None
+
+    interval = payload.get("interval") or "monthly"
+    if interval not in {"monthly", "biweekly", "quarterly"}:
+        raise RepositoryError(f"未知分期间隔：{interval}")
+
+    fee_rate = Decimal(str(payload.get("fee_rate") or 0))
+
+    data: dict = {
+        "name": name,
+        "party_id": party_id,
+        "account_id": account_id,
+        "total_amount_minor": total_minor,
+        "currency": currency,
+        "periods": periods,
+        "paid_periods": paid_periods,
+        "start_date": start_date,
+        "interval": interval,
+        "fee_rate_micro": to_micro(fee_rate),
+        "category": payload.get("category") or "other",
+        "note": payload.get("note") or "",
+        "status": payload.get("status") or "active",
+    }
+    tag_ids = payload.get("tag_ids")
+    if tag_ids is not None:
+        data["tag_ids"] = tag_ids
+    return data
+
+
+def installment_with_summary(repos: Repositories, inst) -> dict:
+    data = S.installment_out(inst)
+    info = summary(inst)
+    data["schedule"] = [
+        {**row, "dueDate": row["dueDate"].isoformat()} for row in info["rows"]
+    ]
+    data["summary"] = {
+        k: (float(v) if isinstance(v, Decimal) else v)
+        for k, v in info.items() if k != "rows"
+    }
+    return S.decimal_payload(data)
+
+
+# ==================================================================
+# 设置
+# ==================================================================
+def update_settings(repos: Repositories, payload: dict) -> dict:
+    row = repos.settings.get_singleton()
+    data = dict(payload)
+
+    if "base_currency" in data:
+        code = (data["base_currency"] or "").strip().upper()
+        _require(code, "基准币种不能为空")
+        # 基准币种必须存在于币种表，且汇率固定为 1
+        currency = repos.currencies.ensure(code)
+        if int(currency.rate_micro) != 1_000_000:
+            currency.rate_micro = 1_000_000
+        data["base_currency"] = code
+
+    if "wallpaper" in data and data["wallpaper"] is not None:
+        wp = dict(data.pop("wallpaper"))
+        if "id" in wp:
+            data["wallpaper_id"] = wp["id"] or "none"
+        if "custom" in wp:
+            data["wallpaper_custom"] = wp["custom"]
+        if "opacity" in wp and wp["opacity"] is not None:
+            data["wallpaper_opacity"] = float(wp["opacity"])
+        if "blur" in wp and wp["blur"] is not None:
+            data["wallpaper_blur"] = int(wp["blur"])
+
+    row = repos.settings.update(row, data)
+    return S.settings_out(row)
+
+
+# ==================================================================
+# 状态级操作
+# ==================================================================
+def reset_to_demo(repos: Repositories) -> dict:
+    """清空账本并恢复示例数据（保留设置）。"""
+    setting = repos.settings.get_singleton()
+    preserved = {
+        "base_currency": setting.base_currency,
+        "theme": setting.theme,
+        "accent": setting.accent,
+        "wallpaper_id": setting.wallpaper_id,
+        "wallpaper_custom": setting.wallpaper_custom,
+        "wallpaper_opacity": setting.wallpaper_opacity,
+        "wallpaper_blur": setting.wallpaper_blur,
+    }
+    _wipe_ledger(repos)
+    repos.settings.update(repos.settings.get_singleton(), preserved)
+    seed_reference_data(repos)
+    seed_demo_ledger(repos)
+    repos.session.flush()
+    return {"reset": True}
+
+
+def clear_all(repos: Repositories) -> dict:
+    """清空全部业务数据，仅保留币种表与分组（与原前端一致）。"""
+    kept_currencies = [(c.code, c.name, c.symbol, c.rate_micro) for c in repos.currencies.list()]
+    kept_groups = [(g.id, g.name, g.color, g.sort) for g in repos.groups.list()]
+
+    _wipe_ledger(repos, keep_reference=True)
+    repos.session.flush()
+
+    # 恢复分组（账户已清空，重建同名分组）
+    for code, name, symbol, rate_micro in kept_currencies:
+        if not repos.currencies.exists(code):
+            repos.currencies.create({"code": code, "name": name,
+                                     "symbol": symbol, "rate_micro": rate_micro})
+    for group_id, name, color, sort in kept_groups:
+        if not repos.groups.exists(group_id):
+            repos.groups.create({"id": group_id, "name": name, "color": color, "sort": sort})
+    for tag in DEFAULT_TAGS:
+        if not repos.tags.exists(tag["id"]):
+            repos.tags.create(tag)
+
+    repos.session.flush()
+    return {"cleared": True, "kept": {
+        "currencies": len(kept_currencies),
+        "groups": len(kept_groups),
+    }}
+
+
+def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
+    """清空账本表。``keep_reference`` 为真时保留币种与分组。"""
+    repos.reconciliations.clear()
+    repos.transactions.clear()
+    repos.installments.clear()
+    repos.session.flush()
+    repos.accounts.clear()
+    repos.session.flush()
+    if not keep_reference:
+        repos.parties.clear()
+        repos.tags.clear()
+        repos.currencies.clear()
+        repos.groups.clear()
+    else:
+        repos.parties.clear()
+        repos.tags.clear()
+    repos.session.flush()
+
+
+def export_state(repos: Repositories) -> dict:
+    """导出整份账本（与旧版 JSON 备份结构兼容）。"""
+    from .state import build_state
+
+    state = build_state(repos)
+    state["exportedAt"] = dt.datetime.now().isoformat(timespec="seconds")
+    state["format"] = "ledger-json"
+    return state
+
+
+def import_state(repos: Repositories, payload: dict) -> dict:
+    """导入旧版/新版 JSON 备份，整体覆盖当前账本。"""
+    accounts = payload.get("accounts") or []
+    if not isinstance(accounts, list):
+        raise RepositoryError("导入失败：accounts 字段格式不正确")
+
+    _wipe_ledger(repos)
+
+    # ---- 币种 ----
+    for cur in payload.get("currencies") or DEFAULT_CURRENCIES:
+        code = str(cur.get("code") or "").strip().upper()
+        if not code:
+            continue
+        repos.currencies.create({
+            "code": code,
+            "name": cur.get("name") or code,
+            "symbol": cur.get("symbol") or code,
+            "rate_micro": to_micro(cur.get("rate") or 1),
+        })
+    for cur in DEFAULT_CURRENCIES:
+        if not repos.currencies.exists(cur["code"]):
+            repos.currencies.create({
+                "code": cur["code"], "name": cur["name"],
+                "symbol": cur["symbol"], "rate_micro": to_micro(cur["rate"]),
+            })
+
+    # ---- 分组 / 标签 / 对象 ----
+    for group in payload.get("groups") or DEFAULT_GROUPS:
+        gid = group.get("id")
+        if not gid or repos.groups.exists(gid):
+            continue
+        repos.groups.create({
+            "id": gid, "name": group.get("name") or gid,
+            "color": group.get("color") or "#4f6ef7",
+            "sort": int(group.get("sort") or 1),
+        })
+
+    valid_tag_ids = set()
+    for tag in payload.get("tags") or DEFAULT_TAGS:
+        tid = tag.get("id")
+        if not tid or repos.tags.exists(tid):
+            continue
+        repos.tags.create({
+            "id": tid, "name": tag.get("name") or tid,
+            "color": tag.get("color") or "#737b95",
+        })
+        valid_tag_ids.add(tid)
+    for tag in DEFAULT_TAGS:
+        if repos.tags.exists(tag["id"]):
+            valid_tag_ids.add(tag["id"])
+
+    for party in payload.get("parties") or []:
+        pid = party.get("id")
+        if not pid or repos.parties.exists(pid):
+            continue
+        repos.parties.create({
+            "id": pid,
+            "name": party.get("name") or pid,
+            "kind": party.get("kind") or "商户",
+            "tag_ids": [t for t in (party.get("tagIds") or []) if t in valid_tag_ids],
+        })
+
+    repos.session.flush()
+
+    # ---- 账户 ----
+    for acc in accounts:
+        aid = acc.get("id")
+        if not aid or repos.accounts.exists(aid):
+            continue
+        group_id = acc.get("groupId")
+        if group_id and not repos.groups.exists(group_id):
+            group_id = None
+        repos.accounts.create({
+            "id": aid,
+            "name": acc.get("name") or aid,
+            "type": acc.get("type") or "debit",
+            "currency": (acc.get("currency") or "CNY").upper(),
+            "group_id": group_id,
+            "initial_balance_minor": to_minor(acc.get("initialBalance") or 0),
+            "icon": acc.get("icon") or "",
+            "note": acc.get("note") or "",
+            "archived": bool(acc.get("archived")),
+            "cycle_start_day": _clamp(acc.get("cycleStartDay"), 1, 28, 1),
+            "cycle_end_day": _clamp(acc.get("cycleEndDay"), 1, 31, 31),
+        })
+
+    repos.session.flush()
+
+    # ---- 分期（先于流水，流水要引用它）----
+    valid_inst_ids: set[str] = set()
+    for inst in payload.get("installments") or []:
+        iid = inst.get("id")
+        if not iid or repos.installments.exists(iid):
+            continue
+        account_id = inst.get("accountId")
+        if account_id and not repos.accounts.exists(account_id):
+            account_id = None
+        party_id = inst.get("partyId")
+        if party_id and not repos.parties.exists(party_id):
+            party_id = None
+        repos.installments.create({
+            "id": iid,
+            "name": inst.get("name") or iid,
+            "party_id": party_id,
+            "account_id": account_id,
+            "total_amount_minor": to_minor(inst.get("totalAmount") or 0),
+            "currency": (inst.get("currency") or "CNY").upper(),
+            "periods": max(1, int(inst.get("periods") or 1)),
+            "paid_periods": max(0, int(inst.get("paidPeriods") or 0)),
+            "start_date": _as_date(inst.get("startDate")) or dt.date.today(),
+            "interval": inst.get("interval") or "monthly",
+            "fee_rate_micro": to_micro(inst.get("feeRate") or 0),
+            "category": inst.get("category") or "other",
+            "tag_ids": [t for t in (inst.get("tagIds") or []) if t in valid_tag_ids],
+            "note": inst.get("note") or "",
+            "status": inst.get("status") or "active",
+        })
+        valid_inst_ids.add(iid)
+
+    repos.session.flush()
+
+    # ---- 流水 ----
+    tx_rows: list[dict] = []
+    for tx in payload.get("transactions") or []:
+        account_id = tx.get("accountId")
+        if account_id and not repos.accounts.exists(account_id):
+            account_id = None
+        to_account_id = tx.get("toAccountId")
+        if to_account_id and not repos.accounts.exists(to_account_id):
+            to_account_id = None
+        party_id = tx.get("partyId")
+        if party_id and not repos.parties.exists(party_id):
+            party_id = None
+        installment_id = tx.get("installmentId")
+        if installment_id and installment_id not in valid_inst_ids:
+            installment_id = None
+
+        tx_rows.append({
+            "id": tx.get("id") or new_id("t_"),
+            "date": _as_date(tx.get("date")) or dt.date.today(),
+            "type": tx.get("type") or "expense",
+            "account_id": account_id,
+            "to_account_id": to_account_id,
+            "amount_minor": to_minor(tx.get("amount") or 0),
+            "currency": (tx.get("currency") or "CNY").upper(),
+            "category": tx.get("category") or "other",
+            "party_id": party_id,
+            "note": tx.get("note") or "",
+            "installment_id": installment_id,
+            "period_index": tx.get("periodIndex"),
+            "tags": [t for t in (tx.get("tagIds") or []) if t in valid_tag_ids],
+        })
+
+    for row in tx_rows:
+        tag_ids = row.pop("tags")
+        obj = repos.transactions.create(row)
+        if tag_ids:
+            repos.transactions.update(obj, {"tag_ids": tag_ids})
+
+    # ---- 对账 ----
+    for recon in payload.get("reconciliations") or []:
+        account_id = recon.get("accountId")
+        if account_id and not repos.accounts.exists(account_id):
+            account_id = None
+        repos.reconciliations.create({
+            "id": recon.get("id") or __import__("app.db.base", fromlist=["new_id"]).new_id("r_"),
+            "account_id": account_id,
+            "date": _as_date(recon.get("date")) or dt.date.today(),
+            "statement_balance_minor": to_minor(recon.get("statementBalance") or 0),
+            "system_balance_minor": to_minor(recon.get("systemBalance") or 0),
+            "diff_minor": to_minor(recon.get("diff") or 0),
+            "status": recon.get("status") or "balanced",
+            "note": recon.get("note") or "",
+        })
+
+    # ---- 设置 ----
+    raw_settings = payload.get("settings") or {}
+    if raw_settings:
+        patch: dict = {}
+        if raw_settings.get("baseCurrency"):
+            patch["base_currency"] = str(raw_settings["baseCurrency"]).upper()
+        if raw_settings.get("theme"):
+            patch["theme"] = raw_settings["theme"]
+        if raw_settings.get("accent"):
+            patch["accent"] = raw_settings["accent"]
+        wp = raw_settings.get("wallpaper")
+        if isinstance(wp, dict):
+            patch["wallpaper"] = {
+                "id": wp.get("id") or "none",
+                "custom": wp.get("custom"),
+                "opacity": wp.get("opacity") or 0.78,
+                "blur": wp.get("blur") or 16,
+            }
+        if patch:
+            update_settings(repos, patch)
+
+    repos.session.flush()
+    return {
+        "imported": True,
+        "recovered": {
+            "accounts": len(accounts),
+            "transactions": len(tx_rows),
+        },
+    }
+
+
+# ==================================================================
+# 内部工具
+# ==================================================================
+def _require(value, message: str) -> None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise RepositoryError(message)
+
+
+def _clamp(value, low: int, high: int, default: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
+def _as_date(value) -> dt.date | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    try:
+        return dt.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _ensure_currency(repos: Repositories, code: str | None) -> None:
+    if not code:
+        return
+    repos.currencies.ensure(str(code).strip().upper())
+
+
+def _ensure_group(repos: Repositories, group_id: str | None) -> None:
+    if group_id and not repos.groups.exists(group_id):
+        raise RepositoryError(f"账户分组不存在：{group_id}", 404)
+
+
+def _symbol(repos: Repositories, code: str) -> str:
+    currency = repos.currencies.get(code)
+    return currency.symbol if currency else code
+
+
+def _balance_of(repos: Repositories, account_id: str, up_to: dt.date | None = None) -> int:
+    """账户余额（最小单位）。"""
+    accounts = repos.accounts.list()
+    transactions = repos.transactions.by_account(account_id, up_to) if up_to \
+        else repos.transactions.list()
+    balances = compute_balances_minor(accounts, transactions, up_to=up_to)
+    return balances.get(account_id, 0)
+
+
+def _or_account_refs(account_id: str):
+    from sqlalchemy import or_
+
+    from ..db.models import Transaction
+
+    return or_(Transaction.account_id == account_id,
+               Transaction.to_account_id == account_id)

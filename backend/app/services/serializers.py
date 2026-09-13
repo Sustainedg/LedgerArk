@@ -1,0 +1,208 @@
+"""序列化层：ORM 对象 -> 前端既有数据结构（camelCase）。
+
+之所以不直接用 Pydantic 的 ``model_dump``，是因为需要精确控制 JSON 形状：
+字段名、金额的十进制表示、日期的 ``YYYY-MM-DD`` 格式，都要与迁移前
+``app.js`` 里的对象字面量完全一致，这样前端渲染代码可以原样保留。
+"""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+from ..db.models import (
+    Account,
+    AccountGroup,
+    Currency,
+    Installment,
+    Party,
+    Reconciliation,
+    Setting,
+    Tag,
+    Transaction,
+)
+from ..domain.money import from_micro, from_minor
+
+
+def _num(value: Decimal | int | float | None) -> float:
+    """统一转成 JSON 数字。金额保留两位、汇率保留六位，避免浮点长尾。"""
+    if value is None:
+        return 0.0
+    return float(value)
+
+
+def _iso(value: dt.date | dt.datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.isoformat()
+
+
+def _day(value: dt.date | None) -> str | None:
+    return value.strftime("%Y-%m-%d") if value else None
+
+
+def _ts(value: dt.datetime | None) -> str | None:
+    return value.isoformat(timespec="seconds") if value else None
+
+
+# ------------------------------------------------------------------
+# 币种 / 设置
+# ------------------------------------------------------------------
+def currency_out(row: Currency) -> dict:
+    return {
+        "code": row.code,
+        "name": row.name,
+        "symbol": row.symbol,
+        "rate": _num(from_micro(row.rate_micro)),
+    }
+
+
+def settings_out(row: Setting) -> dict:
+    return {
+        "baseCurrency": row.base_currency,
+        "theme": row.theme,
+        "accent": row.accent,
+        "wallpaper": {
+            "id": row.wallpaper_id,
+            "custom": row.wallpaper_custom,
+            "opacity": row.wallpaper_opacity,
+            "blur": row.wallpaper_blur,
+        },
+    }
+
+
+# ------------------------------------------------------------------
+# 分组 / 账户 / 标签 / 对象
+# ------------------------------------------------------------------
+def group_out(row: AccountGroup) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "color": row.color,
+        "sort": row.sort,
+    }
+
+
+def account_out(row: Account, *, balance: Decimal | None = None) -> dict:
+    data = {
+        "id": row.id,
+        "name": row.name,
+        "type": row.type,
+        "currency": row.currency,
+        "groupId": row.group_id,
+        "initialBalance": _num(from_minor(row.initial_balance_minor)),
+        "icon": row.icon,
+        "note": row.note,
+        "archived": bool(row.archived),
+        "cycleStartDay": row.cycle_start_day,
+        "cycleEndDay": row.cycle_end_day,
+    }
+    if balance is not None:
+        data["balance"] = _num(balance)
+    return data
+
+
+def tag_out(row: Tag) -> dict:
+    return {"id": row.id, "name": row.name, "color": row.color}
+
+
+def party_out(row: Party) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "kind": row.kind,
+        "tagIds": [t.id for t in row.tags],
+    }
+
+
+# ------------------------------------------------------------------
+# 交易流水
+# ------------------------------------------------------------------
+def transaction_out(row: Transaction) -> dict:
+    return {
+        "id": row.id,
+        "date": _day(row.date),
+        "type": row.type,
+        "accountId": row.account_id,
+        "toAccountId": row.to_account_id,
+        "amount": _num(from_minor(row.amount_minor)),
+        "currency": row.currency,
+        "category": row.category,
+        "partyId": row.party_id,
+        "tagIds": [t.id for t in row.tags],
+        "note": row.note,
+        "installmentId": row.installment_id,
+        "periodIndex": row.period_index,
+    }
+
+
+# ------------------------------------------------------------------
+# 对账 / 分期
+# ------------------------------------------------------------------
+def reconciliation_out(row: Reconciliation) -> dict:
+    return {
+        "id": row.id,
+        "accountId": row.account_id,
+        "date": _day(row.date),
+        "statementBalance": _num(from_minor(row.statement_balance_minor)),
+        "systemBalance": _num(from_minor(row.system_balance_minor)),
+        "diff": _num(from_minor(row.diff_minor)),
+        "status": row.status,
+        "note": row.note,
+        "createdAt": _ts(row.created_at),
+    }
+
+
+def installment_out(row: Installment) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "partyId": row.party_id,
+        "accountId": row.account_id,
+        "totalAmount": _num(from_minor(row.total_amount_minor)),
+        "currency": row.currency,
+        "periods": row.periods,
+        "paidPeriods": row.paid_periods,
+        "startDate": _day(row.start_date),
+        "interval": row.interval,
+        "feeRate": _num(from_micro(row.fee_rate_micro)),
+        "category": row.category,
+        "tagIds": [t.id for t in row.tags],
+        "note": row.note,
+        "status": row.status,
+    }
+
+
+# ------------------------------------------------------------------
+# 聚合辅助
+# ------------------------------------------------------------------
+def money_map(mapping: dict[str, Decimal]) -> dict[str, float]:
+    """批量把 Decimal 映射转成 JSON 数字映射。"""
+    return {key: _num(value) for key, value in mapping.items()}
+
+
+def decimal_payload(value):
+    """递归把结构里的 Decimal 转成 float，便于直接进 JSON 响应。"""
+    if isinstance(value, Decimal):
+        return _num(value)
+    if isinstance(value, dict):
+        return {k: decimal_payload(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [decimal_payload(v) for v in value]
+    if isinstance(value, (dt.date, dt.datetime)):
+        return value.isoformat()
+    return value
+
+
+__all__ = [
+    "account_out",
+    "currency_out",
+    "decimal_payload",
+    "group_out",
+    "installment_out",
+    "money_map",
+    "party_out",
+    "reconciliation_out",
+    "settings_out",
+    "tag_out",
+    "transaction_out",
+]

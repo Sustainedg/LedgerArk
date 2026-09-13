@@ -1,0 +1,19 @@
+# 个人记账工作台 · 后端依赖
+# 安装：pip install -r requirements.txt
+
+# ---- Web 框架 ----
+fastapi>=0.115
+uvicorn[standard]>=0.32
+python-multipart>=0.0.12
+
+# ---- ORM 与数据库驱动 ----
+sqlalchemy>=2.0
+
+# ---- 校验与配置 ----
+pydantic>=2.9
+pyyaml>=6.0
+
+# ---- 可选驱动 ----
+# SQLite 由 Python 标准库自带，无需安装。
+# PostgreSQL 驱动，仅在 database.driver 设为 postgresql 时需要：
+psycopg[binary]>=3.2

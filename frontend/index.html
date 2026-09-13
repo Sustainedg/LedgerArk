@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f6ef7">
+<title>个人记账工作台</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">记</div>
+      <div>
+        <div class="brand-name">个人记账工作台</div>
+        <div class="brand-sub">多币种 · 分期 · 对账</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sidebar-foot">
+      <div class="row"><span>数据存储</span><span class="muted" id="foot-store">服务端</span></div>
+      <div class="row"><span id="foot-accounts">账户 —</span></div>
+      <div class="row"><span id="foot-tx">流水 —</span></div>
+      <div class="row"><span id="foot-api" class="muted">—</span></div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="crumbs" id="crumb">工作台</div>
+        <h1 id="page-title">总览</h1>
+      </div>
+      <div class="actions">
+        <select class="select" id="base-cur" style="width:130px"></select>
+        <button class="btn ghost icon" id="btn-theme" title="切换主题">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button class="quick-add-btn" id="btn-quick-add">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="16" height="16"><path d="M12 5v14M5 12h14"/></svg>
+          记一笔
+        </button>
+      </div>
+    </header>
+    <div id="view" class="view"></div>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="toast"></div>
+
+<!-- 前端只做渲染：全部数据经 REST 接口从后端获取 -->
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

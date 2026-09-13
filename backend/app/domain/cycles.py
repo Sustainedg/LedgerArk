@@ -1,0 +1,162 @@
+"""账户账单周期计算。
+
+规则
+----
+账户有 ``cycleStartDay``（1-28）与 ``cycleEndDay``（1-31）两个字段：
+
+* ``S <= E``（不跨月）：当月 S 号 -> 当月 E 号
+* ``S >  E``（跨月）  ：当月 S 号 -> 次月 E 号
+  例如信用卡 ``5 -> 4``，则 9 月 10 日属于 ``[8/5, 9/4]``，9 月 5 日属于 ``[9/5, 10/4]``
+
+``E = 31`` 会兜底为该月最后一天（避免 2 月越界）。
+"""
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+from dataclasses import dataclass, asdict
+
+MAX_SAFE_START_DAY = 28   # 起始日上限，避免 2 月无 29/30/31
+MAX_END_DAY = 31
+
+
+# ------------------------------------------------------------------
+# 日期工具（等价于 JS `new Date(y, m, d)` 的自动越界归一化）
+# ------------------------------------------------------------------
+def _normalize_ym(year: int, month0: int) -> tuple[int, int]:
+    """把 0-based 月份归一化到合法范围，处理负数与溢出。"""
+    return year + month0 // 12, month0 % 12
+
+
+def days_in_month(year: int, month0: int) -> int:
+    """某年某月（0-based，允许越界）的天数。"""
+    y, m = _normalize_ym(year, month0)
+    return calendar.monthrange(y, m + 1)[1]
+
+
+def clamp_day(year: int, month0: int, day: int) -> int:
+    """把日号夹到该月合法范围。"""
+    return min(int(day), days_in_month(year, month0))
+
+
+def make_date(year: int, month0: int, day: int) -> dt.date:
+    """构造日期，自动处理月份越界与月末兜底。"""
+    y, m = _normalize_ym(year, month0)
+    return dt.date(y, m + 1, min(int(day), calendar.monthrange(y, m + 1)[1]))
+
+
+def add_months(value: dt.date, months: int, day: int | None = None) -> dt.date:
+    """按月推进，保留（或指定）日号并自动兜底月末。"""
+    target_day = value.day if day is None else day
+    return make_date(value.year, value.month - 1 + months, target_day)
+
+
+# ------------------------------------------------------------------
+# 周期描述
+# ------------------------------------------------------------------
+@dataclass(frozen=True)
+class Cycle:
+    start: dt.date
+    end: dt.date
+    start_day: int
+    end_day: int
+    crosses_month: bool
+
+    @property
+    def label(self) -> str:
+        s, e = self.start_day, self.end_day
+        if not self.crosses_month:
+            return f"每月 {s} 日 → {'月底' if e == 31 else str(e) + '日'}"
+        return f"每月 {s} 日 → 次月 {e} 日"
+
+    def to_dict(self) -> dict:
+        return {
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "startDay": self.start_day,
+            "endDay": self.end_day,
+            "crossesMonth": self.crosses_month,
+            "label": self.label,
+        }
+
+    def contains(self, value: dt.date) -> bool:
+        return self.start <= value <= self.end
+
+
+def _days_of(account) -> tuple[int, int]:
+    """读取并校正账户的周期起止日。"""
+    start = int(getattr(account, "cycle_start_day", None)
+                or (account.get("cycleStartDay") if isinstance(account, dict) else 1) or 1)
+    end = int(getattr(account, "cycle_end_day", None)
+              or (account.get("cycleEndDay") if isinstance(account, dict) else 31) or 31)
+    return (
+        min(MAX_SAFE_START_DAY, max(1, start)),
+        min(MAX_END_DAY, max(1, end)),
+    )
+
+
+def cycle_of(account, ref_date: dt.date | None = None) -> Cycle:
+    """求 ``ref_date`` 落在哪个账单周期内。"""
+    ref = ref_date or dt.date.today()
+    if isinstance(ref, dt.datetime):
+        ref = ref.date()
+
+    s, e = _days_of(account)
+    y, m0, day = ref.year, ref.month - 1, ref.day
+
+    if s <= e:
+        if day < s:
+            # 还没进入本月周期 → 归属上一周期
+            return Cycle(
+                start=make_date(y, m0 - 1, clamp_day(y, m0 - 1, s)),
+                end=make_date(y, m0 - 1, clamp_day(y, m0 - 1, e)),
+                start_day=s, end_day=e, crosses_month=False,
+            )
+        return Cycle(
+            start=make_date(y, m0, clamp_day(y, m0, s)),
+            end=make_date(y, m0, clamp_day(y, m0, e)),
+            start_day=s, end_day=e, crosses_month=False,
+        )
+
+    # 跨月
+    if day >= s:
+        return Cycle(
+            start=make_date(y, m0, s),
+            end=make_date(y, m0 + 1, clamp_day(y, m0 + 1, e)),
+            start_day=s, end_day=e, crosses_month=True,
+        )
+    return Cycle(
+        start=make_date(y, m0 - 1, s),
+        end=make_date(y, m0, clamp_day(y, m0, e)),
+        start_day=s, end_day=e, crosses_month=True,
+    )
+
+
+def cycle_range_label(account) -> str:
+    """人类可读的周期描述，如「每月 5 日 → 次月 4 日」。"""
+    return cycle_of(account, dt.date.today()).label
+
+
+def previous_cycle(account, ref_date: dt.date | None = None) -> Cycle:
+    cur = cycle_of(account, ref_date)
+    return cycle_of(account, cur.end - dt.timedelta(days=1))
+
+
+def next_cycle(account, ref_date: dt.date | None = None) -> Cycle:
+    cur = cycle_of(account, ref_date)
+    return cycle_of(account, cur.start + dt.timedelta(days=1))
+
+
+def cycle_progress(account, ref_date: dt.date | None = None) -> dict:
+    """当前周期进度，供仪表盘展示。"""
+    ref = ref_date or dt.date.today()
+    cur = cycle_of(account, ref)
+    total = max(1, (cur.end - cur.start).days + 1)
+    elapsed = min(total, max(0, (ref - cur.start).days + 1))
+    return {
+        **cur.to_dict(),
+        "daysTotal": total,
+        "daysElapsed": elapsed,
+        "daysLeft": max(0, (cur.end - ref).days),
+        "percent": round(elapsed / total * 100, 1),
+    }

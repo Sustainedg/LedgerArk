@@ -1,0 +1,41 @@
+# ---- macOS ----
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- 虚拟环境 ----
+.venv/
+venv/
+env/
+ENV/
+
+# ---- 运行时数据（SQLite 数据库由 seed 脚本重建）----
+data/*.db
+data/*.db-shm
+data/*.db-wal
+*.sqlite3
+
+# ---- 日志与本地配置 ----
+*.log
+logs/
+.env
+.env.*
+!.env.example
+
+# ---- 编辑器 / 工具 ----
+.idea/
+.vscode/
+.workbuddy/

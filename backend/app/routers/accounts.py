@@ -1,0 +1,107 @@
+"""账户接口。"""
+from __future__ import annotations
+
+import datetime as dt
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, or_, select
+
+from ..db.models import Transaction
+from ..deps import get_repos, patch_payload
+from ..domain.balances import compute_balances_minor
+from ..domain.cycles import cycle_of, next_cycle, previous_cycle
+from ..domain.money import from_minor
+from ..repositories.repos import Repositories
+from ..schemas import AccountIn, AccountPatch
+from ..services import ledger
+from ..services.serializers import account_out
+
+router = APIRouter(prefix="/api/accounts", tags=["accounts"])
+
+
+def _with_balances(repos: Repositories) -> list[dict]:
+    accounts = repos.accounts.list()
+    balances = compute_balances_minor(accounts, repos.transactions.list())
+    return [account_out(a, balance=from_minor(balances.get(a.id, 0))) for a in accounts]
+
+
+def _transaction_count(repos: Repositories, account_id: str) -> int:
+    stmt = select(func.count()).select_from(Transaction).where(
+        or_(Transaction.account_id == account_id,
+            Transaction.to_account_id == account_id)
+    )
+    return int(repos.session.execute(stmt).scalar_one())
+
+
+@router.get("", summary="账户列表（含余额）")
+def list_accounts(
+    include_archived: bool = Query(True, description="是否包含已归档账户"),
+    repos: Repositories = Depends(get_repos),
+) -> list[dict]:
+    rows = _with_balances(repos)
+    if not include_archived:
+        rows = [r for r in rows if not r["archived"]]
+    return rows
+
+
+@router.get("/{account_id}", summary="账户详情（含周期与使用统计）")
+def get_account(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    account = repos.accounts.get_or_404(account_id, "账户")
+    balances = compute_balances_minor(repos.accounts.list(), repos.transactions.list())
+    data = account_out(account, balance=from_minor(balances.get(account.id, 0)))
+    data["transactionCount"] = _transaction_count(repos, account_id)
+    return data
+
+
+@router.get("/{account_id}/statement", summary="指定日期的账面余额与账单周期")
+def account_statement(
+    account_id: str,
+    on: str | None = Query(None, description="参考日期 YYYY-MM-DD，默认今天"),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """对账表单需要：某一天的账面余额 + 该日所属周期 + 上/下周期。
+
+    这些推算属于业务逻辑，留在后端；前端只负责展示。
+    """
+    account = repos.accounts.get_or_404(account_id, "账户")
+    ref = dt.date.fromisoformat(on) if on else dt.date.today()
+
+    balance_minor = _balance_as_of(repos, account_id, ref)
+    return {
+        "accountId": account_id,
+        "currency": account.currency,
+        "on": ref.isoformat(),
+        "balance": float(from_minor(balance_minor)),
+        "cycle": cycle_of(account, ref).to_dict(),
+        "lastCycle": previous_cycle(account, ref).to_dict(),
+        "nextCycle": next_cycle(account, ref).to_dict(),
+        "cycleLabel": cycle_of(account, ref).label,
+    }
+
+
+def _balance_as_of(repos: Repositories, account_id: str, ref: dt.date) -> int:
+    accounts = repos.accounts.list()
+    transactions = repos.transactions.list()
+    balances = compute_balances_minor(accounts, transactions, up_to=ref)
+    return balances.get(account_id, 0)
+
+
+@router.post("", status_code=201, summary="新增账户")
+def create_account(payload: AccountIn, repos: Repositories = Depends(get_repos)) -> dict:
+    return ledger.create_account(repos, payload.model_dump(by_alias=False))
+
+
+@router.patch("/{account_id}", summary="修改账户")
+def update_account(account_id: str, payload: AccountPatch,
+                   repos: Repositories = Depends(get_repos)) -> dict:
+    return ledger.update_account(repos, account_id, patch_payload(payload))
+
+
+@router.delete("/{account_id}", summary="删除账户（关联流水保留但解除关联）")
+def delete_account(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    return ledger.delete_account(repos, account_id)
+
+
+@router.post("/{account_id}/archive", summary="切换归档状态")
+def toggle_archive(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    return ledger.toggle_account_archive(repos, account_id)

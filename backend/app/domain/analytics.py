@@ -1,0 +1,349 @@
+"""统计聚合。
+
+原先这些计算全部在前端完成（``renderMonthlyBars`` / ``renderCategoryDonut`` /
+``renderHBars`` / ``renderAccountStructure`` / ``renderCurrencyDistribution``）。
+按「业务逻辑全量下沉」的要求，统一收拢到后端，前端只负责把返回的数组画成图。
+"""
+from __future__ import annotations
+
+import datetime as dt
+from collections import OrderedDict
+from decimal import Decimal
+from typing import Iterable, Mapping, Sequence
+
+from .balances import EXPENSE, INCOME, TRANSFER, is_liability
+from .money import convert, from_minor, round2
+
+ZERO = Decimal("0")
+
+#: 分类环形图的配色
+CHART_PALETTE = ["#4f6ef7", "#22a06b", "#e04a4a", "#d98520", "#a259e6", "#1b9ddb"]
+
+
+def base_amount(minor: int | None, rate_micro: int) -> Decimal:
+    """最小单位金额 -> 基准币种金额。"""
+    return convert(from_minor(minor), rate_micro)
+
+
+def month_key(value: dt.date) -> str:
+    return f"{value.year:04d}-{value.month:02d}"
+
+
+def month_label(value: dt.date) -> str:
+    return f"{value.month}月"
+
+
+def shift_month(value: dt.date, months: int) -> dt.date:
+    total = value.year * 12 + value.month - 1 + months
+    year, month0 = divmod(total, 12)
+    return dt.date(year, month0 + 1, 1)
+
+
+# ------------------------------------------------------------------
+# 基础收支汇总
+# ------------------------------------------------------------------
+def summarize(
+    transactions: Sequence,
+    rate_micro: Mapping[str, int],
+    *,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    exclude_transfer: bool = True,
+) -> dict:
+    """区间收支汇总。"""
+    rows = [
+        t for t in transactions
+        if (not exclude_transfer or t.type != TRANSFER)
+        and (date_from is None or t.date >= date_from)
+        and (date_to is None or t.date <= date_to)
+    ]
+
+    income = ZERO
+    expense = ZERO
+    income_count = 0
+    expense_count = 0
+
+    for tx in rows:
+        amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
+        if tx.type == INCOME:
+            income += amount
+            income_count += 1
+        elif tx.type == EXPENSE:
+            expense += amount
+            expense_count += 1
+
+    days = _range_days(date_from, date_to, rows)
+    return {
+        "income": round2(income),
+        "expense": round2(expense),
+        "net": round2(income - expense),
+        "incomeCount": income_count,
+        "expenseCount": expense_count,
+        "txCount": len(rows),
+        "days": days,
+        "dailyAvgExpense": round2(expense / max(1, days)),
+        "dateFrom": date_from.isoformat() if date_from else None,
+        "dateTo": date_to.isoformat() if date_to else None,
+    }
+
+
+def _range_days(date_from: dt.date | None, date_to: dt.date | None,
+                rows: Sequence) -> int:
+    start = date_from
+    if start is None and rows:
+        start = min(t.date for t in rows)
+    end = date_to or dt.date.today()
+    if start is None or end < start:
+        return 1
+    return max(1, (end - start).days + 1)
+
+
+# ------------------------------------------------------------------
+# 趋势 / 构成
+# ------------------------------------------------------------------
+def monthly_trend(
+    transactions: Sequence,
+    rate_micro: Mapping[str, int],
+    *,
+    months: int | None = None,
+    ref_date: dt.date | None = None,
+) -> list[dict]:
+    """按月聚合收入 / 支出。
+
+    :param months: 指定则固定输出最近 N 个自然月（含当月），否则按数据实际月份输出
+    """
+    buckets: OrderedDict[str, dict] = OrderedDict()
+
+    if months:
+        ref = ref_date or dt.date.today()
+        for offset in range(months - 1, -1, -1):
+            anchor = shift_month(ref, -offset)
+            key = month_key(anchor)
+            buckets[key] = {"ym": key, "label": month_label(anchor), "inc": ZERO, "exp": ZERO}
+
+    for tx in transactions:
+        if tx.type == TRANSFER:
+            continue
+        key = month_key(tx.date)
+        if months and key not in buckets:
+            continue
+        bucket = buckets.setdefault(
+            key, {"ym": key, "label": month_label(tx.date), "inc": ZERO, "exp": ZERO}
+        )
+        amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
+        if tx.type == INCOME:
+            bucket["inc"] += amount
+        elif tx.type == EXPENSE:
+            bucket["exp"] += amount
+
+    ordered = buckets if months else OrderedDict(sorted(buckets.items()))
+    result = []
+    for bucket in ordered.values():
+        result.append({
+            "ym": bucket["ym"],
+            "label": bucket["label"],
+            "income": round2(bucket["inc"]),
+            "expense": round2(bucket["exp"]),
+            "net": round2(bucket["inc"] - bucket["exp"]),
+        })
+    return result
+
+
+def category_breakdown(
+    transactions: Sequence,
+    rate_micro: Mapping[str, int],
+    *,
+    kind: str = "expense",
+    top: int | None = 6,
+) -> dict:
+    """分类构成（含「其他」兜底）。"""
+    target = INCOME if kind == "income" else EXPENSE
+    totals: dict[str, Decimal] = {}
+    total = ZERO
+
+    for tx in transactions:
+        if tx.type != target:
+            continue
+        amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
+        totals[tx.category or "other"] = totals.get(tx.category or "other", ZERO) + amount
+        total += amount
+
+    entries = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    segments = [
+        {"key": key, "amount": round2(value),
+         "percent": round2(value / total * 100) if total else ZERO,
+         "colorIndex": idx}
+        for idx, (key, value) in enumerate(entries)
+    ]
+
+    if top and len(segments) > top:
+        head = segments[:top]
+        rest = sum((s["amount"] for s in segments[top:]), ZERO)
+        segments = head + [{
+            "key": "__other__",
+            "amount": round2(rest),
+            "percent": round2(rest / total * 100) if total else ZERO,
+            "colorIndex": top,
+        }]
+
+    for seg in segments:
+        seg["color"] = CHART_PALETTE[seg["colorIndex"] % len(CHART_PALETTE)]
+
+    return {"total": round2(total), "segments": segments}
+
+
+def ranked_breakdown(
+    transactions: Sequence,
+    rate_micro: Mapping[str, int],
+    resolve,
+    *,
+    kind: str = "expense",
+    limit: int = 10,
+) -> list[dict]:
+    """按标签 / 交易对象等维度做排行（``resolve`` 把交易映射为若干条目）。"""
+    target = INCOME if kind == "income" else EXPENSE
+    totals: dict[str, dict] = {}
+
+    for tx in transactions:
+        if tx.type != target:
+            continue
+        amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
+        for item in resolve(tx):
+            key = item["id"]
+            entry = totals.setdefault(key, {
+                "id": key,
+                "name": item.get("name", key),
+                "color": item.get("color") or "#4f6ef7",
+                "amount": ZERO,
+            })
+            entry["amount"] += amount
+
+    rows = [r for r in totals.values() if r["amount"] > 0]
+    rows.sort(key=lambda r: r["amount"], reverse=True)
+    rows = rows[:limit]
+
+    top_amount = rows[0]["amount"] if rows else ZERO
+    for row in rows:
+        row["amount"] = round2(row["amount"])
+        row["percent"] = round2(row["amount"] / top_amount * 100) if top_amount else ZERO
+    return rows
+
+
+# ------------------------------------------------------------------
+# 账户结构 / 币种分布
+# ------------------------------------------------------------------
+def group_structure(
+    accounts: Sequence,
+    groups: Sequence,
+    balances_minor: Mapping[str, int],
+    rate_micro: Mapping[str, int],
+) -> list[dict]:
+    """按分组汇总账户余额（只计未归档账户）。"""
+    rows: list[dict] = []
+    for group in sorted(groups, key=lambda g: g.sort):
+        members = [a for a in accounts if a.group_id == group.id and not a.archived]
+        if not members:
+            continue
+        total = sum(
+            (base_amount(balances_minor.get(a.id, 0), rate_micro.get(a.currency, 1_000_000))
+             for a in members),
+            ZERO,
+        )
+        rows.append({
+            "groupId": group.id,
+            "name": group.name,
+            "color": group.color,
+            "accountCount": len(members),
+            "amount": round2(total),
+        })
+
+    ungrouped = [a for a in accounts if not a.group_id and not a.archived]
+    if ungrouped:
+        total = sum(
+            (base_amount(balances_minor.get(a.id, 0), rate_micro.get(a.currency, 1_000_000))
+             for a in ungrouped),
+            ZERO,
+        )
+        rows.append({
+            "groupId": "",
+            "name": "未分组",
+            "color": "#737b95",
+            "accountCount": len(ungrouped),
+            "amount": round2(total),
+        })
+
+    peak = max((abs(r["amount"]) for r in rows), default=ZERO) or Decimal("1")
+    for row in rows:
+        row["percent"] = round2(abs(row["amount"]) / peak * 100)
+    return rows
+
+
+def currency_distribution(
+    accounts: Sequence,
+    balances_minor: Mapping[str, int],
+    rate_micro: Mapping[str, int],
+) -> list[dict]:
+    """按币种汇总（取绝对值，体现暴露规模）。"""
+    totals: dict[str, Decimal] = {}
+    for acc in accounts:
+        if acc.archived:
+            continue
+        amount = base_amount(balances_minor.get(acc.id, 0), rate_micro.get(acc.currency, 1_000_000))
+        totals[acc.currency] = totals.get(acc.currency, ZERO) + abs(amount)
+
+    entries = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    peak = entries[0][1] if entries else Decimal("1")
+    return [
+        {
+            "currency": code,
+            "amount": round2(value),
+            "percent": round2(value / peak * 100) if peak else ZERO,
+        }
+        for code, value in entries
+    ]
+
+
+def account_structure(
+    accounts: Sequence,
+    balances_minor: Mapping[str, int],
+    rate_micro: Mapping[str, int],
+) -> list[dict]:
+    """账户级别余额（只计未归档），用于统计页。"""
+    rows = []
+    for acc in accounts:
+        if acc.archived:
+            continue
+        amount = -from_minor(balances_minor.get(acc.id, 0)) if is_liability(acc.type) \
+            else from_minor(balances_minor.get(acc.id, 0))
+        rows.append({
+            "accountId": acc.id,
+            "name": acc.name,
+            "type": acc.type,
+            "currency": acc.currency,
+            "groupId": acc.group_id,
+            "isLiability": is_liability(acc.type),
+            "balance": from_minor(balances_minor.get(acc.id, 0)),
+            "balanceBase": round2(
+                base_amount(balances_minor.get(acc.id, 0), rate_micro.get(acc.currency, 1_000_000))
+            ),
+        })
+    rows.sort(key=lambda r: abs(r["balanceBase"]), reverse=True)
+    return rows
+
+
+def top_categories_by_month(
+    transactions: Iterable, rate_micro: Mapping[str, int]
+) -> list[dict]:
+    """辅助：按「月份 + 分类」聚合支出，便于前端画堆叠图。"""
+    buckets: dict[str, dict[str, Decimal]] = {}
+    for tx in transactions:
+        if tx.type != EXPENSE:
+            continue
+        key = month_key(tx.date)
+        amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
+        row = buckets.setdefault(key, {})
+        row[tx.category or "other"] = row.get(tx.category or "other", ZERO) + amount
+    return [
+        {"ym": key, "categories": {k: round2(v) for k, v in sorted(row.items())}}
+        for key, row in sorted(buckets.items())
+    ]

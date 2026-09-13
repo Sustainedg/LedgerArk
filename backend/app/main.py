@@ -1,0 +1,123 @@
+"""FastAPI 应用入口。
+
+前后端分离架构：
+    * 后端：``/api/**`` REST 接口，SQLite / PostgreSQL 可切换，业务逻辑全量在此
+    * 前端：``frontend/`` 纯静态资源，只负责渲染与交互
+
+本地开发可只跑后端 + 独立的前端静态服务器（CORS 已放开）；
+也可以让后端顺带托管前端（``server.serve_static: true``），单进程部署。
+"""
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .db.engine import db
+from .repositories.base import RepositoryError
+from .routers import (
+    accounts,
+    installments,
+    meta,
+    reconciliations,
+    settings_stats,
+    state,
+    taxonomy,
+    transactions,
+)
+from .services.seed import ensure_bootstrapped
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
+    datefmt="%H:%M:%S",
+)
+log = logging.getLogger("ledger")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """启动时建表并补齐基础目录数据。"""
+    db.create_all()
+    with db.transaction() as session:
+        ensure_bootstrapped(session)
+    log.info("后端已就绪 | %s", db.describe()["url"])
+    yield
+    db.engine.dispose()
+    log.info("数据库连接已释放")
+
+
+app = FastAPI(
+    title="个人记账工作台 · API",
+    description=(
+        "多币种记账 / 分期付款 / 对账 / 统计分析的后端服务。\n\n"
+        "底层数据库支持 SQLite 与 PostgreSQL，通过 `config.yaml` 或环境变量 "
+        "`LEDGER_DB_URL` 切换。"
+    ),
+    version="2.0.0",
+    lifespan=lifespan,
+)
+
+# ------------------------------------------------------------------
+# 中间件
+# ------------------------------------------------------------------
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ------------------------------------------------------------------
+# 统一错误处理
+# ------------------------------------------------------------------
+@app.exception_handler(RepositoryError)
+async def repository_error_handler(_request: Request, exc: RepositoryError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.message, "kind": type(exc).__name__},
+    )
+
+
+# ------------------------------------------------------------------
+# 路由装配
+# ------------------------------------------------------------------
+for module in (meta, state, accounts, transactions,
+               installments, reconciliations):
+    app.include_router(module.router)
+
+# 基础目录：分组 / 标签 / 交易对象 / 币种（一个模块内多个子路由）
+for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties, taxonomy.currencies):
+    app.include_router(sub_router)
+
+app.include_router(settings_stats.settings_router)
+app.include_router(settings_stats.analytics_router)
+
+
+@app.get("/api", include_in_schema=False)
+def api_root() -> dict:
+    return {
+        "name": "个人记账工作台 API",
+        "version": "2.0.0",
+        "docs": "/docs",
+        "database": db.describe(),
+    }
+
+
+# ------------------------------------------------------------------
+# 静态前端（放在最后，避免抢占 /api 前缀）
+# ------------------------------------------------------------------
+if settings.serve_static and settings.frontend_dir.exists():
+    app.mount(
+        "/",
+        StaticFiles(directory=str(settings.frontend_dir), html=True),
+        name="frontend",
+    )
+    log.info("已托管前端静态资源：%s", settings.frontend_dir)

@@ -1,0 +1,42 @@
+# ============================================================
+# 个人记账工作台 · 后端配置
+# ------------------------------------------------------------
+# 优先级：环境变量 > 本文件 > 代码默认值
+# 环境变量：
+#   LEDGER_DB_URL      直接给出完整 SQLAlchemy 连接串，优先级最高
+#   LEDGER_DB_DRIVER   仅切换驱动（sqlite | postgresql）
+#   LEDGER_HOST / LEDGER_PORT   服务监听地址
+# ============================================================
+
+database:
+  # 当前启用的驱动：sqlite | postgresql
+  driver: sqlite
+  # 是否打印 SQL（调试用）
+  echo: false
+  # 连接池（sqlite 走文件锁，忽略该项）
+  pool_size: 5
+  max_overflow: 10
+  pool_recycle: 1800
+
+  sqlite:
+    # 相对 backend/ 目录；留空则使用默认 ../data/ledger.db
+    path: ../data/ledger.db
+    # 开启 WAL 提升并发读性能
+    wal: true
+
+  postgresql:
+    host: 127.0.0.1
+    port: 5432
+    user: postgres
+    password: postgres
+    database: ledger
+    schema: public
+
+server:
+  host: 127.0.0.1
+  port: 8000
+  # 允许跨域的前端来源；前后端分离部署时改成实际地址
+  cors_origins:
+    - "*"
+  # 是否由后端直接托管 frontend/ 静态资源（单体部署模式）
+  serve_static: true

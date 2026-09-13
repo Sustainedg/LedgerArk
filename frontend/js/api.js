@@ -1,0 +1,155 @@
+/* ============================================================
+ * 个人记账工作台 · 后端接口客户端
+ * ------------------------------------------------------------
+ * 前端**唯一**的数据出入口。所有读写都经由此处，
+ * 页面代码里不再出现任何 localStorage / 业务计算。
+ *
+ * 约定：
+ *   - 接口一律返回 JSON，业务错误以 HTTP 4xx/5xx + {detail} 表达
+ *   - 后端字段名与前端一致（camelCase），无需再做映射
+ * ============================================================ */
+'use strict';
+
+const API = (() => {
+  /* 同源部署时留空；独立部署时改成后端地址，如 'http://127.0.0.1:8000' */
+  const BASE = window.LEDGER_API_BASE || '';
+
+  class ApiError extends Error {
+    constructor(message, status, path) {
+      super(message);
+      this.name = 'ApiError';
+      this.status = status;
+      this.path = path;
+    }
+  }
+
+  async function request(method, path, body) {
+    const init = {
+      method,
+      headers: { 'Accept': 'application/json' },
+    };
+    if (body !== undefined && body !== null) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+
+    let resp;
+    try {
+      resp = await fetch(BASE + path, init);
+    } catch (err) {
+      throw new ApiError(`无法连接后端服务（${BASE || '同源'}）`, 0, path);
+    }
+
+    const text = await resp.text();
+    let data = null;
+    if (text) {
+      try { data = JSON.parse(text); } catch { data = text; }
+    }
+
+    if (!resp.ok) {
+      const detail = (data && (data.detail || data.message)) || resp.statusText || '请求失败';
+      const message = typeof detail === 'string'
+        ? detail
+        : (Array.isArray(detail) ? detail.map(d => d.msg || JSON.stringify(d)).join('；') : JSON.stringify(detail));
+      throw new ApiError(message, resp.status, path);
+    }
+    return data;
+  }
+
+  function qs(params) {
+    if (!params) return '';
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v === undefined || v === null || v === '') return;
+      if (Array.isArray(v)) v.forEach(item => sp.append(k, item));
+      else sp.append(k, v);
+    });
+    const s = sp.toString();
+    return s ? `?${s}` : '';
+  }
+
+  const get = (path, params) => request('GET', path + qs(params));
+  const post = (path, body) => request('POST', path, body ?? {});
+  const patch = (path, body) => request('PATCH', path, body ?? {});
+  const del = (path) => request('DELETE', path);
+
+  return {
+    ApiError,
+    BASE,
+    request, get, post, patch, del,
+
+    /* ---------- 元信息 ---------- */
+    health: () => get('/api/health'),
+    meta: () => get('/api/meta'),
+    dbInfo: () => get('/api/db/info'),
+    cyclePreview: (params) => get('/api/meta/cycle-preview', params),
+
+    /* ---------- 状态 ---------- */
+    state: () => get('/api/state'),
+    exportState: () => get('/api/state/export'),
+    importState: (payload) => post('/api/state/import', payload),
+    resetDemo: () => post('/api/state/reset-demo'),
+    clearAll: () => post('/api/state/clear'),
+
+    /* ---------- 聚合 ---------- */
+    dashboard: () => get('/api/dashboard'),
+    stats: (params) => get('/api/stats', params),
+    netWorth: () => get('/api/net-worth'),
+
+    /* ---------- 账户 ---------- */
+    accounts: (params) => get('/api/accounts', params),
+    accountStatement: (id, on) => get(`/api/accounts/${id}/statement`, { on }),
+    createAccount: (body) => post('/api/accounts', body),
+    updateAccount: (id, body) => patch(`/api/accounts/${id}`, body),
+    deleteAccount: (id) => del(`/api/accounts/${id}`),
+    archiveAccount: (id) => post(`/api/accounts/${id}/archive`),
+
+    /* ---------- 流水 ---------- */
+    transactions: (params) => get('/api/transactions', params),
+    createTransaction: (body) => post('/api/transactions', body),
+    updateTransaction: (id, body) => patch(`/api/transactions/${id}`, body),
+    deleteTransaction: (id) => del(`/api/transactions/${id}`),
+
+    /* ---------- 分组 / 标签 / 对象 / 币种 ---------- */
+    groups: () => get('/api/groups'),
+    createGroup: (body) => post('/api/groups', body),
+    updateGroup: (id, body) => patch(`/api/groups/${id}`, body),
+    deleteGroup: (id) => del(`/api/groups/${id}`),
+
+    tags: () => get('/api/tags'),
+    createTag: (body) => post('/api/tags', body),
+    updateTag: (id, body) => patch(`/api/tags/${id}`, body),
+    deleteTag: (id) => del(`/api/tags/${id}`),
+
+    parties: () => get('/api/parties'),
+    createParty: (body) => post('/api/parties', body),
+    updateParty: (id, body) => patch(`/api/parties/${id}`, body),
+    deleteParty: (id) => del(`/api/parties/${id}`),
+
+    currencies: () => get('/api/currencies'),
+    createCurrency: (body) => post('/api/currencies', body),
+    updateCurrency: (code, body) => patch(`/api/currencies/${code}`, body),
+    deleteCurrency: (code) => del(`/api/currencies/${code}`),
+
+    /* ---------- 分期 ---------- */
+    installments: (params) => get('/api/installments', params),
+    installment: (id) => get(`/api/installments/${id}`),
+    createInstallment: (body) => post('/api/installments', body),
+    updateInstallment: (id, body) => patch(`/api/installments/${id}`, body),
+    deleteInstallment: (id) => del(`/api/installments/${id}`),
+    payInstallment: (id, period) => post(`/api/installments/${id}/pay`, { period }),
+    settleInstallment: (id) => post(`/api/installments/${id}/settle`),
+    toggleInstallment: (id) => post(`/api/installments/${id}/toggle`),
+
+    /* ---------- 对账 ---------- */
+    reconciliations: (params) => get('/api/reconciliations', params),
+    createReconciliation: (body) => post('/api/reconciliations', body),
+    updateReconciliation: (id, body) => patch(`/api/reconciliations/${id}`, body),
+    deleteReconciliation: (id) => del(`/api/reconciliations/${id}`),
+    adjustReconciliation: (id) => post(`/api/reconciliations/${id}/adjust`),
+
+    /* ---------- 设置 ---------- */
+    settings: () => get('/api/settings'),
+    updateSettings: (body) => patch('/api/settings', body),
+  };
+})();

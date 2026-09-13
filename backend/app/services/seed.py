@@ -1,0 +1,222 @@
+"""首次启动的引导数据（基础目录 + 示例账本）。
+
+与迁移前 ``app.js`` 的 ``defaultDB`` / ``seedTransactions`` /
+``seedInstallments`` / ``seedReconciliations`` 一一对应，保证用户体验连续。
+"""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from ..domain.catalog import (
+    DEFAULT_ACCOUNTS,
+    DEFAULT_CURRENCIES,
+    DEFAULT_GROUPS,
+    DEFAULT_PARTIES,
+    DEFAULT_TAGS,
+)
+from ..domain.installments import fee_rate_from_percent
+from ..domain.money import to_minor, to_micro
+from ..repositories.repos import Repositories
+
+#: 示例流水（date, type, accountId, toAccountId, amount, currency, category, partyId, tagIds, note, installmentId）
+SEED_TRANSACTIONS: list[dict] = [
+    # ---- 七月 ----
+    {"date": "2026-07-02", "type": "expense", "accountId": "a_cmbcc", "amount": "89.50", "category": "food", "partyId": "p_starbucks", "tagIds": ["t_cut"], "note": "冰美式 + 早餐"},
+    {"date": "2026-07-03", "type": "expense", "accountId": "a_alipay", "amount": "62", "category": "trans", "partyId": "p_didi", "tagIds": [], "note": "打车回家"},
+    {"date": "2026-07-05", "type": "expense", "accountId": "a_wechat", "amount": "34.80", "category": "food", "partyId": "p_meituan", "tagIds": ["t_cut"], "note": "午餐"},
+    {"date": "2026-07-06", "type": "income", "accountId": "a_cmb", "amount": "18500", "category": "salary", "partyId": "p_company", "tagIds": [], "note": "6月工资"},
+    {"date": "2026-07-08", "type": "expense", "accountId": "a_alipay", "amount": "1280", "category": "shop", "partyId": "p_hema", "tagIds": ["t_req"], "note": "周末采购"},
+    {"date": "2026-07-10", "type": "expense", "accountId": "a_cmb", "amount": "3500", "category": "house", "partyId": "p_landlord", "tagIds": ["t_req"], "note": "7月房租"},
+    {"date": "2026-07-12", "type": "transfer", "accountId": "a_cmb", "toAccountId": "a_cmbcc", "amount": "2000", "category": "other", "tagIds": [], "note": "还信用卡"},
+    {"date": "2026-07-15", "type": "expense", "accountId": "a_cmbcc", "amount": "266.66", "category": "other", "partyId": "p_apple", "tagIds": ["t_inst", "t_big"], "note": "iPhone 分期 第7期", "installmentId": "inst_iphone"},
+    {"date": "2026-07-18", "type": "expense", "accountId": "a_alipay", "amount": "120", "category": "fun", "tagIds": [], "note": "电影"},
+    {"date": "2026-07-22", "type": "expense", "accountId": "a_cmb", "amount": "380", "category": "trans", "partyId": "p_sinopec", "tagIds": ["t_req"], "note": "加油"},
+    {"date": "2026-07-25", "type": "expense", "accountId": "a_wechat", "amount": "88", "category": "learn", "tagIds": ["t_study"], "note": "电子书"},
+    {"date": "2026-07-28", "type": "expense", "accountId": "a_alipay", "amount": "599.83", "category": "other", "partyId": "p_lockfit", "tagIds": ["t_heal", "t_inst"], "note": "健身分期 第3期", "installmentId": "inst_lockfit"},
+    # ---- 八月 ----
+    {"date": "2026-08-02", "type": "expense", "accountId": "a_alipay", "amount": "218", "category": "shop", "partyId": "p_hema", "tagIds": ["t_req"], "note": "日用品"},
+    {"date": "2026-08-05", "type": "income", "accountId": "a_cmb", "amount": "18500", "category": "salary", "partyId": "p_company", "tagIds": [], "note": "7月工资"},
+    {"date": "2026-08-06", "type": "expense", "accountId": "a_cmbcc", "amount": "520", "category": "food", "partyId": "p_meituan", "tagIds": ["t_cut"], "note": "招待朋友"},
+    {"date": "2026-08-08", "type": "transfer", "accountId": "a_alipay", "toAccountId": "a_yuerj", "amount": "5000", "category": "other", "tagIds": [], "note": "转余额宝"},
+    {"date": "2026-08-10", "type": "expense", "accountId": "a_cmb", "amount": "3500", "category": "house", "partyId": "p_landlord", "tagIds": ["t_req"], "note": "8月房租"},
+    {"date": "2026-08-11", "type": "expense", "accountId": "a_alipay", "amount": "380", "category": "social", "partyId": "p_mom", "tagIds": ["t_fam"], "note": "家用"},
+    {"date": "2026-08-13", "type": "expense", "accountId": "a_cmbcc", "amount": "266.66", "category": "other", "partyId": "p_apple", "tagIds": ["t_inst", "t_big"], "note": "iPhone 分期 第8期", "installmentId": "inst_iphone"},
+    {"date": "2026-08-15", "type": "expense", "accountId": "a_wechat", "amount": "1083.33", "category": "other", "partyId": "p_jd", "tagIds": ["t_big", "t_inst"], "note": "笔记本分期 第5期", "installmentId": "inst_jd"},
+    {"date": "2026-08-20", "type": "income", "accountId": "a_yuerj", "amount": "86.50", "category": "invest", "tagIds": [], "note": "余额宝收益"},
+    {"date": "2026-08-22", "type": "expense", "accountId": "a_cmb", "amount": "199", "category": "tel", "tagIds": ["t_req"], "note": "话费"},
+    {"date": "2026-08-28", "type": "expense", "accountId": "a_alipay", "amount": "599.83", "category": "other", "partyId": "p_lockfit", "tagIds": ["t_heal", "t_inst"], "note": "健身分期 第4期", "installmentId": "inst_lockfit"},
+    {"date": "2026-08-30", "type": "expense", "accountId": "a_cmb", "amount": "980", "category": "shop", "partyId": "p_jd", "tagIds": ["t_big"], "note": "家电"},
+    # ---- 九月 ----
+    {"date": "2026-09-01", "type": "expense", "accountId": "a_cmbcc", "amount": "266.66", "category": "other", "partyId": "p_apple", "tagIds": ["t_inst", "t_big"], "note": "iPhone 分期 第9期", "installmentId": "inst_iphone"},
+    {"date": "2026-09-03", "type": "expense", "accountId": "a_alipay", "amount": "78", "category": "food", "partyId": "p_meituan", "tagIds": ["t_cut"], "note": "午餐"},
+    {"date": "2026-09-05", "type": "income", "accountId": "a_cmb", "amount": "18650", "category": "salary", "partyId": "p_company", "tagIds": [], "note": "8月工资 + 津贴"},
+    {"date": "2026-09-07", "type": "expense", "accountId": "a_cmbcc", "amount": "45", "category": "food", "partyId": "p_starbucks", "tagIds": ["t_cut"], "note": "咖啡"},
+    {"date": "2026-09-08", "type": "transfer", "accountId": "a_cmb", "toAccountId": "a_huabei", "amount": "1200", "category": "other", "tagIds": [], "note": "还花呗"},
+    {"date": "2026-09-09", "type": "expense", "accountId": "a_alipay", "amount": "1680", "category": "shop", "partyId": "p_hema", "tagIds": ["t_req"], "note": "中秋礼品"},
+    {"date": "2026-09-10", "type": "expense", "accountId": "a_cmb", "amount": "3500", "category": "house", "partyId": "p_landlord", "tagIds": ["t_req"], "note": "9月房租"},
+    {"date": "2026-09-11", "type": "expense", "accountId": "a_cmbcc", "amount": "312", "category": "fun", "tagIds": [], "note": "演唱会门票"},
+    {"date": "2026-09-12", "type": "expense", "accountId": "a_wechat", "amount": "1083.33", "category": "other", "partyId": "p_jd", "tagIds": ["t_big", "t_inst"], "note": "笔记本分期 第6期", "installmentId": "inst_jd"},
+    {"date": "2026-09-13", "type": "expense", "accountId": "a_alipay", "amount": "42", "category": "food", "partyId": "p_meituan", "tagIds": [], "note": "早餐"},
+    {"date": "2026-09-13", "type": "expense", "accountId": "a_cmb", "amount": "186", "category": "shop", "tagIds": [], "note": "书籍"},
+    # ---- 外币示例 ----
+    {"date": "2026-09-05", "type": "income", "accountId": "a_usd", "amount": "1200", "currency": "USD", "category": "other", "tagIds": [], "note": "美金入账"},
+    {"date": "2026-09-09", "type": "expense", "accountId": "a_usd", "amount": "158.40", "currency": "USD", "category": "shop", "tagIds": [], "note": "Amazon 购物"},
+    {"date": "2026-09-11", "type": "expense", "accountId": "a_hkd", "amount": "680", "currency": "HKD", "category": "food", "tagIds": [], "note": "香港堂食"},
+]
+
+#: 示例分期计划
+SEED_INSTALLMENTS: list[dict] = [
+    {"id": "inst_iphone", "name": "iPhone 16 Pro", "partyId": "p_apple", "accountId": "a_cmbcc",
+     "totalAmount": "7999", "periods": 12, "paidPeriods": 3, "startDate": "2026-01-15",
+     "interval": "monthly", "feeRate": "0", "category": "other",
+     "tagIds": ["t_inst", "t_big"], "note": "苹果官网 24期免息 - 已记录9个月", "status": "active"},
+    {"id": "inst_lockfit", "name": "乐刻运动年卡", "partyId": "p_lockfit", "accountId": "a_alipay",
+     "totalAmount": "3599", "periods": 6, "paidPeriods": 2, "startDate": "2026-05-28",
+     "interval": "monthly", "feeRate": "0", "category": "other",
+     "tagIds": ["t_inst", "t_heal"], "note": "", "status": "active"},
+    {"id": "inst_jd", "name": "联想笔记本电脑", "partyId": "p_jd", "accountId": "a_cmbcc",
+     "totalAmount": "12999", "periods": 12, "paidPeriods": 5, "startDate": "2026-04-12",
+     "interval": "monthly", "feeRate": "0", "category": "other",
+     "tagIds": ["t_inst", "t_big"], "note": "京东白条12期", "status": "active"},
+]
+
+#: 示例对账记录
+SEED_RECONCILIATIONS: list[dict] = [
+    {"accountId": "a_cmb", "date": "2026-08-31", "statementBalance": "52120.50",
+     "status": "balanced", "note": "招商银行8月账单"},
+    {"accountId": "a_alipay", "date": "2026-09-05", "statementBalance": "1842.50",
+     "status": "diff", "note": "支付宝余额对账：差37.5元，疑为转账在途"},
+]
+
+
+# ------------------------------------------------------------------
+# 引导
+# ------------------------------------------------------------------
+def seed_reference_data(repos: Repositories) -> None:
+    """写入基础目录（币种 / 分组 / 标签 / 交易对象），缺失则补。"""
+    for cur in DEFAULT_CURRENCIES:
+        if not repos.currencies.exists(cur["code"]):
+            repos.currencies.create({
+                "code": cur["code"],
+                "name": cur["name"],
+                "symbol": cur["symbol"],
+                "rate_micro": to_micro(cur["rate"]),
+            })
+
+    for group in DEFAULT_GROUPS:
+        if not repos.groups.exists(group["id"]):
+            repos.groups.create({
+                "id": group["id"],
+                "name": group["name"],
+                "color": group["color"],
+                "sort": group["sort"],
+            })
+
+    for tag in DEFAULT_TAGS:
+        if not repos.tags.exists(tag["id"]):
+            repos.tags.create({"id": tag["id"], "name": tag["name"], "color": tag["color"]})
+
+    repos.settings.get_singleton()
+    repos.session.flush()
+
+
+def seed_demo_ledger(repos: Repositories) -> None:
+    """写入完整示例账本：账户 + 对象 + 流水 + 分期 + 对账。"""
+    seed_reference_data(repos)
+
+    for acc in DEFAULT_ACCOUNTS:
+        if not repos.accounts.exists(acc["id"]):
+            repos.accounts.create({
+                "id": acc["id"],
+                "name": acc["name"],
+                "type": acc["type"],
+                "currency": acc["currency"],
+                "group_id": acc["groupId"],
+                "initial_balance_minor": to_minor(acc["initialBalance"]),
+                "icon": acc["icon"],
+                "note": acc["note"],
+                "archived": acc["archived"],
+                "cycle_start_day": acc["cycleStartDay"],
+                "cycle_end_day": acc["cycleEndDay"],
+            })
+
+    for party in DEFAULT_PARTIES:
+        if not repos.parties.exists(party["id"]):
+            repos.parties.create({
+                "id": party["id"],
+                "name": party["name"],
+                "kind": party["kind"],
+                "tag_ids": party["tagIds"],
+            })
+
+    repos.session.flush()
+
+    for item in SEED_INSTALLMENTS:
+        if repos.installments.exists(item["id"]):
+            continue
+        repos.installments.create({
+            "id": item["id"],
+            "name": item["name"],
+            "party_id": item.get("partyId"),
+            "account_id": item.get("accountId"),
+            "total_amount_minor": to_minor(item["totalAmount"]),
+            "currency": item.get("currency", "CNY"),
+            "periods": item["periods"],
+            "paid_periods": item["paidPeriods"],
+            "start_date": dt.date.fromisoformat(item["startDate"]),
+            "interval": item["interval"],
+            "fee_rate_micro": to_micro(fee_rate_from_percent(item.get("feeRate", 0))),
+            "category": item.get("category", "other"),
+            "tag_ids": item.get("tagIds", []),
+            "note": item.get("note", ""),
+            "status": item["status"],
+        })
+
+    for tx in SEED_TRANSACTIONS:
+        repos.transactions.create({
+            "date": dt.date.fromisoformat(tx["date"]),
+            "type": tx["type"],
+            "account_id": tx.get("accountId"),
+            "to_account_id": tx.get("toAccountId"),
+            "amount_minor": to_minor(tx["amount"]),
+            "currency": tx.get("currency", "CNY"),
+            "category": tx.get("category", "other"),
+            "party_id": tx.get("partyId"),
+            "tag_ids": tx.get("tagIds", []),
+            "note": tx.get("note", ""),
+            "installment_id": tx.get("installmentId"),
+            "period_index": tx.get("periodIndex"),
+        })
+
+    for recon in SEED_RECONCILIATIONS:
+        repos.reconciliations.create({
+            "account_id": recon["accountId"],
+            "date": dt.date.fromisoformat(recon["date"]),
+            "statement_balance_minor": to_minor(recon["statementBalance"]),
+            "system_balance_minor": to_minor(recon["statementBalance"]),
+            "diff_minor": 0 if recon["status"] == "balanced" else to_minor("37.50"),
+            "status": recon["status"],
+            "note": recon["note"],
+        })
+
+    repos.session.flush()
+
+
+def ensure_bootstrapped(session: Session) -> None:
+    """启动时调用。
+
+    * 基础目录（币种 / 分组 / 标签 / 设置）必须存在，缺失即补。
+    * 账本整体为空（连账户都没有）时灌入示例数据，保持与迁移前一致的首次体验；
+      一旦用户建过账户，就绝不会再自动灌示例——顺带修掉了原版
+      「清空数据后刷新页面示例数据又冒出来」的问题。
+    """
+    repos = Repositories(session)
+    seed_reference_data(repos)
+
+    if repos.accounts.count() == 0:
+        seed_demo_ledger(repos)
+
+    session.flush()
