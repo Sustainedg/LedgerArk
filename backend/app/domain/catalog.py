@@ -89,10 +89,10 @@ WALLPAPER_PRESETS: list[dict] = [
              "radial-gradient(at 50% 0%, #f472b6 0px, transparent 50%), "
              "radial-gradient(at 100% 0%, #34d399 0px, transparent 50%), "
              "linear-gradient(180deg,#eef2ff 0%,#fdf2f8 100%)")},
-    {"id": "dots", "name": "波点", "tone": "light",
+    {"id": "dots", "name": "波点", "tone": "auto",
      "css": "radial-gradient(circle, #cbd5e1 1.2px, transparent 1.5px)",
      "size": "24px 24px", "bg": "#f8fafc"},
-    {"id": "grid", "name": "网格", "tone": "light",
+    {"id": "grid", "name": "网格", "tone": "auto",
      "css": ("linear-gradient(rgba(99,102,241,.08) 1px, transparent 1px),"
              "linear-gradient(90deg,rgba(99,102,241,.08) 1px, transparent 1px)"),
      "size": "32px 32px", "bg": "#f8fafc"},

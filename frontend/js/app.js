@@ -2097,15 +2097,13 @@ function applyScrim(tone) {
 function applyWallpaper() {
   const wp = DB.settings.wallpaper || { id: 'none' };
   let css = 'none';
+  let size = 'cover';
   const preset = META.wallpaperPresets.find(x => x.id === wp.id);
   if (wp.custom) {
     css = `url(${wp.custom})`;
-    document.body.style.backgroundSize = 'cover';
   } else if (preset && preset.css) {
     css = preset.css;
-    document.body.style.backgroundSize = preset.size || 'cover';
-  } else {
-    document.body.style.backgroundSize = '';
+    size = preset.size || 'cover';
   }
   const isNone = !wp.custom && (!wp.id || wp.id === 'none');
   document.body.setAttribute('data-wallpaper', isNone ? 'none' : (wp.id || 'custom'));
@@ -2113,18 +2111,19 @@ function applyWallpaper() {
   const root = document.documentElement;
   if (isNone) {
     root.style.setProperty('--bg-image', 'none');
+    root.style.setProperty('--bg-size', 'cover');
     // 引用主题变量而非写死颜色，切换明暗模式时自动跟随
     root.style.setProperty('--glass-bg', 'var(--panel)');
     root.style.setProperty('--glass-blur', '0px');
     root.style.setProperty('--scrim-a', '0');
-    document.body.style.backgroundImage = '';
     return;
   }
 
   const opacity = Math.max(0.4, Math.min(0.95, num(wp.opacity) || 0.78));
   const blur = Math.max(0, Math.min(28, num(wp.blur) || 16));
-  document.body.style.backgroundImage = css;
+  // 壁纸与尺寸都通过变量交给 body 的多重背景（蒙版层 + 壁纸层）使用
   root.style.setProperty('--bg-image', css);
+  root.style.setProperty('--bg-size', size);
   // 玻璃基色跟主题走（--glass-rgb），不能写死白色：
   // 深色主题下白玻璃 + 近白色文字 = 整页不可读，菜单栏和顶栏首当其冲。
   root.style.setProperty('--glass-bg', `rgba(var(--glass-rgb),${opacity})`);

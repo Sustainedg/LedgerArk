@@ -100,25 +100,23 @@
   body{
     font-family:var(--font);
     color:var(--text);
+    /* 底色 + [蒙版层, 壁纸层] 的多重背景。
+       蒙版必须与壁纸放在同一个多重背景里才能保证层序：
+       原先把蒙版写在 body::before 并给 z-index:-1，会被 body 自身的背景
+       整层盖住而完全失效，亮壁纸配深色主题时背景就被"漂白"了。 */
     background-color:var(--bg);
-    background-image:var(--bg-image);
-    background-size:cover;
-    background-position:center center;
-    background-attachment:fixed;
+    background-image:
+      linear-gradient(rgba(var(--scrim),var(--scrim-a)),rgba(var(--scrim),var(--scrim-a))),
+      var(--bg-image);
+    background-size:cover,var(--bg-size,cover);
+    background-position:center center,center center;
+    background-attachment:fixed,fixed;
     font-size:14px;line-height:1.55;letter-spacing:.1px;
     -webkit-font-smoothing:antialiased;
     -moz-osx-font-smoothing:grayscale;
-    /* 壁纸之下添加一层柔和渐变蒙版，提高可读性 */
     min-height:100vh;
     position:relative;
   }
-  body::before{
-    content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-    /* 蒙版颜色/强度由 JS 依据「主题 ⇄ 壁纸明暗是否同调」计算（见 --scrim / --scrim-a） */
-    background:rgba(var(--scrim),var(--scrim-a));
-    transition:background var(--t2);
-  }
-  body[data-wallpaper="none"]::before{background:none}
   button,input,select,textarea{font:inherit;color:inherit}
   a{color:var(--accent);text-decoration:none}
   ::-webkit-scrollbar{width:10px;height:10px}
