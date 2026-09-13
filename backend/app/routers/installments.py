@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from pydantic import Field
 
-from ..deps import get_repos, patch_payload
+from ..core.deps import get_repos, patch_payload
 from ..repositories.repos import Repositories
 from ..schemas import CamelModel, InstallmentIn, InstallmentPatch
 from ..services import ledger, state

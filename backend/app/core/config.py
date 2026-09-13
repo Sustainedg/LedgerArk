@@ -1,7 +1,7 @@
 """应用配置加载。
 
 读取顺序（后者覆盖前者）：
-    代码默认值  ->  config.yaml  ->  环境变量
+    代码默认值  ->  backend/config.yaml  ->  环境变量
 """
 from __future__ import annotations
 
@@ -12,7 +12,11 @@ from typing import Any
 
 import yaml
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+#: 本文件位于 backend/app/core/config.py，逐级回溯定位各层目录。
+#: 注意：目录层级一旦调整，这里必须同步修改，否则会静默找错 config.yaml。
+CORE_DIR = Path(__file__).resolve().parent
+APP_DIR = CORE_DIR.parent
+BACKEND_DIR = APP_DIR.parent
 PROJECT_DIR = BACKEND_DIR.parent
 
 

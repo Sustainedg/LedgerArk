@@ -5,7 +5,7 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Query
 
-from ..deps import get_repos, patch_payload
+from ..core.deps import get_repos, patch_payload
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..schemas import TransactionIn, TransactionPatch

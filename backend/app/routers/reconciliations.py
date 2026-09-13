@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from ..deps import get_repos, patch_payload
+from ..core.deps import get_repos, patch_payload
 from ..domain.cycles import cycle_of
 from ..repositories.repos import Repositories
 from ..schemas import ReconciliationIn, ReconciliationPatch

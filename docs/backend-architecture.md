@@ -1,0 +1,206 @@
+# 后端架构
+
+> **本文只讲"大架构"和"该去哪看"，不重复各层的实现细节。**
+> 每一层的完整说明（文件清单、对外接口、约束、改动指引）都在该层目录下的 `README.md` 里，
+> 本文通过下面的**分层指引表**直接引用，查证时点进去即可。
+
+---
+
+## 一、后端全景
+
+```
+个人记账工作台/
+├── frontend/          纯渲染层：无业务计算，只消费 /api/state 等接口的结果
+├── backend/           后端工程（本文主角）
+└── docs/              文档中心（本文件所在处）
+```
+
+后端是**单体 FastAPI 应用 + 分层架构**：所有业务逻辑在服务端，前端不做任何金额计算、
+余额推导或统计聚合。同一套后端代码支持 SQLite 与 PostgreSQL，切换只改配置。
+
+---
+
+## 二、分层模型
+
+八个单元，七个是功能层（各自一个目录 + 一个 README），外加一个组装根。
+
+| # | 层 | 目录 | 一句话职责 | 详细文档 |
+| --- | --- | --- | --- | --- |
+| — | 组装根 | `app/main.py` | 唯一知道"有哪些层"的地方：中间件、错误处理、路由装配、静态托管 | [app/README.md](../backend/app/README.md) |
+| ① | 内核层 | `app/core/` | 配置加载（`Settings`）+ 请求级依赖装配（`get_repos`） | [core/README.md](../backend/app/core/README.md) |
+| ② | 数据层 | `app/db/` | 方言差异收敛 + Engine/会话/事务 + ORM 模型 | [db/README.md](../backend/app/db/README.md) |
+| ③ | 仓储层 | `app/repositories/` | 全项目唯一的数据库读写入口，一套接口屏蔽两种库 | [repositories/README.md](../backend/app/repositories/README.md) |
+| ④ | 领域层 | `app/domain/` | **纯函数**业务算法：金额、余额、周期、分期、统计（无 IO，可单测） | [domain/README.md](../backend/app/domain/README.md) |
+| ⑤ | 服务层 | `app/services/` | 业务编排：校验 → 换算 → 落库 → 副作用 → 整形出参 | [services/README.md](../backend/app/services/README.md) |
+| ⑥ | 契约层 | `app/schemas/` | 请求体（入参）校验模型 | [schemas/README.md](../backend/app/schemas/README.md) |
+| ⑦ | 接口层 | `app/routers/` | HTTP 边界：35 个 REST 接口，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
+| — | 测试 | `tests/` | 接口冒烟测试（146 项断言） | [tests/README.md](../backend/tests/README.md) |
+| — | 工程根 | `backend/` | 启动脚本、配置、依赖 | [backend/README.md](../backend/README.md) |
+
+---
+
+## 三、依赖方向：严格单向，无环
+
+```mermaid
+flowchart TD
+    FE["前端 frontend/<br/>纯渲染"] -->|"HTTP /api/**"| RT
+
+    subgraph APP["app/ 应用包"]
+        RT["⑦ 接口层 routers/"]
+        SV["⑤ 服务层 services/"]
+        DM["④ 领域层 domain/"]
+        RP["③ 仓储层 repositories/"]
+        DB["② 数据层 db/"]
+        SC["⑥ 契约层 schemas/"]
+        CO["① 内核层 core/"]
+
+        RT --> SV
+        RT --> RP
+        RT --> SC
+        SV --> RP
+        SV --> DM
+        RP --> DB
+        DB --> CO
+    end
+
+    DB --> DS[("SQLite / PostgreSQL")]
+```
+
+文字版依赖树（`←` 读作"被依赖"）：
+
+```
+core     ← db, routers, main            【无内部依赖】
+schemas  ← routers, main                【无内部依赖】
+domain   ← services, routers(少量)      【无内部依赖，只有同层互引】
+db       ← repositories, routers(少量), main
+repositories ← services, routers
+services ← routers, main
+routers  ← main
+```
+
+### 三条不变式
+
+| 不变式 | 为什么 |
+| --- | --- |
+| 依赖只能**自上而下**（接口 → 服务 → 仓储 → 数据），反向引用一律禁止 | 保证换数据库、换传输方式时改动范围可控 |
+| `domain/` **不得** import `db/` 或 `repositories/` | 它必须保持零 IO，才能被单独拿去做单元测试 |
+| `repositories/` **不得** import `services/` | 一旦反向，仓储层就会开始夹带业务规则 |
+
+`main.py` 是唯一例外：它处于最顶端，需要感知全部层才能完成装配。
+
+---
+
+## 四、一次请求怎么走
+
+### 写操作（以"新增流水"为例）
+
+```
+POST /api/transactions
+  │
+  ├─ routers/transactions.py   声明路由，TransactionIn 校验入参，Depends(get_repos) 拿仓储
+  │                            ⚠️ 不 try/except：异常由 main.py 统一翻译
+  ├─ services/ledger.py        _prepare_transaction() 校验业务规则 + 金额转最小单位整数
+  │                            repos.transactions.create() 落库
+  ├─ repositories/repos.py     统一 CRUD（不写 SQL）
+  ├─ db/engine.py              请求级会话；出栈时 commit，异常时 rollback
+  ├─ db/dialects.py            方言执行（upsert / 分片等跨库差异在这里被吃掉）
+  └─ services/serializers.py   ORM 对象 → 精确控制形状的 camelCase 字典
+```
+
+### 读操作（以"首屏快照"为例）
+
+```
+GET /api/state
+  ├─ routers/state.py          → services/state.py::build_state()
+  ├─ services/state.py         组织：调仓储取数 → 调 domain 计算 → serializers 整形
+  ├─ domain/balances.py        余额与净资产（后端唯一权威实现）
+  └─ domain/analytics.py       统计聚合（原先前端算，现已全量下沉）
+```
+
+**关键点**：`/api/state` 是前端唯一的"数据真相"来源——首屏拉一次，每次变更后再拉一次。
+
+---
+
+## 五、贯穿全栈的五条强约束
+
+改任何代码前请先确认没有违反这几条：
+
+| # | 约束 | 原因 |
+| --- | --- | --- |
+| 1 | **金额一律存最小单位整数**（`_minor`，×100）；汇率存 `_micro`（×1e6） | SQLite 没有原生 DECIMAL，浮点会引入误差；整数在两种库上都精确 |
+| 2 | **主键一律 `new_id(prefix)` 字符串**，不用数据库自增序列 | 两种库行为一致，导入导出能保留原始 ID |
+| 3 | **多值关系用关联表**，不存 JSON 数组 | 保证两种库下都能高效筛选 |
+| 4 | **业务逻辑只在后端**：余额、账单周期、分期计划、统计聚合 | 前端只做渲染 + 表单必填校验 + 展示格式化 |
+| 5 | **接口字段一律 camelCase**，前端不做字段映射 | 与迁移前 `app.js` 的数据结构保持一致 |
+
+---
+
+## 六、多数据库是怎么做到的
+
+切换数据库**只改 `backend/config.yaml` 的 `database.driver`**（`sqlite` | `postgresql`），
+或用环境变量 `LEDGER_DB_DRIVER` / `LEDGER_DB_URL` 覆盖。业务层代码一行都不用动。
+
+实现方式是把「与具体数据库相关的差异」全部收敛到 `app/db/dialects.py` 的 Backend 实现里，
+只处理**四类差异**：引擎参数、连接期设置（PRAGMA / search_path）、upsert 构造、批量分片大小。
+
+新增一款数据库（如 MySQL）= 继承 `DatabaseBackend` + 注册进 `BACKENDS`，
+**不需要碰 repositories / services / routers / domain**。
+
+详见 [db/README.md](../backend/app/db/README.md)。
+
+---
+
+## 七、前端如何对接
+
+| 部署方式 | 做法 |
+| --- | --- |
+| 同源（默认） | `config.yaml` 里 `server.serve_static: true`，后端顺带托管 `frontend/`，单进程部署 |
+| 分离 | `cors_origins` 填实际前端地址，前端设 `window.LEDGER_API_BASE` 指向后端 |
+
+前端只依赖两类接口：`GET /api/state`（数据真相）与 `GET /api/meta`（枚举与预设）。
+完整接口清单见 [routers/README.md](../backend/app/routers/README.md)。
+
+---
+
+## 八、新增功能该动哪几处
+
+### 场景 A：新增一个"写"接口
+
+1. `app/schemas/contracts.py` — 加入参模型，**并登记到 `app/schemas/__init__.py` 的导出清单**
+2. `app/services/ledger.py` — 加业务函数（校验 + 换算 + 落库 + 副作用）
+3. `app/services/serializers.py` — 如需新出参结构，加 `xxx_out()`
+4. `app/routers/xxx.py` — 加路由（找已有模块，不要新建文件）
+5. 若新建了 router 文件 → **必须去 `app/main.py` 的 `include_router` 登记**
+6. `tests/smoke_test.py` — 补断言
+
+### 场景 B：新增一张表 / 一个字段
+
+`app/db/models.py`（模型，金额字段记得 `_minor`、主键记得 `StrId`）
+→ `app/repositories/repos.py`（加 Repository 并挂到 `Repositories` 门面）
+→ 后续按场景 A 走。
+
+> 项目当前没有迁移工具，改表结构后需删除 `data/*.db` 让其重建（`seed.py` 会自动补齐基础数据）。
+
+### 场景 C：新增一个统计维度
+
+`app/domain/analytics.py`（纯函数算）→ `app/services/state.py`（组织成接口返回）
+→ `app/routers/settings_stats.py`（暴露）。
+注意：`domain/` 里不能出现任何数据库调用。
+
+---
+
+## 九、文档索引
+
+| 想了解 | 去看 |
+| --- | --- |
+| 后端怎么启动、怎么配、怎么测 | [backend/README.md](../backend/README.md) |
+| 组装根 `main.py` 做了什么 | [app/README.md](../backend/app/README.md) |
+| 配置项与环境变量、依赖注入 | [core/README.md](../backend/app/core/README.md) |
+| 数据表结构、金额存储约定、方言适配 | [db/README.md](../backend/app/db/README.md) |
+| 怎么查/增/改数据、仓储基类有哪些方法 | [repositories/README.md](../backend/app/repositories/README.md) |
+| 余额规则、账单周期、分期算法、统计口径 | [domain/README.md](../backend/app/domain/README.md) |
+| 写操作走哪条链、出参为什么不用 Pydantic | [services/README.md](../backend/app/services/README.md) |
+| 入参模型、camelCase 映射、PATCH 语义 | [schemas/README.md](../backend/app/schemas/README.md) |
+| 有哪些接口、路径和状态码 | [routers/README.md](../backend/app/routers/README.md) |
+| 冒烟测试覆盖了什么、怎么跑 | [tests/README.md](../backend/tests/README.md) |
+| 交互式接口文档 | 启动后访问 `http://127.0.0.1:8877/docs` |

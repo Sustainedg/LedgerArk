@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from ..deps import get_repos
+from ..core.deps import get_repos
 from ..repositories.repos import Repositories
 from ..schemas import StateImportIn
 from ..services import ledger, state

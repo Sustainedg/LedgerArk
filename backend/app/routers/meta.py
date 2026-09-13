@@ -9,7 +9,7 @@ import datetime as dt
 from fastapi import APIRouter, Depends, Query
 
 from ..db.engine import db
-from ..deps import get_repos
+from ..core.deps import get_repos
 from ..domain import catalog
 from ..domain.cycles import cycle_of
 from ..domain.installments import INTERVAL_LABELS

@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import settings
+from .core.config import settings
 from .db.engine import db
 from .repositories.base import RepositoryError
 from .routers import (

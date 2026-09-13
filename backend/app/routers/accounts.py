@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 
 from ..db.models import Transaction
-from ..deps import get_repos, patch_payload
+from ..core.deps import get_repos, patch_payload
 from ..domain.balances import compute_balances_minor
 from ..domain.cycles import cycle_of, next_cycle, previous_cycle
 from ..domain.money import from_minor

@@ -1,4 +1,8 @@
-"""FastAPI 依赖注入。"""
+"""FastAPI 依赖注入。
+
+本层只做「请求作用域对象的装配」：会话、仓储集合、PATCH 载荷解析，
+不承载任何业务判断。
+"""
 from __future__ import annotations
 
 from typing import Iterator
@@ -6,9 +10,9 @@ from typing import Iterator
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
-from .db.engine import db
-from .db.models import Setting
-from .repositories.repos import Repositories
+from ..db.engine import db
+from ..db.models import Setting
+from ..repositories.repos import Repositories
 
 
 def get_session() -> Iterator[Session]:

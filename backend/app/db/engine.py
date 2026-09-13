@@ -16,7 +16,7 @@ from typing import Iterator
 from sqlalchemy import Engine, create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..config import Settings, settings as default_settings
+from ..core.config import Settings, settings as default_settings
 from .base import Base
 from .dialects import DatabaseBackend, build_backend, resolve_backend
 
