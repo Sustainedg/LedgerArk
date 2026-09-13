@@ -97,6 +97,8 @@ class Setting(TimestampMixin, Base):
     base_currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
     theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
+    #: 结算汇率来源：mid（中间价），预留后续扩展（如 bank 牌价 / manual）
+    settlement_rate_source: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
 
     wallpaper_id: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     wallpaper_custom: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -110,6 +112,7 @@ class Setting(TimestampMixin, Base):
             "base_currency": "CNY",
             "theme": "light",
             "accent": "indigo",
+            "settlement_rate_source": "mid",
             "wallpaper_id": "none",
             "wallpaper_custom": None,
             "wallpaper_opacity": 0.78,
@@ -153,6 +156,10 @@ class Account(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("a_"))
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="debit")
+    #: 复式记账科目性质：asset | liability | equity | income | expense | fx
+    nature: Mapped[str] = mapped_column(String(16), nullable=False, default="asset", index=True)
+    #: 系统自动科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益），不面向用户列表
+    is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
     group_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("account_groups.id", ondelete="SET NULL"), nullable=True
@@ -201,7 +208,7 @@ class Transaction(TimestampMixin, Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("t_"))
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
-    #: expense | income | transfer
+    #: expense | income | transfer | exchange
     type: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
     account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
@@ -209,8 +216,15 @@ class Transaction(TimestampMixin, Base):
     to_account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
+    #: 原币金额（最小单位）
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 转入金额（最小单位），换汇 / 跨币种转账时用于记录目标币种金额
+    to_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    #: 结算汇率（原币 → 本位币，微单位 ×1e6）
+    rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
+    #: 本位币金额（最小单位），落库时按结算汇率折算
+    base_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     category: Mapped[str] = mapped_column(String(24), nullable=False, default="other")
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
@@ -279,6 +293,77 @@ class Installment(TimestampMixin, Base):
     tags: Mapped[list[Tag]] = relationship(secondary=installment_tags, lazy="selectin")
 
 
+# ------------------------------------------------------------------
+# 会计分录（复式记账框架）
+# ------------------------------------------------------------------
+class JournalEntry(TimestampMixin, Base):
+    """一笔业务对应的凭证头（借贷平衡的根）。"""
+
+    __tablename__ = "journal_entries"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("j_"))
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    #: 业务单据来源类型：transaction | initial | reconcile
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="transaction")
+    #: 业务单据 id（如 transactions.id），用于级联删除
+    source_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    lines: Mapped[list["JournalLine"]] = relationship(
+        back_populates="entry", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class JournalLine(Base):
+    """凭证分录行：一行 = 借或贷一个科目，携带原币与折本位币两个金额维度。"""
+
+    __tablename__ = "journal_lines"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("l_"))
+    entry_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: 会计科目
+    account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: debit | credit
+    direction: Mapped[str] = mapped_column(String(8), nullable=False, default="debit")
+    #: 原币（该行的记账币种）
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    #: 原币金额（最小单位，恒为正数，方向由 direction 表达）
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 折本位币金额（最小单位，带符号：借为正、贷为负，凭证内求和应≈0）
+    base_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 该行使用的汇率（微单位 ×1e6）
+    rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
+    #: 分类（费用 / 收入明细，透传 transaction.category）
+    category: Mapped[str] = mapped_column(String(24), nullable=True)
+
+    entry: Mapped["JournalEntry"] = relationship(back_populates="lines")
+
+    __table_args__ = (Index("ix_journal_lines_entry", "entry_id"),)
+
+
+# ------------------------------------------------------------------
+# 每日汇率中间价
+# ------------------------------------------------------------------
+class FxRate(Base):
+    """每日汇率中间价（1 单位外币 = rate 单位本位币，微单位 ×1e6）。
+
+    作为「结算汇率」默认数据源；后续可通过接口批量导入每日中间价。
+    """
+
+    __tablename__ = "fx_rates"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("fx_"))
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
+
+    __table_args__ = (Index("uq_fx_rates_currency_date", "currency", "date", unique=True),)
+
+
 ALL_TABLES = [
     Setting,
     Currency,
@@ -289,4 +374,7 @@ ALL_TABLES = [
     Transaction,
     Reconciliation,
     Installment,
+    JournalEntry,
+    JournalLine,
+    FxRate,
 ]

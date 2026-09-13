@@ -32,7 +32,7 @@ def _empty_to_none(value: Any) -> Any:
 #: 可空关联 ID：``''`` / ``null`` 都视为「无」
 OptionalId = Annotated[str | None, BeforeValidator(_empty_to_none)]
 
-TxType = Literal["expense", "income", "transfer"]
+TxType = Literal["expense", "income", "transfer", "exchange"]
 Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
@@ -145,7 +145,11 @@ class TransactionIn(CamelModel):
     account_id: OptionalId = None
     to_account_id: OptionalId = None
     amount: Decimal = Decimal("0")
+    #: 换汇 / 跨币种时的转入金额（目标币种，可选，缺省由后端按结算汇率折算）
+    to_amount: Decimal | None = None
     currency: CurrencyCode = "CNY"
+    #: 结算汇率（1 主币种 = rate 本位币），缺省按设置中的结算汇率来源解析（如中间价）
+    rate: Decimal | None = None
     category: str = Field(default="other", max_length=24)
     party_id: OptionalId = None
     tag_ids: list[str] = Field(default_factory=list)
@@ -167,7 +171,9 @@ class TransactionPatch(PatchModel):
     account_id: OptionalId = None
     to_account_id: OptionalId = None
     amount: Decimal | None = None
+    to_amount: Decimal | None = None
     currency: CurrencyCode | None = None
+    rate: Decimal | None = None
     category: str | None = Field(default=None, max_length=24)
     party_id: OptionalId = None
     tag_ids: list[str] | None = None
@@ -253,6 +259,27 @@ class SettingsPatch(PatchModel):
     theme: Theme | None = None
     accent: str | None = Field(default=None, max_length=16)
     wallpaper: WallpaperIn | None = None
+    #: 结算汇率来源，目前支持 "mid"（人民币/每日中间价），预留后续扩展
+    settlement_rate_source: str | None = Field(default=None, max_length=16)
+
+
+# ==================================================================
+# 每日汇率中间价
+# ==================================================================
+class FxRateIn(CamelModel):
+    currency: CurrencyCode
+    date: dt.date
+    #: 1 单位外币 = rate 单位本位币
+    rate: Decimal = Decimal("1")
+
+    @field_validator("currency")
+    @classmethod
+    def _upper(cls, value: str) -> str:
+        return value.strip().upper()
+
+
+class FxRatePatch(PatchModel):
+    rate: Decimal = Decimal("1")
 
 
 # ==================================================================

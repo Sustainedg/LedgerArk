@@ -16,9 +16,12 @@ from ..domain.catalog import (
     DEFAULT_GROUPS,
     DEFAULT_PARTIES,
     DEFAULT_TAGS,
+    SYSTEM_ACCOUNTS,
+    nature_for_type,
 )
+from ..domain.double_entry import base_minor
 from ..domain.installments import fee_rate_from_percent
-from ..domain.money import to_minor, to_micro
+from ..domain.money import from_micro, from_minor, to_minor, to_micro
 from ..repositories.repos import Repositories
 
 #: 示例流水（date, type, accountId, toAccountId, amount, currency, category, partyId, tagIds, note, installmentId）
@@ -96,7 +99,7 @@ SEED_RECONCILIATIONS: list[dict] = [
 # 引导
 # ------------------------------------------------------------------
 def seed_reference_data(repos: Repositories) -> None:
-    """写入基础目录（币种 / 分组 / 标签 / 交易对象），缺失则补。"""
+    """写入基础目录（币种 / 分组 / 标签 / 交易对象 / 系统科目），缺失则补。"""
     for cur in DEFAULT_CURRENCIES:
         if not repos.currencies.exists(cur["code"]):
             repos.currencies.create({
@@ -119,8 +122,27 @@ def seed_reference_data(repos: Repositories) -> None:
         if not repos.tags.exists(tag["id"]):
             repos.tags.create({"id": tag["id"], "name": tag["name"], "color": tag["color"]})
 
+    _ensure_system_accounts(repos)
+
     repos.settings.get_singleton()
     repos.session.flush()
+
+
+def _ensure_system_accounts(repos: Repositories) -> None:
+    """补齐系统科目（收入 / 费用 / 汇兑损益 / 期初权益）。"""
+    base = repos.settings.get_singleton().base_currency
+    for item in SYSTEM_ACCOUNTS:
+        if repos.accounts.exists(item["id"]):
+            continue
+        repos.accounts.create({
+            "id": item["id"],
+            "name": item["name"],
+            "type": item["type"],
+            "nature": item["nature"],
+            "is_system": True,
+            "currency": base,
+            "archived": False,
+        })
 
 
 def seed_demo_ledger(repos: Repositories) -> None:
@@ -133,6 +155,7 @@ def seed_demo_ledger(repos: Repositories) -> None:
                 "id": acc["id"],
                 "name": acc["name"],
                 "type": acc["type"],
+                "nature": nature_for_type(acc["type"]),
                 "currency": acc["currency"],
                 "group_id": acc["groupId"],
                 "initial_balance_minor": to_minor(acc["initialBalance"]),
@@ -176,13 +199,21 @@ def seed_demo_ledger(repos: Repositories) -> None:
         })
 
     for tx in SEED_TRANSACTIONS:
+        currency = tx.get("currency", "CNY")
+        cur = repos.currencies.get(currency)
+        rate_micro = int(cur.rate_micro) if cur else 1_000_000
+        amount_minor = to_minor(tx["amount"])
+        base_amount_minor = base_minor(amount_minor, rate_micro)
         repos.transactions.create({
             "date": dt.date.fromisoformat(tx["date"]),
             "type": tx["type"],
             "account_id": tx.get("accountId"),
             "to_account_id": tx.get("toAccountId"),
-            "amount_minor": to_minor(tx["amount"]),
-            "currency": tx.get("currency", "CNY"),
+            "amount_minor": amount_minor,
+            "to_amount_minor": 0,
+            "currency": currency,
+            "rate_micro": rate_micro,
+            "base_amount_minor": base_amount_minor,
             "category": tx.get("category", "other"),
             "party_id": tx.get("partyId"),
             "tag_ids": tx.get("tagIds", []),
@@ -213,10 +244,13 @@ def ensure_bootstrapped(session: Session) -> None:
       一旦用户建过账户，就绝不会再自动灌示例——顺带修掉了原版
       「清空数据后刷新页面示例数据又冒出来」的问题。
     """
+    from . import journaling
+
     repos = Repositories(session)
     seed_reference_data(repos)
 
-    if repos.accounts.count() == 0:
+    if len(repos.accounts.physical()) == 0:
         seed_demo_ledger(repos)
 
+    journaling.rebuild_journal(repos)
     session.flush()

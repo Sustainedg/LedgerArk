@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`_safe_url()` | Engine / 会话 / 事务 / 建表 / 健康检查 |
-| `models.py` | 9 张表 + 3 张关联表 | ORM 模型 |
+| `models.py` | 12 张表 + 3 张关联表 | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -32,15 +32,18 @@
 
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
-| `settings` | `Setting` | 单行表（`id` 固定为 1）：基准币种、主题、强调色、壁纸 |
+| `settings` | `Setting` | 单行表（`id` 固定为 1）：基准币种、结算汇率来源、主题、强调色、壁纸 |
 | `currencies` | `Currency` | 币种与汇率（`rate_micro`，缩放 1e6） |
 | `account_groups` | `AccountGroup` | 账户分组 |
-| `accounts` | `Account` | 账户：类型、初始余额、账单周期起止日、归档标记 |
+| `accounts` | `Account` | 账户：类型、科目性质（`nature`）、系统科目标记（`is_system`）、初始余额、账单周期起止日、归档标记 |
 | `tags` | `Tag` | 标签 |
 | `parties` | `Party` | 交易对象 |
-| `transactions` | `Transaction` | 流水：金额、币种、类型（支出/收入/转账）、关联账户 |
+| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇）、关联账户 |
 | `reconciliations` | `Reconciliation` | 对账记录：系统账面 vs 实际、差异、状态 |
 | `installments` | `Installment` | 分期计划：总额、期数、间隔、还款进度 |
+| `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |
+| `journal_lines` | `JournalLine` | 凭证分录行：科目、借贷方向、原币金额、本位币金额（带符号）、汇率、分类 |
+| `fx_rates` | `FxRate` | 每日汇率中间价：币种、日期、汇率（`rate_micro`），唯一约束 `(currency, date)` |
 | `transaction_tags` / `party_tags` / `installment_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**） |
 
 ---

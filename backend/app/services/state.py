@@ -19,6 +19,7 @@ from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label
 from ..domain.installments import due_soon, schedule, summary
 from ..domain.money import from_minor, round2
 from ..repositories.repos import Repositories
+from . import fx as fx_service
 from . import serializers as S
 
 STATE_VERSION = 2
@@ -38,8 +39,8 @@ def json_safe(fn):
 # 公共辅助
 # ------------------------------------------------------------------
 def rate_map(repos: Repositories) -> dict[str, int]:
-    """币种 -> 汇率（微单位）。"""
-    return {c.code: c.rate_micro for c in repos.currencies.list()}
+    """币种 -> 汇率（微单位），优先当日中间价，回退 Currency.rate。"""
+    return fx_service.mid_rate_map(repos)
 
 
 def currency_symbols(repos: Repositories) -> dict[str, str]:

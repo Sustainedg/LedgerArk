@@ -14,6 +14,7 @@
 - 账单周期推算
 - 分期还款计划推算
 - 统计聚合（月度趋势、分类占比、排行、结构分布）
+- 复式记账分录生成（借贷方向、移动加权平均账面汇率、汇兑损益演算）
 
 **不做**
 - 读写数据库（→ `repositories`）
@@ -31,7 +32,8 @@
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label` | 账单周期 |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
 | `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`top_categories_by_month` | 统计聚合 |
-| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`、`CATEGORY_PRESETS`、`DEFAULT_*`、`LIABILITY_TYPES`、`account_type_label`、`category_label` | 静态枚举与展示预设 |
+| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`SYSTEM_ACCOUNT_IDS`、`LIABILITY_TYPES`、`nature_for_type`、`is_liability_nature`、`account_type_label`、`category_label` | 静态枚举与展示预设、系统科目定义 |
+| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`base_minor`、`build_journal` | 复式记账分录生成与汇兑损益演算 |
 | `__init__.py` | — | 层说明 |
 
 ---
@@ -70,12 +72,33 @@
 原先全部在前端算（`renderMonthlyBars` / `renderCategoryDonut` / …），
 现已下沉到后端，前端只负责把返回数组画成图。配色常量 `CHART_PALETTE` 也在这里。
 
+### 复式记账（`double_entry.py`）
+
+每笔交易对应一张凭证（`JournalEntry`），内含若干借贷分录行（`JournalLine`）。
+
+**方向约定**：钱进账户 = 借（debit），钱出账户 = 贷（credit），与科目性质解耦。
+
+| 交易类型 | 借方 | 贷方 |
+| --- | --- | --- |
+| `income` | 账户 | `gl_income`（收入汇总） |
+| `expense` | `gl_expense`（费用汇总） | 账户 |
+| `transfer` | 转入账户 | 转出账户 |
+| `exchange` | 转入账户 + 汇兑损益（若有） | 转出账户 |
+
+**汇兑损益**：外币资产沿用移动加权平均账面汇率，换汇时账面价值与结算价值的差额
+由 `gl_fx`（汇兑损益）科目兜平——损失借记、收益贷记。
+
+**系统科目**（`catalog.SYSTEM_ACCOUNTS`）：
+`gl_income`（收入汇总）、`gl_expense`（费用汇总）、`gl_fx`（汇兑损益）、`gl_equity`（期初权益），
+随启动自动补齐，不面向用户列表。
+
 ---
 
 ## 依赖关系
 
 - **依赖**：仅标准库 + `decimal`，以及**同层内部**互相引用
-  （`analytics → balances, money`；`balances → catalog, money`；`installments → money`）
+  （`analytics → balances, money`；`balances → catalog, money`；`installments → money`；
+  `double_entry → money`）
 - **被依赖**：`services`、少数 `routers`（`meta` 取枚举，`accounts` 取周期）
 - **不变式**：**不得出现任何 `from ..db` / `from ..repositories` 导入**。
   一旦领域层开始读库，它就不再可单测了。

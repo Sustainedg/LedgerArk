@@ -19,13 +19,20 @@ from sqlalchemy import or_
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
 from ..domain.balances import compute_balances_minor, is_liability
-from ..domain.catalog import DEFAULT_CURRENCIES, DEFAULT_GROUPS, DEFAULT_TAGS
+from ..domain.catalog import (
+    DEFAULT_CURRENCIES,
+    DEFAULT_GROUPS,
+    DEFAULT_TAGS,
+    nature_for_type,
+)
+from ..domain.double_entry import base_minor
 from ..domain.installments import summary
-from ..domain.money import from_minor, to_minor, to_micro
+from ..domain.money import from_micro, from_minor, to_minor, to_micro
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
-from .seed import seed_demo_ledger, seed_reference_data
+from . import fx as fx_service
+from .seed import _ensure_system_accounts, seed_demo_ledger, seed_reference_data
 
 
 # ==================================================================
@@ -36,9 +43,11 @@ def create_account(repos: Repositories, payload: dict) -> dict:
     _ensure_currency(repos, payload.get("currency"))
     _ensure_group(repos, payload.get("group_id"))
 
+    account_type = payload.get("type") or "debit"
     account = repos.accounts.create({
         "name": payload["name"],
-        "type": payload.get("type") or "debit",
+        "type": account_type,
+        "nature": nature_for_type(account_type),
         "currency": payload.get("currency") or "CNY",
         "group_id": payload.get("group_id"),
         "initial_balance_minor": to_minor(payload.get("initial_balance") or 0),
@@ -48,6 +57,7 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         "cycle_start_day": _clamp(payload.get("cycle_start_day"), 1, 28, 1),
         "cycle_end_day": _clamp(payload.get("cycle_end_day"), 1, 31, 31),
     })
+    _rebuild_journal(repos)
     return S.account_out(account)
 
 
@@ -61,6 +71,8 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         _ensure_group(repos, data["group_id"])
     if "name" in data:
         _require(data["name"], "账户名不能为空")
+    if "type" in data:
+        data["nature"] = nature_for_type(data["type"])
     if "initial_balance" in data:
         data["initial_balance_minor"] = to_minor(data.pop("initial_balance"))
     if "cycle_start_day" in data:
@@ -71,6 +83,7 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         data["archived"] = bool(data["archived"])
 
     account = repos.accounts.update(account, data)
+    _rebuild_journal(repos)
     return S.account_out(account, balance=_balance_of(repos, account.id))
 
 
@@ -84,6 +97,7 @@ def delete_account(repos: Repositories, account_id: str) -> dict:
             tx.to_account_id = None
     repos.reconciliations.delete_where(Reconciliation.account_id == account_id)
     repos.accounts.delete(account)
+    _rebuild_journal(repos)
     return {"id": account_id, "deleted": True}
 
 
@@ -200,6 +214,7 @@ def create_currency(repos: Repositories, payload: dict) -> dict:
         "symbol": payload.get("symbol") or code,
         "rate_micro": to_micro(payload.get("rate") or 1),
     })
+    _rebuild_journal(repos)
     return S.currency_out(row)
 
 
@@ -212,6 +227,7 @@ def update_currency(repos: Repositories, code: str, payload: dict) -> dict:
             raise RepositoryError("汇率必须大于 0")
         data["rate_micro"] = to_micro(rate)
     row = repos.currencies.update(row, data)
+    _rebuild_journal(repos)
     return S.currency_out(row)
 
 
@@ -231,31 +247,48 @@ def delete_currency(repos: Repositories, code: str) -> dict:
 # 交易流水
 # ==================================================================
 def create_transaction(repos: Repositories, payload: dict) -> dict:
-    data = _prepare_transaction(repos, payload, partial=False)
+    data = _prepare_transaction(repos, payload)
     tx = repos.transactions.create(data)
+    _rebuild_journal(repos)
     return S.transaction_out(tx)
 
 
 def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
     tx = repos.transactions.get_or_404(tx_id, "交易")
-    current = S.transaction_out(tx)
-    merged = {**current, **{k: v for k, v in payload.items() if v is not None or k in payload}}
-    merged["date"] = payload.get("date", current["date"])
-    data = _prepare_transaction(repos, merged, partial=True)
+    merged: dict = {
+        "date": tx.date,
+        "type": tx.type,
+        "account_id": tx.account_id,
+        "to_account_id": tx.to_account_id,
+        "amount": from_minor(tx.amount_minor),
+        "to_amount": from_minor(tx.to_amount_minor) if tx.to_amount_minor else None,
+        "currency": tx.currency,
+        "rate": from_micro(tx.rate_micro),
+        "category": tx.category,
+        "party_id": tx.party_id,
+        "note": tx.note,
+        "installment_id": tx.installment_id,
+        "period_index": tx.period_index,
+        "tag_ids": [t.id for t in tx.tags],
+    }
+    merged.update(payload)
+    data = _prepare_transaction(repos, merged)
     tx = repos.transactions.update(tx, data)
+    _rebuild_journal(repos)
     return S.transaction_out(tx)
 
 
 def delete_transaction(repos: Repositories, tx_id: str) -> dict:
     tx = repos.transactions.get_or_404(tx_id, "交易")
     repos.transactions.delete(tx)
+    _rebuild_journal(repos)
     return {"id": tx_id, "deleted": True}
 
 
-def _prepare_transaction(repos: Repositories, payload: dict, *, partial: bool) -> dict:
-    """校验并转换交易入参。"""
+def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
+    """校验并转换交易入参（含结算汇率 / 本位币金额 / 换汇折算）。"""
     tx_type = payload.get("type") or "expense"
-    if tx_type not in {"expense", "income", "transfer"}:
+    if tx_type not in {"expense", "income", "transfer", "exchange"}:
         raise RepositoryError(f"未知交易类型：{tx_type}")
 
     account_id = payload.get("account_id")
@@ -268,15 +301,17 @@ def _prepare_transaction(repos: Repositories, payload: dict, *, partial: bool) -
     if amount_minor <= 0:
         raise RepositoryError("金额必须大于 0")
 
-    to_account_id = payload.get("to_account_id")
-    if tx_type == "transfer":
+    # 转入账户（转账 / 换汇）
+    to_account = None
+    to_account_id = None
+    if tx_type in {"transfer", "exchange"}:
+        to_account_id = payload.get("to_account_id")
         _require(to_account_id, "请选择转入账户")
         if to_account_id == account_id:
             raise RepositoryError("转入账户不能与转出账户相同")
-        if repos.accounts.get(to_account_id) is None:
+        to_account = repos.accounts.get(to_account_id)
+        if to_account is None:
             raise RepositoryError(f"转入账户不存在：{to_account_id}", 404)
-    else:
-        to_account_id = None
 
     party_id = payload.get("party_id")
     if party_id and repos.parties.get(party_id) is None:
@@ -286,16 +321,41 @@ def _prepare_transaction(repos: Repositories, payload: dict, *, partial: bool) -
     if installment_id and repos.installments.get(installment_id) is None:
         installment_id = None
 
-    currency = payload.get("currency") or account.currency
-    _ensure_currency(repos, currency)
-
     date_value = payload.get("date") or dt.date.today()
     if isinstance(date_value, str):
         date_value = dt.date.fromisoformat(date_value)
 
+    base_currency = repos.settings.get_singleton().base_currency
+
+    # 主币种：换汇以「转出币种」为主币种，其余以账户币种为准
+    if tx_type == "exchange":
+        currency = account.currency or base_currency
+        _ensure_currency(repos, currency)
+        if to_account is not None and to_account.currency == currency:
+            raise RepositoryError("换汇的转入币种需与转出币种不同")
+    else:
+        currency = payload.get("currency") or account.currency or base_currency
+        _ensure_currency(repos, currency)
+        if tx_type == "transfer" and to_account is not None and to_account.currency != currency:
+            raise RepositoryError("跨币种转账请使用换汇（exchange）类型")
+
+    # 结算汇率 -> 本位币金额
+    rate_micro = fx_service.resolve_settlement_rate(
+        repos, currency, date_value, explicit=payload.get("rate")
+    )
+    base_amount_minor = base_minor(amount_minor, rate_micro)
+
+    # 换汇的转入金额（目标币种）
+    to_amount_minor = 0
+    if tx_type == "exchange":
+        if payload.get("to_amount") is not None:
+            to_amount_minor = to_minor(payload.get("to_amount"))
+        else:
+            to_currency = to_account.currency if to_account is not None else base_currency
+            to_rate = fx_service.mid_rate_micro(repos, to_currency, date_value)
+            to_amount_minor = to_minor(from_minor(base_amount_minor) / from_micro(to_rate))
+
     tag_ids = payload.get("tag_ids")
-    if tag_ids is None and partial:
-        tag_ids = None  # 不修改
 
     data: dict = {
         "date": date_value,
@@ -303,7 +363,10 @@ def _prepare_transaction(repos: Repositories, payload: dict, *, partial: bool) -
         "account_id": account_id,
         "to_account_id": to_account_id,
         "amount_minor": amount_minor,
+        "to_amount_minor": to_amount_minor,
         "currency": currency,
+        "rate_micro": rate_micro,
+        "base_amount_minor": base_amount_minor,
         "category": payload.get("category") or "other",
         "party_id": party_id,
         "note": payload.get("note") or "",
@@ -391,13 +454,17 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
         f"差异 {symbol}{abs(from_minor(diff)):,.2f}）"
     )
 
+    rate_micro = fx_service.resolve_settlement_rate(repos, account.currency, recon.date)
     tx = repos.transactions.create({
         "date": recon.date,
         "type": tx_type,
         "account_id": account.id,
         "to_account_id": None,
         "amount_minor": abs(diff),
+        "to_amount_minor": 0,
         "currency": account.currency,
+        "rate_micro": rate_micro,
+        "base_amount_minor": base_minor(abs(diff), rate_micro),
         "category": "other",
         "party_id": None,
         "tag_ids": ["t_adj"] if repos.tags.exists("t_adj") else [],
@@ -405,6 +472,7 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
     })
     recon.status = "adjusted"
     repos.session.flush()
+    _rebuild_journal(repos)
 
     return {"reconciliation": S.reconciliation_out(recon), "transaction": S.transaction_out(tx)}
 
@@ -458,13 +526,17 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> di
     if row["fee"]:
         note += f"（含手续费 {symbol}{row['fee']:,.2f}）"
 
+    rate_micro = fx_service.resolve_settlement_rate(repos, inst.currency, dt.date.today())
     tx = repos.transactions.create({
         "date": dt.date.today(),
         "type": "expense",
         "account_id": inst.account_id,
         "to_account_id": None,
         "amount_minor": to_minor(row["total"]),
+        "to_amount_minor": 0,
         "currency": inst.currency,
+        "rate_micro": rate_micro,
+        "base_amount_minor": base_minor(to_minor(row["total"]), rate_micro),
         "category": inst.category or "other",
         "party_id": inst.party_id,
         "tag_ids": tag_ids,
@@ -478,6 +550,7 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> di
     if inst.paid_periods >= inst.periods:
         inst.status = "done"
     repos.session.flush()
+    _rebuild_journal(repos)
 
     return {
         "transaction": S.transaction_out(tx),
@@ -500,13 +573,17 @@ def settle_installment(repos: Repositories, inst_id: str) -> dict:
     total = sum((r["total"] for r in unpaid), Decimal("0"))
     symbol = _symbol(repos, inst.currency)
 
+    rate_micro = fx_service.resolve_settlement_rate(repos, inst.currency, dt.date.today())
     tx = repos.transactions.create({
         "date": dt.date.today(),
         "type": "expense",
         "account_id": inst.account_id,
         "to_account_id": None,
         "amount_minor": to_minor(total),
+        "to_amount_minor": 0,
         "currency": inst.currency,
+        "rate_micro": rate_micro,
+        "base_amount_minor": base_minor(to_minor(total), rate_micro),
         "category": inst.category or "other",
         "party_id": inst.party_id,
         "tag_ids": [t.id for t in inst.tags],
@@ -517,6 +594,7 @@ def settle_installment(repos: Repositories, inst_id: str) -> dict:
     inst.paid_periods = inst.periods
     inst.status = "done"
     repos.session.flush()
+    _rebuild_journal(repos)
 
     return {
         "transaction": S.transaction_out(tx),
@@ -636,6 +714,7 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
             data["wallpaper_blur"] = int(wp["blur"])
 
     row = repos.settings.update(row, data)
+    _rebuild_journal(repos)
     return S.settings_out(row)
 
 
@@ -659,6 +738,7 @@ def reset_to_demo(repos: Repositories) -> dict:
     seed_reference_data(repos)
     seed_demo_ledger(repos)
     repos.session.flush()
+    _rebuild_journal(repos)
     return {"reset": True}
 
 
@@ -682,7 +762,9 @@ def clear_all(repos: Repositories) -> dict:
         if not repos.tags.exists(tag["id"]):
             repos.tags.create(tag)
 
+    _ensure_system_accounts(repos)
     repos.session.flush()
+    _rebuild_journal(repos)
     return {"cleared": True, "kept": {
         "currencies": len(kept_currencies),
         "groups": len(kept_groups),
@@ -691,6 +773,7 @@ def clear_all(repos: Repositories) -> dict:
 
 def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
     """清空账本表。``keep_reference`` 为真时保留币种与分组。"""
+    repos.journal.clear_lines()
     repos.reconciliations.clear()
     repos.transactions.clear()
     repos.installments.clear()
@@ -790,10 +873,12 @@ def import_state(repos: Repositories, payload: dict) -> dict:
         group_id = acc.get("groupId")
         if group_id and not repos.groups.exists(group_id):
             group_id = None
+        acc_type = acc.get("type") or "debit"
         repos.accounts.create({
             "id": aid,
             "name": acc.get("name") or aid,
-            "type": acc.get("type") or "debit",
+            "type": acc_type,
+            "nature": nature_for_type(acc_type),
             "currency": (acc.get("currency") or "CNY").upper(),
             "group_id": group_id,
             "initial_balance_minor": to_minor(acc.get("initialBalance") or 0),
@@ -804,6 +889,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "cycle_end_day": _clamp(acc.get("cycleEndDay"), 1, 31, 31),
         })
 
+    _ensure_system_accounts(repos)
     repos.session.flush()
 
     # ---- 分期（先于流水，流水要引用它）----
@@ -855,14 +941,23 @@ def import_state(repos: Repositories, payload: dict) -> dict:
         if installment_id and installment_id not in valid_inst_ids:
             installment_id = None
 
+        currency = (tx.get("currency") or "CNY").upper()
+        cur = repos.currencies.get(currency)
+        rate_micro = int(cur.rate_micro) if cur else 1_000_000
+        amount_minor = to_minor(tx.get("amount") or 0)
+        base_amount_minor = base_minor(amount_minor, rate_micro)
+
         tx_rows.append({
             "id": tx.get("id") or new_id("t_"),
             "date": _as_date(tx.get("date")) or dt.date.today(),
             "type": tx.get("type") or "expense",
             "account_id": account_id,
             "to_account_id": to_account_id,
-            "amount_minor": to_minor(tx.get("amount") or 0),
-            "currency": (tx.get("currency") or "CNY").upper(),
+            "amount_minor": amount_minor,
+            "to_amount_minor": 0,
+            "currency": currency,
+            "rate_micro": rate_micro,
+            "base_amount_minor": base_amount_minor,
             "category": tx.get("category") or "other",
             "party_id": party_id,
             "note": tx.get("note") or "",
@@ -915,6 +1010,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             update_settings(repos, patch)
 
     repos.session.flush()
+    _rebuild_journal(repos)
     return {
         "imported": True,
         "recovered": {
@@ -985,3 +1081,10 @@ def _or_account_refs(account_id: str):
 
     return or_(Transaction.account_id == account_id,
                Transaction.to_account_id == account_id)
+
+
+def _rebuild_journal(repos: Repositories) -> None:
+    """清空并全量重建会计分录（含汇兑损益）。"""
+    from . import journaling
+
+    journaling.rebuild_journal(repos)

@@ -40,6 +40,8 @@ from .contracts import (
     TransactionIn,
     TransactionPatch,
     WallpaperIn,
+    FxRateIn,
+    FxRatePatch,
 )
 
 __all__ = [
@@ -72,4 +74,6 @@ __all__ = [
     "WallpaperIn",
     "SettingsPatch",
     "StateImportIn",
+    "FxRateIn",
+    "FxRatePatch",
 ]

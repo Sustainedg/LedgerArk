@@ -49,7 +49,7 @@
 | `CurrencyCode` | 1–8 字符 |
 | `HexColor` | `#RGB` 或 `#RRGGBB` |
 | `OptionalId` | 空字符串 → `None`（前端下拉框常传 `""` 表示"不选"） |
-| `TxType` / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
+| `TxType`（含 `exchange`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
 
 ## 模型清单
 
@@ -60,10 +60,11 @@
 | 标签 | `TagIn` | `TagPatch` |
 | 交易对象 | `PartyIn` | `PartyPatch` |
 | 币种 | `CurrencyIn` | `CurrencyPatch` |
-| 流水 | `TransactionIn` | `TransactionPatch` |
+| 流水 | `TransactionIn`（含 `rate`、`toAmount`） | `TransactionPatch` |
 | 对账 | `ReconciliationIn` | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
-| 设置 | `WallpaperIn` | `SettingsPatch` |
+| 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`） |
+| 汇率中间价 | `FxRateIn` | `FxRatePatch` |
 | 账本导入 | `StateImportIn` | — |
 
 ---

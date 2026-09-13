@@ -39,7 +39,7 @@ app/
 
 ```python
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations):
+               installments, reconciliations, fx_rates):
     app.include_router(module.router)
 
 # taxonomy.py 导出 4 个独立 router，没有 router 变量，需逐个挂

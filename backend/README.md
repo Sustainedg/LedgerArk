@@ -83,7 +83,7 @@ backend/
 │   ├── schemas/           # 契约层：请求体校验
 │   └── routers/           # 接口层：HTTP 路由
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（146 项断言）
+    └── smoke_test.py      # 接口冒烟测试（176 项断言）
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引。
@@ -104,7 +104,7 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878
 ```
 
-预期输出：`通过 146 项 / 失败 0 项`。
+预期输出：`通过 176 项 / 失败 0 项`。
 
 详情见 [tests/README.md](tests/README.md)。
 

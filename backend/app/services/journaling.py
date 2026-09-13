@@ -1,0 +1,47 @@
+"""会计分录重建编排（供服务层与引导逻辑共用，避免循环依赖）。"""
+from __future__ import annotations
+
+from ..db.base import new_id
+from ..db.models import JournalLine
+from ..domain.double_entry import build_journal
+from ..repositories.repos import Repositories
+from . import fx as fx_service
+
+
+def rebuild_journal(repos: Repositories) -> None:
+    """清空并全量重建会计分录（含汇兑损益）。
+
+    任何改变交易 / 账户 / 币种 / 基准币种的写操作后调用，保证分录与业务数据
+    一致；删除交易后其分录（含汇兑损益行）随之消失。
+    """
+    accounts = repos.accounts.list()
+    transactions = repos.transactions.list()
+    base_currency = repos.settings.get_singleton().base_currency
+    rate_map = fx_service.mid_rate_map(repos)
+
+    entries = build_journal(
+        accounts, transactions,
+        base_currency=base_currency, rate_map=rate_map,
+    )
+
+    repos.journal.clear_lines()
+    for item in entries:
+        entry = repos.journal.create({
+            "date": item["date"],
+            "source_type": "transaction",
+            "source_id": item["source_id"],
+            "description": item["description"],
+        })
+        for line in item["lines"]:
+            repos.session.add(JournalLine(
+                id=new_id("l_"),
+                entry_id=entry.id,
+                account_id=line["account_id"],
+                direction=line["direction"],
+                currency=line["currency"],
+                amount_minor=line["amount_minor"],
+                base_amount_minor=line["base_amount_minor"],
+                rate_micro=line["rate_micro"],
+                category=line["category"],
+            ))
+    repos.session.flush()

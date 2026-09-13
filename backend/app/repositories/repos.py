@@ -7,13 +7,16 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Sequence
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 
 from ..db.models import (
     Account,
     AccountGroup,
     Currency,
+    FxRate,
     Installment,
+    JournalEntry,
+    JournalLine,
     Party,
     Reconciliation,
     Setting,
@@ -142,6 +145,14 @@ class AccountRepository(BaseRepository):
 
     def find_by_name(self, name: str) -> Account | None:
         return self.find_one(name=name)
+
+    def physical(self) -> list[Account]:
+        """仅用户可见的实体账户（排除系统科目）。"""
+        return self.list(filters=[Account.is_system.is_(False)])
+
+    def system(self) -> list[Account]:
+        """系统科目（收入 / 费用 / 汇兑损益 / 期初权益）。"""
+        return self.list(filters=[Account.is_system.is_(True)])
 
     def usage_counts(self) -> dict[str, int]:
         """每个账户的流水条数（含转入）。"""
@@ -345,6 +356,68 @@ class InstallmentRepository(TaggedRepository):
 
 
 # ------------------------------------------------------------------
+# 会计分录（复式记账）
+# ------------------------------------------------------------------
+class JournalRepository(BaseRepository):
+    model = JournalEntry
+    default_order = "date"
+    default_order_desc = False
+
+    def clear_lines(self) -> None:
+        """清空全部分录行与凭证头（重建分录前调用）。"""
+        self.session.execute(delete(JournalLine))
+        self.session.execute(delete(JournalEntry))
+        self.session.flush()
+
+    def by_source(self, source_id: str) -> list[JournalEntry]:
+        return self.list(
+            filters=[JournalEntry.source_id == source_id],
+            order_by=[JournalEntry.date.asc()],
+        )
+
+    def delete_by_source(self, source_id: str) -> int:
+        """删除某业务单据对应的全部凭证（删除交易时级联清理汇兑损益）。"""
+        entries = self.session.execute(
+            select(JournalEntry.id).where(JournalEntry.source_id == source_id)
+        ).scalars().all()
+        for entry_id in entries:
+            self.session.execute(
+                delete(JournalLine).where(JournalLine.entry_id == entry_id)
+            )
+        result = self.session.execute(
+            delete(JournalEntry).where(JournalEntry.source_id == source_id)
+        )
+        return int(result.rowcount or 0)
+
+
+# ------------------------------------------------------------------
+# 每日汇率中间价
+# ------------------------------------------------------------------
+class FxRateRepository(BaseRepository):
+    model = FxRate
+    default_order = "date"
+    default_order_desc = True
+
+    def for_currency(self, currency: str, *, before: dt.date | None = None) -> list[FxRate]:
+        filters = [FxRate.currency == currency]
+        if before:
+            filters.append(FxRate.date <= before)
+        return self.list(filters=filters)
+
+    def latest(self, currency: str, *, before: dt.date | None = None) -> FxRate | None:
+        rows = self.for_currency(currency, before=before)
+        return rows[0] if rows else None
+
+    def upsert_rate(self, currency: str, date: dt.date, rate_micro: int) -> FxRate:
+        existing = self.find_one(currency=currency, date=date)
+        if existing is not None:
+            existing.rate_micro = rate_micro
+            self.session.flush()
+            return existing
+        return self.create({"currency": currency, "date": date, "rate_micro": rate_micro})
+
+
+# ------------------------------------------------------------------
 # 仓储集合：一次装配，随会话注入
 # ------------------------------------------------------------------
 class Repositories:
@@ -361,6 +434,8 @@ class Repositories:
         self.transactions = TransactionRepository(session, database)
         self.reconciliations = ReconciliationRepository(session, database)
         self.installments = InstallmentRepository(session, database)
+        self.journal = JournalRepository(session, database)
+        self.fx_rates = FxRateRepository(session, database)
 
     def commit(self) -> None:
         self.session.commit()
@@ -383,4 +458,6 @@ __all__ = [
     "TransactionRepository",
     "ReconciliationRepository",
     "InstallmentRepository",
+    "JournalRepository",
+    "FxRateRepository",
 ]

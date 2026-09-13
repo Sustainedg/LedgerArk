@@ -21,6 +21,7 @@ TRANSACTION_TYPES: list[dict] = [
     {"v": "expense", "lbl": "支出"},
     {"v": "income", "lbl": "收入"},
     {"v": "transfer", "lbl": "转账"},
+    {"v": "exchange", "lbl": "换汇"},
 ]
 
 #: 分类预设
@@ -196,6 +197,32 @@ DEFAULT_PARTIES: list[dict] = [
 
 #: 账户类型 -> 是否负债
 LIABILITY_TYPES: set[str] = {t["v"] for t in ACCOUNT_TYPES if t["liab"]}
+
+#: 系统科目（复式记账的损益 / 权益 / 汇兑损益兜底科目），随启动自动补齐
+SYSTEM_ACCOUNTS: list[dict] = [
+    {"id": "gl_income", "name": "收入汇总", "nature": "income", "type": "system"},
+    {"id": "gl_expense", "name": "费用汇总", "nature": "expense", "type": "system"},
+    {"id": "gl_fx", "name": "汇兑损益", "nature": "fx", "type": "system"},
+    {"id": "gl_equity", "name": "期初权益", "nature": "equity", "type": "system"},
+]
+
+#: 系统科目 ID -> nature（供分录生成快速查找）
+SYSTEM_ACCOUNT_IDS: dict[str, str] = {a["id"]: a["nature"] for a in SYSTEM_ACCOUNTS}
+
+
+def nature_for_type(account_type: str | None) -> str:
+    """由账户 type 推导复式记账科目性质。"""
+    if (account_type or "") in LIABILITY_TYPES:
+        return "liability"
+    return "asset"
+
+
+ASSET_NATURES: set[str] = {"asset"}
+LIABILITY_NATURES: set[str] = {"liability"}
+
+
+def is_liability_nature(nature: str | None) -> bool:
+    return (nature or "") in LIABILITY_NATURES
 
 
 def account_type_label(value: str) -> str:

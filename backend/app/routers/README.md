@@ -32,13 +32,14 @@
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
 | `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies`**（4 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies` |
 | `settings_stats.py` | **`settings_router` / `analytics_router`**（2 个） | `/api/settings`、`/api`（analytics） |
+| `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。
 
 ---
 
-## 接口总览（35 条）
+## 接口总览（38 条）
 
 ### meta · 元数据
 
@@ -113,10 +114,18 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET / PATCH | `/api/settings` | 读取 / 更新全局设置（主题、强调色、壁纸、基准币种） |
+| GET / PATCH | `/api/settings` | 读取 / 更新全局设置（主题、强调色、壁纸、基准币种、结算汇率来源） |
 | GET | `/api/dashboard` | 总览页聚合 |
 | GET | `/api/stats?period=year` | 统计页聚合 |
 | GET | `/api/net-worth?date=` | 净资产明细 |
+
+### fx_rates · 每日汇率中间价
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/fx-rates` | 查询中间价（可按币种 / 日期范围筛选） |
+| PUT | `/api/fx-rates/{currency}/{date}` | 写入 / 更新单日中间价（upsert） |
+| POST | `/api/fx-rates` | 批量写入中间价 |
 
 ---
 

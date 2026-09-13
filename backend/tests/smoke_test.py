@@ -64,6 +64,8 @@ check("健康检查", call("GET", "/api/health", expect=200)[0] == 200)
 _, meta = call("GET", "/api/meta", expect=200)
 check("元数据含分类预设", isinstance(meta, dict) and "categories" in meta)
 check("元数据含账户类型", isinstance(meta, dict) and len(meta.get("accountTypes", [])) == 7)
+check("元数据含交易类型（含换汇）",
+      isinstance(meta, dict) and len(meta.get("transactionTypes", [])) == 4)
 _, dbinfo = call("GET", "/api/db/info", expect=200)
 check("数据库后端为 sqlite", isinstance(dbinfo, dict) and dbinfo.get("driver") == "sqlite")
 print(f"  数据库: {dbinfo.get('backend')} / 能力: {dbinfo.get('capabilities')}")
@@ -80,7 +82,12 @@ check("含 10 类顶层字段",
 acc_count = len(state["accounts"])
 tx_count = len(state["transactions"])
 print(f"  账户 {acc_count} 个 / 流水 {tx_count} 条 / 分期 {len(state['installments'])} 个")
-check("示例数据已灌入", acc_count == 9 and tx_count > 30)
+check("示例数据已灌入", acc_count == 13 and tx_count > 30)
+check("账户含 nature 字段", all("nature" in a for a in state["accounts"]))
+check("交易含 rate/baseAmount 字段",
+      all("rate" in t and "baseAmount" in t for t in state["transactions"]))
+check("设置含 settlementRateSource",
+      "settlementRateSource" in state.get("settings", {}))
 
 # 手工核对一个账户余额，验证后端算法
 acct = next(a for a in state["accounts"] if a["id"] == "a_cmb")
@@ -211,7 +218,77 @@ check("转入方余额增加",
       f"{acc_x['balance']} vs {expected_bal + 500}")
 
 # ==================================================================
-section("7. 业务校验（应被拒绝）")
+section("7. 换汇交易与汇兑损益")
+# ==================================================================
+# 创建一个 GBP 账户用于换汇测试
+_, gbp_acc = call("POST", "/api/accounts", {
+    "name": "英镑测试账户", "type": "debit", "currency": "GBP",
+    "groupId": "g_foreign", "initialBalance": 500, "icon": "£",
+}, expect=201)
+gbp_id = gbp_acc["id"]
+check("英镑账户 nature 为 asset", gbp_acc["nature"] == "asset")
+
+# 换汇：从美元账户换到英镑账户
+_, exch = call("POST", "/api/transactions", {
+    "type": "exchange", "accountId": "a_usd", "toAccountId": gbp_id,
+    "amount": 100, "currency": "USD", "toAmount": 78,
+    "rate": 7.18, "date": "2026-09-13", "note": "美元换英镑",
+}, expect=201)
+check("换汇交易创建成功", exch["type"] == "exchange")
+check("换汇交易含 toAmount", exch["toAmount"] == 78.0, str(exch["toAmount"]))
+check("换汇交易含 rate", abs(exch["rate"] - 7.18) < 0.01, str(exch["rate"]))
+check("换汇交易含 baseAmount", exch["baseAmount"] > 0, str(exch["baseAmount"]))
+print(f"  换汇: {exch['amount']} USD -> {exch['toAmount']} GBP, base={exch['baseAmount']}")
+
+# 换汇必须跨币种
+_, same_cur = call("POST", "/api/transactions", {
+    "type": "exchange", "accountId": "a_cmb", "toAccountId": "a_alipay",
+    "amount": 100, "currency": "CNY", "date": "2026-09-13",
+}, expect=400)
+check("同币种换汇被拒", same_cur is not None)
+
+# 跨币种转账被拒（应用 exchange）
+_, cross_transfer = call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": "a_usd", "toAccountId": "a_cmb",
+    "amount": 100, "currency": "USD", "date": "2026-09-13",
+}, expect=400)
+check("跨币种转账被拒", cross_transfer is not None)
+
+# ==================================================================
+section("7b. 每日汇率中间价接口")
+# ==================================================================
+_, fx_list = call("GET", "/api/fx-rates", expect=200)
+check("中间价列表（初始为空）", isinstance(fx_list, list))
+print(f"  当前中间价记录: {len(fx_list)} 条")
+
+# 写入单日中间价
+_, fx_put = call("PUT", "/api/fx-rates/USD/2026-09-13", {"rate": 7.20}, expect=200)
+check("写入单日中间价", fx_put["currency"] == "USD" and abs(fx_put["rate"] - 7.20) < 0.01)
+check("中间价日期正确", fx_put["date"] == "2026-09-13")
+print(f"  写入 USD 2026-09-13 中间价: {fx_put['rate']}")
+
+# 更新同一天中间价（upsert）
+_, fx_put2 = call("PUT", "/api/fx-rates/USD/2026-09-13", {"rate": 7.25}, expect=200)
+check("更新同日中间价（upsert）", abs(fx_put2["rate"] - 7.25) < 0.01)
+
+# 按币种筛选
+_, fx_usd = call("GET", "/api/fx-rates?currency=USD", expect=200)
+check("按币种筛选中间价", len(fx_usd) >= 1 and all(r["currency"] == "USD" for r in fx_usd))
+
+# 批量写入
+_, fx_batch = call("POST", "/api/fx-rates", [
+    {"currency": "EUR", "date": "2026-09-13", "rate": 7.80},
+    {"currency": "HKD", "date": "2026-09-13", "rate": 0.93},
+], expect=201)
+check("批量写入中间价", fx_batch["upserted"] == 2)
+print(f"  批量写入 {fx_batch['upserted']} 条")
+
+_, fx_list2 = call("GET", "/api/fx-rates", expect=200)
+check("中间价列表已增长", len(fx_list2) >= 3, str(len(fx_list2)))
+print(f"  中间价记录增至: {len(fx_list2)} 条")
+
+# ==================================================================
+section("8. 业务校验（应被拒绝）")
 # ==================================================================
 bad_cases = [
     ("金额为 0", "POST", "/api/transactions",
@@ -245,7 +322,7 @@ for label, method, path, body, expect in bad_cases:
     check(f"校验：{label}", status == expect, f"实际 {status}")
 
 # ==================================================================
-section("8. 分组 / 标签 / 对象 / 币种")
+section("9. 分组 / 标签 / 对象 / 币种")
 # ==================================================================
 _, grp = call("POST", "/api/groups", {"name": "冒烟分组", "color": "#123456", "sort": 9}, expect=201)
 check("分组新建", grp["name"] == "冒烟分组")
@@ -272,7 +349,7 @@ _, taglist = call("GET", "/api/tags", expect=200)
 check("标签列表含使用次数", all("usageCount" in t for t in taglist))
 
 # ==================================================================
-section("9. 分期计划")
+section("10. 分期计划")
 # ==================================================================
 _, inst = call("POST", "/api/installments", {
     "name": "冒烟分期", "accountId": new_acc, "partyId": party["id"],
@@ -310,7 +387,7 @@ check("状态切换回 active", toggled["status"] == "active")
 check("重复结清被拒", call("POST", f"/api/installments/{inst_id}/settle")[0] == 400)
 
 # ==================================================================
-section("10. 对账")
+section("11. 对账")
 # ==================================================================
 _, recon = call("POST", "/api/reconciliations", {
     "accountId": "a_cmb", "date": "2026-09-30",
@@ -327,7 +404,7 @@ check("调整流水带对账调整标签", adjusted["transaction"]["tagIds"] == 
 print(f"  调整流水金额 {adjusted['transaction']['amount']} 类型 {adjusted['transaction']['type']}")
 
 # ==================================================================
-section("11. 设置")
+section("12. 设置")
 # ==================================================================
 _, s1 = call("PATCH", "/api/settings", {"theme": "dark", "accent": "forest"}, expect=200)
 check("主题更新", s1["theme"] == "dark" and s1["accent"] == "forest")
@@ -338,9 +415,11 @@ _, s3 = call("PATCH", "/api/settings", {"baseCurrency": "USD"}, expect=200)
 check("基准币种切换", s3["baseCurrency"] == "USD")
 _, s4 = call("PATCH", "/api/settings", {"baseCurrency": "CNY"}, expect=200)
 check("基准币种切回", s4["baseCurrency"] == "CNY")
+check("设置含 settlementRateSource", "settlementRateSource" in s4)
+check("默认结算汇率来源为 mid", s4["settlementRateSource"] == "mid")
 
 # ==================================================================
-section("12. 导出 / 导入")
+section("13. 导出 / 导入")
 # ==================================================================
 _, exported = call("GET", "/api/state/export", expect=200)
 check("导出含格式标记", exported.get("format") == "ledger-json")
@@ -357,12 +436,12 @@ check("导入后账户数量一致", len(after["accounts"]) == len(exported["acc
 print(f"  往返导入后：{len(after['accounts'])} 账户 / {len(after['transactions'])} 流水")
 
 # ==================================================================
-section("13. 清空与重置")
+section("14. 清空与重置")
 # ==================================================================
 _, cleared = call("POST", "/api/state/clear", expect=200)
 check("清空成功", cleared.get("cleared") is True)
 _, empty = call("GET", "/api/state", expect=200)
-check("清空后无账户", len(empty["accounts"]) == 0)
+check("清空后仅剩系统科目", len(empty["accounts"]) == 4)
 check("清空后保留币种", len(empty["currencies"]) >= 8, str(len(empty["currencies"])))
 check("清空后保留分组（默认 4 个 + 测试新增的）",
       len(empty["groups"]) >= 4, str(len(empty["groups"])))
@@ -373,12 +452,12 @@ print(f"  清空后：账户 {len(empty['accounts'])} / 流水 {len(empty['trans
 _, reset = call("POST", "/api/state/reset-demo", expect=200)
 check("重置为示例数据", reset.get("reset") is True)
 _, demo = call("GET", "/api/state", expect=200)
-check("重置后账户恢复到 9 个", len(demo["accounts"]) == 9, str(len(demo["accounts"])))
+check("重置后账户恢复到 13 个（9 实体 + 4 系统）", len(demo["accounts"]) == 13, str(len(demo["accounts"])))
 check("重置后流水恢复", len(demo["transactions"]) >= 38, str(len(demo["transactions"])))
 print(f"  重置后：{len(demo['accounts'])} 账户 / {len(demo['transactions'])} 流水")
 
 # ==================================================================
-section("14. 静态前端托管")
+section("15. 静态前端托管")
 # ==================================================================
 browser_ok = call("GET", "/", quiet=True)[0]
 check("根路径返回前端页面（若 frontend/ 存在）", browser_ok in (200, 404), str(browser_ok))

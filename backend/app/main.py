@@ -22,6 +22,7 @@ from .db.engine import db
 from .repositories.base import RepositoryError
 from .routers import (
     accounts,
+    fx_rates,
     installments,
     meta,
     reconciliations,
@@ -90,7 +91,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # 路由装配
 # ------------------------------------------------------------------
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations):
+               installments, reconciliations, fx_rates):
     app.include_router(module.router)
 
 # 基础目录：分组 / 标签 / 交易对象 / 币种（一个模块内多个子路由）
