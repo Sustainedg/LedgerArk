@@ -33,8 +33,8 @@
 | --- | --- | --- |
 | `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`*_installment`（分期 CRUD）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`complete_reconciliation`（账单周期对账：逐笔核对标记 + 本期对账记录，幂等）、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_to_date`、`_rebuild_journal` |
 | `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`STATE_VERSION` |
-| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/`reconciledAt`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`installment_detail_out`（分期明细，列表与详情共用）、`decimal_payload` |
-| `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts` |
+| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`/`parentId`/`depth`/`hasChildren`/`metaData`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/`reconciledAt`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`installment_detail_out`（分期明细，列表与详情共用）、`decimal_payload` |
+| `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts`、`seed_account_tree`、`retire_legacy_accounts` |
 | `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、`mid_rate_map`、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
 | `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`） |
 | `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`） |
@@ -68,6 +68,19 @@
 
 `seed.py` 对应迁移前的 `app.js` 的 `defaultDB` / `seedTransactions` /
 `seedInstallments` / `seedReconciliations`，保证老用户升级后看到的示例数据不变。
+
+**两个例外：下面两处不是「仅对空库生效」，而是每次启动都跑的幂等修补**，
+专门消化「分类 = 账户」改造前就存在的老库（真实库上两条都命中过）：
+
+* `retire_legacy_accounts()` —— 归档 `gl_income` / `gl_expense`。它们不再参与任何分录，
+  留着会在账户页「系统科目」分组里变成点不开也删不掉的历史残留。
+  **只归档不删除**：万一哪个库还有指向它们的分录行，删了会把试算平衡打歪。
+* `seed_account_tree()` 里的**根科目标记回填** —— 老库的五个根先于 `meta_data.root`
+  存在，创建分支会 `continue` 跳过它们；结果它们既没有标记、又没有子节点，
+  按「叶子」判据被 `state._is_funding()` 当成真实账户，侧栏凭空多出「资产 / 负债」两条。
+
+> 教训：任何「靠创建时打的标记来识别」的行，都必须配一条**回填**路径，
+> 否则它只对新建库成立，老库一升级就漏。
 
 ### 4. 汇兑损益：分录是唯一真相，但要有人去读
 
@@ -114,8 +127,9 @@
    `closing.assert_period_open(repos, *dates)`，它是**唯一入口**。所有会改动某一天账务的
    写路径都得调它：新增 / 修改 / 删除 / 批量删除 / 恢复流水、对账生成调整流水、
    分期记一笔 / 提前结清。**漏掉任一处，用户就能改到已封存的月份，结账单与分录静默分叉**。
-2. **结转损益** —— 把 `gl_income` / `gl_expense` / `gl_fx` 的余额结到 `gl_closing`，
-   使损益类科目在期末归零。
+2. **结转损益** —— 把**全部损益类科目**（收入 / 支出两棵科目树的每个叶子 + `gl_fx`）
+   的余额结到 `gl_closing`，使损益类科目在期末归零。
+   （`gl_income` / `gl_expense` 已退役，不再是结转对象。）
 
 关键设计：**结转凭证不单独维护，而是分录全量重建的派生物**。
 `domain/closing.py` 读「哪些期间已结账」，据此在重建时追加 / 不追加结转凭证；
@@ -168,7 +182,7 @@
 
 `purge` 顺手清 `fx_rates` 是有意的：它是净资产重估的唯一真相源，留着旧汇率却没有任何流水，
 统计页会凭空多出一段无主的历史汇兑损益。清完必须立刻 `seed_reference_data()` 重建默认目录与
-系统科目 —— 分录要有对手方科目，否则下一次写流水就因为找不到 `gl_income` 而炸。
+系统科目 —— 分录要有对手方科目，否则下一次写流水就因为找不到 `gl_equity` 而炸。
 
 ### 8. 对账拆成两件东西：**逐笔核对标记** 与 **对账记录**
 

@@ -39,12 +39,13 @@ from .double_entry import (
     CLOSING_PREFIX,
     CREDIT,
     DEBIT,
+    FALLBACK_EXPENSE,
+    FALLBACK_INCOME,
     GL_CLOSING,
-    GL_EXPENSE,
     GL_FX,
-    GL_INCOME,
     exchange_gain_minor,
     line,
+    pnl_account_id,
 )
 
 #: 会计期间格式：自然月 ``YYYY-MM``
@@ -92,6 +93,17 @@ def _empty_bucket() -> dict:
     return {key: 0 for key in _BUCKETS}
 
 
+def _accumulate(bucket: dict, account_id: str, signed_minor: int) -> None:
+    """往某个期间桶里累加**单个损益科目**的发生额。
+
+    ``signed_minor`` 用**分录原始符号**（借正贷负）：收入科目的对手腿是贷方记
+    ``-amount``，支出科目的对手腿是借方记 ``+amount``。结转时取反即可对冲，
+    不需要知道这个科目到底是收入还是支出。
+    """
+    accounts = bucket.setdefault("accounts", {})
+    accounts[account_id] = accounts.get(account_id, 0) + signed_minor
+
+
 def schedule(
     accounts: Sequence,
     transactions: Iterable,
@@ -128,7 +140,13 @@ def schedule(
     flows: dict[str, dict] = {}
 
     def slot(period: str) -> dict:
-        return flows.setdefault(period, {**_empty_bucket(), "count": 0})
+        bucket = flows.setdefault(period, _empty_bucket())
+        # 结转凭证必须**逐科目**出。以前「只给 gl_income / gl_expense 各来一行」
+        # 那条规则在分类成树之后就不成立了 —— 现在每一笔流水挂在各自的分类科目上，
+        # 少转任何一个科目，试算平衡表就会永久挂着残额。
+        bucket.setdefault("count", 0)
+        bucket.setdefault("accounts", {})
+        return bucket
 
     for tx in transactions:
         bucket = slot(period_of(tx.date))
@@ -136,8 +154,12 @@ def schedule(
         amount = int(tx.base_amount_minor or 0)
         if tx.type == INCOME:
             bucket["income"] += amount
+            _accumulate(bucket, pnl_account_id(
+                tx, account_map, "income", FALLBACK_INCOME), -amount)
         elif tx.type == EXPENSE:
             bucket["expense"] += amount
+            _accumulate(bucket, pnl_account_id(
+                tx, account_map, "expense", FALLBACK_EXPENSE), amount)
         elif tx.type == EXCHANGE:
             # 兑币的损益在 gl_fx 上：正 = 收益（贷）、负 = 损失（借）
             gain = exchange_gain_minor(
@@ -157,12 +179,16 @@ def schedule(
         slot(period)
 
     pending = _empty_bucket()
+    pending["accounts"] = {}
     pending_periods: list[str] = []
     out: list[dict] = []
     for period in sorted(flows):
         bucket = flows[period]
         for key in _BUCKETS:
             pending[key] += bucket[key]
+        for acc_id, signed in bucket.get("accounts", {}).items():
+            accounts = pending.setdefault("accounts", {})
+            accounts[acc_id] = accounts.get(acc_id, 0) + signed
         if bucket["count"]:
             pending_periods.append(period)
         start, end = period_bounds(period)
@@ -180,12 +206,16 @@ def schedule(
         }
         if item["closed"]:
             item["carry"] = {key: pending[key] for key in _BUCKETS}
+            #: 累计未结转的**逐科目**发生额（分录原始符号），供 entries_from_schedule
+            #: 生成一张「每个非零损益科目一行」的结转凭证。
+            item["carry"]["accounts"] = dict(pending.get("accounts", {}))
             # 结转额 ≠ 本期发生额 => 之前有期间没结账，这次一并结转了
             item["sweepsEarlier"] = any(
                 item["carry"][key] != bucket[key] for key in _BUCKETS
             )
             item["sweptPeriods"] = [p for p in pending_periods if p != period]
             pending = _empty_bucket()
+            pending["accounts"] = {}
             pending_periods = []
         out.append(item)
     return out
@@ -217,47 +247,64 @@ def entries_from_schedule(
 ) -> list[dict]:
     """把结转计划变成凭证（``source_type="closing"``）。
 
-    一张凭证四类行，全部折本位币、汇率恒为 1：
+    **每个非零损益科目一行**，把它的累计余额对冲成 0，最后用差额（即本期利润）
+    打进 ``gl_closing``：
 
-    ==============  ======  ==========================  ==========================
-    科目            方向    借贷金额                    作用
-    ==============  ======  ==========================  ==========================
-    gl_income       借      +本期收入累计                对冲原来贷方的收入余额
-    gl_expense      贷      −本期费用累计                对冲原来借方的费用余额
-    gl_fx           看符号   ±汇兑损益净额               对冲原来方向相反的汇兑损益
-    gl_closing      看符号   差额                       利润进权益（贷方 = 增加）
-    ==============  ======  ==========================  ==========================
+    ======================  =====  =============================  ===================
+    科目                    方向    金额                          作用
+    ======================  =====  =============================  ===================
+    各收入叶子科目          借      各自的累计贷方发生额            对冲贷方余额
+    各支出叶子科目          贷      各自的累计借方发生额            对冲借方余额
+    gl_fx                  看符号   ±汇兑损益净额                  对冲汇兑损益
+    gl_closing             看符号   差额                           利润进权益
+    ======================  =====  =============================  ===================
 
-    借贷必然自平：前三条之和 = 本期损益，第四条取它的相反数。
-    三个金额全为 0 的期间不生成凭证（空凭证只会污染凭证明细页）。
+    为什么必须逐科目、而不能再像从前那样「收支各一行」：
+    分类升级成科目树之后，每笔流水都挂在**各自的**分类科目上。只转两个汇总科目，
+    那些叶子科目的余额就永远留在账上 —— 不报错，只是试算平衡表挂着一条又一条
+    历史残额，结账也就失去了「本期归零」的意义。
+
+    父科目不需要单独结转：它们自身不装钱（见 ``domain/hierarchy``），
+    累计发生额恒为 0，自然被 ``if not signed: continue`` 跳过。
+
+    借贷必然自平：所有科目行之和 + fx 行 + 差额行 = 0。
+    金额全为 0 的期间不生成凭证（空凭证只会污染凭证明细页）。
     """
     out: list[dict] = []
     for item in schedule_rows:
         carry = item.get("carry")
         if not carry:
             continue
-        income = int(carry.get("income", 0))
-        expense = int(carry.get("expense", 0))
+        per_account = {k: int(v) for k, v in (carry.get("accounts") or {}).items()}
         fx = int(carry.get("fxGain", 0)) - int(carry.get("fxLoss", 0))
-        if not (income or expense or fx):
+        if not (per_account or fx):
             continue
 
         lines: list[dict] = []
-        if income:
-            lines.append(line(GL_INCOME, DEBIT, base_currency, income,
-                              income, BASE_RATE_MICRO))
-        if expense:
-            lines.append(line(GL_EXPENSE, CREDIT, base_currency, expense,
-                              -expense, BASE_RATE_MICRO))
+        swung = 0
+        # 排序保证同一期间的结转凭证行序稳定 —— 凭证本身容忍乱序，但重建分录时
+        # 每次行序不同，凭证明细页就会产生一堆没有意义的 diff。
+        for account_id in sorted(per_account):
+            signed = per_account[account_id]
+            if not signed:
+                continue
+            # 取反对冲：原来借方(+)的改为贷方，原来贷方(-)的改为借方
+            direction = DEBIT if signed < 0 else CREDIT
+            lines.append(line(account_id, direction, base_currency,
+                              abs(signed), -signed, BASE_RATE_MICRO))
+            swung += -signed
+
         if fx:
             # gl_fx 原来的符号是「收益贷记」，结转必须反过来：收益时借记
             direction = DEBIT if fx > 0 else CREDIT
             amount = abs(fx)
             lines.append(line(GL_FX, direction, base_currency, amount,
                               amount if fx > 0 else -amount, BASE_RATE_MICRO))
+            swung += fx
 
-        profit = income - expense + fx
-        equity_signed = -profit
+        # 本期利润：收入 − 支出 + 汇兑损益，落到权益
+
+        equity_signed = -swung
         if equity_signed:
             direction = DEBIT if equity_signed > 0 else CREDIT
             lines.append(line(GL_CLOSING, direction, base_currency,

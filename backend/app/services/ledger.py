@@ -19,7 +19,7 @@ from sqlalchemy import or_
 
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
-from ..domain.balances import compute_balances_minor, is_liability
+from ..domain.balances import compute_balances_minor, is_liability_nature
 from ..domain.catalog import (
     DEFAULT_CURRENCIES,
     DEFAULT_GROUPS,
@@ -41,18 +41,85 @@ from .seed import _ensure_system_accounts, seed_demo_ledger, seed_reference_data
 # ==================================================================
 # 账户
 # ==================================================================
+def _ensure_parent(repos: Repositories, parent_id: str | None) -> str | None:
+    """校验父科目存在且可以承载子节点，返回清洗后的 id（空一律归一成 ``None``）。"""
+    if not parent_id:
+        return None
+    parent = repos.accounts.get(parent_id)
+    if parent is None:
+        raise RepositoryError(f"父科目不存在：{parent_id}", 400)
+    if parent.is_system:
+        raise RepositoryError("不能把科目挂到系统科目下", 400)
+    _guard_no_postings(repos, parent)
+    return parent.id
+
+
+def _guard_no_postings(repos: Repositories, parent) -> None:
+    """给一个科目添加子科目之前，它自己必须**一笔流水都没有**。
+
+    这是整套叶子口径的地基。「只有叶子能装钱」与「汇总只加叶子」是同一枚硬币
+    的两面：一旦某个有流水的科目下面长出了子节点，它就从叶子变成了父节点，
+    而净资产 / 统计的取数集合是**按叶子算的** —— 于是它名下的历史流水会
+    凭空消失 —— 不报错，只是净资产悄悄少了一块。
+
+    与其在每一处汇总里为「父节点自身的 Water 分子」打补丁，不如在写入前
+    把这个状态拦掉：挂子节点前先把已有流水挪走。
+    """
+    used = repos.accounts.usage_counts().get(parent.id, 0)
+    # 收支科目不是任何一笔流水的 account_id，只能通过 category 字段使用
+    as_category = repos.transactions.count(filters=[Transaction.category == parent.id])
+    if used or as_category:
+        raise RepositoryError(
+            f"「{parent.name}」已有 {used + as_category} 笔流水，不能再添加子科目"
+            f"（先把这些流水迁到它的子科目下）", 400
+        )
+
+
+def _guard_move(repos: Repositories, account, target: str | None) -> None:
+    """移动子树的合法性：不能成环，也不能把整棵子树挪到异类树上。"""
+    from ..domain.hierarchy import children_map, cycle_error, same_class_error
+
+    accounts = repos.accounts.list()
+    children = children_map(accounts)
+    reason = cycle_error(account.id, target, children)
+    if reason:
+        raise RepositoryError(reason, 400)
+
+    index = {a.id: a for a in accounts}
+    target_nature = index[target].nature if target else None
+    reason = same_class_error(account.nature, target_nature)
+    if reason:
+        raise RepositoryError(f"{reason}（移动会带走整棵子树）", 400)
+
+
+def _nature_for(repos: Repositories, parent_id: str | None,
+                fallback: str) -> str:
+    """子科目的财务元类别 = **父科目的类别**（同一棵树内必须一致）。"""
+    if not parent_id:
+        return fallback
+    parent = repos.accounts.get(parent_id)
+    return (parent.nature if parent else None) or fallback
+
+
 def create_account(repos: Repositories, payload: dict) -> dict:
     _require(payload.get("name"), "账户名不能为空")
     _ensure_currency(repos, payload.get("currency"))
     _ensure_group(repos, payload.get("group_id"))
 
     account_type = payload.get("type") or "debit"
+    parent_id = _ensure_parent(repos, payload.get("parent_id"))
+    # 子树同类别：子类目沿用父科目所属的那棵树。记账挂错树的后果不是报错，
+    # 而是净资产口径直接错（判据就是 nature），所以这里必须强行对齐。
+    nature = _nature_for(repos, parent_id, nature_for_type(account_type))
     account = repos.accounts.create({
         "name": payload["name"],
         "type": account_type,
-        "nature": nature_for_type(account_type),
+        "nature": nature,
         "currency": payload.get("currency") or "CNY",
         "group_id": payload.get("group_id"),
+        "parent_id": parent_id,
+        "sort": int(payload.get("sort") or 0),
+        "meta_data": payload.get("meta_data") or {},
         "initial_balance_minor": to_minor(payload.get("initial_balance") or 0),
         "icon": payload.get("icon") or "",
         "note": payload.get("note") or "",
@@ -61,7 +128,7 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         "cycle_end_day": _clamp(payload.get("cycle_end_day"), 1, 31, 31),
     })
     _rebuild_journal(repos)
-    return S.account_out(account)
+    return S.account_out(account, tree=S.tree_of(repos.accounts.list()))
 
 
 def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
@@ -74,10 +141,19 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         _ensure_group(repos, data["group_id"])
     if "name" in data:
         _require(data["name"], "账户名不能为空")
+    if "parent_id" in data:
+        # 移动子树：环检测必须在写之前做，成环后整棵树再也走不到根，
+        # 而报错会晚到「某次余额上卷死循环」时才出现。
+        target = _ensure_parent(repos, data["parent_id"])
+        _guard_move(repos, account, target)
+        data["parent_id"] = target
+        data["nature"] = _nature_for(repos, target, data.get("nature") or account.nature)
     if "type" in data:
-        data["nature"] = nature_for_type(data["type"])
+        data["nature"] = data.get("nature") or nature_for_type(data["type"])
     if "initial_balance" in data:
         data["initial_balance_minor"] = to_minor(data.pop("initial_balance"))
+    if "sort" in data:
+        data["sort"] = int(data["sort"] or 0)
     if "cycle_start_day" in data:
         data["cycle_start_day"] = _clamp(data["cycle_start_day"], 1, 28, 1)
     if "cycle_end_day" in data:
@@ -87,11 +163,23 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
 
     account = repos.accounts.update(account, data)
     _rebuild_journal(repos)
-    return S.account_out(account, balance=_balance_of(repos, account.id))
+    return S.account_out(account, balance=_balance_of(repos, account.id),
+                         tree=S.tree_of(repos.accounts.list()))
 
 
 def delete_account(repos: Repositories, account_id: str) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
+    # 有子科目的不许删。账户删除会走 ON DELETE SET NULL 把子科目的父指针清掉，
+    # 于是整棵子树会「散落成一批孤儿根科目」—— 它们各自独立、各自参与净资产
+    # 汇总，账立刻就不平了，而用户只点了「删一个分类」。
+    from ..domain.hierarchy import can_delete, children_map
+
+    children = children_map(repos.accounts.list())
+    ok, count = can_delete(account_id, children)
+    if not ok:
+        raise RepositoryError(
+            f"「{account.name}」下还有 {count} 个子科目，请先移走或删除它们", 400
+        )
     # 显式解除关联，不依赖数据库级联，行为在两种数据库下完全一致。
     # 必须带上回收站里的流水：否则它们会留着指向已删账户的悬空 account_id，
     # 恢复回收站时就会得到一笔「账户不存在」的流水。
@@ -112,7 +200,8 @@ def toggle_account_archive(repos: Repositories, account_id: str) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
     account.archived = not account.archived
     repos.session.flush()
-    return S.account_out(account, balance=_balance_of(repos, account.id))
+    return S.account_out(account, balance=_balance_of(repos, account.id),
+                         tree=S.tree_of(repos.accounts.list()))
 
 
 # ==================================================================
@@ -403,6 +492,75 @@ def purge_transactions(repos: Repositories, payload: dict) -> dict:
     return {"purged": dropped, "trashed": repos.transactions.trashed_count()}
 
 
+def _ensure_funding_leg(repos: Repositories, account, role: str) -> None:
+    """资金腿必须满足两条：
+    ``nature`` 是资产或负债，且必须是**叶子**。
+
+    * 挡掉系统科目 —— 历史上这里没拦，于是可以直接用 API
+      往 ``gl_equity`` 上记一笔（前端倒是挡住了），试算平衡也照样平；
+    * 挡掉收支科目 —— 「分类 = 账户」之后它们和资金账户在同一张表里，
+      不拦就会出现「钱从餐饮账户转到 zfb」这种荒谬但合法的操作；
+    * 挡掉父科目 —— 它只是聚合文件夹，挂流水会破坏「父 = 子树之和」，
+      净资产与统计从此对不上（而且不报错）。
+    """
+    from ..domain.balances import is_worth_account
+    from ..domain.hierarchy import children_map, is_leaf
+
+    if not is_worth_account(account.nature):
+        raise RepositoryError(f"{role}必须是资产 / 负债类科目：{account.name}", 400)
+    if getattr(account, "is_system", False):
+        raise RepositoryError(f"{role}不能是系统科目：{account.name}", 400)
+    if not is_leaf(account.id, children_map(repos.accounts.list())):
+        raise RepositoryError(
+            f"{role}「{account.name}」是父科目，请把流水记到它的子科目上", 400
+        )
+
+
+def _default_category(repos: Repositories, tx_type: str) -> str:
+    """缺省分类：收入 / 支出各自那棵树的「其他」叶子。
+
+    历史实现写死短码 ``"other"``，改造后它已经不是任何科目的 id，
+    会让所有没选分类的流水悄悄落到兜底根科目上（不报错，只是不合账）。
+    """
+    from ..domain.catalog import ROOT_EXPENSE, ROOT_INCOME
+
+    wanted = "income" if tx_type == "income" else "expense"
+    root_id = ROOT_INCOME if wanted == "income" else ROOT_EXPENSE
+    fallback = ""
+    for acc in repos.accounts.list():
+        if acc.id.endswith("_other") and acc.nature == wanted:
+            return acc.id
+        if acc.parent_id == root_id and not fallback:
+            fallback = acc.id
+    return fallback or f"root_{wanted}"
+
+
+def _ensure_category_leg(repos: Repositories, category: str, tx_type: str) -> str:
+    """分类腿的合法性：**该类别下的叶子科目**。
+
+    transfer / exchange 不产生损益，分类只作备注用途，放行即可；
+    income / expense 则严格要求类别与方向一致 ——
+    一笔支出选了收入科目会让对方腿记到另一棵树上，金额翻错且照样平衡。
+    """
+    if tx_type not in {"income", "expense"}:
+        return category or _default_category(repos, tx_type)
+
+    from ..domain.hierarchy import children_map, is_leaf
+
+    children = children_map(repos.accounts.list())
+    acc = repos.accounts.get(category)
+    if acc is None:
+        raise RepositoryError(f"分类不存在：{category}", 400)
+    expected = "income" if tx_type == "income" else "expense"
+    if acc.nature != expected:
+        raise RepositoryError(f"分类「{acc.name}」不属于{tx_type}类", 400)
+    if not is_leaf(acc.id, children):
+        raise RepositoryError(
+            f"分类「{acc.name}」是父分类，请选到它的子分类", 400
+        )
+    return acc.id
+
+
 def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
     """校验并转换交易入参（含结算汇率 / 本位币金额 / 换汇折算）。"""
     tx_type = payload.get("type") or "expense"
@@ -414,6 +572,7 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
     account = repos.accounts.get(account_id)
     if account is None:
         raise RepositoryError(f"账户不存在：{account_id}", 404)
+    _ensure_funding_leg(repos, account, "账户")
 
     amount_minor = to_minor(payload.get("amount") or 0)
     if amount_minor <= 0:
@@ -430,6 +589,7 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
         to_account = repos.accounts.get(to_account_id)
         if to_account is None:
             raise RepositoryError(f"转入账户不存在：{to_account_id}", 404)
+        _ensure_funding_leg(repos, to_account, "转入账户")
 
     party_id = payload.get("party_id")
     if party_id and repos.parties.get(party_id) is None:
@@ -444,6 +604,11 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
         date_value = dt.date.fromisoformat(date_value)
 
     base_currency = repos.settings.get_singleton().base_currency
+
+    # 分类腿现在就是**一个科目**，而且必须是那个类别的叶子。
+    # 默认不再是硬编码的 "other" 短码 —— 那个短码已经不存在了，会落到兜底根科目上。
+    category = payload.get("category") or _default_category(repos, tx_type)
+    category = _ensure_category_leg(repos, category, tx_type)
 
     # 主币种：换汇以「转出币种」为主币种，其余以账户币种为准
     if tx_type == "exchange":
@@ -485,7 +650,7 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
         "currency": currency,
         "rate_micro": rate_micro,
         "base_amount_minor": base_amount_minor,
-        "category": payload.get("category") or "other",
+        "category": category,
         "party_id": party_id,
         "note": payload.get("note") or "",
     }
@@ -562,7 +727,7 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
     # 调整会按对账日期补一笔流水，落的期间必须是开放的
     closing_service.assert_period_open(repos, recon.date)
 
-    liab = is_liability(account.type)
+    liab = is_liability_nature(account.nature)
     if diff > 0:
         tx_type = "expense" if liab else "income"
     else:
@@ -585,7 +750,8 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
         "currency": account.currency,
         "rate_micro": rate_micro,
         "base_amount_minor": base_minor(abs(diff), rate_micro),
-        "category": "other",
+        # 对账调整专用分类，不存在时退回默认。写死 "other" 会落到兜底根科目上
+        "category": _default_category(repos, tx_type),
         "party_id": None,
         "tag_ids": ["t_adj"] if repos.tags.exists("t_adj") else [],
         "note": note,
@@ -750,7 +916,7 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> di
         "currency": inst.currency,
         "rate_micro": rate_micro,
         "base_amount_minor": base_minor(to_minor(row["total"]), rate_micro),
-        "category": inst.category or "other",
+        "category": inst.category or _default_category(repos, "expense"),
         "party_id": inst.party_id,
         "tag_ids": tag_ids,
         "note": note,
@@ -799,7 +965,7 @@ def settle_installment(repos: Repositories, inst_id: str) -> dict:
         "currency": inst.currency,
         "rate_micro": rate_micro,
         "base_amount_minor": base_minor(to_minor(total), rate_micro),
-        "category": inst.category or "other",
+        "category": inst.category or _default_category(repos, "expense"),
         "party_id": inst.party_id,
         "tag_ids": [t.id for t in inst.tags],
         "note": f"{inst.name} 提前结清（共 {len(unpaid)} 期，{symbol}{total:,.2f}）",
@@ -1196,7 +1362,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "start_date": _to_date(inst.get("startDate"), strict=False) or dt.date.today(),
             "interval": inst.get("interval") or "monthly",
             "fee_rate_micro": to_micro(inst.get("feeRate") or 0),
-            "category": inst.get("category") or "other",
+            "category": inst.get("category") or _default_category(repos, "expense"),
             "tag_ids": [t for t in (inst.get("tagIds") or []) if t in valid_tag_ids],
             "note": inst.get("note") or "",
             "status": inst.get("status") or "active",
@@ -1238,7 +1404,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "currency": currency,
             "rate_micro": rate_micro,
             "base_amount_minor": base_amount_minor,
-            "category": tx.get("category") or "other",
+            "category": tx.get("category") or _default_category(repos, tx.get("type") or "expense"),
             "party_id": party_id,
             "note": tx.get("note") or "",
             "installment_id": installment_id,

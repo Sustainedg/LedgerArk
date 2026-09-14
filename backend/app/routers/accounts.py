@@ -16,14 +16,19 @@ from ..schemas import AccountIn, AccountPatch
 from ..services import balances as balances_service
 from ..services import ledger
 from ..services import state as state_service
-from ..services.serializers import account_out
+from ..services.serializers import account_out, tree_of
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
 
 def _with_balances(repos: Repositories) -> list[dict]:
     accounts, balances = balances_service.account_balances(repos)
-    return [account_out(a, balance=from_minor(balances.get(a.id, 0))) for a in accounts]
+    # tree_of 一次性算出 depth / hasChildren，避免逐行推导退化成 O(n²)
+    tree = tree_of(accounts)
+    return [
+        account_out(a, balance=from_minor(balances.get(a.id, 0)), tree=tree)
+        for a in accounts
+    ]
 
 
 @router.get("", summary="账户列表（含余额）")

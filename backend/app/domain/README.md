@@ -126,8 +126,8 @@
 
 | 交易类型 | 借方 | 贷方 |
 | --- | --- | --- |
-| `income` | 账户 | `gl_income`（收入汇总） |
-| `expense` | `gl_expense`（费用汇总） | 账户 |
+| `income` | 账户 | **收入科目**（科目树叶子，如 `inc_salary`） |
+| `expense` | **支出科目**（科目树叶子，如 `exp_food_lunch`） | 账户 |
 | `transfer` | 转入账户 | 转出账户 |
 | `exchange` | 转入账户 + 汇兑损益（若有） | 转出账户 |
 
@@ -181,11 +181,17 @@
 > 净资产的变动早已隐含在真实账户里；再把它们的余额算进 `assets` 就是重复计算。
 > 同理 `analytics.currency_distribution` / `account_structure` 也一律跳过。
 
-**系统科目**（`catalog.SYSTEM_ACCOUNTS`）：
-`gl_income`（收入汇总）、`gl_expense`（费用汇总）、`gl_fx`（汇兑损益）、`gl_equity`（期初权益）、
-`gl_closing`（结转损益），随启动自动补齐，不面向用户列表。
+**系统科目**（`catalog.SYSTEM_ACCOUNTS`，3 个）：
+`gl_fx`（汇兑损益）、`gl_equity`（期初权益）、`gl_closing`（结转损益），
+随启动自动补齐，不面向用户列表。
 
-> `gl_closing` 是月末结账的落点：结转凭证把三个损益科目的余额转到它身上，
+> `gl_income` / `gl_expense` 已在「分类 = 账户」改造中**退役** —— 收入 / 支出
+> 各自成树，两棵树的根（`root_income` / `root_expense`）承担「本期合计」的职责。
+> 老库里残留的这两行由 `seed.retire_legacy_accounts()` 在启动时**归档**（不删除：
+> 万一还有分录行指向它们，删了会把试算平衡打歪）。
+
+> `gl_closing` 是月末结账的落点：结转凭证把**全部损益类科目**（收入 / 支出两棵树的
+> 每个叶子 + `gl_fx`）的余额转到它身上，
 > 于是「本期损益」从损益类科目搬进了权益类科目。
 > 它**在结过账之前没有任何分录行**，所以不会出现在按分录成表的试算平衡表里
 > （`counts.systemAccounts` 是按账户表数的，恒为 5 —— 两个数字口径不同）。

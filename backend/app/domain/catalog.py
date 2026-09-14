@@ -24,35 +24,71 @@ TRANSACTION_TYPES: list[dict] = [
     {"v": "exchange", "lbl": "换汇"},
 ]
 
-#: 分类预设
-CATEGORY_PRESETS: dict[str, list[dict]] = {
-    "expense": [
-        {"v": "food", "lbl": "餐饮", "ic": "🍽"},
-        {"v": "trans", "lbl": "交通", "ic": "🚇"},
-        {"v": "shop", "lbl": "购物", "ic": "🛍"},
-        {"v": "house", "lbl": "居住", "ic": "🏠"},
-        {"v": "tel", "lbl": "通讯", "ic": "📱"},
-        {"v": "med", "lbl": "医疗", "ic": "💊"},
-        {"v": "fun", "lbl": "娱乐", "ic": "🎬"},
-        {"v": "learn", "lbl": "学习", "ic": "📚"},
-        {"v": "social", "lbl": "人情", "ic": "🎁"},
-        {"v": "travel", "lbl": "旅行", "ic": "✈"},
-        {"v": "beauty", "lbl": "美容", "ic": "💄"},
-        {"v": "pet", "lbl": "宠物", "ic": "🐾"},
-        {"v": "kid", "lbl": "育儿", "ic": "🧸"},
-        {"v": "fee", "lbl": "手续费", "ic": "💱"},
-        {"v": "tax", "lbl": "税费", "ic": "🧾"},
-        {"v": "other", "lbl": "其他", "ic": "•••"},
-    ],
-    "income": [
-        {"v": "salary", "lbl": "工资", "ic": "💼"},
-        {"v": "bonus", "lbl": "奖金", "ic": "🎉"},
-        {"v": "parttime", "lbl": "兼职", "ic": "🧰"},
-        {"v": "invest", "lbl": "理财收益", "ic": "📈"},
-        {"v": "refund", "lbl": "退款", "ic": "↩"},
-        {"v": "gift", "lbl": "礼金", "ic": "🧧"},
-        {"v": "other", "lbl": "其他", "ic": "•••"},
-    ],
+#: 五个**根科目**（科目树的顶层，``parent_id`` 为 NULL）。
+#: 它们取代了原来的 ``gl_income`` / ``gl_expense`` 汇总科目 —— 根科目本身就承担
+#: 「本期收入合计 / 本期支出合计」的职责，而且因为能无限嵌套，顺带把收支多层
+#: 分类的问题一起解决了。父级只是聚合文件夹，**自身不装钱**。
+ROOT_ACCOUNTS: list[dict] = [
+    {"id": "root_asset", "name": "资产", "nature": "asset", "ic": "💰", "sort": 1},
+    {"id": "root_liability", "name": "负债", "nature": "liability", "ic": "🧾", "sort": 2},
+    {"id": "root_equity", "name": "权益", "nature": "equity", "ic": "⚖", "sort": 3},
+    {"id": "root_income", "name": "收入", "nature": "income", "ic": "📥", "sort": 4},
+    {"id": "root_expense", "name": "支出", "nature": "expense", "ic": "📤", "sort": 5},
+]
+
+#: 根科目 id 常量（给 double_entry / closing 引用，避免各处写死字符串）
+ROOT_ASSET = "root_asset"
+ROOT_LIABILITY = "root_liability"
+ROOT_EQUITY = "root_equity"
+ROOT_INCOME = "root_income"
+ROOT_EXPENSE = "root_expense"
+
+#: **分类树种子**（邻接表扁平写法：``parent`` 指向父科目 id）。
+#: 叶子才是能记账的科目，父科目随手加层即可 —— 「餐饮 → 工作餐 → 团建聚餐」
+#: 这种三层以上结构和两层在实现上没有任何区别。
+#: 旧的 ``food`` / ``salary`` 短码退化成历史遗留，新 id 一律带 ``exp_`` /
+#: ``inc_`` 前缀，这样收入与支出各自的「其他」（旧数据里叫同一个 ``other``）
+#: 才不会撞成一列。
+CATEGORY_TREE: list[dict] = [
+    # ---- 支出树 ----
+    {"id": "exp_food", "parent": ROOT_EXPENSE, "name": "餐饮", "ic": "🍽", "sort": 1},
+    {"id": "exp_food_lunch", "parent": "exp_food", "name": "工作餐", "ic": "🍱", "sort": 1},
+    {"id": "exp_food_coffee", "parent": "exp_food", "name": "咖啡饮品", "ic": "☕", "sort": 2},
+    {"id": "exp_trans", "parent": ROOT_EXPENSE, "name": "交通", "ic": "🚇", "sort": 2},
+    {"id": "exp_shop", "parent": ROOT_EXPENSE, "name": "购物", "ic": "🛍", "sort": 3},
+    {"id": "exp_house", "parent": ROOT_EXPENSE, "name": "居住", "ic": "🏠", "sort": 4},
+    {"id": "exp_tel", "parent": ROOT_EXPENSE, "name": "通讯", "ic": "📱", "sort": 5},
+    {"id": "exp_med", "parent": ROOT_EXPENSE, "name": "医疗", "ic": "💊", "sort": 6},
+    {"id": "exp_fun", "parent": ROOT_EXPENSE, "name": "娱乐", "ic": "🎬", "sort": 7},
+    {"id": "exp_learn", "parent": ROOT_EXPENSE, "name": "学习", "ic": "📚", "sort": 8},
+    {"id": "exp_social", "parent": ROOT_EXPENSE, "name": "人情", "ic": "🎁", "sort": 9},
+    {"id": "exp_travel", "parent": ROOT_EXPENSE, "name": "旅行", "ic": "✈", "sort": 10},
+    {"id": "exp_beauty", "parent": ROOT_EXPENSE, "name": "美容", "ic": "💄", "sort": 11},
+    {"id": "exp_pet", "parent": ROOT_EXPENSE, "name": "宠物", "ic": "🐾", "sort": 12},
+    {"id": "exp_kid", "parent": ROOT_EXPENSE, "name": "育儿", "ic": "🧸", "sort": 13},
+    {"id": "exp_fee", "parent": ROOT_EXPENSE, "name": "手续费", "ic": "💱", "sort": 14},
+    {"id": "exp_tax", "parent": ROOT_EXPENSE, "name": "税费", "ic": "🧾", "sort": 15},
+    {"id": "exp_other", "parent": ROOT_EXPENSE, "name": "其他", "ic": "•••", "sort": 16},
+    # ---- 收入树 ----
+    {"id": "inc_salary", "parent": ROOT_INCOME, "name": "工资", "ic": "💼", "sort": 1},
+    {"id": "inc_bonus", "parent": ROOT_INCOME, "name": "奖金", "ic": "🎉", "sort": 2},
+    {"id": "inc_parttime", "parent": ROOT_INCOME, "name": "兼职", "ic": "🧰", "sort": 3},
+    {"id": "inc_invest", "parent": ROOT_INCOME, "name": "理财收益", "ic": "📈", "sort": 4},
+    {"id": "inc_refund", "parent": ROOT_INCOME, "name": "退款", "ic": "↩", "sort": 5},
+    {"id": "inc_gift", "parent": ROOT_INCOME, "name": "礼金", "ic": "🧧", "sort": 6},
+    {"id": "inc_other", "parent": ROOT_INCOME, "name": "其他", "ic": "•••", "sort": 7},
+]
+
+#: 旧扁平分类短码 -> 新科目 id。仅用于**兼容历史导出文件与示例脚本**，
+#: 正常路径里 ``transactions.category`` 存的已经是科目 id，不需要这层转换。
+LEGACY_CATEGORY_IDS: dict[str, str] = {
+    "food": "exp_food", "trans": "exp_trans", "shop": "exp_shop", "house": "exp_house",
+    "tel": "exp_tel", "med": "exp_med", "fun": "exp_fun", "learn": "exp_learn",
+    "social": "exp_social", "travel": "exp_travel", "beauty": "exp_beauty",
+    "pet": "exp_pet", "kid": "exp_kid", "fee": "exp_fee", "tax": "exp_tax",
+    "salary": "inc_salary", "bonus": "inc_bonus", "parttime": "inc_parttime",
+    "invest": "inc_invest", "refund": "inc_refund", "gift": "inc_gift",
+    "other": "exp_other",
 }
 
 #: 标签可选颜色
@@ -147,35 +183,53 @@ DEFAULT_TAGS: list[dict] = [
     {"id": "t_inst", "name": "分期", "color": "#7e8cff"},
 ]
 
-#: 默认账户
+#: 默认账户。**演示用资产树**：层级用 ``parentId`` 表达，缺 ``parentId`` 的挂在对应
+#: 根科目下。叶子才是真正能记账的账户，中间层只是聚合文件夹。
+#: ``groupId`` 保留 —— 分组与层级是两个正交视角，用户可以只用其中一种。
 DEFAULT_ACCOUNTS: list[dict] = [
-    {"id": "a_cash", "name": "现金钱包", "type": "cash", "currency": "CNY", "groupId": "g_daily",
+    # ---- 资产 → 流动资产 ----
+    {"id": "ast_current", "name": "流动资产", "parentId": "root_asset", "type": "other",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "🏦",
+     "note": "现金与活期", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_cash", "name": "现金钱包", "parentId": "ast_current", "type": "cash", "currency": "CNY", "groupId": "g_daily",
      "initialBalance": "1200", "icon": "💵", "note": "日常现金", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
-    {"id": "a_alipay", "name": "支付宝余额", "type": "wallet", "currency": "CNY", "groupId": "g_daily",
+    {"id": "a_alipay", "name": "支付宝余额", "parentId": "ast_current", "type": "wallet", "currency": "CNY", "groupId": "g_daily",
      "initialBalance": "2150.50", "icon": "🅰", "note": "", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
-    {"id": "a_wechat", "name": "微信零钱", "type": "wallet", "currency": "CNY", "groupId": "g_daily",
+    {"id": "a_wechat", "name": "微信零钱", "parentId": "ast_current", "type": "wallet", "currency": "CNY", "groupId": "g_daily",
      "initialBalance": "680.30", "icon": "💬", "note": "", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
-    {"id": "a_cmb", "name": "招行储蓄卡", "type": "debit", "currency": "CNY", "groupId": "g_savings",
+    {"id": "a_cmb", "name": "招行储蓄卡", "parentId": "ast_current", "type": "debit", "currency": "CNY", "groupId": "g_savings",
      "initialBalance": "42800.50", "icon": "🏦", "note": "主工资卡", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
-    {"id": "a_yuerj", "name": "余额宝", "type": "invest", "currency": "CNY", "groupId": "g_savings",
+    # ---- 资产 → 投资理财 ----
+    {"id": "ast_invest", "name": "投资理财", "parentId": "root_asset", "type": "other",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📈",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_yuerj", "name": "余额宝", "parentId": "ast_invest", "type": "invest", "currency": "CNY", "groupId": "g_savings",
      "initialBalance": "15800", "icon": "📈", "note": "", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
-    {"id": "a_cmbcc", "name": "招行信用卡", "type": "credit", "currency": "CNY", "groupId": "g_credit",
-     "initialBalance": "3820", "icon": "💳", "note": "尾号 6688", "archived": False,
-     "cycleStartDay": 5, "cycleEndDay": 4},
-    {"id": "a_huabei", "name": "花呗", "type": "loan", "currency": "CNY", "groupId": "g_credit",
-     "initialBalance": "1260", "icon": "🌸", "note": "出账 1 号 / 还款 9 号", "archived": False,
-     "cycleStartDay": 1, "cycleEndDay": 9},
-    {"id": "a_usd", "name": "美元活期", "type": "debit", "currency": "USD", "groupId": "g_foreign",
+    # ---- 资产 → 外币账户 ----
+    {"id": "ast_foreign", "name": "外币账户", "parentId": "root_asset", "type": "other",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "🌍",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_usd", "name": "美元活期", "parentId": "ast_foreign", "type": "debit", "currency": "USD", "groupId": "g_foreign",
      "initialBalance": "3200", "icon": "🇺🇸", "note": "US Bank", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
-    {"id": "a_hkd", "name": "港币账户", "type": "debit", "currency": "HKD", "groupId": "g_foreign",
+    {"id": "a_hkd", "name": "港币账户", "parentId": "ast_foreign", "type": "debit", "currency": "HKD", "groupId": "g_foreign",
      "initialBalance": "12000", "icon": "🇭🇰", "note": "", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 31},
+    # ---- 负债 → 信用负债 ----
+    {"id": "lia_card", "name": "信用负债", "parentId": "root_liability", "type": "other",
+     "nature": "liability", "currency": "CNY", "initialBalance": "0", "icon": "💳",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_cmbcc", "name": "招行信用卡", "parentId": "lia_card", "type": "credit", "currency": "CNY", "groupId": "g_credit",
+     "initialBalance": "3820", "icon": "💳", "note": "尾号 6688", "archived": False,
+     "cycleStartDay": 5, "cycleEndDay": 4},
+    {"id": "a_huabei", "name": "花呗", "parentId": "lia_card", "type": "loan", "currency": "CNY", "groupId": "g_credit",
+     "initialBalance": "1260", "icon": "🌸", "note": "出账 1 号 / 还款 9 号", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 9},
 ]
 
 #: 默认交易对象
@@ -198,10 +252,11 @@ DEFAULT_PARTIES: list[dict] = [
 #: 账户类型 -> 是否负债
 LIABILITY_TYPES: set[str] = {t["v"] for t in ACCOUNT_TYPES if t["liab"]}
 
-#: 系统科目（复式记账的损益 / 权益 / 汇兑损益兜底科目），随启动自动补齐
+#: 系统科目（复式记账的分录专属科目），随启动自动补齐。
+#: ``gl_income`` / ``gl_expense`` 已在「分类 = 账户」改造中**退役** —— 收入 / 支出
+#: 两棵树自己就是汇总科目（``root_income`` / ``root_expense`` 的上卷值即本期合计），
+#: 再保留这两个汇总科目会把每一笔收入记两遍，而且试算平衡照样平、不报错。
 SYSTEM_ACCOUNTS: list[dict] = [
-    {"id": "gl_income", "name": "收入汇总", "nature": "income", "type": "system"},
-    {"id": "gl_expense", "name": "费用汇总", "nature": "expense", "type": "system"},
     {"id": "gl_fx", "name": "汇兑损益", "nature": "fx", "type": "system"},
     {"id": "gl_equity", "name": "期初权益", "nature": "equity", "type": "system"},
     #: 月末结账的结转归宿：已结账期间的损益累计在这里（贷方余额 = 累计已结账利润）。

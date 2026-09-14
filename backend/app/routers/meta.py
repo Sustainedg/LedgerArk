@@ -13,6 +13,7 @@ from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
 from ..domain.cycles import cycle_of
+from ..domain.hierarchy import category_presets
 from ..domain.installments import INTERVAL_LABELS
 from ..repositories.repos import Repositories
 from ..services import fx as fx_service
@@ -23,11 +24,18 @@ router = APIRouter(prefix="/api", tags=["meta"])
 
 @router.get("/meta", summary="静态目录与预设")
 def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
+    """静态目录 + **由科目树反合成的分类下拉**。
+
+    ``categories`` 不再下发常量表 —— 分类已经是可以增删、可以嵌套的账户了，
+    继续下发写死的两层预设会立刻变成第二个真相源（新建的分类不出现、
+    删掉的分类还在下拉里招手）。形状沿用 ``{v, lbl, ic}`` 旧契约，
+    额外附 ``depth`` / ``disabled``；老前端忽略它们也能跑，只是不缩进。
+    """
     return {
         "version": STATE_VERSION,
         "accountTypes": catalog.ACCOUNT_TYPES,
         "transactionTypes": catalog.TRANSACTION_TYPES,
-        "categories": catalog.CATEGORY_PRESETS,
+        "categories": category_presets(repos.accounts.list()),
         "tagColors": catalog.TAG_COLORS,
         "accentPresets": catalog.ACCENT_PRESETS,
         "wallpaperPresets": catalog.WALLPAPER_PRESETS,

@@ -51,7 +51,7 @@ def account_balances(
     accounts = accounts if accounts is not None else repos.accounts.list()
     txs = transactions if transactions is not None else repos.transactions.list()
     balances = compute_balances_minor(accounts, txs, up_to=up_to)
-    balances.update(journal_service.system_balances_minor(repos, as_of=up_to))
+    balances.update(journal_service.nontransaction_balances_minor(repos, as_of=up_to))
     return accounts, balances
 
 

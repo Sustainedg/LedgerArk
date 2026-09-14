@@ -21,7 +21,6 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Iterable, Mapping, Sequence
 
-from .catalog import LIABILITY_TYPES
 from .money import convert, from_minor
 
 #: 交易类型常量
@@ -30,14 +29,34 @@ INCOME = "income"
 TRANSFER = "transfer"
 EXCHANGE = "exchange"
 
+#: 参与「资产 / 负债」汇总的财务元类别。**只有这两类进净资产** ——
+#: 收入 / 支出 / 权益是损益或权益科目，它们的金额已经通过资产负债表另一侧
+#: 体现出来了，再计一次就是重复计算。
+WORTH_NATURES = frozenset({"asset", "liability"})
 
-def is_liability(account_type: str | None) -> bool:
-    return (account_type or "") in LIABILITY_TYPES
+#: 不走「交易法」的科目类别：它们在任何一笔交易里都不是账户方，
+#: 只能由分录反推余额（见 ``services/journal.account_balances_minor``）。
+JOURNAL_ONLY_NATURES = frozenset({"income", "expense", "equity", "fx"})
 
 
-def account_sign(account_type: str | None) -> int:
-    """负债类账户取 -1，资产类取 1。"""
-    return -1 if is_liability(account_type) else 1
+def is_liability_nature(nature: str | None) -> bool:
+    """是否负债类 —— **只看 ``nature``**，与账户叫什么、是信用卡还是房贷无关。
+
+    历史实现走的是 ``type in LIABILITY_TYPES``（credit / loan），这在「分类 = 账户」
+    之后会出两个后果：① 收支科目的 ``type`` 是无意义的，会被当成资产算进净资产；
+    ② 用户新增的负债子类型只要没登记进 ``LIABILITY_TYPES`` 就永远判不出来。
+    """
+    return (nature or "") == "liability"
+
+
+def account_sign_of(account) -> int:
+    """按**财务元类别**取流量乘数：负债类 -1，其余 +1。"""
+    return -1 if is_liability_nature(getattr(account, "nature", None)) else 1
+
+
+def is_worth_account(nature: str | None) -> bool:
+    """是否计资产阶级 / 负债科目。"""
+    return (nature or "") in WORTH_NATURES
 
 
 # ------------------------------------------------------------------
@@ -56,7 +75,8 @@ def compute_balances_minor(
     balances: dict[str, int] = {
         a.id: int(a.initial_balance_minor or 0) for a in accounts
     }
-    signs: dict[str, int] = {a.id: account_sign(a.type) for a in accounts}
+    #: 流量乘数按**财务元类别**取，不再看业务子类型（见 is_liability_nature 的说明）
+    signs: dict[str, int] = {a.id: account_sign_of(a) for a in accounts}
 
     for tx in transactions:
         if up_to is not None and tx.date > up_to:
@@ -98,19 +118,32 @@ def compute_net_worth(
 ) -> dict[str, Decimal]:
     """按账户币种折算后汇总资产 / 负债 / 净资产。
 
-    **系统科目（``is_system``）一律跳过**：它们是分录的对手方，不是用户持有的资产。
-    它们的余额由分录反推（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益），
-    净资产的变动已经隐含在真实账户里了 —— 再计一次就是**重复计算**。
+    三重过滤，省掉任何一条都会让结果悄悄错，而且不报错：
+
+    1. **跳过系统科目**（``is_system``）—— 它们是分录的对手方，不是用户持有的资产；
+    2. **只认 asset / liability 两类**（``WORTH_NATURES``）—— 收入 / 支出 / 权益科目
+       的金额已经通过另一侧体现，再计一次就是重复计算；
+    3. **只按叶子聚合**（``hierarchy.leaf_ids``）—— 有了科目树之后，
+       「资产 → 流动资产 → 招行」这条链上每一层都带着同一笔钱，全加起来会翻好几倍。
+       这是树模型引入的新口径，也是最容易被漏掉的一条。
     """
+    from .hierarchy import leaf_ids
+
     assets = Decimal("0")
     liabilities = Decimal("0")
+    leaves = leaf_ids(accounts)
 
     for acc in accounts:
+        nature = getattr(acc, "nature", None)
+        if not is_worth_account(nature):
+            continue
         if getattr(acc, "is_system", False):
+            continue
+        if acc.id not in leaves:
             continue
         amount = convert(from_minor(balances_minor.get(acc.id, 0)),
                          rate_micro.get(acc.currency, 1_000_000))
-        if is_liability(acc.type):
+        if is_liability_nature(nature):
             liabilities += amount
         else:
             assets += amount

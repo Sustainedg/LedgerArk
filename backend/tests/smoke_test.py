@@ -83,7 +83,18 @@ check("含 10 类顶层字段",
 acc_count = len(state["accounts"])
 tx_count = len(state["transactions"])
 print(f"  账户 {acc_count} 个 / 流水 {tx_count} 条 / 分期 {len(state['installments'])} 个")
-check("示例数据已灌入", acc_count == 14 and tx_count > 30)
+# 账户数不再写死：科目树骨架（5 个根 + 25 个分类 + 3 个系统科目）会随分类增删变化，
+# 真正要守住的是「示例账本的资金账户 + 流水」确实在
+acc_natures = {}
+for _a in state["accounts"]:
+    acc_natures[_a["nature"]] = acc_natures.get(_a["nature"], 0) + 1
+_funding = sum(v for k, v in acc_natures.items() if k in ("asset", "liability"))
+check("示例数据已灌入", tx_count > 30 and _funding >= 13,
+      f"流水 {tx_count} 条 / 资金类账户 {_funding} 个（按类别分布 {acc_natures}）")
+check("示例数据含五个根科目",
+      all(any(a["parentId"] is None and a["name"] == n for a in state["accounts"])
+          for n in ("资产", "负债", "权益", "收入", "支出")),
+      "五个根科目应在首屏下发里")
 check("账户含 nature 字段", all("nature" in a for a in state["accounts"]))
 check("交易含 rate/baseAmount 字段",
       all("rate" in t and "baseAmount" in t for t in state["transactions"]))
@@ -198,11 +209,11 @@ check("归档状态已切换", archived["archived"] is True)
 # 余额计算：给新账户记两笔
 call("POST", "/api/transactions", {
     "type": "expense", "accountId": new_acc, "amount": 300.25,
-    "currency": "CNY", "category": "food", "date": "2026-09-13", "note": "测试支出",
+    "currency": "CNY", "category": "exp_food_lunch", "date": "2026-09-13", "note": "测试支出",
 }, expect=201)
 _, tx2 = call("POST", "/api/transactions", {
     "type": "income", "accountId": new_acc, "amount": 50.75,
-    "currency": "CNY", "category": "other", "date": "2026-09-13", "note": "测试收入",
+    "currency": "CNY", "category": "inc_salary", "date": "2026-09-13", "note": "测试收入",
 }, expect=201)
 _, acc_after = call("GET", f"/api/accounts/{new_acc}", expect=200)
 expected_bal = round(2000.01 - 300.25 + 50.75, 2)
@@ -414,8 +425,12 @@ sys_rows = [r for r in tb["rows"] if r["isSystem"]]
 # 试算平衡表是按**分录行**成表的（只列有分录的科目），因此这里只能有 4 行：
 # gl_closing（结转损益）是月末结账时才被写入对方科目，没见过分录就还不在表上。
 # 它出现与否由 §12b 的结账断言负责，别在这里硬凑成 5。
-check("试算平衡表含 4 个系统科目", len(sys_rows) == 4, str(len(sys_rows)))
-check("收入/费用/汇兑/期初权益科目余额不全为 0",
+# 系统科目从 5 个缩到 3 个（gl_income / gl_expense 退役：收支各自成树），
+# 而试算平衡表按**分录行**成表，只有真的被写过才出现 —— 示例账本里必然出现的
+# 是「期初权益」和「汇兑损益」；gl_closing 要等 §12b 结账后才有行。
+check("试算平衡表只含 2 个系统科目（收支汇总科目已退役）",
+      len(sys_rows) == 2, str([r["accountId"] for r in sys_rows]))
+check("系统科目余额不全为 0",
       all(abs(r["balance"]) > 0 for r in sys_rows),
       str({r["name"]: r["balance"] for r in sys_rows}))
 
@@ -449,7 +464,16 @@ base_cur = st2["settings"]["baseCurrency"]
 _, accs = call("GET", "/api/accounts", expect=200)
 
 def _real(rows, cur=None):
-    return [r for r in rows if not r["isSystem"] and (cur is None or r["currency"] == cur)]
+    """**资金账户**（资产 / 负债类，非系统科目）。
+
+    不能只按 ``not isSystem`` 过滤 —— 分类升级成账户之后，收入 / 支出科目也
+    是 ``isSystem=False`` 的普通账户，混进来会让「两条口径等价」这条断言
+    变成拿支出合计去比支出合计，等于什么也没验证。
+    """
+    return [r for r in rows
+            if not r["isSystem"]
+            and r["nature"] in ("asset", "liability")
+            and (cur is None or r["currency"] == cur)]
 
 tb_base = _real(tb["rows"], base_cur)
 ac_base = _real(accs, base_cur)
@@ -485,10 +509,13 @@ check("净资产明细不含系统科目",
 
 # counts：侧栏「账户 N」只数真实账户，系统科目单独计数
 cnt = st2["counts"]
-check("counts.accounts 不含系统科目",
+check("counts.accounts 只数资金账户（不含系统与收支科目）",
       cnt["accounts"] == len(tb_real), f"{cnt['accounts']} vs {len(tb_real)}")
-check("counts.systemAccounts = 5", cnt["systemAccounts"] == 5, str(cnt["systemAccounts"]))
-print(f"  真实账户 {cnt['accounts']} 个 + 系统科目 {cnt['systemAccounts']} 个")
+# gl_income / gl_expense 退役后系统科目只剩：汇兑损益 / 期初权益 / 结转损益
+check("counts.systemAccounts = 3", cnt["systemAccounts"] == 3, str(cnt["systemAccounts"]))
+check("counts.categories 统计收支科目", cnt["categories"] > 0, str(cnt["categories"]))
+print(f"  资金账户 {cnt['accounts']} 个 + 收支科目 {cnt['categories']} 个"
+      f" + 系统科目 {cnt['systemAccounts']} 个")
 
 # 凭证明细：每张凭证借贷配平，期初建账凭证存在
 _, jr = call("GET", "/api/journal/entries?limit=500", expect=200)
@@ -574,7 +601,7 @@ _, inst = call("POST", "/api/installments", {
     "name": "冒烟分期", "accountId": new_acc, "partyId": party["id"],
     "totalAmount": 1200, "periods": 12, "paidPeriods": 0,
     "startDate": "2026-01-15", "interval": "monthly", "feeRate": 0.01,
-    "category": "other", "note": "smoke",
+    "category": "exp_other", "note": "smoke",
 }, expect=201)
 inst_id = inst["id"]
 sched = inst["schedule"]
@@ -638,7 +665,8 @@ check("上一期 / 下一期锚点落在本期之外",
       board["prevOn"] < board["cycle"]["start"] and board["nextOn"] > board["cycle"]["end"],
       f'{board["prevOn"]} {board["cycle"]} {board["nextOn"]}')
 check("当期无下一期（不给尚未发生的账单）", board["hasNext"] is False)
-check("系统科目不对账", call("GET", "/api/accounts/gl_income/recon-board")[0] == 400)
+# gl_income 已随「分类 = 账户」退役，改用仍然存在的期初权益科目
+check("系统科目不对账", call("GET", "/api/accounts/gl_equity/recon-board")[0] == 400)
 # camelCase 查询参数必须真的被接住：裸写 account_id 会让 ?accountId= 静默失效，
 # 返回全部账户的记录（不报错，只是别的账户的记录混进来）
 check("对账列表按 accountId 过滤",
@@ -751,7 +779,7 @@ check("counts.closings 计数", st_c2["counts"]["closings"] == 1, str(st_c2["cou
 locked_tx = [t for t in st_c2["transactions"] if t["date"][:7] == target][0]
 check("新增已结账期间的流水被拒", call("POST", "/api/transactions", {
     "date": f"{target}-15", "type": "expense", "accountId": "a_cmb",
-    "amount": 10, "category": "food",
+    "amount": 10, "category": "exp_food_lunch",
 }, expect=400)[0] == 400)
 check("修改已结账期间的流水被拒",
       call("PATCH", f"/api/transactions/{locked_tx['id']}", {"note": "x"}, expect=400)[0] == 400)
@@ -761,7 +789,7 @@ check("批量删除已结账期间的流水被拒", call("POST", "/api/transacti
                                    {"ids": [locked_tx["id"]]}, expect=400)[0] == 400)
 open_tx = call("POST", "/api/transactions", {
     "date": f"{target}-01", "type": "expense", "accountId": "a_cmb",
-    "amount": 1, "category": "food", "note": "不应被写入",
+    "amount": 1, "category": "exp_food_lunch", "note": "不应被写入",
 }, expect=400)
 print(f"  锁定提示：{open_tx}")
 
@@ -769,13 +797,17 @@ print(f"  锁定提示：{open_tx}")
 _, tb_closed = call("GET", f"/api/journal/trial-balance?asOf={target_end}", expect=200)
 check("结账后试算平衡", tb_closed["balanced"] is True, str(tb_closed["totals"]))
 closed_bal = {r["accountId"]: r["balance"] for r in tb_closed["rows"]}
-for gl_acc in ("gl_income", "gl_expense", "gl_fx"):
-    check(f"{gl_acc} 截至期末余额归零",
-          abs(closed_bal[gl_acc]) < 0.02, str(closed_bal[gl_acc]))
+# 「分类 = 账户」之后，损益不再挤在两个汇总科目里 —— 每一个收支叶子科目都
+# 必须各自归零。只查 gl_income / gl_expense 会给出**假通过**（它们已经退役，
+# 试算平衡表里也没有这两行），这是本次改造最容易骗过测试的断言。
+pnl_rows = [r for r in tb_closed["rows"] if r["nature"] in ("income", "expense", "fx")]
+check("试算平衡表里存在损益类科目", len(pnl_rows) > 0, str(len(pnl_rows)))
+stuck = {r["accountId"]: r["balance"] for r in pnl_rows if abs(r["balance"]) >= 0.02}
+check("结账后每个损益科目逐分归零", not stuck, str(stuck))
 check("结转损益科目有余额（利润已进权益）",
       abs(closed_bal["gl_closing"]) > 0, str(closed_bal["gl_closing"]))
-print(f"  截至 {target} 末：收入汇总 {closed_bal['gl_income']} / 费用汇总 {closed_bal['gl_expense']}"
-      f" / 汇兑损益 {closed_bal['gl_fx']} / 结转损益 {closed_bal['gl_closing']}")
+print(f"  截至 {target} 末：{len(pnl_rows)} 个损益科目全部归零"
+      f" / 结转损益 {closed_bal['gl_closing']}")
 
 _, jr_c = call("GET", "/api/journal/entries?limit=500", expect=200)
 vouchers = [e for e in jr_c["items"] if e["sourceType"] == "closing"]
@@ -803,13 +835,17 @@ check("反结账清空封存期间", reopened["closedPeriods"] == [], str(reopen
 check("重复反结账被拒", call("DELETE", f"/api/closings/{target}")[0] == 404)
 _, tb_back = call("GET", f"/api/journal/trial-balance?asOf={target_end}", expect=200)
 bal_back = {r["accountId"]: r["balance"] for r in tb_back["rows"]}
-check("反结账后收入汇总余额恢复", abs(bal_back["gl_income"]) > 0, str(bal_back["gl_income"]))
+# 反结账后损益科目应当「重新挂上余额」——同样必须逐科目检查
+pnl_back = [r for r in tb_back["rows"] if r["nature"] in ("income", "expense", "fx")]
+check("反结账后损益科目余额恢复",
+      any(abs(r["balance"]) > 0 for r in pnl_back),
+      str({r["accountId"]: r["balance"] for r in pnl_back if abs(r["balance"]) > 0}))
 check("反结账后结转凭证消失",
       not [e for e in call("GET", "/api/journal/entries?limit=500", expect=200)[1]["items"]
            if e["sourceType"] == "closing"])
 _, writable = call("POST", "/api/transactions", {
     "date": f"{target}-20", "type": "expense", "accountId": "a_cmb",
-    "amount": 1, "category": "food", "note": "反结账后可写",
+    "amount": 1, "category": "exp_food_lunch", "note": "反结账后可写",
 }, expect=201)
 check("反结账后该期间恢复可写", writable["id"] != "")
 call("DELETE", f"/api/transactions/{writable['id']}", expect=200)
@@ -830,9 +866,9 @@ if len(months) >= 3:
     skip_end = f"{last_p}-{calendar.monthrange(*map(int, last_p.split('-')))[1]:02d}"
     _, tb_skip = call("GET", f"/api/journal/trial-balance?asOf={skip_end}", expect=200)
     skip_bal = {r["accountId"]: r["balance"] for r in tb_skip["rows"]}
-    check("跳月结账后损益类科目仍全部归零",
-          all(abs(skip_bal[a]) < 0.02 for a in ("gl_income", "gl_expense", "gl_fx")),
-          str({a: skip_bal.get(a) for a in ("gl_income", "gl_expense", "gl_fx")}))
+    pnl_skip = [r for r in tb_skip["rows"] if r["nature"] in ("income", "expense", "fx")]
+    stuck_skip = {r["accountId"]: r["balance"] for r in pnl_skip if abs(r["balance"]) >= 0.02}
+    check("跳月结账后损益类科目仍全部归零", not stuck_skip, str(stuck_skip))
     print(f"  跳月结账：先结 {first_p} 再结 {last_p}，"
           f"顺带结转 {skip.get('sweptPeriods')}，损益科目归零")
     call("DELETE", f"/api/closings/{last_p}", expect=200)
@@ -870,7 +906,9 @@ check("清空前确有封存期间",
 _, cleared = call("POST", "/api/state/clear", expect=200)
 check("清空成功", cleared.get("cleared") is True)
 _, empty = call("GET", "/api/state", expect=200)
-check("清空后仅剩系统科目", len(empty["accounts"]) == 5, str(len(empty["accounts"])))
+# 科目树骨架（根 + 分类）属于账本数据，清空会一并清掉，下次启动重新补齐；
+# 永远在的是 3 个系统科目（汇兑损益 / 期初权益 / 结转损益）
+check("清空后仅剩 3 个系统科目", len(empty["accounts"]) == 3, str(len(empty["accounts"])))
 check("清空后保留币种", len(empty["currencies"]) >= 8, str(len(empty["currencies"])))
 check("清空后保留分组（默认 4 个 + 测试新增的）",
       len(empty["groups"]) >= 4, str(len(empty["groups"])))
@@ -883,7 +921,8 @@ print(f"  清空后：账户 {len(empty['accounts'])} / 流水 {len(empty['trans
 _, reset = call("POST", "/api/state/reset-demo", expect=200)
 check("重置为示例数据", reset.get("reset") is True)
 _, demo = call("GET", "/api/state", expect=200)
-check("重置后账户恢复到 14 个（9 实体 + 5 系统）", len(demo["accounts"]) == 14, str(len(demo["accounts"])))
+check("重置后账户恢复到初始数量", len(demo["accounts"]) == acc_count,
+      f'{len(demo["accounts"])} vs 初始 {acc_count}')
 check("重置后流水恢复", len(demo["transactions"]) >= 38, str(len(demo["transactions"])))
 check("重置后解除全部封存期间", demo["closedPeriods"] == [], str(demo["closedPeriods"]))
 print(f"  重置后：{len(demo['accounts'])} 账户 / {len(demo['transactions'])} 流水")
@@ -1006,10 +1045,13 @@ check("回报里把汇率表也列出来（清库会一并清掉）", "fxRates" 
 
 _, post_purge = call("GET", "/api/state", expect=200)
 check("清库后流水归零", len(post_purge["transactions"]) == 0, str(len(post_purge["transactions"])))
-check("清库后真实账户归零",
-      len([a for a in post_purge["accounts"] if not a.get("isSystem")]) == 0)
+# 清库会立刻重建基础目录，**其中就包括五个根科目**（root_asset / root_liability
+# 属于骨架，必然回来）。真正该断言的是「一个真实资金账户都不剩」——
+# 用 counts.accounts（只数资金类叶子）而不是裸数 nature
+check("清库后资金账户归零", post_purge["counts"]["accounts"] == 0,
+      str(post_purge["counts"]["accounts"]))
 check("清库后系统科目保留（分录对手方必须在）",
-      len([a for a in post_purge["accounts"] if a.get("isSystem")]) == 5,
+      len([a for a in post_purge["accounts"] if a.get("isSystem")]) == 3,
       str(len([a for a in post_purge["accounts"] if a.get("isSystem")])))
 check("清库后已结账期间清空", post_purge["closedPeriods"] == [], str(post_purge["closedPeriods"]))
 check("清库后基准币种仍在币种表里",

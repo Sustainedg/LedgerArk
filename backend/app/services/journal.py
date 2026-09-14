@@ -17,13 +17,17 @@
 所以按交易法算出来永远是 0 —— 表现为「账户页那张汇兑损益卡片余额是 0」。
 
 本模块提供第二条口径：**由分录反推**。配合 ``double_entry`` 里的期初建账凭证，
-两条口径对**真实账户**必须给出同一个数（smoke 里有断言），
-系统科目则只有分录这一条口径。
+两条口径对**真实账户**必须给出同一个数（smoke 里有断言）。
+
+哪些科目只有这一条口径见 :func:`nontransaction_balances_minor` ——
+「分类 = 账户」之后收入 / 支出叶子科目也进了这个行列。
 """
+
 from __future__ import annotations
 
 import datetime as dt
 
+from ..domain.balances import JOURNAL_ONLY_NATURES
 from ..domain.double_entry import INITIAL, balance_direction
 from ..domain.money import from_micro, from_minor
 from ..repositories.repos import Repositories
@@ -58,21 +62,33 @@ def account_balances_minor(
     }
 
 
-def system_balances_minor(
+def nontransaction_balances_minor(
     repos: Repositories,
     *,
     as_of: dt.date | None = None,
 ) -> dict[str, int]:
-    """:func:`account_balances_minor` 里**只要系统科目**的那部分。
+    """:func:`account_balances_minor` 里**「不参与交易法」的那部分科目**的余额。
 
-    ``state`` / ``routers.accounts`` 用它给系统科目补上真实余额；
-    真实账户仍走交易法（两条口径结果一致，但交易法少一次全表扫描）。
+    ``services/balances`` 用它给这些科目补上真实余额；资金类账户仍走交易法
+    （两条口径结果一致，但交易法少一次全表扫描）。
+
+    哪些科目算进来，由两条**互补**的规则决定（缺一不可）：
+
+    * ``is_system`` —— ``gl_fx`` / ``gl_equity`` / ``gl_closing`` 这类纯分录科目；
+    * ``nature in JOURNAL_ONLY_NATURES`` —— 「分类 = 账户」改造后,
+      **收入 / 支出叶子科目也是不走交易法的**（它们只在分录里当对手方，
+      ``transactions.account_id`` 永远指向资金账户）。少了这条，
+      账户页里所有分类科目的余额都会显示成 0。
     """
-    system_ids = {a.id for a in repos.accounts.list() if a.is_system}
+    rows = repos.accounts.list()
+    target = {
+        a.id for a in rows
+        if a.is_system or (a.nature or "") in JOURNAL_ONLY_NATURES
+    }
     return {
         account_id: value
         for account_id, value in account_balances_minor(repos, as_of=as_of).items()
-        if account_id in system_ids
+        if account_id in target
     }
 
 

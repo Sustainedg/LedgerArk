@@ -14,8 +14,13 @@ from typing import Sequence
 
 from ..domain import analytics
 from ..domain import reconciliation as recon_domain
-from ..domain.balances import compute_balances_minor, compute_net_worth, is_liability
-from ..domain.catalog import CATEGORY_PRESETS
+from ..domain.balances import (
+    WORTH_NATURES,
+    compute_balances_minor,
+    compute_net_worth,
+    is_liability_nature,
+)
+from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label, next_cycle, previous_cycle
 from ..domain.installments import due_soon, schedule, summary
 from ..domain.money import from_micro, from_minor, round2
@@ -57,6 +62,28 @@ def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
     return balances_service.account_balances(repos)
 
 
+def _is_funding(account, leaves: set[str] | None = None) -> bool:
+    """是否资金账户（侧栏「账户 N」的计数口径）。三重排除，缺一不可：
+
+    * 系统科目 —— 分录对手方，从来不是账户；
+    * 非资产 / 负债类 —— 收支科目是分类，不是账户；
+    * **根科目与中间层** —— 它们只是聚合文件夹。根科目尤其隐蔽：
+      清库后它没有子节点，按「叶子」判据会被当成真实账户数进去，
+      于是侧栏凭空显示「账户 2」。靠 ``meta_data.root`` 标记识别。
+    """
+    if account.is_system or (account.nature or "") not in WORTH_NATURES:
+        return False
+    if (account.meta_data or {}).get("root"):
+        return False
+    return leaves is None or account.id in leaves
+
+
+def _is_category(account) -> bool:
+    """是否收支科目（收入 / 支出两棵树）。"""
+    return (not account.is_system
+            and (account.nature or "") in ("income", "expense"))
+
+
 def _attach_fx(rows: Sequence, fx_by_tx: dict) -> list[dict]:
     """给兑币交易挂上已实现汇兑损益（``fxAmount``），供流水行 / 最近流水渲染。
 
@@ -90,6 +117,10 @@ def build_state(repos: Repositories) -> dict:
     closed_periods = repos.closings.periods()
 
     net_worth = compute_net_worth(accounts, balances_minor, rates)
+    #: 科目树的层级信息（depth / hasChildren），前端下拉据此缩进
+    tree_info = S.tree_of(accounts)
+    #: 资金账户的叶子集合：侧栏计数与取数口径都只认叶子
+    funding_leaves = leaf_ids(accounts)
     # 兑币产生的已实现汇兑损益逐笔附在交易上，供流水行渲染
     fx_by_tx = fx_pnl.by_source(repos)
     cycles = {
@@ -106,11 +137,16 @@ def build_state(repos: Repositories) -> dict:
         "currencies": [S.currency_out(c) for c in repos.currencies.list()],
         "groups": [S.group_out(g) for g in repos.groups.list()],
         "accounts": [
-            S.account_out(a, balance=from_minor(balances_minor.get(a.id, 0))) for a in accounts
+            # 带上 depth / hasChildren，前端记账表单据此缩进并禁掉父科目
+            S.account_out(a, balance=from_minor(balances_minor.get(a.id, 0)),
+                          tree=tree_info) for a in accounts
         ],
         "tags": [S.tag_out(t) for t in repos.tags.list()],
         "parties": [S.party_out(p) for p in repos.parties.list()],
-        "categories": CATEGORY_PRESETS,
+        # 分类下拉：**由科目树反合成**（v/lbl/ic 沿用旧契约，额外带 depth/disabled）。
+        # 不再读 catalog.CATEGORY_PRESETS —— 分类已经是可增删繁殖的账户了，
+        # 继续用硬编码常量会立刻变成第二个真相源。
+        "categories": category_presets(accounts),
         "transactions": _attach_fx(transactions, fx_by_tx),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],
@@ -123,12 +159,20 @@ def build_state(repos: Repositories) -> dict:
         #: 已结账（封存）的会计期间，升序。空数组 = 从未结账
         "closedPeriods": closed_periods,
         "counts": {
-            # 只数真实账户：系统科目另成一类，侧栏「账户 N」不该把它们算进去
-            "accounts": sum(1 for a in accounts if not a.is_system),
+            # 「分类 = 账户」之后，一张 accounts 表里同时装着资金账户与收支科目，
+            # 侧栏「账户 N」指的自然是**资金账户**（资产 / 负债类），
+            # 收支科目单列成 counts.categories —— 否则清空流水后侧栏会显示
+            # 「账户 40」这种把分类也算进去的荒谬数字。
+            "accounts": sum(1 for a in accounts if _is_funding(a, funding_leaves)),
             "activeAccounts": sum(
-                1 for a in accounts if not a.archived and not a.is_system
+                1 for a in accounts if _is_funding(a, funding_leaves) and not a.archived
             ),
-            "systemAccounts": sum(1 for a in accounts if a.is_system),
+            #: 收入 / 支出科目条数（含各级父科目），供设置页展示科目规模
+            "categories": sum(1 for a in accounts if _is_category(a)),
+            # 退役后归档的旧系统科目（gl_income / gl_expense）不该再占位
+            "systemAccounts": sum(
+                1 for a in accounts if a.is_system and not a.archived
+            ),
             "transactions": len(transactions),
             # 回收站条数：侧栏「回收站」角标。transactions 已排除软删除，
             # 两者相加才是库里真实的行数。
@@ -194,7 +238,7 @@ def build_recon_board(repos: Repositories, account_id: str,
         "accountIcon": account.icon,
         "accountType": account.type,
         "currency": account.currency,
-        "isLiability": is_liability(account.type),
+        "isLiability": is_liability_nature(account.nature),
         "cycleLabel": cycle.label,
         "cycle": cycle.to_dict(),
         "prevOn": previous_cycle(account, ref).end.isoformat(),

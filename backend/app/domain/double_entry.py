@@ -60,19 +60,25 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Callable, Iterable, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
+from .catalog import ROOT_EXPENSE, ROOT_INCOME
 from .money import from_micro, from_minor, to_minor
 
 DEBIT = "debit"
 CREDIT = "credit"
 
-#: 系统科目 id 常量（与 catalog.SYSTEM_ACCOUNTS 对齐）
-GL_INCOME = "gl_income"
-GL_EXPENSE = "gl_expense"
+#: 系统科目 id 常量（与 catalog.SYSTEM_ACCOUNTS 对齐）。
+#: ``gl_income`` / ``gl_expense`` 已退役 —— 收入 / 支出现在各自成树，
+#: 对方科目就是树上那个具体分类科目本身（``tx.category`` 即 account_id）。
 GL_FX = "gl_fx"
 GL_EQUITY = "gl_equity"
 GL_CLOSING = "gl_closing"
+
+#: 收益科目的**兜底**落点：``tx.category`` 指不到具体科目时退回对应根科目，
+#: 保证凭证永远配平（宁可挂在根上，也不能少一条腿）。正常路径下不会走到。
+FALLBACK_INCOME = ROOT_INCOME
+FALLBACK_EXPENSE = ROOT_EXPENSE
 
 #: 期初建账凭证的日期哨兵：足够早，保证任何「截至某日」的试算平衡都包含期初。
 #: 不用账户创建时间，是因为导入历史流水时账户创建时间可能晚于那些流水，
@@ -174,20 +180,50 @@ def exchange_gain_minor(
     return base_minor(to_amount, rate_for(to_currency, tx.date)) - from_base
 
 
+def pnl_account_id(tx, account_map: Mapping, expected_nature: str, fallback: str) -> str:
+    """收入 / 支出凭证的**对手科目** → 树上那个具体分类科目。
+
+    ``transactions.category`` 在「分类 = 账户」之后存的就是 ``accounts.id``
+    （例如 ``exp_food_lunch``），所以这里直接查账户表即可，不需要任何短码转换表。
+
+    只接受**同类**匹配：一笔支出记录的 category 指向收入科目时退回兜底的根科目，
+    否则这笔钱会记到完全错误的树上（而且不报错）。
+
+    ``domain/closing`` 也用同一个算式挑科目 —— 结账时「挑哪些科目结转」必须和
+    生成分录时「挑哪一腿」完全一致，两边各写一遍迟早会分叉，表现是结账后
+    科目余额不归零。
+    """
+    acc = account_map.get(tx.category)
+    if acc is not None and (getattr(acc, "nature", "") or "") == expected_nature:
+        return acc.id
+    return fallback
+
+
 def _opening_entries(
     accounts: Sequence,
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
 ) -> list[dict]:
-    """为每个期初余额非 0 的真实账户生成一张「期初建账」凭证。
+    """为每个期初余额非 0 的**叶子资金账户**生成一张「期初建账」凭证。
 
     账户方按**余额方向**记借贷（资产期初是借方、负债期初是贷方），
     对方科目固定为 ``gl_equity``。折算汇率取**当前中间价**（``on_date`` 传 ``None``，
     与 ``state.rate_map`` 同一取值），这样期初权益与净资产同源。
+
+    过滤条件有两重，都是模型带来的新约束：
+
+    * 只认 asset / liability —— 收入支出科目没有「期初余额」这个概念；
+    * 只认**叶子** —— 父科目是纯聚合文件夹，给它设期初会让子树重复计算。
     """
+    from .balances import is_worth_account
+    from .hierarchy import children_map, is_leaf
+
+    children = children_map(accounts)
     out: list[dict] = []
     for acc in sorted(accounts, key=lambda a: a.id):
-        if getattr(acc, "is_system", False):
+        if not is_worth_account(getattr(acc, "nature", None)):
+            continue
+        if not is_leaf(acc.id, children):
             continue
         opening = int(acc.initial_balance_minor or 0)
         if not opening:
@@ -259,15 +295,21 @@ def build_journal(
                               base_signed, rate_micro, category))
 
         if tx_type == "income":
-            # 借 账户（钱进），贷 收入汇总
+            # 借 账户（钱进），贷 **该笔的收入分类科目**（category 即 account_id）
+            income_account = pnl_account_id(
+                tx, account_map, "income", FALLBACK_INCOME
+            )
             add_line(tx.account_id, DEBIT, currency, amount,
                      _signed(base_amount, DEBIT), rate_micro, tx.category)
-            add_line(GL_INCOME, CREDIT, base_currency, base_amount,
+            add_line(income_account, CREDIT, base_currency, base_amount,
                      _signed(base_amount, CREDIT), 1_000_000, tx.category)
 
         elif tx_type == "expense":
-            # 借 费用汇总，贷 账户（钱出）
-            add_line(GL_EXPENSE, DEBIT, base_currency, base_amount,
+            # 借 **该笔的支出分类科目**，贷 账户（钱出）
+            expense_account = pnl_account_id(
+                tx, account_map, "expense", FALLBACK_EXPENSE
+            )
+            add_line(expense_account, DEBIT, base_currency, base_amount,
                      _signed(base_amount, DEBIT), 1_000_000, tx.category)
             add_line(tx.account_id, CREDIT, currency, amount,
                      _signed(base_amount, CREDIT), rate_micro, tx.category)

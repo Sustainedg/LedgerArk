@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import DateTime, Engine, create_engine, inspect
+from sqlalchemy import DateTime, Engine, Integer, JSON, String, create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..core.config import Settings, settings as default_settings
@@ -32,11 +32,21 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "deleted_at", DateTime()),
     # 逐笔对账核对标记（老库补列；不加进这里的话，账户对账页一读就 no such column）
     ("transactions", "reconciled_at", DateTime()),
+    # —— 「分类 = 账户」科目树（邻接表）所需三列 ——
+    # 父指针：NULL = 根科目。同一个外键 id，复用 String(32) 与 Account.id 等长
+    ("accounts", "parent_id", String(32)),
+    # 同级排序（缺省 0，由 children_map 按 (sort, name) 兜底）
+    ("accounts", "sort", Integer()),
+    # 扩展元数据 JSON：SQLite 上落成 TEXT，PostgreSQL 上落成 JSON，
+    # SQLAlchemy 的泛型 JSON 类型在两种方言下都能存取。
+    ("accounts", "meta_data", JSON()),
 )
 
 #: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。
 LIGHT_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("ix_transactions_deleted_at", "transactions", "deleted_at"),
+    # 按父查子节点是科目树最频繁的查询（渲染下拉 / 折叠树都得先按父亲分组）
+    ("ix_accounts_parent_id", "accounts", "parent_id"),
 )
 
 

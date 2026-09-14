@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from typing import Mapping, Sequence
 
 from ..db.models import (
     Account,
@@ -79,7 +80,30 @@ def group_out(row: AccountGroup) -> dict:
     }
 
 
-def account_out(row: Account, *, balance: Decimal | None = None) -> dict:
+def tree_of(accounts: Sequence) -> dict[str, tuple[int, bool]]:
+    """一次性算出全表的 ``{id: (depth, hasChildren)}``。
+
+    前端渲染折叠树 / 缩进下拉需要这两个值，但它们是**跨行推导**出来的，
+    逐行算会退化成 O(n²)。这里先整体算好，再由调用方传给 :func:`account_out`。
+    """
+    from ..domain.hierarchy import children_map, depth_map
+
+    children = children_map(accounts)
+    depths = depth_map(accounts)
+    return {
+        a.id: (depths.get(a.id, 0), bool(children.get(a.id)))
+        for a in accounts
+    }
+
+
+def account_out(row: Account, *, balance: Decimal | None = None,
+                tree: Mapping[str, tuple[int, bool]] | None = None) -> dict:
+    """科目 / 账户出口。
+
+    ``parentId`` / ``sort`` / ``metaData`` 是科目树新带的三个键。
+    ``depth`` / ``hasChildren`` 需要全表信息，由 :func:`tree_of` 算好后传入；
+    不传就省略这两个键（前端据此退化成不缩进的平铺列表，不会崩）。
+    """
     data = {
         "id": row.id,
         "name": row.name,
@@ -91,12 +115,18 @@ def account_out(row: Account, *, balance: Decimal | None = None) -> dict:
         "icon": row.icon,
         "note": row.note,
         "archived": bool(row.archived),
-        #: 系统自动科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益）：
+        #: 系统自动科目（汇兑损益 / 期初权益 / 结转损益）：
         #: 只参与分录演算，不面向用户选择，前端据此把它挡在账户下拉之外
         "isSystem": bool(row.is_system),
+        #: 科目树：父指针 + 同级排序 + 扩展元数据
+        "parentId": row.parent_id,
+        "sort": int(row.sort or 0),
+        "metaData": row.meta_data if row.meta_data is not None else {},
         "cycleStartDay": row.cycle_start_day,
         "cycleEndDay": row.cycle_end_day,
     }
+    if tree and row.id in tree:
+        data["depth"], data["hasChildren"] = tree[row.id]
     if balance is not None:
         data["balance"] = _num(balance)
     return data

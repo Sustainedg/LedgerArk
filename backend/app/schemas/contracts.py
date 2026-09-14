@@ -62,6 +62,11 @@ class AccountIn(CamelModel):
     type: str = Field(default="debit", max_length=16)
     currency: CurrencyCode = "CNY"
     group_id: OptionalId = None
+    #: 科目树的父指针。省略 = 新建根科目；**资金账户建议显式挂在某棵资产 /
+    #: 负债子树下**，只有叶子才能记流水（见 Account.nature 的树约定）
+    parent_id: OptionalId = None
+    sort: int = Field(default=0, ge=0, le=9999)
+    meta_data: dict = Field(default_factory=dict)
     initial_balance: Decimal = Decimal("0")
     icon: str = Field(default="", max_length=8)
     note: str = ""
@@ -75,6 +80,10 @@ class AccountPatch(PatchModel):
     type: str | None = Field(default=None, max_length=16)
     currency: CurrencyCode | None = None
     group_id: OptionalId = None
+    #: 改父指针等于「移动整棵子树」，服务端会顺带校验环与类别一致性
+    parent_id: OptionalId = None
+    sort: int | None = Field(default=None, ge=0, le=9999)
+    meta_data: dict | None = None
     initial_balance: Decimal | None = None
     icon: str | None = Field(default=None, max_length=8)
     note: str | None = None

@@ -11,7 +11,7 @@ from collections import OrderedDict
 from decimal import Decimal
 from typing import Mapping, Sequence
 
-from .balances import EXPENSE, INCOME, TRANSFER, is_liability
+from .balances import EXPENSE, INCOME, TRANSFER, WORTH_NATURES, is_liability_nature
 from .cycles import make_date
 from .money import convert, from_minor, round2
 
@@ -252,6 +252,29 @@ def ranked_breakdown(
 # ------------------------------------------------------------------
 # 账户结构 / 币种分布
 # ------------------------------------------------------------------
+def _worth_leaves(accounts: Sequence) -> list:
+    """统计页的取数集合：**未归档、非系统、资产 / 负债类、且必须是叶子**。
+
+    四条一起过滤，少任何一条都会让结构图悄悄错（而且不报错）：
+
+    * 剔 system —— 它们是分录对手方，不是用户持有的资产；
+    * 剔 income / expense / equity —— 「分类 = 账户」之后，分类科目也有余额了，
+      不剔会把结构图和结余 Cockpit 图撑爆，并且和净资产口径打架；
+    * 剔非叶子 —— 树模型特有：``资产 → 流动资产 → 招行`` 这条链上的每一层
+      都带着同一笔钱，全算进来就是重复计数。
+    """
+    from .hierarchy import leaf_ids
+
+    leaves = leaf_ids(accounts)
+    return [
+        a for a in accounts
+        if not a.archived
+        and not getattr(a, "is_system", False)
+        and (a.nature or "") in WORTH_NATURES
+        and a.id in leaves
+    ]
+
+
 def group_structure(
     accounts: Sequence,
     groups: Sequence,
@@ -261,7 +284,7 @@ def group_structure(
     """按分组汇总账户余额（只计未归档账户）。"""
     rows: list[dict] = []
     for group in sorted(groups, key=lambda g: g.sort):
-        members = [a for a in accounts if a.group_id == group.id and not a.archived]
+        members = [a for a in _worth_leaves(accounts) if a.group_id == group.id]
         if not members:
             continue
         total = sum(
@@ -277,7 +300,7 @@ def group_structure(
             "amount": round2(total),
         })
 
-    ungrouped = [a for a in accounts if not a.group_id and not a.archived]
+    ungrouped = [a for a in _worth_leaves(accounts) if not a.group_id]
     if ungrouped:
         total = sum(
             (base_amount(balances_minor.get(a.id, 0), rate_micro.get(a.currency, 1_000_000))
@@ -305,10 +328,7 @@ def currency_distribution(
 ) -> list[dict]:
     """按币种汇总（取绝对值，体现暴露规模）。"""
     totals: dict[str, Decimal] = {}
-    for acc in accounts:
-        # 系统科目是分录对手方，不是用户持有的资产，不能进币种暴露
-        if acc.archived or getattr(acc, "is_system", False):
-            continue
+    for acc in _worth_leaves(accounts):
         amount = base_amount(balances_minor.get(acc.id, 0), rate_micro.get(acc.currency, 1_000_000))
         totals[acc.currency] = totals.get(acc.currency, ZERO) + abs(amount)
 
@@ -329,21 +349,19 @@ def account_structure(
     balances_minor: Mapping[str, int],
     rate_micro: Mapping[str, int],
 ) -> list[dict]:
-    """账户级别余额（只计未归档的真实账户），用于统计页。"""
+    """账户级别余额（只计未归档的资产 / 负债叶子账户），用于统计页。"""
     rows = []
-    for acc in accounts:
-        # 系统科目另成一类，它们的余额不是「账户余额」，混进来会把结构图撑爆
-        if acc.archived or getattr(acc, "is_system", False):
-            continue
-        amount = -from_minor(balances_minor.get(acc.id, 0)) if is_liability(acc.type) \
+    for acc in _worth_leaves(accounts):
+        amount = -from_minor(balances_minor.get(acc.id, 0)) if is_liability_nature(acc.nature) \
             else from_minor(balances_minor.get(acc.id, 0))
         rows.append({
             "accountId": acc.id,
             "name": acc.name,
             "type": acc.type,
+            "nature": acc.nature,
             "currency": acc.currency,
             "groupId": acc.group_id,
-            "isLiability": is_liability(acc.type),
+            "isLiability": is_liability_nature(acc.nature),
             "balance": from_minor(balances_minor.get(acc.id, 0)),
             "balanceBase": round2(
                 base_amount(balances_minor.get(acc.id, 0), rate_micro.get(acc.currency, 1_000_000))

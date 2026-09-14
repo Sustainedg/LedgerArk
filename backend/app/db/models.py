@@ -25,6 +25,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Table,
     Text,
@@ -152,15 +153,55 @@ class AccountGroup(Base):
 # 账户
 # ------------------------------------------------------------------
 class Account(TimestampMixin, Base):
+    """科目（「分类 = 账户」大一统模型：`Transaction.category` 存的即是本表主键）。
+
+    三个**互相正交**的维度，谁也别越界替谁做决定：
+
+    1. ``nature`` —— **财务元类别**，管数学。取值锁死五大会计要素
+       ``asset | liability | equity | income | expense``（外加只留给系统科目
+       ``gl_fx`` 的 ``fx``）。**净资产只看这一个字段**，判据就写在
+       ``domain/balances`` 里一处，与账户叫什么、是信用卡还是房贷无关。
+    2. ``type`` —— **业务子类型**，管分支。只对叶子资金账户有意义
+       （``cash`` / ``debit`` / ``credit`` / ``loan`` / ``invest`` / ``wallet`` /
+       ``other``），驱动图标默认值、账单周期字段是否显示等服务层行为。
+       收支科目一律 ``none``。**它绝不再参与负债判定** —— 那是维度 1 的活。
+    3. ``meta_data`` —— **扩展元数据**，管特异性数据与展现。JSON 列，
+       后端原样存取。避免为「只有信用卡才有的账单日」「只有基金才有的净值」
+       给全表开一堆可空列。
+
+    树结构
+    ------
+    ``parent_id`` 自引用实现**邻接表**（Adjacency List）：无论三层还是十层，
+    都在同一张表里深度嵌套。约定两条铁律（校验在服务层，见
+    ``domain/hierarchy``）：
+
+    * **父科目只是一个虚拟聚合文件夹，自身不装钱** —— 流水一律挂在叶子上，
+      父科目的余额永远是子树之和（``domain/hierarchy.rollup_balances``）；
+    * **同一棵树内 ``nature`` 必须一致** —— 餐饮不能长在资产树上。
+
+    由此推出一条容易被漏掉、漏了还不报错的口径：
+    **凡是「汇总」的场合（净资产 / 统计分组 / 试算平衡）都必须按叶子口径聚合**，
+    否则「资产 → 流动资产 → 银行卡 → 招行」这条链会把同一笔钱数四遍。
+    """
+
     __tablename__ = "accounts"
 
     id: Mapped[str] = StrId("a_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
-    type: Mapped[str] = mapped_column(String(16), nullable=False, default="debit")
-    #: 复式记账科目性质：asset | liability | equity | income | expense | fx
+    #: 【维度一】财务元类别：决定数学口径（净资产怎么算），见类文档
     nature: Mapped[str] = mapped_column(String(16), nullable=False, default="asset", index=True)
-    #: 系统自动科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益），不面向用户列表
+    #: 【维度二】业务子类型：服务层分支用，不参与负债判定；收支科目为 "none"
+    type: Mapped[str] = mapped_column(String(16), nullable=False, default="debit")
+    #: 【维度三】扩展元数据：JSON，UI 展现与各子类型专属字段
+    meta_data: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    #: 系统自动科目（汇兑损益 / 期初权益 / 结转损益），不面向用户列表
     is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: 邻接表的父指针，NULL = 根节点
+    parent_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 同级排序（同 parent_id 内升序，缺省按 name 兜底）
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
     group_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("account_groups.id", ondelete="SET NULL"), nullable=True

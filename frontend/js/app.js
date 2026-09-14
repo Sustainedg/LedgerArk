@@ -124,10 +124,30 @@ const groupById = id => DB.groups.find(g => g.id === id);
 const curByCode = c => DB.currencies.find(x => x.code === c) || { code: c, symbol: c, rate: 1, name: c };
 
 const accountType = a => META.accountTypes.find(x => x.v === (a && a.type));
-const isLiability = a => !!(a && accountType(a) && accountType(a).liab);
-/** 系统自动科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益）只参与分录演算，
+/** 负债判据统一走后端下发的 `nature`：`Account.nature` 由 type 推导，是唯一真相源。
+ *  老口径靠前端 `META.accountTypes.liab` 再推一遍，等于和后端的 LIABILITY_TYPES
+ *  平行维护第二套映射；只有老数据缺 nature 时才退回 type 推导。 */
+const isLiability = a => !!(a && (a.nature
+  ? a.nature === 'liability'
+  : accountType(a) && accountType(a).liab));
+/** 系统自动科目（汇兑损益 / 期初权益 / 结转损益）只参与分录演算，
  *  不作为用户可选的账户出现在下拉框里。 */
 const isSystemAcc = a => !!(a && a.isSystem);
+/** 计入净资产的两种性质：资产 / 负债（权益根科目同样不是资金账户）。 */
+const WORTH_NATURES = ['asset', 'liability'];
+/** 资金账户 —— 侧栏「账户 N」、账户下拉、账户卡片页的统一口径。
+ *
+ *  「分类 = 账户」之后 DB.accounts 里混进了收入 / 支出两棵科目树和 5 个根科目，
+ *  所以除了排掉系统科目，还必须再卡两道：
+ *  ① 只看 asset / liability 性质 —— 否则「餐饮」能被选成资金腿；
+ *  ② 只看叶子 —— 「流动资产 / 信用负债」这类中间层只是聚合文件夹，
+ *     算进来会让侧栏凭空多出好几个「账户」；
+ *  ③ 排掉带 ``metaData.root`` 标记的根科目。**这一条不能靠 ② 兜住**：
+ *     真实库里用户的账户是老数据、没有挂到树上，于是「资产 / 负债」两个根
+ *     **没有子节点**，按 ② 反而是「叶子」——漏了这条侧栏就会多出两个假账户。 */
+const isFundingAcc = a => !!(a && !a.isSystem
+  && WORTH_NATURES.includes(a.nature) && !a.hasChildren
+  && !(a.metaData || {}).root);
 
 /** 账户余额：后端算好随快照下发，前端只读取。 */
 const accountBalance = id => num((DB.balances || {})[id]);
@@ -538,7 +558,7 @@ function optAccounts(selectedId, opts = {}) {
   const used = new Set();
   let html = `<option value="">— 选择账户 —</option>`;
   groups.forEach(g => {
-    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && !isSystemAcc(a));
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && isFundingAcc(a));
     if (!accs.length) return;
     html += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
@@ -548,7 +568,7 @@ function optAccounts(selectedId, opts = {}) {
     });
     html += `</optgroup>`;
   });
-  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && !isSystemAcc(a));
+  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && isFundingAcc(a));
   if (others.length) {
     html += `<optgroup label="未分组">`;
     others.forEach(a => {
@@ -560,7 +580,22 @@ function optAccounts(selectedId, opts = {}) {
 }
 const optCurrencies = selected => DB.currencies.map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
 const optAccountTypes = selected => META.accountTypes.map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
-const optCategories = (selected, kind) => (META.categories[kind] || []).map(c => `<option value="${c.v}" ${c.v === selected ? 'selected' : ''}>${c.ic} ${c.lbl}</option>`).join('');
+/** 单个分类 <option>：depth 缩进 + 父科目禁选（父只是聚合文件夹，
+ *  挂流水上去会破坏「父 = 子树之和」这条上卷恒等式，净资产与统计会错且不报错）。 */
+const catOptHTML = (c, suffix = '', selected = '') => {
+  const pad = c.depth ? '　'.repeat(c.depth) : '';
+  return `<option value="${c.v}"${c.v === selected ? ' selected' : ''}${c.disabled ? ' disabled' : ''}>${pad}${c.ic} ${escapeHtml(c.lbl)}${suffix}</option>`;
+};
+const optCategories = (selected, kind) => (META.categories[kind] || [])
+  .map(c => catOptHTML(c, '', selected)).join('');
+/** 该 kind 下第一个可选（叶子）分类，用作新建流水的默认值。
+ *  写死 'other' 已经不成立 —— 短码分类早已被科目树叶子取代。
+ *  优先取**顶层叶子**：否则默认会落到「餐饮 → 工作餐」这种二级子类上，
+ *  用户只是随手记一笔，却帮他选了个很具体的分类。 */
+const firstCategory = kind => {
+  const rows = (META.categories[kind] || []).filter(c => !c.disabled);
+  return (rows.find(c => !c.depth) || rows[0])?.v || '';
+};
 const optParties = selected => DB.parties.map(p => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · ${p.kind}</option>`).join('');
 const optGroups = selected => DB.groups.map(g => `<option value="${g.id}" ${g.id === selected ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
 const optIntervals = selected => META.installmentIntervals.map(i => `<option value="${i.v}" ${i.v === selected ? 'selected' : ''}>${i.lbl}</option>`).join('');
@@ -962,7 +997,7 @@ function renderAccountList() {
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   let html = '';
   for (const g of groups) {
-    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived);
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && isFundingAcc(a));
     if (!accs.length) continue;
     const sum = accs.reduce((a, x) => a + toBase(accountBalance(x.id), x.currency), 0);
     const hasLiab = accs.some(isLiability);
@@ -976,7 +1011,7 @@ function renderAccountList() {
       <div class="grid grid-3" style="padding:8px 0 16px">${accs.map(accCardHTML).join('')}</div>
     </div>`;
   }
-  const ungrouped = DB.accounts.filter(a => !a.groupId && !a.archived && !isSystemAcc(a));
+  const ungrouped = DB.accounts.filter(a => !a.groupId && !a.archived && isFundingAcc(a));
   if (ungrouped.length) {
     const sum = ungrouped.reduce((a, x) => a + toBase(accountBalance(x.id), x.currency), 0);
     html += `<div class="group-detail" open>
@@ -1003,7 +1038,7 @@ function renderAccountList() {
       <div class="grid grid-3" style="padding:8px 0 16px">${sysAccs.map(accCardHTML).join('')}</div>
     </div>`;
   }
-  const archived = DB.accounts.filter(a => a.archived);
+  const archived = DB.accounts.filter(a => a.archived && (isFundingAcc(a) || isSystemAcc(a)));
   if (archived.length) {
     html += `<details>
       <summary class="muted small" style="padding:6px 0">已归档账户（${archived.length}）</summary>
@@ -1168,8 +1203,8 @@ function renderTx(view) {
         <label>分类</label>
         <select class="select" id="flt-cat">
           <option value="">全部</option>
-          ${META.categories.expense.map(c => `<option value="${c.v}">${c.ic} ${c.lbl}</option>`).join('')}
-          ${META.categories.income.map(c => `<option value="${c.v}">${c.ic} ${c.lbl}（收入）</option>`).join('')}
+          ${META.categories.expense.map(c => catOptHTML(c)).join('')}
+          ${META.categories.income.map(c => catOptHTML(c, '（收入）')).join('')}
         </select>
       </div>
       <div class="field compact">
@@ -2192,7 +2227,7 @@ function mountSetTaxonomy(body) {
       <div class="table-wrap"><table class="table">
         <thead><tr><th>顺序</th><th>颜色</th><th>名称</th><th>账户数</th><th></th></tr></thead>
         <tbody>${DB.groups.slice().sort((a, b) => a.sort - b.sort).map(g => {
-    const cnt = DB.accounts.filter(a => a.groupId === g.id).length;
+    const cnt = DB.accounts.filter(a => a.groupId === g.id && isFundingAcc(a)).length;
     return `<tr>
             <td><input class="input num" type="number" data-grp-sort="${g.id}" value="${g.sort}" style="width:60px"></td>
             <td><input type="color" value="${g.color}" data-grp-color="${g.id}" style="width:34px;height:24px;border:0;background:transparent"></td>
@@ -2683,7 +2718,7 @@ const rate6 = x => Math.round(num(x) * 1e6) / 1e6;
 /** 兑币的默认账户对：优先沿用给定账户，否则取第一个未归档账户，
  *  再挑一个币种不同的账户作为转入方（兑币要求两边币种不同）。 */
 function pickFxPair(preferId, preferToId) {
-  const live = DB.accounts.filter(a => !a.archived && !isSystemAcc(a));
+  const live = DB.accounts.filter(a => !a.archived && isFundingAcc(a));
   const from = live.find(a => a.id === preferId) || live[0] || null;
   const differs = a => a && from && a.id !== from.id && a.currency !== from.currency;
   const to = live.find(a => a.id === preferToId && differs(a)) || live.find(differs) || null;
@@ -2695,11 +2730,17 @@ function openTxForm(id, preset = {}) {
   const fxPair = pickFxPair(preset.accountId, preset.toAccountId);
   const data = t ? { ...t } : {
     type: preset.type || 'expense',
-    accountId: preset.accountId || (DB.accounts[0]?.id || ''),
+    // 默认账户必须是资金账户：DB.accounts[0] 现在是「资产」根科目，不能当资金腿
+    accountId: preset.accountId
+      || (DB.accounts.find(isFundingAcc)?.id || DB.accounts[0]?.id || ''),
     toAccountId: preset.toAccountId || '',
     amount: preset.amount ?? '', toAmount: preset.toAmount ?? '',
     currency: preset.currency || DB.settings.baseCurrency, date: preset.date || todayStr(),
-    category: preset.category || 'other', partyId: preset.partyId || '',
+    // 默认分类取该方向下第一个叶子：'other' 这个短码已被科目树叶子取代
+    // 注意：这里还在对象字面量里，不能引用 data（TDZ），只能用 preset
+    category: preset.category
+      || firstCategory((preset.type || 'expense') === 'income' ? 'income' : 'expense'),
+    partyId: preset.partyId || '',
     tagIds: preset.tagIds || [], note: preset.note || '',
   };
   const isTransfer = data.type === 'transfer';
@@ -2784,7 +2825,7 @@ function openTxForm(id, preset = {}) {
         fxRate: $('#tx-rate') ? $('#tx-rate').value : null,
         currency: $('#tx-cur') ? $('#tx-cur').value : (accById($('#tx-acc').value) || {}).currency,
         date: $('#tx-date').value || todayStr(),
-        category: $('#tx-cat') ? $('#tx-cat').value : 'other',
+        category: $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense'),
         partyId: $('#tx-party') ? $('#tx-party').value : '',
         tagIds: Array.from(modal.querySelectorAll('#tx-tags .pill.active')).map(x => x.dataset.tag),
         note: $('#tx-note').value,
@@ -2928,7 +2969,7 @@ function openTxForm(id, preset = {}) {
           const to = accById(toSel.value);
           /* 两边同币种时自动改选一个可用账户，减少手工纠错 */
           if (from && (!to || to.id === from.id || to.currency === from.currency)) {
-            const cand = DB.accounts.find(a => !a.archived && !isSystemAcc(a)
+            const cand = DB.accounts.find(a => !a.archived && isFundingAcc(a)
               && a.id !== from.id && a.currency !== from.currency);
             toSel.value = cand ? cand.id : '';
           }
@@ -2969,7 +3010,7 @@ function openTxForm(id, preset = {}) {
           v.toAmount = num($('#tx-to-amount').value) || null;
         } else {
           v.currency = $('#tx-cur').value;
-          v.category = $('#tx-cat') ? $('#tx-cat').value : 'other';
+          v.category = $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense');
         }
 
         if (!v.accountId) return toast('请选择账户', 'error');
@@ -3275,9 +3316,11 @@ function openInstForm(id) {
     ? (INSTS || []).find(x => x.id === id) || DB.installments.find(x => x.id === id)
     : null;
   const data = inst ? { ...inst } : {
-    name: '', partyId: '', accountId: DB.accounts[0]?.id || '', totalAmount: 0, currency: 'CNY',
+    name: '', partyId: '',
+    accountId: DB.accounts.find(isFundingAcc)?.id || DB.accounts[0]?.id || '',
+    totalAmount: 0, currency: 'CNY',
     periods: 12, paidPeriods: 0, startDate: todayStr(), interval: 'monthly',
-    feeRate: 0, category: 'other', tagIds: [], note: '', status: 'active',
+    feeRate: 0, category: firstCategory('expense'), tagIds: [], note: '', status: 'active',
   };
   openModal({
     title: inst ? '编辑分期' : '新增分期付款',
@@ -3316,7 +3359,7 @@ function openInstForm(id) {
           interval: $('#in-intv').value,
           note: $('#in-note').value,
           status: data.status || 'active',
-          category: data.category || 'other',
+          category: data.category || firstCategory('expense'),
           tagIds: data.tagIds || [],
         };
         if (!v.name) return toast('请填写计划名称', 'error');
