@@ -442,9 +442,6 @@ class InstallmentRepository(TaggedRepository):
     default_order = "start_date"
     default_order_desc = True
 
-    def active(self) -> list[Installment]:
-        return self.list(filters=[Installment.status == "active"])
-
 
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
@@ -632,12 +629,6 @@ class Repositories:
         self.journal = JournalRepository(session, database)
         self.closings = PeriodClosingRepository(session, database)
         self.fx_rates = FxRateRepository(session, database)
-
-    def commit(self) -> None:
-        self.session.commit()
-
-    def rollback(self) -> None:
-        self.session.rollback()
 
 
 __all__ = [

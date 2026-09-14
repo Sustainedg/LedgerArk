@@ -369,18 +369,25 @@ python tests/smoke_test.py http://127.0.0.1:8897   # 通过 388 项 / 失败 0 �
 | `db/README.md` | 标题「差异只有四类」→「两类」（表格本就只有 2 行，标题是漏改的） |
 | `docs/README.md` | 登记 3 份此前未入索引的文档；`#/tx` 参数列表补齐 `partyId` / `currency` / `category` |
 
-### 复审计新发现的死代码（**未删除，等决策**）
+### 复审计新发现的死代码（**已删除**）
 
 上一轮 A 类清单里 `is_valid_period` 被登记为「已删除」，实际代码还在 —— 文档先改、代码漏删。
+本次补删：删除前逐个确认全仓零调用点，删除后用 `grep -w` 复核归零。
 
-| 符号 | 全仓引用次数（含定义） |
-| --- | --- |
-| `domain/closing.py::is_valid_period` | 1（仅定义） |
-| `domain/balances.py::compute_balances` | 1（仅定义，十进制版，无人调用） |
-| `repositories.Repositories.commit` / `rollback` | 各 1（仅定义；业务代码都用 `session.commit()`） |
-| `InstallmentRepository.active` | 1（仅定义） |
+| 符号 | 删除前引用次数 | 状态 |
+| --- | --- | --- |
+| `domain/closing.py::is_valid_period` | 1（仅定义） | ✅ 已删 |
+| `domain/balances.py::compute_balances` | 1（仅定义，十进制版，无人调用） | ✅ 已删 |
+| `repositories.Repositories.commit` / `rollback` | 各 1（仅定义；业务代码都用 `session.commit()`） | ✅ 已删 |
+| `InstallmentRepository.active` | 1（仅定义） | ✅ 已删 |
+| `services/closing.py` 的 `from ..domain.balances import ...` | 死 import（`_net_worth_at` 已改走 `balances_service`） | ✅ 已删（附带） |
 
-> `db/base.py::base36` 引用 2 次（定义 + 同文件 `new_id` 内自用），属内部辅助，**不是**死代码。
+> `db/base.py::base36` 引用 2 次（定义 + 同文件 `new_id` 内自用），属内部辅助，**不是**死代码，保留。
+>
+> **删后复核**：`Iterable` / `Sequence` / `Decimal` / `from_minor` 在 `balances.py` 仍被
+> `compute_balances_minor` / `compute_net_worth` 使用，未产生新的未用 import；
+> 层 README 均未提及这些符号，无需同步。
+> 冒烟 **388 项全过**，接口面仍 **53 路径 / 76 操作**。
 
 ### 计数复核（全部对得上）
 

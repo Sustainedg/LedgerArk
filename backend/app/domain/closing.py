@@ -68,14 +68,6 @@ def parse_period(value: str) -> tuple[int, int]:
     return int(match.group(1)), int(match.group(2))
 
 
-def is_valid_period(value: str) -> bool:
-    try:
-        parse_period(value)
-    except ValueError:
-        return False
-    return True
-
-
 def period_of(value: dt.date) -> str:
     """日期 -> 其所属会计期间。"""
     return f"{value.year:04d}-{value.month:02d}"

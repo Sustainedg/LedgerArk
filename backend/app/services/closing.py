@@ -25,7 +25,6 @@ import datetime as dt
 from decimal import Decimal
 
 from ..domain import closing as closing_domain
-from ..domain.balances import compute_balances_minor, compute_net_worth
 from ..domain.money import from_minor
 from ..repositories.base import NotFound, RepositoryError
 from ..repositories.repos import Repositories

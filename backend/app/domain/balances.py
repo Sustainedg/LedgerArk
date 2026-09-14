@@ -88,17 +88,6 @@ def compute_balances_minor(
     return balances
 
 
-def compute_balances(
-    accounts: Sequence,
-    transactions: Iterable,
-    *,
-    up_to=None,
-) -> dict[str, Decimal]:
-    """同 ``compute_balances_minor``，但返回十进制金额。"""
-    raw = compute_balances_minor(accounts, transactions, up_to=up_to)
-    return {acc_id: from_minor(value) for acc_id, value in raw.items()}
-
-
 # ------------------------------------------------------------------
 # 净资产
 # ------------------------------------------------------------------
