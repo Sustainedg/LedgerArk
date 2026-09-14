@@ -241,19 +241,181 @@ const SETTINGS_TABS = [
 
 const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
 
+/* ------------------------------------------------------------
+ * 5.1 视图路由：每个视图一个「子链接」
+ * ------------------------------------------------------------
+ * 单页应用默认只有一个 URL —— 刷新必然回到初始视图，链接也没法分享。
+ * 这里把「当前视图 + 视图内状态」编码进 location.hash：
+ *
+ *   #/dashboard                        总览
+ *   #/accounts                         账户
+ *   #/tx?accountId=acc_xxx&page=2      流水（筛选条件跟着链接走）
+ *   #/fx?period=year                   汇兑（周期段落）
+ *   #/installments                     分期
+ *   #/stats?period=3m                  统计
+ *   #/recon/acc_xxx?on=2026-08-01      对账（对账天然属于某账户 → 账户 id 走子路径）
+ *   #/settings/database                设置（标签走子路径）
+ *
+ * 导航用 history.pushState 而不是直接改 location.hash：pushState 不派发
+ * hashchange，程序内跳转不会「自己触发自己」再渲染一遍；只有用户前进 / 后退 /
+ * 手改地址栏时才由 popstate / hashchange 统一走 :func:`onRouteEvent`。
+ *
+ * 视图内的软状态（筛选、翻页、周期）用 replaceState 原地改写 URL：链接始终
+ * 可复制、可收藏、刷新可复现，但不会把浏览历史塞满。
+ * ------------------------------------------------------------ */
+
+/** 白名单取值：手改地址栏塞了非法值就退回默认值。 */
+const pickOne = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
+
+/** 周期段落的可选值（统计 / 汇兑 / 凭证三处的按钮组用的是同一套）。 */
+const PERIODS = ['month', '3m', 'year', 'all'];
+
+const isView = v => VIEWS.some(x => x.v === v);
+
+/** 流水页的「无筛选」基线。裸链接（#/tx）与「重置筛选」共用，避免两处漂移。 */
+function resetTxFilter() {
+  Object.assign(TX_FILTER, {
+    type: '', accountId: '', tagIds: [], partyId: '', currency: '',
+    category: '', q: '', from: '', to: '', page: 0,
+  });
+}
+
+/** 把当前内存状态编码成 hash。 */
+function routeHash() {
+  let path = '/' + currentView;
+  const q = new URLSearchParams();
+
+  if (currentView === 'settings') {
+    path += '/' + SET_TAB;
+    if (SET_TAB === 'journal') q.set('period', JR_FILTER.period);
+  } else if (currentView === 'recon') {
+    if (RECON_CTX.accountId) path += '/' + encodeURIComponent(RECON_CTX.accountId);
+    if (RECON_CTX.on) q.set('on', RECON_CTX.on);
+  } else if (currentView === 'tx') {
+    const f = TX_FILTER;
+    if (f.type) q.set('type', f.type);
+    if (f.accountId) q.set('accountId', f.accountId);
+    if (f.tagIds.length) q.set('tagIds', f.tagIds.join(','));
+    if (f.partyId) q.set('partyId', f.partyId);
+    if (f.currency) q.set('currency', f.currency);
+    if (f.category) q.set('category', f.category);
+    if (f.q) q.set('q', f.q);
+    if (f.from) q.set('from', f.from);
+    if (f.to) q.set('to', f.to);
+    if (f.page > 0) q.set('page', String(f.page));
+  } else if (currentView === 'stats') {
+    q.set('period', STAT_FILTER.period);
+  } else if (currentView === 'fx') {
+    q.set('period', FX_FILTER.period);
+  }
+
+  const s = q.toString();
+  return '#' + path + (s ? '?' + s : '');
+}
+
+/** 解析 hash 落回内存状态，返回规范化后的 hash（非法地址在此被纠正）。 */
+function applyRoute(hash) {
+  const [pathPart, queryPart] = String(hash || '').replace(/^#/, '').split('?');
+  const seg = pathPart.split('/').filter(Boolean);
+  const q = new URLSearchParams(queryPart || '');
+
+  // 空地址 / 未知视图 → 总览
+  currentView = isView(seg[0]) ? seg[0] : 'dashboard';
+
+  if (currentView === 'settings') {
+    const t = SETTINGS_TABS.find(x => x.t === seg[1]);
+    SET_TAB = t ? t.t : 'appearance';
+    if (SET_TAB === 'journal') JR_FILTER.period = pickOne(q.get('period'), PERIODS, 'all');
+  } else if (currentView === 'recon') {
+    RECON_CTX = { accountId: decodeURIComponent(seg[1] || ''), on: q.get('on') || '' };
+  } else if (currentView === 'tx') {
+    resetTxFilter();   // 先复位：裸链接 #/tx 应当回到「不带筛选」的流水页
+    const f = TX_FILTER;
+    f.type = q.get('type') || '';
+    f.accountId = q.get('accountId') || '';
+    f.tagIds = (q.get('tagIds') || '').split(',').map(s => s.trim()).filter(Boolean);
+    f.partyId = q.get('partyId') || '';
+    f.currency = q.get('currency') || '';
+    f.category = q.get('category') || '';
+    f.q = q.get('q') || '';
+    f.from = q.get('from') || '';
+    f.to = q.get('to') || '';
+    f.page = Math.max(0, parseInt(q.get('page') || '0', 10) || 0);
+  } else if (currentView === 'stats') {
+    STAT_FILTER.period = pickOne(q.get('period'), PERIODS, '3m');
+  } else if (currentView === 'fx') {
+    FX_FILTER.period = pickOne(q.get('period'), PERIODS, 'all');
+  }
+
+  return routeHash();
+}
+
+/** 当前地址栏对应的规范 hash。onRouteEvent 靠它去重「自己写的地址」。 */
+let ROUTE_HASH = '';
+
+/** 写地址栏：push=true 新增一条历史（导航），false 原地改写（视图内状态）。 */
+function setUrl(h, push) {
+  try {
+    if (push) history.pushState(null, '', h);
+    else history.replaceState(null, '', h);
+  } catch (err) {
+    // file:// 等不允许 pushState 的场景退回裸 hash；hashchange 会被 ROUTE_HASH 去重
+    location.hash = h;
+  }
+}
+
+/** 把内存状态同步到地址栏。不重绘 —— 调用方自己决定要不要 render。 */
+function syncRoute(replace = false) {
+  const h = routeHash();
+  const changed = location.hash !== h;
+  ROUTE_HASH = h;
+  if (changed) setUrl(h, !replace);
+  return h;
+}
+
+/** 前进 / 后退 / 手改地址栏：地址栏是真相源，据它重建状态并重绘。 */
+async function onRouteEvent() {
+  if (location.hash === ROUTE_HASH) return;   // 自己写的地址，已经渲染过了
+  ROUTE_HASH = applyRoute(location.hash);
+  if (location.hash !== ROUTE_HASH) setUrl(ROUTE_HASH, false);   // 地址规范化，不占历史
+  RECON_SEL.clear();
+  try { await render(); } catch (err) { handleError(err); }
+}
+
+/** 程序内导航的统一入口：改视图 → 写地址栏 → 重绘。 */
+async function navTo(view, opts = {}) {
+  currentView = view;
+  if (opts.tab) SET_TAB = opts.tab;
+  if (opts.recon) { RECON_CTX = { accountId: '', on: '', ...opts.recon }; RECON_SEL.clear(); }
+  syncRoute(!!opts.replace);
+  await render();
+}
+
+/** 视图内状态变了但没换页（翻期 / 换标签页内的筛选）：原地改写地址栏后整页重绘。 */
+async function reroute() { syncRoute(true); await render(); }
+
+/* 导航项 / 标签页的 href —— 真实的 <a>，可中键新标签打开、可右键复制链接。
+   当前所在项用 routeHash() 保证「复制到的就是地址栏里那条」。 */
+const viewHref = v => (v === currentView ? routeHash() : '#/' + v);
+const tabHref = t => (currentView === 'settings' && t === SET_TAB ? routeHash() : '#/settings/' + t);
+
 function renderShell() {
   // `hidden` 的视图（对账）不进导航：它只通过账户卡片进入，但仍需参与标题 / 面包屑的查表
+  // 导航项是真链接（`<a href="#/xxx">`）：可中键开新标签、右键复制子链接
   $('#nav').innerHTML = VIEWS.filter(v => !v.hidden).map(v => {
     const badge = navBadge(v.v);
-    return `<button data-nav="${v.v}" class="${v.v === currentView ? 'active' : ''}">
+    return `<a href="${viewHref(v.v)}" data-nav="${v.v}" class="${v.v === currentView ? 'active' : ''}">
       <svg viewBox="0 0 24 24" fill="currentColor">${v.svg}</svg>
       <span>${v.lbl}</span>
       ${badge ? `<span class="badge">${badge}</span>` : ''}
-    </button>`;
+    </a>`;
   }).join('');
 
-  $('#page-title').textContent = VIEWS.find(v => v.v === currentView)?.lbl || '';
-  $('#crumb').textContent = '工作台 / ' + (VIEWS.find(v => v.v === currentView)?.lbl || '');
+  const lbl = VIEWS.find(v => v.v === currentView)?.lbl || '';
+  $('#page-title').textContent = lbl;
+  $('#crumb').textContent = '工作台 / ' + lbl + (currentView === 'settings' ? ' / ' + settingsTabLabel(SET_TAB) : '');
+  // 标题带上当前页面：收藏 / 多标签页时一眼分得清
+  document.title = `${lbl} · 个人记账工作台`;
 
   $('#base-cur').innerHTML = DB.currencies
     .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`)
@@ -296,7 +458,14 @@ async function render() {
         renderFx(view);
         break;
       case 'recon':
-        if (!RECON_CTX.accountId) { currentView = 'accounts'; renderAccounts(view); break; }
+        // 直接打开 #/recon（或链接里的账户已被删除）→ 退回账户页，地址栏也一并改回来
+        if (!RECON_CTX.accountId || !accById(RECON_CTX.accountId)) {
+          currentView = 'accounts';
+          syncRoute(true);
+          renderShell();
+          renderAccounts(view);
+          break;
+        }
         RECON_BOARD = await API.reconBoard(RECON_CTX.accountId, { on: RECON_CTX.on });
         RECONS = await API.reconciliations({ accountId: RECON_CTX.accountId });
         renderReconBoard(view);
@@ -724,7 +893,7 @@ function renderDashboard(view) {
       <div class="card">
         <div class="card-h">
           <h3>账户结构（按分组）</h3>
-          <button class="btn sm" data-nav="accounts">查看详情 →</button>
+          <a class="btn sm" href="#/accounts" data-nav="accounts">查看详情 →</a>
         </div>
         ${groupStructureHTML(d.groupStructure, k.netWorth)}
       </div>
@@ -734,7 +903,7 @@ function renderDashboard(view) {
           ${al.diffReconciliations
             ? `<div class="badge warn" style="font-size:12px;padding:6px 10px"><span>⚠</span> 有 ${al.diffReconciliations} 笔对账存在差异 <button class="btn sm" style="margin-left:8px" data-act="recon-diff">去处理</button></div>`
             : '<div class="badge success" style="font-size:12px;padding:6px 10px">✓ 所有账户对账无差异</div>'}
-          ${al.activeInstallments ? `<div class="badge info" style="font-size:12px;padding:6px 10px"><span>⏰</span> ${al.activeInstallments} 个分期付款进行中 <button class="btn sm" style="margin-left:8px" data-nav="installments">查看分期</button></div>` : ''}
+          ${al.activeInstallments ? `<div class="badge info" style="font-size:12px;padding:6px 10px"><span>⏰</span> ${al.activeInstallments} 个分期付款进行中 <a class="btn sm" style="margin-left:8px" href="#/installments" data-nav="installments">查看分期</a></div>` : ''}
           <div class="badge" style="font-size:12px;padding:6px 10px">💱 当前基准币种：<strong style="margin-left:4px">${DB.settings.baseCurrency}</strong> · 共 ${k.currencyCount} 种币种</div>
           <div class="badge" style="font-size:12px;padding:6px 10px">🗄 账本由服务端数据库托管，多端访问同一份数据</div>
         </div>
@@ -744,7 +913,7 @@ function renderDashboard(view) {
     <div class="card">
       <div class="card-h">
         <h3>最近 ${d.recentTransactions.length} 笔交易</h3>
-        <button class="btn sm right" data-nav="tx">查看全部流水 →</button>
+        <a class="btn sm right" href="#/tx" data-nav="tx">查看全部流水 →</a>
       </div>
       ${d.recentTransactions.length
         ? `<div class="list-card">${d.recentTransactions.map(t => txRow(t)).join('')}</div>`
@@ -1051,7 +1220,7 @@ function renderTx(view) {
     }, 220));
   });
   $('#flt-reset').addEventListener('click', async () => {
-    Object.assign(TX_FILTER, { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', q: '', from: '', to: '', page: 0 });
+    resetTxFilter();
     TX_SEL.clear();
     await refreshTxList();
   });
@@ -1066,6 +1235,8 @@ async function refreshTxList() {
     TXPAGE = await API.transactions(txQuery());
     paintTxSummary();
     paintTxList();
+    // 筛选 / 翻页写进地址栏（原地改写，不占历史）：链接可复制、刷新可复现
+    syncRoute(true);
   } catch (err) { handleError(err); }
 }
 
@@ -1224,7 +1395,7 @@ function renderReconBoard(view) {
     <div class="between" style="margin-bottom:14px">
       <div>
         <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-          <button class="btn sm" data-nav="accounts">← 账户</button>
+          <a class="btn sm" href="#/accounts" data-nav="accounts">← 账户</a>
           <strong style="font-size:15px">${escapeHtml(b.accountIcon || '')} ${escapeHtml(b.accountName)}</strong>
           <span class="badge">${escapeHtml(c)}</span>
           <span class="badge" style="font-size:10.5px;padding:1px 7px">${escapeHtml(b.cycleLabel)}</span>
@@ -1505,6 +1676,7 @@ function renderStats(view) {
     try {
       STATS = await API.stats({ period: STAT_FILTER.period });
       paintStats();
+      syncRoute(true);
     } catch (err) { handleError(err); }
   }));
   $('#stat-fx-toggle').addEventListener('click', () => {
@@ -1626,6 +1798,7 @@ function renderFx(view) {
       $('#fx-panel').innerHTML = fxPanelHTML(FXPAGE, { listId: 'fx-detail-list', collapsed: false });
       const label = $('#fx-range');
       if (label) label.textContent = fxRangeLabel(FXPAGE.range);
+      syncRoute(true);
     } catch (err) { handleError(err); }
   }));
 }
@@ -1759,6 +1932,7 @@ function renderJournal(view) {
       const label = $('#jr-range');
       if (list) list.innerHTML = journalListHTML(JRPAGE);
       if (label) label.innerHTML = journalCountHTML(JRPAGE);
+      syncRoute(true);
     } catch (err) { handleError(err); }
   }));
 }
@@ -1817,7 +1991,8 @@ function renderSettings(view) {
     const prev = SETTINGS_TABS[i - 1];
     const sep = prev && prev.grp !== x.grp ? '<span class="tabs-sep"></span>' : '';
     const badge = settingsTabBadge(x.t);
-    return `${sep}<button data-set-tab="${x.t}" class="${x.t === SET_TAB ? 'active' : ''}">${x.lbl}${badge ? `<span class="badge">${badge}</span>` : ''}</button>`;
+    // 标签页也是真链接：每个设置标签一个子链接（#/settings/xxx）
+    return `${sep}<a href="${tabHref(x.t)}" data-set-tab="${x.t}" class="${x.t === SET_TAB ? 'active' : ''}">${x.lbl}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
   }).join('')}
     </div>
     <div id="set-body"></div>`;
@@ -3019,12 +3194,10 @@ function openPartyForm(id) {
 /**
  * 进入某个账户的对账页。
  * `on` 留空 = 看「本期」，由后端按账户的账单周期推算 —— 前端不算周期。
+ * 账户 id 会落进子路径（#/recon/acc_xxx），因此对账页也可以被收藏 / 分享。
  */
 async function openReconBoard(accountId) {
-  RECON_CTX = { accountId, on: '' };
-  RECON_SEL.clear();
-  currentView = 'recon';
-  await render();
+  await navTo('recon', { recon: { accountId } });
 }
 
 /** 总览的「有 N 笔对账存在差异」→ 直接跳到最近一条差异所属账户的对账页。 */
@@ -3167,12 +3340,26 @@ function openInstForm(id) {
  * 十八、动作派发（全部改为调用后端接口）
  * ============================================================ */
 document.addEventListener('click', async e => {
+  // 导航项 / 标签页都是 <a href="#/...">：中键、⌘+点击一律交还浏览器（新标签页打开），
+  // 左键才拦下来走前端路由（这样右键复制到的子链接与地址栏一致）。
+  const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
   const nav = e.target.closest('[data-nav]');
-  if (nav) { currentView = nav.dataset.nav; await render(); return; }
+  if (nav) {
+    if (!plain) return;
+    e.preventDefault();
+    await navTo(nav.dataset.nav);
+    return;
+  }
 
   // 设置页的标签切换：改状态后整页重来一遍，由 render() 按标签决定要不要补取数
   const tab = e.target.closest('[data-set-tab]');
-  if (tab) { SET_TAB = tab.dataset.setTab; await render(); return; }
+  if (tab) {
+    if (!plain) return;
+    e.preventDefault();
+    await navTo('settings', { tab: tab.dataset.setTab });
+    return;
+  }
 
   const act = e.target.closest('[data-act]');
   if (!act) return;
@@ -3201,17 +3388,21 @@ document.addEventListener('click', async e => {
     });
   }
   if (a === 'acc-detail') {
-    currentView = 'tx';
     TX_FILTER.accountId = id;
     TX_FILTER.page = 0;
-    await render();
+    await navTo('tx');   // 连同筛选条件一起落到 #/tx?accountId=xxx，可直接分享
     return;
   }
   if (a === 'quick-tx') return openTxForm(null, { accountId: id });
-  if (a === 'manage-groups') { currentView = 'settings'; await render(); toast('在「设置」中管理账户分组', 'info'); return; }
+  // 跳设置页要指明标签：账户分组在「分类与标签」、汇率表在「币种与汇率」。
+  // （以前只切到设置页不切标签，`#cur-table` 不在 DOM 里，滚动过去是静默无效的。）
+  if (a === 'manage-groups') {
+    await navTo('settings', { tab: 'taxonomy' });
+    toast('在「设置」中管理账户分组', 'info');
+    return;
+  }
   if (a === 'manage-currencies') {
-    currentView = 'settings';
-    await render();
+    await navTo('settings', { tab: 'currency' });
     setTimeout(() => $('#cur-table')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
     return;
   }
@@ -3299,10 +3490,11 @@ document.addEventListener('click', async e => {
      入口只有账户卡片 / 总览待办 / 总览差异提示三处 —— 对账天然是「某个账户」的事。 */
   if (a === 'recon') return openReconBoard(id);
   if (a === 'recon-diff') return openFirstDiffBoard();
-  // 翻期用后端回传的锚点日期，前端不自己算周期
-  if (a === 'recon-prev') { RECON_CTX.on = RECON_BOARD.prevOn; await render(); return; }
-  if (a === 'recon-next') { RECON_CTX.on = RECON_BOARD.nextOn; await render(); return; }
-  if (a === 'recon-now') { RECON_CTX.on = ''; await render(); return; }
+  // 翻期用后端回传的锚点日期，前端不自己算周期。翻期属于「同一页换参数」，
+  // 走 reroute() 原地改写地址栏（#/recon/<账户>?on=...），刷新后停在同一个账单周期。
+  if (a === 'recon-prev') { RECON_CTX.on = RECON_BOARD.prevOn; await reroute(); return; }
+  if (a === 'recon-next') { RECON_CTX.on = RECON_BOARD.nextOn; await reroute(); return; }
+  if (a === 'recon-now') { RECON_CTX.on = ''; await reroute(); return; }
   if (a === 'recon-sel-clear') { RECON_SEL.clear(); syncSelUi('recon'); return; }
   if (a === 'recon-complete') return openCompleteReconDialog();
   if (a === 'recon-adjust') {
@@ -3375,7 +3567,7 @@ document.addEventListener('click', async e => {
   }
 
   /* ---------- 月末结账 ---------- */
-  if (a === 'goto-closing') { currentView = 'settings'; SET_TAB = 'closing'; await render(); return; }
+  if (a === 'goto-closing') { await navTo('settings', { tab: 'closing' }); return; }
   if (a === 'closing-sheet') return openClosingSheet(act.dataset.period);
   if (a === 'closing-other') {
     const v = ($('#cl-period')?.value || '').trim();
@@ -3714,6 +3906,13 @@ async function init() {
     await loadState();
     if (footApi) footApi.textContent = `API · ${info ? info.driver : '已连接'}`;
     $('#foot-store').textContent = `服务端 ${info ? info.driver : ''}`.trim();
+
+    // 地址栏是真相源：先按 hash 建状态，再把空 / 非法 / 简写地址规范化
+    // （#/settings → #/settings/appearance，空地址 → #/dashboard），然后才挂监听。
+    ROUTE_HASH = applyRoute(location.hash);
+    if (location.hash !== ROUTE_HASH) setUrl(ROUTE_HASH, false);
+    window.addEventListener('popstate', onRouteEvent);
+    window.addEventListener('hashchange', onRouteEvent);
 
     renderShell();
     await render();

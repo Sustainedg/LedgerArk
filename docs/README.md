@@ -31,6 +31,34 @@
 
 ---
 
+## 前端
+
+前端是**纯渲染层**（`frontend/index.html` + `css/style.css` + `js/api.js` + `js/app.js`），无构建步骤，由后端按 `server.serve_static` 同源托管。
+
+### 页面路由（hash 子链接）
+
+每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
+
+| 子链接 | 页面 |
+| --- | --- |
+| `#/dashboard` | 总览 |
+| `#/accounts` | 账户 |
+| `#/tx?accountId=&tagIds=&type=&q=&from=&to=&page=` | 流水（筛选与翻页随链接走） |
+| `#/fx?period=month\|3m\|year\|all` | 汇兑 |
+| `#/installments` | 分期 |
+| `#/stats?period=…` | 统计 |
+| `#/recon/<账号id>?on=<日期>` | 对账（对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
+| `#/settings/<标签>` | 设置，标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |
+
+约定（改前端导航时务必遵守）：
+
+- 导航统一走 `navTo(视图, {tab, recon})`；视图内的软状态（筛选 / 翻页 / 周期）变化后调 `syncRoute(true)`。
+  **换页用 pushState、软状态用 replaceState**，不要直接写 `location.hash =`（会自己触发 `hashchange` 导致重复渲染）。
+- 地址栏是真相源：`applyRoute()` 把 hash 解析回状态，非法值退回默认；`onRouteEvent` 同时挂 `popstate` 与 `hashchange`，靠 `ROUTE_HASH` 去重。
+- 侧栏导航与设置标签渲染成 `<a href="#/...">`（可中键新标签、右键复制），左键在事件委托里 `preventDefault` 后交给路由。
+
+---
+
 ## 工程结构
 
 ```

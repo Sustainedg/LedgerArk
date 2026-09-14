@@ -164,27 +164,29 @@
   .brand-name{font-weight:800;font-size:15px;letter-spacing:.2px}
   .brand-sub{font-size:11px;color:var(--muted);margin-top:2px}
 
+  /* 导航项是真链接（<a href="#/xxx">，可中键新标签 / 右键复制子链接），
+     因此选择器同时覆盖 button 与 a —— 保持两种元素外观完全一致。 */
   .nav{display:flex;flex-direction:column;gap:3px;margin-top:6px}
-  .nav button{
+  .nav :is(button,a){
     display:flex;align-items:center;gap:11px;
     padding:10px 12px;border-radius:11px;border:0;background:transparent;
     color:var(--text-2);text-align:left;cursor:pointer;transition:var(--t1);
     font-size:13.5px;font-weight:500;
     position:relative;
   }
-  .nav button:hover{background:var(--panel-2);color:var(--text);transform:translateX(2px)}
-  .nav button.active{
+  .nav :is(button,a):hover{background:var(--panel-2);color:var(--text);transform:translateX(2px)}
+  .nav :is(button,a).active{
     background:linear-gradient(90deg,var(--accent-soft) 0%,transparent 100%);
     color:var(--accent-strong);font-weight:600;
   }
-  .nav button.active::before{
+  .nav :is(button,a).active::before{
     content:"";position:absolute;left:-14px;top:50%;transform:translateY(-50%);
     width:4px;height:20px;border-radius:0 4px 4px 0;background:var(--accent-grad);
   }
-  .nav button svg{flex:0 0 18px;width:18px;height:18px;opacity:.85}
-  .nav button.active svg{opacity:1;color:var(--accent)}
+  .nav :is(button,a) svg{flex:0 0 18px;width:18px;height:18px;opacity:.85}
+  .nav :is(button,a).active svg{opacity:1;color:var(--accent)}
   .nav .badge{margin-left:auto;background:var(--exp);color:#fff;font-size:10.5px;padding:1px 7px;border-radius:10px;font-weight:600}
-  .nav button.active .badge{background:var(--accent);color:#fff}
+  .nav :is(button,a).active .badge{background:var(--accent);color:#fff}
 
   .sidebar-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted)}
   .sidebar-foot .row{display:flex;align-items:center;justify-content:space-between;padding:5px 8px}
@@ -541,11 +543,12 @@
 
   /* 设置页标签条。标签变多后要能横向滚动；「配置」与「账务工具」两组之间用一道竖线隔开 */
   .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:14px;overflow-x:auto;scrollbar-width:thin}
-  .tabs button{padding:10px 16px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;font-weight:600;transition:var(--t1);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
-  .tabs button:hover{color:var(--text-2)}
-  .tabs button.active{color:var(--accent);border-bottom-color:var(--accent)}
-  .tabs button .badge{padding:1px 7px;font-size:10.5px;background:var(--panel-3)}
-  .tabs button.active .badge{background:var(--accent-soft);color:var(--accent-strong)}
+  /* 同上：设置页标签也是真链接（#/settings/xxx） */
+  .tabs :is(button,a){padding:10px 16px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;font-weight:600;transition:var(--t1);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+  .tabs :is(button,a):hover{color:var(--text-2)}
+  .tabs :is(button,a).active{color:var(--accent);border-bottom-color:var(--accent)}
+  .tabs :is(button,a) .badge{padding:1px 7px;font-size:10.5px;background:var(--panel-3)}
+  .tabs :is(button,a).active .badge{background:var(--accent-soft);color:var(--accent-strong)}
   .tabs .tabs-sep{flex:0 0 1px;align-self:center;height:18px;background:var(--border-strong);margin:0 6px}
 
   /* 结账单（月末结账的预览 / 回看）：左标题右数值，数值一律等宽数字对齐 */
