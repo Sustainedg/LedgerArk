@@ -26,6 +26,8 @@ ENV/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+# 手工/急停时留下的库快照：同样含真实账目，一律不入库
+data/backups/
 *.sqlite3
 
 # ---- 日志与本地配置 ----
