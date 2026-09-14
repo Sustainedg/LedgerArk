@@ -65,7 +65,7 @@
 | 币种 | `CurrencyIn` | `CurrencyPatch` |
 | 流水 | `TransactionIn`（含 `rate`、`toAmount`） | `TransactionPatch` |
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
-| 对账 | `ReconciliationIn` | `ReconciliationPatch` |
+| 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
 | 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`） |
 | 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |

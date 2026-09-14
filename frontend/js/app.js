@@ -31,7 +31,8 @@ let JRTRIAL = null;  // GET /api/journal/trial-balance 试算平衡表
 let FX_FILTER = { period: 'all' };
 /** 汇兑损益明细默认收起（统计页的那张卡片）。 */
 let fxExpanded = false;
-let RECONS = null;  // GET /api/reconciliations  含所属周期的对账记录
+let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
+let RECONS = null;  // GET /api/reconciliations  当前账户的对账记录（含所属周期）
 let INSTS = null;   // GET /api/installments     含还款计划的分期列表
 let TRASH = null;   // GET /api/transactions/trash  回收站列表
 let CLOSINGS = null; // GET /api/closings         月末结账计划（每期损益 + 封存状态）
@@ -42,8 +43,16 @@ let DBINFO = null;
 const TX_SEL = new Set();
 /** 回收站里的勾选。 */
 const TRASH_SEL = new Set();
+/** 对账页的勾选 = 「这笔已核对」；进入页面时按后端下发的核对标记回填。 */
+const RECON_SEL = new Set();
 /** 当前已渲染页面的 id 列表 —— 「全选本页」与「是否全选」判断都靠它。 */
-const PAGE_IDS = { tx: [], trash: [] };
+const PAGE_IDS = { tx: [], trash: [], recon: [] };
+
+/**
+ * 对账页的上下文：看哪个账户、锚在哪个日期（后端据此推算周期）。
+ * `on` 为空表示「本期」——不用前端自己算周期，翻期也由后端回的锚点驱动。
+ */
+let RECON_CTX = { accountId: '', on: '' };
 
 /** 设置页当前标签。设置里每块互不相干的功能各占一个标签，
  *  免得为了改一个汇率把整页从头滚到尾。 */
@@ -200,7 +209,10 @@ const VIEWS = [
   { v: 'accounts', lbl: '账户', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
   { v: 'tx', lbl: '流水', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
   { v: 'fx', lbl: '汇兑', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
-  { v: 'recon', lbl: '对账', svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
+  /* 「对账」不再是左侧一级菜单：对账天然属于**某一个账户**（账单周期、期初期末、
+     逐笔核对都挂在账户上），常驻菜单只会让人先在空页上选账户。入口改到账户卡片上。
+     这里保留这一项但标记 `hidden`，是为了让 renderShell 的页面标题 / 面包屑照旧工作。 */
+  { v: 'recon', lbl: '对账', hidden: true, svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
   { v: 'installments', lbl: '分期', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
   { v: 'stats', lbl: '统计', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
   { v: 'settings', lbl: '设置', svg: '<path d="M19.43 12.98c.04-.32.07-.65.07-.98 0-.33-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98 0 .33.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/>' },
@@ -230,7 +242,8 @@ const SETTINGS_TABS = [
 const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
 
 function renderShell() {
-  $('#nav').innerHTML = VIEWS.map(v => {
+  // `hidden` 的视图（对账）不进导航：它只通过账户卡片进入，但仍需参与标题 / 面包屑的查表
+  $('#nav').innerHTML = VIEWS.filter(v => !v.hidden).map(v => {
     const badge = navBadge(v.v);
     return `<button data-nav="${v.v}" class="${v.v === currentView ? 'active' : ''}">
       <svg viewBox="0 0 24 24" fill="currentColor">${v.svg}</svg>
@@ -251,10 +264,7 @@ function renderShell() {
 }
 
 function navBadge(v) {
-  if (v === 'recon') {
-    const diffs = DB.reconciliations.filter(r => r.status === 'diff').length;
-    return diffs ? diffs : '';
-  }
+  // 「对账」已不是菜单项，差异提示改由总览的告警条 + 账户卡片上的差异徽标承担
   if (v === 'installments') {
     const active = DB.installments.filter(i => i.status === 'active').length;
     return active ? active : '';
@@ -286,8 +296,10 @@ async function render() {
         renderFx(view);
         break;
       case 'recon':
-        RECONS = await API.reconciliations();
-        renderRecon(view);
+        if (!RECON_CTX.accountId) { currentView = 'accounts'; renderAccounts(view); break; }
+        RECON_BOARD = await API.reconBoard(RECON_CTX.accountId, { on: RECON_CTX.on });
+        RECONS = await API.reconciliations({ accountId: RECON_CTX.accountId });
+        renderReconBoard(view);
         break;
       case 'installments':
         INSTS = await API.installments();
@@ -522,10 +534,11 @@ function txTitle(t) {
   return party ? party.name : catLabel;
 }
 
-/** 流水标题右侧的徽标：交易类型 + 标签。 */
+/** 流水标题右侧的徽标：核对状态 + 交易类型 + 标签。 */
 function txBadges(t) {
   const tags = (t.tagIds || []).map(id => tagById(id)).filter(Boolean);
   return `
+    ${t.reconciledAt ? '<span class="badge success">已核对</span>' : ''}
     ${t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
     ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
     ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
@@ -563,11 +576,13 @@ function txAmountHTML(t) {
 }
 
 /** 单笔流水行。
-    `opts.selectable` 为真时行首带勾选框（仅流水页）。用对象参数而不是布尔值，
-    是为了让 `array.map(txRow)` 这种写法误把下标当参数时也不会出错。 */
+    `opts.selectable` 为真时行首带勾选框；`opts.scope` 指定勾选归属的集合
+    （流水页 `'tx'`、对账页 `'recon'`，缺省 `'tx'` —— 这样 `array.map(txRow)`
+    这种把下标当参数传的既有写法行为不变）。 */
 function txRow(t, opts = {}) {
+  const scope = opts.scope || 'tx';
   const check = opts.selectable
-    ? `<input type="checkbox" class="rowchk" data-sel-row="tx" data-id="${t.id}" ${TX_SEL.has(t.id) ? 'checked' : ''} aria-label="选择该流水">`
+    ? `<input type="checkbox" class="rowchk" data-sel-row="${scope}" data-id="${t.id}" ${selSet(scope).has(t.id) ? 'checked' : ''} aria-label="选择该流水">`
     : '';
 
   return `<div class="row2">
@@ -717,7 +732,7 @@ function renderDashboard(view) {
         <div class="card-h"><h3>待办与提醒</h3></div>
         <div class="col" style="gap:10px">
           ${al.diffReconciliations
-            ? `<div class="badge warn" style="font-size:12px;padding:6px 10px"><span>⚠</span> 有 ${al.diffReconciliations} 笔对账存在差异 <button class="btn sm" style="margin-left:8px" data-nav="recon">去处理</button></div>`
+            ? `<div class="badge warn" style="font-size:12px;padding:6px 10px"><span>⚠</span> 有 ${al.diffReconciliations} 笔对账存在差异 <button class="btn sm" style="margin-left:8px" data-act="recon-diff">去处理</button></div>`
             : '<div class="badge success" style="font-size:12px;padding:6px 10px">✓ 所有账户对账无差异</div>'}
           ${al.activeInstallments ? `<div class="badge info" style="font-size:12px;padding:6px 10px"><span>⏰</span> ${al.activeInstallments} 个分期付款进行中 <button class="btn sm" style="margin-left:8px" data-nav="installments">查看分期</button></div>` : ''}
           <div class="badge" style="font-size:12px;padding:6px 10px">💱 当前基准币种：<strong style="margin-left:4px">${DB.settings.baseCurrency}</strong> · 共 ${k.currencyCount} 种币种</div>
@@ -1102,7 +1117,8 @@ function paintTxList() {
  * 之后都会清空。这样「已选 N 笔」永远等于页面上看得见的那 N 行，
  * 不会出现「删掉了看不见的行」。
  * ============================================================ */
-const selSet = scope => (scope === 'trash' ? TRASH_SEL : TX_SEL);
+const SEL_SETS = { tx: TX_SEL, trash: TRASH_SEL, recon: RECON_SEL };
+const selSet = scope => SEL_SETS[scope] || TX_SEL;
 
 /** 勾选工具条。scope = 'tx' | 'trash'。 */
 function selBarHTML(scope, allLabel) {
@@ -1192,80 +1208,119 @@ function paintTrashList() {
 /* ============================================================
  * 十三、视图：对账
  * ============================================================ */
-function renderRecon(view) {
+function renderReconBoard(view) {
+  const b = RECON_BOARD;
+  if (!b) { view.innerHTML = '<div class="empty">账户不存在或已被删除</div>'; return; }
+  const s = b.summary;
+  const c = b.currency;
+
+  /* 勾选状态**来自后端下发的核对标记**：重新进页面 / 刷新 / 换设备都能接着上次继续核对。
+     勾选是「已核对」的唯一真相，提交时按全量同步（未勾选的会被标回未核对）。 */
+  RECON_SEL.clear();
+  b.items.forEach(t => { if (t.reconciledAt) RECON_SEL.add(t.id); });
+  PAGE_IDS.recon = b.items.map(t => t.id);
+
   view.innerHTML = `
     <div class="between" style="margin-bottom:14px">
-      <div class="muted small">定期对账可发现漏记、错记或在途交易。对账时记录对账单余额，与系统账面比较，处理差异。</div>
-      <button class="btn primary" data-act="new-recon">新建对账</button>
-    </div>
-
-    <div class="grid grid-2" style="margin-bottom:14px">
-      <div class="card">
-        <div class="card-h"><h3>账户对账状态</h3></div>
-        ${reconStatusHTML()}
-      </div>
-      <div class="card">
-        <div class="card-h"><h3>对账小贴士</h3></div>
-        <div class="col" style="gap:8px;color:var(--text-2)">
-          <div>1. <strong>对账日</strong> 通常选择月末或账单日；输入银行/支付平台给出的对账单余额。</div>
-          <div>2. 提交对账后，系统自动计算<strong>账面余额</strong>并比对差异。</div>
-          <div>3. 存在差异时，可生成<strong>对账调整</strong>流水（带「对账调整」标签），或在备注中写明原因待查。</div>
-          <div>4. 信用卡/花呗的<strong>负债账户</strong>同样支持对账，系统按欠款额计算。</div>
+      <div>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn sm" data-nav="accounts">← 账户</button>
+          <strong style="font-size:15px">${escapeHtml(b.accountIcon || '')} ${escapeHtml(b.accountName)}</strong>
+          <span class="badge">${escapeHtml(c)}</span>
+          <span class="badge" style="font-size:10.5px;padding:1px 7px">${escapeHtml(b.cycleLabel)}</span>
+        </div>
+        <div class="muted small" style="margin-top:6px">
+          逐笔勾选与账单核对过的流水；也可以「全选本期」整体核对。对完点「完成对账」记下结论。
         </div>
       </div>
+      <div class="row" style="gap:6px">
+        <button class="btn" data-act="recon-prev">‹ 上一期</button>
+        <button class="btn" data-act="recon-now">本期</button>
+        <button class="btn" data-act="recon-next" ${b.hasNext ? '' : 'disabled title="本期没有下一期"'}>下一期 ›</button>
+      </div>
     </div>
 
-    <div class="card">
-      <div class="card-h"><h3>对账记录</h3><span class="muted small right">共 ${RECONS.length} 条</span></div>
-      ${reconTableHTML()}
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-h">
+        <h3>账单周期 ${fmtDate(b.cycle.start)} ~ ${fmtDate(b.cycle.end)}</h3>
+        <span class="muted small right">
+          期初 ${fmtMoney(s.openingBalance, c)} · 转账净额 ${fmtSigned(s.transferNet, c)} · 共 ${s.count} 笔
+        </span>
+      </div>
+      <div class="grid grid-4">
+        <div class="kpi inc"><div class="label">总收入</div><div class="v">${fmtMoney(s.income, c)}</div><div class="sub">${s.incomeCount} 笔</div></div>
+        <div class="kpi exp"><div class="label">总支出</div><div class="v">${fmtMoney(s.expense, c)}</div><div class="sub">${s.expenseCount} 笔</div></div>
+        <div class="kpi"><div class="label">${b.isLiability ? '期末欠款' : '期末余额'}</div><div class="v">${fmtMoney(s.closingBalance, c)}</div><div class="sub">期初 + 收支 + 转账净额</div></div>
+        <div class="kpi"><div class="label">已核对</div><div class="v">${s.reconciledCount} / ${s.count}</div><div class="sub">未核对 ${s.unreconciledCount} 笔</div></div>
+      </div>
+    </div>
+
+    ${reconRecordHTML()}
+
+    <div class="card" style="padding:0;margin-top:12px">
+      <div class="card-h" style="padding:12px 14px">
+        <h3>本期流水（供逐笔核对）</h3>
+        <span class="muted small right">只统计收入与支出；转账 / 换币只看净额，不算收支</span>
+      </div>
+      <div id="recon-list"></div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="card-h"><h3>本账户对账记录</h3><span class="muted small right">共 ${(RECONS || []).length} 条</span></div>
+      ${reconHistoryHTML()}
     </div>
   `;
+  paintReconItems();
 }
 
-function reconStatusHTML() {
-  // 对账只针对真实账户：系统科目没有银行/平台账单可对
-  const accs = DB.accounts.filter(a => !a.archived && !isSystemAcc(a));
-  if (!accs.length) return '<div class="empty">暂无账户</div>';
-  const rows = accs.map(a => {
-    const last = RECONS.filter(r => r.accountId === a.id).sort((x, y) => y.date.localeCompare(x.date))[0];
-    const cur = accountCycle(a);
-    const cycleLabel = cur ? cur.label : '—';
-    let inThisCycle = false;
-    if (last && cur) inThisCycle = last.date >= cur.start && last.date <= cur.end;
-    return `<div class="row2">
-      <div style="width:40px;font-size:18px">${a.icon || '💼'}</div>
-      <div class="meta">
-        <div><strong>${escapeHtml(a.name)}</strong> <span class="muted small">${a.currency}</span></div>
-        <div class="muted small">账面 ${fmtMoney(accountBalance(a.id), a.currency)} · 周期：${cycleLabel}</div>
-        <div class="muted small">${cur ? `本期 ${fmtMD(cur.start)} ~ ${fmtMD(cur.end)}` : ''}${inThisCycle ? ' <span class="badge success" style="font-size:10px;padding:1px 6px">已对账</span>' : last ? ' <span class="badge warn" style="font-size:10px;padding:1px 6px">未在本期</span>' : ''}</div>
-      </div>
-      <div style="min-width:140px;text-align:right">
-        ${last ? `<div class="muted small">${fmtMD(last.date)}</div>
-          ${last.status === 'balanced' ? '<span class="badge success">已平账</span>' : last.status === 'adjusted' ? '<span class="badge info">已调整</span>' : '<span class="badge warn">差异 ' + fmtSigned(last.diff, a.currency) + '</span>'}`
-      : '<span class="badge">未对账</span>'}
-      </div>
-      <button class="btn sm" data-act="recon" data-id="${a.id}">对账</button>
+/** 本期对账记录卡：本期已平账 / 有差异 / 已调整，以及两个后续操作。 */
+function reconRecordHTML() {
+  const b = RECON_BOARD;
+  const c = b.currency;
+  const r = b.reconciliation;
+  if (!r) {
+    return `<div class="card">
+      <div class="card-h"><h3>本期对账记录</h3></div>
+      <div class="empty">本期还没有对账记录。勾选核对完点「完成对账」即可留下一条。</div>
     </div>`;
-  }).join('');
-  return `<div class="list-card">${rows}</div>`;
+  }
+  const status = r.status === 'balanced' ? '<span class="badge success">已平账</span>'
+    : r.status === 'adjusted' ? '<span class="badge info">已调整</span>'
+      : '<span class="badge warn">有差异</span>';
+  return `<div class="card">
+    <div class="card-h"><h3>本期对账记录</h3><span class="muted small right">对账日 ${fmtDate(r.date)}</span></div>
+    <div class="grid grid-4">
+      <div><div class="muted small">系统账面</div><div style="font-weight:700">${fmtMoney(r.systemBalance, c)}</div></div>
+      <div><div class="muted small">对账单余额</div><div style="font-weight:700">${fmtMoney(r.statementBalance, c)}</div></div>
+      <div><div class="muted small">差异</div><div class="${r.diff < 0 ? 'exp' : 'inc'}" style="font-weight:700">${fmtSigned(r.diff, c)}</div></div>
+      <div><div class="muted small">状态</div><div>${status}</div></div>
+    </div>
+    ${r.note ? `<div class="muted small" style="margin-top:8px">备注：${escapeHtml(r.note)}</div>` : ''}
+    <div class="row" style="gap:6px;margin-top:10px">
+      ${r.status === 'diff' ? `<button class="btn sm primary" data-act="recon-adjust" data-id="${r.id}">按差异生成调整流水</button>` : ''}
+      <button class="btn sm danger" data-act="del-recon" data-id="${r.id}">删除这条记录</button>
+    </div>
+  </div>`;
 }
 
-function reconTableHTML() {
-  const rows = RECONS.slice().sort((a, b) => b.date.localeCompare(a.date));
-  if (!rows.length) return '<div class="empty">还没有对账记录</div>';
+/** 本账户的历史对账记录（跨期），删除 / 调整入口都在这里。 */
+function reconHistoryHTML() {
+  const rows = (RECONS || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+  if (!rows.length) return '<div class="empty">本账户还没有对账记录</div>';
+  const c = RECON_BOARD.currency;
   return `<div class="table-wrap"><table class="table">
-    <thead><tr><th>对账日</th><th>账户</th><th>所属周期</th><th>账面余额</th><th>对账单余额</th><th>差异</th><th>状态</th><th>备注</th><th></th></tr></thead>
+    <thead><tr><th>对账日</th><th>所属周期</th><th>账面余额</th><th>对账单余额</th><th>差异</th><th>状态</th><th>备注</th><th></th></tr></thead>
     <tbody>${rows.map(r => {
-    const acc = accById(r.accountId);
-    const cur = r.currency || (acc ? acc.currency : 'CNY');
-    const status = r.status === 'balanced' ? '<span class="badge success">已平账</span>' : r.status === 'adjusted' ? '<span class="badge info">已调整</span>' : '<span class="badge warn">待处理</span>';
+    const status = r.status === 'balanced' ? '<span class="badge success">已平账</span>'
+      : r.status === 'adjusted' ? '<span class="badge info">已调整</span>'
+        : '<span class="badge warn">待处理</span>';
+    const isCur = RECON_BOARD.reconciliation && r.id === RECON_BOARD.reconciliation.id;
     return `<tr>
-        <td>${fmtDate(r.date)}</td>
-        <td>${acc ? escapeHtml(acc.icon || '') + ' ' + escapeHtml(acc.name) : '—'}</td>
+        <td>${fmtDate(r.date)}${isCur ? ' <span class="badge" style="font-size:10px;padding:1px 6px">本期</span>' : ''}</td>
         <td class="muted small">${r.cycle ? fmtMD(r.cycle.start) + ' ~ ' + fmtMD(r.cycle.end) : '—'}</td>
-        <td>${fmtMoney(r.systemBalance, cur)}</td>
-        <td>${fmtMoney(r.statementBalance, cur)}</td>
-        <td class="${r.diff < 0 ? 'exp' : 'inc'}"><strong>${fmtSigned(r.diff, cur)}</strong></td>
+        <td>${fmtMoney(r.systemBalance, c)}</td>
+        <td>${fmtMoney(r.statementBalance, c)}</td>
+        <td class="${r.diff < 0 ? 'exp' : 'inc'}"><strong>${fmtSigned(r.diff, c)}</strong></td>
         <td>${status}</td>
         <td class="muted small">${escapeHtml(r.note || '')}</td>
         <td>
@@ -1277,6 +1332,33 @@ function reconTableHTML() {
       </tr>`;
   }).join('')}</tbody>
   </table></div>`;
+}
+
+/** 对账页的勾选工具条。data 属性与流水页 / 回收站同一套，好复用 syncSelUi()。 */
+function reconSelBarHTML() {
+  const total = (RECON_BOARD?.items || []).length;
+  return `<div class="selbar" data-selbar="recon" style="padding:10px 14px;border-bottom:1px solid var(--border)">
+    <label class="chk"><input type="checkbox" data-sel-all="recon"> 全选本期（${total} 笔）</label>
+    <span class="muted small">已勾选 <strong data-sel-count="recon">${RECON_SEL.size}</strong> 笔</span>
+    <div class="row" style="gap:6px;margin-left:auto">
+      <button class="btn sm" data-act="recon-sel-clear" data-needs-sel>取消选择</button>
+      <button class="btn sm primary" data-act="recon-complete" ${total ? '' : 'disabled'}>完成对账</button>
+    </div>
+  </div>`;
+}
+
+function paintReconItems() {
+  const list = $('#recon-list');
+  if (!list || !RECON_BOARD) return;
+  if (!RECON_BOARD.items.length) {
+    list.innerHTML = '<div class="empty" style="border:0;background:transparent">本期没有流水，无需逐笔核对</div>';
+    return;
+  }
+  list.innerHTML = reconSelBarHTML()
+    + '<div class="list-card">'
+    + RECON_BOARD.items.map(t => txRow(t, { selectable: true, scope: 'recon' })).join('')
+    + '</div>';
+  syncSelUi('recon');
 }
 
 /* ============================================================
@@ -2934,75 +3016,81 @@ function openPartyForm(id) {
   });
 }
 
-function openReconForm(presetAccId) {
+/**
+ * 进入某个账户的对账页。
+ * `on` 留空 = 看「本期」，由后端按账户的账单周期推算 —— 前端不算周期。
+ */
+async function openReconBoard(accountId) {
+  RECON_CTX = { accountId, on: '' };
+  RECON_SEL.clear();
+  currentView = 'recon';
+  await render();
+}
+
+/** 总览的「有 N 笔对账存在差异」→ 直接跳到最近一条差异所属账户的对账页。 */
+async function openFirstDiffBoard() {
+  const diffs = (DB.reconciliations || [])
+    .filter(r => r.status === 'diff' && r.accountId && accById(r.accountId))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (!diffs.length) { toast('当前没有存在差异的对账记录', 'info'); return; }
+  await openReconBoard(diffs[0].accountId);
+}
+
+/**
+ * 「完成对账」确认弹窗：一次提交做完两件事 ——
+ * 落逐笔核对标记（勾选的=已核对，未勾选的=未核对）+ 记下本期的对账结论。
+ *
+ * 对账单余额预填系统期末余额：不抄账单就是一个平账结论，抄了系统自己算差异。
+ */
+function openCompleteReconDialog() {
+  const b = RECON_BOARD;
+  if (!b) return;
+  const s = b.summary;
+  const c = b.currency;
+  const balLabel = b.isLiability ? '系统欠款' : '系统期末余额';
+  // 提示看的是**当前勾选**（相对本次提交而言），不是已落库的核对状态
+  const pending = s.count - RECON_SEL.size;
   openModal({
-    title: '新建对账',
+    title: '完成对账',
     body: `
       <div class="grid grid-2">
-        <div class="field"><label>账户</label><select class="select" id="rc-acc">${optAccounts(presetAccId || (DB.accounts[0]?.id || ''))}</select></div>
-        <div class="field"><label>对账日</label><input class="input" type="date" id="rc-date" value="${todayStr()}"></div>
-        <div class="field" style="grid-column:1/-1"><label>对账单余额</label><input class="input num" type="number" step="0.01" id="rc-stmt" value="0"></div>
-        <div class="field" style="grid-column:1/-1"><label>备注（可选）</label><input class="input" id="rc-note" placeholder="例如：8月银行账单"></div>
-        <div class="muted small" id="rc-info" style="grid-column:1/-1"></div>
+        <div class="field"><label>账户</label><input class="input" value="${escapeHtml(b.accountName)}" disabled></div>
+        <div class="field"><label>账单周期</label><input class="input" value="${fmtDate(b.cycle.start)} ~ ${fmtDate(b.cycle.end)}" disabled></div>
+        <div class="field"><label>已勾选核对</label><input class="input" value="${RECON_SEL.size} / ${s.count} 笔" disabled></div>
+        <div class="field"><label>${balLabel}</label><input class="input" value="${fmtMoney(s.closingBalance, c)}" disabled></div>
+        <div class="field" style="grid-column:1/-1">
+          <label>对账单余额（${c}）</label>
+          <input class="input num" type="number" step="0.01" id="rc-stmt" value="${s.closingBalance}">
+          <div class="muted small" style="margin-top:4px">填银行 / 平台账单上写的余额，系统自动算差异并留记录；与系统一致即为平账。</div>
+        </div>
+        <div class="field" style="grid-column:1/-1"><label>备注（可选）</label><input class="input" id="rc-note" placeholder="例如：9 月银行账单"></div>
+        ${pending
+          ? `<div class="badge warn" style="grid-column:1/-1;padding:6px 10px;font-size:12px">
+               ⚠ 还有 ${pending} 笔没有勾选，完成对账后它们会被记成「未核对」</div>`
+          : '<div class="badge success" style="grid-column:1/-1;padding:6px 10px;font-size:12px">✓ 本期流水已全部勾选核对</div>'}
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="rc-save">保存对账</button>`,
+    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="rc-save">完成对账</button>`,
     onMount() {
-      /* 账面余额与周期全部由后端推算：GET /api/accounts/{id}/statement?on= */
-      const refresh = async () => {
-        const acc = accById($('#rc-acc').value);
-        const box = $('#rc-info');
-        if (!acc) { box.textContent = ''; return; }
-        const date = $('#rc-date').value || todayStr();
-        try {
-          const info = await API.accountStatement(acc.id, date);
-          box.innerHTML = `
-            <div>账户周期：<strong>${escapeHtml(info.cycleLabel)}</strong></div>
-            <div>对账日（${info.on}）所在周期：<strong>${fmtMD(info.cycle.start)} ~ ${fmtMD(info.cycle.end)}</strong></div>
-            <div>上一期：${fmtMD(info.lastCycle.start)} ~ ${fmtMD(info.lastCycle.end)}　·　下一期：${fmtMD(info.nextCycle.start)} ~ ${fmtMD(info.nextCycle.end)}</div>
-            <div style="margin-top:4px">系统账面余额：<strong>${fmtMoney(info.balance, info.currency)}</strong>${isLiability(acc) ? '（欠款额）' : ''}</div>
-          `;
-        } catch (err) { box.textContent = ''; }
-      };
-
-      (async () => {
-        const acc = accById($('#rc-acc').value);
-        if (acc) {
-          try {
-            const info = await API.accountStatement(acc.id, todayStr());
-            $('#rc-date').value = info.lastCycle.end;
-          } catch (err) { /* 保持默认日期 */ }
-        }
-        refresh();
-      })();
-
-      $('#rc-acc').addEventListener('change', async () => {
-        const acc = accById($('#rc-acc').value);
-        if (acc) {
-          try {
-            const info = await API.accountStatement(acc.id, todayStr());
-            $('#rc-date').value = info.cycle.end;
-          } catch (err) { /* ignore */ }
-        }
-        refresh();
-      });
-      $('#rc-date').addEventListener('change', refresh);
-
       $('#rc-save').addEventListener('click', async () => {
-        const acc = accById($('#rc-acc').value);
-        if (!acc) return toast('请选择账户', 'error');
         const body = {
-          accountId: acc.id,
-          date: $('#rc-date').value || todayStr(),
+          accountId: b.accountId,
+          cycleStart: b.cycle.start,
+          cycleEnd: b.cycle.end,
+          // 全量提交：勾选状态就是核对结果的唯一真相，后端据此把未勾选的标回未核对
+          transactionIds: [...RECON_SEL],
           statementBalance: num($('#rc-stmt').value),
           note: $('#rc-note').value,
         };
         try {
-          const r = await API.createReconciliation(body);
+          const r = await API.completeReconciliation(body);
+          const rec = r.reconciliation || {};
           closeModal();
           await reload();
-          toast(r.diff === 0 ? '对账完成，账面无差异' : `对账完成，差异 ${fmtSigned(r.diff, r.currency || acc.currency)}`,
-            r.diff === 0 ? 'success' : 'warn');
+          toast(rec.diff === 0
+            ? `对账完成：核对 ${r.reconciledCount} 笔，账面无差异`
+            : `对账完成：核对 ${r.reconciledCount} 笔，差异 ${fmtSigned(rec.diff, c)}`,
+            rec.diff === 0 ? 'success' : 'warn');
         } catch (err) { handleError(err); }
       });
     },
@@ -3207,14 +3295,21 @@ document.addEventListener('click', async e => {
     });
   }
 
-  /* ---------- 对账 ---------- */
-  if (a === 'new-recon') return openReconForm();
-  if (a === 'recon') return openReconForm(id);
+  /* ---------- 对账（账户对账页） ----------
+     入口只有账户卡片 / 总览待办 / 总览差异提示三处 —— 对账天然是「某个账户」的事。 */
+  if (a === 'recon') return openReconBoard(id);
+  if (a === 'recon-diff') return openFirstDiffBoard();
+  // 翻期用后端回传的锚点日期，前端不自己算周期
+  if (a === 'recon-prev') { RECON_CTX.on = RECON_BOARD.prevOn; await render(); return; }
+  if (a === 'recon-next') { RECON_CTX.on = RECON_BOARD.nextOn; await render(); return; }
+  if (a === 'recon-now') { RECON_CTX.on = ''; await render(); return; }
+  if (a === 'recon-sel-clear') { RECON_SEL.clear(); syncSelUi('recon'); return; }
+  if (a === 'recon-complete') return openCompleteReconDialog();
   if (a === 'recon-adjust') {
     return guard(async () => { await API.adjustReconciliation(id); await reload(); toast('已生成对账调整流水', 'success'); });
   }
   if (a === 'del-recon') {
-    if (!confirm('确定删除该对账记录？')) return;
+    if (!confirm('确定删除该对账记录？\n\n逐笔核对的勾选标记不会被清掉。')) return;
     return guard(async () => { await API.deleteReconciliation(id); await reload(); toast('已删除', 'success'); });
   }
 

@@ -248,6 +248,33 @@ class ReconciliationPatch(PatchModel):
     note: str | None = None
 
 
+class ReconciliationCompleteIn(CamelModel):
+    """完成一次「账单周期对账」（账户对账页的提交体）。
+
+    ``transaction_ids`` 是**本周期已勾选核对的流水全量**，不是增量 ——
+    提交后本周期内不在这个集合里的流水会被标回「未核对」，
+    勾选状态就是核对结果的唯一真相，重复提交幂等。
+
+    ``statement_balance`` 不传就按系统账面记（视为平账），
+    这样「只逐笔核对、不抄账单余额」的用法也能留一条对账记录。
+    """
+
+    account_id: str
+    cycle_start: dt.date
+    cycle_end: dt.date
+    transaction_ids: list[str] = Field(default_factory=list)
+    statement_balance: Decimal | None = None
+    note: str = ""
+
+    @field_validator("cycle_end")
+    @classmethod
+    def _end_after_start(cls, value: dt.date, info) -> dt.date:
+        start = info.data.get("cycle_start")
+        if start is not None and value < start:
+            raise ValueError("周期结束日不能早于起始日")
+        return value
+
+
 # ==================================================================
 # 分期计划
 # ==================================================================

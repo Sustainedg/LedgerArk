@@ -13,11 +13,13 @@ from decimal import Decimal
 from typing import Sequence
 
 from ..domain import analytics
-from ..domain.balances import compute_balances_minor, compute_net_worth
+from ..domain import reconciliation as recon_domain
+from ..domain.balances import compute_balances_minor, compute_net_worth, is_liability
 from ..domain.catalog import CATEGORY_PRESETS
-from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label
+from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label, next_cycle, previous_cycle
 from ..domain.installments import due_soon, schedule, summary
 from ..domain.money import from_micro, from_minor, round2
+from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import fx as fx_service
 from . import fx_pnl
@@ -148,6 +150,80 @@ def build_state(repos: Repositories) -> dict:
             "parties": repos.parties.count(),
             "currencies": repos.currencies.count(),
         },
+    }
+
+
+# ------------------------------------------------------------------
+# 账户对账面板（账单周期）
+# ------------------------------------------------------------------
+@json_safe
+def build_recon_board(repos: Repositories, account_id: str,
+                      on: dt.date | None = None) -> dict:
+    """账户对账页的数据源：某账单周期的收支汇总 + 逐笔流水 + 核对状态。
+
+    与 ``GET /api/accounts/{id}/statement`` 的分工：那边只回答「某一天的账面余额
+    是多少」，供账户表单即时反馈；这边是**整期**的核对工作台 —— 多出周期边界、
+    期初 / 期末余额、逐笔清单与已核对笔数。
+
+    ``prevOn`` / ``nextOn`` 回的是**落在相邻周期内的锚点日期**，前端据此翻期
+    就不用自己算周期（周期推算一律留在后端）。``hasNext`` 用来拦住「翻到还没
+    发生的账单」：看的是当期或更早的期次才给下一期。
+    """
+    account = repos.accounts.get_or_404(account_id, "账户")
+    if account.is_system:
+        raise RepositoryError("系统科目是分录对手方，没有银行 / 平台账单可对", 400)
+
+    today = dt.date.today()
+    ref = on or today
+    cycle = cycle_of(account, ref)
+
+    accounts = repos.accounts.list()
+    transactions = repos.transactions.list()
+    rows = recon_domain.cycle_rows(account, transactions, cycle.start, cycle.end)
+    flows = recon_domain.cycle_flows(account, rows)
+
+    def balance_at(day: dt.date) -> int:
+        return compute_balances_minor(accounts, transactions, up_to=day).get(account.id, 0)
+
+    closing = balance_at(cycle.end)
+    opening = balance_at(cycle.start - dt.timedelta(days=1))
+    reconciled = sum(1 for t in rows if t.reconciled_at is not None)
+
+    # 本期的对账记录最多一条（完成对账是幂等的，同周期就地更新），
+    # 老数据里同周期有多条时取最新那条 —— 与对账页「本期已对账」的口径一致。
+    in_cycle = [
+        r for r in repos.reconciliations.list()
+        if r.account_id == account_id and r.date and cycle.contains(r.date)
+    ]
+    current = max(in_cycle, key=lambda r: r.date) if in_cycle else None
+
+    return {
+        "accountId": account.id,
+        "accountName": account.name,
+        "accountIcon": account.icon,
+        "accountType": account.type,
+        "currency": account.currency,
+        "isLiability": is_liability(account.type),
+        "cycleLabel": cycle.label,
+        "cycle": cycle.to_dict(),
+        "prevOn": previous_cycle(account, ref).end.isoformat(),
+        "nextOn": next_cycle(account, ref).end.isoformat(),
+        "hasNext": cycle.end < today,
+        "summary": {
+            "count": flows["count"],
+            "income": from_minor(flows["income_minor"]),
+            "expense": from_minor(flows["expense_minor"]),
+            "net": from_minor(flows["net_minor"]),
+            "transferNet": from_minor(flows["transfer_net_minor"]),
+            "incomeCount": flows["income_count"],
+            "expenseCount": flows["expense_count"],
+            "openingBalance": from_minor(opening),
+            "closingBalance": from_minor(closing),
+            "reconciledCount": reconciled,
+            "unreconciledCount": flows["count"] - reconciled,
+        },
+        "items": _attach_fx(rows, fx_pnl.by_source(repos)),
+        "reconciliation": S.reconciliation_out(current) if current else None,
     }
 
 

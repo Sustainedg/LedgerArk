@@ -38,7 +38,7 @@
 | `accounts` | `Account` | 账户：类型、科目性质（`nature`）、系统科目标记（`is_system`）、初始余额、账单周期起止日、归档标记 |
 | `tags` | `Tag` | 标签 |
 | `parties` | `Party` | 交易对象 |
-| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇）、关联账户；`deleted_at` 非空 = **已进回收站**（软删除，默认不参与任何查询） |
+| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇）、关联账户；`deleted_at` 非空 = **已进回收站**（软删除，默认不参与任何查询）；`reconciled_at` 非空 = **该笔已与账单逐笔核对过**（纯对账元数据，不参与任何金额计算） |
 | `reconciliations` | `Reconciliation` | 对账记录：系统账面 vs 实际、差异、状态 |
 | `installments` | `Installment` | 分期计划：总额、期数、间隔、还款进度 |
 | `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |

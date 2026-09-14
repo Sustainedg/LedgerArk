@@ -141,6 +141,9 @@ def transaction_out(row: Transaction) -> dict:
         "note": row.note,
         "installmentId": row.installment_id,
         "periodIndex": row.period_index,
+        # 逐笔核对标记：NULL = 未核对。对账页据此回显勾选状态，
+        # 流水页也据此打「已核对」徽标 —— 所以放在通用出参里而不是单开一个函数。
+        "reconciledAt": _ts(row.reconciled_at),
     }
 
 

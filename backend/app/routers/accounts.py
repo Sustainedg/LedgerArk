@@ -15,6 +15,7 @@ from ..repositories.repos import Repositories
 from ..schemas import AccountIn, AccountPatch
 from ..services import journal as journal_service
 from ..services import ledger
+from ..services import state as state_service
 from ..services.serializers import account_out
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -38,7 +39,8 @@ def _transaction_count(repos: Repositories, account_id: str) -> int:
 
 @router.get("", summary="账户列表（含余额）")
 def list_accounts(
-    include_archived: bool = Query(True, description="是否包含已归档账户"),
+    # 同 reconciliations 的 accountId：查询参数要显式 alias，否则前端发 camelCase 会被静默忽略
+    include_archived: bool = Query(True, alias="includeArchived", description="是否包含已归档账户"),
     repos: Repositories = Depends(get_repos),
 ) -> list[dict]:
     rows = _with_balances(repos)
@@ -90,6 +92,20 @@ def _balance_as_of(repos: Repositories, account_id: str, ref: dt.date) -> int:
     transactions = repos.transactions.list()
     balances = compute_balances_minor(accounts, transactions, up_to=ref)
     return balances.get(account_id, 0)
+
+
+@router.get("/{account_id}/recon-board", summary="账户对账面板（账单周期的收支汇总与逐笔核对清单）")
+def recon_board(
+    account_id: str,
+    on: str | None = Query(None, description="锚点日期 YYYY-MM-DD，落在哪个周期就看哪个周期，默认今天"),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """账户对账页的唯一数据源：周期边界 + 收支汇总 + 流水清单 + 本期对账记录。
+
+    周期推算、余额、收支口径全部在后端算完，前端只负责画与勾选。
+    """
+    ref = dt.date.fromisoformat(on) if on else None
+    return state_service.build_recon_board(repos, account_id, ref)
 
 
 @router.post("", status_code=201, summary="新增账户")

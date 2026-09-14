@@ -31,9 +31,9 @@
 
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
-| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_rebuild_journal` |
-| `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`currency_symbols`、`STATE_VERSION` |
-| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`money_map`、`decimal_payload` |
+| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`*_installment`（分期 CRUD）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`complete_reconciliation`（账单周期对账：逐笔核对标记 + 本期对账记录，幂等）、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_to_date`、`_rebuild_journal` |
+| `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`currency_symbols`、`STATE_VERSION` |
+| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/`reconciledAt`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`money_map`、`decimal_payload` |
 | `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts` |
 | `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、`mid_rate_map`、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
 | `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`） |
@@ -45,7 +45,7 @@
 
 ---
 
-## 七个值得记住的设计点
+## 八个值得记住的设计点
 
 ### 1. 写走 ledger、读走 state
 
@@ -166,6 +166,32 @@
 `purge` 顺手清 `fx_rates` 是有意的：它是净资产重估的唯一真相源，留着旧汇率却没有任何流水，
 统计页会凭空多出一段无主的历史汇兑损益。清完必须立刻 `seed_reference_data()` 重建默认目录与
 系统科目 —— 分录要有对手方科目，否则下一次写流水就因为找不到 `gl_income` 而炸。
+
+### 8. 对账拆成两件东西：**逐笔核对标记** 与 **对账记录**
+
+「对账」在这套系统里是两个层次，别把它们混成一个概念：
+
+| | 落在哪 | 语义 | 谁写 |
+| --- | --- | --- | --- |
+| **逐笔核对标记** | `transactions.reconciled_at` | 「这一笔已经跟银行 / 平台账单对过了」 | `complete_reconciliation` |
+| **对账记录** | `reconciliations` 一行 | 「本期账单余额 vs 系统账面，差异多少」 | `complete_reconciliation` / `create_reconciliation` |
+
+由此派生四条规则：
+
+1. **`complete_reconciliation` 把两者一次做完**，因为界面上它们本来就是同一个动作
+   （用户在账户对账页勾完流水点「完成对账」）。它接受 `transactionIds` 的**全量**集合，
+   而不是增量 —— 勾选状态就是核对结果的唯一真相，本期内未勾选的会被标回未核对，
+   所以重复提交是**幂等**的。
+2. **同账户同周期只维护一条对账记录**（`date ∈ [cycleStart, cycleEnd]` 的那条就地更新）。
+   否则每点一次「完成对账」都新增一行，`alerts.diffReconciliations` 会越数越多。
+3. **`reconciled_at` 是纯元数据，刻意不调 `closing.assert_period_open()`** ——
+   它不参与任何金额演算、不触发 `_rebuild_journal()`。事后给已封存月份补核对是正常需求，
+   拦它只会让人没法补账。（会改账务的 `adjust_reconciliation` 仍然照常被期间守卫拦着。）
+4. **重新对账会覆盖旧的 `adjusted` 状态**：差异重新说话了，留一个「已调整」而账又对不上
+   比让它回到 `diff` 更误导。
+
+> 读侧归 `state.build_recon_board()`：周期 + 收支汇总 + 期初 / 期末余额 + 逐笔清单
+> + 本期对账记录，一次给全。收支口径见 `domain/README.md` 的「账单周期对账」。
 
 ---
 

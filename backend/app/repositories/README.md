@@ -47,7 +47,7 @@
 | `AccountRepository` | `accounts` | 含按类型/归档筛选、`physical()`（排除系统科目）、`system()` |
 | `TagRepository` | `tags` | 含使用次数统计 |
 | `PartyRepository` | `parties` | 继承 `TaggedRepository` |
-| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行） |
+| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 + 按账户 / 按 ID / 按分期取（`by_account()`、`by_ids()`、`by_installment()`）；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行） |
 | `ReconciliationRepository` | `reconciliations` | |
 | `InstallmentRepository` | `installments` | 继承 `TaggedRepository` |
 | `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）、`by_source()`、`delete_by_source()`；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细） |

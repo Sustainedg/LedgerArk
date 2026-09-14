@@ -30,6 +30,8 @@ log = logging.getLogger("ledger.db")
 #: PostgreSQL→TIMESTAMP WITHOUT TIME ZONE），保证两种数据库都能执行。
 LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "deleted_at", DateTime()),
+    # 逐笔对账核对标记（老库补列；不加进这里的话，账户对账页一读就 no such column）
+    ("transactions", "reconciled_at", DateTime()),
 )
 
 #: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。

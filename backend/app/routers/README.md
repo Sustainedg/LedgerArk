@@ -42,7 +42,7 @@
 
 ---
 
-## 接口总览（路径 51 条 / 操作 74 个）
+## 接口总览（路径 53 条 / 操作 76 个）
 
 > 数字随代码变动：用 `python -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
@@ -77,6 +77,7 @@
 | GET | `/api/accounts` | 列表（含余额） |
 | GET | `/api/accounts/{id}` | 详情（含周期与使用统计） |
 | GET | `/api/accounts/{id}/statement` | 指定日期的账面余额与账单周期 |
+| GET | `/api/accounts/{id}/recon-board` | **账户对账页**数据源（`on` 锚点日期，缺省今天）：周期 + 收支汇总 + 期初 / 期末余额 + 逐笔清单 + 本期对账记录 |
 | POST | `/api/accounts` | 新增（201） |
 | PATCH | `/api/accounts/{id}` | 修改 |
 | DELETE | `/api/accounts/{id}` | 删除（关联流水保留但解除关联） |
@@ -115,11 +116,20 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/reconciliations` | 列表（含所属账单周期） |
+| GET | `/api/reconciliations` | 列表（含所属账单周期）。`accountId` 只看某个账户、`status` 只看某种状态 |
+| POST | `/api/reconciliations/complete` | **完成一次账单周期对账**（`ReconciliationCompleteIn`）：落逐笔核对标记（全量同步，幂等）+ 建 / 更新本期对账记录。**对账页「完成对账」的提交口** |
 | GET | `/api/reconciliations/{id}` | 详情 |
 | POST | `/api/reconciliations` | 新建（自动计算系统账面与差异，201） |
 | PATCH / DELETE | `/api/reconciliations/{id}` | 修改 / 删除 |
 | POST | `/api/reconciliations/{id}/adjust` | 按差异生成对账调整流水 |
+
+> ⚠️ `/complete` **必须声明在 `/{recon_id}` 之前**（与 transactions 的 `/trash`、
+> closings 的 `/preview` 是同一个坑）。
+>
+> ⚠️ 查询参数 `accountId` 是显式 `Query(alias=...)` 出来的。**裸写 `account_id`
+> 会让前端发来的 `?accountId=` 被静默忽略**，接口照常 200 但返回全部账户的记录 ——
+> 不报错，只是别的账户的对账记录混进来。其余列表接口的筛选走 Pydantic 模型（自带
+> `to_camel`）所以没这个问题；只有这种「孤零零一个字符串参数」的地方要手动 alias。
 
 ### taxonomy · 基础目录
 
@@ -210,6 +220,7 @@
 | 需求 | 改哪里 |
 | --- | --- |
 | 加一个接口 | 本文件加路由 → `services/ledger.py`（写）、`state.py`（读聚合）或 `fx.py`（汇率推算）加函数 → `schemas/contracts.py` 加入参 |
+| 加一个**查询参数** | 名字必须是 camelCase：用 Pydantic 模型（自带 `to_camel`）或 `Query(alias="xxxYyy")`。**裸写 snake_case 的后果是前端 `?xxxYyy=` 被静默忽略**（200 但筛选没生效）—— 已经踩过 |
 | 加一个「表单边填边看」的预览接口 | 照 `cycle-preview` / `fx-preview` 的样子做成 `GET`，**不落库**，且必须复用落库路径上的同一批函数，保证预览口径 = 落库口径 |
 | 加一个会改配置 / 换库的接口 | 照 `database.py`：独立的 `APIRouter(prefix=...)`，探测类接口永远 200 + `ok` 字段，破坏性接口必须带 `confirm` 闸 |
 | 加一个新模块文件 | 建文件后**必须**去 `app/main.py` 的 `include_router` 列表登记 |

@@ -138,13 +138,20 @@ def cycle_range_label(account) -> str:
 
 
 def previous_cycle(account, ref_date: dt.date | None = None) -> Cycle:
+    """``ref_date`` 所在周期的**上一个**周期。
+
+    ⚠️ 锚点必须落在当前周期**之外**（``start - 1``），不能用 ``end - 1``：
+    ``end - 1`` 仍然落在本周期内，``cycle_of`` 会原样返回当期本身 ——
+    表现为「上一期」与「本期」显示成同一个区间。跨月周期（如 5→4）同理。
+    """
     cur = cycle_of(account, ref_date)
-    return cycle_of(account, cur.end - dt.timedelta(days=1))
+    return cycle_of(account, cur.start - dt.timedelta(days=1))
 
 
 def next_cycle(account, ref_date: dt.date | None = None) -> Cycle:
+    """``ref_date`` 所在周期的**下一个**周期（锚点同理取 ``end + 1``）。"""
     cur = cycle_of(account, ref_date)
-    return cycle_of(account, cur.start + dt.timedelta(days=1))
+    return cycle_of(account, cur.end + dt.timedelta(days=1))
 
 
 def cycle_progress(account, ref_date: dt.date | None = None) -> dict:

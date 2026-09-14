@@ -113,6 +113,9 @@ const API = (() => {
     /* ---------- 账户 ---------- */
     accounts: (params) => get('/api/accounts', params),
     accountStatement: (id, on) => get(`/api/accounts/${id}/statement`, { on }),
+    /* 账户对账页数据源：某账单周期的收支汇总 + 逐笔流水 + 核对状态。
+       传 `on` 锚点日期看指定周期，不传就是「本期」（周期推算全在后端）。 */
+    reconBoard: (id, params) => get(`/api/accounts/${id}/recon-board`, params),
     createAccount: (body) => post('/api/accounts', body),
     updateAccount: (id, body) => patch(`/api/accounts/${id}`, body),
     deleteAccount: (id) => del(`/api/accounts/${id}`),
@@ -164,6 +167,8 @@ const API = (() => {
 
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),
+    /* 完成一次「账单周期对账」：落逐笔核对标记 + 建/更新本期对账记录（幂等） */
+    completeReconciliation: (body) => post('/api/reconciliations/complete', body),
     createReconciliation: (body) => post('/api/reconciliations', body),
     updateReconciliation: (id, body) => patch(`/api/reconciliations/${id}`, body),
     deleteReconciliation: (id) => del(`/api/reconciliations/${id}`),

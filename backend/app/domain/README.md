@@ -11,7 +11,7 @@
 **做**
 - 金额与汇率的精确换算、格式化
 - 余额、净资产、账户符号规则
-- 账单周期推算
+- 账单周期推算与周期内对账清单 / 收支汇总
 - 分期还款计划推算
 - 统计聚合（月度趋势、分类占比、排行、结构分布）
 - 复式记账分录生成（借贷方向、交易日中间价点差口径的汇兑损益演算）
@@ -27,9 +27,10 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、`to_minor`、`to_micro`、`from_minor`、`from_micro`、`convert`、`round2`、`fmt_amount` | 金额/汇率的唯一换算出入口 |
+| `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、`from_minor`、`from_micro`、`convert`、`round2`、`fmt_amount` | 金额/汇率的唯一换算出入口 |
 | `balances.py` | `compute_balances_minor`、`compute_balances`、`compute_net_worth`（**跳过系统科目**）、`is_liability`、`account_sign`、`EXCHANGE` | 余额与净资产的**权威实现**（真实账户走交易法） |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label` | 账单周期 |
+| `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
 | `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`top_categories_by_month` | 统计聚合（一律跳过系统科目） |
 | `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`SYSTEM_ACCOUNT_IDS`、`LIABILITY_TYPES`、`nature_for_type`、`is_liability_nature`、`account_type_label`、`category_label` | 静态枚举与展示预设、系统科目定义 |
@@ -72,6 +73,29 @@
   例：信用卡 `5 → 4`，则 9 月 10 日属于 `[8/5, 9/4]`
 - `E = 31` 兜底为该月最后一天（避免 2 月越界）
 - 起始日上限 28（`MAX_SAFE_START_DAY`），避免 2 月无 29/30/31
+
+> ⚠️ `previous_cycle` / `next_cycle` 的锚点必须取本期**之外**（`start - 1` / `end + 1`）。
+> 曾经写成 `end - 1` / `start + 1` —— 那两个日期**仍落在本期区间内**，`cycle_of` 原样返回当期，
+> 于是「上一期 / 下一期」显示成同一个区间（跨月周期 `5→4` 同样中招）。
+> 这个错不报错、不抛异常，只是翻页翻不动。
+
+### 账单周期对账（`reconciliation.py`）
+
+对账页要的两件事：**逐笔清单**（`cycle_rows`）与**收支汇总**（`cycle_flows`）。
+三条口径：
+
+1. **只算收入与支出**。转账 / 换币是账户之间的搬运，不是账单上的收支；
+   计进「总收入 / 总支出」会让期末余额与账单对不上。与
+   `analytics.summarize(exclude_transfer=True)` 同口径。转账的净影响单独给
+   （`transfer_net_minor`），让「期初 + 收入 − 支出 + 转账净额 = 期末」在界面上可自证。
+2. **只取该账户自己那条腿，用账户币种**。换币的转入方是另一个币种，先折本位币再相加
+   会得到一个银行账单上不存在的数 —— 对账是逐笔对，币种必须与账单一致。
+   所以这里**不需要** `rate_micro`。
+3. **余额方向沿用 `balances.compute_balances_minor`**，负债账户的「期末余额」就是欠款额
+   （正数），这里不再翻一次符号。
+
+> 核对结果（哪几笔打了勾）**不在这一层**：它落在 `transactions.reconciled_at`，
+> 由 `services/ledger.complete_reconciliation` 写。域层保持无状态。
 
 ### 分期计划（`installments.py`）
 

@@ -239,6 +239,10 @@ class Transaction(TimestampMixin, Base):
     deleted_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime, nullable=True, index=True
     )
+    #: 逐笔核对时间戳（NULL = 未核对）。**纯对账元数据，不参与任何金额计算**：
+    #: 它只回答「这一笔已经和银行 / 平台账单逐笔核对过」，因此不需要
+    #: ``assert_period_open``，也不会触发分录重建。
+    reconciled_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
     tags: Mapped[list[Tag]] = relationship(secondary=transaction_tags, lazy="selectin")
 

@@ -29,6 +29,7 @@ from ..domain.catalog import (
 from ..domain.double_entry import base_minor
 from ..domain.installments import summary
 from ..domain.money import from_micro, from_minor, to_minor, to_micro
+from ..domain import reconciliation as recon_domain
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
@@ -594,6 +595,97 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
     _rebuild_journal(repos)
 
     return {"reconciliation": S.reconciliation_out(recon), "transaction": S.transaction_out(tx)}
+
+
+def complete_reconciliation(repos: Repositories, payload: dict) -> dict:
+    """完成一次「账单周期对账」：落逐笔核对标记 + 建 / 更新本期对账记录。
+
+    两件事必须一起做 —— 在账户对账页上，用户勾完流水、点一次「完成对账」，
+    期望被记下来的是**这一期的对账结论**，而不是两个各自孤立的动作。
+
+    * ``transaction_ids`` 是本期**已勾选的全量**（不是增量）：勾选状态就是核对
+      结果的唯一真相，本期内不在集合里的流水会被标回未核对。因此重复提交幂等。
+    * 同一账户同一周期只维护**一条**对账记录，重复提交就地更新，
+      不会让 ``alerts.diffReconciliations`` 越数越多。
+    * ``statement_balance`` 不传就按系统账面记（视为平账），
+      这样「只逐笔核对、不抄账单余额」的用法也能留痕。
+
+    刻意**不**调 ``closing.assert_period_open()``：核对标记是纯元数据、
+    对账记录也不是账务凭证，两者都不参与金额演算，事后补核对已封存月份是正常需求。
+    """
+    account_id = payload.get("account_id")
+    _require(account_id, "请选择账户")
+    account = repos.accounts.get(account_id)
+    if account is None:
+        raise RepositoryError(f"账户不存在：{account_id}", 404)
+    if account.is_system:
+        raise RepositoryError("系统科目是分录对手方，没有银行 / 平台账单可对", 400)
+
+    start = _to_date(payload.get("cycle_start"))
+    end = _to_date(payload.get("cycle_end"))
+    if start is None or end is None:
+        raise RepositoryError("请提供账单周期的起止日期")
+    if end < start:
+        raise RepositoryError("账单周期结束日不能早于起始日")
+
+    rows = recon_domain.cycle_rows(account, repos.transactions.list(), start, end)
+    allowed = {row.id for row in rows}
+    picked = set(payload.get("transaction_ids") or [])
+    stray = picked - allowed
+    if stray:
+        raise RepositoryError(
+            f"有 {len(stray)} 笔流水不属于该账户的这个账单周期，请刷新页面后重试", 400
+        )
+
+    # ---- 1. 逐笔核对标记：勾选 = 已核对，未勾选 = 未核对
+    stamp = dt.datetime.now()
+    marked = cleared = 0
+    for row in rows:
+        if row.id in picked:
+            if row.reconciled_at is None:
+                row.reconciled_at = stamp
+                marked += 1
+        elif row.reconciled_at is not None:
+            row.reconciled_at = None
+            cleared += 1
+
+    # ---- 2. 对账记录：同周期只留一条，就地更新
+    system_minor = _balance_of(repos, account_id, up_to=end)
+    raw_statement = payload.get("statement_balance")
+    statement_minor = system_minor if raw_statement is None else to_minor(raw_statement)
+    diff_minor = statement_minor - system_minor
+
+    existing = [
+        r for r in repos.reconciliations.list()
+        if r.account_id == account_id and r.date and start <= r.date <= end
+    ]
+    record = max(existing, key=lambda r: r.date) if existing else None
+    data = {
+        "date": end,
+        "statement_balance_minor": statement_minor,
+        "system_balance_minor": system_minor,
+        "diff_minor": diff_minor,
+        # 重新对账时旧的 adjusted 会被覆盖：差异重新说话了，
+        # 留着一个「已调整」而账又对不上，比让它回到 diff 更误导。
+        "status": "balanced" if diff_minor == 0 else "diff",
+        "note": payload.get("note") or "",
+    }
+    if record is None:
+        record = repos.reconciliations.create({"account_id": account_id, **data})
+    else:
+        record = repos.reconciliations.update(record, data)
+
+    repos.session.flush()
+    return {
+        "reconciliation": S.reconciliation_out(record),
+        "accountId": account_id,
+        "cycleStart": start.isoformat(),
+        "cycleEnd": end.isoformat(),
+        "marked": marked,
+        "cleared": cleared,
+        "reconciledCount": len(picked),
+        "unreconciledCount": len(allowed) - len(picked),
+    }
 
 
 # ==================================================================
@@ -1218,6 +1310,18 @@ def import_state(repos: Repositories, payload: dict) -> dict:
 def _require(value, message: str) -> None:
     if value is None or (isinstance(value, str) and not value.strip()):
         raise RepositoryError(message)
+
+
+def _to_date(value) -> dt.date | None:
+    """把入参里的日期统一成 ``dt.date``（Pydantic 给的是 ``date``，
+    直接调服务层（如 smoke / 脚本）时可能是 ISO 字符串）。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    return dt.date.fromisoformat(str(value))
 
 
 def _clamp(value, low: int, high: int, default: int) -> int:

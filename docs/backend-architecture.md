@@ -33,8 +33,8 @@
 | ④ | 领域层 | `app/domain/` | **纯函数**业务算法：金额、余额、周期、分期、统计（无 IO，可单测） | [domain/README.md](../backend/app/domain/README.md) |
 | ⑤ | 服务层 | `app/services/` | 业务编排：校验 → 换算 → 落库 → 副作用 → 整形出参 | [services/README.md](../backend/app/services/README.md) |
 | ⑥ | 契约层 | `app/schemas/` | 请求体（入参）校验模型 | [schemas/README.md](../backend/app/schemas/README.md) |
-| ⑦ | 接口层 | `app/routers/` | HTTP 边界：51 条路径 / 74 个操作，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
-| — | 测试 | `tests/` | 接口冒烟测试（366 项断言） | [tests/README.md](../backend/tests/README.md) |
+| ⑦ | 接口层 | `app/routers/` | HTTP 边界：53 条路径 / 76 个操作，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
+| — | 测试 | `tests/` | 接口冒烟测试（374 项断言） | [tests/README.md](../backend/tests/README.md) |
 | — | 工程根 | `backend/` | 启动脚本、配置、依赖 | [backend/README.md](../backend/README.md) |
 
 ---
@@ -225,9 +225,12 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
 `/api/journal/trial-balance`、`/api/journal/entries`、`/api/closings`、`/api/transactions` 等。
 完整接口清单见 [routers/README.md](../backend/app/routers/README.md)。
 
-> **前端只有 8 个一级菜单**（总览 / 账户 / 流水 / 汇兑 / 对账 / 分期 / 统计 / 设置）。
+> **前端只有 7 个一级菜单**（总览 / 账户 / 流水 / 汇兑 / 分期 / 统计 / 设置）。
 > 「回收站」「凭证」「月末结账」「数据库」都在**设置页的标签页**里 ——
 > 它们是「偶尔进去处理一下」的账务工具，常驻左侧只会稀释天天要点的入口。
+> **「对账」没有独立菜单**：它已经收进**账户卡片上的「对账」按钮**，点进去是该账户专属的
+> 对账页（账单周期汇总 + 逐笔核对 + 完成对账 + 历史记录）。`VIEWS` 里的 `recon` 项仍保留
+> （带 `hidden: true`），只用于标题 / 面包屑查表，不再出现在侧栏。
 > 设置页的标签由 `frontend/js/app.js` 的 `SETTINGS_TABS` 声明（现 8 个，分 `config` /
 > `ledger` 两组），只有结账 / 回收站 / 凭证 / 数据库这几个标签会在切进去时额外发请求
 > （`loadSettingsTabData`）。

@@ -623,6 +623,69 @@ check("调整流水带对账调整标签", adjusted["transaction"]["tagIds"] == 
 print(f"  调整流水金额 {adjusted['transaction']['amount']} 类型 {adjusted['transaction']['type']}")
 
 # ==================================================================
+section("11b. 账户对账面板（账单周期汇总 + 逐笔核对）")
+# ==================================================================
+_, board = call("GET", "/api/accounts/a_cmb/recon-board", expect=200)
+check("面板字段齐全",
+      {"accountId", "cycle", "cycleLabel", "summary", "items", "prevOn", "nextOn"} <= set(board or {}))
+bs = board["summary"]
+check("期末 = 期初 + 收入 − 支出 + 转账净额",
+      round(bs["openingBalance"] + bs["income"] - bs["expense"] + bs["transferNet"], 2)
+      == round(bs["closingBalance"], 2),
+      f'{bs["openingBalance"]} {bs["income"]} {bs["expense"]} {bs["transferNet"]} {bs["closingBalance"]}')
+check("清单笔数与汇总一致", len(board["items"]) == bs["count"])
+check("上一期 / 下一期锚点落在本期之外",
+      board["prevOn"] < board["cycle"]["start"] and board["nextOn"] > board["cycle"]["end"],
+      f'{board["prevOn"]} {board["cycle"]} {board["nextOn"]}')
+check("当期无下一期（不给尚未发生的账单）", board["hasNext"] is False)
+check("系统科目不对账", call("GET", "/api/accounts/gl_income/recon-board")[0] == 400)
+# camelCase 查询参数必须真的被接住：裸写 account_id 会让 ?accountId= 静默失效，
+# 返回全部账户的记录（不报错，只是别的账户的记录混进来）
+check("对账列表按 accountId 过滤",
+      all(r["accountId"] == "a_cmb"
+          for r in call("GET", "/api/reconciliations?accountId=a_cmb", expect=200)[1]))
+print(f"  周期 {board['cycle']['start']} ~ {board['cycle']['end']} · {bs['count']} 笔 · "
+      f"收入 {bs['income']} / 支出 {bs['expense']} / 期末 {bs['closingBalance']}")
+
+# 逐笔核对：勾 2 笔 + 按系统账面平账
+before_id = (board["reconciliation"] or {}).get("id")
+picked = [t["id"] for t in board["items"][:2]]
+_, done = call("POST", "/api/reconciliations/complete", {
+    "accountId": "a_cmb",
+    "cycleStart": board["cycle"]["start"], "cycleEnd": board["cycle"]["end"],
+    "transactionIds": picked, "note": "冒烟逐笔核对",
+}, expect=200)
+check("按系统账面提交即为平账", done["reconciliation"]["status"] == "balanced")
+check("回传核对计数", done["marked"] == 2 and done["unreconciledCount"] == bs["count"] - 2,
+      str(done))
+check("同周期就地更新对账记录（不新增）",
+      done["reconciliation"]["id"] == before_id, f'{before_id} -> {done["reconciliation"]["id"]}')
+
+_, board2 = call("GET", "/api/accounts/a_cmb/recon-board?on=2026-09-30", expect=200)
+check("核对标记已落库",
+      sum(1 for t in board2["items"] if t["reconciledAt"]) == 2)
+check("本期对账记录可回读",
+      (board2["reconciliation"] or {}).get("id") == done["reconciliation"]["id"])
+check("流水出参带 reconciledAt 字段", all("reconciledAt" in t for t in board2["items"]))
+
+# 幂等：再提交一次（全不勾）→ 记录不新增，标记被清回未核对
+_, again = call("POST", "/api/reconciliations/complete", {
+    "accountId": "a_cmb",
+    "cycleStart": board["cycle"]["start"], "cycleEnd": board["cycle"]["end"],
+    "transactionIds": [],
+}, expect=200)
+check("重复完成对账不新增记录", again["reconciliation"]["id"] == done["reconciliation"]["id"])
+check("取消勾选会清掉核对标记", again["cleared"] == 2 and again["marked"] == 0, str(again))
+check("周期外的流水被拒", call("POST", "/api/reconciliations/complete", {
+    "accountId": "a_cmb",
+    "cycleStart": board["cycle"]["start"], "cycleEnd": board["cycle"]["end"],
+    "transactionIds": ["t_not_in_cycle"],
+})[0] == 400)
+check("起止日倒置被拒（契约层 422）", call("POST", "/api/reconciliations/complete", {
+    "accountId": "a_cmb", "cycleStart": "2026-09-30", "cycleEnd": "2026-09-01",
+})[0] == 422)
+
+# ==================================================================
 section("12. 设置")
 # ==================================================================
 _, s1 = call("PATCH", "/api/settings", {"theme": "dark", "accent": "forest"}, expect=200)
