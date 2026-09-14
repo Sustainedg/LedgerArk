@@ -35,6 +35,7 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         "version": STATE_VERSION,
         "accountTypes": catalog.ACCOUNT_TYPES,
         "transactionTypes": catalog.TRANSACTION_TYPES,
+        "instrumentKinds": catalog.INSTRUMENT_KINDS,
         "categories": category_presets(repos.accounts.list()),
         "tagColors": catalog.TAG_COLORS,
         "accentPresets": catalog.ACCENT_PRESETS,
@@ -43,7 +44,8 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         "intervalLabels": INTERVAL_LABELS,
         "reconciliationStatuses": catalog.RECON_STATUSES,
         "currencies": [
-            {"code": c.code, "name": c.name, "symbol": c.symbol} for c in repos.currencies.list()
+            {"code": c.code, "name": c.name, "symbol": c.symbol, "kind": c.kind}
+            for c in repos.currencies.list()
         ],
     }
 

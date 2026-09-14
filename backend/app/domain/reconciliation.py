@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Iterable, Sequence
 
-from .balances import EXCHANGE, EXPENSE, INCOME, TRANSFER
+from .balances import BUY, EXCHANGE, EXPENSE, INCOME, SELL, TRANSFER
 
 
 def touches_account(tx, account_id: str) -> bool:
@@ -69,6 +69,16 @@ def cycle_flows(account, rows: Sequence) -> dict:
             else:
                 # 转入方金额：转账即同币种金额；换币是「转入币种」金额，缺失时回退
                 transfer_net += int(tx.to_amount_minor or 0) or amount
+        elif tx.type in (BUY, SELL):
+            # 买入/卖出对资金账户的影响等同于转账：资金离开或进入
+            if tx.account_id == account.id:
+                # buy: 资金账户是转出方（钱离开）；sell: 证券账户是转出方（不影响资金账户余额）
+                if tx.type == BUY:
+                    transfer_net -= amount
+            else:
+                # buy: 证券账户是转入方（不影响资金账户余额）；sell: 资金账户是转入方（钱进入）
+                if tx.type == SELL:
+                    transfer_net += amount
 
     return {
         "count": len(rows),

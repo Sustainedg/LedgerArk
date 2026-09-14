@@ -63,7 +63,7 @@ import datetime as dt
 from typing import Callable, Iterable, Mapping, Sequence
 
 from .catalog import ROOT_EXPENSE, ROOT_INCOME
-from .money import from_micro, from_minor, to_minor
+from .money import from_micro, from_minor, from_qty_minor, to_minor
 
 DEBIT = "debit"
 CREDIT = "credit"
@@ -341,6 +341,48 @@ def build_journal(
                          to_base, to_rate, tx.category)
             if gain != 0:
                 # 损失借记、收益贷记
+                fx_dir = DEBIT if gain < 0 else CREDIT
+                add_line(GL_FX, fx_dir, base_currency, abs(gain),
+                         _signed(abs(gain), fx_dir), 1_000_000, None)
+
+        elif tx_type == "buy":
+            # 买入：贷 资金账户（转出金额，amount_minor），借 证券账户（转入数量，
+            # qty_minor，其分录行的 amount_minor 记「数量」、rate_micro 记「单价」）。
+            # 差额（手续费 / 舍入）进 gl_fx 兜平。
+            from_base = base_amount or base_minor(amount, rate_micro)
+            qty = int(tx.qty_minor or 0)
+            sec_currency = to_account.currency if to_account else base_currency
+            sec_rate = int(tx.price_micro or 0) or rate_for(sec_currency, tx.date)
+            to_base = to_minor(from_qty_minor(qty) * from_micro(sec_rate))
+            gain = to_base - from_base
+
+            add_line(tx.account_id, CREDIT, currency, amount,
+                     -from_base, rate_micro, tx.category)
+            if to_account:
+                add_line(tx.to_account_id, DEBIT, sec_currency, qty,
+                         to_base, sec_rate, tx.category)
+            if gain != 0:
+                fx_dir = DEBIT if gain < 0 else CREDIT
+                add_line(GL_FX, fx_dir, base_currency, abs(gain),
+                         _signed(abs(gain), fx_dir), 1_000_000, None)
+
+        elif tx_type == "sell":
+            # 卖出：贷 证券账户（转出数量），借 资金账户（转入金额，amount_minor）。
+            # 差额 = 收款 − 数量 × 卖出价，即已实现损益，进 gl_fx。
+            qty = int(tx.qty_minor or 0)
+            src_account = account_map.get(tx.account_id)
+            sec_currency = src_account.currency if src_account else base_currency
+            sec_rate = int(tx.price_micro or 0) or rate_for(sec_currency, tx.date)
+            sec_base = to_minor(from_qty_minor(qty) * from_micro(sec_rate))
+            to_base = base_amount or base_minor(amount, rate_micro)
+            gain = to_base - sec_base
+
+            add_line(tx.account_id, CREDIT, sec_currency, qty,
+                     -sec_base, sec_rate, tx.category)
+            if to_account:
+                add_line(tx.to_account_id, DEBIT, currency, amount,
+                         to_base, rate_micro, tx.category)
+            if gain != 0:
                 fx_dir = DEBIT if gain < 0 else CREDIT
                 add_line(GL_FX, fx_dir, base_currency, abs(gain),
                          _signed(abs(gain), fx_dir), 1_000_000, None)

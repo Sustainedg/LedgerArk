@@ -27,9 +27,15 @@ from decimal import Decimal
 from typing import Iterable
 
 from ..domain.balances import compute_balances_minor, compute_net_worth
+from ..domain.catalog import SECURITY_KINDS
 from ..repositories.repos import Repositories
 from . import fx as fx_service
 from . import journal as journal_service
+
+
+def _security_codes(repos: Repositories) -> frozenset[str]:
+    """证券标的代码集合（kind 非 currency），供净资产估值区分「金额 / 数量」腿。"""
+    return frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
 
 
 def account_balances(
@@ -88,5 +94,6 @@ def net_worth_detail(
     """
     accounts, balances = account_balances(repos, up_to=up_to)
     return accounts, balances, compute_net_worth(
-        accounts, balances, fx_service.mid_rate_map(repos)
+        accounts, balances, fx_service.mid_rate_map(repos),
+        security_codes=_security_codes(repos),
     )

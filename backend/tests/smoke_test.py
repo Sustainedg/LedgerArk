@@ -65,8 +65,12 @@ check("健康检查", call("GET", "/api/health", expect=200)[0] == 200)
 _, meta = call("GET", "/api/meta", expect=200)
 check("元数据含分类预设", isinstance(meta, dict) and "categories" in meta)
 check("元数据含账户类型", isinstance(meta, dict) and len(meta.get("accountTypes", [])) == 7)
-check("元数据含交易类型（含换汇）",
-      isinstance(meta, dict) and len(meta.get("transactionTypes", [])) == 4)
+check("元数据含交易类型（含换汇/买入/卖出）",
+      isinstance(meta, dict) and len(meta.get("transactionTypes", [])) == 6)
+check("元数据含标的类别（instrumentKinds）",
+      isinstance(meta, dict) and len(meta.get("instrumentKinds", [])) == 4)
+check("元数据币种含 kind 字段",
+      isinstance(meta, dict) and all("kind" in c for c in meta.get("currencies", [])))
 _, dbinfo = call("GET", "/api/db/info", expect=200)
 check("数据库后端为 sqlite", isinstance(dbinfo, dict) and dbinfo.get("driver") == "sqlite")
 print(f"  数据库: {dbinfo.get('backend')} / 能力: {dbinfo.get('capabilities')}")
@@ -532,6 +536,111 @@ check("凭证明细：单张凭证借方合计 = 贷方合计",
            if abs(e["debit"] - e["credit"]) >= 0.02][:3]))
 print(f"  凭证 {jr['count']} 张（其中期初建账 "
       f"{sum(1 for e in jr['items'] if e['isOpening'])} 张），未配平 {jr['unbalanced']} 张")
+
+# ==================================================================
+section("7f. 证券标的与买入/卖出交易")
+# ==================================================================
+# 创建证券标的（kind=stock）
+_, stock_cur = call("POST", "/api/currencies", {
+    "code": "600519", "name": "贵州茅台", "symbol": "茅", "kind": "stock", "rate": 1680.0,
+}, expect=201)
+check("证券标的创建成功", stock_cur["code"] == "600519")
+check("证券标的 kind 为 stock", stock_cur["kind"] == "stock", str(stock_cur.get("kind")))
+check("证券标的汇率即单价", abs(stock_cur["rate"] - 1680.0) < 0.01)
+print(f"  证券标的 {stock_cur['code']} ({stock_cur['name']}) kind={stock_cur['kind']} rate={stock_cur['rate']}")
+
+# 创建基金标的（kind=fund）
+_, fund_cur = call("POST", "/api/currencies", {
+    "code": "510300", "name": "沪深300ETF", "symbol": "300", "kind": "fund", "rate": 4.15,
+}, expect=201)
+check("基金标的创建成功", fund_cur["kind"] == "fund")
+
+# 创建证券账户（币种为证券标的代码）
+_, sec_acc = call("POST", "/api/accounts", {
+    "name": "茅台持仓", "type": "debit", "currency": "600519",
+    "groupId": "g_savings", "initialBalance": 0, "icon": "📈",
+}, expect=201)
+sec_id = sec_acc["id"]
+check("证券账户创建成功", sec_acc["currency"] == "600519")
+check("证券账户 nature 为 asset", sec_acc["nature"] == "asset")
+print(f"  证券账户 {sec_id} 币种={sec_acc['currency']}")
+
+# 买入交易：从资金账户买入证券到证券账户
+_, fund_acc = call("GET", "/api/accounts/a_cmb", expect=200)
+_, buy_tx = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "toAccountId": sec_id,
+    "amount": 16800.0, "qty": 10, "price": 1680.0,
+    "date": "2026-09-14", "note": "买入10股茅台",
+}, expect=201)
+check("买入交易创建成功", buy_tx["type"] == "buy")
+check("买入交易含 qty", buy_tx["qty"] == 10.0, str(buy_tx.get("qty")))
+check("买入交易含 price", abs(buy_tx["price"] - 1680.0) < 0.01, str(buy_tx.get("price")))
+check("买入交易 amount = qty × price", abs(buy_tx["amount"] - 16800.0) < 0.01)
+print(f"  买入 {buy_tx['qty']} 股 @ {buy_tx['price']} = {buy_tx['amount']}")
+
+# 买入后资金账户减少、证券账户增加数量
+_, fund_after_buy = call("GET", "/api/accounts/a_cmb", expect=200)
+_, sec_after_buy = call("GET", f"/api/accounts/{sec_id}", expect=200)
+check("买入后资金账户减少",
+      abs((fund_acc["balance"] - fund_after_buy["balance"]) - 16800.0) < 0.01,
+      f"{fund_acc['balance']} -> {fund_after_buy['balance']}")
+check("买入后证券账户余额 = 估值金额（数量×单价）",
+      abs(sec_after_buy["balance"] - 16800.0) < 0.01,
+      f"证券账户余额(估值)={sec_after_buy['balance']}")
+print(f"  资金 {fund_acc['balance']} -> {fund_after_buy['balance']} / 证券估值 {sec_after_buy['balance']}")
+
+# 卖出交易：从证券账户卖出证券到资金账户
+_, sell_tx = call("POST", "/api/transactions", {
+    "type": "sell", "accountId": sec_id, "toAccountId": "a_cmb",
+    "amount": 8400.0, "qty": 5, "price": 1680.0,
+    "date": "2026-09-14", "note": "卖出5股茅台",
+}, expect=201)
+check("卖出交易创建成功", sell_tx["type"] == "sell")
+check("卖出交易含 qty", sell_tx["qty"] == 5.0, str(sell_tx.get("qty")))
+check("卖出交易含 price", abs(sell_tx["price"] - 1680.0) < 0.01)
+print(f"  卖出 {sell_tx['qty']} 股 @ {sell_tx['price']} = {sell_tx['amount']}")
+
+# 卖出后证券账户减少、资金账户增加
+_, sec_after_sell = call("GET", f"/api/accounts/{sec_id}", expect=200)
+_, fund_after_sell = call("GET", "/api/accounts/a_cmb", expect=200)
+check("卖出后证券账户估值减少",
+      abs((sec_after_buy["balance"] - sec_after_sell["balance"]) - 8400.0) < 0.01,
+      f"{sec_after_buy['balance']} -> {sec_after_sell['balance']}")
+check("卖出后资金账户增加",
+      abs((fund_after_sell["balance"] - fund_after_buy["balance"]) - 8400.0) < 0.01,
+      f"{fund_after_buy['balance']} -> {fund_after_sell['balance']}")
+print(f"  证券估值 {sec_after_buy['balance']} -> {sec_after_sell['balance']} / 资金 {fund_after_buy['balance']} -> {fund_after_sell['balance']}")
+
+# 买入校验：转入账户必须是证券账户
+_, bad_buy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "toAccountId": "a_alipay",
+    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
+}, expect=400)
+check("买入的转入账户必须是证券账户", bad_buy is not None)
+
+# 卖出校验：转出账户必须是证券账户
+_, bad_sell = call("POST", "/api/transactions", {
+    "type": "sell", "accountId": "a_cmb", "toAccountId": "a_alipay",
+    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
+}, expect=400)
+check("卖出的转出账户必须是证券账户", bad_sell is not None)
+
+# 净资产估值含证券账户（按数量×单价）
+_, nw_detail = call("GET", "/api/net-worth", expect=200)
+sec_in_nw = [a for a in nw_detail["accounts"] if a["accountId"] == sec_id]
+check("净资产明细含证券账户", len(sec_in_nw) == 1, str([a["accountId"] for a in nw_detail["accounts"]]))
+if sec_in_nw:
+    check("证券账户净资产估值 = 剩余数量 × 单价",
+          abs(sec_in_nw[0]["balance"] - 8400.0) < 0.01,
+          f"估值={sec_in_nw[0]['balance']} (5份 × 1680)")
+    print(f"  证券账户净资产估值: {sec_in_nw[0]['balance']} (5份 × 1680)")
+
+# 筛选买入/卖出类型
+_, buy_filter = call("GET", "/api/transactions?type=buy", expect=200)
+check("按类型筛选买入", all(t["type"] == "buy" for t in buy_filter["items"]) and buy_filter["total"] >= 1)
+_, sell_filter = call("GET", "/api/transactions?type=sell", expect=200)
+check("按类型筛选卖出", all(t["type"] == "sell" for t in sell_filter["items"]) and sell_filter["total"] >= 1)
+print(f"  买入 {buy_filter['total']} 笔 / 卖出 {sell_filter['total']} 笔")
 
 # ==================================================================
 section("8. 业务校验（应被拒绝）")

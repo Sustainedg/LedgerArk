@@ -23,7 +23,7 @@ from ..db.models import (
     Transaction,
 )
 from ..domain.installments import summary
-from ..domain.money import from_micro, from_minor
+from ..domain.money import from_micro, from_minor, from_qty_minor
 
 
 def _num(value: Decimal | int | float | None) -> float:
@@ -50,6 +50,7 @@ def currency_out(row: Currency) -> dict:
         "name": row.name,
         "symbol": row.symbol,
         "rate": _num(from_micro(row.rate_micro)),
+        "kind": row.kind,
     }
 
 
@@ -160,6 +161,8 @@ def transaction_out(row: Transaction) -> dict:
         "currency": row.currency,
         "rate": _num(from_micro(row.rate_micro)),
         "baseAmount": _num(from_minor(row.base_amount_minor)),
+        "qty": _num(from_qty_minor(row.qty_minor)),
+        "price": _num(from_micro(row.price_micro)),
         "category": row.category,
         "partyId": row.party_id,
         "tagIds": [t.id for t in row.tags],

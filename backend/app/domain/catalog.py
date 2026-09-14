@@ -22,7 +22,20 @@ TRANSACTION_TYPES: list[dict] = [
     {"v": "income", "lbl": "收入"},
     {"v": "transfer", "lbl": "转账"},
     {"v": "exchange", "lbl": "换汇"},
+    {"v": "buy", "lbl": "买入"},
+    {"v": "sell", "lbl": "卖出"},
 ]
+
+#: 标的类别（「统一标的」Phase 1：货币只是 kind=currency 的特例）
+INSTRUMENT_KINDS: list[dict] = [
+    {"v": "currency", "lbl": "货币"},
+    {"v": "stock", "lbl": "股票"},
+    {"v": "fund", "lbl": "基金"},
+    {"v": "wealth", "lbl": "理财/债券"},
+]
+
+#: 非货币标的（证券类）：这些 kind 的账户余额是**数量**（qty_minor），须按「数量 × 单价」估值
+SECURITY_KINDS: frozenset[str] = frozenset({"stock", "fund", "wealth"})
 
 #: 五个**根科目**（科目树的顶层，``parent_id`` 为 NULL）。
 #: 它们取代了原来的 ``gl_income`` / ``gl_expense`` 汇总科目 —— 根科目本身就承担

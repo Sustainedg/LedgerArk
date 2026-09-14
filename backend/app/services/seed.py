@@ -126,6 +126,11 @@ def seed_reference_data(repos: Repositories) -> None:
                 "rate_micro": to_micro(cur["rate"]),
             })
 
+    # 回填老库 currencies.kind：ALTER TABLE ADD COLUMN 不带 default，老行 kind 为 NULL
+    for cur in repos.currencies.list():
+        if not cur.kind:
+            cur.kind = "currency"
+
     for group in DEFAULT_GROUPS:
         if not repos.groups.exists(group["id"]):
             repos.groups.create({

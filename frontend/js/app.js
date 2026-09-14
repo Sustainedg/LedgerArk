@@ -553,6 +553,13 @@ function bindColorRow(scope, name, defaultColor) {
   return () => wrap.dataset.value || defaultColor;
 }
 
+/** 证券标的代码集合：kind 非 currency 的标的（stock/fund/wealth）。 */
+const securityCodes = () => new Set((DB.currencies || []).filter(c => c.kind && c.kind !== 'currency').map(c => c.code));
+/** 判断一个币种代码是否是证券标的。 */
+const isSecurityCurrency = code => securityCodes().has(code);
+/** 判断账户是否是证券账户（币种为证券标的）。 */
+const isSecurityAcc = a => !!(a && isSecurityCurrency(a.currency));
+
 function optAccounts(selectedId, opts = {}) {
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   const used = new Set();
@@ -578,7 +585,45 @@ function optAccounts(selectedId, opts = {}) {
   }
   return html;
 }
+/** 只列资金账户（币种为货币标的），用于买入/卖出的资金腿选择。 */
+function optFundingAccounts(selectedId) {
+  return optAccountsFiltered(selectedId, a => !isSecurityAcc(a));
+}
+/** 只列证券账户（币种为证券标的），用于买入/卖出的证券腿选择。 */
+function optSecurityAccounts(selectedId) {
+  return optAccountsFiltered(selectedId, a => isSecurityAcc(a));
+}
+/** optAccounts 的筛选变体：在 isFundingAcc 基础上加额外条件。 */
+function optAccountsFiltered(selectedId, extraFilter) {
+  const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
+  const used = new Set();
+  let html = `<option value="">— 选择账户 —</option>`;
+  const pick = a => !a.archived && isFundingAcc(a) && extraFilter(a);
+  groups.forEach(g => {
+    const accs = DB.accounts.filter(a => a.groupId === g.id && pick(a));
+    if (!accs.length) return;
+    html += `<optgroup label="${escapeHtml(g.name)}">`;
+    accs.forEach(a => {
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      used.add(a.id);
+    });
+    html += `</optgroup>`;
+  });
+  const others = DB.accounts.filter(a => !used.has(a.id) && pick(a));
+  if (others.length) {
+    html += `<optgroup label="未分组">`;
+    others.forEach(a => {
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+    });
+    html += `</optgroup>`;
+  }
+  return html;
+}
 const optCurrencies = selected => DB.currencies.map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
+/** 只列货币标的（kind=currency 或无 kind 的老数据），用于资金账户的币种选择。 */
+const optFiatCurrencies = selected => DB.currencies.filter(c => !c.kind || c.kind === 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
+/** 只列证券标的（kind=stock/fund/wealth），用于证券账户的币种选择。 */
+const optSecurityCurrencies = selected => DB.currencies.filter(c => c.kind && c.kind !== 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
 const optAccountTypes = selected => META.accountTypes.map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
 /** 单个分类 <option>：depth 缩进 + 父科目禁选（父只是聚合文件夹，
  *  挂流水上去会破坏「父 = 子树之和」这条上卷恒等式，净资产与统计会错且不报错）。 */
@@ -735,6 +780,12 @@ function txTitle(t) {
   if (t.type === 'exchange') {
     return party ? party.name : `${t.currency} → ${to ? to.currency : '—'}`;
   }
+  if (t.type === 'buy' || t.type === 'sell') {
+    const secAcc = t.type === 'buy' ? to : accById(t.accountId);
+    const secCode = secAcc ? secAcc.currency : '';
+    const secName = curByCode(secCode).name || secCode;
+    return party ? party.name : `${t.type === 'buy' ? '买入' : '卖出'} ${secName}`;
+  }
   return party ? party.name : catLabel;
 }
 
@@ -745,6 +796,8 @@ function txBadges(t) {
     ${t.reconciledAt ? '<span class="badge success">已核对</span>' : ''}
     ${t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
     ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
+    ${t.type === 'buy' ? '<span class="badge buy">买入</span>' : ''}
+    ${t.type === 'sell' ? '<span class="badge sell">卖出</span>' : ''}
     ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
     ${tags.slice(0, 3).map(tg => `<span class="chip"><span class="dot" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}`;
 }
@@ -754,8 +807,10 @@ function txMetaText(t) {
   const acc = accById(t.accountId);
   const to = accById(t.toAccountId);
   const isFx = t.type === 'exchange';
+  const isTrade = t.type === 'buy' || t.type === 'sell';
   return `${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}`
-    + ((t.type === 'transfer' || isFx) ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
+    + ((t.type === 'transfer' || isFx || isTrade) ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
+    + (isTrade && t.qty ? ` · ${t.qty} 份 @ ${t.price}` : '')
     + (t.note ? ' · ' + escapeHtml(t.note) : '');
 }
 
@@ -764,13 +819,19 @@ function txMetaText(t) {
 function txAmountHTML(t) {
   const to = accById(t.toAccountId);
   const isFx = t.type === 'exchange';
+  const isTrade = t.type === 'buy' || t.type === 'sell';
   const amt = num(t.amount);
   const sign = t.type === 'expense' ? '-' : t.type === 'income' ? '+' : '';
   const fxAmount = `${fmtMoney(amt, t.currency)} → ${fmtMoney(num(t.toAmount), to ? to.currency : '')}`;
+  const tradeAmount = isTrade
+    ? `${t.qty || ''} 份 · ${fmtMoney(amt, t.currency)}`
+    : '';
 
   return `<div style="text-align:right">
       ${isFx
         ? `<div class="amt">${fxAmount}</div>`
+        : isTrade
+        ? `<div class="amt ${t.type === 'buy' ? 'exp' : 'inc'}">${tradeAmount}</div>`
         : `<div class="amt ${t.type === 'expense' ? 'exp' : t.type === 'income' ? 'inc' : ''}">${sign}${fmtMoney(amt, t.currency).replace('-', '')}</div>`}
       ${t.currency !== DB.settings.baseCurrency
         ? `<div class="muted small">≈ ${fmtBase(num(t.baseAmount) || toBase(amt, t.currency))}</div>`
@@ -1185,6 +1246,8 @@ function renderTx(view) {
           <option value="income">收入</option>
           <option value="transfer">转账</option>
           <option value="exchange">兑币</option>
+          <option value="buy">买入</option>
+          <option value="sell">卖出</option>
         </select>
       </div>
       <div class="field compact">
@@ -2148,24 +2211,26 @@ function mountSetAppearance(body) {
  * 标签：币种与汇率
  * ------------------------------------------------------------ */
 function mountSetCurrency(body) {
+  const kindLabel = k => ({ currency: '货币', stock: '股票', fund: '基金', wealth: '理财' }[k] || '货币');
   body.innerHTML = `
     <div class="card" style="margin-bottom:14px">
       <div class="card-h"><h3>基准币种</h3></div>
       <div class="field">
         <label>所有净资产与统计图表都将按该币种折算显示</label>
-        <select class="select" id="set-base">${optCurrencies(DB.settings.baseCurrency)}</select>
+        <select class="select" id="set-base">${optFiatCurrencies(DB.settings.baseCurrency)}</select>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-h"><h3>汇率管理</h3><button class="btn sm" data-act="add-cur">+ 添加币种</button></div>
-      <div class="muted small" style="margin-bottom:8px">所有汇率相对基准币种（${DB.settings.baseCurrency}）。基准币种汇率固定为 1。</div>
+      <div class="card-h"><h3>标的与汇率管理</h3><button class="btn sm" data-act="add-instrument">+ 添加标的</button></div>
+      <div class="muted small" style="margin-bottom:8px">货币标的的汇率相对基准币种；证券标的的「汇率」即单价（1 份 = N 元）。</div>
       <div class="table-wrap"><table class="table" id="cur-table">
-        <thead><tr><th>代码</th><th>名称</th><th>符号</th><th>汇率 (→${DB.settings.baseCurrency})</th><th></th></tr></thead>
+        <thead><tr><th>代码</th><th>名称</th><th>符号</th><th>类型</th><th>汇率/单价 (→${DB.settings.baseCurrency})</th><th></th></tr></thead>
         <tbody>${DB.currencies.map(c => `<tr>
           <td><strong>${c.code}</strong></td>
           <td>${escapeHtml(c.name)}</td>
           <td>${c.symbol}</td>
+          <td><span class="badge ${c.kind === 'stock' ? 'buy' : c.kind === 'fund' ? 'sell' : c.kind === 'wealth' ? 'warn' : 'accent'}">${kindLabel(c.kind)}</span></td>
           <td><input class="input num" type="number" step="0.0001" data-cur-rate="${c.code}" value="${c.rate}" ${c.code === DB.settings.baseCurrency ? 'disabled' : ''}></td>
           <td>${c.code === DB.settings.baseCurrency
       ? '<span class="badge accent">基准</span>'
@@ -2745,12 +2810,30 @@ function openTxForm(id, preset = {}) {
   };
   const isTransfer = data.type === 'transfer';
   const isExchange = data.type === 'exchange';
+  const isBuy = data.type === 'buy';
+  const isSell = data.type === 'sell';
+  const isTrade = isBuy || isSell;
 
   /* 兑币新建时自动配一对币种不同的账户；编辑时沿用流水自带的账户 */
   if (isExchange && !t) {
     data.accountId = fxPair.accountId || data.accountId;
     data.toAccountId = fxPair.toAccountId;
   }
+
+  /* 买入/卖出新建时自动配资金+证券账户对 */
+  if (isTrade && !t) {
+    if (isBuy) {
+      data.accountId = preset.accountId || (DB.accounts.find(a => isFundingAcc(a) && !isSecurityAcc(a))?.id || '');
+      data.toAccountId = preset.toAccountId || (DB.accounts.find(a => isFundingAcc(a) && isSecurityAcc(a))?.id || '');
+    } else {
+      data.accountId = preset.accountId || (DB.accounts.find(a => isFundingAcc(a) && isSecurityAcc(a))?.id || '');
+      data.toAccountId = preset.toAccountId || (DB.accounts.find(a => isFundingAcc(a) && !isSecurityAcc(a))?.id || '');
+    }
+  }
+
+  /* 买入/卖出的数量和单价 */
+  const tradeQtyVal = !isTrade ? '' : (preset.qty ?? (t && t.qty ? String(t.qty) : ''));
+  const tradePriceVal = !isTrade ? '' : (preset.price ?? (t && t.price ? String(t.price) : ''));
 
   /* 「成交汇率」是转出→转入的交叉汇率，纯前端联动字段，不落库。
      编辑时不能用后端的 t.rate —— 那是「转出币种→本位币」的结算汇率，语义不同，
@@ -2769,6 +2852,8 @@ function openTxForm(id, preset = {}) {
         <button data-t="income"  class="${data.type === 'income' ? 'active inc' : ''}">收入</button>
         <button data-t="transfer" class="${data.type === 'transfer' ? 'active transfer' : ''}">转账</button>
         <button data-t="exchange" class="${data.type === 'exchange' ? 'active exchange' : ''}">兑币</button>
+        <button data-t="buy" class="${data.type === 'buy' ? 'active buy' : ''}">买入</button>
+        <button data-t="sell" class="${data.type === 'sell' ? 'active sell' : ''}">卖出</button>
       </div>
       ${isExchange ? `
       <div class="grid grid-2">
@@ -2779,6 +2864,22 @@ function openTxForm(id, preset = {}) {
         <div class="field"><label>成交汇率</label><input class="input num" type="number" step="0.000001" id="tx-rate" value="${fxRateVal}" placeholder="留空则按中间价"></div>
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field" style="grid-column:1/-1"><label>折算参考</label><div id="tx-fx-hint" class="muted small"></div></div>
+        <div class="field" style="grid-column:1/-1"><label>交易对象</label><select class="select" id="tx-party"><option value="">— 无 —</option>${optParties(data.partyId)}</select></div>
+        <div class="field" style="grid-column:1/-1">
+          <label>标签（可多选）</label>
+          <div class="pill-row" id="tx-tags">
+            ${DB.tags.map(tg => `<span class="pill ${((data.tagIds || []).includes(tg.id)) ? 'active' : ''}" data-tag="${tg.id}"><span class="swatch" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}
+          </div>
+        </div>
+        <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>
+      </div>` : isTrade ? `
+      <div class="grid grid-2">
+        <div class="field"><label>${isBuy ? '资金账户' : '证券账户'}</label><select class="select" id="tx-acc">${isBuy ? optFundingAccounts(data.accountId) : optSecurityAccounts(data.accountId)}</select></div>
+        <div class="field"><label>${isBuy ? '证券账户' : '资金账户'}</label><select class="select" id="tx-to"><option value="">— 选择${isBuy ? '证券' : '资金'}账户 —</option>${isBuy ? optSecurityAccounts(data.toAccountId) : optFundingAccounts(data.toAccountId)}</select></div>
+        <div class="field"><label>${isBuy ? '买入数量' : '卖出数量'} <span class="muted small" id="tx-sec-cur"></span></label><input class="input num" type="number" step="0.00000001" id="tx-qty" value="${tradeQtyVal}" placeholder="0"></div>
+        <div class="field"><label>成交单价</label><input class="input num" type="number" step="0.000001" id="tx-price" value="${tradePriceVal}" placeholder="0.00"></div>
+        <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
+        <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field" style="grid-column:1/-1"><label>交易对象</label><select class="select" id="tx-party"><option value="">— 无 —</option>${optParties(data.partyId)}</select></div>
         <div class="field" style="grid-column:1/-1">
           <label>标签（可多选）</label>
@@ -2814,6 +2915,7 @@ function openTxForm(id, preset = {}) {
     onMount(modal) {
       let type = data.type;
       const exchangeMode = type === 'exchange';
+      const tradeMode = type === 'buy' || type === 'sell';
 
       /** 把当前表单已填内容打包，供切换类型后重建时沿用 */
       const snapshot = nextType => ({
@@ -2823,6 +2925,8 @@ function openTxForm(id, preset = {}) {
         amount: num($('#tx-amount').value),
         toAmount: $('#tx-to-amount') ? num($('#tx-to-amount').value) : null,
         fxRate: $('#tx-rate') ? $('#tx-rate').value : null,
+        qty: $('#tx-qty') ? num($('#tx-qty').value) : null,
+        price: $('#tx-price') ? num($('#tx-price').value) : null,
         currency: $('#tx-cur') ? $('#tx-cur').value : (accById($('#tx-acc').value) || {}).currency,
         date: $('#tx-date').value || todayStr(),
         category: $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense'),
@@ -2981,6 +3085,48 @@ function openTxForm(id, preset = {}) {
         toAmtEl.addEventListener('input', () => link('toAmount'));
         dateEl.addEventListener('change', () => { fxState = { key: '', rates: null }; link('refresh'); });
         link('refresh');
+      } else if (tradeMode) {
+        /* 买入/卖出：数量 × 单价 = 金额，三项联动 */
+        const qtyEl = $('#tx-qty'), priceEl = $('#tx-price'), amtEl = $('#tx-amount');
+        const secCurEl = $('#tx-sec-cur'), fundCurEl = $('#tx-fund-cur');
+
+        function paintTradeLabels() {
+          const acc = accById(accSel.value);
+          const toAcc = accById(toSel.value);
+          if (type === 'buy') {
+            if (fundCurEl && acc) fundCurEl.textContent = acc.currency;
+            if (secCurEl && toAcc) secCurEl.textContent = toAcc.currency;
+          } else {
+            if (secCurEl && acc) secCurEl.textContent = acc.currency;
+            if (fundCurEl && toAcc) fundCurEl.textContent = toAcc.currency;
+          }
+        }
+
+        let tradeLinking = false;
+        function tradeLink(changed) {
+          if (tradeLinking) return;
+          tradeLinking = true;
+          try {
+            const qty = num(qtyEl.value);
+            const price = num(priceEl.value);
+            const amt = num(amtEl.value);
+            if (changed === 'qty' || changed === 'price') {
+              if (qty > 0 && price > 0) amtEl.value = String(Math.round(qty * price * 100) / 100);
+            } else if (changed === 'amount') {
+              if (amt > 0 && qty > 0) priceEl.value = String(Math.round(amt / qty * 1e6) / 1e6);
+            }
+            paintTradeLabels();
+          } finally {
+            tradeLinking = false;
+          }
+        }
+
+        qtyEl.addEventListener('input', () => tradeLink('qty'));
+        priceEl.addEventListener('input', () => tradeLink('price'));
+        amtEl.addEventListener('input', () => tradeLink('amount'));
+        accSel.addEventListener('change', paintTradeLabels);
+        toSel.addEventListener('change', paintTradeLabels);
+        paintTradeLabels();
       } else {
         if (accSel) accSel.addEventListener('change', () => {
           const a = accById(accSel.value);
@@ -3008,6 +3154,9 @@ function openTxForm(id, preset = {}) {
         if (exchangeMode) {
           /* 只提交两笔实际金额；rate 不传，结算汇率一律由后端按当日中间价解析 */
           v.toAmount = num($('#tx-to-amount').value) || null;
+        } else if (tradeMode) {
+          v.qty = num($('#tx-qty').value);
+          v.price = num($('#tx-price').value);
         } else {
           v.currency = $('#tx-cur').value;
           v.category = $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense');
@@ -3023,6 +3172,12 @@ function openTxForm(id, preset = {}) {
           if (v.toAccountId === v.accountId) return toast('转入账户不能与转出账户相同', 'error');
           if (from && to && from.currency === to.currency) return toast('兑币的转出与转入账户币种必须不同', 'error');
           if (!(v.toAmount > 0)) return toast('请填写转入金额或成交汇率', 'error');
+        }
+        if (tradeMode) {
+          if (!v.toAccountId) return toast(`请选择${type === 'buy' ? '证券' : '资金'}账户`, 'error');
+          if (v.toAccountId === v.accountId) return toast('转入账户不能与转出账户相同', 'error');
+          if (!(v.qty > 0)) return toast('请输入数量', 'error');
+          if (!(v.price > 0)) return toast('请输入成交单价', 'error');
         }
 
         try {
@@ -3048,6 +3203,49 @@ function openTxForm(id, preset = {}) {
   });
 }
 
+/** 添加标的（货币或证券）的弹窗表单。 */
+function openInstrumentForm() {
+  openModal({
+    title: '添加标的',
+    body: `
+      <div class="grid grid-2">
+        <div class="field"><label>标的类型</label>
+          <select class="select" id="ins-kind">
+            <option value="currency">货币</option>
+            <option value="stock">股票</option>
+            <option value="fund">基金</option>
+            <option value="wealth">理财</option>
+          </select>
+        </div>
+        <div class="field"><label>代码</label><input class="input" id="ins-code" placeholder="如 USD / 600519"></div>
+        <div class="field"><label>名称</label><input class="input" id="ins-name" placeholder="如 美元 / 贵州茅台"></div>
+        <div class="field"><label>符号</label><input class="input" id="ins-symbol" placeholder="如 $ / 茅" maxlength="4"></div>
+        <div class="field"><label>汇率/单价 (→${DB.settings.baseCurrency})</label><input class="input num" type="number" step="0.0001" id="ins-rate" value="1" placeholder="1.00"></div>
+      </div>
+    `,
+    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ins-save">保存</button>`,
+    onMount(modal) {
+      $('#ins-save').addEventListener('click', async () => {
+        const v = {
+          kind: $('#ins-kind').value,
+          code: $('#ins-code').value.trim().toUpperCase(),
+          name: $('#ins-name').value.trim(),
+          symbol: $('#ins-symbol').value.trim() || $('#ins-code').value.trim(),
+          rate: num($('#ins-rate').value) || 1,
+        };
+        if (!v.code) return toast('请填写代码', 'error');
+        if (!v.name) return toast('请填写名称', 'error');
+        try {
+          await API.createCurrency(v);
+          closeModal();
+          await reload();
+          toast('已添加', 'success');
+        } catch (err) { handleError(err); }
+      });
+    },
+  });
+}
+
 function openAccountForm(id) {
   const a = id ? accById(id) : null;
   const data = a ? { ...a } : {
@@ -3061,7 +3259,7 @@ function openAccountForm(id) {
       <div class="grid grid-2">
         <div class="field"><label>账户名</label><input class="input" id="ac-name" value="${escapeHtml(data.name)}"></div>
         <div class="field"><label>类型</label><select class="select" id="ac-type">${optAccountTypes(data.type)}</select></div>
-        <div class="field"><label>币种</label><select class="select" id="ac-cur">${optCurrencies(data.currency)}</select></div>
+        <div class="field"><label>标的（币种/证券）</label><select class="select" id="ac-cur">${optCurrencies(data.currency)}</select></div>
         <div class="field"><label>所属分组</label><select class="select" id="ac-grp"><option value="">— 未分组 —</option>${optGroups(data.groupId)}</select></div>
         <div class="field"><label>${isLiability(data) ? '初始欠款' : '初始余额'}</label><input class="input num" type="number" step="0.01" id="ac-init" value="${data.initialBalance}"></div>
         <div class="field"><label>图标（emoji 或文字）</label><input class="input" id="ac-icon" value="${escapeHtml(data.icon || '')}" maxlength="2"></div>
@@ -3594,15 +3792,7 @@ document.addEventListener('click', async e => {
     if (!confirm('确定删除该交易对象？')) return;
     return guard(async () => { await API.deleteParty(id); await reload(); toast('已删除', 'success'); });
   }
-  if (a === 'add-cur') {
-    const code = prompt('币种代码（如 USD）：');
-    if (!code) return;
-    return guard(async () => {
-      await API.createCurrency({ code: code.trim().toUpperCase() });
-      await reload();
-      toast('已添加', 'success');
-    });
-  }
+  if (a === 'add-instrument') return openInstrumentForm();
   if (a === 'del-cur') {
     const code = act.dataset.code;
     if (!confirm(`删除币种 ${code}？`)) return;

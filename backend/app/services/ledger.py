@@ -28,7 +28,7 @@ from ..domain.catalog import (
 )
 from ..domain.double_entry import base_minor
 from ..domain.installments import summary
-from ..domain.money import from_micro, from_minor, to_minor, to_micro
+from ..domain.money import from_micro, from_minor, to_minor, to_micro, to_qty_minor
 from ..domain import reconciliation as recon_domain
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
@@ -303,14 +303,15 @@ def delete_party(repos: Repositories, party_id: str) -> dict:
 # ==================================================================
 def create_currency(repos: Repositories, payload: dict) -> dict:
     code = (payload.get("code") or "").strip().upper()
-    _require(code, "币种代码不能为空")
+    _require(code, "标的代码不能为空")
     if repos.currencies.exists(code):
-        raise RepositoryError(f"币种 {code} 已存在")
+        raise RepositoryError(f"标的 {code} 已存在")
     row = repos.currencies.create({
         "code": code,
         "name": payload.get("name") or code,
         "symbol": payload.get("symbol") or code,
         "rate_micro": to_micro(payload.get("rate") or 1),
+        "kind": payload.get("kind") or "currency",
     })
     _rebuild_journal(repos)
     return S.currency_out(row)
@@ -363,6 +364,8 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
         "to_amount": from_minor(tx.to_amount_minor) if tx.to_amount_minor else None,
         "currency": tx.currency,
         "rate": from_micro(tx.rate_micro),
+        "qty": from_qty_minor(tx.qty_minor) if tx.qty_minor else None,
+        "price": from_micro(tx.price_micro) if tx.price_micro else None,
         "category": tx.category,
         "party_id": tx.party_id,
         "note": tx.note,
@@ -562,10 +565,11 @@ def _ensure_category_leg(repos: Repositories, category: str, tx_type: str) -> st
 
 
 def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
-    """校验并转换交易入参（含结算汇率 / 本位币金额 / 换汇折算）。"""
+    """校验并转换交易入参（含结算汇率 / 本位币金额 / 换汇折算 / 证券买卖）。"""
     tx_type = payload.get("type") or "expense"
-    if tx_type not in {"expense", "income", "transfer", "exchange"}:
+    if tx_type not in {"expense", "income", "transfer", "exchange", "buy", "sell"}:
         raise RepositoryError(f"未知交易类型：{tx_type}")
+    is_trade = tx_type in {"buy", "sell"}
 
     account_id = payload.get("account_id")
     _require(account_id, "请选择账户")
@@ -578,10 +582,10 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
     if amount_minor <= 0:
         raise RepositoryError("金额必须大于 0")
 
-    # 转入账户（转账 / 换汇）
+    # 转入账户（转账 / 换汇 / 证券买卖）
     to_account = None
     to_account_id = None
-    if tx_type in {"transfer", "exchange"}:
+    if tx_type in {"transfer", "exchange", "buy", "sell"}:
         to_account_id = payload.get("to_account_id")
         _require(to_account_id, "请选择转入账户")
         if to_account_id == account_id:
@@ -610,8 +614,36 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
     category = payload.get("category") or _default_category(repos, tx_type)
     category = _ensure_category_leg(repos, category, tx_type)
 
-    # 主币种：换汇以「转出币种」为主币种，其余以账户币种为准
-    if tx_type == "exchange":
+    # 证券腿：买入 / 卖出的数量与单价，以及「资金腿 ↔ 证券腿」的方向校验。
+    qty_minor = 0
+    price_micro = 0
+    if is_trade:
+        qty_minor = to_qty_minor(payload.get("qty") or 0)
+        if qty_minor <= 0:
+            raise RepositoryError("数量必须大于 0")
+        price_micro = to_micro(payload.get("price") or 0)
+        if price_micro <= 0:
+            raise RepositoryError("成交单价必须大于 0")
+        security_codes = _security_codes(repos)
+        if tx_type == "buy":
+            # 买入：转出 = 资金账户，转入 = 证券账户
+            if to_account is None or to_account.currency not in security_codes:
+                raise RepositoryError("买入的转入账户必须是证券标的账户")
+            if account.currency in security_codes:
+                raise RepositoryError("买入的转出账户必须是资金账户")
+        else:
+            # 卖出：转出 = 证券账户，转入 = 资金账户
+            if account.currency not in security_codes:
+                raise RepositoryError("卖出的转出账户必须是证券标的账户")
+            if to_account is not None and to_account.currency in security_codes:
+                raise RepositoryError("卖出的转入账户必须是资金账户")
+
+    # 主币种：换汇以「转出币种」、买卖以「资金账户币种」为主币种，其余以账户币种为准
+    if tx_type in {"buy", "sell"}:
+        fund_account = account if tx_type == "buy" else to_account
+        currency = fund_account.currency if fund_account else base_currency
+        _ensure_currency(repos, currency)
+    elif tx_type == "exchange":
         currency = account.currency or base_currency
         _ensure_currency(repos, currency)
         if to_account is not None and to_account.currency == currency:
@@ -650,6 +682,8 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
         "currency": currency,
         "rate_micro": rate_micro,
         "base_amount_minor": base_amount_minor,
+        "qty_minor": qty_minor,
+        "price_micro": price_micro,
         "category": category,
         "party_id": party_id,
         "note": payload.get("note") or "",
@@ -1509,6 +1543,15 @@ def _ensure_currency(repos: Repositories, code: str | None) -> None:
     if not code:
         return
     repos.currencies.ensure(str(code).strip().upper())
+
+
+def _security_codes(repos: Repositories) -> frozenset[str]:
+    """证券标的代码集合（kind 非 currency）。用于区分「金额腿」与「数量腿」。"""
+    from ..domain.catalog import SECURITY_KINDS
+
+    return frozenset(
+        c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS
+    )
 
 
 def _ensure_group(repos: Repositories, group_id: str | None) -> None:

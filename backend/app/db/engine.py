@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import DateTime, Engine, Integer, JSON, String, create_engine, inspect
+from sqlalchemy import BigInteger, DateTime, Engine, Integer, JSON, String, create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..core.config import Settings, settings as default_settings
@@ -40,6 +40,13 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     # 扩展元数据 JSON：SQLite 上落成 TEXT，PostgreSQL 上落成 JSON，
     # SQLAlchemy 的泛型 JSON 类型在两种方言下都能存取。
     ("accounts", "meta_data", JSON()),
+    # —— 「统一标的 / 持仓」Phase 1：标的类别 + 证券数量 / 单价 ——
+    # 标的类别（老库的币种全部回填 currency）
+    ("currencies", "kind", String(16)),
+    # 证券数量（份 / 股，×1e8）；货币流水恒 0
+    ("transactions", "qty_minor", BigInteger()),
+    # 成交单价（元 / 份，×1e6）；货币流水恒 0
+    ("transactions", "price_micro", BigInteger()),
 )
 
 #: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。

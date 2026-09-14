@@ -32,7 +32,9 @@ def _empty_to_none(value: Any) -> Any:
 #: 可空关联 ID：``''`` / ``null`` 都视为「无」
 OptionalId = Annotated[str | None, BeforeValidator(_empty_to_none)]
 
-TxType = Literal["expense", "income", "transfer", "exchange"]
+TxType = Literal["expense", "income", "transfer", "exchange", "buy", "sell"]
+#: 标的类别（「统一标的」Phase 1：货币是 kind=currency 的特例）
+InstrumentKind = Literal["currency", "stock", "fund", "wealth"]
 Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
@@ -134,6 +136,7 @@ class CurrencyIn(CamelModel):
     name: str | None = None
     symbol: str | None = Field(default=None, max_length=8)
     rate: Decimal | None = None
+    kind: InstrumentKind = "currency"
 
     @field_validator("code")
     @classmethod
@@ -145,6 +148,7 @@ class CurrencyPatch(PatchModel):
     name: str | None = None
     symbol: str | None = Field(default=None, max_length=8)
     rate: Decimal | None = None
+    kind: InstrumentKind | None = None
 
 
 # ==================================================================
@@ -161,6 +165,10 @@ class TransactionIn(CamelModel):
     currency: CurrencyCode = "CNY"
     #: 结算汇率（1 主币种 = rate 本位币），缺省按设置中的结算汇率来源解析（如中间价）
     rate: Decimal | None = None
+    #: 证券数量（份 / 股，仅 buy / sell 使用）
+    qty: Decimal | None = None
+    #: 成交单价（元 / 份，仅 buy / sell 使用）
+    price: Decimal | None = None
     category: str = Field(default="other", max_length=24)
     party_id: OptionalId = None
     tag_ids: list[str] = Field(default_factory=list)
@@ -185,6 +193,8 @@ class TransactionPatch(PatchModel):
     to_amount: Decimal | None = None
     currency: CurrencyCode | None = None
     rate: Decimal | None = None
+    qty: Decimal | None = None
+    price: Decimal | None = None
     category: str | None = Field(default=None, max_length=24)
     party_id: OptionalId = None
     tag_ids: list[str] | None = None

@@ -21,13 +21,15 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Iterable, Mapping, Sequence
 
-from .money import convert, from_minor
+from .money import convert, from_micro, from_minor, from_qty_minor
 
 #: 交易类型常量
 EXPENSE = "expense"
 INCOME = "income"
 TRANSFER = "transfer"
 EXCHANGE = "exchange"
+BUY = "buy"
+SELL = "sell"
 
 #: 参与「资产 / 负债」汇总的财务元类别。**只有这两类进净资产** ——
 #: 收入 / 支出 / 权益是损益或权益科目，它们的金额已经通过资产负债表另一侧
@@ -83,8 +85,8 @@ def compute_balances_minor(
             continue
         amount = int(tx.amount_minor or 0)
         tx_type = tx.type
-        # 换汇的转入金额独立记录，即使本币种金额为 0 也需要处理
-        if not amount and tx_type != EXCHANGE:
+        # 换汇 / 证券交易即使本币金额为 0 也可能有数量腿需要处理
+        if not amount and tx_type not in (EXCHANGE, BUY, SELL):
             continue
 
         src = tx.account_id
@@ -94,9 +96,12 @@ def compute_balances_minor(
                 balances[src] -= sign * amount
             elif tx_type == INCOME:
                 balances[src] += sign * amount
-            elif tx_type in (TRANSFER, EXCHANGE):
-                # 转出方：转账 / 换汇都让钱离开账户
+            elif tx_type in (TRANSFER, EXCHANGE, BUY):
+                # 转出方：转账 / 换汇 / 买入都让金额离开账户
                 balances[src] -= sign * amount
+            elif tx_type == SELL:
+                # 卖出：转出的是证券**数量**（qty_minor）
+                balances[src] -= sign * int(tx.qty_minor or 0)
 
         if tx_type in (TRANSFER, EXCHANGE):
             dst = tx.to_account_id
@@ -104,6 +109,15 @@ def compute_balances_minor(
                 # 转入方金额：转账即同币种金额；换汇是「转入币种」金额，缺失时回退
                 moved = int(tx.to_amount_minor or 0) or amount
                 balances[dst] += signs[dst] * moved
+        elif tx_type in (BUY, SELL):
+            dst = tx.to_account_id
+            if dst in balances:
+                if tx_type == BUY:
+                    # 买入：转入证券账户的是**数量**
+                    balances[dst] += signs[dst] * int(tx.qty_minor or 0)
+                else:
+                    # 卖出：转入资金账户的是**金额**
+                    balances[dst] += signs[dst] * amount
 
     return balances
 
@@ -115,8 +129,10 @@ def compute_net_worth(
     accounts: Sequence,
     balances_minor: Mapping[str, int],
     rate_micro: Mapping[str, int],
+    *,
+    security_codes: frozenset[str] = frozenset(),
 ) -> dict[str, Decimal]:
-    """按账户币种折算后汇总资产 / 负债 / 净资产。
+    """按账户标的折算后汇总资产 / 负债 / 净资产。
 
     三重过滤，省掉任何一条都会让结果悄悄错，而且不报错：
 
@@ -126,6 +142,11 @@ def compute_net_worth(
     3. **只按叶子聚合**（``hierarchy.leaf_ids``）—— 有了科目树之后，
        「资产 → 流动资产 → 招行」这条链上每一层都带着同一笔钱，全加起来会翻好几倍。
        这是树模型引入的新口径，也是最容易被漏掉的一条。
+
+    :param security_codes: 证券标的代码集合。命中时该账户余额是**数量**（qty_minor，×1e8）
+        按「数量 × 单价」估值；未命中时余额是**金额**（amount_minor，×100）按汇率折算。
+        两者最后都落到本位币金额再相加 —— 这正是「数量不与金额同维求和」的防线
+        （见 `docs/instrument-model-assessment.md` §四 P4）。
     """
     from .hierarchy import leaf_ids
 
@@ -141,8 +162,13 @@ def compute_net_worth(
             continue
         if acc.id not in leaves:
             continue
-        amount = convert(from_minor(balances_minor.get(acc.id, 0)),
-                         rate_micro.get(acc.currency, 1_000_000))
+        balance = balances_minor.get(acc.id, 0)
+        rate = rate_micro.get(acc.currency, 1_000_000)
+        if acc.currency in security_codes:
+            # 证券：数量（×1e8）× 单价（×1e6）
+            amount = from_qty_minor(balance) * from_micro(rate)
+        else:
+            amount = convert(from_minor(balance), rate)
         if is_liability_nature(nature):
             liabilities += amount
         else:

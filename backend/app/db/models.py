@@ -126,13 +126,23 @@ class Setting(TimestampMixin, Base):
 # 币种
 # ------------------------------------------------------------------
 class Currency(Base):
+    """标的注册表（表单仍叫 ``currencies``，语义已升级为「标的 / instrument」）。
+
+    一个标的就是「账户能持有的那种东西」：货币只是 ``kind="currency"`` 的特例，
+    股票 / 基金 / 理财是 ``kind`` 取 ``stock`` / ``fund`` / ``wealth`` 的标的。
+    ``rate_micro`` 在货币里是汇率（1 外币 = N 本位币），在证券里**就是单价**
+    （1 股 / 份 = N 元）——两者在数据结构上本就是同一个东西，见
+    ``docs/instrument-model-assessment.md``。
+    """
     __tablename__ = "currencies"
 
     code: Mapped[str] = mapped_column(String(8), primary_key=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     symbol: Mapped[str] = mapped_column(String(8), nullable=False, default="")
-    #: 相对基准币种的汇率，缩放 1e6
+    #: 基准价（货币 = 汇率 / 证券 = 最新单价），缩放 1e6
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
+    #: 标的类别：currency(货币) | stock(股票) | fund(基金) | wealth(理财/债券)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="currency")
 
 
 # ------------------------------------------------------------------
@@ -250,7 +260,7 @@ class Transaction(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("t_")
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
-    #: expense | income | transfer | exchange
+    #: expense | income | transfer | exchange | buy | sell
     type: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
     account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
@@ -267,6 +277,10 @@ class Transaction(TimestampMixin, Base):
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
     #: 本位币金额（最小单位），落库时按结算汇率折算
     base_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 证券数量（份 / 股），缩放 1e8；货币流水恒为 0
+    qty_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 成交单价（元 / 份，本位币），缩放 1e6；货币流水恒为 0
+    price_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     category: Mapped[str] = mapped_column(String(24), nullable=False, default="other")
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True

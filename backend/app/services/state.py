@@ -20,10 +20,11 @@ from ..domain.balances import (
     compute_net_worth,
     is_liability_nature,
 )
+from ..domain.catalog import SECURITY_KINDS
 from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label, next_cycle, previous_cycle
 from ..domain.installments import due_soon, schedule, summary
-from ..domain.money import from_micro, from_minor, round2
+from ..domain.money import from_micro, from_minor, from_qty_minor, round2
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import balances as balances_service
@@ -111,12 +112,13 @@ def build_state(repos: Repositories) -> dict:
     transactions = repos.transactions.list()
     installments = repos.installments.list()
     reconciliations = repos.reconciliations.list()
-    # 已结账期间：前端要据此给流水行加「已结账」徽标并禁用编辑按钮。
-    # 这里直接读仓储而不 import services/closing —— 那边要 import 本模块取汇率，
-    # 反过来引就会成环。
     closed_periods = repos.closings.periods()
 
-    net_worth = compute_net_worth(accounts, balances_minor, rates)
+    # 证券标的代码集合：余额是数量（qty_minor），需用 from_qty_minor 而非 from_minor
+    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+
+    net_worth = compute_net_worth(accounts, balances_minor, rates,
+                                   security_codes=sec_codes)
     #: 科目树的层级信息（depth / hasChildren），前端下拉据此缩进
     tree_info = S.tree_of(accounts)
     #: 资金账户的叶子集合：侧栏计数与取数口径都只认叶子
@@ -137,9 +139,11 @@ def build_state(repos: Repositories) -> dict:
         "currencies": [S.currency_out(c) for c in repos.currencies.list()],
         "groups": [S.group_out(g) for g in repos.groups.list()],
         "accounts": [
-            # 带上 depth / hasChildren，前端记账表单据此缩进并禁掉父科目
-            S.account_out(a, balance=from_minor(balances_minor.get(a.id, 0)),
-                          tree=tree_info) for a in accounts
+            S.account_out(a, balance=(
+                from_qty_minor(balances_minor.get(a.id, 0)) * from_micro(rates.get(a.currency, 1_000_000))
+                if a.currency in sec_codes
+                else from_minor(balances_minor.get(a.id, 0))
+            ), tree=tree_info) for a in accounts
         ],
         "tags": [S.tag_out(t) for t in repos.tags.list()],
         "parties": [S.party_out(p) for p in repos.parties.list()],
@@ -150,7 +154,11 @@ def build_state(repos: Repositories) -> dict:
         "transactions": _attach_fx(transactions, fx_by_tx),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],
-        "balances": {a.id: float(from_minor(balances_minor.get(a.id, 0))) for a in accounts},
+        "balances": {a.id: float(
+            from_qty_minor(balances_minor.get(a.id, 0)) * from_micro(rates.get(a.currency, 1_000_000))
+            if a.currency in sec_codes
+            else from_minor(balances_minor.get(a.id, 0))
+        ) for a in accounts},
         "netWorth": {k: float(v) for k, v in net_worth.items()},
         # 折算用的权威汇率（优先当日中间价）。下发给前端是为了让前端展示折算值时
         # 与后端净资产 / 汇兑损益用同一张表，不再各自读 Currency.rate 造成分叉。
@@ -296,7 +304,8 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
     structure = analytics.group_structure(accounts, groups, balances_minor, rates)
 
     # ---- 净资产 ----
-    net_worth = compute_net_worth(accounts, balances_minor, rates)
+    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    net_worth = compute_net_worth(accounts, balances_minor, rates, security_codes=sec_codes)
 
     # ---- 最近 10 笔 ----
     recent = sorted(all_tx, key=lambda t: (t.date, t.id), reverse=True)[:10]
