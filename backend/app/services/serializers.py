@@ -22,6 +22,7 @@ from ..db.models import (
     Tag,
     Transaction,
 )
+from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.installments import summary
 from ..domain.money import from_micro, from_minor, from_qty_minor
 
@@ -60,6 +61,9 @@ def settings_out(row: Setting) -> dict:
         "theme": row.theme,
         "accent": row.accent,
         "settlementRateSource": row.settlement_rate_source,
+        # 老库升级后这一列可能是 NULL（ALTER TABLE ADD COLUMN 不回填），
+        # 兜底成默认值，免得前端下拉框显示空白
+        "costMethod": row.cost_method or DEFAULT_COST_METHOD,
         "wallpaper": {
             "id": row.wallpaper_id,
             "custom": row.wallpaper_custom,

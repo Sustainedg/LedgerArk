@@ -47,6 +47,8 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "qty_minor", BigInteger()),
     # 成交单价（元 / 份，×1e6）；货币流水恒 0
     ("transactions", "price_micro", BigInteger()),
+    # —— 持仓成本：结转方法（老库回填 wavg，见 seed.seed_reference_data）——
+    ("settings", "cost_method", String(16)),
 )
 
 #: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。

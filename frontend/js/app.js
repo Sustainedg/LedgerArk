@@ -1798,10 +1798,19 @@ function paintStats() {
   const sum = s.summary;
 
   const fxSum = { gain: num(sum.fxGain), loss: num(sum.fxLoss) };
+  const invSum = { gain: num(sum.investGain), loss: num(sum.investLoss), net: num(sum.investNet) };
+  const incSub = [
+    fxSum.gain ? `含汇兑收益 ${fmtBase(fxSum.gain)}` : '',
+    invSum.gain ? `含投资盈利 ${fmtBase(invSum.gain)}` : '',
+  ].filter(Boolean).join(' · ');
+  const expSub = [
+    fxSum.loss ? `含汇兑损失 ${fmtBase(fxSum.loss)}` : '',
+    invSum.loss ? `含投资亏损 ${fmtBase(invSum.loss)}` : '',
+  ].filter(Boolean).join(' · ');
   $('#stat-kpi').innerHTML = `
-    <div class="kpi inc"><div class="label">收入</div><div class="v">${fmtBase(sum.income)}</div><div class="sub">${sum.incomeCount} 笔${fxSum.gain ? ` · 含汇兑收益 ${fmtBase(fxSum.gain)}` : ''}</div></div>
-    <div class="kpi exp"><div class="label">支出</div><div class="v">${fmtBase(sum.expense)}</div><div class="sub">${sum.expenseCount} 笔${fxSum.loss ? ` · 含汇兑损失 ${fmtBase(fxSum.loss)}` : ''}</div></div>
-    <div class="kpi net"><div class="label">结余</div><div class="v">${fmtBase(sum.net)}</div><div class="sub">${sum.net > 0 ? '储蓄' : '超支'}</div></div>
+    <div class="kpi inc"><div class="label">收入</div><div class="v">${fmtBase(sum.income)}</div><div class="sub">${sum.incomeCount} 笔${incSub ? ` · ${incSub}` : ''}</div></div>
+    <div class="kpi exp"><div class="label">支出</div><div class="v">${fmtBase(sum.expense)}</div><div class="sub">${sum.expenseCount} 笔${expSub ? ` · ${expSub}` : ''}</div></div>
+    <div class="kpi net"><div class="label">结余</div><div class="v">${fmtBase(sum.net)}</div><div class="sub">${sum.net > 0 ? '储蓄' : '超支'}${invSum.net ? ` · 投资净${invSum.net > 0 ? '赚' : '亏'} ${fmtBase(Math.abs(invSum.net))}` : ''}</div></div>
     <div class="kpi"><div class="label">日均支出</div><div class="v">${fmtBase(sum.dailyAvgExpense)}</div><div class="sub">按 ${sum.days} 天计</div></div>
   `;
 
@@ -2212,6 +2221,8 @@ function mountSetAppearance(body) {
  * ------------------------------------------------------------ */
 function mountSetCurrency(body) {
   const kindLabel = k => ({ currency: '货币', stock: '股票', fund: '基金', wealth: '理财' }[k] || '货币');
+  const methods = (META && META.costMethods) || [];
+  const costMethod = DB.settings.costMethod || (META && META.defaultCostMethod) || 'wavg';
   body.innerHTML = `
     <div class="card" style="margin-bottom:14px">
       <div class="card-h"><h3>基准币种</h3></div>
@@ -2219,6 +2230,20 @@ function mountSetCurrency(body) {
         <label>所有净资产与统计图表都将按该币种折算显示</label>
         <select class="select" id="set-base">${optFiatCurrencies(DB.settings.baseCurrency)}</select>
       </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h"><h3>持仓成本结转</h3></div>
+      <div class="field">
+        <label>卖出时按哪种成本价结转 —— 决定已实现损益，也决定试算平衡表里证券科目的成本口径</label>
+        <select class="select" id="set-cost-method">
+          ${methods.map(m => `<option value="${m.v}" ${m.v === costMethod ? 'selected' : ''}>${m.lbl}</option>`).join('')}
+        </select>
+      </div>
+      <div class="muted small" style="margin-top:8px" id="set-cost-desc">
+        ${escapeHtml((methods.find(m => m.v === costMethod) || {}).desc || '')}
+      </div>
+      <div class="muted small" style="margin-top:6px">改动会重建全部会计分录，历史卖出的结转成本随之重算。</div>
     </div>
 
     <div class="card">
@@ -2244,6 +2269,16 @@ function mountSetCurrency(body) {
     try {
       await API.updateSettings({ baseCurrency: e.target.value });
       toast('基准币种已更新', 'success');
+      await reload();
+    } catch (err) { handleError(err); }
+  });
+
+  $('#set-cost-method').addEventListener('change', async e => {
+    try {
+      await API.updateSettings({ costMethod: e.target.value });
+      const desc = $('#set-cost-desc');
+      if (desc) desc.textContent = (methods.find(m => m.v === e.target.value) || {}).desc || '';
+      toast('成本结转方法已更新，分录已重建', 'success');
       await reload();
     } catch (err) { handleError(err); }
   });
@@ -2779,6 +2814,8 @@ async function openClosingSheet(period) {
 /* 兑币金额/汇率的展示精度：金额 2 位、成交汇率 6 位 */
 const amt2 = x => Math.round(num(x) * 100) / 100;
 const rate6 = x => Math.round(num(x) * 1e6) / 1e6;
+/** 金额保留两位（与后端的 round2 同一语义，用于买卖表单的金额联动）。 */
+const round2 = x => Math.round(num(x) * 100) / 100;
 
 /** 兑币的默认账户对：优先沿用给定账户，否则取第一个未归档账户，
  *  再挑一个币种不同的账户作为转入方（兑币要求两边币种不同）。 */
@@ -2834,6 +2871,15 @@ function openTxForm(id, preset = {}) {
   /* 买入/卖出的数量和单价 */
   const tradeQtyVal = !isTrade ? '' : (preset.qty ?? (t && t.qty ? String(t.qty) : ''));
   const tradePriceVal = !isTrade ? '' : (preset.price ?? (t && t.price ? String(t.price) : ''));
+  /* 费用（手续费 / 佣金）：纯前端联动字段，不落库 —— 它通过「金额」体现：
+       买入金额 = 数量 × 单价 + 费用（费用资本化进持仓成本，不进收支统计）
+       卖出金额 = 数量 × 单价 − 费用（费用冲减处置收入，计入已实现损益）
+     编辑时从存量数据反推：费用 = 金额 − 数量 × 单价。 */
+  const tradeFeeVal = !isTrade ? '' : (preset.fee ?? (
+    t && num(t.amount) > 0 && num(t.qty) > 0 && num(t.price) > 0
+      ? String(round2(num(t.amount) - num(t.qty) * num(t.price)))
+      : ''
+  ));
 
   /* 「成交汇率」是转出→转入的交叉汇率，纯前端联动字段，不落库。
      编辑时不能用后端的 t.rate —— 那是「转出币种→本位币」的结算汇率，语义不同，
@@ -2879,6 +2925,7 @@ function openTxForm(id, preset = {}) {
         <div class="field"><label>${isBuy ? '买入数量' : '卖出数量'} <span class="muted small" id="tx-sec-cur"></span></label><input class="input num" type="number" step="0.00000001" id="tx-qty" value="${tradeQtyVal}" placeholder="0"></div>
         <div class="field"><label>成交单价</label><input class="input num" type="number" step="0.000001" id="tx-price" value="${tradePriceVal}" placeholder="0.00"></div>
         <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
+        <div class="field"><label>费用 <span class="muted small">${isBuy ? '手续费 · 计入持仓成本' : '手续费 · 冲减卖出收入'}</span></label><input class="input num" type="number" step="0.01" id="tx-fee" value="${tradeFeeVal}" placeholder="0.00"></div>
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field" style="grid-column:1/-1"><label>交易对象</label><select class="select" id="tx-party"><option value="">— 无 —</option>${optParties(data.partyId)}</select></div>
         <div class="field" style="grid-column:1/-1">
@@ -3086,8 +3133,11 @@ function openTxForm(id, preset = {}) {
         dateEl.addEventListener('change', () => { fxState = { key: '', rates: null }; link('refresh'); });
         link('refresh');
       } else if (tradeMode) {
-        /* 买入/卖出：数量 × 单价 = 金额，三项联动 */
+        /* 买入/卖出：金额 = 数量 × 单价 ± 费用，四项联动。
+           金额**不再被强制**等于 数量 × 单价 —— 那个约束会让手续费无处安放，
+           只能另开一笔支出，从而把手续费算进「生活支出」的统计里（G7）。 */
         const qtyEl = $('#tx-qty'), priceEl = $('#tx-price'), amtEl = $('#tx-amount');
+        const feeEl = $('#tx-fee');
         const secCurEl = $('#tx-sec-cur'), fundCurEl = $('#tx-fund-cur');
 
         function paintTradeLabels() {
@@ -3109,11 +3159,14 @@ function openTxForm(id, preset = {}) {
           try {
             const qty = num(qtyEl.value);
             const price = num(priceEl.value);
+            const fee = num(feeEl && feeEl.value);
             const amt = num(amtEl.value);
-            if (changed === 'qty' || changed === 'price') {
-              if (qty > 0 && price > 0) amtEl.value = String(Math.round(qty * price * 100) / 100);
+            /* 费用对两条腿的方向相反：买入是付出（+），卖出是净收（−） */
+            const signed = type === 'buy' ? fee : -fee;
+            if (changed === 'qty' || changed === 'price' || changed === 'fee') {
+              if (qty > 0 && price > 0) amtEl.value = String(round2(qty * price + signed));
             } else if (changed === 'amount') {
-              if (amt > 0 && qty > 0) priceEl.value = String(Math.round(amt / qty * 1e6) / 1e6);
+              if (amt > 0 && qty > 0) priceEl.value = String(rate6((amt - signed) / qty));
             }
             paintTradeLabels();
           } finally {
@@ -3124,6 +3177,7 @@ function openTxForm(id, preset = {}) {
         qtyEl.addEventListener('input', () => tradeLink('qty'));
         priceEl.addEventListener('input', () => tradeLink('price'));
         amtEl.addEventListener('input', () => tradeLink('amount'));
+        if (feeEl) feeEl.addEventListener('input', () => tradeLink('fee'));
         accSel.addEventListener('change', paintTradeLabels);
         toSel.addEventListener('change', paintTradeLabels);
         paintTradeLabels();

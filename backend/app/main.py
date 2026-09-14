@@ -27,6 +27,7 @@ from .routers import (
     installments,
     journal,
     meta,
+    positions,
     reconciliations,
     settings_stats,
     state,
@@ -97,7 +98,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # 路由装配
 # ------------------------------------------------------------------
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates, journal, database):
+               installments, reconciliations, fx_rates, journal, database, positions):
     app.include_router(module.router)
 
 # 基础目录：分组 / 标签 / 交易对象 / 币种（一个模块内多个子路由）

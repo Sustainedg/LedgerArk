@@ -15,6 +15,7 @@
 - 分期还款计划推算
 - 统计聚合（月度趋势、分类占比、排行、结构分布）
 - 复式记账分录生成（借贷方向、交易日中间价点差口径的汇兑损益演算）
+- **持仓成本结转**（卖出时按成本价反推已实现投资损益）
 
 **不做**
 - 读写数据库（→ `repositories`）
@@ -28,15 +29,16 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、**`QTY_SCALE=100_000_000`**、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、**`to_qty_minor` / `from_qty_minor`**、`from_minor`、`from_micro`、`convert`、`round2` | 金额 / 汇率 / **证券数量**的唯一换算出入口（数量固定 8 位小数，覆盖基金份额与加密币精度） |
-| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法） |
+| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、**`security_value`**（数量 × 单价 → 金额）、**`account_value`**（账户展示口径：证券折算成金额、货币**保持原币不折汇率**）、**`net_worth_value`**（净资产口径：在 `account_value` 之上再对货币腿折汇率）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法） |
+| **`cost_basis.py`** | **`METHODS`**（方法注册表：**`wavg`** 移动加权平均 / **`fifo`** 先进先出）、`DEFAULT_METHOD`、`normalize_method`（非法值静默回退默认）、**`sell_costs`**（交易 id → 该笔卖出的结转成本）、**`positions`**（账户 → `{qtyMinor, costMinor, oversoldMinor}`） | **持仓成本结转**：决定卖出按什么成本价出账，进而决定已实现投资损益。**减法反推**（剩余成本 = 累计成本 − 累计已结转）保证清仓后归零，不会因浮点累积留下尾差 |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day` | 账单周期 + **月份算术的唯一出口**（`make_date`） |
 | `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
 | `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目） |
-| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、`INSTRUMENT_KINDS`、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
-| `hierarchy.py` | `children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`ancestors_of`、`descendants_of`、`subtree_ids`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets`、`flatten` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验、排序遍历 |
-| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
-| `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
+| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、`INSTRUMENT_KINDS`、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
+| `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
+| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
+| `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
 | `__init__.py` | — | 层说明 |
 
 ---
@@ -141,6 +143,8 @@
 | `expense` | **支出科目**（科目树叶子，如 `exp_food_lunch`） | 账户 |
 | `transfer` | 转入账户 | 转出账户 |
 | `exchange` | 转入账户 + 汇兑损益（若有） | 转出账户 |
+| `buy` | 证券账户（按**实付本位币金额**入账，含手续费） | 资金账户 |
+| `sell` | 资金账户（按**实收本位币金额**入账）+ 投资损失（若亏） | 证券账户（按**结转成本**出账）+ 投资收益（若赚） |
 
 **汇兑损益（点差口径）**：两条腿都用**交易日中间价**折算本位币，差额由 `gl_fx` 兜平——
 损失借记、收益贷记。
@@ -159,6 +163,38 @@
 
 **损益的读取方**：`gl_fx` 分录由 `services/fx_pnl.py` 聚合后并入收支统计
 （详见 `services/README.md` 与 `routers/README.md` 的 `/api/fx-pnl`）。
+
+> ⚠️ **`gl_fx` 的语义严格锁死为「交易日中间价点差」，只认 `exchange` 来源**。
+> 早期版本把买卖差额也塞进 `gl_fx`，于是「买 10 元卖 15 元」被当成汇兑收益并进收支统计，
+> 汇兑页的合计与逐笔明细还对不上（明细只列 `type=="exchange"` 的行）。现在 `build_journal`
+> 不再为 `buy` / `sell` 生成 `gl_fx` 行，`services/fx_pnl.py` 也按来源二次过滤。
+
+### 买入 / 卖出口径：成本口径（`cost_basis.py`）
+
+证券的两条腿一个是金额、一个是数量，所以**卖出时「出掉多少成本」必须由成本结转方法决定**，
+不能沿用成交价。三条已定型的规则：
+
+1. **手续费资本化**。买入的证券腿按**实付**本位币金额入账（= 数量 × 单价 + 手续费），
+   两条腿本位币金额恒等、**不产生 `gl_fx`**。手续费因此变成持仓成本的一部分，
+   既不会污染生活支出统计，也不必另开科目承接。
+   卖出反之：资金腿按**实收**金额入账（= 数量 × 单价 − 手续费），手续费冲减处置收入。
+   > 前端不存「手续费」字段：金额本身就是含费后的数，编辑时按 `费用 = 金额 − 数量 × 单价` 反推。
+2. **已实现损益 = 实收 − 结转成本**，全部投向 `INVEST_PNL_ACCOUNT`（`inc_invest`「理财收益」）：
+   赚了贷记（余额为正）、亏了借记（余额为负）。不碰任何收支科目，也不新建系统科目。
+   结转成本由 `cost_basis.sell_costs()` 按 `settings.cost_method` 算出后注入 `build_journal`。
+3. **试算平衡表因此是「成本口径」**：证券科目的分录法余额 = **剩余持仓的成本**，
+   而不是市值。卖出按成本价结转 → 借贷两边必然相等 → 试算平衡保得住。
+   市值与未实现浮盈走估值路径（`balances.account_value` / `services/positions.py`），
+   不进复式账。
+
+> ⚠️ **回放顺序必须是 `date → created_at → id`**，不能只按 `(date, id)`。
+> `new_id()` 是「6 位随机 + 3 位时间戳」，同一天里的 id 顺序是**随机**的；
+> 只按日期排序会让卖出偶尔排在买入之前，成本算成 0、差额全变成已实现收益。
+> 这个 bug 不报错、只在部分数据下现形，是变异测试（故意注入非退化买卖价）才抓出来的。
+
+> ⚠️ **移动加权平均只用于持仓成本**，绝不能推广到汇兑口径。
+> 汇兑损益坚持「两条腿同取交易日中间价」，历史损益才不会随中间价变动而漂移
+> （上面「汇兑损益（点差口径）」那节的历史教训）。
 
 **期初建账**：账户的 `initial_balance_minor` 也要入账，否则 `gl_equity` 永远没有分录行、
 「由分录反推的账户余额」会缺掉期初部分、试算平衡只是个空壳。`build_journal` 因此会先为
@@ -214,8 +250,11 @@
 1. **期间工具** —— `parse_period("2026-08")` / `period_of(date)` / `period_bounds(period)` /
    `period_label`（转成「2026 年 8 月」给界面用）。月份边界一律用
    `date(y + (m == 12), m % 12 + 1, 1) - 1 天` 推算，**不要手写 `-31`**。
-2. **结转计划** —— `schedule(accounts, transactions, ..., closed_periods)` 逐期给出
+2. **结转计划** —— `schedule(accounts, transactions, ..., closed_periods, sell_costs)` 逐期给出
    本期收入 / 支出 / 汇兑损益发生额，以及**已结账期间实际结转了多少**（`carry`）。
+   `sell` 期间也要走 `sell_costs`：已实现投资损益按**符号**折进 income / expense 桶，
+   同时逐科目累积 `invest_account`（`inc_invest`），保证结账后该科目归零 —— 否则它会有余额
+   却不在损益类科目清单里，结账后留下一个冲不平的尾巴。
    未结账的期间 `carry` 留空；一旦某期结账，此前所有未结账期间的累计额会**一并结转**
    到该期（`sweepsEarlier` + `sweptPeriods`）—— 这就是「跳过 7 月直接结 9 月」也能结平的原因。
 3. **结转凭证** —— `entries_from_schedule(schedule_rows, base_currency=…)`：一张凭证四类行，
@@ -232,9 +271,9 @@
 
 - **依赖**：仅标准库 + `decimal`，以及**同层内部**互相引用
   （`analytics → balances, money`；`balances → catalog, money`；`installments → money`；
-  `double_entry → money, hierarchy`；`balances → hierarchy`；`analytics → hierarchy`；
-  `closing → hierarchy`）
-- **被依赖**：`services`、少数 `routers`（`meta` 取枚举，`accounts` 取周期）
+  `double_entry → money, hierarchy, catalog`；`balances → hierarchy`；`analytics → hierarchy`；
+  `closing → hierarchy, catalog`；`cost_basis → money, catalog`）
+- **被依赖**：`services`、少数 `routers`（`meta` 取枚举与方法注册表，`accounts` 取周期）
 - **不变式**：**不得出现任何 `from ..db` / `from ..repositories` 导入**。
   一旦领域层开始读库，它就不再可单测了。
 
@@ -248,3 +287,4 @@
 | 改金额精度或缩放 | `money.py` 的 `MONEY_SCALE` / `RATE_SCALE`（改动会波及全库，谨慎） |
 | 加一条统计维度 | `analytics.py` 加纯函数 → `services/state.py` 组织成接口返回 |
 | 调整余额符号规则 | `balances.py`（这是唯一权威实现，前端不再参与计算） |
+| 加一种成本结转方法 | `cost_basis.py` 的 `METHODS` 注册表加一项 → `schemas/contracts.py` 的 `CostMethod` 加字面量 → 前端设置页下拉自动跟着 `GET /api/meta` 长出来 |

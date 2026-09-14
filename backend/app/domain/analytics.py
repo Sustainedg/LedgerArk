@@ -51,17 +51,23 @@ def summarize(
     exclude_transfer: bool = True,
     fx_gain: Decimal = ZERO,
     fx_loss: Decimal = ZERO,
+    invest_gain: Decimal = ZERO,
+    invest_loss: Decimal = ZERO,
 ) -> dict:
     """区间收支汇总。
 
     :param fx_gain: 区间内的已实现汇兑收益（正数），计入 ``income``
     :param fx_loss: 区间内的已实现汇兑损失（正数），计入 ``expense``
+    :param invest_gain: 区间内的**已实现投资损益**（正数 = 赚），计入 ``income``
+    :param invest_loss: 区间内的已实现投资损失（正数），计入 ``expense``
 
-    汇兑损益是损益类科目而不是现金流，但``净资产``会把外币余额按中间价重估，
-    不把汇兑损益计入收支的话，「支出合计」与「净资产变化」永远对不上。
-    因此这里的 ``income`` / ``expense`` **含**汇兑损益，
-    同时单列 ``fxGain`` / ``fxLoss`` / ``fxNet`` 与不含汇兑损益的
-    ``incomeExFx`` / ``expenseExFx``，供界面同时展示两个口径。
+    汇兑损益与投资损益都是损益类科目而不是现金流，但``净资产``会把外币余额按中间价、
+    证券余额按当前单价重估，不把它们计入收支的话，「支出合计」与「净资产变化」永远
+    对不上。因此这里的 ``income`` / ``expense`` **含**这三项，
+    同时单列 ``fxGain`` / ``fxLoss`` / ``fxNet`` 与 ``investGain`` / ``investLoss`` /
+    ``investNet``，以及只含纯收支的 ``incomeExFx`` / ``expenseExFx``，
+    供界面同时展示两个口径。恒等式：
+    ``Δ净资产 = (收入 − 支出) + 汇兑损益 + 已实现投资损益``。
     """
     rows = [
         t for t in transactions
@@ -84,8 +90,8 @@ def summarize(
             day_expense += amount
             expense_count += 1
 
-    income = day_income + fx_gain
-    expense = day_expense + fx_loss
+    income = day_income + fx_gain + invest_gain
+    expense = day_expense + fx_loss + invest_loss
 
     days = _range_days(date_from, date_to, rows)
     return {
@@ -98,6 +104,9 @@ def summarize(
         "fxGain": round2(fx_gain),
         "fxLoss": round2(fx_loss),
         "fxNet": round2(fx_gain - fx_loss),
+        "investGain": round2(invest_gain),
+        "investLoss": round2(invest_loss),
+        "investNet": round2(invest_gain - invest_loss),
         "incomeExFx": round2(day_income),
         "expenseExFx": round2(day_expense),
         "days": days,

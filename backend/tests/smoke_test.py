@@ -643,6 +643,161 @@ check("按类型筛选卖出", all(t["type"] == "sell" for t in sell_filter["ite
 print(f"  买入 {buy_filter['total']} 笔 / 卖出 {sell_filter['total']} 笔")
 
 # ==================================================================
+section("7g. 成本口径 / 手续费资本化 / 投资损益（专治退化数据）")
+# ==================================================================
+# §7f 用的是「买价 = 卖价 = 当前价 = 1680」的**退化数据**：在那组数据下，
+# 「无成本基础」「两处余额口径分叉」「gl_fx 被买卖差额污染」这三个缺陷的差额
+# **恰好都是 0**，一个都测不出来。这一段刻意换成
+# **买价 ≠ 卖价 + 当前价 ≠ 成交价 + 带手续费**，让每条断言在改造前都会失败。
+
+# ---- 新建标的（初始单价 100）与证券账户 ----
+_, cost_cur = call("POST", "/api/currencies", {
+    "code": "000001", "name": "平安银行", "symbol": "平", "kind": "stock", "rate": 100.0,
+}, expect=201)
+check("成本测试标的创建成功", cost_cur["code"] == "000001")
+
+_, cost_acc = call("POST", "/api/accounts", {
+    "name": "成本测试持仓", "type": "debit", "currency": "000001",
+    "groupId": "g_savings", "initialBalance": 0, "icon": "📈",
+}, expect=201)
+cost_acc_id = cost_acc["id"]
+
+# ---- 基线：统计页汇兑损益、理财收益余额（后面都用相对值断言）----
+_, stats_base = call("GET", "/api/stats?period=all", expect=200)
+fx_gain0 = stats_base["summary"]["fxGain"]
+fx_loss0 = stats_base["summary"]["fxLoss"]
+_, tb_base = call("GET", "/api/journal/trial-balance", expect=200)
+invest0 = next((r["balance"] for r in tb_base["rows"] if r["accountId"] == "inc_invest"), 0.0)
+
+# ---- 买入 10 股 @100，实付 1005（含 5 元手续费）----
+_, fund_pre = call("GET", "/api/accounts/a_cmb", expect=200)
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "toAccountId": cost_acc_id,
+    "amount": 1005.0, "qty": 10, "price": 100.0,
+    "date": "2026-09-13", "note": "买入10股，含手续费5元",
+}, expect=201)
+_, fund_post = call("GET", "/api/accounts/a_cmb", expect=200)
+check("带手续费买入：资金账户按**实付**扣减 1005",
+      abs((fund_pre["balance"] - fund_post["balance"]) - 1005.0) < 0.01,
+      f"{fund_pre['balance']} -> {fund_post['balance']}")
+
+# 手续费资本化：证券腿的成本必须是 1005（实付），而不是 数量 × 单价 = 1000
+_, tb_buy = call("GET", "/api/journal/trial-balance", expect=200)
+tb_buy_row = [r for r in tb_buy["rows"] if r["accountId"] == cost_acc_id]
+check("手续费资本化进成本基础：证券腿分录 = 1005（非 1000）",
+      bool(tb_buy_row) and abs(tb_buy_row[0]["balance"] - 1005.0) < 0.01, str(tb_buy_row))
+
+# 手续费不再借道 gl_fx：统计页汇兑损益必须纹丝不动
+_, stats_buy = call("GET", "/api/stats?period=all", expect=200)
+check("带手续费买入不改动汇兑损益（G3/G9）",
+      abs(stats_buy["summary"]["fxGain"] - fx_gain0) < 0.01
+      and abs(stats_buy["summary"]["fxLoss"] - fx_loss0) < 0.01,
+      f"fxGain {fx_gain0} -> {stats_buy['summary']['fxGain']} / "
+      f"fxLoss {fx_loss0} -> {stats_buy['summary']['fxLoss']}")
+
+# ---- 改价到 150：账户页按**市值**、试算平衡表按**成本** ----
+call("PATCH", "/api/currencies/000001", {"rate": 150.0}, expect=200)
+_, acc_priced = call("GET", f"/api/accounts/{cost_acc_id}", expect=200)
+check("改价后账户页 = 数量 × 当前单价 = 1500（市值口径）",
+      abs(acc_priced["balance"] - 1500.0) < 0.01, f"市值={acc_priced['balance']}")
+_, tb_priced = call("GET", "/api/journal/trial-balance", expect=200)
+tb_priced_row = [r for r in tb_priced["rows"] if r["accountId"] == cost_acc_id]
+check("试算平衡表的证券行仍按成本 1005（不随市价漂移，两条口径各自可比）",
+      bool(tb_priced_row) and abs(tb_priced_row[0]["balance"] - 1005.0) < 0.01, str(tb_priced_row))
+check("改价后试算平衡表仍然借贷相等", tb_priced["balanced"] is True, str(tb_priced["totals"]))
+
+# ---- 卖出 5 股 @150（成本 502.50，已实现 247.50）----
+call("POST", "/api/transactions", {
+    "type": "sell", "accountId": cost_acc_id, "toAccountId": "a_cmb",
+    "amount": 750.0, "qty": 5, "price": 150.0,
+    "date": "2026-09-13", "note": "卖出5股（成本502.50）",
+}, expect=201)
+
+_, tb_sell = call("GET", "/api/journal/trial-balance", expect=200)
+tb_sell_row = [r for r in tb_sell["rows"] if r["accountId"] == cost_acc_id]
+check("卖出按**成本价**结转：剩余成本 = 1005 − 502.50 = 502.50",
+      bool(tb_sell_row) and abs(tb_sell_row[0]["balance"] - 502.5) < 0.01, str(tb_sell_row))
+invest_after = next((r["balance"] for r in tb_sell["rows"] if r["accountId"] == "inc_invest"), 0.0)
+check("已实现投资损益落到 inc_invest = 基线 + 247.50",
+      abs(invest_after - (invest0 + 247.5)) < 0.01, f"{invest0} -> {invest_after}")
+
+_, stats_sell = call("GET", "/api/stats?period=all", expect=200)
+check("统计页单列已实现投资损益 = 247.50",
+      abs(stats_sell["summary"]["investNet"] - 247.5) < 0.01,
+      str(stats_sell["summary"].get("investNet")))
+check("卖出同样不改动汇兑损益（买卖差额不再借道 gl_fx）",
+      abs(stats_sell["summary"]["fxGain"] - fx_gain0) < 0.01
+      and abs(stats_sell["summary"]["fxLoss"] - fx_loss0) < 0.01,
+      f"fxGain {fx_gain0} -> {stats_sell['summary']['fxGain']} / "
+      f"fxLoss {fx_loss0} -> {stats_sell['summary']['fxLoss']}")
+
+# ---- 汇兑页：合计必须等于逐笔明细之和（此前 totals 全取、detail 只列 exchange）----
+_, fxp = call("GET", "/api/fx-pnl?period=all", expect=200)
+detail_gain = round(sum(i["fxAmount"] for i in fxp["items"] if i["fxAmount"] > 0), 2)
+detail_loss = round(-sum(i["fxAmount"] for i in fxp["items"] if i["fxAmount"] < 0), 2)
+check("汇兑页合计 = 逐笔明细之和（收益）",
+      abs(fxp["totals"]["gain"] - detail_gain) < 0.01,
+      f"合计 {fxp['totals']['gain']} vs 明细 {detail_gain}")
+check("汇兑页合计 = 逐笔明细之和（损失）",
+      abs(fxp["totals"]["loss"] - detail_loss) < 0.01,
+      f"合计 {fxp['totals']['loss']} vs 明细 {detail_loss}")
+
+# ---- 持仓读模型：数量 / 成本 / 市值 / 未实现 / 已实现 ----
+_, pos = call("GET", "/api/positions", expect=200)
+pos_row = [r for r in pos["items"] if r["accountId"] == cost_acc_id]
+check("持仓表含成本测试账户", len(pos_row) == 1, str([r["accountId"] for r in pos["items"]]))
+if pos_row:
+    row = pos_row[0]
+    check("持仓数量 = 5", abs(row["qty"] - 5) < 1e-9, str(row["qty"]))
+    check("持仓剩余成本 = 502.50", abs(row["cost"] - 502.5) < 0.01, str(row["cost"]))
+    check("持仓市值 = 5 × 150 = 750", abs(row["marketValue"] - 750.0) < 0.01, str(row["marketValue"]))
+    check("未实现损益 = 750 − 502.50 = 247.50",
+          abs(row["unrealized"] - 247.5) < 0.01, str(row["unrealized"]))
+    check("已实现损益 = 750 − 502.50 = 247.50",
+          abs(row["realized"] - 247.5) < 0.01, str(row["realized"]))
+    check("持仓均价 = 100.50（含手续费的加权成本）",
+          abs(row["avgCost"] - 100.5) < 1e-6, str(row["avgCost"]))
+
+# ---- 超卖必须被拒（此前可以把余额卖成负数）----
+_, acc_pre_oversell = call("GET", f"/api/accounts/{cost_acc_id}", expect=200)
+oversell = call("POST", "/api/transactions", {
+    "type": "sell", "accountId": cost_acc_id, "toAccountId": "a_cmb",
+    "amount": 7500.0, "qty": 50, "price": 150.0,
+    "date": "2026-09-13", "note": "超卖测试",
+}, expect=400)
+check("卖出超过持仓被拒（400）", oversell[0] == 400, str(oversell))
+_, acc_post_oversell = call("GET", f"/api/accounts/{cost_acc_id}", expect=200)
+check("超卖被拒后持仓未变",
+      abs(acc_post_oversell["balance"] - acc_pre_oversell["balance"]) < 0.01,
+      f"{acc_pre_oversell['balance']} -> {acc_post_oversell['balance']}")
+
+# ---- 成本结转方法可切换（默认移动加权平均；单一批次下 FIFO 与加权平均同值）----
+_, settings_now = call("GET", "/api/settings", expect=200)
+check("成本结转方法默认为移动加权平均",
+      settings_now.get("costMethod") == "wavg", str(settings_now.get("costMethod")))
+call("PATCH", "/api/settings", {"costMethod": "fifo"}, expect=200)
+_, tb_fifo = call("GET", "/api/journal/trial-balance", expect=200)
+tb_fifo_row = [r for r in tb_fifo["rows"] if r["accountId"] == cost_acc_id]
+check("切到先进先出后剩余成本不变（本用例只有一批买入）",
+      bool(tb_fifo_row) and abs(tb_fifo_row[0]["balance"] - 502.5) < 0.01, str(tb_fifo_row))
+call("PATCH", "/api/settings", {"costMethod": "wavg"}, expect=200)
+check("可以切换回移动加权平均",
+      call("GET", "/api/settings", expect=200)[1].get("costMethod") == "wavg")
+
+# ---- 标的未配价必须显式暴露（不再静默按 1 估值）----
+call("POST", "/api/currencies", {
+    "code": "000002", "name": "未配价标的", "symbol": "未", "kind": "stock",
+}, expect=201)
+_, pos_unpriced = call("GET", "/api/positions", expect=200)
+check("未配价标的出现在 /api/positions 的 unpricedInstruments",
+      "000002" in pos_unpriced.get("unpricedInstruments", []),
+      str(pos_unpriced.get("unpricedInstruments")))
+_, state_unpriced = call("GET", "/api/state", expect=200)
+check("快照同样下发 unpricedInstruments",
+      "000002" in state_unpriced.get("unpricedInstruments", []),
+      str(state_unpriced.get("unpricedInstruments")))
+
+# ==================================================================
 section("8. 业务校验（应被拒绝）")
 # ==================================================================
 bad_cases = [

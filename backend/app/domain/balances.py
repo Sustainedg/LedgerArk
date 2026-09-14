@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Iterable, Mapping, Sequence
+from typing import Collection, Iterable, Mapping, Sequence
 
 from .money import convert, from_micro, from_minor, from_qty_minor
 
@@ -59,6 +59,62 @@ def account_sign_of(account) -> int:
 def is_worth_account(nature: str | None) -> bool:
     """是否计资产阶级 / 负债科目。"""
     return (nature or "") in WORTH_NATURES
+
+
+# ------------------------------------------------------------------
+# 账户余额 -> 本位币金额（**唯一出口**）
+# ------------------------------------------------------------------
+def security_value(qty_minor: int, price_micro: int) -> Decimal:
+    """证券持仓的市值（本位币）：数量（×1e8）× 单价（×1e6）。"""
+    return from_qty_minor(qty_minor) * from_micro(price_micro)
+
+
+def account_value(
+    currency: str,
+    balance_minor: int,
+    rate_micro: int,
+    security_codes: Collection[str] = (),
+) -> Decimal:
+    """账户余额 → **账户自身口径**的金额（账户页 / 快照里那个 ``balance`` 字段）。
+
+    * **证券**：余额是**数量**（``qty_minor``，×1e8）→ ``数量 × 单价``。
+      证券单价隐含以本位币计价，所以这一步得到的已经是本位币金额。
+    * **货币 / 其他**：余额是**原币金额**（``amount_minor``，×100）→ 直接返回，
+      **不做汇率折算**。
+
+    为什么不折算：账户页回答的是「这个账户里有多少钱」，币种账户就应当显示它自己的
+    币种（500 USD 显示 500）。把折算塞进来会让「原币」与「本位币」两个口径混在一个
+    字段里 —— 曾经真的这么错过：USD 账户的本期减少被乘上 7.18，
+    「换汇转出 100 USD」在账户页显示成减少 718。
+
+    需要**本位币**口径请用 :func:`net_worth_value`。
+    """
+    if currency in security_codes:
+        return security_value(balance_minor, rate_micro)
+    return from_minor(balance_minor)
+
+
+def net_worth_value(
+    currency: str,
+    balance_minor: int,
+    rate_micro: int,
+    security_codes: Collection[str] = (),
+) -> Decimal:
+    """账户余额 → **本位币**金额（净资产口径）：与 :func:`account_value` 只差货币腿。
+
+    货币腿必须按中间价折算，否则「资产 + 负债」会把 500 USD 当成 500 元记账。
+    这两个函数**都必须**走这里，然后由调用方按需求选一个：
+
+    ==================  ====================  ==========================
+    用途                 用哪个                理由
+    ==================  ====================  ==========================
+    账户页 / 快照        ``account_value``     展示该账户自己币种下的余额
+    净资产 / 结构统计    ``net_worth_value``   必须折成本位币才能相加
+    ==================  ====================  ==========================
+    """
+    if currency in security_codes:
+        return security_value(balance_minor, rate_micro)
+    return convert(from_minor(balance_minor), rate_micro)
 
 
 # ------------------------------------------------------------------
@@ -163,12 +219,10 @@ def compute_net_worth(
         if acc.id not in leaves:
             continue
         balance = balances_minor.get(acc.id, 0)
-        rate = rate_micro.get(acc.currency, 1_000_000)
-        if acc.currency in security_codes:
-            # 证券：数量（×1e8）× 单价（×1e6）
-            amount = from_qty_minor(balance) * from_micro(rate)
-        else:
-            amount = convert(from_minor(balance), rate)
+        amount = net_worth_value(
+            acc.currency, balance, rate_micro.get(acc.currency, 1_000_000),
+            security_codes,
+        )
         if is_liability_nature(nature):
             liabilities += amount
         else:

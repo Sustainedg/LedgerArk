@@ -35,6 +35,7 @@
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
 | `database.py` | `router` | `/api/db` · database（**设置 · 数据库**：切换驱动 / 试连 / 清除账本数据） |
+| `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -42,7 +43,7 @@
 
 ---
 
-## 接口总览（路径 53 条 / 操作 76 个）
+## 接口总览（路径 54 条 / 操作 77 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
@@ -150,7 +151,13 @@
 | GET | `/api/dashboard` | 总览页聚合 |
 | GET | `/api/stats?period=year` | 统计页聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出） |
 | GET | `/api/net-worth?date=` | 净资产明细（外币按 `fx_rates` 中间价折算） |
-| GET | `/api/fx-pnl?period=` | 已实现汇兑损益（`{range, totals{gain,loss,net,count}, items[]}`）——汇兑明细页数据源 |
+| GET | `/api/fx-pnl?period=` | 已实现汇兑损益（`{range, totals{gain,loss,net,count}, items[]}`）——汇兑明细页数据源。`totals` 与 `detail` **只统计 `exchange` 来源**的分录，买卖差额不再混进来 |
+
+### positions · 持仓（只读）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/positions` | 按标的聚合的持仓读模型：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / 未配价标的。数字全由 `services/positions.py` 算好，前端只渲染 |
 
 ### closings · 月末结账
 

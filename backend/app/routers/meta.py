@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
+from ..domain.cost_basis import DEFAULT_METHOD, METHODS
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
 from ..domain.installments import INTERVAL_LABELS
@@ -43,6 +44,13 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         "installmentIntervals": catalog.INSTALLMENT_INTERVALS,
         "intervalLabels": INTERVAL_LABELS,
         "reconciliationStatuses": catalog.RECON_STATUSES,
+        #: 持仓成本结转方法（注册表在 ``domain.cost_basis.METHODS``）——
+        #: 前端设置页照它渲染下拉，因此新增一种方法只需改领域层一处
+        "costMethods": [
+            {"v": key, "lbl": meta["lbl"], "desc": meta["desc"]}
+            for key, meta in METHODS.items()
+        ],
+        "defaultCostMethod": DEFAULT_METHOD,
         "currencies": [
             {"code": c.code, "name": c.name, "symbol": c.symbol, "kind": c.kind}
             for c in repos.currencies.list()

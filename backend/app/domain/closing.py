@@ -6,9 +6,10 @@
 
 1. **封存期间** —— 该自然月内的流水不能再增删改恢复（守卫在
    ``services/closing.assert_period_open``，本模块只提供期间字符串工具）；
-2. **结转损益** —— 把损益类科目（``gl_income`` 收入汇总 / ``gl_expense``
-   费用汇总 / ``gl_fx`` 汇兑损益）的余额结转到 ``gl_closing``（结转损益）权益科目，
-   使这些科目在**该期末**归零。这是复式记账里「本期利润进权益」那一步。
+2. **结转损益** —— 把**所有损益科目**（收入 / 支出两棵树上的每个叶子，含
+   ``inc_invest``「理财收益」承接下来的已实现投资损益，以及 ``gl_fx`` 汇兑损益）
+   的余额结转到 ``gl_closing``（结转损益）权益科目，使这些科目在**该期末**归零。
+   这是复式记账里「本期利润进权益」那一步。
 
 两条不可动摇的口径
 ------------------
@@ -32,7 +33,8 @@ import datetime as dt
 import re
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .balances import EXCHANGE, EXPENSE, INCOME
+from .balances import EXCHANGE, EXPENSE, INCOME, SELL
+from .catalog import INVEST_PNL_ACCOUNT
 from .cycles import make_date
 from .double_entry import (
     CLOSING,
@@ -111,12 +113,16 @@ def schedule(
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
     closed_periods: Iterable[str] = (),
+    sell_costs: Mapping[str, int] | None = None,
 ) -> list[dict]:
     """按月生成结转计划：每期的损益发生额 + 本次实际结转额。
 
     :param closed_periods: 视为**已结账**的期间集合。预览「尚未结账的某月」时
         把它临时并进来，就能得到「如果现在结账，会结转多少」——
         预览与落库因此共用同一段代码，不会出现两套口径。
+    :param sell_costs: 交易 id -> 该笔卖出的结转成本（本位币最小单位），
+        由 ``domain/cost_basis`` 算出后注入。它的差额就是**已实现投资损益**，
+        必须参与结转 —— 少了它，``inc_invest`` 在结账后会永久挂着余额。
     :return: 按期间升序，每项::
 
         {
@@ -137,6 +143,10 @@ def schedule(
     与分录行一一对应，可直接相减校验。
     """
     account_map = {a.id: a for a in accounts}
+    # 已实现投资损益的承接科目（与 double_entry 同一判据：科目被删则退回收入根）
+    invest_account = (
+        INVEST_PNL_ACCOUNT if INVEST_PNL_ACCOUNT in account_map else FALLBACK_INCOME
+    )
     flows: dict[str, dict] = {}
 
     def slot(period: str) -> dict:
@@ -172,6 +182,19 @@ def schedule(
                 bucket["fxGain"] += gain
             elif gain < 0:
                 bucket["fxLoss"] += -gain
+        elif tx.type == SELL:
+            # 已实现投资损益 = 实收 − 结转成本。**正进收入桶、负进支出桶**：
+            # 它是损益的一部分，必须并入本期利润，也要逐科目累积到 inc_invest，
+            # 否则结账后该科目的余额永远冲不平（试算平衡表挂一条消不掉的残额）。
+            cost = None if sell_costs is None else sell_costs.get(tx.id)
+            if cost is None:
+                continue
+            pnl = amount - int(cost)
+            if pnl > 0:
+                bucket["income"] += pnl
+            elif pnl < 0:
+                bucket["expense"] += -pnl
+            _accumulate(bucket, invest_account, -pnl)
 
     closed = set(closed_periods or ())
     # 已结账但一条流水都没有的期间也要出现在计划里（空凭证会跳过，但期间状态要可见）
@@ -327,11 +350,12 @@ def closing_entries(
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
     closed_periods: Iterable[str] = (),
+    sell_costs: Mapping[str, int] | None = None,
 ) -> list[dict]:
     """:func:`schedule` + :func:`entries_from_schedule` 的便捷组合。"""
     return entries_from_schedule(
         schedule(accounts, transactions,
                  base_currency=base_currency, rate_for=rate_for,
-                 closed_periods=closed_periods),
+                 closed_periods=closed_periods, sell_costs=sell_costs),
         base_currency=base_currency,
     )

@@ -22,6 +22,7 @@ from ..domain.catalog import (
     SYSTEM_ACCOUNTS,
     nature_for_type,
 )
+from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.double_entry import base_minor
 from ..domain.installments import fee_rate_from_percent
 from ..domain.money import from_micro, from_minor, to_minor, to_micro
@@ -130,6 +131,13 @@ def seed_reference_data(repos: Repositories) -> None:
     for cur in repos.currencies.list():
         if not cur.kind:
             cur.kind = "currency"
+
+    # 同理回填 settings.cost_method：这一列同样是 ADD COLUMN 补出来的，
+    # 老库那一行的值是 NULL，不回填的话设置页下拉框空白、成本账本却会静默用默认值
+    # —— 「靠创建时打的标记识别的行，必须配一条回填路径」。
+    setting = repos.settings.get_singleton()
+    if not setting.cost_method:
+        setting.cost_method = DEFAULT_COST_METHOD
 
     for group in DEFAULT_GROUPS:
         if not repos.groups.exists(group["id"]):

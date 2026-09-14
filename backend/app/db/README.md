@@ -32,7 +32,7 @@
 
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
-| `settings` | `Setting` | 单行表（`id` 固定为 1）：基准币种、结算汇率来源、主题、强调色、壁纸 |
+| `settings` | `Setting` | 单行表（`id` 固定为 1）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、主题、强调色、壁纸 |
 | `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`/`stock`/`fund`/`wealth`） |
 | `account_groups` | `AccountGroup` | 账户分组 |
 | `accounts` | `Account` | 科目（「分类 = 账户」大一统模型）：`nature`（财务元类别）、`type`（业务子类型）、`is_system`（系统科目标记）、`parent_id`（邻接表父指针，NULL=根节点）、`sort`（同级排序）、`meta_data`（JSON 扩展元数据）、`initial_balance_minor`、账单周期起止日、归档标记 |

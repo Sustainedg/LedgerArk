@@ -101,6 +101,9 @@ class Setting(TimestampMixin, Base):
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
     #: 结算汇率来源：mid（中间价），预留后续扩展（如 bank 牌价 / manual）
     settlement_rate_source: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
+    #: 持仓成本结转方法（``domain.cost_basis.METHODS`` 的键）。
+    #: 默认移动加权平均；改它必须重建分录，否则历史卖出的结转成本还停在旧方法上。
+    cost_method: Mapped[str] = mapped_column(String(16), nullable=False, default="wavg")
 
     wallpaper_id: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     wallpaper_custom: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -115,6 +118,7 @@ class Setting(TimestampMixin, Base):
             "theme": "light",
             "accent": "indigo",
             "settlement_rate_source": "mid",
+            "cost_method": "wavg",
             "wallpaper_id": "none",
             "wallpaper_custom": None,
             "wallpaper_opacity": 0.78,

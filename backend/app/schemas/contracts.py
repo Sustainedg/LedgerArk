@@ -35,6 +35,8 @@ OptionalId = Annotated[str | None, BeforeValidator(_empty_to_none)]
 TxType = Literal["expense", "income", "transfer", "exchange", "buy", "sell"]
 #: 标的类别（「统一标的」Phase 1：货币是 kind=currency 的特例）
 InstrumentKind = Literal["currency", "stock", "fund", "wealth"]
+#: 持仓成本结转方法（须与 ``domain.cost_basis.METHODS`` 的键一致）
+CostMethod = Literal["wavg", "fifo"]
 Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
@@ -356,6 +358,8 @@ class SettingsPatch(PatchModel):
     wallpaper: WallpaperIn | None = None
     #: 结算汇率来源，目前支持 "mid"（人民币/每日中间价），预留后续扩展
     settlement_rate_source: str | None = Field(default=None, max_length=16)
+    #: 持仓成本结转方法；改动会触发分录重建（历史卖出的结转成本随之重算）
+    cost_method: CostMethod | None = None
 
 
 # ==================================================================

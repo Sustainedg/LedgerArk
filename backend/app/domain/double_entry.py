@@ -28,6 +28,19 @@
 **当前**中间价演算，改一次币种中间价历史损益就会漂移（实测 46.40 → 55.13）。已废弃。
 将来若要做**未实现**汇兑损益（外币持仓重估），需另建一套持仓账，不要复用这里。
 
+买卖（``buy`` / ``sell``）的口径
+-------------------------------
+* **买入**：贷资金账户记**实付**金额，借证券账户记**数量**。证券腿的本位币金额取
+  「实付」而不是「数量 × 成交价」，于是**手续费与前端舍入一并资本化进成本基础**，
+  差额恒为 0 —— 既不再产生 ``gl_fx`` 行，也不需要另开一笔手续费支出。
+* **卖出**：贷证券账户记**数量**（按**成本价**结转），借资金账户记**实收**金额。
+  差额 = 实收 − 结转成本 = **已实现投资损益**，落到 ``inc_invest``「理财收益」。
+  结转成本由 ``domain/cost_basis`` 回放历史买入算出（支持移动加权平均 / 先进先出），
+  通过 ``sell_costs`` 参数注入 —— 本模块因此仍然零 IO。
+
+于是证券账户在分录法里的余额 = **剩余成本**，试算平衡表的「借贷相等」性质不受影响；
+它与账户页那张「数量 × 当前单价」的**市值**之差，正是未实现损益。
+
 方向约定
 --------
 * 「钱进账户」（收入、转入）一律记 **借**；「钱出账户」（支出、转出、换汇转出）
@@ -62,7 +75,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .catalog import ROOT_EXPENSE, ROOT_INCOME
+from .catalog import INVEST_PNL_ACCOUNT, ROOT_EXPENSE, ROOT_INCOME
 from .money import from_micro, from_minor, from_qty_minor, to_minor
 
 DEBIT = "debit"
@@ -258,6 +271,7 @@ def build_journal(
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
     closing_entries: Sequence[dict] | None = None,
+    sell_costs: Mapping[str, int] | None = None,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -269,6 +283,9 @@ def build_journal(
     :param closing_entries: 月末结转损益凭证（由 ``domain/closing`` 生成）。
         本模块不自己算结转 —— 那需要「已结账期间」这份 IO 数据，
         传进来才能让这里保持纯函数。
+    :param sell_costs: 交易 id -> 该笔卖出的**结转成本**（本位币最小单位），
+        由 ``domain/cost_basis`` 算出后注入。缺省（``None`` 或缺某个 id）时退回
+        「按本次卖出价结转」，即 Phase 1 的旧口径 —— 损益恒为 0，只为兼容旧调用方。
     :return: 每项 ``{"source_type", "source_id", "date", "description", "lines": [...]}``；
              每行 ``{"account_id", "direction", "currency", "amount_minor",
                      "base_amount_minor"(有符号), "rate_micro", "category"}``。
@@ -278,6 +295,13 @@ def build_journal(
     ordered = sorted(transactions, key=lambda t: (t.date, t.id))
     # 期初建账必须排在流水之前：日期是哨兵值，任何「截至某日」的查询都不会漏掉它
     entries: list[dict] = _opening_entries(accounts, base_currency, rate_for)
+
+    # 已实现投资损益的承接科目（收入树叶子「理财收益」）。种子树里本来就有；
+    # 万一账本里被删干净了，退回收入根科目 —— 宁可挂在根上，也不能少一条腿。
+    invest_account = (
+        INVEST_PNL_ACCOUNT if INVEST_PNL_ACCOUNT in account_map else FALLBACK_INCOME
+    )
+    sell_costs = sell_costs or {}
 
     for tx in ordered:
         tx_type = tx.type
@@ -346,46 +370,47 @@ def build_journal(
                          _signed(abs(gain), fx_dir), 1_000_000, None)
 
         elif tx_type == "buy":
-            # 买入：贷 资金账户（转出金额，amount_minor），借 证券账户（转入数量，
-            # qty_minor，其分录行的 amount_minor 记「数量」、rate_micro 记「单价」）。
-            # 差额（手续费 / 舍入）进 gl_fx 兜平。
+            # 买入：贷 资金账户（**实付**金额），借 证券账户（转入数量，qty_minor，
+            # 其分录行的 amount_minor 记「数量」、rate_micro 记「成交单价」）。
+            # 证券腿的本位币金额取「实付」而非「数量 × 成交价」—— 手续费与前端舍入
+            # 因此一并**资本化进成本基础**，差额恒为 0，不再产生 gl_fx 行。
             from_base = base_amount or base_minor(amount, rate_micro)
             qty = int(tx.qty_minor or 0)
             sec_currency = to_account.currency if to_account else base_currency
             sec_rate = int(tx.price_micro or 0) or rate_for(sec_currency, tx.date)
-            to_base = to_minor(from_qty_minor(qty) * from_micro(sec_rate))
-            gain = to_base - from_base
 
             add_line(tx.account_id, CREDIT, currency, amount,
                      -from_base, rate_micro, tx.category)
             if to_account:
                 add_line(tx.to_account_id, DEBIT, sec_currency, qty,
-                         to_base, sec_rate, tx.category)
-            if gain != 0:
-                fx_dir = DEBIT if gain < 0 else CREDIT
-                add_line(GL_FX, fx_dir, base_currency, abs(gain),
-                         _signed(abs(gain), fx_dir), 1_000_000, None)
+                         from_base, sec_rate, tx.category)
 
         elif tx_type == "sell":
-            # 卖出：贷 证券账户（转出数量），借 资金账户（转入金额，amount_minor）。
-            # 差额 = 收款 − 数量 × 卖出价，即已实现损益，进 gl_fx。
+            # 卖出：贷 证券账户（转出数量，按**成本价**结转），借 资金账户（**实收**金额）。
+            # 差额 = 实收 − 结转成本 = 已实现投资损益，落到 inc_invest（不再进 gl_fx）。
             qty = int(tx.qty_minor or 0)
             src_account = account_map.get(tx.account_id)
             sec_currency = src_account.currency if src_account else base_currency
             sec_rate = int(tx.price_micro or 0) or rate_for(sec_currency, tx.date)
-            sec_base = to_minor(from_qty_minor(qty) * from_micro(sec_rate))
+            cost_base = sell_costs.get(tx.id)
+            if cost_base is None:
+                # 未注入成本：退回「按本次卖出价结转」（Phase 1 旧口径），损益为 0
+                cost_base = to_minor(from_qty_minor(qty) * from_micro(sec_rate))
+            cost_base = int(cost_base)
             to_base = base_amount or base_minor(amount, rate_micro)
-            gain = to_base - sec_base
+            pnl = to_base - cost_base
 
             add_line(tx.account_id, CREDIT, sec_currency, qty,
-                     -sec_base, sec_rate, tx.category)
+                     -cost_base, sec_rate, tx.category)
             if to_account:
                 add_line(tx.to_account_id, DEBIT, currency, amount,
                          to_base, rate_micro, tx.category)
-            if gain != 0:
-                fx_dir = DEBIT if gain < 0 else CREDIT
-                add_line(GL_FX, fx_dir, base_currency, abs(gain),
-                         _signed(abs(gain), fx_dir), 1_000_000, None)
+            if pnl != 0:
+                # 收益贷记、损失借记：与费用科目同一套符号约定，
+                # 亏损表现为 inc_invest 的**负余额**，不另开损失科目。
+                pnl_dir = CREDIT if pnl > 0 else DEBIT
+                add_line(invest_account, pnl_dir, base_currency, abs(pnl),
+                         _signed(abs(pnl), pnl_dir), 1_000_000, None)
 
         else:
             continue

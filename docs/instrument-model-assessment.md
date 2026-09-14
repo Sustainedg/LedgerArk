@@ -193,7 +193,7 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 | 「账户余额」实现散落处 | **8 处**（见下，现已全部收口为 `services/balances.py` 转发） |
 | 系统科目 / 根科目 | 系统科目 3 个（`gl_fx` / `gl_equity` / `gl_closing`）＋根科目 5 个（`root_*`）；重构前为 5 个（含已退役的 `gl_income` / `gl_expense`） |
 | 前端规模 | `app.js` 3931 行 + `api.js` 189 行 + `index.html` + `style.css` |
-| 现有接口 | 53 路径 / 76 操作 / 374 冒烟断言 |
+| 现有接口 | 53 路径 / 76 操作 / 374 冒烟断言（**记录时**；标的模型整改后为 **54 路径 / 77 操作 / 470 断言**，新增 `GET /api/positions`） |
 
 **重构前的 8 处余额口径（行号已校准为当前代码，现全部是 `services/balances.py` 的转发）：**
 
@@ -314,7 +314,7 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 
 | 验证 | 方法 | 结果 |
 | --- | --- | --- |
-| 接口面 | `app.openapi()['paths']` | **53 路径 / 76 操作**，与文档一致 ✅ |
+| 接口面 | `app.openapi()['paths']` | **53 路径 / 76 操作**，与文档一致 ✅（记录时；现 54 / 77） |
 | 行为未退化 | 临时库（`/tmp/…`）+ 独立端口 8923 起实例，跑 `tests/smoke_test.py` | **通过 388 项 / 失败 0 项** ✅ |
 | 手写 SQL | 全仓检索 | 只剩 `repositories/repos.py` **3 处**（`Account` / `Tag` / `Party` 的 `usage_counts`），**每处都补了 `deleted_at IS NULL`**；**路由层已清零**（原来漏过滤的 `_transaction_count` 已删）✅ |
 
@@ -466,6 +466,16 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 
 > Phase 3（行情源 `PriceSeries` 抽象、分红 / 拆分 / 送股、手续费独立科目）尚未开始；
 > 前端也还没有持仓视图（仍是 7 个一级菜单）。
+
+### 12.4 下一步的施工图
+
+本节只记录「落地了什么」，不展开「还差什么、按什么顺序修」。
+后续复评又查出四条缺口（估值换算散落 5 处、卖出不校验持仓、手续费记不进买卖、舍入漂移进 `gl_fx`），
+连同 §12.3 的三条共 **9 条问题**已整理成体检报告与三阶段整改方案，见
+[instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md)。
+
+其中一条值得在本文档留痕：**冒烟 §7f 用的是「买卖同价 + 当前价 = 成交价」的退化数据，
+G1 / G2 / G3 三个 P0 缺口在这组数据下差额恰好都是 0，因此一个都没被挡住。**
 
 ---
 

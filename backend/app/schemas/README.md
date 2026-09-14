@@ -51,7 +51,8 @@
 | `CurrencyCode` | 1–8 字符 |
 | `HexColor` | `#RGB` 或 `#RRGGBB` |
 | `OptionalId` | 空字符串 → `None`（前端下拉框常传 `""` 表示"不选"） |
-| `TxType`（含 `exchange`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
+| `TxType`（含 `exchange`、`buy`、`sell`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
+| `CostMethod`（`wavg` / `fifo`） | 持仓成本结转方法；合法值由 `domain/cost_basis.METHODS` 定义，加方法时两处一起改 |
 | `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |
 
 ## 模型清单
@@ -67,7 +68,7 @@
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
-| 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`） |
+| 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`、`costMethod`） |
 | 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |
 | 数据库设定 | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |

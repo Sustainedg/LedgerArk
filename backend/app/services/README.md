@@ -17,6 +17,8 @@
   `batch_delete_transactions` 批量**同口径**）；批量按 `ids` 或 `filter` 二选一
   （`filter` 优先），单次上限 `MAX_BATCH = 5000`
 - 任何写操作后全量重建会计分录（`_rebuild_journal`）
+- **卖出前校验持仓充足**：`ledger._assert_position_enough()` 取交易法余额（排除正在编辑的那笔），
+  数量不够直接 400。缺了它就能超卖，证券账户余额变成负数，后续成本结转全跟着错
 - 组织读接口的聚合结果（快照 / 总览 / 统计）
 - 把 ORM 对象交给 `serializers` 转成前端既有结构
 
@@ -36,9 +38,10 @@
 | `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`/`parentId`/`depth`/`hasChildren`/`metaData`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/`reconciledAt`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`（含 `kind`）、**`tree_of`**（一次性算出全表 `{id: (depth, hasChildren)}`，供前端渲染科目树 / 缩进下拉）、`settings_out`（含 `settlementRateSource`）、`installment_detail_out`（分期明细，列表与详情共用）、`decimal_payload` |
 | `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts`、`seed_account_tree`、`retire_legacy_accounts` |
 | `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、`mid_rate_map`、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
-| `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`） |
-| `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`） |
-| `balances.py` | **算余额的唯一出口**（收口了曾散在 4 个模块 8 处的重复实现） | `account_balances`（真实账户交易法 + 系统科目分录法，支持 `up_to`）、`balance_of`（单账户）、`net_worth` / `net_worth_detail`（净资产，跳过系统科目） |
+| `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for` 与 **`sell_costs`**（按 `settings.cost_method` 现算），向 `closing_entries` 注入同一份映射 —— 两边必须同源，否则试算平衡与结账单对不上） |
+| `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`）。三处判据**统一为只取 `exchange` 来源**的交易 —— 否则 `totals` 会把买卖差额也算进来，而 `detail` 只列兑币，两边对不上 |
+| `balances.py` | **算余额与估值的唯一出口**（收口了曾散在 4 个模块 8 处的重复实现） | `account_balances`（真实账户交易法 + 系统科目分录法，支持 `up_to`）、`balance_of`（单账户）、`net_worth` / `net_worth_detail`（净资产，跳过系统科目）、**`security_codes`**（哪些标的是证券 —— 判定「余额是数量还是金额」的唯一判据）、**`account_value` / `account_values`**（账户展示口径：证券按「数量 × 单价」折算成金额、货币保持原币）、**`unpriced_security_codes`**（没配价的证券标的，供前端提示） |
+| **`positions.py`** | **持仓读模型**（`/api/positions` 与统计页投资损益的数据源） | `positions`（按标的聚合：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / 未配价）、`cost_method`（读 `settings.cost_method` 并归一化）、`sell_costs`（喂给 `double_entry` 与 `closing`）、`realized_pnl`（区间已实现损益，返回 `(gain, loss)` 两个正数） |
 | `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`nontransaction_balances_minor`（只要**不参与交易法**的科目：`is_system`，或 `nature ∈ JOURNAL_ONLY_NATURES` 的收入 / 支出 / 权益 / 汇兑科目）、`trial_balance`、`entries` |
 | `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
 | `database.py` | **数据库设定**：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了） |
@@ -119,15 +122,21 @@
 差额 = 未实现汇兑损益，只影响净资产，不进收支（用户口径：只算已实现）。
 看到「试算平衡表里外币账户合计 ≠ 净资产」时，先想这条，别急着改代码。
 
-**第三条差异是尚未收敛的缺口（Phase 2 待办）**：证券账户在两条口径下**压根不是一个维度**——
+**第三条差异已在成本口径下收敛**（此前是「证券账户两条口径压根不是一个维度」的缺口）：
 
-- 交易法存的是**数量**（`qty_minor` ×1e8：买入加数量、卖出减数量），账户页再按当前价估成金额；
-- 分录法存的是**金额**（买入按成交价入账、卖出按成交价出账）。
+- 交易法存的是**数量**（`qty_minor` ×1e8：买入加数量、卖出减数量）；
+- 分录法存的是**成本**（买入按实付金额入账、卖出按 `cost_basis` 结转的成本出账）。
 
-于是试算平衡表里的证券账户余额 ≠ 账户页的估值金额；而「买价与卖价之差」——真正的已实现
-投资损益——**目前没有科目承接**，只能滞留在证券账户的分录法余额里。加数量维度时漏改
-`journal.py` 这份，表现就是「账户页对了、试算平衡表错了」，不报错。
-（另见 `docs/instrument-model-assessment.md` 的 Phase 2 待办。）
+两者依然不是一个维度，但**已实现投资损益有了自己的落点**（`inc_invest`），
+不再滞留在证券账户的分录法余额里，试算平衡因此保持借贷相等。
+账户页看到的市值走估值路径（`balances.account_values`），与分录法余额的差就是**未实现浮盈**，
+与上面外币那一段是同一类差异。
+
+估值换算的纪律：**任何「数量 → 金额」的换算只走 `services/balances.account_values()`**。
+它曾以 `from_qty_minor(...) * from_micro(rates.get(code, 1_000_000))` 的形式散在
+`state.py` / `settings_stats.py` / `routers/accounts.py` 共 5 处，其中「标的没配价就按 1 估值」
+是静默错误 —— 不报错，只是市值凭空少一大截。现在 `unpriced_security_codes()` 会把未配价标的
+暴露给前端提示。
 
 ### 6. 月末结账：封存期间 + 结转损益，且**必须可逆**
 
@@ -137,9 +146,11 @@
    `closing.assert_period_open(repos, *dates)`，它是**唯一入口**。所有会改动某一天账务的
    写路径都得调它：新增 / 修改 / 删除 / 批量删除 / 恢复流水、对账生成调整流水、
    分期记一笔 / 提前结清。**漏掉任一处，用户就能改到已封存的月份，结账单与分录静默分叉**。
-2. **结转损益** —— 把**全部损益类科目**（收入 / 支出两棵科目树的每个叶子 + `gl_fx`）
-   的余额结到 `gl_closing`，使损益类科目在期末归零。
+2. **结转损益** —— 把**全部损益类科目**（收入 / 支出两棵科目树的每个叶子 + `gl_fx`
+   + `inc_invest`）的余额结到 `gl_closing`，使损益类科目在期末归零。
    （`gl_income` / `gl_expense` 已退役，不再是结转对象。）
+   已实现投资损益按符号拆进 income / expense 桶后再结转，结账后 `inc_invest` 归零 ——
+   漏掉它会在结账后留下一个冲不平的尾巴。
 
 关键设计：**结转凭证不单独维护，而是分录全量重建的派生物**。
 `domain/closing.py` 读「哪些期间已结账」，据此在重建时追加 / 不追加结转凭证；
@@ -258,4 +269,5 @@ def create_transaction(repos, payload):
 | 加一个删除入口 | **必须复用 `repos.transactions.soft_delete()`**，与现有单笔 / 批量删除同口径（都进回收站）。写成硬删 `delete()` 会产生"删了就找不回"的暗坑——同一件事两个入口两种语义，用户换个入口删就丢了 |
 | 改某个接口的返回字段 | `serializers.py`（改完前端字段名要同步，见前端 `js/`） |
 | 加一个只读聚合 | `domain/analytics.py` 算 → `state.py` 组织 → 路由暴露 |
+| 改投资损益口径 | `domain/cost_basis.py`（结转成本）+ `domain/double_entry.py`（入账科目）+ `domain/closing.py`（结转）；**别动 `fx_pnl.py` 的 `gl_fx` 过滤** |
 | 改初始/示例数据 | `seed.py`（注意：仅对空库生效） |

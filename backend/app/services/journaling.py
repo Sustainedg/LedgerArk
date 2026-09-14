@@ -4,23 +4,32 @@ from __future__ import annotations
 from ..db.base import new_id
 from ..db.models import JournalLine
 from ..domain import closing as closing_service
+from ..domain import cost_basis as cost_basis_service
 from ..domain.double_entry import build_journal
 from ..repositories.repos import Repositories
 from . import fx as fx_service
 
 
 def rebuild_journal(repos: Repositories) -> None:
-    """清空并全量重建会计分录（含汇兑损益与月末结转损益）。
+    """清空并全量重建会计分录（含汇兑损益、投资损益与月末结转损益）。
 
-    任何改变交易 / 账户 / 币种 / 基准币种 / 已结账期间的写操作后调用，
+    任何改变交易 / 账户 / 币种 / 基准币种 / 已结账期间 / **成本结转方法**的写操作后调用，
     保证分录与业务数据一致；删除交易后其分录（含汇兑损益行）随之消失，
     反结账后该期间的结转凭证也随之消失。
     """
     accounts = repos.accounts.list()
     transactions = repos.transactions.list()
-    base_currency = repos.settings.get_singleton().base_currency
+    settings = repos.settings.get_singleton()
+    base_currency = settings.base_currency
     # 汇率的取值口由服务层注入：domain 层因此保持零 IO
     rate_for = fx_service.rate_for(repos, base_currency)
+
+    # 持仓成本结转同样在服务层算好再注入：卖出腿按**成本价**结转，
+    # 差额才是已实现投资损益。方法取自设置项 ``cost_method``（默认移动加权平均）。
+    method = cost_basis_service.normalize_method(
+        getattr(settings, "cost_method", None)
+    )
+    sell_costs = cost_basis_service.sell_costs(transactions, method=method)
 
     entries = build_journal(
         accounts, transactions,
@@ -32,7 +41,9 @@ def rebuild_journal(repos: Repositories) -> None:
             base_currency=base_currency,
             rate_for=rate_for,
             closed_periods=repos.closings.periods(),
+            sell_costs=sell_costs,
         ),
+        sell_costs=sell_costs,
     )
 
     repos.journal.clear_lines()

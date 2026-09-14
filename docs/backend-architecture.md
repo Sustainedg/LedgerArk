@@ -197,7 +197,9 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
 ### 统一标的 / 证券持仓（第三个横切点）
 
 「统一标的」= **账户持有的不是钱，而是某个标的的数量；货币只是「价格为 1 的那种标的」**。
-Phase 1 已落地（`a428db9`），评估与待办见 `docs/instrument-model-assessment.md`。
+Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）也已落地，
+评估与剩余待办见 `docs/instrument-model-assessment.md` 与
+`docs/instrument-model-status-and-remediation.md`。
 
 | 维度 | 货币（kind=currency） | 证券（stock / fund / wealth） |
 | --- | --- | --- |
@@ -213,12 +215,36 @@ Phase 1 已落地（`a428db9`），评估与待办见 `docs/instrument-model-ass
    **不报错、但结果全错**。
 2. **买入 / 卖出不是收支**。`analytics.summarize` 只认 `income` / `expense`，
    买卖天然不进统计（若建成 `expense`，买 10 万股票会让「本月支出」暴涨 10 万）。
-3. **两条余额口径在证券账户上尚未统一**：`domain/balances`（交易法）存数量，
-   `services/journal`（分录法）仍是金额口径 —— 见 `services/README.md` 第 5 点。
+3. **两条余额口径在证券账户上是「数量 vs 成本」，不是「数量 vs 市值」**：
+   `domain/balances`（交易法）存数量，`services/journal`（分录法）存**剩余成本** ——
+   见 `services/README.md` 第 5 点。差额 = 未实现浮盈，走估值路径，不进复式账。
 
-> ⚠️ 已知缺口（Phase 2）：无成本基础，卖出按**卖出价**结转，已实现投资损益没有科目承接；
-> 买卖差额目前一律进 `gl_fx`，而 `fx_pnl` 读 `gl_fx` 只排除结转凭证 ——
-> 于是手续费 / 投资损益会被当成「汇兑损益」并入收支统计。
+### 成本结转与已实现投资损益
+
+卖出时「出掉多少成本」由 `domain/cost_basis.py` 决定，方法可在设置页切换
+（`settings.cost_method`，默认 `wavg` 移动加权平均，另支持 `fifo`）。已定型的三条语义：
+
+| 决策 | 结论 |
+| --- | --- |
+| 手续费 | **资本化** —— 买入的证券腿按实付金额入账（含手续费），不再触碰任何收支科目 |
+| 已实现损益 | 实收 − 结转成本，**全部投向 `inc_invest`「理财收益」**，赚贷记、亏借记 |
+| 试算平衡表 | **成本口径** —— 证券科目余额 = 剩余持仓成本，卖出按成本价结转 → 借贷必等 |
+
+由此产生的硬约束：
+
+- **`gl_fx` 只认 `exchange` 来源**。`buy` / `sell` 不再生成 `gl_fx` 行，`services/fx_pnl.py`
+  也按来源二次过滤。否则买卖差额会被当成汇兑损益并进收支统计，且汇兑页「合计 ≠ 明细之和」。
+- **卖出前校验持仓充足**（`ledger._assert_position_enough()`），否则可超卖致余额为负，
+  后续所有成本结转跟着错。
+- **估值换算只走 `services/balances.account_values()`**。它曾散在 5 处，
+  其中「标的没配价就按 1 估值」是静默错误；现在 `unpriced_security_codes()` 会把未配价标的暴露出来。
+
+> ⚠️ 回放卖出顺序必须是 `date → created_at → id`，不能只按 `(date, id)`：
+> `new_id()` 是「6 位随机 + 3 位时间戳」，同一天内 id 顺序随机，
+> 排序错乱会让卖出偶尔排在买入之前、成本算成 0。此坑由变异测试抓出。
+
+> ⚠️ **移动加权平均只用于持仓成本**。汇兑损益坚持「两条腿同取交易日中间价」，
+> 两者口径不可混用 —— 混用会让历史汇兑损益随中间价变动而漂移。
 
 ---
 

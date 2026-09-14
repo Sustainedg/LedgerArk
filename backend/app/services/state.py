@@ -20,17 +20,17 @@ from ..domain.balances import (
     compute_net_worth,
     is_liability_nature,
 )
-from ..domain.catalog import SECURITY_KINDS
 from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label, next_cycle, previous_cycle
 from ..domain.installments import due_soon, schedule, summary
-from ..domain.money import from_micro, from_minor, from_qty_minor, round2
+from ..domain.money import from_micro, from_minor, round2
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import balances as balances_service
 from . import fx as fx_service
 from . import fx_pnl
 from . import journal as journal_service
+from . import positions as positions_service
 from . import serializers as S
 
 STATE_VERSION = 2
@@ -114,11 +114,14 @@ def build_state(repos: Repositories) -> dict:
     reconciliations = repos.reconciliations.list()
     closed_periods = repos.closings.periods()
 
-    # 证券标的代码集合：余额是数量（qty_minor），需用 from_qty_minor 而非 from_minor
-    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    # 证券标的代码集合：余额是数量（qty_minor），折算时须走「数量 × 单价」。
+    # 判定与算式都收口在 services.balances（唯一出口），这里只取用。
+    sec_codes = balances_service.security_codes(repos)
 
     net_worth = compute_net_worth(accounts, balances_minor, rates,
                                    security_codes=sec_codes)
+    #: 每个账户的余额折算值（本位币金额）—— 账户卡片、侧栏与 balances 都读这一份
+    values = balances_service.account_values(accounts, balances_minor, rates, sec_codes)
     #: 科目树的层级信息（depth / hasChildren），前端下拉据此缩进
     tree_info = S.tree_of(accounts)
     #: 资金账户的叶子集合：侧栏计数与取数口径都只认叶子
@@ -139,11 +142,8 @@ def build_state(repos: Repositories) -> dict:
         "currencies": [S.currency_out(c) for c in repos.currencies.list()],
         "groups": [S.group_out(g) for g in repos.groups.list()],
         "accounts": [
-            S.account_out(a, balance=(
-                from_qty_minor(balances_minor.get(a.id, 0)) * from_micro(rates.get(a.currency, 1_000_000))
-                if a.currency in sec_codes
-                else from_minor(balances_minor.get(a.id, 0))
-            ), tree=tree_info) for a in accounts
+            S.account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree_info)
+            for a in accounts
         ],
         "tags": [S.tag_out(t) for t in repos.tags.list()],
         "parties": [S.party_out(p) for p in repos.parties.list()],
@@ -154,12 +154,11 @@ def build_state(repos: Repositories) -> dict:
         "transactions": _attach_fx(transactions, fx_by_tx),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],
-        "balances": {a.id: float(
-            from_qty_minor(balances_minor.get(a.id, 0)) * from_micro(rates.get(a.currency, 1_000_000))
-            if a.currency in sec_codes
-            else from_minor(balances_minor.get(a.id, 0))
-        ) for a in accounts},
+        "balances": {a.id: float(values.get(a.id, Decimal("0"))) for a in accounts},
         "netWorth": {k: float(v) for k, v in net_worth.items()},
+        #: **还没配价的证券标的**。它们的余额会被兜底价 1 估值（1000 股 = 1000 元），
+        #: 这里显式报出来，避免「静默算错」；数值行为与改造前完全一致。
+        "unpricedInstruments": sorted(balances_service.unpriced_security_codes(repos)),
         # 折算用的权威汇率（优先当日中间价）。下发给前端是为了让前端展示折算值时
         # 与后端净资产 / 汇兑损益用同一张表，不再各自读 Currency.rate 造成分叉。
         "rates": {code: float(from_micro(value)) for code, value in rates.items()},
@@ -284,9 +283,15 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
     # ---- 本月 KPI ----
     month_start = today.replace(day=1)
     month_fx = fx_pnl.totals(repos, date_from=month_start, date_to=today)
+    # 已实现投资损益（口径见 services/positions.py）：与汇兑损益一样是损益类，
+    # 必须并入收支 —— 否则「本期净利润」与净资产变动对不上
+    month_invest_gain, month_invest_loss = positions_service.realized_pnl(
+        repos, all_tx, date_from=month_start, date_to=today
+    )
     month_summary = analytics.summarize(
         all_tx, rates, date_from=month_start, date_to=today,
         fx_gain=month_fx["gain"], fx_loss=month_fx["loss"],
+        invest_gain=month_invest_gain, invest_loss=month_invest_loss,
     )
 
     # ---- 近 6 个月趋势 ----
@@ -304,7 +309,7 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
     structure = analytics.group_structure(accounts, groups, balances_minor, rates)
 
     # ---- 净资产 ----
-    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    sec_codes = balances_service.security_codes(repos)
     net_worth = compute_net_worth(accounts, balances_minor, rates, security_codes=sec_codes)
 
     # ---- 最近 10 笔 ----
@@ -329,7 +334,8 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
                 **{k: float(v) if isinstance(v, Decimal) else v
                    for k, v in month_summary.items() if k in
                    ("income", "expense", "net", "incomeCount", "expenseCount",
-                    "fxGain", "fxLoss", "fxNet", "incomeExFx", "expenseExFx")},
+                    "fxGain", "fxLoss", "fxNet", "investGain", "investLoss",
+                    "investNet", "incomeExFx", "expenseExFx")},
                 "label": f"{today.year}-{today.month:02d}",
                 "fxCount": month_fx["count"],
             },
@@ -446,6 +452,10 @@ def build_stats(
     accounts, balances_minor = _balances(repos)
     # 已实现汇兑损益：口径见 services/fx_pnl.py，读的是 gl_fx 分录行
     fx = fx_pnl.totals(repos, date_from=start, date_to=end)
+    # 已实现投资损益：口径见 services/positions.py（实收 − 成本价结转成本）
+    invest_gain, invest_loss = positions_service.realized_pnl(
+        repos, all_tx, date_from=start, date_to=end
+    )
 
     return {
         "range": {
@@ -456,6 +466,7 @@ def build_stats(
         "summary": analytics.summarize(
             all_tx, rates, date_from=start, date_to=end,
             fx_gain=fx["gain"], fx_loss=fx["loss"],
+            invest_gain=invest_gain, invest_loss=invest_loss,
         ),
         "fx": {**fx, "items": fx_pnl.detail(repos, date_from=start, date_to=end)},
         "trend": analytics.monthly_trend(in_range, rates),
@@ -518,6 +529,8 @@ def build_transaction_page(
 
     # 筛选后的交易集合自带的汇兑损益 —— 不按日期区间重算，避免与筛选条件打架
     fx_gain, fx_loss = fx_pnl.for_transactions(repos, matched)
+    # 投资损益同理：只统计筛选出来的那些卖出（成本仍从全量流水回放）
+    invest_gain, invest_loss = positions_service.realized_pnl(repos, matched)
 
     return {
         "items": _attach_fx(rows, fx_pnl.by_source(repos)),
@@ -526,7 +539,8 @@ def build_transaction_page(
         "size": size,
         "pages": pages,
         "summary": analytics.summarize(
-            matched, rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss
+            matched, rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss,
+            invest_gain=invest_gain, invest_loss=invest_loss,
         ),
     }
 

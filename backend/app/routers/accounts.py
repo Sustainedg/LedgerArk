@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 
 from ..db.models import Transaction
 from ..core.deps import get_repos, patch_payload
-from ..domain.balances import compute_balances_minor
 from ..domain.cycles import cycle_of, next_cycle, previous_cycle
-from ..domain.catalog import SECURITY_KINDS
-from ..domain.money import from_micro, from_minor, from_qty_minor
+from ..domain.money import from_minor
 from ..repositories.repos import Repositories
 from ..schemas import AccountIn, AccountPatch
 from ..services import balances as balances_service
@@ -24,15 +23,14 @@ router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
 def _with_balances(repos: Repositories) -> list[dict]:
     accounts, balances = balances_service.account_balances(repos)
-    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    # 证券判定与「余额 → 本位币金额」都走唯一出口（services.balances），
+    # 这里不再自己写三元判断 —— 抄错一次就是一次静默算错（G4）
+    codes = balances_service.security_codes(repos)
     rates = balances_service.fx_service.mid_rate_map(repos)
+    values = balances_service.account_values(accounts, balances, rates, codes)
     tree = tree_of(accounts)
     return [
-        account_out(a, balance=(
-            from_qty_minor(balances.get(a.id, 0)) * from_micro(rates.get(a.currency, 1_000_000))
-            if a.currency in sec_codes
-            else from_minor(balances.get(a.id, 0))
-        ), tree=tree)
+        account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree)
         for a in accounts
     ]
 
@@ -52,14 +50,12 @@ def list_accounts(
 @router.get("/{account_id}", summary="账户详情（含周期与使用统计）")
 def get_account(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
-    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    codes = balances_service.security_codes(repos)
     rates = balances_service.fx_service.mid_rate_map(repos)
     bal_minor = balances_service.balance_of(repos, account.id)
     data = account_out(
         account,
-        balance=(from_qty_minor(bal_minor) * from_micro(rates.get(account.currency, 1_000_000))
-                 if account.currency in sec_codes
-                 else from_minor(bal_minor)),
+        balance=balances_service.account_value(account, bal_minor, rates, codes),
     )
     # 走仓储而非手写 SQL：回收站里的流水不该继续计入（口径同侧栏角标）
     data["transactionCount"] = repos.accounts.usage_counts().get(account_id, 0)

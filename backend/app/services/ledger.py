@@ -28,11 +28,19 @@ from ..domain.catalog import (
 )
 from ..domain.double_entry import base_minor
 from ..domain.installments import summary
-from ..domain.money import from_micro, from_minor, to_minor, to_micro, to_qty_minor
+from ..domain.money import (
+    from_micro,
+    from_minor,
+    from_qty_minor,
+    to_minor,
+    to_micro,
+    to_qty_minor,
+)
 from ..domain import reconciliation as recon_domain
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
+from . import balances as balances_service
 from . import closing as closing_service
 from . import fx as fx_service
 from .seed import _ensure_system_accounts, seed_demo_ledger, seed_reference_data
@@ -374,7 +382,8 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
         "tag_ids": [t.id for t in tx.tags],
     }
     merged.update(payload)
-    data = _prepare_transaction(repos, merged)
+    # 编辑时这一笔已经落库，持仓校验必须把它排除，否则会拿自己当历史持仓
+    data = _prepare_transaction(repos, merged, exclude_tx_id=tx_id)
     # 原日期与新日期都要查：把流水「挪进」已结账的月份和「修改」已结账月份同样危险
     closing_service.assert_period_open(repos, tx.date, data["date"])
     tx = repos.transactions.update(tx, data)
@@ -564,8 +573,43 @@ def _ensure_category_leg(repos: Repositories, category: str, tx_type: str) -> st
     return acc.id
 
 
-def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
-    """校验并转换交易入参（含结算汇率 / 本位币金额 / 换汇折算 / 证券买卖）。"""
+def _assert_position_enough(
+    repos: Repositories,
+    account: Account,
+    qty_minor: int,
+    exclude_tx_id: str | None = None,
+) -> None:
+    """卖出前校验持仓充足性 —— 超卖直接 400，不让余额卖成负数。
+
+    余额取**交易法**（``compute_balances_minor``）：那才是「这个账户现在有多少股」；
+    分录法此刻算的是**成本**（金额），拿它比数量就是量纲错误。
+
+    必须排除**正在编辑的那一笔**：更新时它已经落库，会把自己算进历史持仓里，
+    于是「卖 5 股 → 改成卖 8 股」永远通不过校验（5 已经含在余额里）。
+    """
+    accounts = repos.accounts.list()
+    txs = [
+        t for t in repos.transactions.list()
+        if exclude_tx_id is None or t.id != exclude_tx_id
+    ]
+    held = int(compute_balances_minor(accounts, txs).get(account.id, 0))
+    if qty_minor > held:
+        raise RepositoryError(
+            f"卖出数量超过持仓：当前持有 {from_qty_minor(held)}，"
+            f"本次卖出 {from_qty_minor(qty_minor)}"
+        )
+
+
+def _prepare_transaction(
+    repos: Repositories,
+    payload: dict,
+    *,
+    exclude_tx_id: str | None = None,
+) -> dict:
+    """校验并转换交易入参（含结算汇率 / 本位币金额 / 换汇折算 / 证券买卖）。
+
+    :param exclude_tx_id: 编辑已有流水时传它的 id —— 校验持仓要把这一笔自己排除掉。
+    """
     tx_type = payload.get("type") or "expense"
     if tx_type not in {"expense", "income", "transfer", "exchange", "buy", "sell"}:
         raise RepositoryError(f"未知交易类型：{tx_type}")
@@ -624,7 +668,7 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
         price_micro = to_micro(payload.get("price") or 0)
         if price_micro <= 0:
             raise RepositoryError("成交单价必须大于 0")
-        security_codes = _security_codes(repos)
+        security_codes = balances_service.security_codes(repos)
         if tx_type == "buy":
             # 买入：转出 = 资金账户，转入 = 证券账户
             if to_account is None or to_account.currency not in security_codes:
@@ -637,6 +681,7 @@ def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
                 raise RepositoryError("卖出的转出账户必须是证券标的账户")
             if to_account is not None and to_account.currency in security_codes:
                 raise RepositoryError("卖出的转入账户必须是资金账户")
+            _assert_position_enough(repos, account, qty_minor, exclude_tx_id)
 
     # 主币种：换汇以「转出币种」、买卖以「资金账户币种」为主币种，其余以账户币种为准
     if tx_type in {"buy", "sell"}:
@@ -1543,15 +1588,6 @@ def _ensure_currency(repos: Repositories, code: str | None) -> None:
     if not code:
         return
     repos.currencies.ensure(str(code).strip().upper())
-
-
-def _security_codes(repos: Repositories) -> frozenset[str]:
-    """证券标的代码集合（kind 非 currency）。用于区分「金额腿」与「数量腿」。"""
-    from ..domain.catalog import SECURITY_KINDS
-
-    return frozenset(
-        c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS
-    )
 
 
 def _ensure_group(repos: Repositories, group_id: str | None) -> None:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -83,12 +84,10 @@ def fx_pnl_list(
 
 @analytics_router.get("/net-worth", summary="净资产明细")
 def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
-    from ..domain.catalog import SECURITY_KINDS
-    from ..domain.money import from_micro, from_minor, from_qty_minor
-
     accounts, balances, totals = balances_service.net_worth_detail(repos)
     rates = balances_service.fx_service.mid_rate_map(repos)
-    sec_codes = frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    codes = balances_service.security_codes(repos)
+    values = balances_service.account_values(accounts, balances, rates, codes)
 
     return {
         "totals": {k: float(v) for k, v in totals.items()},
@@ -98,11 +97,7 @@ def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
                 "name": a.name,
                 "currency": a.currency,
                 "archived": bool(a.archived),
-                "balance": float(
-                    from_qty_minor(balances.get(a.id, 0)) * from_micro(rates.get(a.currency, 1_000_000))
-                    if a.currency in sec_codes
-                    else from_minor(balances.get(a.id, 0))
-                ),
+                "balance": float(values.get(a.id, Decimal("0"))),
             }
             for a in accounts
             if not a.is_system
