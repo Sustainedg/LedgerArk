@@ -44,8 +44,9 @@
 
 ## 接口总览（路径 53 条 / 操作 76 个）
 
-> 数字随代码变动：用 `python -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
+> 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
+> **最近复核：2026-09-14，确认仍为 53 / 76。**
 
 ### meta · 元数据
 
@@ -87,7 +88,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/transactions` | 列表：筛选 + 分页 + 区间汇总（支持 `type` `currency` `q` `tagIds` `accountId`） |
+| GET | `/api/transactions` | 列表：筛选 + 分页 + 区间汇总（支持 `type` `currency` `q` `tagIds` `accountId`；`type` 可选 `expense`/`income`/`transfer`/`exchange`/`buy`/`sell`） |
 | GET | `/api/transactions/trash` | **回收站**列表（`keyword`/`limit`/`offset`，附按类型笔数 `byType`） |
 | POST | `/api/transactions/batch-delete` | 批量删除（`TransactionBatchIn`，**软删除**进回收站，单次上限 5000） |
 | POST | `/api/transactions/batch-restore` | 从回收站恢复（`TransactionIdsIn`） |

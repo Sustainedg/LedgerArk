@@ -33,8 +33,9 @@
 | `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
 | `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目） |
-| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、系统科目定义 |
-| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
+| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、`INSTRUMENT_KINDS`、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
+| `hierarchy.py` | `children_map`、`parent_map`、`leaf_ids`、`rollup_balances`、`depth_map`、`ancestors_of`、`descendants_of`、`subtree_ids`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets`、`flatten` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验、排序遍历 |
+| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
 | `__init__.py` | — | 层说明 |
 
@@ -194,7 +195,7 @@
 > 每个叶子 + `gl_fx`）的余额转到它身上，
 > 于是「本期损益」从损益类科目搬进了权益类科目。
 > 它**在结过账之前没有任何分录行**，所以不会出现在按分录成表的试算平衡表里
-> （`counts.systemAccounts` 是按账户表数的，恒为 5 —— 两个数字口径不同）。
+> （`counts.systemAccounts` 是按账户表数的，恒为 3 —— 两个数字口径不同）。
 
 ### 月末结账（`closing.py`）
 
@@ -221,7 +222,8 @@
 
 - **依赖**：仅标准库 + `decimal`，以及**同层内部**互相引用
   （`analytics → balances, money`；`balances → catalog, money`；`installments → money`；
-  `double_entry → money`）
+  `double_entry → money, hierarchy`；`balances → hierarchy`；`analytics → hierarchy`；
+  `closing → hierarchy`）
 - **被依赖**：`services`、少数 `routers`（`meta` 取枚举，`accounts` 取周期）
 - **不变式**：**不得出现任何 `from ..db` / `from ..repositories` 导入**。
   一旦领域层开始读库，它就不再可单测了。

@@ -33,8 +33,8 @@
 | ④ | 领域层 | `app/domain/` | **纯函数**业务算法：金额、余额、周期、分期、统计（无 IO，可单测） | [domain/README.md](../backend/app/domain/README.md) |
 | ⑤ | 服务层 | `app/services/` | 业务编排：校验 → 换算 → 落库 → 副作用 → 整形出参 | [services/README.md](../backend/app/services/README.md) |
 | ⑥ | 契约层 | `app/schemas/` | 请求体（入参）校验模型 | [schemas/README.md](../backend/app/schemas/README.md) |
-| ⑦ | 接口层 | `app/routers/` | HTTP 边界：53 条路径 / 76 个操作，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
-| — | 测试 | `tests/` | 接口冒烟测试（374 项断言） | [tests/README.md](../backend/tests/README.md) |
+| ⑦ | 接口层 | `app/routers/` | HTTP 边界：薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
+| — | 测试 | `tests/` | 接口冒烟测试（415 项断言） | [tests/README.md](../backend/tests/README.md) |
 | — | 工程根 | `backend/` | 启动脚本、配置、依赖 | [backend/README.md](../backend/README.md) |
 
 ---
@@ -71,7 +71,7 @@ flowchart TD
 ```
 core     ← db, routers, main            【无内部依赖】
 schemas  ← routers, main                【无内部依赖】
-domain   ← services, routers(少量)      【无内部依赖，只有同层互引】
+domain   ← services, routers(少量)      【无内部依赖，只有同层互引（含 hierarchy）】
 db       ← repositories, routers(少量), main
 repositories ← services, routers
 services ← routers, main
@@ -146,7 +146,7 @@ GET /api/state
 - 汇兑损益走 `gl_fx` 系统科目，**点差口径**：两条腿同取交易日中间价，差额即「实际成交 vs 当日中间价」，
   与净资产同源，满足 `Δ净资产 = 收入 − 支出 + 汇兑损益`。改交易类型时务必同步
   `domain/balances.compute_balances_minor`（见下）并确认该恒等式仍成立。
-- **系统科目是分录对手方，不是用户账户**：收入汇总 / 费用汇总 / 汇兑损益 / 期初权益 / 结转损益
+- **系统科目是分录对手方，不是用户账户**：汇兑损益 / 期初权益 / 结转损益
   在任何交易里都不是账户方，所以**交易法算出来恒为 0** —— 它们只有「分录法」这一条口径。
   由此派生出两条硬约束：
 
@@ -185,11 +185,12 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
    「已实现汇兑损益」会突然归零 —— 因为 `gl_fx` 的余额已被结转到 `gl_closing`。
 3. **结账单是分录口径、统计页是重估口径**，外币上必然有差（同上面第 2 条的口径差异）。
 
-> `gl_closing`（结转损益）是第 5 个系统科目。它**在结过账之前没有分录行**，
-> 所以不会出现在按分录成表的试算平衡表里；而 `counts.systemAccounts` 是按账户表数的，恒为 5。
+> `gl_closing`（结转损益）是第 3 个系统科目。它**在结过账之前没有分录行**，
+> 所以不会出现在按分录成表的试算平衡表里；而 `counts.systemAccounts` 是按账户表数的，恒为 3。
 > 两个数字口径不同，不是矛盾。
 
 > ⚠️ 加/改交易类型时，除了 `double_entry`，还必须同步 `domain/balances.py::compute_balances_minor`。
+> 当前 6 种交易类型：`expense`（支出）、`income`（收入）、`transfer`（转账）、`exchange`（换汇）、`buy`（买入）、`sell`（卖出）。
 > `exchange` 是唯一两条腿币种不同的类型：转出账户按 `amount_minor` 减，转入账户必须按
 > `to_amount_minor` 加。漏改的表现是「记账成功但余额不动」，且不报错。
 
@@ -201,7 +202,9 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
 或用环境变量 `LEDGER_DB_DRIVER` / `LEDGER_DB_URL` 覆盖。业务层代码一行都不用动。
 
 实现方式是把「与具体数据库相关的差异」全部收敛到 `app/db/dialects.py` 的 Backend 实现里，
-只处理**四类差异**：引擎参数、连接期设置（PRAGMA / search_path）、upsert 构造、批量分片大小。
+只处理**两类差异**：引擎参数、连接期设置（PRAGMA / search_path）。
+（Upsert 构造与批量分片大小曾登记为差异点 3/4，但仓储层没有批量写入调用点，
+已随死代码清理移除，`DialectCapabilities` 里保留了预留能力位。）
 
 新增一款数据库（如 MySQL）= 继承 `DatabaseBackend` + 在 `build_backend()` 加分支 +
 把新类登记进 `resolve_backend()` 的探测元组（**没有单独的注册表**），
@@ -295,7 +298,7 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
 
 驱动名是**四处联动的白名单**，漏一处就要么选不到、要么切过去起不来：
 
-1. `app/db/dialects.py` — 新增 `DatabaseBackend` 子类（收敛引擎参数 / 连接期设置 / upsert / 分片），在 `build_backend()` 加分支并登记进 `resolve_backend()` 的探测元组
+1. `app/db/dialects.py` — 新增 `DatabaseBackend` 子类（收敛引擎参数 / 连接期设置），在 `build_backend()` 加分支并登记进 `resolve_backend()` 的探测元组
 2. `app/core/config.py` — 配置文件里加 `database.<driver>` 段，`build_url_for()` 能拼出连接串
 3. `app/schemas/contracts.py` — 扩展 `DbDriver = Literal[...]`
 4. `app/services/database.py` — 往 `DRIVERS` 里加一项（含 `module`，用于检查驱动包是否已安装）

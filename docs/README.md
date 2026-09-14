@@ -10,7 +10,7 @@
 | --- | --- |
 | [backend-architecture.md](backend-architecture.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、七条强约束、多数据库机制、新功能落地指引 |
 | [../backend/README.md](../backend/README.md) | 后端运行手册：启动、配置、测试、数据安全 |
-| [backend-redundancy-audit.md](backend-redundancy-audit.md) | 冗余整改清单（死代码 / 重复实现 / 幽灵 API / 文档漂移），**已全部处理完毕**，附处理记录 |
+
 
 ### 待决策的大改造（评估报告，均未实施）
 
