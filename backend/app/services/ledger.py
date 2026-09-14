@@ -286,10 +286,20 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
 
 
 def delete_transaction(repos: Repositories, tx_id: str) -> dict:
-    tx = repos.transactions.get_or_404(tx_id, "交易")
-    repos.transactions.delete(tx)
+    """删除单笔流水 —— 与批量删除同一口径：软删除进回收站，可恢复。
+
+    两个入口（行内垃圾桶 / 批量删除）必须是同一种删除语义，
+    否则「回收站」只覆盖一半路径，用户换个入口删就再也找不回来。
+    """
+    repos.transactions.get_or_404(tx_id, "交易")
+    if repos.transactions.soft_delete([tx_id]) == 0:
+        raise RepositoryError("该流水已不在正常流水中（可能已在回收站里）")
     _rebuild_journal(repos)
-    return {"id": tx_id, "deleted": True}
+    return {
+        "id": tx_id,
+        "deleted": True,
+        "trashed": repos.transactions.trashed_count(),
+    }
 
 
 # ------------------------------------------------------------------
