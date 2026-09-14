@@ -33,8 +33,8 @@
 | ④ | 领域层 | `app/domain/` | **纯函数**业务算法：金额、余额、周期、分期、统计（无 IO，可单测） | [domain/README.md](../backend/app/domain/README.md) |
 | ⑤ | 服务层 | `app/services/` | 业务编排：校验 → 换算 → 落库 → 副作用 → 整形出参 | [services/README.md](../backend/app/services/README.md) |
 | ⑥ | 契约层 | `app/schemas/` | 请求体（入参）校验模型 | [schemas/README.md](../backend/app/schemas/README.md) |
-| ⑦ | 接口层 | `app/routers/` | HTTP 边界：35 个 REST 接口，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
-| — | 测试 | `tests/` | 接口冒烟测试（146 项断言） | [tests/README.md](../backend/tests/README.md) |
+| ⑦ | 接口层 | `app/routers/` | HTTP 边界：45 条路径 / 67 个操作，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
+| — | 测试 | `tests/` | 接口冒烟测试（237 项断言） | [tests/README.md](../backend/tests/README.md) |
 | — | 工程根 | `backend/` | 启动脚本、配置、依赖 | [backend/README.md](../backend/README.md) |
 
 ---
@@ -121,7 +121,7 @@ GET /api/state
 
 ---
 
-## 五、贯穿全栈的五条强约束
+## 五、贯穿全栈的六条强约束
 
 改任何代码前请先确认没有违反这几条：
 
@@ -132,6 +132,38 @@ GET /api/state
 | 3 | **多值关系用关联表**，不存 JSON 数组 | 保证两种库下都能高效筛选 |
 | 4 | **业务逻辑只在后端**：余额、账单周期、分期计划、统计聚合 | 前端只做渲染 + 表单必填校验 + 展示格式化 |
 | 5 | **接口字段一律 camelCase**，前端不做字段映射 | 与迁移前 `app.js` 的数据结构保持一致 |
+| 6 | **汇率只有一个真相源：`fx_service` 的 `fx_rates` 日表中间价** | 净资产、复式分录、汇兑损益、统计、前端都必须走 `mid_rate_micro`/`rate_map`/`rate_for`。任何一处退回 `Currency.rate`，就会「净资产算一个数、汇兑损益算另一个数」，且**静默不报错** |
+
+### 复式记账与汇兑损益（一个易踩的横切点）
+
+- `journal_entries` / `journal_lines` 两张表由 `domain/double_entry.build_journal()`（纯函数）
+  生成，`services/journaling.rebuild_journal()` 全量清空重建，挂在 ledger 层**所有写操作**之后。
+- **期初余额也要入账**：`build_journal` 会为每个期初余额非 0 的真实账户生成一张
+  `source_type="initial"` 的「期初建账」凭证，对方科目是 `gl_equity`。
+  没有这一步，`gl_equity` 永远没有分录行，试算平衡就只是「每张凭证自平」的空壳，
+  而「由分录反推的账户余额」会缺掉期初部分。
+- 汇兑损益走 `gl_fx` 系统科目，**点差口径**：两条腿同取交易日中间价，差额即「实际成交 vs 当日中间价」，
+  与净资产同源，满足 `Δ净资产 = 收入 − 支出 + 汇兑损益`。改交易类型时务必同步
+  `domain/balances.compute_balances_minor`（见下）并确认该恒等式仍成立。
+- **系统科目是分录对手方，不是用户账户**：收入汇总 / 费用汇总 / 汇兑损益 / 期初权益
+  在任何交易里都不是账户方，所以**交易法算出来恒为 0** —— 它们只有「分录法」这一条口径。
+  由此派生出两条硬约束：
+
+  1. `state._balances()` / `routers.accounts._with_balances()` 必须
+     `balances.update(journal.system_balances_minor(repos))` 把系统科目补上；
+  2. `compute_net_worth` 与统计聚合**必须跳过系统科目**，否则重复计算。
+
+- **分录只写不读是历史陷阱**：`compute_balances_minor` 直接按 `transactions` 加减，
+  若没人去读 `journal_lines`，`gl_fx` 余额就恒为 0，汇兑损益永远不会进统计。
+  读取方现在有两个：`services/fx_pnl.py`（只取 `gl_fx`，算汇兑损益）与
+  `services/journal.py`（读全账：试算平衡 + 系统科目余额 + 凭证明细）。
+- **两条余额口径必然的差异**：分录的本位币金额按**交易日**汇率冻结，净资产按**当前**中间价重估。
+  本位币账户分毫不差（smoke §7e 有逐户断言），外币账户的差额就是**未实现**汇兑重估 ——
+  只影响净资产，不进收支。看到两边不等时先想这条，不要急着改代码。
+
+> ⚠️ 加/改交易类型时，除了 `double_entry`，还必须同步 `domain/balances.py::compute_balances_minor`。
+> `exchange` 是唯一两条腿币种不同的类型：转出账户按 `amount_minor` 减，转入账户必须按
+> `to_amount_minor` 加。漏改的表现是「记账成功但余额不动」，且不报错。
 
 ---
 
@@ -157,7 +189,10 @@ GET /api/state
 | 同源（默认） | `config.yaml` 里 `server.serve_static: true`，后端顺带托管 `frontend/`，单进程部署 |
 | 分离 | `cors_origins` 填实际前端地址，前端设 `window.LEDGER_API_BASE` 指向后端 |
 
-前端只依赖两类接口：`GET /api/state`（数据真相）与 `GET /api/meta`（枚举与预设）。
+前端的接口出口**只有一个文件**：`frontend/js/api.js`（`API` 对象），页面代码不直接 `fetch`。
+其中 `GET /api/state`（数据真相，含权威汇率表 `rates`）与 `GET /api/meta`（枚举与预设）是首屏引导，
+其余接口按视图懒加载：`/api/dashboard`、`/api/stats`、`/api/net-worth`、`/api/fx-pnl`、
+`/api/journal/trial-balance`、`/api/journal/entries`、`/api/transactions` 等。
 完整接口清单见 [routers/README.md](../backend/app/routers/README.md)。
 
 ---
@@ -187,6 +222,17 @@ GET /api/state
 → `app/routers/settings_stats.py`（暴露）。
 注意：`domain/` 里不能出现任何数据库调用。
 
+### 场景 D：新增 / 修改交易类型，或调整会计口径
+
+四处必须一起动，漏一处就「静默算错」：
+
+1. `app/db/models.py` 枚举 / 校验（`schemas/contracts.py` 的入参校验）
+2. `app/domain/balances.py::compute_balances_minor` —— **余额加减规则**（`exchange` 走双币种特例）
+3. `app/domain/double_entry.py::build_journal` —— **分录生成**
+4. `app/domain/analytics.py` —— **统计口径**（是否并入收入/支出）
+
+改完跑 `tests/smoke_test.py`（含恒等式断言），并确认 `Δ净资产 = 收入 − 支出 + 汇兑损益` 仍成立。
+
 ---
 
 ## 九、文档索引
@@ -198,8 +244,8 @@ GET /api/state
 | 配置项与环境变量、依赖注入 | [core/README.md](../backend/app/core/README.md) |
 | 数据表结构、金额存储约定、方言适配 | [db/README.md](../backend/app/db/README.md) |
 | 怎么查/增/改数据、仓储基类有哪些方法 | [repositories/README.md](../backend/app/repositories/README.md) |
-| 余额规则、账单周期、分期算法、统计口径 | [domain/README.md](../backend/app/domain/README.md) |
-| 写操作走哪条链、出参为什么不用 Pydantic | [services/README.md](../backend/app/services/README.md) |
+| 余额规则、账单周期、分期算法、统计口径、复式记账与汇兑损益演算 | [domain/README.md](../backend/app/domain/README.md) |
+| 写操作走哪条链、出参为什么不用 Pydantic、汇兑损益怎么被读出来 | [services/README.md](../backend/app/services/README.md) |
 | 入参模型、camelCase 映射、PATCH 语义 | [schemas/README.md](../backend/app/schemas/README.md) |
 | 有哪些接口、路径和状态码 | [routers/README.md](../backend/app/routers/README.md) |
 | 冒烟测试覆盖了什么、怎么跑 | [tests/README.md](../backend/tests/README.md) |

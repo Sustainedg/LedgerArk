@@ -17,9 +17,11 @@ from ..domain.balances import compute_balances_minor, compute_net_worth
 from ..domain.catalog import CATEGORY_PRESETS
 from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label
 from ..domain.installments import due_soon, schedule, summary
-from ..domain.money import from_minor, round2
+from ..domain.money import from_micro, from_minor, round2
 from ..repositories.repos import Repositories
 from . import fx as fx_service
+from . import fx_pnl
+from . import journal as journal_service
 from . import serializers as S
 
 STATE_VERSION = 2
@@ -48,9 +50,32 @@ def currency_symbols(repos: Repositories) -> dict[str, str]:
 
 
 def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
+    """全部账户 + 余额（最小单位）。
+
+    真实账户走交易法（``compute_balances_minor``）；**系统科目必须额外由分录反推** ——
+    收入汇总 / 费用汇总 / 汇兑损益 / 期初权益在任何交易里都不是账户方，
+    交易法算出来恒为 0，表现为「账户页里汇兑损益卡片余额是 0」。
+    两条口径对真实账户给出同一个数，smoke 里有断言。
+    """
     accounts = repos.accounts.list()
     balances = compute_balances_minor(accounts, repos.transactions.list())
+    balances.update(journal_service.system_balances_minor(repos))
     return accounts, balances
+
+
+def _attach_fx(rows: Sequence, fx_by_tx: dict) -> list[dict]:
+    """给兑币交易挂上已实现汇兑损益（``fxAmount``），供流水行 / 最近流水渲染。
+
+    ``/api/state``、``/api/dashboard``、``/api/transactions`` 三处都要挂，
+    否则换个页面看同一笔兑币就是两种呈现。
+    """
+    items = []
+    for row in rows:
+        item = S.transaction_out(row)
+        if row.id in fx_by_tx:
+            item["fxAmount"] = float(fx_by_tx[row.id])
+        items.append(item)
+    return items
 
 
 # ------------------------------------------------------------------
@@ -59,7 +84,7 @@ def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
 @json_safe
 def build_state(repos: Repositories) -> dict:
     accounts, balances_minor = _balances(repos)
-    rates = {c.code: c.rate_micro for c in repos.currencies.list()}
+    rates = rate_map(repos)
     today = dt.date.today()
 
     transactions = repos.transactions.list()
@@ -67,6 +92,8 @@ def build_state(repos: Repositories) -> dict:
     reconciliations = repos.reconciliations.list()
 
     net_worth = compute_net_worth(accounts, balances_minor, rates)
+    # 兑币产生的已实现汇兑损益逐笔附在交易上，供流水行渲染
+    fx_by_tx = fx_pnl.by_source(repos)
     cycles = {
         a.id: {
             **cycle_of(a, today).to_dict(),
@@ -86,16 +113,26 @@ def build_state(repos: Repositories) -> dict:
         "tags": [S.tag_out(t) for t in repos.tags.list()],
         "parties": [S.party_out(p) for p in repos.parties.list()],
         "categories": CATEGORY_PRESETS,
-        "transactions": [S.transaction_out(t) for t in transactions],
+        "transactions": _attach_fx(transactions, fx_by_tx),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],
         "balances": {a.id: float(from_minor(balances_minor.get(a.id, 0))) for a in accounts},
         "netWorth": {k: float(v) for k, v in net_worth.items()},
+        # 折算用的权威汇率（优先当日中间价）。下发给前端是为了让前端展示折算值时
+        # 与后端净资产 / 汇兑损益用同一张表，不再各自读 Currency.rate 造成分叉。
+        "rates": {code: float(from_micro(value)) for code, value in rates.items()},
         "cycles": cycles,
         "counts": {
-            "accounts": len(accounts),
-            "activeAccounts": sum(1 for a in accounts if not a.archived),
+            # 只数真实账户：系统科目另成一类，侧栏「账户 N」不该把它们算进去
+            "accounts": sum(1 for a in accounts if not a.is_system),
+            "activeAccounts": sum(
+                1 for a in accounts if not a.archived and not a.is_system
+            ),
+            "systemAccounts": sum(1 for a in accounts if a.is_system),
             "transactions": len(transactions),
+            # 回收站条数：侧栏「回收站」角标。transactions 已排除软删除，
+            # 两者相加才是库里真实的行数。
+            "trashed": repos.transactions.trashed_count(),
             "installments": len(installments),
             "reconciliations": len(reconciliations),
             "groups": repos.groups.count(),
@@ -119,8 +156,10 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
 
     # ---- 本月 KPI ----
     month_start = today.replace(day=1)
+    month_fx = fx_pnl.totals(repos, date_from=month_start, date_to=today)
     month_summary = analytics.summarize(
-        all_tx, rates, date_from=month_start, date_to=today
+        all_tx, rates, date_from=month_start, date_to=today,
+        fx_gain=month_fx["gain"], fx_loss=month_fx["loss"],
     )
 
     # ---- 近 6 个月趋势 ----
@@ -161,14 +200,16 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
             "month": {
                 **{k: float(v) if isinstance(v, Decimal) else v
                    for k, v in month_summary.items() if k in
-                   ("income", "expense", "net", "incomeCount", "expenseCount")},
+                   ("income", "expense", "net", "incomeCount", "expenseCount",
+                    "fxGain", "fxLoss", "fxNet", "incomeExFx", "expenseExFx")},
                 "label": f"{today.year}-{today.month:02d}",
+                "fxCount": month_fx["count"],
             },
         },
         "monthlyTrend": trend,
         "categoryBreakdown": categories,
         "groupStructure": structure,
-        "recentTransactions": [S.transaction_out(t) for t in recent],
+        "recentTransactions": _attach_fx(recent, fx_pnl.by_source(repos)),
         "todos": todos,
         "alerts": {
             "diffReconciliations": sum(1 for r in reconciliations if r.status == "diff"),
@@ -275,6 +316,8 @@ def build_stats(
     tag_meta = {t.id: (t.name, t.color) for t in repos.tags.list()}
 
     accounts, balances_minor = _balances(repos)
+    # 已实现汇兑损益：口径见 services/fx_pnl.py，读的是 gl_fx 分录行
+    fx = fx_pnl.totals(repos, date_from=start, date_to=end)
 
     return {
         "range": {
@@ -282,7 +325,11 @@ def build_stats(
             "from": start.isoformat() if start else None,
             "to": end.isoformat() if end else None,
         },
-        "summary": analytics.summarize(all_tx, rates, date_from=start, date_to=end),
+        "summary": analytics.summarize(
+            all_tx, rates, date_from=start, date_to=end,
+            fx_gain=fx["gain"], fx_loss=fx["loss"],
+        ),
+        "fx": {**fx, "items": fx_pnl.detail(repos, date_from=start, date_to=end)},
         "trend": analytics.monthly_trend(in_range, rates),
         "categories": analytics.category_breakdown(in_range, rates, kind="expense", top=6),
         "tags": analytics.ranked_breakdown(
@@ -341,13 +388,51 @@ def build_transaction_page(
     rows = repos.transactions.query(filters=filters, limit=size, offset=page * size)
     matched = repos.transactions.list(filters=filters)
 
+    # 筛选后的交易集合自带的汇兑损益 —— 不按日期区间重算，避免与筛选条件打架
+    fx_gain, fx_loss = fx_pnl.for_transactions(repos, matched)
+
     return {
-        "items": [S.transaction_out(t) for t in rows],
+        "items": _attach_fx(rows, fx_pnl.by_source(repos)),
         "total": total,
         "page": page,
         "size": size,
         "pages": pages,
-        "summary": analytics.summarize(matched, rate_map(repos)),
+        "summary": analytics.summarize(
+            matched, rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss
+        ),
+    }
+
+
+# ------------------------------------------------------------------
+# 回收站（软删除的流水）
+# ------------------------------------------------------------------
+@json_safe
+def build_trash_page(
+    repos: Repositories,
+    *,
+    keyword: str | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> dict:
+    """回收站列表 + 分类型笔数。
+
+    与流水列表的关键差别：这里是**唯一**允许读已删除流水的读取路径，
+    必须显式 ``include_deleted`` 才能真正拿到行。
+    """
+    rows = repos.transactions.trashed(keyword=keyword, limit=limit, offset=offset)
+    total = repos.transactions.trashed_count(keyword=keyword)
+
+    by_type: dict[str, int] = {}
+    for row in repos.transactions.trashed(keyword=keyword):
+        by_type[row.type] = by_type.get(row.type, 0) + 1
+
+    return {
+        "items": [S.trash_transaction_out(r) for r in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        #: 按交易类型统计的笔数，供回收站头部展示
+        "byType": by_type,
     }
 
 

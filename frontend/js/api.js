@@ -83,6 +83,8 @@ const API = (() => {
     meta: () => get('/api/meta'),
     dbInfo: () => get('/api/db/info'),
     cyclePreview: (params) => get('/api/meta/cycle-preview', params),
+    /* 兑币折算预览：汇率与折本位币口径与落库一致，仅推算不落库 */
+    fxPreview: (params) => get('/api/meta/fx-preview', params),
 
     /* ---------- 状态 ---------- */
     state: () => get('/api/state'),
@@ -95,6 +97,11 @@ const API = (() => {
     dashboard: () => get('/api/dashboard'),
     stats: (params) => get('/api/stats', params),
     netWorth: () => get('/api/net-worth'),
+    fxPnl: (params) => get('/api/fx-pnl', params),
+
+    /* ---------- 分录（账务口径：试算平衡 / 凭证明细） ---------- */
+    trialBalance: (params) => get('/api/journal/trial-balance', params),
+    journalEntries: (params) => get('/api/journal/entries', params),
 
     /* ---------- 账户 ---------- */
     accounts: (params) => get('/api/accounts', params),
@@ -109,6 +116,13 @@ const API = (() => {
     createTransaction: (body) => post('/api/transactions', body),
     updateTransaction: (id, body) => patch(`/api/transactions/${id}`, body),
     deleteTransaction: (id) => del(`/api/transactions/${id}`),
+    /* 批量删除 = 软删除，进回收站，可恢复。传 { ids } 或 { filter }（filter 优先） */
+    batchDeleteTransactions: (body) => post('/api/transactions/batch-delete', body),
+    /* 回收站 */
+    trash: (params) => get('/api/transactions/trash', params),
+    restoreTransactions: (body) => post('/api/transactions/batch-restore', body),
+    /* 彻底删除，不可恢复；传 { ids } 或 { all: true } */
+    purgeTransactions: (body) => post('/api/transactions/batch-purge', body),
 
     /* ---------- 分组 / 标签 / 对象 / 币种 ---------- */
     groups: () => get('/api/groups'),

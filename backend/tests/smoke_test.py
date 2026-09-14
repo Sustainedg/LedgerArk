@@ -229,6 +229,8 @@ gbp_id = gbp_acc["id"]
 check("英镑账户 nature 为 asset", gbp_acc["nature"] == "asset")
 
 # 换汇：从美元账户换到英镑账户
+_, usd_before = call("GET", "/api/accounts/a_usd", expect=200)
+_, gbp_before = call("GET", f"/api/accounts/{gbp_id}", expect=200)
 _, exch = call("POST", "/api/transactions", {
     "type": "exchange", "accountId": "a_usd", "toAccountId": gbp_id,
     "amount": 100, "currency": "USD", "toAmount": 78,
@@ -239,6 +241,18 @@ check("换汇交易含 toAmount", exch["toAmount"] == 78.0, str(exch["toAmount"]
 check("换汇交易含 rate", abs(exch["rate"] - 7.18) < 0.01, str(exch["rate"]))
 check("换汇交易含 baseAmount", exch["baseAmount"] > 0, str(exch["baseAmount"]))
 print(f"  换汇: {exch['amount']} USD -> {exch['toAmount']} GBP, base={exch['baseAmount']}")
+
+# 换汇必须真正扣减转出账户、增加转入账户（历史上这里漏了 exchange 分支）
+_, usd_after = call("GET", "/api/accounts/a_usd", expect=200)
+_, gbp_after = call("GET", f"/api/accounts/{gbp_id}", expect=200)
+check("换汇后转出账户减少 100 USD",
+      abs((usd_before["balance"] - usd_after["balance"]) - 100) < 0.01,
+      f"{usd_before['balance']} -> {usd_after['balance']}")
+check("换汇后转入账户增加 78 GBP（按转入币种金额，非转出金额）",
+      abs((gbp_after["balance"] - gbp_before["balance"]) - 78) < 0.01,
+      f"{gbp_before['balance']} -> {gbp_after['balance']}")
+print(f"  USD {usd_before['balance']} -> {usd_after['balance']} / "
+      f"GBP {gbp_before['balance']} -> {gbp_after['balance']}")
 
 # 换汇必须跨币种
 _, same_cur = call("POST", "/api/transactions", {
@@ -286,6 +300,203 @@ print(f"  批量写入 {fx_batch['upserted']} 条")
 _, fx_list2 = call("GET", "/api/fx-rates", expect=200)
 check("中间价列表已增长", len(fx_list2) >= 3, str(len(fx_list2)))
 print(f"  中间价记录增至: {len(fx_list2)} 条")
+
+# ==================================================================
+section("7c. 兑币折算预览接口")
+# ==================================================================
+_, pv = call("GET", "/api/meta/fx-preview?fromCurrency=USD&toCurrency=GBP&on=2026-09-13",
+             expect=200)
+check("预览取到当日中间价（USD 7.25）", abs(pv["fromRate"] - 7.25) < 0.01, str(pv["fromRate"]))
+check("预览无中间价时回退币种汇率（GBP 9.12）", abs(pv["toRate"] - 9.12) < 0.01, str(pv["toRate"]))
+check("交叉汇率 = 转出汇率 / 转入汇率",
+      abs(pv["crossRate"] - pv["fromRate"] / pv["toRate"]) < 0.0001,
+      f"cross={pv['crossRate']} 期望={pv['fromRate'] / pv['toRate']:.6f}")
+check("预览回显本位币", pv["baseCurrency"] == "CNY", str(pv["baseCurrency"]))
+
+_, pv2 = call("GET",
+              "/api/meta/fx-preview?fromCurrency=USD&toCurrency=GBP&amount=100&on=2026-09-13",
+              expect=200)
+check("预览折本位币金额 = 金额 × 转出汇率",
+      abs(pv2["baseAmount"] - round(100 * pv["fromRate"], 2)) < 0.01, str(pv2["baseAmount"]))
+check("预览建议转入金额 = 金额 × 交叉汇率",
+      abs(pv2["suggestedToAmount"] - 100 * pv["crossRate"]) < 0.02,
+      str(pv2["suggestedToAmount"]))
+print(f"  1 USD ≈ {pv['crossRate']:.4f} GBP；100 USD 折本位币 {pv2['baseAmount']}，"
+      f"建议转入 {pv2['suggestedToAmount']} GBP")
+
+# 本位币对自己恒为 1，不受中间价表里可能存在的脏数据影响
+_, pv3 = call("GET", "/api/meta/fx-preview?fromCurrency=CNY&toCurrency=USD&on=2026-09-13",
+              expect=200)
+check("本位币对自己恒为 1", abs(pv3["fromRate"] - 1.0) < 1e-9, str(pv3["fromRate"]))
+
+# ==================================================================
+section("7d. 已实现汇兑损益（点差口径 + 并入收支）")
+# ==================================================================
+# 口径：转出腿按交易自带的结算汇率冻结，转入腿按交易日中间价 —— 与净资产估值一致。
+# 早期实现用「账户移动加权平均账面汇率」，会算出与净资产变动符号相反的损益，已废弃。
+_, fxpnl = call("GET", "/api/fx-pnl", expect=200)
+tot = fxpnl["totals"]
+check("汇兑损益明细有记录", tot["count"] >= 1, str(tot["count"]))
+
+_, gbp_pv = call("GET", "/api/meta/fx-preview?fromCurrency=GBP&toCurrency=USD&on=2026-09-13",
+                 expect=200)
+expected_fx = round(78 * gbp_pv["fromRate"] - exch["baseAmount"], 2)
+item = next((r for r in fxpnl["items"] if r["transactionId"] == exch["id"]), None)
+check("明细里能找到 §7 创建的兑币", item is not None)
+check("汇兑损益 = 转入金额折本位币 − 转出金额折本位币",
+      item is not None and abs(item["fxAmount"] - expected_fx) < 0.02,
+      f"实际={item and item['fxAmount']} 期望={expected_fx}")
+check("该笔为汇兑损失（负数）", item is not None and item["fxAmount"] < 0,
+      str(item and item["fxAmount"]))
+print(f"  兑币 {exch['amount']} USD -> {exch['toAmount']} GBP 的汇兑损益：{item['fxAmount']}")
+
+# 不并入收支统计，「支出合计」与「净资产变化」就永远对不上
+_, st = call("GET", "/api/stats?period=all", expect=200)
+s = st["summary"]
+check("统计单列汇兑收益 / 损失", "fxGain" in s and "fxLoss" in s, str(s.get("fxGain")))
+check("汇兑损失已并入支出合计",
+      abs(s["expense"] - (s["expenseExFx"] + s["fxLoss"])) < 0.02,
+      f"{s['expense']} vs {s['expenseExFx']}+{s['fxLoss']}")
+check("汇兑收益已并入收入合计",
+      abs(s["income"] - (s["incomeExFx"] + s["fxGain"])) < 0.02,
+      f"{s['income']} vs {s['incomeExFx']}+{s['fxGain']}")
+check("统计的汇兑损失 = 明细汇总", abs(s["fxLoss"] - tot["loss"]) < 0.02,
+      f"{s['fxLoss']} vs {tot['loss']}")
+
+# 净资产自洽：一次换汇对净资产的贡献，必须恰好等于这笔汇兑损益
+_, nw_before = call("GET", "/api/net-worth", expect=200)
+_, exch2 = call("POST", "/api/transactions", {
+    "type": "exchange", "accountId": "a_usd", "toAccountId": gbp_id,
+    "amount": 50, "toAmount": 30, "date": "2026-09-14", "note": "净资产自洽性校验",
+}, expect=201)
+_, nw_after = call("GET", "/api/net-worth", expect=200)
+_, fxpnl2 = call("GET", "/api/fx-pnl", expect=200)
+item2 = next((r for r in fxpnl2["items"] if r["transactionId"] == exch2["id"]), None)
+delta_nw = nw_after["totals"]["net"] - nw_before["totals"]["net"]
+check("换汇对净资产的贡献 = 该笔汇兑损益",
+      item2 is not None and abs(delta_nw - item2["fxAmount"]) < 0.03,
+      f"Δ净资产={delta_nw:.2f} fxAmount={item2 and item2['fxAmount']}")
+print(f"  Δ净资产 {delta_nw:.2f} == 汇兑损益 {item2['fxAmount']}")
+
+# 历史稳定：改币种中间价不得改写已发生的汇兑损益
+loss_before = fxpnl2["totals"]["loss"]
+call("PATCH", "/api/currencies/USD", {"rate": 7.30}, expect=200)
+_, fxpnl3 = call("GET", "/api/fx-pnl", expect=200)
+call("PATCH", "/api/currencies/USD", {"rate": 7.18}, expect=200)
+check("改转出币种中间价后历史汇兑损益不变",
+      abs(fxpnl3["totals"]["loss"] - loss_before) < 0.02,
+      f"{loss_before} -> {fxpnl3['totals']['loss']}")
+print(f"  改 USD 中间价 7.18 -> 7.30，汇兑损失保持 {fxpnl3['totals']['loss']}")
+
+# ==================================================================
+section("7e. 分录口径（试算平衡 + 系统科目余额）")
+# ==================================================================
+# 背景：账户页的余额是按 transactions 逐笔累加的，只认 account_id / to_account_id；
+# 系统科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益）在任何交易里都不是账户方，
+# 它们只作为分录对手方存在，所以交易法永远算出 0 —— 表现为「汇兑损益卡片余额是 0」。
+# 修法：分录反推 + 期初建账入账，使两条口径对真实账户给出同一个数。
+_, tb = call("GET", "/api/journal/trial-balance", expect=200)
+tbt = tb["totals"]
+check("试算平衡：借方合计 = 贷方合计",
+      abs(tbt["debit"] - tbt["credit"]) < 0.02,
+      f"借={tbt['debit']} 贷={tbt['credit']}")
+check("试算平衡：差额为 0", abs(tbt["diff"]) < 0.02, str(tbt["diff"]))
+check("试算平衡：balanced 标志为真", tb["balanced"] is True)
+print(f"  借方 {tbt['debit']} = 贷方 {tbt['credit']}，差额 {tbt['diff']}")
+
+rows = {r["accountId"]: r for r in tb["rows"]}
+sys_rows = [r for r in tb["rows"] if r["isSystem"]]
+check("试算平衡表含 4 个系统科目", len(sys_rows) == 4, str(len(sys_rows)))
+check("系统科目余额不全为 0",
+      all(abs(r["balance"]) > 0 for r in sys_rows),
+      str({r["name"]: r["balance"] for r in sys_rows}))
+
+# 汇兑损益科目余额必须与 /api/fx-pnl 的净额一致（同一张分录的两个读法）
+_, fxpnl4 = call("GET", "/api/fx-pnl", expect=200)
+check("汇兑损益科目余额 = /api/fx-pnl 净额",
+      abs(rows["gl_fx"]["balance"] - fxpnl4["totals"]["net"]) < 0.02,
+      f"{rows['gl_fx']['balance']} vs {fxpnl4['totals']['net']}")
+print(f"  汇兑损益科目余额 {rows['gl_fx']['balance']} == fx-pnl 净额 {fxpnl4['totals']['net']}")
+
+# 期初权益：账户期初余额入账后才有余额，否则试算平衡只是「每张凭证自平」
+check("期初权益科目有余额（说明期初已入账）",
+      abs(rows["gl_equity"]["balance"]) > 0, str(rows["gl_equity"]["balance"]))
+
+# 账户页系统科目余额 = 试算平衡表里的余额（同口径，两条接口不许分叉）
+_, accs = call("GET", "/api/accounts", expect=200)
+acc_bal = {a["id"]: a["balance"] for a in accs}
+check("账户页系统科目余额 = 试算平衡表余额",
+      all(abs(acc_bal[r["accountId"]] - r["balance"]) < 0.02 for r in sys_rows),
+      str({r["accountId"]: (acc_bal[r["accountId"]], r["balance"]) for r in sys_rows}))
+print("  账户页系统科目：" +
+      " / ".join(f"{r['name']} {acc_bal[r['accountId']]}" for r in sys_rows))
+
+# 真实账户两条口径等价 —— 但只在**本位币账户**上分毫不差：
+#   * 分录的本位币金额按**交易日**汇率冻结（写库那一刻就定了）
+#   * 净资产把外币余额按**当前**中间价重估
+# 两者之差正是**未实现**汇兑重估（体现在净资产里，不进收支），所以外币账户不能直接比。
+# 这也解释了「只算已实现」的口径边界：已实现进收支，未实现只影响净资产。
+_, st2 = call("GET", "/api/state", expect=200)
+base_cur = st2["settings"]["baseCurrency"]
+_, accs = call("GET", "/api/accounts", expect=200)
+
+def _real(rows, cur=None):
+    return [r for r in rows if not r["isSystem"] and (cur is None or r["currency"] == cur)]
+
+tb_base = _real(tb["rows"], base_cur)
+ac_base = _real(accs, base_cur)
+tb_b_assets = sum(r["balance"] for r in tb_base if r["nature"] != "liability")
+tb_b_liab = sum(r["balance"] for r in tb_base if r["nature"] == "liability")
+ac_b_assets = sum(a["balance"] for a in ac_base if a["nature"] != "liability")
+ac_b_liab = sum(a["balance"] for a in ac_base if a["nature"] == "liability")
+check("本位币账户：分录反推资产 = 交易法资产",
+      abs(tb_b_assets - ac_b_assets) < 0.02, f"{tb_b_assets} vs {ac_b_assets}")
+check("本位币账户：分录反推负债 = 交易法负债",
+      abs(tb_b_liab - ac_b_liab) < 0.02, f"{tb_b_liab} vs {ac_b_liab}")
+print(f"  本位币账户两条口径：资产 {tb_b_assets:.2f}/{ac_b_assets:.2f}"
+      f" · 负债 {tb_b_liab:.2f}/{ac_b_liab:.2f}")
+
+# 逐账户核对（本位币账户必须一一相等；外币账户的差额 = 未实现重估，只记录不断言）
+acc_bal = {a["id"]: a["balance"] for a in accs}
+tb_real = _real(tb["rows"])
+mismatch = [r["accountId"] for r in tb_base
+            if abs(acc_bal[r["accountId"]] - r["balance"]) >= 0.02]
+check("本位币账户逐户一致", not mismatch, str(mismatch))
+
+_, nw = call("GET", "/api/net-worth", expect=200)
+nwt = nw["totals"]
+tb_real_net = sum(r["balance"] for r in tb_real if r["nature"] != "liability") \
+    - sum(r["balance"] for r in tb_real if r["nature"] == "liability")
+print(f"  外币账户未实现汇兑重估（设计如此，不入收支）："
+      f"{nwt['net'] - tb_real_net:+.2f}")
+
+# 净资产明细里不该再出现系统科目（否则系统科目余额会被重复计入资产）
+check("净资产明细不含系统科目",
+      all(not a["accountId"].startswith("gl_") for a in nw["accounts"]),
+      str([a["accountId"] for a in nw["accounts"] if a["accountId"].startswith("gl_")]))
+
+# counts：侧栏「账户 N」只数真实账户，系统科目单独计数
+cnt = st2["counts"]
+check("counts.accounts 不含系统科目",
+      cnt["accounts"] == len(tb_real), f"{cnt['accounts']} vs {len(tb_real)}")
+check("counts.systemAccounts = 4", cnt["systemAccounts"] == 4, str(cnt["systemAccounts"]))
+print(f"  真实账户 {cnt['accounts']} 个 + 系统科目 {cnt['systemAccounts']} 个")
+
+# 凭证明细：每张凭证借贷配平，期初建账凭证存在
+_, jr = call("GET", "/api/journal/entries?limit=500", expect=200)
+check("凭证明细：无未配平凭证", jr["unbalanced"] == 0, str(jr["unbalanced"]))
+check("凭证明细：每张凭证 balanced 为真",
+      all(e["balanced"] for e in jr["items"]),
+      str([e["id"] for e in jr["items"] if not e["balanced"]][:5]))
+check("凭证明细：含期初建账凭证",
+      any(e["isOpening"] for e in jr["items"]),
+      str(sum(1 for e in jr["items"] if e["isOpening"])))
+check("凭证明细：单张凭证借方合计 = 贷方合计",
+      all(abs(e["debit"] - e["credit"]) < 0.02 for e in jr["items"]),
+      str([(e["id"], e["debit"], e["credit"]) for e in jr["items"]
+           if abs(e["debit"] - e["credit"]) >= 0.02][:3]))
+print(f"  凭证 {jr['count']} 张（其中期初建账 "
+      f"{sum(1 for e in jr['items'] if e['isOpening'])} 张），未配平 {jr['unbalanced']} 张")
 
 # ==================================================================
 section("8. 业务校验（应被拒绝）")

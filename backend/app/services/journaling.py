@@ -17,18 +17,20 @@ def rebuild_journal(repos: Repositories) -> None:
     accounts = repos.accounts.list()
     transactions = repos.transactions.list()
     base_currency = repos.settings.get_singleton().base_currency
-    rate_map = fx_service.mid_rate_map(repos)
 
     entries = build_journal(
         accounts, transactions,
-        base_currency=base_currency, rate_map=rate_map,
+        base_currency=base_currency,
+        # 汇率的取值口由服务层注入：domain 层因此保持零 IO
+        rate_for=fx_service.rate_for(repos, base_currency),
     )
 
     repos.journal.clear_lines()
     for item in entries:
         entry = repos.journal.create({
             "date": item["date"],
-            "source_type": "transaction",
+            # opening = 期初建账（不对应 transactions 记录）；transaction = 业务流水
+            "source_type": item.get("source_type", "transaction"),
             "source_id": item["source_id"],
             "description": item["description"],
         })

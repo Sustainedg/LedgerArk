@@ -54,6 +54,28 @@ def stats(
     )
 
 
+@analytics_router.get("/fx-pnl", summary="已实现汇兑损益（汇总 + 逐笔明细）")
+def fx_pnl_list(
+    period: str = Query("all", description="month / 3m / year / custom / all"),
+    date_from: str | None = Query(None, alias="from"),
+    date_to: str | None = Query(None, alias="to"),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    from ..services import fx_pnl as fx_pnl_service
+    from ..services.serializers import decimal_payload
+
+    start, end = state.resolve_period(period, _parse_date(date_from), _parse_date(date_to))
+    return decimal_payload({
+        "range": {
+            "period": period,
+            "from": start.isoformat() if start else None,
+            "to": end.isoformat() if end else None,
+        },
+        "totals": fx_pnl_service.totals(repos, date_from=start, date_to=end),
+        "items": fx_pnl_service.detail(repos, date_from=start, date_to=end),
+    })
+
+
 @analytics_router.get("/net-worth", summary="净资产明细")
 def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
     from ..domain.balances import compute_balances_minor, compute_net_worth
@@ -61,7 +83,10 @@ def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
 
     accounts = repos.accounts.list()
     balances = compute_balances_minor(accounts, repos.transactions.list())
-    rates = {c.code: c.rate_micro for c in repos.currencies.list()}
+    # 与分录 / 统计用同一个汇率来源（优先当日中间价），否则两张汇率表一分叉
+    # 「Δ净资产 = 收入 − 支出 + 汇兑损益」这条恒等式就会被破坏
+    rates = state.rate_map(repos)
+    # compute_net_worth 内部跳过系统科目：它们是分录对手方，余额已隐含在真实账户里
     totals = compute_net_worth(accounts, balances, rates)
 
     return {
@@ -75,6 +100,8 @@ def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
                 "balance": float(from_minor(balances.get(a.id, 0))),
             }
             for a in accounts
+            # 净资产明细只列真实账户；系统科目看 /api/journal/trial-balance
+            if not a.is_system
         ],
     }
 

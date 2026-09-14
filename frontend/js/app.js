@@ -24,8 +24,23 @@ let META = null;    // GET /api/meta             静态目录（账户类型 / �
 let DASH = null;    // GET /api/dashboard        总览聚合
 let STATS = null;   // GET /api/stats            统计聚合
 let TXPAGE = null;  // GET /api/transactions     当前页流水
+let FXPAGE = null;  // GET /api/fx-pnl           已实现汇兑损益（明细页）
+let JR_FILTER = { period: 'all' };
+let JRPAGE = null;   // GET /api/journal/entries  凭证明细
+let JRTRIAL = null;  // GET /api/journal/trial-balance 试算平衡表
+let FX_FILTER = { period: 'all' };
+/** 汇兑损益明细默认收起（统计页的那张卡片）。 */
+let fxExpanded = false;
 let RECONS = null;  // GET /api/reconciliations  含所属周期的对账记录
 let INSTS = null;   // GET /api/installments     含还款计划的分期列表
+let TRASH = null;   // GET /api/transactions/trash  回收站列表
+
+/** 批量删除用：勾选的流水 id。只作用于当前一页，换页 / 换筛选条件即清空。 */
+const TX_SEL = new Set();
+/** 回收站里的勾选。 */
+const TRASH_SEL = new Set();
+/** 当前已渲染页面的 id 列表 —— 「全选本页」与「是否全选」判断都靠它。 */
+const PAGE_IDS = { tx: [], trash: [] };
 
 /* ============================================================
  * 二、通用工具（纯展示层）
@@ -45,6 +60,13 @@ const fmtMD = d => {
   const x = new Date(d);
   if (isNaN(x)) return d;
   return `${x.getMonth() + 1}月${x.getDate()}日`;
+};
+/** 日期+时间（回收站要显示「删除于 2026-09-14 12:30」）。 */
+const fmtDateTime = d => {
+  if (!d) return '—';
+  const x = new Date(d);
+  if (isNaN(x)) return String(d);
+  return `${fmtDate(x)} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`;
 };
 const todayStr = () => fmtDate(new Date());
 
@@ -87,12 +109,20 @@ const curByCode = c => DB.currencies.find(x => x.code === c) || { code: c, symbo
 
 const accountType = a => META.accountTypes.find(x => x.v === (a && a.type));
 const isLiability = a => !!(a && accountType(a) && accountType(a).liab);
+/** 系统自动科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益）只参与分录演算，
+ *  不作为用户可选的账户出现在下拉框里。 */
+const isSystemAcc = a => !!(a && a.isSystem);
 
 /** 账户余额：后端算好随快照下发，前端只读取。 */
 const accountBalance = id => num((DB.balances || {})[id]);
 /** 账户当前账单周期：同样由后端下发。 */
 const accountCycle = a => (DB.cycles || {})[a.id] || null;
-const toBase = (amt, code) => num(amt) * num(curByCode(code).rate);
+/* 折算一律用后端下发的权威汇率（DB.rates，优先当日中间价）；
+   币种表里那条 rate 只作兜底，避免前端自己算出一套与净资产不一致的数。 */
+const toBase = (amt, code) => {
+  const rate = num((DB.rates || {})[code]);
+  return num(amt) * (rate || num(curByCode(code).rate));
+};
 
 function fmtMoney(amt, code, showSign) {
   const c = curByCode(code);
@@ -105,6 +135,21 @@ function fmtSigned(amt, code) {
   const c = curByCode(code);
   const sign = amt > 0 ? '+' : (amt < 0 ? '-' : '');
   return `${sign}${c.symbol}${Math.abs(num(amt)).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+/** 带正负号的本位币金额：+¥1,200.00 / -¥46.40 */
+const fmtBaseSigned = amt => fmtSigned(amt, DB.settings.baseCurrency);
+
+/**
+ * 已实现汇兑损益的展示片段。后端一律「正 = 收益、负 = 损失」，前端只负责上色与措辞。
+ * 金额为 0 或缺省时不输出任何内容（按中间价成交本来就没有损益）。
+ */
+function fxPnlTag(value, prefix = '汇兑损益') {
+  if (value === null || value === undefined || value === '') return '';
+  const v = num(value);
+  if (!v) return '';
+  const kind = v > 0 ? 'gain' : 'loss';
+  const label = v > 0 ? '汇兑收益' : '汇兑损失';
+  return `<span class="fx-pnl ${kind}">${prefix ? escapeHtml(prefix) + ' ' : ''}${label} ${fmtBaseSigned(v)}</span>`;
 }
 
 /* ============================================================
@@ -147,6 +192,9 @@ const VIEWS = [
   { v: 'dashboard', lbl: '总览', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   { v: 'accounts', lbl: '账户', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
   { v: 'tx', lbl: '流水', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
+  { v: 'trash', lbl: '回收站', svg: '<path d="M9 3h6l1 2h4v2H4V5h4l1-2zM6 9h12l-1 11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 9zm4 2v9h1v-9h-1zm3 0v9h1v-9h-1z"/>' },
+  { v: 'fx', lbl: '汇兑', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
+  { v: 'journal', lbl: '凭证', svg: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 7h10v2H7zm0 4h10v2H7zm0 4h7v2H7z"/>' },
   { v: 'recon', lbl: '对账', svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
   { v: 'installments', lbl: '分期', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
   { v: 'stats', lbl: '统计', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
@@ -183,6 +231,7 @@ function navBadge(v) {
     const active = DB.installments.filter(i => i.status === 'active').length;
     return active ? active : '';
   }
+  if (v === 'trash') return DB.counts.trashed || '';
   return '';
 }
 
@@ -204,6 +253,19 @@ async function render() {
       case 'tx':
         TXPAGE = await API.transactions(txQuery());
         renderTx(view);
+        break;
+      case 'trash':
+        TRASH = await API.trash({});
+        renderTrash(view);
+        break;
+      case 'fx':
+        FXPAGE = await API.fxPnl(FX_FILTER);
+        renderFx(view);
+        break;
+      case 'journal':
+        JRPAGE = await API.journalEntries(JR_FILTER);
+        JRTRIAL = await API.trialBalance({});
+        renderJournal(view);
         break;
       case 'recon':
         RECONS = await API.reconciliations();
@@ -276,7 +338,7 @@ function optAccounts(selectedId, opts = {}) {
   const used = new Set();
   let html = `<option value="">— 选择账户 —</option>`;
   groups.forEach(g => {
-    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived);
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && !isSystemAcc(a));
     if (!accs.length) return;
     html += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
@@ -286,7 +348,7 @@ function optAccounts(selectedId, opts = {}) {
     });
     html += `</optgroup>`;
   });
-  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived);
+  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && !isSystemAcc(a));
   if (others.length) {
     html += `<optgroup label="未分组">`;
     others.forEach(a => {
@@ -429,38 +491,102 @@ function currencyBarsHTML(rows) {
   }).join('');
 }
 
-/** 单笔流水行 */
-function txRow(t) {
+/** 流水的主标题：兑币用「交易对象名 / 币种对」，其余用「交易对象名 / 分类名」。 */
+function txTitle(t) {
+  const party = partyById(t.partyId);
+  const to = accById(t.toAccountId);
+  const catLabel = ((META.categories[t.type === 'expense' ? 'expense' : 'income']) || [])
+    .find(c => c.v === t.category)?.lbl || t.category;
+  if (t.type === 'exchange') {
+    return party ? party.name : `${t.currency} → ${to ? to.currency : '—'}`;
+  }
+  return party ? party.name : catLabel;
+}
+
+/** 流水标题右侧的徽标：交易类型 + 标签。 */
+function txBadges(t) {
+  const tags = (t.tagIds || []).map(id => tagById(id)).filter(Boolean);
+  return `
+    ${t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
+    ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
+    ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
+    ${tags.slice(0, 3).map(tg => `<span class="chip"><span class="dot" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}`;
+}
+
+/** 流水行的副信息：日期 · 账户（→ 对方账户）· 备注。 */
+function txMetaText(t) {
   const acc = accById(t.accountId);
   const to = accById(t.toAccountId);
-  const party = partyById(t.partyId);
-  const tags = (t.tagIds || []).map(id => tagById(id)).filter(Boolean);
-  let sign = '', amt = num(t.amount);
-  if (t.type === 'expense') sign = '-';
-  else if (t.type === 'income') sign = '+';
-  const catLabel = ((META.categories[t.type === 'expense' ? 'expense' : 'income']) || []).find(c => c.v === t.category)?.lbl || t.category;
+  const isFx = t.type === 'exchange';
+  return `${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}`
+    + ((t.type === 'transfer' || isFx) ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
+    + (t.note ? ' · ' + escapeHtml(t.note) : '');
+}
+
+/** 流水行右侧金额块（含折本位币与兑币汇兑损益标记）。
+    流水页与回收站共用，保证同一笔流水在两处的数字呈现完全一致。 */
+function txAmountHTML(t) {
+  const to = accById(t.toAccountId);
+  const isFx = t.type === 'exchange';
+  const amt = num(t.amount);
+  const sign = t.type === 'expense' ? '-' : t.type === 'income' ? '+' : '';
+  const fxAmount = `${fmtMoney(amt, t.currency)} → ${fmtMoney(num(t.toAmount), to ? to.currency : '')}`;
+
+  return `<div style="text-align:right">
+      ${isFx
+        ? `<div class="amt">${fxAmount}</div>`
+        : `<div class="amt ${t.type === 'expense' ? 'exp' : t.type === 'income' ? 'inc' : ''}">${sign}${fmtMoney(amt, t.currency).replace('-', '')}</div>`}
+      ${t.currency !== DB.settings.baseCurrency
+        ? `<div class="muted small">≈ ${fmtBase(num(t.baseAmount) || toBase(amt, t.currency))}</div>`
+        : ''}
+      ${isFx && num(t.fxAmount) ? `<div style="margin-top:2px">${fxPnlTag(t.fxAmount)}</div>` : ''}
+    </div>`;
+}
+
+/** 单笔流水行。
+    `opts.selectable` 为真时行首带勾选框（仅流水页）。用对象参数而不是布尔值，
+    是为了让 `array.map(txRow)` 这种写法误把下标当参数时也不会出错。 */
+function txRow(t, opts = {}) {
+  const check = opts.selectable
+    ? `<input type="checkbox" class="rowchk" data-sel-row="tx" data-id="${t.id}" ${TX_SEL.has(t.id) ? 'checked' : ''} aria-label="选择该流水">`
+    : '';
 
   return `<div class="row2">
+    ${check}
     <div style="min-width:0;flex:1">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <strong style="font-size:13.5px">${escapeHtml(party ? party.name : catLabel)}</strong>
-        ${t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
-        ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
-        ${tags.slice(0, 3).map(tg => `<span class="chip"><span class="dot" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}
+        <strong style="font-size:13.5px">${escapeHtml(txTitle(t))}</strong>
+        ${txBadges(t)}
       </div>
-      <div class="muted small" style="margin-top:2px">
-        ${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}
-        ${t.type === 'transfer' ? ` → ${escapeHtml(to ? to.name : '—')}` : ''}
-        ${t.note ? ' · ' + escapeHtml(t.note) : ''}
-      </div>
+      <div class="muted small" style="margin-top:2px">${txMetaText(t)}</div>
     </div>
-    <div style="text-align:right">
-      <div class="amt ${t.type === 'expense' ? 'exp' : t.type === 'income' ? 'inc' : ''}">${sign}${fmtMoney(amt, t.currency).replace('-', '')}</div>
-      ${t.currency !== DB.settings.baseCurrency ? `<div class="muted small">≈ ${fmtBase(toBase(amt, t.currency))}</div>` : ''}
-    </div>
+    ${txAmountHTML(t)}
     <div class="row" style="gap:4px">
       <button class="iconbtn" data-act="edit-tx" data-id="${t.id}" title="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>
       <button class="iconbtn" data-act="del-tx" data-id="${t.id}" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+    </div>
+  </div>`;
+}
+
+/** 回收站里的流水行。
+    与 txRow 分开而不是加参数：删除态多一行「删除时间」、按钮换成了
+    「恢复 / 彻底删除」，两者语义不同，硬塞进一个函数会到处是 if。 */
+function trashRow(t) {
+  return `<div class="row2">
+    <input type="checkbox" class="rowchk" data-sel-row="trash" data-id="${t.id}" ${TRASH_SEL.has(t.id) ? 'checked' : ''} aria-label="选择该流水">
+    <div style="min-width:0;flex:1">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <strong style="font-size:13.5px">${escapeHtml(txTitle(t))}</strong>
+        <span class="badge warn">已删除</span>
+        ${txBadges(t)}
+      </div>
+      <div class="muted small" style="margin-top:2px">${txMetaText(t)}</div>
+      <div class="muted small" style="margin-top:2px">删除于 ${escapeHtml(fmtDateTime(t.deletedAt))}</div>
+    </div>
+    ${txAmountHTML(t)}
+    <div class="row" style="gap:4px">
+      <button class="btn sm" data-act="trash-restore" data-id="${t.id}">恢复</button>
+      <button class="btn sm danger" data-act="trash-purge" data-id="${t.id}">彻底删除</button>
     </div>
   </div>`;
 }
@@ -587,7 +713,7 @@ function renderDashboard(view) {
         <button class="btn sm right" data-nav="tx">查看全部流水 →</button>
       </div>
       ${d.recentTransactions.length
-        ? `<div class="list-card">${d.recentTransactions.map(txRow).join('')}</div>`
+        ? `<div class="list-card">${d.recentTransactions.map(t => txRow(t)).join('')}</div>`
         : '<div class="empty">暂无交易</div>'}
     </div>
   `;
@@ -647,7 +773,7 @@ function renderAccountList() {
       <div class="grid grid-3" style="padding:8px 0 16px">${accs.map(accCardHTML).join('')}</div>
     </div>`;
   }
-  const ungrouped = DB.accounts.filter(a => !a.groupId && !a.archived);
+  const ungrouped = DB.accounts.filter(a => !a.groupId && !a.archived && !isSystemAcc(a));
   if (ungrouped.length) {
     const sum = ungrouped.reduce((a, x) => a + toBase(accountBalance(x.id), x.currency), 0);
     html += `<div class="group-detail" open>
@@ -658,6 +784,20 @@ function renderAccountList() {
         <span class="right"><strong>${fmtBase(sum)}</strong></span>
       </summary>
       <div class="grid grid-3" style="padding:8px 0 16px">${ungrouped.map(accCardHTML).join('')}</div>
+    </div>`;
+  }
+  /* 系统科目单独成组：它们是分录的对手方（余额由分录反推），
+     不是用户持有的账户，因此**不计入任何余额合计**，也不给编辑 / 对账入口。 */
+  const sysAccs = DB.accounts.filter(a => isSystemAcc(a) && !a.archived);
+  if (sysAccs.length) {
+    html += `<div class="group-detail" open>
+      <summary>
+        <span class="bar" style="background:#6b7280"></span>
+        <strong>系统科目</strong>
+        <span class="muted small">${sysAccs.length} 个 · 分录对手方</span>
+        <span class="right muted small">不计入净资产</span>
+      </summary>
+      <div class="grid grid-3" style="padding:8px 0 16px">${sysAccs.map(accCardHTML).join('')}</div>
     </div>`;
   }
   const archived = DB.accounts.filter(a => a.archived);
@@ -674,11 +814,13 @@ function renderAccountList() {
 function accCardHTML(a) {
   const bal = accountBalance(a.id);
   const t = accountType(a);
+  const isSys = !!a.isSystem;
   const isFore = a.currency !== DB.settings.baseCurrency;
   const baseBal = toBase(bal, a.currency);
   const lastRecon = DB.reconciliations.filter(r => r.accountId === a.id).sort((x, y) => y.date.localeCompare(x.date))[0];
   const cur = accountCycle(a);
   const cycleLabel = cur ? cur.label : '每月 1 日 → 月底';
+  if (isSys) { return sysAccCardHTML(a, bal, t); }
   return `<div class="acc-card">
     <div class="head">
       <div class="acc-ico" style="background:${t ? t.clr : '#737b95'}">${a.icon || (t ? t.lbl[0] : '账')}</div>
@@ -715,6 +857,40 @@ function accCardHTML(a) {
   </div>`;
 }
 
+/** 四个系统科目的余额含义（正 / 负都按「科目余额方向」显示）。 */
+const SYS_ACC_HINT = {
+  gl_income: '累计收入汇总 · 贷方余额，已计入总览与统计的收入',
+  gl_expense: '累计支出汇总 · 借方余额，已计入总览与统计的支出',
+  gl_fx: '累计已实现汇兑损益 · 正 = 净收益，负 = 净损失',
+  gl_equity: '各账户期初余额的对方科目（净资产里的自有部分）',
+};
+
+/** 系统科目卡片：只读。它们是分录对手方，不给编辑 / 归档 / 对账 / 记一笔入口。 */
+function sysAccCardHTML(a, bal, t) {
+  const isFore = a.currency !== DB.settings.baseCurrency;
+  const hint = SYS_ACC_HINT[a.id] || '系统自动科目，由分录演算';
+  return `<div class="acc-card">
+    <div class="head">
+      <div class="acc-ico" style="background:${t ? t.clr : '#6b7280'}">${a.icon || (t ? t.lbl[0] : '系')}</div>
+      <div style="min-width:0;flex:1">
+        <div class="name">${escapeHtml(a.name)}</div>
+        <div class="sub">${t ? t.lbl : a.type} · ${a.currency}</div>
+        <div class="muted small" style="margin-top:3px">
+          <span class="badge" style="font-size:10.5px;padding:1px 7px">系统科目</span>
+        </div>
+      </div>
+    </div>
+    <div class="between" style="align-items:flex-end">
+      <div>
+        <div class="muted small">余额${isFore ? `（${a.currency}）` : ''}</div>
+        <div class="bal ${bal < 0 ? 'neg' : ''}">${fmtMoney(bal, a.currency)}</div>
+        ${isFore ? `<div class="meta">≈ ${fmtBase(toBase(bal, a.currency))}</div>` : ''}
+      </div>
+    </div>
+    <div class="muted small" style="margin-top:10px;line-height:1.5">${escapeHtml(hint)}</div>
+  </div>`;
+}
+
 /* ============================================================
  * 十、视图：流水（筛选与分页均由后端完成）
  * ============================================================ */
@@ -722,6 +898,15 @@ const TX_FILTER = { type: '', accountId: '', tagIds: [], partyId: '', currency: 
 const TX_PAGE_SIZE = 50;
 
 function txQuery() {
+  return {
+    ...txFilterBody(),
+    page: TX_FILTER.page,
+    size: TX_PAGE_SIZE,
+  };
+}
+
+/** 只含筛选条件的请求体，供「删除筛选结果」复用同一套条件（不带分页）。 */
+function txFilterBody() {
   return {
     type: TX_FILTER.type || undefined,
     accountId: TX_FILTER.accountId || undefined,
@@ -732,12 +917,11 @@ function txQuery() {
     q: TX_FILTER.q || undefined,
     from: TX_FILTER.from || undefined,
     to: TX_FILTER.to || undefined,
-    page: TX_FILTER.page,
-    size: TX_PAGE_SIZE,
   };
 }
 
 function renderTx(view) {
+  TX_SEL.clear();
   view.innerHTML = `
     <div class="between" style="margin-bottom:14px">
       <div class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围筛选。</div>
@@ -751,6 +935,7 @@ function renderTx(view) {
           <option value="expense">支出</option>
           <option value="income">收入</option>
           <option value="transfer">转账</option>
+          <option value="exchange">兑币</option>
         </select>
       </div>
       <div class="field compact">
@@ -786,6 +971,9 @@ function renderTx(view) {
         <input class="input" id="flt-q" placeholder="备注 / 标签 / 交易对象">
       </div>
       <button class="btn" id="flt-reset">重置</button>
+      <button class="btn danger" data-act="tx-del-filtered" title="删除当前筛选条件下的全部流水（进回收站）">
+        删除筛选结果
+      </button>
     </div>
 
     <div id="tx-summary"></div>
@@ -812,11 +1000,14 @@ function renderTx(view) {
       TX_FILTER.to = $('#flt-to').value;
       TX_FILTER.q = $('#flt-q').value.trim();
       TX_FILTER.page = 0;
+      // 换筛选条件后原来的勾选可能已经不在结果里，清空避免删到看不见的行
+      TX_SEL.clear();
       await refreshTxList();
     }, 220));
   });
   $('#flt-reset').addEventListener('click', async () => {
     Object.assign(TX_FILTER, { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', q: '', from: '', to: '', page: 0 });
+    TX_SEL.clear();
     await refreshTxList();
   });
 
@@ -847,11 +1038,15 @@ function paintTxSummary() {
 function paintTxList() {
   const list = $('#tx-list');
   if (!list || !TXPAGE) return;
+  PAGE_IDS.tx = TXPAGE.items.map(t => t.id);
+
   if (!TXPAGE.items.length) {
+    PAGE_IDS.tx = [];
     list.innerHTML = '<div class="empty" style="border:0;background:transparent">没有匹配的交易</div>';
     return;
   }
-  let h = '<div class="list-card">' + TXPAGE.items.map(txRow).join('') + '</div>';
+  let h = selBarHTML('tx', `全选本页（${PAGE_IDS.tx.length}）`);
+  h += '<div class="list-card">' + TXPAGE.items.map(t => txRow(t, { selectable: true })).join('') + '</div>';
   if (TXPAGE.pages > 1) {
     h += `<div class="between" style="padding:10px;border-top:1px solid var(--border)">
       <span class="muted small">第 ${TXPAGE.page + 1} / ${TXPAGE.pages} 页 · 共 ${TXPAGE.total} 笔</span>
@@ -862,14 +1057,110 @@ function paintTxList() {
     </div>`;
   }
   list.innerHTML = h;
+  syncSelUi('tx');
   if (TXPAGE.pages > 1) {
-    $('#tx-prev').onclick = async () => { TX_FILTER.page--; await refreshTxList(); };
-    $('#tx-next').onclick = async () => { TX_FILTER.page++; await refreshTxList(); };
+    // 翻页后本页内容全变，勾选一并清掉（勾选只作用于当前页）
+    $('#tx-prev').onclick = async () => { TX_FILTER.page--; TX_SEL.clear(); await refreshTxList(); };
+    $('#tx-next').onclick = async () => { TX_FILTER.page++; TX_SEL.clear(); await refreshTxList(); };
   }
 }
 
 /* ============================================================
- * 十一、视图：对账
+ * 十一、批量勾选（流水页 / 回收站共用）
+ * ------------------------------------------------------------
+ * 勾选只作用于「当前已渲染的一页」：换页、改筛选条件、任何一次写操作
+ * 之后都会清空。这样「已选 N 笔」永远等于页面上看得见的那 N 行，
+ * 不会出现「删掉了看不见的行」。
+ * ============================================================ */
+const selSet = scope => (scope === 'trash' ? TRASH_SEL : TX_SEL);
+
+/** 勾选工具条。scope = 'tx' | 'trash'。 */
+function selBarHTML(scope, allLabel) {
+  const n = selSet(scope).size;
+  const isTx = scope === 'tx';
+  return `<div class="selbar" data-selbar="${scope}">
+    <label class="chk"><input type="checkbox" data-sel-all="${scope}"> ${escapeHtml(allLabel)}</label>
+    <span class="muted small">已选 <strong data-sel-count="${scope}">${n}</strong> 笔</span>
+    <div class="row" style="gap:6px;margin-left:auto">
+      <button class="btn sm" data-act="${isTx ? 'tx-sel-clear' : 'trash-sel-clear'}" data-needs-sel>取消选择</button>
+      ${isTx ? '' : '<button class="btn sm" data-act="trash-restore-sel" data-needs-sel>恢复选中</button>'}
+      <button class="btn sm danger" data-act="${isTx ? 'tx-batch-delete' : 'trash-purge-sel'}" data-needs-sel>${isTx ? '删除选中' : '彻底删除选中'}</button>
+    </div>
+  </div>`;
+}
+
+/** 同步勾选相关 UI：计数、按钮可用性、行勾选框、全选框三态。 */
+function syncSelUi(scope) {
+  const sel = selSet(scope);
+  const ids = PAGE_IDS[scope] || [];
+  const bar = document.querySelector(`[data-selbar="${scope}"]`);
+  if (!bar) return;
+
+  bar.querySelectorAll(`[data-sel-count="${scope}"]`).forEach(el => { el.textContent = sel.size; });
+  bar.querySelectorAll('[data-needs-sel]').forEach(b => { b.disabled = sel.size === 0; });
+
+  document.querySelectorAll(`input[data-sel-row="${scope}"]`).forEach(box => {
+    box.checked = sel.has(box.dataset.id);
+  });
+
+  const all = bar.querySelector(`[data-sel-all="${scope}"]`);
+  if (all) {
+    const picked = ids.filter(x => sel.has(x)).length;
+    all.checked = ids.length > 0 && picked === ids.length;
+    // 半选状态让用户一眼看出「本页没选全」
+    all.indeterminate = picked > 0 && picked < ids.length;
+  }
+}
+
+/* ============================================================
+ * 十二、视图：回收站
+ * ============================================================ */
+function renderTrash(view) {
+  TRASH_SEL.clear();
+  const t = TRASH || { items: [], total: 0, byType: {} };
+  const bt = t.byType || {};
+
+  view.innerHTML = `
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">删除的流水先进入回收站：不再计入余额、统计与复式分录，可随时恢复；彻底删除后无法找回。</div>
+      <button class="btn danger" data-act="trash-clear" ${t.total ? '' : 'disabled'}>清空回收站</button>
+    </div>
+
+    <div class="grid grid-3" style="margin-bottom:10px">
+      <div class="kpi"><div class="label">回收站</div><div class="v">${t.total}</div><div class="sub">笔已删除流水</div></div>
+      <div class="kpi exp"><div class="label">其中支出</div><div class="v">${bt.expense || 0}</div><div class="sub">笔</div></div>
+      <div class="kpi inc"><div class="label">其中收入</div><div class="v">${bt.income || 0}</div><div class="sub">笔</div></div>
+    </div>
+
+    <div id="trash-list" class="card" style="padding:0"></div>
+  `;
+  paintTrashList();
+}
+
+function paintTrashList() {
+  const list = $('#trash-list');
+  if (!list || !TRASH) return;
+  PAGE_IDS.trash = TRASH.items.map(t => t.id);
+
+  if (!TRASH.items.length) {
+    PAGE_IDS.trash = [];
+    list.innerHTML = '<div class="empty" style="border:0;background:transparent">回收站是空的</div>';
+    return;
+  }
+
+  let h = selBarHTML('trash', `全选（${PAGE_IDS.trash.length}）`);
+  h += '<div class="list-card">' + TRASH.items.map(t => trashRow(t)).join('') + '</div>';
+  if (TRASH.total > TRASH.items.length) {
+    h += `<div class="between" style="padding:10px;border-top:1px solid var(--border)">
+      <span class="muted small">仅显示最近 ${TRASH.items.length} / ${TRASH.total} 笔，可先彻底删除已显示的再继续</span>
+    </div>`;
+  }
+  list.innerHTML = h;
+  syncSelUi('trash');
+}
+
+/* ============================================================
+ * 十三、视图：对账
  * ============================================================ */
 function renderRecon(view) {
   view.innerHTML = `
@@ -902,7 +1193,8 @@ function renderRecon(view) {
 }
 
 function reconStatusHTML() {
-  const accs = DB.accounts.filter(a => !a.archived);
+  // 对账只针对真实账户：系统科目没有银行/平台账单可对
+  const accs = DB.accounts.filter(a => !a.archived && !isSystemAcc(a));
   if (!accs.length) return '<div class="empty">暂无账户</div>';
   const rows = accs.map(a => {
     const last = RECONS.filter(r => r.accountId === a.id).sort((x, y) => y.date.localeCompare(x.date))[0];
@@ -1052,6 +1344,15 @@ function renderStats(view) {
 
     <div class="grid grid-4" id="stat-kpi" style="margin-bottom:14px"></div>
 
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h">
+        <h3>汇兑损益（已实现）</h3>
+        <span class="muted small">已并入上方收入 / 支出</span>
+        <button class="btn ghost small" id="stat-fx-toggle" type="button">展开明细</button>
+      </div>
+      <div id="stat-fx"></div>
+    </div>
+
     <div class="grid grid-2" style="margin-bottom:14px">
       <div class="card">
         <div class="card-h"><h3>收支趋势（按月）</h3></div>
@@ -1094,20 +1395,36 @@ function renderStats(view) {
       paintStats();
     } catch (err) { handleError(err); }
   }));
+  $('#stat-fx-toggle').addEventListener('click', () => {
+    fxExpanded = !fxExpanded;
+    syncFxToggle();
+  });
   paintStats();
+}
+
+/** 统计页「汇兑损益」卡片的展开按钮与明细列表状态同步；无记录时隐藏按钮。 */
+function syncFxToggle() {
+  const btn = $('#stat-fx-toggle');
+  const list = $('#stat-fx-list');
+  if (btn) btn.hidden = !list;
+  if (btn) btn.textContent = fxExpanded ? '收起明细' : '展开明细';
+  if (list) list.hidden = !fxExpanded;
 }
 
 function paintStats() {
   const s = STATS;
   const sum = s.summary;
 
+  const fxSum = { gain: num(sum.fxGain), loss: num(sum.fxLoss) };
   $('#stat-kpi').innerHTML = `
-    <div class="kpi inc"><div class="label">收入</div><div class="v">${fmtBase(sum.income)}</div><div class="sub">${sum.incomeCount} 笔</div></div>
-    <div class="kpi exp"><div class="label">支出</div><div class="v">${fmtBase(sum.expense)}</div><div class="sub">${sum.expenseCount} 笔</div></div>
+    <div class="kpi inc"><div class="label">收入</div><div class="v">${fmtBase(sum.income)}</div><div class="sub">${sum.incomeCount} 笔${fxSum.gain ? ` · 含汇兑收益 ${fmtBase(fxSum.gain)}` : ''}</div></div>
+    <div class="kpi exp"><div class="label">支出</div><div class="v">${fmtBase(sum.expense)}</div><div class="sub">${sum.expenseCount} 笔${fxSum.loss ? ` · 含汇兑损失 ${fmtBase(fxSum.loss)}` : ''}</div></div>
     <div class="kpi net"><div class="label">结余</div><div class="v">${fmtBase(sum.net)}</div><div class="sub">${sum.net > 0 ? '储蓄' : '超支'}</div></div>
     <div class="kpi"><div class="label">日均支出</div><div class="v">${fmtBase(sum.dailyAvgExpense)}</div><div class="sub">按 ${sum.days} 天计</div></div>
   `;
 
+  $('#stat-fx').innerHTML = fxPanelHTML(s.fx || {});
+  syncFxToggle();
   $('#stat-trend').innerHTML = trendChartSVG(s.trend);
   $('#stat-cat').innerHTML = donutHTML(s.categories, 'expense', '区间内没有支出');
   $('#stat-tags').innerHTML = rankedBarsHTML(s.tags, '没有标签数据');
@@ -1116,8 +1433,218 @@ function paintStats() {
   $('#stat-curs').innerHTML = currencyBarsHTML(s.currencies);
 }
 
+/**
+ * 汇兑损益面板：区间汇总 + 逐笔明细。
+ * 数字全部由后端算好（GET /api/stats 的 fx 块 / GET /api/fx-pnl），前端只渲染。
+ */
+function fxPanelHTML(fx, { listId = 'stat-fx-list', collapsed = fxExpanded } = {}) {
+  /* /api/fx-pnl 返回 {range, totals, items}；/api/stats 的 fx 块是扁平的，两种都认 */
+  const t = fx.totals || fx || {};
+  const count = num(t.count);
+  if (!count) return '<div class="empty">区间内还没有兑币记录</div>';
+
+  const gain = num(t.gain), loss = num(t.loss), net = num(t.net);
+  const rows = (fx.items || []).map(r => `
+    <div class="row2">
+      <div style="min-width:0;flex:1">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <strong style="font-size:13.5px">${escapeHtml(r.fromCurrency)} → ${escapeHtml(r.toCurrency)}</strong>
+          <span class="badge fx">兑币</span>
+        </div>
+        <div class="muted small" style="margin-top:2px">
+          ${fmtDate(r.date)} · ${escapeHtml(r.fromAccountName || '—')} → ${escapeHtml(r.toAccountName || '—')}
+          ${r.note ? ' · ' + escapeHtml(r.note) : ''}
+        </div>
+      </div>
+      <div style="text-align:right">
+        <div class="amt">${fmtMoney(num(r.amount), r.fromCurrency)} → ${fmtMoney(num(r.toAmount), r.toCurrency)}</div>
+        <div class="muted small">≈ ${fmtBase(num(r.baseAmount))}</div>
+      </div>
+      <div style="text-align:right;min-width:130px">${fxPnlTag(r.fxAmount)}</div>
+    </div>`).join('');
+
+  return `
+    <div class="row" style="gap:26px;flex-wrap:wrap;margin-bottom:10px">
+      <div><div class="muted small">汇兑收益</div><div class="fx-pnl gain" style="font-size:15px">${fmtBase(gain)}</div></div>
+      <div><div class="muted small">汇兑损失</div><div class="fx-pnl loss" style="font-size:15px">${fmtBase(loss)}</div></div>
+      <div><div class="muted small">净额</div><div class="fx-pnl ${net > 0 ? 'gain' : net < 0 ? 'loss' : ''}" style="font-size:15px">${fmtBaseSigned(net)}</div></div>
+      <div><div class="muted small">兑币笔数</div><div style="font-size:15px">${count}</div></div>
+    </div>
+    <div class="list-card" id="${listId}" ${collapsed ? 'hidden' : ''}>${rows}</div>
+  `;
+}
+
 /* ============================================================
- * 十四、视图：设置
+ * 十四、视图：汇兑（已实现汇兑损益明细）
+ * ============================================================ */
+const FX_PERIODS = [
+  { p: 'all', lbl: '全部' },
+  { p: 'year', lbl: '本年' },
+  { p: '3m', lbl: '近 3 月' },
+  { p: 'month', lbl: '本月' },
+];
+
+function fxRangeLabel(range) {
+  if (!range || !range.from) return '全部时间';
+  return `${range.from} ~ ${range.to || '今天'}`;
+}
+
+function renderFx(view) {
+  const d = FXPAGE || { range: {}, totals: {}, items: [] };
+  view.innerHTML = `
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small" style="max-width:560px">
+        兑币产生的<b>已实现</b>汇兑损益：转出腿按成交时的结算汇率（写库即冻结）、转入腿按交易日中间价折算，
+        差额计入汇兑损益并已并入统计页的收入 / 支出。外币持仓的未实现浮盈浮亏不在此列。
+      </div>
+      <div class="seg" id="fx-period">
+        ${FX_PERIODS.map(x => `<button data-p="${x.p}" class="${x.p === FX_FILTER.period ? 'active' : ''}">${x.lbl}</button>`).join('')}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>汇兑损益明细</h3><span class="muted small" id="fx-range">${fxRangeLabel(d.range)}</span></div>
+      <div id="fx-panel">${fxPanelHTML(d, { listId: 'fx-detail-list', collapsed: false })}</div>
+    </div>
+  `;
+  $$('#fx-period button').forEach(b => b.addEventListener('click', async () => {
+    FX_FILTER.period = b.dataset.p;
+    $$('#fx-period button').forEach(x => x.classList.toggle('active', x === b));
+    try {
+      FXPAGE = await API.fxPnl(FX_FILTER);
+      $('#fx-panel').innerHTML = fxPanelHTML(FXPAGE, { listId: 'fx-detail-list', collapsed: false });
+      const label = $('#fx-range');
+      if (label) label.textContent = fxRangeLabel(FXPAGE.range);
+    } catch (err) { handleError(err); }
+  }));
+}
+
+/* ============================================================
+ * 十五、视图：凭证（试算平衡 + 分录明细）
+ * ============================================================ */
+const JR_PERIODS = [
+  { p: 'all', lbl: '全部' },
+  { p: 'year', lbl: '本年' },
+  { p: '3m', lbl: '近 3 月' },
+  { p: 'month', lbl: '本月' },
+];
+
+function trialBalancedBadge(tb) {
+  const totals = (tb && tb.totals) || {};
+  if (!tb) return '<span class="muted small">未加载</span>';
+  return tb.balanced
+    ? '<span class="fx-pnl gain">借贷平衡</span>'
+    : `<span class="fx-pnl loss">不平衡 · 差额 ${fmtBaseSigned(num(totals.diff))}</span>`;
+}
+
+function trialBalanceRows(tb) {
+  const rows = (tb && tb.rows) || [];
+  if (!rows.length) return '<div class="row2"><div class="meta muted">暂无分录</div></div>';
+  return rows.map(r => `
+    <div class="row2">
+      <div class="meta">
+        <strong style="font-size:13.5px">${escapeHtml(r.name)}</strong>
+        ${r.isSystem ? '<span class="badge" style="margin-left:6px">系统</span>' : ''}
+        <div class="muted small">${escapeHtml(r.nature || '—')} · ${escapeHtml(r.currency || '—')}</div>
+      </div>
+      <div style="min-width:96px;text-align:right;font-variant-numeric:tabular-nums" class="muted small">${fmtBase(r.debit)}</div>
+      <div style="min-width:96px;text-align:right;font-variant-numeric:tabular-nums" class="muted small">${fmtBase(r.credit)}</div>
+      <div style="min-width:112px;text-align:right;font-variant-numeric:tabular-nums"><strong>${fmtBaseSigned(r.balance)}</strong></div>
+    </div>`).join('');
+}
+
+function voucherHTML(e) {
+  const lines = (e.lines || []).map(l => `
+    <div class="muted small" style="display:flex;gap:8px;font-variant-numeric:tabular-nums">
+      <span style="min-width:26px">${l.direction === 'debit' ? '借' : '贷'}</span>
+      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(l.accountName)}</span>
+      <span style="min-width:96px;text-align:right">${escapeHtml(l.currency)} ${num(l.amount).toFixed(2)}</span>
+      <span style="min-width:100px;text-align:right">${fmtBaseSigned(l.baseSigned)}</span>
+    </div>`).join('');
+  return `
+    <div class="row2">
+      <div class="meta">
+        <strong style="font-size:13.5px">${escapeHtml(e.description || '(无摘要)')}</strong>
+        <span class="badge" style="margin-left:6px">${e.isOpening ? '期初建账' : '流水'}</span>
+        <div class="muted small">${e.date}</div>
+        <div style="margin-top:6px;display:grid;gap:3px">${lines}</div>
+      </div>
+      <div style="min-width:124px;text-align:right;font-variant-numeric:tabular-nums">
+        <div class="muted small">借 ${fmtBase(e.debit)}</div>
+        <div class="muted small">贷 ${fmtBase(e.credit)}</div>
+        <div>${e.balanced ? '' : '<span class="fx-pnl loss">未配平</span>'}</div>
+      </div>
+    </div>`;
+}
+
+function journalListHTML(page) {
+  const items = (page && page.items) || [];
+  return items.length
+    ? items.map(voucherHTML).join('')
+    : '<div class="row2"><div class="meta muted">该区间没有凭证</div></div>';
+}
+
+function journalCountHTML(page) {
+  const n = (page && page.count) || 0;
+  const bad = (page && page.unbalanced) || 0;
+  return bad
+    ? `${n} 张 · <span class="fx-pnl loss">${bad} 张未配平</span>`
+    : `${n} 张 · 全部配平`;
+}
+
+function renderJournal(view) {
+  const tb = JRTRIAL;
+  const totals = (tb && tb.totals) || {};
+  view.innerHTML = `
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small" style="max-width:620px">
+        这里是<b>账务口径</b>：每笔业务生成一张复式凭证，借贷必须相等；账户的期初余额也已入账
+        （对方科目「期初权益」），因此全账借方合计恒等于贷方合计。
+        账户页里的系统科目余额就是从这里反推的。
+      </div>
+      <div class="seg" id="jr-period">
+        ${JR_PERIODS.map(x => `<button data-p="${x.p}" class="${x.p === JR_FILTER.period ? 'active' : ''}">${x.lbl}</button>`).join('')}
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h">
+        <h3>试算平衡表</h3>
+        <span class="muted small">借 ${fmtBase(totals.debit)} · 贷 ${fmtBase(totals.credit)} · ${trialBalancedBadge(tb)}</span>
+      </div>
+      <div class="list-card">
+        <div class="row2" style="color:var(--muted);font-weight:500">
+          <div class="meta">科目</div>
+          <div style="min-width:96px;text-align:right">借方合计</div>
+          <div style="min-width:96px;text-align:right">贷方合计</div>
+          <div style="min-width:112px;text-align:right">余额</div>
+        </div>
+        ${trialBalanceRows(tb)}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h3>凭证明细</h3>
+        <span class="muted small" id="jr-range">${journalCountHTML(JRPAGE)}</span>
+      </div>
+      <div class="list-card" id="jr-list">${journalListHTML(JRPAGE)}</div>
+    </div>
+  `;
+  $$('#jr-period button').forEach(b => b.addEventListener('click', async () => {
+    JR_FILTER.period = b.dataset.p;
+    $$('#jr-period button').forEach(x => x.classList.toggle('active', x === b));
+    try {
+      JRPAGE = await API.journalEntries(JR_FILTER);
+      const list = $('#jr-list');
+      const label = $('#jr-range');
+      if (list) list.innerHTML = journalListHTML(JRPAGE);
+      if (label) label.innerHTML = journalCountHTML(JRPAGE);
+    } catch (err) { handleError(err); }
+  }));
+}
+
+/* ============================================================
+ * 十六、视图：设置
  * ============================================================ */
 function renderSettings(view) {
   const wp = DB.settings.wallpaper || { id: 'none' };
@@ -1322,18 +1849,52 @@ function renderSettings(view) {
 }
 
 /* ============================================================
- * 十五、模态表单
+ * 十七、模态表单
  * ============================================================ */
+
+/* 兑币金额/汇率的展示精度：金额 2 位、成交汇率 6 位 */
+const amt2 = x => Math.round(num(x) * 100) / 100;
+const rate6 = x => Math.round(num(x) * 1e6) / 1e6;
+
+/** 兑币的默认账户对：优先沿用给定账户，否则取第一个未归档账户，
+ *  再挑一个币种不同的账户作为转入方（兑币要求两边币种不同）。 */
+function pickFxPair(preferId, preferToId) {
+  const live = DB.accounts.filter(a => !a.archived && !isSystemAcc(a));
+  const from = live.find(a => a.id === preferId) || live[0] || null;
+  const differs = a => a && from && a.id !== from.id && a.currency !== from.currency;
+  const to = live.find(a => a.id === preferToId && differs(a)) || live.find(differs) || null;
+  return { accountId: from ? from.id : '', toAccountId: to ? to.id : '' };
+}
+
 function openTxForm(id, preset = {}) {
   const t = id ? DB.transactions.find(x => x.id === id) : null;
+  const fxPair = pickFxPair(preset.accountId, preset.toAccountId);
   const data = t ? { ...t } : {
     type: preset.type || 'expense',
     accountId: preset.accountId || (DB.accounts[0]?.id || ''),
-    toAccountId: '',
-    amount: '', currency: DB.settings.baseCurrency, date: todayStr(),
-    category: 'other', partyId: '', tagIds: [], note: '',
+    toAccountId: preset.toAccountId || '',
+    amount: preset.amount ?? '', toAmount: preset.toAmount ?? '',
+    currency: preset.currency || DB.settings.baseCurrency, date: preset.date || todayStr(),
+    category: preset.category || 'other', partyId: preset.partyId || '',
+    tagIds: preset.tagIds || [], note: preset.note || '',
   };
   const isTransfer = data.type === 'transfer';
+  const isExchange = data.type === 'exchange';
+
+  /* 兑币新建时自动配一对币种不同的账户；编辑时沿用流水自带的账户 */
+  if (isExchange && !t) {
+    data.accountId = fxPair.accountId || data.accountId;
+    data.toAccountId = fxPair.toAccountId;
+  }
+
+  /* 「成交汇率」是转出→转入的交叉汇率，纯前端联动字段，不落库。
+     编辑时不能用后端的 t.rate —— 那是「转出币种→本位币」的结算汇率，语义不同，
+     只能由 转入金额 / 转出金额 反推。 */
+  const fxRateVal = !isExchange ? '' : (preset.fxRate ?? (
+    t && num(t.amount) > 0 && num(t.toAmount) > 0
+      ? String(rate6(num(t.toAmount) / num(t.amount)))
+      : ''
+  ));
 
   openModal({
     title: t ? '编辑交易' : '记一笔',
@@ -1342,7 +1903,26 @@ function openTxForm(id, preset = {}) {
         <button data-t="expense" class="${data.type === 'expense' ? 'active exp' : ''}">支出</button>
         <button data-t="income"  class="${data.type === 'income' ? 'active inc' : ''}">收入</button>
         <button data-t="transfer" class="${data.type === 'transfer' ? 'active transfer' : ''}">转账</button>
+        <button data-t="exchange" class="${data.type === 'exchange' ? 'active exchange' : ''}">兑币</button>
       </div>
+      ${isExchange ? `
+      <div class="grid grid-2">
+        <div class="field"><label>转出账户</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
+        <div class="field"><label>转入账户</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId)}</select></div>
+        <div class="field"><label>转出金额 <span class="muted small" id="tx-from-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
+        <div class="field"><label>转入金额 <span class="muted small" id="tx-to-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-to-amount" value="${data.toAmount ?? ''}" placeholder="0.00"></div>
+        <div class="field"><label>成交汇率</label><input class="input num" type="number" step="0.000001" id="tx-rate" value="${fxRateVal}" placeholder="留空则按中间价"></div>
+        <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
+        <div class="field" style="grid-column:1/-1"><label>折算参考</label><div id="tx-fx-hint" class="muted small"></div></div>
+        <div class="field" style="grid-column:1/-1"><label>交易对象</label><select class="select" id="tx-party"><option value="">— 无 —</option>${optParties(data.partyId)}</select></div>
+        <div class="field" style="grid-column:1/-1">
+          <label>标签（可多选）</label>
+          <div class="pill-row" id="tx-tags">
+            ${DB.tags.map(tg => `<span class="pill ${((data.tagIds || []).includes(tg.id)) ? 'active' : ''}" data-tag="${tg.id}"><span class="swatch" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}
+          </div>
+        </div>
+        <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>
+      </div>` : `
       <div class="grid grid-2">
         <div class="field"><label>金额</label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
@@ -1358,7 +1938,7 @@ function openTxForm(id, preset = {}) {
           </div>
         </div>
         <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>
-      </div>
+      </div>`}
     `,
     footer: `
       <span style="flex:1"></span>
@@ -1368,59 +1948,217 @@ function openTxForm(id, preset = {}) {
     `,
     onMount(modal) {
       let type = data.type;
+      const exchangeMode = type === 'exchange';
 
-      /* 切换收支/转账需要重建表单（字段不同），把已填内容带过去 */
+      /** 把当前表单已填内容打包，供切换类型后重建时沿用 */
+      const snapshot = nextType => ({
+        type: nextType,
+        accountId: $('#tx-acc').value,
+        toAccountId: $('#tx-to') ? $('#tx-to').value : '',
+        amount: num($('#tx-amount').value),
+        toAmount: $('#tx-to-amount') ? num($('#tx-to-amount').value) : null,
+        fxRate: $('#tx-rate') ? $('#tx-rate').value : null,
+        currency: $('#tx-cur') ? $('#tx-cur').value : (accById($('#tx-acc').value) || {}).currency,
+        date: $('#tx-date').value || todayStr(),
+        category: $('#tx-cat') ? $('#tx-cat').value : 'other',
+        partyId: $('#tx-party') ? $('#tx-party').value : '',
+        tagIds: Array.from(modal.querySelectorAll('#tx-tags .pill.active')).map(x => x.dataset.tag),
+        note: $('#tx-note').value,
+      });
+
+      /* 切换收支 / 转账 / 兑币需要重建表单（字段不同），把已填内容带过去。
+         ⚠️ 必须在 closeModal() 之前取快照 —— 关掉弹窗后表单 DOM 就没了。 */
       $$('#tx-type-tabs button', modal).forEach(b => b.addEventListener('click', () => {
         if (b.dataset.t === type) return;
-        const keep = {
-          type: b.dataset.t,
-          accountId: $('#tx-acc').value,
-          toAccountId: $('#tx-to') ? $('#tx-to').value : '',
-          amount: num($('#tx-amount').value),
-          currency: $('#tx-cur').value,
-          date: $('#tx-date').value || todayStr(),
-          category: $('#tx-cat') ? $('#tx-cat').value : 'other',
-          partyId: $('#tx-party') ? $('#tx-party').value : '',
-          tagIds: Array.from(modal.querySelectorAll('#tx-tags .pill.active')).map(x => x.dataset.tag),
-          note: $('#tx-note').value,
-        };
+        const keep = snapshot(b.dataset.t);
         closeModal();
         openTxForm(t ? t.id : null, keep);
       }));
 
       const accSel = $('#tx-acc');
-      if (accSel) accSel.addEventListener('change', () => {
-        const a = accById(accSel.value);
-        if (a) $('#tx-cur').value = a.currency;
-      });
       const toSel = $('#tx-to');
-      if (toSel) toSel.addEventListener('change', () => {
-        const a = accById(toSel.value);
-        if (a) $('#tx-cur').value = a.currency;
-      });
       const tagWrap = modal.querySelector('#tx-tags');
       if (tagWrap) tagWrap.addEventListener('click', e => {
         const p = e.target.closest('.pill'); if (!p) return;
         p.classList.toggle('active');
       });
 
+      /* ------------------------------------------------------------
+       * 兑币：转出金额 / 成交汇率 / 转入金额 三项互相关联。
+       * 以「被改动的那一项」为准补出其余项，绝不反向覆盖用户正在输入的字段。
+       * 汇率与折本位币一律向后端要（/api/meta/fx-preview），
+       * 保证表单上显示的数字就是最终落库的数字。
+       * ------------------------------------------------------------ */
+      let fxState = { key: '', rates: null, pnl: null };
+      let linking = false;
+      let pendingLink = null;
+      let pnlTimer = null;
+
+      if (exchangeMode) {
+        const amtEl = $('#tx-amount'), rateEl = $('#tx-rate'), toAmtEl = $('#tx-to-amount');
+        const dateEl = $('#tx-date');
+
+        const pairOf = () => ({ from: accById(accSel.value), to: accById(toSel.value) });
+        const pairUsable = () => {
+          const { from, to } = pairOf();
+          return !!(from && to && from.id !== to.id && from.currency !== to.currency);
+        };
+
+        async function loadRates() {
+          const { from, to } = pairOf();
+          if (!from || !to) { fxState = { key: '', rates: null }; return null; }
+          const on = dateEl.value || todayStr();
+          const key = `${from.currency}>${to.currency}@${on}`;
+          if (fxState.key === key) return fxState.rates;
+          try {
+            fxState.rates = await API.fxPreview({
+              fromCurrency: from.currency, toCurrency: to.currency, on,
+            });
+          } catch (err) { fxState.rates = null; }
+          fxState.key = key;
+          return fxState.rates;
+        }
+
+        function paint() {
+          const box = $('#tx-fx-hint');
+          if (!box) return;                       /* 弹窗可能已被关闭，定时器回调要防这一手 */
+          const { from, to } = pairOf();
+          $('#tx-from-cur').textContent = from ? from.currency : '';
+          $('#tx-to-cur').textContent = to ? to.currency : '';
+          if (!from || !to) { box.textContent = '请选择转出账户与转入账户'; return; }
+          if (from.currency === to.currency) {
+            box.innerHTML = `<span style="color:var(--exp)">兑币要求两边币种不同，当前都是 ${escapeHtml(from.currency)}</span>`;
+            return;
+          }
+          if (!fxState.rates) { box.textContent = ''; return; }
+          const bits = [
+            `1 ${fxState.rates.fromCurrency} ≈ ${num(fxState.rates.crossRate).toFixed(4)} ${fxState.rates.toCurrency}`,
+          ];
+          const amt = num(amtEl.value);
+          if (amt > 0) bits.push(`折本位币 ${fmtBase(amt * num(fxState.rates.fromRate))}`);
+          bits.push('按当日中间价折算，与落库一致');
+          /* 汇兑损益要看「实际转入金额」，后端算好再贴上来 —— 正为收益、负为损失 */
+          box.innerHTML = escapeHtml(bits.join(' · '))
+            + (fxState.pnl ? `<div style="margin-top:4px">${fxPnlTag(fxState.pnl.fxGain, '本次')}</div>` : '');
+        }
+
+        /* 转入金额每次按键都变，这里轻量防抖：落定 260ms 后再向后端要一次损益 */
+        function schedulePnl() {
+          if (pnlTimer) clearTimeout(pnlTimer);
+          pnlTimer = setTimeout(async () => {
+            pnlTimer = null;
+            const { from, to } = pairOf();
+            const amt = num(amtEl.value), toAmt = num(toAmtEl.value);
+            if (!pairUsable() || !(amt > 0) || !(toAmt > 0)) {
+              fxState.pnl = null;
+              paint();
+              return;
+            }
+            try {
+              fxState.pnl = await API.fxPreview({
+                fromCurrency: from.currency, toCurrency: to.currency,
+                on: dateEl.value || todayStr(),
+                amount: amt, toAmount: toAmt,
+              });
+            } catch (err) { fxState.pnl = null; }
+            paint();
+          }, 260);
+        }
+
+        /** changed: accounts | amount | rate | toAmount | refresh */
+        async function link(changed, { resetRate = false } = {}) {
+          if (linking) { pendingLink = [changed, { resetRate }]; return; }
+          linking = true;
+          try {
+            const rates = await loadRates();
+            const amt = num(amtEl.value);
+            if (changed === 'accounts' || changed === 'refresh') {
+              /* 账户/日期一变，原成交汇率失效：按中间价重置（用户已填则保留） */
+              if (rates && pairUsable() && (!rateEl.value || (resetRate && changed === 'accounts'))) {
+                rateEl.value = rates.crossRate ? String(rate6(rates.crossRate)) : '';
+              }
+              if (amt > 0 && !toAmtEl.value && num(rateEl.value) > 0) {
+                toAmtEl.value = String(amt2(amt * num(rateEl.value)));
+              }
+            } else if (changed === 'amount' || changed === 'rate') {
+              const rate = num(rateEl.value);
+              if (amt > 0 && rate > 0) toAmtEl.value = String(amt2(amt * rate));
+            } else if (changed === 'toAmount') {
+              const to = num(toAmtEl.value);
+              if (amt > 0 && to > 0) rateEl.value = String(rate6(to / amt));
+            }
+            schedulePnl();
+            paint();
+          } finally {
+            linking = false;
+            if (pendingLink) {
+              const [nextChanged, nextOpts] = pendingLink;
+              pendingLink = null;
+              link(nextChanged, nextOpts);
+            }
+          }
+        }
+
+        accSel.addEventListener('change', () => {
+          const from = accById(accSel.value);
+          const to = accById(toSel.value);
+          /* 两边同币种时自动改选一个可用账户，减少手工纠错 */
+          if (from && (!to || to.id === from.id || to.currency === from.currency)) {
+            const cand = DB.accounts.find(a => !a.archived && !isSystemAcc(a)
+              && a.id !== from.id && a.currency !== from.currency);
+            toSel.value = cand ? cand.id : '';
+          }
+          link('accounts', { resetRate: true });
+        });
+        toSel.addEventListener('change', () => link('accounts', { resetRate: true }));
+        amtEl.addEventListener('input', () => link('amount'));
+        rateEl.addEventListener('input', () => link('rate'));
+        toAmtEl.addEventListener('input', () => link('toAmount'));
+        dateEl.addEventListener('change', () => { fxState = { key: '', rates: null }; link('refresh'); });
+        link('refresh');
+      } else {
+        if (accSel) accSel.addEventListener('change', () => {
+          const a = accById(accSel.value);
+          if (a) $('#tx-cur').value = a.currency;
+        });
+        if (toSel) toSel.addEventListener('change', () => {
+          const a = accById(toSel.value);
+          if (a) $('#tx-cur').value = a.currency;
+        });
+      }
+
       $('#tx-save').addEventListener('click', async () => {
+        const accId = $('#tx-acc').value;
+        const toId = toSel ? ($('#tx-to').value || null) : null;
         const v = {
           type,
-          accountId: $('#tx-acc').value,
-          toAccountId: toSel ? ($('#tx-to').value || null) : null,
+          accountId: accId,
+          toAccountId: toId,
           amount: num($('#tx-amount').value),
-          currency: $('#tx-cur').value,
           date: $('#tx-date').value || todayStr(),
-          category: $('#tx-cat') ? $('#tx-cat').value : 'other',
           partyId: $('#tx-party') ? ($('#tx-party').value || null) : null,
           tagIds: tagWrap ? Array.from(tagWrap.querySelectorAll('.pill.active')).map(x => x.dataset.tag) : [],
           note: $('#tx-note').value,
         };
+        if (exchangeMode) {
+          /* 只提交两笔实际金额；rate 不传，结算汇率一律由后端按当日中间价解析 */
+          v.toAmount = num($('#tx-to-amount').value) || null;
+        } else {
+          v.currency = $('#tx-cur').value;
+          v.category = $('#tx-cat') ? $('#tx-cat').value : 'other';
+        }
+
         if (!v.accountId) return toast('请选择账户', 'error');
         if (v.amount <= 0) return toast('请输入金额', 'error');
         if (type === 'transfer' && !v.toAccountId) return toast('请选择转入账户', 'error');
         if (type === 'transfer' && v.toAccountId === v.accountId) return toast('转入账户不能与转出账户相同', 'error');
+        if (exchangeMode) {
+          const from = accById(accId), to = accById(toId);
+          if (!v.toAccountId) return toast('请选择转入账户', 'error');
+          if (v.toAccountId === v.accountId) return toast('转入账户不能与转出账户相同', 'error');
+          if (from && to && from.currency === to.currency) return toast('兑币的转出与转入账户币种必须不同', 'error');
+          if (!(v.toAmount > 0)) return toast('请填写转入金额或成交汇率', 'error');
+        }
 
         try {
           if (t) await API.updateTransaction(t.id, v);
@@ -1771,7 +2509,7 @@ function openInstForm(id) {
 }
 
 /* ============================================================
- * 十六、动作派发（全部改为调用后端接口）
+ * 十八、动作派发（全部改为调用后端接口）
  * ============================================================ */
 document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-nav]');
@@ -1823,8 +2561,79 @@ document.addEventListener('click', async e => {
   if (a === 'new-tx') return openTxForm();
   if (a === 'edit-tx') return openTxForm(id);
   if (a === 'del-tx') {
-    if (!confirm('确定删除该交易？')) return;
-    return guard(async () => { await API.deleteTransaction(id); await reload(); toast('已删除', 'success'); });
+    if (!confirm('确定删除该交易？删除后可在「回收站」中恢复。')) return;
+    return guard(async () => {
+      await API.deleteTransaction(id);
+      await reload();
+      toast('已移入回收站', 'success');
+    });
+  }
+
+  /* ---------- 流水：批量删除（软删除，进回收站） ---------- */
+  if (a === 'tx-sel-clear') { TX_SEL.clear(); syncSelUi('tx'); return; }
+
+  if (a === 'tx-batch-delete') {
+    const n = TX_SEL.size;
+    if (!n) return toast('请先勾选要删除的流水', 'info');
+    if (!confirm(`即将删除选中的 ${n} 笔流水。\n\n它们不再计入余额与统计，可在「回收站」中恢复。\n确定继续？`)) return;
+    return guard(async () => {
+      const r = await API.batchDeleteTransactions({ ids: [...TX_SEL] });
+      TX_SEL.clear();
+      await reload();
+      toast(`已删除 ${r.deleted} 笔，可在回收站恢复`, 'success');
+    });
+  }
+
+  if (a === 'tx-del-filtered') {
+    // 交给后端按同一套筛选条件匹配 —— 命中的是「全部符合条件」的流水，不只是当前页
+    const n = TXPAGE ? TXPAGE.total : 0;
+    if (!n) return toast('当前筛选没有匹配的流水', 'info');
+    const pageNote = TXPAGE.pages > 1 ? `（跨全部 ${TXPAGE.pages} 页，不只是本页）` : '';
+    if (!confirm(`即将删除当前筛选条件下的全部 ${n} 笔流水${pageNote}。\n\n它们不再计入余额与统计，可在「回收站」中恢复。\n确定继续？`)) return;
+    return guard(async () => {
+      const r = await API.batchDeleteTransactions({ filter: txFilterBody() });
+      TX_SEL.clear();
+      await reload();
+      toast(`已删除 ${r.deleted} 笔，可在回收站恢复`, 'success');
+    });
+  }
+
+  /* ---------- 回收站 ---------- */
+  if (a === 'trash-sel-clear') { TRASH_SEL.clear(); syncSelUi('trash'); return; }
+
+  if (a === 'trash-restore' || a === 'trash-restore-sel') {
+    const ids = a === 'trash-restore' ? [id] : [...TRASH_SEL];
+    if (!ids.length) return toast('请先勾选要恢复的流水', 'info');
+    return guard(async () => {
+      const r = await API.restoreTransactions({ ids });
+      TRASH_SEL.clear();
+      await reload();
+      toast(`已恢复 ${r.restored} 笔`, 'success');
+    });
+  }
+
+  if (a === 'trash-purge' || a === 'trash-purge-sel') {
+    const ids = a === 'trash-purge' ? [id] : [...TRASH_SEL];
+    if (!ids.length) return toast('请先勾选要彻底删除的流水', 'info');
+    if (!confirm(`将彻底删除 ${ids.length} 笔流水，删除后无法找回。\n\n确定继续？`)) return;
+    return guard(async () => {
+      const r = await API.purgeTransactions({ ids });
+      TRASH_SEL.clear();
+      await reload();
+      toast(`已彻底删除 ${r.purged} 笔`, 'success');
+    });
+  }
+
+  if (a === 'trash-clear') {
+    const n = TRASH ? TRASH.total : 0;
+    if (!n) return;
+    if (!confirm(`将清空回收站，彻底删除全部 ${n} 笔流水，删除后无法找回。\n\n确定继续？`)) return;
+    return guard(async () => {
+      const r = await API.purgeTransactions({ all: true });
+      TRASH_SEL.clear();
+      await reload();
+      toast(`回收站已清空（${r.purged} 笔）`, 'success');
+    });
   }
 
   /* ---------- 对账 ---------- */
@@ -1965,7 +2774,32 @@ document.addEventListener('click', async e => {
 });
 
 /* ============================================================
- * 十七、顶栏与文件导入
+ * 十九、勾选框（全选本页 / 单行勾选）
+ * ------------------------------------------------------------
+ * 单独一个 change 委托，不与 click 派发混在一起：勾选是「状态」而非「动作」，
+ * 只更新内存里的 Set 与相关 UI，不发任何请求。
+ * ============================================================ */
+document.addEventListener('change', e => {
+  const box = e.target;
+  if (!(box instanceof HTMLInputElement) || box.type !== 'checkbox') return;
+
+  const scope = box.dataset.selAll || box.dataset.selRow;
+  if (!scope) return;
+  const sel = selSet(scope);
+
+  if (box.dataset.selAll) {
+    sel.clear();
+    if (box.checked) (PAGE_IDS[scope] || []).forEach(x => sel.add(x));
+  } else if (box.checked) {
+    sel.add(box.dataset.id);
+  } else {
+    sel.delete(box.dataset.id);
+  }
+  syncSelUi(scope);
+});
+
+/* ============================================================
+ * 二十、顶栏与文件导入
  * ============================================================ */
 document.addEventListener('DOMContentLoaded', () => {
   $('#base-cur').addEventListener('change', async e => {
@@ -2035,7 +2869,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* ============================================================
- * 十八、主题 / 壁纸应用（纯 DOM 操作）
+ * 二十、主题 / 壁纸应用（纯 DOM 操作）
  * ============================================================ */
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', DB.settings.theme || 'light');
@@ -2155,7 +2989,7 @@ function applyWallpaper() {
 }
 
 /* ============================================================
- * 十九、启动
+ * 二十一、启动
  * ============================================================ */
 async function init() {
   const footApi = $('#foot-api');

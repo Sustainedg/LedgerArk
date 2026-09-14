@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -14,6 +15,7 @@ from ..domain import catalog
 from ..domain.cycles import cycle_of
 from ..domain.installments import INTERVAL_LABELS
 from ..repositories.repos import Repositories
+from ..services import fx as fx_service
 from ..services.state import STATE_VERSION
 
 router = APIRouter(prefix="/api", tags=["meta"])
@@ -66,6 +68,30 @@ def cycle_preview(
         "cycle": cycle.to_dict(),
         "label": cycle.label,
     }
+
+
+@router.get("/meta/fx-preview", summary="兑币折算预览（用于兑币表单即时反馈）")
+def fx_preview(
+    from_currency: str = Query(..., alias="fromCurrency", min_length=1, max_length=8,
+                               description="转出币种"),
+    to_currency: str = Query(..., alias="toCurrency", min_length=1, max_length=8,
+                             description="转入币种"),
+    amount: Decimal | None = Query(None, ge=0, description="转出金额，可选"),
+    to_amount: Decimal | None = Query(None, ge=0, alias="toAmount",
+                                      description="转入金额，可选；缺省按中间价推算"),
+    on: str | None = Query(None, description="参考日期 YYYY-MM-DD，默认今天"),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """不落库的折算推算，供「记一笔 · 兑币」边填边看。
+
+    与落库口径完全一致：同一个 ``base_rate_micro`` 取汇率、同一个 ``base_minor``
+    算本位币金额、同一个点差公式算汇兑损益，因此表单上显示的数字就是最终写入的数字。
+    """
+    ref = dt.date.fromisoformat(on) if on else dt.date.today()
+    return fx_service.preview_exchange(
+        repos, from_currency, to_currency,
+        on_date=ref, amount=amount, to_amount=to_amount,
+    )
 
 
 @router.get("/db/info", summary="当前数据库后端与能力")

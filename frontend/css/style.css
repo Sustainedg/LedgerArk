@@ -35,6 +35,8 @@
     --warn:#d98520; --warn-soft:#fdf3e3;
     --info:#1b9ddb; --info-soft:#e3f4fc;
     --liab:#a259e6; --liab-soft:#f1ebfc;
+    /* 兑币：与支出红 / 收入绿 / 转账蓝都区分开的紫色系 */
+    --fx:#7e51e8; --fx-soft:#f2ecfd;
 
     /* 壁纸 & 玻璃 */
     --bg-image:none;
@@ -85,6 +87,7 @@
     --warn:#ffc266; --warn-soft:#3a2d18;
     --info:#5fc3ff; --info-soft:#163040;
     --liab:#c79bff; --liab-soft:#2c1f3a;
+    --fx:#a58bff; --fx-soft:#2a2145;
     --glass-rgb:26,31,44;      /* 玻璃基色 = 深色主题的 --panel (#1a1f2c) */
     --shadow-sm:0 1px 2px rgba(0,0,0,.4),0 6px 16px -8px rgba(0,0,0,.5);
     --shadow:0 2px 6px rgba(0,0,0,.4),0 16px 36px -16px rgba(0,0,0,.6);
@@ -303,6 +306,10 @@
   .badge.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
   .badge.info{background:var(--info-soft);color:var(--info);border-color:transparent}
   .badge.liab{background:var(--liab-soft);color:var(--liab);border-color:transparent}
+  .badge.fx{background:var(--fx-soft);color:var(--fx);border-color:transparent}
+  .fx-pnl{font-size:12px;font-weight:500;white-space:nowrap}
+  .fx-pnl.gain{color:var(--inc)}
+  .fx-pnl.loss{color:var(--exp)}
   .badge.accent{background:var(--accent-soft);color:var(--accent-strong);border-color:transparent}
 
   .chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:10px;font-size:11.5px;border:1px solid var(--border);background:var(--panel-2);color:var(--text-2);font-weight:500}
@@ -436,6 +443,7 @@
   .type-tabs button.active.exp{background:var(--exp);color:#fff;box-shadow:0 4px 12px -4px var(--exp)}
   .type-tabs button.active.inc{background:var(--inc);color:#fff;box-shadow:0 4px 12px -4px var(--inc)}
   .type-tabs button.active.transfer{background:var(--info);color:#fff;box-shadow:0 4px 12px -4px var(--info)}
+  .type-tabs button.active.exchange{background:var(--fx);color:#fff;box-shadow:0 4px 12px -4px var(--fx)}
 
   .pill-row{display:flex;flex-wrap:wrap;gap:6px}
   .pill{
@@ -446,6 +454,17 @@
   .pill:hover{border-color:var(--border-strong)}
   .pill.active{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 4px 12px -4px var(--accent)}
   .pill .swatch{width:10px;height:10px;border-radius:3px}
+
+  /* 批量勾选：工具条 + 行勾选框 */
+  .selbar{
+    display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel-2);
+  }
+  .selbar .chk{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--text-2);cursor:pointer;user-select:none}
+  .selbar .chk input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+  .selbar [data-sel-count]{color:var(--accent-strong);font-variant-numeric:tabular-nums}
+  .list-card .row2 > .rowchk{flex:0 0 auto;width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+  .list-card .row2:has(.rowchk:checked){background:var(--accent-soft)}
 
   .list-card{
     border:var(--glass-border);border-radius:14px;

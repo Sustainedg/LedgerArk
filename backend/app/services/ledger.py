@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Sequence
 from decimal import Decimal
 
 from sqlalchemy import or_
@@ -89,8 +90,12 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
 
 def delete_account(repos: Repositories, account_id: str) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
-    # 显式解除关联，不依赖数据库级联，行为在两种数据库下完全一致
-    for tx in repos.transactions.list(filters=[_or_account_refs(account_id)]):
+    # 显式解除关联，不依赖数据库级联，行为在两种数据库下完全一致。
+    # 必须带上回收站里的流水：否则它们会留着指向已删账户的悬空 account_id，
+    # 恢复回收站时就会得到一笔「账户不存在」的流水。
+    for tx in repos.transactions.list(
+        filters=[_or_account_refs(account_id)], include_deleted=True
+    ):
         if tx.account_id == account_id:
             tx.account_id = None
         if tx.to_account_id == account_id:
@@ -192,8 +197,10 @@ def update_party(repos: Repositories, party_id: str, payload: dict) -> dict:
 
 def delete_party(repos: Repositories, party_id: str) -> dict:
     party = repos.parties.get_or_404(party_id, "交易对象")
-    # 解除引用后再删，避免依赖级联行为差异
-    for tx in repos.transactions.list(filters=[Transaction.party_id == party_id]):
+    # 解除引用后再删，避免依赖级联行为差异；回收站里的流水一并解绑
+    for tx in repos.transactions.list(
+        filters=[Transaction.party_id == party_id], include_deleted=True
+    ):
         tx.party_id = None
     repos.session.flush()
     repos.parties.delete(party)
@@ -283,6 +290,93 @@ def delete_transaction(repos: Repositories, tx_id: str) -> dict:
     repos.transactions.delete(tx)
     _rebuild_journal(repos)
     return {"id": tx_id, "deleted": True}
+
+
+# ------------------------------------------------------------------
+# 批量删除 / 回收站
+# ------------------------------------------------------------------
+#: 单次批量操作的上限，避免一次请求把整库拖死
+MAX_BATCH = 5000
+
+
+def _resolve_batch_ids(repos: Repositories, ids: Sequence[str] | None,
+                       filter_payload: dict | None) -> list[str]:
+    """把「勾选的 id」与「筛选条件」两种入参统一解析成一份去重后的 id 列表。"""
+    if filter_payload:
+        filters = repos.transactions.build_filters(
+            type=filter_payload.get("type"),
+            account_id=filter_payload.get("account_id"),
+            party_id=filter_payload.get("party_id"),
+            currency=filter_payload.get("currency"),
+            category=filter_payload.get("category"),
+            keyword=filter_payload.get("keyword"),
+            date_from=filter_payload.get("date_from"),
+            date_to=filter_payload.get("date_to"),
+            tag_ids=filter_payload.get("tag_ids"),
+        )
+        resolved = [t.id for t in repos.transactions.list(filters=filters)]
+    else:
+        resolved = list(dict.fromkeys(i for i in (ids or []) if i))
+
+    if not resolved:
+        raise RepositoryError("没有匹配的流水，未执行删除")
+    if len(resolved) > MAX_BATCH:
+        raise RepositoryError(
+            f"单批最多删除 {MAX_BATCH} 笔，当前匹配 {len(resolved)} 笔，请先缩小筛选范围"
+        )
+    return resolved
+
+
+def batch_delete_transactions(repos: Repositories, payload: dict) -> dict:
+    """批量删除流水 —— 软删除，进回收站，可恢复。
+
+    分录只在全部删除完成后重建一次；逐笔调用会做 N 次全量重建。
+    """
+    ids = _resolve_batch_ids(repos, payload.get("ids"), payload.get("filter"))
+    deleted = repos.transactions.soft_delete(ids)
+    if deleted == 0:
+        # 传入的 id 全都已经不在「未删除」集合里。静默返回 0 会让用户以为删掉了，
+        # 明确报错才能让前端把真实情况说清楚。
+        raise RepositoryError("这些流水已不在正常流水中（可能已在回收站里）")
+    _rebuild_journal(repos)
+    return {
+        "deleted": deleted,
+        "ids": ids,
+        "trashed": repos.transactions.trashed_count(),
+    }
+
+
+def restore_transactions(repos: Repositories, ids: Sequence[str]) -> dict:
+    """从回收站恢复流水。"""
+    clean = list(dict.fromkeys(i for i in (ids or []) if i))
+    if not clean:
+        raise RepositoryError("请选择要恢复的流水")
+    restored = repos.transactions.restore(clean)
+    if restored == 0:
+        raise RepositoryError("这些流水已不在回收站中（可能已被恢复或彻底删除）")
+    _rebuild_journal(repos)
+    return {
+        "restored": restored,
+        "ids": clean,
+        "trashed": repos.transactions.trashed_count(),
+    }
+
+
+def purge_transactions(repos: Repositories, payload: dict) -> dict:
+    """彻底删除回收站里的流水（不可恢复）。
+
+    ``all=true`` 时清空整个回收站（此时空回收站返回 0 是正常结果，不报错）。
+    """
+    if payload.get("all"):
+        dropped = repos.transactions.purge_trash()
+    else:
+        clean = list(dict.fromkeys(i for i in (payload.get("ids") or []) if i))
+        if not clean:
+            raise RepositoryError("请选择要彻底删除的流水")
+        dropped = repos.transactions.purge(clean)
+        if dropped == 0:
+            raise RepositoryError("这些流水已不在回收站中")
+    return {"purged": dropped, "trashed": repos.transactions.trashed_count()}
 
 
 def _prepare_transaction(repos: Repositories, payload: dict) -> dict:
@@ -497,8 +591,8 @@ def update_installment(repos: Repositories, inst_id: str, payload: dict) -> dict
 
 def delete_installment(repos: Repositories, inst_id: str) -> dict:
     inst = repos.installments.get_or_404(inst_id, "分期计划")
-    # 已记账的流水保留，仅解除关联（与原前端行为一致）
-    for tx in repos.transactions.by_installment(inst_id):
+    # 已记账的流水保留，仅解除关联（与原前端行为一致）；回收站里的也一并解绑
+    for tx in repos.transactions.by_installment(inst_id, include_deleted=True):
         tx.installment_id = None
     repos.session.flush()
     repos.installments.delete(inst)
@@ -1066,11 +1160,16 @@ def _symbol(repos: Repositories, code: str) -> str:
 
 
 def _balance_of(repos: Repositories, account_id: str, up_to: dt.date | None = None) -> int:
-    """账户余额（最小单位）。"""
+    """账户余额（最小单位）。系统科目由分录反推，其余走交易法。"""
     accounts = repos.accounts.list()
     transactions = repos.transactions.by_account(account_id, up_to) if up_to \
         else repos.transactions.list()
     balances = compute_balances_minor(accounts, transactions, up_to=up_to)
+    if balances.get(account_id, 0) == 0:
+        # 系统科目在任何交易里都不是账户方，交易法恒为 0 —— 回落到分录口径
+        from . import journal as journal_service
+
+        balances.update(journal_service.system_balances_minor(repos, as_of=up_to))
     return balances.get(account_id, 0)
 
 

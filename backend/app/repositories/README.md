@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | 12 个具体仓储 + `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | 11 个具体仓储（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -47,12 +47,15 @@
 | `AccountRepository` | `accounts` | 含按类型/归档筛选、`physical()`（排除系统科目）、`system()` |
 | `TagRepository` | `tags` | 含使用次数统计 |
 | `PartyRepository` | `parties` | 继承 `TaggedRepository` |
-| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 |
+| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行） |
 | `ReconciliationRepository` | `reconciliations` | |
 | `InstallmentRepository` | `installments` | 继承 `TaggedRepository` |
-| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）、`by_source()`、`delete_by_source()` |
+| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）、`by_source()`、`delete_by_source()`；**读分录**：`lines_by_account()`（按科目，供汇兑损益）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细） |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session |
+
+> `lines_by_account()` / `lines_with_account()` 返回的 `base_amount_minor` 带符号（**借正贷负**）。
+> 要变成「科目余额」还得乘上 `domain.double_entry.balance_direction(nature)` —— 仓储层不替你做这个判断。
 
 `TaggedRepository` 是中间基类，为一组仓储统一提供标签关联的维护逻辑
 （写关联表、按标签筛选）。

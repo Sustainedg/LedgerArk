@@ -28,7 +28,7 @@ app/
 
 | 段落 | 内容 |
 | --- | --- |
-| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `ensure_bootstrapped()`，关闭时释放连接池 |
+| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `ensure_bootstrapped()`，关闭时释放连接池 |
 | 中间件 | CORS（`settings.cors_origins`） |
 | 错误处理 | `RepositoryError` → JSON（用异常自带的 `status_code`，仓储/服务层的 400/404 直接透出） |
 | 路由装配 | 逐个 `include_router`，最后挂载 `frontend/` 静态资源 |
@@ -39,7 +39,7 @@ app/
 
 ```python
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates):
+               installments, reconciliations, fx_rates, journal):
     app.include_router(module.router)
 
 # taxonomy.py 导出 4 个独立 router，没有 router 变量，需逐个挂

@@ -14,7 +14,7 @@
 - 账单周期推算
 - 分期还款计划推算
 - 统计聚合（月度趋势、分类占比、排行、结构分布）
-- 复式记账分录生成（借贷方向、移动加权平均账面汇率、汇兑损益演算）
+- 复式记账分录生成（借贷方向、交易日中间价点差口径的汇兑损益演算）
 
 **不做**
 - 读写数据库（→ `repositories`）
@@ -28,12 +28,12 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、`to_minor`、`to_micro`、`from_minor`、`from_micro`、`convert`、`round2`、`fmt_amount` | 金额/汇率的唯一换算出入口 |
-| `balances.py` | `compute_balances_minor`、`compute_balances`、`compute_net_worth`、`is_liability`、`account_sign` | 余额与净资产的**权威实现** |
+| `balances.py` | `compute_balances_minor`、`compute_balances`、`compute_net_worth`（**跳过系统科目**）、`is_liability`、`account_sign`、`EXCHANGE` | 余额与净资产的**权威实现**（真实账户走交易法） |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label` | 账单周期 |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
-| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`top_categories_by_month` | 统计聚合 |
+| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`top_categories_by_month` | 统计聚合（一律跳过系统科目） |
 | `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`SYSTEM_ACCOUNT_IDS`、`LIABILITY_TYPES`、`nature_for_type`、`is_liability_nature`、`account_type_label`、`category_label` | 静态枚举与展示预设、系统科目定义 |
-| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`base_minor`、`build_journal` | 复式记账分录生成与汇兑损益演算 |
+| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`INITIAL`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算 |
 | `__init__.py` | — | 层说明 |
 
 ---
@@ -48,8 +48,14 @@
 | `income` 收入 | 增加余额 | 减少欠款 |
 | `transfer` 转出 | 减少余额 | 减少欠款（即还款） |
 | `transfer` 转入 | 增加余额 | — |
+| `exchange` 转出 | 减少 `amount`（转出币种金额） | 减少欠款 |
+| `exchange` 转入 | 增加 `toAmount`（**转入币种**金额） | — |
 
 负债类账户的 `initial_balance` 语义是「初始欠款」。
+
+> ⚠️ 兑币（`exchange`）两条腿**币种不同**，所以转入方不能用 `amount_minor`
+> （那是转出币种金额），必须用 `to_amount_minor`；缺失时回退 `amount_minor`，
+> 以保证 `to_amount_minor` 为 0 的历史数据行为不变。
 
 ### 账单周期（`cycles.py`）
 
@@ -85,8 +91,55 @@
 | `transfer` | 转入账户 | 转出账户 |
 | `exchange` | 转入账户 + 汇兑损益（若有） | 转出账户 |
 
-**汇兑损益**：外币资产沿用移动加权平均账面汇率，换汇时账面价值与结算价值的差额
-由 `gl_fx`（汇兑损益）科目兜平——损失借记、收益贷记。
+**汇兑损益（点差口径）**：两条腿都用**交易日中间价**折算本位币，差额由 `gl_fx` 兜平——
+损失借记、收益贷记。
+
+- 转出腿：金额固定，本位币金额取交易上冻结的 `base_amount_minor`（即按成交时的结算汇率折算，
+  `rate_micro` 语义是「转出币种 → 本位币」）。**不做移动加权平均**，所以历史损益不会随外币中间价变动而漂移。
+- 转入腿：按 `rate_for(to_currency, tx.date)`（交易日中间价）折算本位币，再与转出腿相减得 `gain`。
+- 两条腿同用中间价 → 损益 = 「实际成交 vs 当日中间价」的点差，与净资产口径同源，
+  满足恒等式 `Δ净资产 = 收入 − 支出 + 汇兑损益`。
+
+> 历史教训：早期版本对转出腿用「移动加权平均账面汇率」、转入腿用当日中间价，
+> 结果是损益与净资产**符号相反**，且外币中间价一改，历史损益重算后跟着变。
+> 现已统一为「两条腿同取交易日中间价」。`build_journal` 因此不再收 `rate_map`，
+> 而是收一个 `rate_for(code, on_date) -> int` 回调（由 `services` 注入 `fx_service.rate_for`），
+> 这样纯函数层不必自己拼汇率表。
+
+**损益的读取方**：`gl_fx` 分录由 `services/fx_pnl.py` 聚合后并入收支统计
+（详见 `services/README.md` 与 `routers/README.md` 的 `/api/fx-pnl`）。
+
+**期初建账**：账户的 `initial_balance_minor` 也要入账，否则 `gl_equity` 永远没有分录行、
+「由分录反推的账户余额」会缺掉期初部分、试算平衡只是个空壳。`build_journal` 因此会先为
+每个期初余额非 0 的真实账户生成一张 `initial:<账户id>` 凭证（`source_type="initial"`，
+日期为 `OPENING_DATE` = `1970-01-01` 哨兵，保证任何「截至某日」的查询都包含它）：
+
+| 账户类型 | 账户方 | 对方科目 |
+| --- | --- | --- |
+| 资产（期初是借方） | 借 账户 | 贷 `gl_equity` |
+| 负债（期初是贷方） | 贷 账户 | 借 `gl_equity` |
+
+折算汇率取**当前中间价**（与 `state.rate_map` 同一取值），理由和汇兑损益一样：期初权益
+必须与净资产同源。**不要**用 `OPENING_DATE` 去查汇率 —— 那天之前没有 `fx_rates` 行，
+会静默回退到 `Currency.rate`（汇率口径分叉的老坑）。
+
+**余额方向（`balance_direction`）**：分录行的 `base_amount_minor` 是借贷原始符号（借正贷负），
+要乘上余额方向系数才是会计意义上的「科目余额」：
+
+| 科目性质 | 余额方向 | 分录 signed | 显示余额 |
+| --- | --- | --- | --- |
+| `asset` | 借（+1） | `+amount` | `+amount` |
+| `liability` | 贷（−1） | `−amount` | `+amount` |
+| `expense` | 借（+1） | `+amount` | `+amount` |
+| `income` / `fx` / `equity` | 贷（−1） | `−amount` | `+amount` |
+
+乘上方向后，**分录反推的真实账户余额与 `compute_balances_minor` 的同号同值**
+（smoke §7e 有逐户断言）。所以系统科目的卡片显示才符合直觉：
+`gl_fx` 为正 = 净收益，为负 = 净损失。
+
+> ⚠️ **净资产必须跳过系统科目**（`compute_net_worth` 已内置该判断）。系统科目是分录对手方，
+> 净资产的变动早已隐含在真实账户里；再把它们的余额算进 `assets` 就是重复计算。
+> 同理 `analytics.currency_distribution` / `account_structure` 也一律跳过。
 
 **系统科目**（`catalog.SYSTEM_ACCOUNTS`）：
 `gl_income`（收入汇总）、`gl_expense`（费用汇总）、`gl_fx`（汇兑损益）、`gl_equity`（期初权益），

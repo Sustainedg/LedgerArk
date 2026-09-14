@@ -95,6 +95,9 @@ def account_out(row: Account, *, balance: Decimal | None = None) -> dict:
         "icon": row.icon,
         "note": row.note,
         "archived": bool(row.archived),
+        #: 系统自动科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益）：
+        #: 只参与分录演算，不面向用户选择，前端据此把它挡在账户下拉之外
+        "isSystem": bool(row.is_system),
         "cycleStartDay": row.cycle_start_day,
         "cycleEndDay": row.cycle_end_day,
     }
@@ -138,6 +141,16 @@ def transaction_out(row: Transaction) -> dict:
         "installmentId": row.installment_id,
         "periodIndex": row.period_index,
     }
+
+
+def trash_transaction_out(row: Transaction) -> dict:
+    """回收站里的流水：在常规字段之外多带一个删除时间。
+
+    单独一个函数而不是给 ``transaction_out`` 加参数，是为了让「回收站」这个
+    概念不渗进正常流水的出参 —— 正常流水永远不该带 ``deletedAt``，
+    否则前端很难判断一个字段到底是「有值」还是「已删除」。
+    """
+    return {**transaction_out(row), "deletedAt": _ts(row.deleted_at)}
 
 
 # ------------------------------------------------------------------
@@ -210,4 +223,5 @@ __all__ = [
     "settings_out",
     "tag_out",
     "transaction_out",
+    "trash_transaction_out",
 ]

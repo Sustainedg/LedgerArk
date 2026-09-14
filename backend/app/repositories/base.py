@@ -79,9 +79,10 @@ class BaseRepository(Generic[ModelT]):
         order_by: Iterable[Any] | None = None,
         limit: int | None = None,
         offset: int | None = None,
+        include_deleted: bool = False,
     ) -> list[ModelT]:
         stmt = self._base_select()
-        for expr in filters or []:
+        for expr in [*self.scope(include_deleted=include_deleted), *(filters or [])]:
             stmt = stmt.where(expr)
 
         order_exprs = list(order_by or [])
@@ -97,11 +98,21 @@ class BaseRepository(Generic[ModelT]):
 
         return list(self.session.execute(stmt).scalars().all())
 
-    def count(self, *, filters: Sequence[Any] | None = None) -> int:
+    def count(self, *, filters: Sequence[Any] | None = None,
+              include_deleted: bool = False) -> int:
         stmt = select(func.count()).select_from(self.model)
-        for expr in filters or []:
+        for expr in [*self.scope(include_deleted=include_deleted), *(filters or [])]:
             stmt = stmt.where(expr)
         return int(self.session.execute(stmt).scalar_one())
+
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        """默认作用域条件，自动叠加到每一次 ``list()`` / ``count()`` 上。
+
+        基类无作用域；软删除的子类（``TransactionRepository``）覆写它，
+        这样上层所有 ``repos.transactions.list()`` 调用点无需逐个改，
+        也不会因为漏改某一处而把「已删除的流水」算进余额 / 统计 / 分录。
+        """
+        return []
 
     def find_one(self, **equals: Any) -> ModelT | None:
         filters = [getattr(self.model, k) == v for k, v in equals.items()]

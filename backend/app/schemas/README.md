@@ -39,6 +39,8 @@
 | `PatchModel` | 继承 `CamelModel`，语义为「所有字段可选」 | PATCH 载荷基类 |
 
 `extra="forbid"` 意味着**前端多传一个未知字段就会 422**。改前端字段名时两边必须同步。
+唯一例外是 `TransactionFilterIn`——它显式覆写为 `extra="ignore"`，让前端能把流水页的筛选状态
+（含 `page`/`size` 等无关字段）整份丢过来。
 `PatchModel` 本身不覆写字段，具体 `*Patch` 子类把每个字段声明成 `X | None = None`；
 是否"真的没传"由 `core.deps.patch_payload()`（`exclude_unset=True`）判断。
 
@@ -61,6 +63,7 @@
 | 交易对象 | `PartyIn` | `PartyPatch` |
 | 币种 | `CurrencyIn` | `CurrencyPatch` |
 | 流水 | `TransactionIn`（含 `rate`、`toAmount`） | `TransactionPatch` |
+| 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | 对账 | `ReconciliationIn` | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
 | 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`） |

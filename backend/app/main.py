@@ -24,6 +24,7 @@ from .routers import (
     accounts,
     fx_rates,
     installments,
+    journal,
     meta,
     reconciliations,
     settings_stats,
@@ -43,8 +44,11 @@ log = logging.getLogger("ledger")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """启动时建表并补齐基础目录数据。"""
+    """启动时建表、补齐轻量迁移，并写入基础目录数据。"""
     db.create_all()
+    # create_all 不会改动已存在的表：老库新增列靠这里补
+    for ddl in db.sync_schema():
+        log.info("已应用轻量迁移 | %s", ddl)
     with db.transaction() as session:
         ensure_bootstrapped(session)
     log.info("后端已就绪 | %s", db.describe()["url"])
@@ -91,7 +95,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # 路由装配
 # ------------------------------------------------------------------
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates):
+               installments, reconciliations, fx_rates, journal):
     app.include_router(module.router)
 
 # 基础目录：分组 / 标签 / 交易对象 / 币种（一个模块内多个子路由）

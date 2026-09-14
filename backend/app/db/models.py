@@ -20,6 +20,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Date,
+    DateTime,
     Float,
     ForeignKey,
     Index,
@@ -234,6 +235,10 @@ class Transaction(TimestampMixin, Base):
         String(32), ForeignKey("installments.id", ondelete="SET NULL"), nullable=True
     )
     period_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 软删除时间戳（NULL = 正常；非 NULL = 已进回收站，所有读取路径都必须过滤掉）
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
 
     tags: Mapped[list[Tag]] = relationship(secondary=transaction_tags, lazy="selectin")
 

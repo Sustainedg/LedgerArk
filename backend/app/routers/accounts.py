@@ -13,6 +13,7 @@ from ..domain.cycles import cycle_of, next_cycle, previous_cycle
 from ..domain.money import from_minor
 from ..repositories.repos import Repositories
 from ..schemas import AccountIn, AccountPatch
+from ..services import journal as journal_service
 from ..services import ledger
 from ..services.serializers import account_out
 
@@ -22,6 +23,8 @@ router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 def _with_balances(repos: Repositories) -> list[dict]:
     accounts = repos.accounts.list()
     balances = compute_balances_minor(accounts, repos.transactions.list())
+    # 系统科目在任何交易里都不是账户方，交易法算出来恒为 0；必须由分录反推
+    balances.update(journal_service.system_balances_minor(repos))
     return [account_out(a, balance=from_minor(balances.get(a.id, 0))) for a in accounts]
 
 
@@ -48,6 +51,9 @@ def list_accounts(
 def get_account(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
     balances = compute_balances_minor(repos.accounts.list(), repos.transactions.list())
+    if account.is_system:
+        # 系统科目余额只能由分录反推（交易法恒为 0）
+        balances.update(journal_service.system_balances_minor(repos))
     data = account_out(account, balance=from_minor(balances.get(account.id, 0)))
     data["transactionCount"] = _transaction_count(repos, account_id)
     return data

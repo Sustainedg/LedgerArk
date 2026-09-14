@@ -27,17 +27,19 @@
 
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
-| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`*_reconciliation`、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_rebuild_journal` |
-| `state.py` | **读**：状态快照与聚合 | `build_state`、`build_dashboard`、`build_stats`、`build_transaction_page`、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`currency_symbols`、`STATE_VERSION` |
-| `serializers.py` | 出参整形 | `account_out`（含 `nature`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`）、`installment_out`、`reconciliation_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`money_map`、`decimal_payload` |
+| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_rebuild_journal` |
+| `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`currency_symbols`、`STATE_VERSION` |
+| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`money_map`、`decimal_payload` |
 | `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts` |
-| `fx.py` | 汇率中间价与结算汇率解析 | `mid_rate_micro`、`resolve_settlement_rate`、`mid_rate_map`、`MID_SOURCE` |
-| `journaling.py` | 会计分录重建编排 | `rebuild_journal` |
+| `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、`mid_rate_map`、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
+| `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`） |
+| `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`） |
+| `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`system_balances_minor`（只要系统科目）、`trial_balance`、`entries` |
 | `__init__.py` | — | 层说明 |
 
 ---
 
-## 三个值得记住的设计点
+## 五个值得记住的设计点
 
 ### 1. 写走 ledger、读走 state
 
@@ -59,6 +61,41 @@
 
 `seed.py` 对应迁移前的 `app.js` 的 `defaultDB` / `seedTransactions` /
 `seedInstallments` / `seedReconciliations`，保证老用户升级后看到的示例数据不变。
+
+### 4. 汇兑损益：分录是唯一真相，但要有人去读
+
+`gl_fx` 分录由 `domain/double_entry.py` 生成、随 `_rebuild_journal()` 全量重算；
+**`fx_pnl.py` 是它唯一的读取方**——在它出现之前，`gl_fx` 分录「只写不读」，
+余额口径（`domain/balances.compute_balances_minor`）又是直接按 `transactions` 加减的，
+于是 `gl_fx` 余额恒为 0、汇兑损益从未进过任何统计，净资产的变动对不上账。
+
+现在四处都汇到同一个数：`fx_pnl.by_source()` 供 `state.py` 给流水挂 `fxAmount`，
+`fx_pnl.totals()/detail()` 供统计页与 `/api/fx-pnl`，`domain/analytics.summarize()`
+接收 `fx_gain/fx_loss` 并并入收入/支出。
+
+> 口径一致性的红线：**净算、分录、统计、前端必须共用 `fx.rate_for()` / `rate_map()`**
+> （即 `fx_rates` 日表中间价），不能有一处退回 `Currency.rate`——
+> 否则会出现「净资产算一个数、汇兑损益算另一个数」的静默漂移（此坑已踩过）。
+
+### 5. 两条余额口径：交易法与分录法，以及它们**必然**的差异
+
+| 口径 | 实现 | 覆盖谁 |
+| --- | --- | --- |
+| **交易法** | `domain/balances.compute_balances_minor` | 真实账户（逐笔遍历 `transactions`） |
+| **分录法** | `services/journal.account_balances_minor` | 全账（读 `journal_lines`，含系统科目） |
+
+为什么必须两条：系统科目在任何交易里都不是账户方，交易法眼里它们不存在（余额恒为 0）。
+所以 `state._balances()` 与 `routers.accounts._with_balances()` 都用交易法算真实账户，
+再 **`balances.update(journal.system_balances_minor(repos))`** 把系统科目补上。
+
+**它们在本位币账户上必须分毫不差**（smoke §7e 逐户断言）；但**外币账户上会差出一块
+未实现汇兑重估**，这是设计如此、不是 bug：
+
+- 分录的本位币金额按**交易日**汇率冻结（写库那一刻就定了，历史不可变）；
+- 净资产把外币余额按**当前**中间价重估。
+
+差额 = 未实现汇兑损益，只影响净资产，不进收支（用户口径：只算已实现）。
+看到「试算平衡表里外币账户合计 ≠ 净资产」时，先想这条，别急着改代码。
 
 ---
 

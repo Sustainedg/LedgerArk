@@ -49,8 +49,20 @@ def summarize(
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
     exclude_transfer: bool = True,
+    fx_gain: Decimal = ZERO,
+    fx_loss: Decimal = ZERO,
 ) -> dict:
-    """区间收支汇总。"""
+    """区间收支汇总。
+
+    :param fx_gain: 区间内的已实现汇兑收益（正数），计入 ``income``
+    :param fx_loss: 区间内的已实现汇兑损失（正数），计入 ``expense``
+
+    汇兑损益是损益类科目而不是现金流，但``净资产``会把外币余额按中间价重估，
+    不把汇兑损益计入收支的话，「支出合计」与「净资产变化」永远对不上。
+    因此这里的 ``income`` / ``expense`` **含**汇兑损益，
+    同时单列 ``fxGain`` / ``fxLoss`` / ``fxNet`` 与不含汇兑损益的
+    ``incomeExFx`` / ``expenseExFx``，供界面同时展示两个口径。
+    """
     rows = [
         t for t in transactions
         if (not exclude_transfer or t.type != TRANSFER)
@@ -58,19 +70,22 @@ def summarize(
         and (date_to is None or t.date <= date_to)
     ]
 
-    income = ZERO
-    expense = ZERO
+    day_income = ZERO
+    day_expense = ZERO
     income_count = 0
     expense_count = 0
 
     for tx in rows:
         amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
         if tx.type == INCOME:
-            income += amount
+            day_income += amount
             income_count += 1
         elif tx.type == EXPENSE:
-            expense += amount
+            day_expense += amount
             expense_count += 1
+
+    income = day_income + fx_gain
+    expense = day_expense + fx_loss
 
     days = _range_days(date_from, date_to, rows)
     return {
@@ -80,6 +95,11 @@ def summarize(
         "incomeCount": income_count,
         "expenseCount": expense_count,
         "txCount": len(rows),
+        "fxGain": round2(fx_gain),
+        "fxLoss": round2(fx_loss),
+        "fxNet": round2(fx_gain - fx_loss),
+        "incomeExFx": round2(day_income),
+        "expenseExFx": round2(day_expense),
         "days": days,
         "dailyAvgExpense": round2(expense / max(1, days)),
         "dateFrom": date_from.isoformat() if date_from else None,
@@ -286,7 +306,8 @@ def currency_distribution(
     """按币种汇总（取绝对值，体现暴露规模）。"""
     totals: dict[str, Decimal] = {}
     for acc in accounts:
-        if acc.archived:
+        # 系统科目是分录对手方，不是用户持有的资产，不能进币种暴露
+        if acc.archived or getattr(acc, "is_system", False):
             continue
         amount = base_amount(balances_minor.get(acc.id, 0), rate_micro.get(acc.currency, 1_000_000))
         totals[acc.currency] = totals.get(acc.currency, ZERO) + abs(amount)
@@ -308,10 +329,11 @@ def account_structure(
     balances_minor: Mapping[str, int],
     rate_micro: Mapping[str, int],
 ) -> list[dict]:
-    """账户级别余额（只计未归档），用于统计页。"""
+    """账户级别余额（只计未归档的真实账户），用于统计页。"""
     rows = []
     for acc in accounts:
-        if acc.archived:
+        # 系统科目另成一类，它们的余额不是「账户余额」，混进来会把结构图撑爆
+        if acc.archived or getattr(acc, "is_system", False):
             continue
         amount = -from_minor(balances_minor.get(acc.id, 0)) if is_liability(acc.type) \
             else from_minor(balances_minor.get(acc.id, 0))

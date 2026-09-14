@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Sequence
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 
 from ..db.models import (
     Account,
@@ -179,20 +179,24 @@ class TagRepository(BaseRepository):
     default_order = "name"
 
     def usage_counts(self) -> dict[str, int]:
-        """标签被引用的次数（交易 + 对象 + 分期）。"""
+        """标签被引用的次数（交易 + 对象 + 分期）。回收站里的交易不计。"""
         counts: dict[str, int] = {}
 
-        def _accumulate(table, key_col: str) -> None:
+        def _accumulate(table, join_table=None) -> None:
             tag_col = table.c.tag_id
-            rows = self.session.execute(
-                select(tag_col, func.count()).group_by(tag_col)
-            ).all()
+            stmt = select(tag_col, func.count()).select_from(table)
+            if join_table is not None:
+                # 软删除的交易不该继续算作「标签被引用」
+                stmt = stmt.join(
+                    join_table, join_table.id == table.c.transaction_id
+                ).where(join_table.deleted_at.is_(None))
+            rows = self.session.execute(stmt.group_by(tag_col)).all()
             for tag_id, cnt in rows:
                 counts[tag_id] = counts.get(tag_id, 0) + int(cnt)
 
-        _accumulate(transaction_tags, "transaction_id")
-        _accumulate(party_tags, "party_id")
-        _accumulate(installment_tags, "installment_id")
+        _accumulate(transaction_tags, Transaction)
+        _accumulate(party_tags)
+        _accumulate(installment_tags)
         return counts
 
     def name_exists(self, name: str, exclude_id: str | None = None) -> bool:
@@ -212,7 +216,10 @@ class PartyRepository(TaggedRepository):
     def usage_counts(self) -> dict[str, int]:
         rows = self.session.execute(
             select(Transaction.party_id, func.count())
-            .where(Transaction.party_id.is_not(None))
+            .where(
+                Transaction.party_id.is_not(None),
+                Transaction.deleted_at.is_(None),
+            )
             .group_by(Transaction.party_id)
         ).all()
         return {pid: int(cnt) for pid, cnt in rows if pid}
@@ -225,6 +232,22 @@ class TransactionRepository(TaggedRepository):
     model = Transaction
     default_order = "date"
     default_order_desc = True
+
+    # ------------------------------------------------------------------
+    # 软删除作用域
+    # ------------------------------------------------------------------
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        """默认只返回未删除的流水。
+
+        所有 `list()` / `count()` 都会自动带上这个条件，因此余额、统计、
+        复式分录、汇兑损益、净资产等上层读取点**无需各自改一遍** ——
+        这是软删除能安全落地的前提：漏改一处就会把回收站里的流水算进账。
+        """
+        return [] if include_deleted else [Transaction.deleted_at.is_(None)]
+
+    def live_filters(self) -> list[Any]:
+        """显式版的「未删除」条件，供裸 SQL 查询复用。"""
+        return [Transaction.deleted_at.is_(None)]
 
     def build_filters(
         self,
@@ -304,25 +327,120 @@ class TransactionRepository(TaggedRepository):
             filters.append(idx.date <= up_to)
         return self.list(filters=filters, order_by=[idx.date.asc(), idx.id.asc()])
 
-    def by_installment(self, installment_id: str) -> list[Transaction]:
+    def by_installment(self, installment_id: str,
+                       *, include_deleted: bool = False) -> list[Transaction]:
         return self.list(
             filters=[Transaction.installment_id == installment_id],
             order_by=[Transaction.date.asc()],
+            include_deleted=include_deleted,
         )
 
     def next_period_index(self, installment_id: str) -> int:
         rows = self.session.execute(
             select(func.max(Transaction.period_index)).where(
-                Transaction.installment_id == installment_id
+                Transaction.installment_id == installment_id,
+                *self.live_filters(),
             )
         ).scalar()
         return int(rows or 0)
 
     def date_bounds(self) -> tuple[dt.date | None, dt.date | None]:
         row = self.session.execute(
-            select(func.min(Transaction.date), func.max(Transaction.date))
+            select(func.min(Transaction.date), func.max(Transaction.date)).where(
+                *self.live_filters()
+            )
         ).one()
         return row[0], row[1]
+
+    # ------------------------------------------------------------------
+    # 回收站：软删除 / 恢复 / 彻底删除
+    # ------------------------------------------------------------------
+    def soft_delete(self, ids: Sequence[str], at: dt.datetime | None = None) -> int:
+        """把流水移入回收站（置 ``deleted_at``）。已在回收站的不重复处理。"""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        if not ids:
+            return 0
+        at = at or dt.datetime.now()
+        result = self.session.execute(
+            update(Transaction)
+            .where(Transaction.id.in_(ids), Transaction.deleted_at.is_(None))
+            .values(deleted_at=at, updated_at=at)
+            .execution_options(synchronize_session=False)
+        )
+        # 批量 UPDATE 绕过了 ORM，内存里的对象仍是旧值 —— 必须失效，
+        # 否则同一请求内后续读到的是过期属性（静默错值）。
+        self.session.expire_all()
+        self.session.flush()
+        return int(result.rowcount or 0)
+
+    def restore(self, ids: Sequence[str]) -> int:
+        """从回收站恢复流水。"""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        if not ids:
+            return 0
+        result = self.session.execute(
+            update(Transaction)
+            .where(Transaction.id.in_(ids), Transaction.deleted_at.is_not(None))
+            .values(deleted_at=None, updated_at=dt.datetime.now())
+            .execution_options(synchronize_session=False)
+        )
+        self.session.expire_all()
+        self.session.flush()
+        return int(result.rowcount or 0)
+
+    def purge(self, ids: Sequence[str]) -> int:
+        """彻底删除（不可恢复）。只允许删回收站里的行，避免误删正常流水。"""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        if not ids:
+            return 0
+        target = select(Transaction.id).where(
+            Transaction.id.in_(ids), Transaction.deleted_at.is_not(None)
+        )
+        # 关联表没有数据库级联保证，显式清理，保证两种数据库行为一致
+        self.session.execute(
+            delete(transaction_tags).where(
+                transaction_tags.c.transaction_id.in_(target)
+            )
+        )
+        return self.delete_where(Transaction.id.in_(target))
+
+    def purge_trash(self) -> int:
+        """清空回收站。"""
+        target = select(Transaction.id).where(Transaction.deleted_at.is_not(None))
+        self.session.execute(
+            delete(transaction_tags).where(
+                transaction_tags.c.transaction_id.in_(target)
+            )
+        )
+        return self.delete_where(Transaction.deleted_at.is_not(None))
+
+    def trashed(
+        self,
+        *,
+        keyword: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[Transaction]:
+        """回收站列表：只含已软删除的流水，按删除时间倒序。"""
+        return self.list(
+            filters=[
+                Transaction.deleted_at.is_not(None),
+                *self.build_filters(keyword=keyword),
+            ],
+            order_by=[Transaction.deleted_at.desc(), Transaction.id.desc()],
+            limit=limit,
+            offset=offset,
+            include_deleted=True,
+        )
+
+    def trashed_count(self, *, keyword: str | None = None) -> int:
+        return self.count(
+            filters=[
+                Transaction.deleted_at.is_not(None),
+                *self.build_filters(keyword=keyword),
+            ],
+            include_deleted=True,
+        )
 
 
 # ------------------------------------------------------------------
@@ -350,6 +468,7 @@ class InstallmentRepository(TaggedRepository):
             select(func.coalesce(func.sum(Transaction.amount_minor), 0)).where(
                 Transaction.installment_id == installment_id,
                 Transaction.type == "expense",
+                Transaction.deleted_at.is_(None),
             )
         ).scalar()
         return int(total or 0)
@@ -388,6 +507,103 @@ class JournalRepository(BaseRepository):
             delete(JournalEntry).where(JournalEntry.source_id == source_id)
         )
         return int(result.rowcount or 0)
+
+    def lines_by_account(
+        self,
+        account_id: str,
+        *,
+        date_from: dt.date | None = None,
+        date_to: dt.date | None = None,
+    ) -> list[tuple[dt.date, str | None, int]]:
+        """按科目读取分录行：``(凭证日期, 来源单据 id, 本位币金额)``。
+
+        ``base_amount_minor`` 带符号（借正贷负）。这是项目里「读分录」的第一个入口：
+        汇兑损益、将来的试算平衡 / 损益表都从这里取数。
+        """
+        stmt = (
+            select(JournalEntry.date, JournalEntry.source_id, JournalLine.base_amount_minor)
+            .join(JournalLine, JournalLine.entry_id == JournalEntry.id)
+            .where(JournalLine.account_id == account_id)
+        )
+        if date_from is not None:
+            stmt = stmt.where(JournalEntry.date >= date_from)
+        if date_to is not None:
+            stmt = stmt.where(JournalEntry.date <= date_to)
+        stmt = stmt.order_by(JournalEntry.date.asc(), JournalEntry.source_id.asc())
+        return [tuple(row) for row in self.session.execute(stmt)]
+
+    def lines_with_account(
+        self,
+        *,
+        date_from: dt.date | None = None,
+        date_to: dt.date | None = None,
+    ) -> list[tuple[str, int]]:
+        """全部分录行的 ``(科目 id, 本位币金额)``，金额带符号（借正贷负）。
+
+        供试算平衡与「由分录反推科目余额」使用 —— 与 :meth:`lines_by_account`
+        的区别是它一次取全部科目，避免按科目 N+1 查询。
+        """
+        stmt = select(JournalLine.account_id, JournalLine.base_amount_minor)
+        if date_from is not None or date_to is not None:
+            stmt = stmt.join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+            if date_from is not None:
+                stmt = stmt.where(JournalEntry.date >= date_from)
+            if date_to is not None:
+                stmt = stmt.where(JournalEntry.date <= date_to)
+        return [tuple(row) for row in self.session.execute(stmt)]
+
+    def entries_with_lines(
+        self,
+        *,
+        date_from: dt.date | None = None,
+        date_to: dt.date | None = None,
+        limit: int | None = None,
+    ) -> list[tuple[tuple, list[tuple]]]:
+        """凭证（含分录行），按日期**倒序**；``[(entry_row, [line_row, ...]), ...]``。
+
+        ``entry_row`` = ``(id, date, source_type, source_id, description)``；
+        ``line_row``  = ``(account_id, direction, currency, amount_minor,
+        base_amount_minor, rate_micro, category)``。
+        先取凭证 id 再取行，避免 join + limit 把同一张凭证截断。
+        """
+        stmt = select(
+            JournalEntry.id,
+            JournalEntry.date,
+            JournalEntry.source_type,
+            JournalEntry.source_id,
+            JournalEntry.description,
+        )
+        if date_from is not None:
+            stmt = stmt.where(JournalEntry.date >= date_from)
+        if date_to is not None:
+            stmt = stmt.where(JournalEntry.date <= date_to)
+        stmt = stmt.order_by(JournalEntry.date.desc(), JournalEntry.id.desc())
+        if limit:
+            stmt = stmt.limit(limit)
+
+        heads = [tuple(row) for row in self.session.execute(stmt)]
+        if not heads:
+            return []
+
+        ids = [head[0] for head in heads]
+        line_stmt = (
+            select(
+                JournalLine.entry_id,
+                JournalLine.account_id,
+                JournalLine.direction,
+                JournalLine.currency,
+                JournalLine.amount_minor,
+                JournalLine.base_amount_minor,
+                JournalLine.rate_micro,
+                JournalLine.category,
+            )
+            .where(JournalLine.entry_id.in_(ids))
+            .order_by(JournalLine.entry_id.asc(), JournalLine.id.asc())
+        )
+        grouped: dict[str, list[tuple]] = {}
+        for row in self.session.execute(line_stmt):
+            grouped.setdefault(row[0], []).append(tuple(row[1:]))
+        return [(head, grouped.get(head[0], [])) for head in heads]
 
 
 # ------------------------------------------------------------------

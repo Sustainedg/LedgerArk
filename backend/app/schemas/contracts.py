@@ -182,6 +182,53 @@ class TransactionPatch(PatchModel):
     period_index: int | None = None
 
 
+class TransactionFilterIn(CamelModel):
+    """按筛选条件整批操作时的条件体，与 ``GET /api/transactions`` 的查询参数同构。
+
+    ``extra=ignore``：前端可以直接把流水页的筛选状态整体丢过来，
+    多出来的 ``page`` / ``size`` 不影响解析。
+    """
+
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        str_strip_whitespace=True,
+        extra="ignore",
+    )
+
+    type: TxType | None = None
+    account_id: OptionalId = None
+    tag_ids: list[str] = Field(default_factory=list)
+    party_id: OptionalId = None
+    currency: CurrencyCode | None = None
+    category: str | None = None
+    #: 与 GET 的 ``?q=`` 对齐
+    keyword: str | None = Field(default=None, alias="q")
+    #: 与 GET 的 ``?from=`` / ``?to=`` 对齐
+    date_from: dt.date | None = Field(default=None, alias="from")
+    date_to: dt.date | None = Field(default=None, alias="to")
+
+
+class TransactionBatchIn(CamelModel):
+    """批量删除流水：勾选 ``ids`` 与按条件整批 ``filter`` 二选一（``filter`` 优先）。"""
+
+    ids: list[str] = Field(default_factory=list)
+    filter: TransactionFilterIn | None = None
+
+
+class TransactionIdsIn(CamelModel):
+    """只按 ID 批量操作的请求体。"""
+
+    ids: list[str] = Field(default_factory=list)
+
+
+class TransactionPurgeIn(CamelModel):
+    """彻底删除回收站流水；``all=True`` 时清空整个回收站。"""
+
+    ids: list[str] = Field(default_factory=list)
+    all: bool = False
+
+
 # ==================================================================
 # 对账
 # ==================================================================

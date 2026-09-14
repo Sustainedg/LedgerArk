@@ -23,7 +23,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
-| `engine.py` | `Database`、`db`（全局单例）、`_safe_url()` | Engine / 会话 / 事务 / 建表 / 健康检查 |
+| `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、`LIGHT_INDEXES`、`_safe_url()` | Engine / 会话 / 事务 / 建表 / 轻量迁移 / 健康检查 |
 | `models.py` | 12 张表 + 3 张关联表 | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
@@ -38,7 +38,7 @@
 | `accounts` | `Account` | 账户：类型、科目性质（`nature`）、系统科目标记（`is_system`）、初始余额、账单周期起止日、归档标记 |
 | `tags` | `Tag` | 标签 |
 | `parties` | `Party` | 交易对象 |
-| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇）、关联账户 |
+| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇）、关联账户；`deleted_at` 非空 = **已进回收站**（软删除，默认不参与任何查询） |
 | `reconciliations` | `Reconciliation` | 对账记录：系统账面 vs 实际、差异、状态 |
 | `installments` | `Installment` | 分期计划：总额、期数、间隔、还款进度 |
 | `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |
@@ -82,7 +82,8 @@ db.engine            # 原生 Engine
 db.session()         # 新建会话（调用方负责关闭）
 db.transaction()     # with 上下文：正常提交 / 异常回滚
 db.dependency()      # FastAPI Depends 用生成器
-db.create_all()      # 建表
+db.create_all()      # 建表（只建缺失的表，不改已存在的表）
+db.sync_schema()     # 轻量迁移：按 LIGHT_COLUMNS / LIGHT_INDEXES 给老库补列与索引（幂等）
 db.drop_all()        # 删表
 db.health()          # 连通性 + 表清单
 db.describe()        # 连接串（已脱敏）+ 方言能力
@@ -121,6 +122,6 @@ db.describe()        # 连接串（已脱敏）+ 方言能力
 | 需求 | 改哪里 |
 | --- | --- |
 | 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → 无迁移工具时删除 `data/*.db` 让它重建 |
-| 给表加字段 | `models.py` 加列（带 `default`）→ SQLite 需手工 `ALTER TABLE` 或重建库 |
+| 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列 / 改类型仍需手工或重建库 |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + 注册 `BACKENDS` |
 | 打开 SQL 日志 | `config.yaml` 里 `database.echo: true`，或 `LEDGER_DB_ECHO=1` |
