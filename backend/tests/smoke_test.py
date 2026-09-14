@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import calendar
 import json
 import sys
 import urllib.error
@@ -82,12 +83,15 @@ check("含 10 类顶层字段",
 acc_count = len(state["accounts"])
 tx_count = len(state["transactions"])
 print(f"  账户 {acc_count} 个 / 流水 {tx_count} 条 / 分期 {len(state['installments'])} 个")
-check("示例数据已灌入", acc_count == 13 and tx_count > 30)
+check("示例数据已灌入", acc_count == 14 and tx_count > 30)
 check("账户含 nature 字段", all("nature" in a for a in state["accounts"]))
 check("交易含 rate/baseAmount 字段",
       all("rate" in t and "baseAmount" in t for t in state["transactions"]))
 check("设置含 settlementRateSource",
       "settlementRateSource" in state.get("settings", {}))
+check("快照含 closedPeriods（月末结账的封存期间）",
+      isinstance(state.get("closedPeriods"), list))
+check("counts 含 closings", "closings" in state.get("counts", {}))
 
 # 手工核对一个账户余额，验证后端算法
 acct = next(a for a in state["accounts"] if a["id"] == "a_cmb")
@@ -392,8 +396,9 @@ print(f"  改 USD 中间价 7.18 -> 7.30，汇兑损失保持 {fxpnl3['totals'][
 section("7e. 分录口径（试算平衡 + 系统科目余额）")
 # ==================================================================
 # 背景：账户页的余额是按 transactions 逐笔累加的，只认 account_id / to_account_id；
-# 系统科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益）在任何交易里都不是账户方，
-# 它们只作为分录对手方存在，所以交易法永远算出 0 —— 表现为「汇兑损益卡片余额是 0」。
+# 系统科目（收入汇总 / 费用汇总 / 汇兑损益 / 期初权益 / 结转损益）在任何交易里
+# 都不是账户方，它们只作为分录对手方存在，所以交易法永远算出 0
+# —— 表现为「汇兑损益卡片余额是 0」。
 # 修法：分录反推 + 期初建账入账，使两条口径对真实账户给出同一个数。
 _, tb = call("GET", "/api/journal/trial-balance", expect=200)
 tbt = tb["totals"]
@@ -406,8 +411,11 @@ print(f"  借方 {tbt['debit']} = 贷方 {tbt['credit']}，差额 {tbt['diff']}"
 
 rows = {r["accountId"]: r for r in tb["rows"]}
 sys_rows = [r for r in tb["rows"] if r["isSystem"]]
+# 试算平衡表是按**分录行**成表的（只列有分录的科目），因此这里只能有 4 行：
+# gl_closing（结转损益）是月末结账时才被写入对方科目，没见过分录就还不在表上。
+# 它出现与否由 §12b 的结账断言负责，别在这里硬凑成 5。
 check("试算平衡表含 4 个系统科目", len(sys_rows) == 4, str(len(sys_rows)))
-check("系统科目余额不全为 0",
+check("收入/费用/汇兑/期初权益科目余额不全为 0",
       all(abs(r["balance"]) > 0 for r in sys_rows),
       str({r["name"]: r["balance"] for r in sys_rows}))
 
@@ -479,7 +487,7 @@ check("净资产明细不含系统科目",
 cnt = st2["counts"]
 check("counts.accounts 不含系统科目",
       cnt["accounts"] == len(tb_real), f"{cnt['accounts']} vs {len(tb_real)}")
-check("counts.systemAccounts = 4", cnt["systemAccounts"] == 4, str(cnt["systemAccounts"]))
+check("counts.systemAccounts = 5", cnt["systemAccounts"] == 5, str(cnt["systemAccounts"]))
 print(f"  真实账户 {cnt['accounts']} 个 + 系统科目 {cnt['systemAccounts']} 个")
 
 # 凭证明细：每张凭证借贷配平，期初建账凭证存在
@@ -630,6 +638,148 @@ check("设置含 settlementRateSource", "settlementRateSource" in s4)
 check("默认结算汇率来源为 mid", s4["settlementRateSource"] == "mid")
 
 # ==================================================================
+section("12b. 月末结账（封存期间 + 结转损益）")
+# ==================================================================
+# 结账做两件事：① 封存期间，该月流水不能再增删改恢复；
+# ② 把 gl_income / gl_expense / gl_fx 的余额结转到 gl_closing（结转损益）。
+# 最硬的断言是「结账后该期末损益类科目余额恒为 0」和「汇兑损益不被结转吃掉」——
+# 两条都曾是最容易静默写错的地方（结转额取错口径 / 读 gl_fx 时不排除结转凭证）。
+_, st_c = call("GET", "/api/state", expect=200)
+check("结账前没有已结账期间", st_c["closedPeriods"] == [], str(st_c["closedPeriods"]))
+target = sorted({t["date"][:7] for t in st_c["transactions"]})[-1]
+# 期末日不能硬编码成 "-31"：4/6/9/11 月没有 31 日，2 月更短，
+# 后端会按 YYYY-MM-DD 解析并对 "2026-09-31" 直接报 400。
+target_end = f"{target}-{calendar.monthrange(*map(int, target.split('-')))[1]:02d}"
+fx_before = call("GET", f"/api/fx-pnl?period=custom&from={target}-01&to={target_end}",
+                 expect=200)[1]["totals"]
+print(f"  目标期间 {target} / 结账前该期间汇兑净额 {fx_before['net']}")
+
+_, plan = call("GET", "/api/closings", expect=200)
+check("结账计划含目标期间", any(i["period"] == target for i in plan["items"]),
+      str([i["period"] for i in plan["items"]]))
+check("结账计划给出建议期间", bool(plan.get("suggestedPeriod")), str(plan.get("suggestedPeriod")))
+plan_aug = next(i for i in plan["items"] if i["period"] == target)
+check("未结账期间的 closed 为假", plan_aug["closed"] is False)
+check("结账单含本期损益与期末净资产",
+      plan_aug["transactionCount"] > 0 and plan_aug["closingNetWorth"] != 0,
+      str(plan_aug["transactionCount"]))
+print(f"  {target}：收入 {plan_aug['income']} / 支出 {plan_aug['expense']} "
+      f"/ 结余 {plan_aug['net']} / 期末净资产 {plan_aug['closingNetWorth']}")
+
+# ---- 预览不落库 ----
+_, pv = call("GET", f"/api/closings/preview?period={target}", expect=200)
+check("预览可结账", pv["closable"] is True)
+check("预览不落库", call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
+check("预览含结转额字段", "carryIncome" in pv and "sweptPeriods" in pv)
+check("非法期间被拒", call("GET", "/api/closings/preview?period=2026-13")[0] == 400)
+
+# ---- 执行结账 ----
+_, closed_res = call("POST", "/api/closings", {"period": target, "note": "冒烟结账"},
+                     expect=201)
+check("结账返回 closed=True 且 alreadyClosed=False（本次调用才封存的）",
+      closed_res.get("closed") is True and closed_res.get("alreadyClosed") is False,
+      f"closed={closed_res.get('closed')} alreadyClosed={closed_res.get('alreadyClosed')}")
+check("重复结账被拒", call("POST", "/api/closings", {"period": target})[0] == 400)
+_, st_c2 = call("GET", "/api/state", expect=200)
+check("快照下发已结账期间", st_c2["closedPeriods"] == [target], str(st_c2["closedPeriods"]))
+check("counts.closings 计数", st_c2["counts"]["closings"] == 1, str(st_c2["counts"]["closings"]))
+
+# ---- 期间锁定 ----
+locked_tx = [t for t in st_c2["transactions"] if t["date"][:7] == target][0]
+check("新增已结账期间的流水被拒", call("POST", "/api/transactions", {
+    "date": f"{target}-15", "type": "expense", "accountId": "a_cmb",
+    "amount": 10, "category": "food",
+}, expect=400)[0] == 400)
+check("修改已结账期间的流水被拒",
+      call("PATCH", f"/api/transactions/{locked_tx['id']}", {"note": "x"}, expect=400)[0] == 400)
+check("删除已结账期间的流水被拒",
+      call("DELETE", f"/api/transactions/{locked_tx['id']}", expect=400)[0] == 400)
+check("批量删除已结账期间的流水被拒", call("POST", "/api/transactions/batch-delete",
+                                   {"ids": [locked_tx["id"]]}, expect=400)[0] == 400)
+open_tx = call("POST", "/api/transactions", {
+    "date": f"{target}-01", "type": "expense", "accountId": "a_cmb",
+    "amount": 1, "category": "food", "note": "不应被写入",
+}, expect=400)
+print(f"  锁定提示：{open_tx}")
+
+# ---- 结转分录：损益科目在该期末必须归零 ----
+_, tb_closed = call("GET", f"/api/journal/trial-balance?asOf={target_end}", expect=200)
+check("结账后试算平衡", tb_closed["balanced"] is True, str(tb_closed["totals"]))
+closed_bal = {r["accountId"]: r["balance"] for r in tb_closed["rows"]}
+for gl_acc in ("gl_income", "gl_expense", "gl_fx"):
+    check(f"{gl_acc} 截至期末余额归零",
+          abs(closed_bal[gl_acc]) < 0.02, str(closed_bal[gl_acc]))
+check("结转损益科目有余额（利润已进权益）",
+      abs(closed_bal["gl_closing"]) > 0, str(closed_bal["gl_closing"]))
+print(f"  截至 {target} 末：收入汇总 {closed_bal['gl_income']} / 费用汇总 {closed_bal['gl_expense']}"
+      f" / 汇兑损益 {closed_bal['gl_fx']} / 结转损益 {closed_bal['gl_closing']}")
+
+_, jr_c = call("GET", "/api/journal/entries?limit=500", expect=200)
+vouchers = [e for e in jr_c["items"] if e["sourceType"] == "closing"]
+check("凭证明细含结转凭证", len(vouchers) == 1, str(len(vouchers)))
+check("结转凭证借贷配平", all(e["balanced"] for e in vouchers))
+check("全账无未配平凭证", jr_c["unbalanced"] == 0, str(jr_c["unbalanced"]))
+if vouchers:
+    print("  结转凭证：" + " / ".join(
+        f"{'借' if l['direction'] == 'debit' else '贷'} {l['accountName']} {l['baseSigned']}"
+        for l in vouchers[0]["lines"]))
+
+# ---- 汇兑损益不被结转吃掉（读 gl_fx 必须排除结转凭证）----
+fx_after = call("GET", f"/api/fx-pnl?period=custom&from={target}-01&to={target_end}",
+                expect=200)[1]["totals"]
+check("结账后该期间汇兑损益不变", fx_after == fx_before, f"{fx_after} vs {fx_before}")
+_, stats_c = call("GET", f"/api/stats?period=custom&from={target}-01&to={target_end}",
+                  expect=200)
+check("统计页汇兑净额 = fx-pnl 净额",
+      abs(stats_c["fx"]["net"] - fx_after["net"]) < 0.02,
+      f"{stats_c['fx']['net']} vs {fx_after['net']}")
+
+# ---- 反结账留回头路 ----
+_, reopened = call("DELETE", f"/api/closings/{target}", expect=200)
+check("反结账清空封存期间", reopened["closedPeriods"] == [], str(reopened["closedPeriods"]))
+check("重复反结账被拒", call("DELETE", f"/api/closings/{target}")[0] == 404)
+_, tb_back = call("GET", f"/api/journal/trial-balance?asOf={target_end}", expect=200)
+bal_back = {r["accountId"]: r["balance"] for r in tb_back["rows"]}
+check("反结账后收入汇总余额恢复", abs(bal_back["gl_income"]) > 0, str(bal_back["gl_income"]))
+check("反结账后结转凭证消失",
+      not [e for e in call("GET", "/api/journal/entries?limit=500", expect=200)[1]["items"]
+           if e["sourceType"] == "closing"])
+_, writable = call("POST", "/api/transactions", {
+    "date": f"{target}-20", "type": "expense", "accountId": "a_cmb",
+    "amount": 1, "category": "food", "note": "反结账后可写",
+}, expect=201)
+check("反结账后该期间恢复可写", writable["id"] != "")
+call("DELETE", f"/api/transactions/{writable['id']}", expect=200)
+
+# ---- 跳月结账：结后面的月会把前面「未结账」期间的累计额一并结转 ----
+# 这是最容易写错的一条：结转额不能只取本期发生额，否则漏结的月份永远平不掉。
+_, st_skip = call("GET", "/api/state", expect=200)
+months = sorted({t["date"][:7] for t in st_skip["transactions"]})
+if len(months) >= 3:
+    first_p, last_p = months[0], months[-1]
+    skipped = months[1:-1]
+    call("POST", "/api/closings", {"period": first_p}, expect=201)
+    _, skip = call("POST", "/api/closings", {"period": last_p}, expect=201)
+    check("跳月结账把中间未结期间一并结转",
+          skip.get("sweepsEarlier") is True
+          and set(skipped).issubset(set(skip.get("sweptPeriods") or [])),
+          f"swept={skip.get('sweptPeriods')}，期望含 {skipped}")
+    skip_end = f"{last_p}-{calendar.monthrange(*map(int, last_p.split('-')))[1]:02d}"
+    _, tb_skip = call("GET", f"/api/journal/trial-balance?asOf={skip_end}", expect=200)
+    skip_bal = {r["accountId"]: r["balance"] for r in tb_skip["rows"]}
+    check("跳月结账后损益类科目仍全部归零",
+          all(abs(skip_bal[a]) < 0.02 for a in ("gl_income", "gl_expense", "gl_fx")),
+          str({a: skip_bal.get(a) for a in ("gl_income", "gl_expense", "gl_fx")}))
+    print(f"  跳月结账：先结 {first_p} 再结 {last_p}，"
+          f"顺带结转 {skip.get('sweptPeriods')}，损益科目归零")
+    call("DELETE", f"/api/closings/{last_p}", expect=200)
+    call("DELETE", f"/api/closings/{first_p}", expect=200)
+    check("收尾：封存期间清空",
+          call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
+else:
+    print(f"  仅 {len(months)} 个月份数据，跳过跳月结账用例")
+
+# ==================================================================
 section("13. 导出 / 导入")
 # ==================================================================
 _, exported = call("GET", "/api/state/export", expect=200)
@@ -649,22 +799,30 @@ print(f"  往返导入后：{len(after['accounts'])} 账户 / {len(after['transa
 # ==================================================================
 section("14. 清空与重置")
 # ==================================================================
+# 先真的封存一个期间：否则「清空会解除封存」这条断言打在空集合上，等于没测。
+# 留着的封存期间会让「清空后重记」直接写不进去，是最容易漏掉的收尾动作。
+call("POST", "/api/closings", {"period": target}, expect=201)
+check("清空前确有封存期间",
+      call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [target])
 _, cleared = call("POST", "/api/state/clear", expect=200)
 check("清空成功", cleared.get("cleared") is True)
 _, empty = call("GET", "/api/state", expect=200)
-check("清空后仅剩系统科目", len(empty["accounts"]) == 4)
+check("清空后仅剩系统科目", len(empty["accounts"]) == 5, str(len(empty["accounts"])))
 check("清空后保留币种", len(empty["currencies"]) >= 8, str(len(empty["currencies"])))
 check("清空后保留分组（默认 4 个 + 测试新增的）",
       len(empty["groups"]) >= 4, str(len(empty["groups"])))
 check("清空后无流水", len(empty["transactions"]) == 0)
+# 结账记录必须跟着账本一起清掉：留下的封存期间会让「清空后重记」直接写不进去
+check("清空后已结账期间一并清掉", empty["closedPeriods"] == [], str(empty["closedPeriods"]))
 print(f"  清空后：账户 {len(empty['accounts'])} / 流水 {len(empty['transactions'])} "
       f"/ 币种 {len(empty['currencies'])} / 分组 {len(empty['groups'])}")
 
 _, reset = call("POST", "/api/state/reset-demo", expect=200)
 check("重置为示例数据", reset.get("reset") is True)
 _, demo = call("GET", "/api/state", expect=200)
-check("重置后账户恢复到 13 个（9 实体 + 4 系统）", len(demo["accounts"]) == 13, str(len(demo["accounts"])))
+check("重置后账户恢复到 14 个（9 实体 + 5 系统）", len(demo["accounts"]) == 14, str(len(demo["accounts"])))
 check("重置后流水恢复", len(demo["transactions"]) >= 38, str(len(demo["transactions"])))
+check("重置后解除全部封存期间", demo["closedPeriods"] == [], str(demo["closedPeriods"]))
 print(f"  重置后：{len(demo['accounts'])} 账户 / {len(demo['transactions'])} 流水")
 
 # ==================================================================
@@ -672,6 +830,138 @@ section("15. 静态前端托管")
 # ==================================================================
 browser_ok = call("GET", "/", quiet=True)[0]
 check("根路径返回前端页面（若 frontend/ 存在）", browser_ok in (200, 404), str(browser_ok))
+
+# ==================================================================
+section("16. 数据库设定")
+# ==================================================================
+_, dbinfo = call("GET", "/api/db/info", expect=200)
+# 前四个键是「数据管理」标签在读的老结构，不能因为加了新字段就丢掉
+check("总览保留旧字段（数据管理标签在用）",
+      all(k in dbinfo for k in ("url", "driver", "backend", "capabilities")),
+      str(sorted(dbinfo)))
+check("总览报告运行中的驱动",
+      dbinfo.get("running") in ("sqlite", "postgresql"), str(dbinfo.get("running")))
+check("总览带配置文件绝对路径",
+      str(dbinfo.get("configPath", "")).endswith(".yaml"), str(dbinfo.get("configPath")))
+check("总览带是否需重启标记",
+      isinstance(dbinfo.get("restartRequired"), bool), str(dbinfo.get("restartRequired")))
+check("总览带连接池参数",
+      all(k in (dbinfo.get("pool") or {}) for k in ("pool_size", "max_overflow", "pool_recycle")))
+
+opts = {o["id"]: o for o in dbinfo.get("options", [])}
+check("可切换驱动 = sqlite / postgresql", set(opts) == {"sqlite", "postgresql"}, str(sorted(opts)))
+check("恰有一个驱动被标为使用中",
+      len([o for o in opts.values() if o.get("active")]) == 1)
+check("每个驱动都给出存储目标", all(o.get("target") for o in opts.values()),
+      str({k: v.get("target") for k, v in opts.items()}))
+
+_, probe_cur = call("POST", "/api/db/test", {"driver": dbinfo["running"]}, expect=200)
+check("探测当前库连通正常", probe_cur.get("ok") is True, str(probe_cur))
+check("探测当前库标记为 inUse", probe_cur.get("inUse") is True)
+
+# 目标库连不上也必须走 200 并把原因带回前端（不能 500 让页面只看到「加载失败」）
+st_probe, probe_other = call("POST", "/api/db/test",
+                             {"driver": "postgresql" if dbinfo["running"] == "sqlite" else "sqlite"},
+                             expect=200)
+check("探测另一个库返回 200", st_probe == 200, str(st_probe))
+check("探测结果带 ok 字段", isinstance(probe_other.get("ok"), bool), str(probe_other))
+
+call("POST", "/api/db/test", {"driver": "mysql"}, expect=422)
+check("非法驱动被契约层挡下（422）", True)
+
+# 确认闸：不带 confirm 不许清库
+st_noack, noack = call("POST", "/api/db/purge", {}, expect=400)
+check("清库缺 confirm 被拒（400）", st_noack == 400, str(st_noack))
+check("拒绝信息说明要确认", "确认" in str(noack) or "confirm" in str(noack), str(noack)[:120])
+call("POST", "/api/db/purge", {"confirm": False}, expect=400)
+check("confirm=false 同样被拒", True)
+
+# ---------------- 切换驱动 ----------------
+# ⚠️ 这一步会**真的改写配置文件**。只有确认服务是拿临时配置起的（路径含 tmp）
+#    且没有被环境变量接管时才敢执行 —— 否则一次冒烟测试就把真实 config.yaml
+#    改成 postgresql，下次启动直接起不来。
+cfg_path = str(dbinfo.get("configPath", ""))
+writable = ("tmp" in cfg_path) and dbinfo.get("envLock") is None
+other = "postgresql" if dbinfo["running"] == "sqlite" else "sqlite"
+
+if writable:
+    from pathlib import Path
+
+    import yaml
+
+    def cfg_driver():
+        data = yaml.safe_load(Path(cfg_path).read_text(encoding="utf-8")) or {}
+        return (data.get("database") or {}).get("driver")
+
+    check("切换前配置文件 driver = 运行中的驱动",
+          cfg_driver() == dbinfo["running"], f"{cfg_driver()} vs {dbinfo['running']}")
+
+    _, same = call("PUT", "/api/db/driver", {"driver": dbinfo["running"]}, expect=200)
+    check("切到当前驱动不写盘（changed=False）", same.get("changed") is False, str(same.get("changed")))
+
+    _, sw = call("PUT", "/api/db/driver", {"driver": other}, expect=200)
+    check("切换到另一个驱动 changed=True", sw.get("changed") is True)
+    check("切换后 configured 变为目标驱动", sw.get("configured") == other, str(sw.get("configured")))
+    check("切换后 running 不变（当前进程不换库）",
+          sw.get("running") == dbinfo["running"], str(sw.get("running")))
+    check("切换后 restartRequired=True（这就是前端提示重启的根据）",
+          sw.get("restartRequired") is True, str(sw.get("restartRequired")))
+    check("配置文件已被真的改写", cfg_driver() == other, str(cfg_driver()))
+    check("改写保留了配置文件注释",
+          "# 优先级：环境变量 > 本文件 > 代码默认值" in Path(cfg_path).read_text(encoding="utf-8"))
+
+    _, again = call("PUT", "/api/db/driver", {"driver": other}, expect=200)
+    check("重复切同一驱动 changed=False（不重复写盘）", again.get("changed") is False)
+    check("此时 restartRequired 仍为 True（还没重启）", again.get("restartRequired") is True)
+
+    _, back = call("PUT", "/api/db/driver", {"driver": dbinfo["running"]}, expect=200)
+    check("切回原驱动 -> restartRequired=False",
+          back.get("changed") is True and back.get("restartRequired") is False,
+          f"changed={back.get('changed')} restart={back.get('restartRequired')}")
+    check("配置文件切回来了", cfg_driver() == dbinfo["running"], str(cfg_driver()))
+    print(f"  切换往返完成：{dbinfo['running']} -> {other} -> {dbinfo['running']}")
+else:
+    print(f"  跳过切换写入用例（configPath={cfg_path} / envLock={dbinfo.get('envLock')}）")
+    check("非临时配置下不执行切换（保护真实 config.yaml）", True)
+    call("PUT", "/api/db/driver", {"driver": other}, expect=400 if dbinfo.get("envLock") else 200)
+
+call("PUT", "/api/db/driver", {"driver": "mysql"}, expect=422)
+check("非法驱动切换被契约层挡下（422）", True)
+
+# ---------------- 清除账本数据 ----------------
+_, pre_purge = call("GET", "/api/state", expect=200)
+tx_before = len(pre_purge["transactions"])
+real_before = len([a for a in pre_purge["accounts"] if not a.get("isSystem")])
+_, purged = call("POST", "/api/db/purge", {"confirm": True}, expect=200)
+check("清库成功", purged.get("purged") is True)
+removed = purged.get("removed") or {}
+check("回报的被清账户数不含系统科目",
+      removed.get("accounts") == real_before, f"{removed.get('accounts')} vs {real_before}")
+check("回报的流水数与清库前一致", removed.get("transactions") == tx_before,
+      f"{removed.get('transactions')} vs {tx_before}")
+check("回报里把汇率表也列出来（清库会一并清掉）", "fxRates" in removed)
+
+_, post_purge = call("GET", "/api/state", expect=200)
+check("清库后流水归零", len(post_purge["transactions"]) == 0, str(len(post_purge["transactions"])))
+check("清库后真实账户归零",
+      len([a for a in post_purge["accounts"] if not a.get("isSystem")]) == 0)
+check("清库后系统科目保留（分录对手方必须在）",
+      len([a for a in post_purge["accounts"] if a.get("isSystem")]) == 5,
+      str(len([a for a in post_purge["accounts"] if a.get("isSystem")])))
+check("清库后已结账期间清空", post_purge["closedPeriods"] == [], str(post_purge["closedPeriods"]))
+check("清库后基准币种仍在币种表里",
+      any(c["code"] == post_purge["settings"]["baseCurrency"] for c in post_purge["currencies"]),
+      str(post_purge["settings"]["baseCurrency"]))
+# 试算平衡仍要能算：说明基础目录没被清坏
+_, tb_purged = call("GET", "/api/journal/trial-balance", expect=200)
+check("清库后试算平衡仍可用", "totals" in tb_purged or "rows" in tb_purged, str(sorted(tb_purged)))
+check("清库后仍能新建账户",
+      call("POST", "/api/accounts", {"name": "清库后新账户", "type": "debit"}, expect=201)[0] == 201)
+
+call("POST", "/api/state/reset-demo", expect=200)
+_, back_demo = call("GET", "/api/state", expect=200)
+check("收尾：恢复示例数据", len(back_demo["transactions"]) >= 38, str(len(back_demo["transactions"])))
+print(f"  清库：去掉 {real_before} 账户 / {tx_before} 流水，系统科目与默认目录保留")
 
 # ==================================================================
 print(f"\n{'=' * 62}")

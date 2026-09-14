@@ -23,8 +23,8 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
-| `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、`LIGHT_INDEXES`、`_safe_url()` | Engine / 会话 / 事务 / 建表 / 轻量迁移 / 健康检查 |
-| `models.py` | 12 张表 + 3 张关联表 | ORM 模型 |
+| `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移 / 健康检查 / **试连目标库** |
+| `models.py` | 13 张表 + 3 张关联表 | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -44,14 +44,16 @@
 | `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |
 | `journal_lines` | `JournalLine` | 凭证分录行：科目、借贷方向、原币金额、本位币金额（带符号）、汇率、分类 |
 | `fx_rates` | `FxRate` | 每日汇率中间价：币种、日期、汇率（`rate_micro`），唯一约束 `(currency, date)` |
+| `period_closings` | `PeriodClosing` | 已结账的会计期间（`period` = `YYYY-MM`，唯一）+ 备注。**这张表是唯一的封存真相**：写在里面就意味着该期间锁定 + 生成结转凭证；删掉即反结账（分录全量重建，结转凭证自然消失） |
 | `transaction_tags` / `party_tags` / `installment_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**） |
 
 ---
 
 ## 方言层：差异只有四类
 
-新增一款数据库（如 MySQL）只需继承 `DatabaseBackend` 实现抽象方法、注册进 `BACKENDS`，
-**业务层代码一行都不用改**。
+新增一款数据库（如 MySQL）只需继承 `DatabaseBackend` 实现抽象方法，再在 `build_backend()`
+里加一个分支、把新类登记进 `resolve_backend()` 的探测元组，
+**业务层代码一行都不用改**（没有单独的注册表，这两个函数就是注册点）。
 
 | # | 差异点 | 抽象方法 / 属性 |
 | --- | --- | --- |
@@ -89,6 +91,26 @@ db.health()          # 连通性 + 表清单
 db.describe()        # 连接串（已脱敏）+ 方言能力
 ```
 
+### 试连「另一个」库：`probe_target()`
+
+设置页要能在**不切换**的前提下回答「切过去到底连不连得上」。这件事不能复用 `db` 现成的引擎 ——
+它连的是当前库，而这里要连的是另一个库。所以 `probe_target(url, driver=..., db_config=...)`
+自己短命地起一个引擎：
+
+| 约束 | 做法 | 为什么 |
+| --- | --- | --- |
+| 不能卡住请求 | `connect_args={"connect_timeout": 5}` | 一个连不上的 PG 会拖到 OS 默认超时（几十秒），页面一直转圈 |
+| 不能留连接 | `poolclass=NullPool` + `engine.dispose()` | 一次探测在池里留一条到别的库的长连接，既浪费又会掩盖「目标库后来挂了」 |
+| 不能改数据 | 只 `SELECT 1` + `SHOW server_version` | 探测不该建表、不该灌种子 |
+| 不能抛异常 | 失败也返回 `{ok: False, error: ...}` | 抛出去就变成 500，前端只剩「加载失败」，用户看不到「其实是 PG 连不上」 |
+
+SQLite 单独处理：它没有「连不上」这一说（路径不存在时首次启动会自动新建并灌示例数据），
+所以只检查**父目录是否存在 / 可写**并回带 `exists` / `sizeBytes` ——
+探测阶段**不允许**顺手 `touch` 出一个空库文件。
+
+配套的 `sqlite_file_of(url)` 从连接串里取库文件路径，`safe_url`（`_safe_url` 的公开别名）
+负责脱敏：设置页要展示目标连接串，必须隐掉密码。
+
 ---
 
 ## 依赖关系
@@ -123,5 +145,5 @@ db.describe()        # 连接串（已脱敏）+ 方言能力
 | --- | --- |
 | 加一张表 | `models.py` 定义模型 → 仓储层加 Repository。**新表不用删库**：启动时 `create_all()` 会建缺失的表 |
 | 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列 / 改类型仍需手工或重建库 |
-| 支持新数据库 | `dialects.py` 新增 Backend 子类 + 注册 `BACKENDS` |
+| 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/backend-architecture.md` 场景 E） |
 | 打开 SQL 日志 | `config.yaml` 里 `database.echo: true`，或 `LEDGER_DB_ECHO=1` |

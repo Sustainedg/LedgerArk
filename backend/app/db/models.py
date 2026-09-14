@@ -351,6 +351,32 @@ class JournalLine(Base):
 
 
 # ------------------------------------------------------------------
+# 月末结账
+# ------------------------------------------------------------------
+class PeriodClosing(TimestampMixin, Base):
+    """已结账的会计期间（``YYYY-MM``）。
+
+    结账做两件事，缺一不可：
+
+    1. **封存期间**：该期间内的流水不能再新增 / 修改 / 删除 / 恢复
+       （守卫在 ``services/closing.assert_period_open``）；
+    2. **结转损益**：把收入汇总 / 费用汇总 / 汇兑损益的余额结转到
+       ``gl_closing``（结转损益）权益科目。
+
+    第 2 条**不在本表里存金额**：分录是 ``transactions`` 的全量派生物
+    （``journaling.rebuild_journal``），结转金额由 ``domain/closing`` 按同一批
+    数据重新算出。存一份快照就会变成第二个真相源，反结账 / 改账后必然分叉。
+    本行因此只记录「这个期间被结过账」这个事实与备注。
+    """
+
+    __tablename__ = "period_closings"
+
+    #: 会计期间，``YYYY-MM``（自然月）。主键即期间，天然去重
+    period: Mapped[str] = mapped_column(String(7), primary_key=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+# ------------------------------------------------------------------
 # 每日汇率中间价
 # ------------------------------------------------------------------
 class FxRate(Base):
@@ -381,5 +407,6 @@ ALL_TABLES = [
     Installment,
     JournalEntry,
     JournalLine,
+    PeriodClosing,
     FxRate,
 ]

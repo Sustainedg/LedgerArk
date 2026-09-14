@@ -52,6 +52,7 @@
 | `HexColor` | `#RGB` 或 `#RRGGBB` |
 | `OptionalId` | 空字符串 → `None`（前端下拉框常传 `""` 表示"不选"） |
 | `TxType`（含 `exchange`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
+| `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |
 
 ## 模型清单
 
@@ -67,8 +68,17 @@
 | 对账 | `ReconciliationIn` | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
 | 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`） |
+| 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |
+| 数据库设定 | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |
 | 账本导入 | `StateImportIn` | — |
+
+> `DbDriver = Literal["sqlite", "postgresql"]` 是驱动名的**唯一合法集合**：
+> 传 `mysql` 会在契约层就被挡成 422，不必让服务层再去写一遍白名单校验。
+> 加一款新数据库时，这里和 `services/database.py` 的 `DRIVERS` 要一起改。
+>
+> `DatabasePurgeIn` 的 `confirm` 默认 `False` 是有意的：清库这种不可逆操作，
+> **漏传参数必须等于拒绝**，而不是等于执行。
 
 ---
 

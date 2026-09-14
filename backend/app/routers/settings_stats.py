@@ -8,11 +8,15 @@ from fastapi import APIRouter, Depends, Query
 from ..core.deps import get_repos, patch_payload
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
-from ..schemas import SettingsPatch
+from ..schemas import PeriodClosingIn, SettingsPatch
+from ..services import closing as closing_service
 from ..services import ledger, state
 
 settings_router = APIRouter(prefix="/api/settings", tags=["settings"])
 analytics_router = APIRouter(prefix="/api", tags=["analytics"])
+#: 月末结账（设置页的一个标签）。放本模块是因为它属于「设置」这一族操作，
+#: 且与 /api/settings 同属单例配置类写操作，另开文件只会多一处 include_router。
+closing_router = APIRouter(prefix="/api/closings", tags=["closings"])
 
 
 # ------------------------------------------------------------------
@@ -104,6 +108,36 @@ def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
             if not a.is_system
         ],
     }
+
+
+# ------------------------------------------------------------------
+# 月末结账
+# ------------------------------------------------------------------
+@closing_router.get("", summary="结账计划（每期损益 + 封存状态）")
+def list_closings(repos: Repositories = Depends(get_repos)) -> dict:
+    return closing_service.list_closings(repos)
+
+
+# ⚠️ /preview 必须声明在 /{period} 之前，否则 "preview" 会被当成期间去解析
+#    （与 transactions 里 /trash 的坑一模一样）。
+@closing_router.get("/preview", summary="结账预览（不落库）")
+def preview_closing(
+    period: str = Query(..., description="会计期间 YYYY-MM"),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return closing_service.preview(repos, period)
+
+
+@closing_router.post("", status_code=201, summary="执行月末结账（封存期间 + 结转损益）")
+def close_period(payload: PeriodClosingIn,
+                 repos: Repositories = Depends(get_repos)) -> dict:
+    return closing_service.close(repos, payload.period, payload.note)
+
+
+@closing_router.delete("/{period}", summary="反结账（撤销结转并解除封存）")
+def reopen_period(period: str,
+                  repos: Repositories = Depends(get_repos)) -> dict:
+    return closing_service.reopen(repos, period)
 
 
 def _parse_date(value: str | None) -> dt.date | None:

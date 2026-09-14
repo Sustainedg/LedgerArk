@@ -31,16 +31,18 @@
 | `installments.py` | `router` | `/api/installments` · installments |
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
 | `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies`**（4 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies` |
-| `settings_stats.py` | **`settings_router` / `analytics_router`**（2 个） | `/api/settings`、`/api`（analytics） |
+| `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
+| `database.py` | `router` | `/api/db` · database（**设置 · 数据库**：切换驱动 / 试连 / 清除账本数据） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
-> `include_router`，否则这些接口静默消失（不报错）。
+> `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
+> router（`settings_router` / `analytics_router` / `closing_router`），更容易漏其中一两个。
 
 ---
 
-## 接口总览（路径 45 条 / 操作 67 个）
+## 接口总览（路径 51 条 / 操作 74 个）
 
 > 数字随代码变动：用 `python -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
@@ -53,7 +55,10 @@
 | GET | `/api/meta/cycle-preview` | 账单周期预览（账户表单即时反馈） |
 | GET | `/api/meta/fx-preview` | 兑币折算预览（入参 `amount`/`toAmount`；返回折本位币与 `fxGain`，正=收益负=损失；汇率与落库口径同一批函数） |
 | GET | `/api/health` | 健康检查（含数据库方言信息） |
-| GET | `/api/db/info` | 当前数据库后端与能力 |
+
+> `GET /api/db/info` **不在**本组：数据库设定相关接口已迁到 `database.py`
+> （见下方 `database · 数据库设定`）。`routers/meta.py` 仍 import `db`，但只给
+> `health()` 用。
 
 ### state · 账本状态
 
@@ -132,6 +137,22 @@
 | GET | `/api/net-worth?date=` | 净资产明细（外币按 `fx_rates` 中间价折算） |
 | GET | `/api/fx-pnl?period=` | 已实现汇兑损益（`{range, totals{gain,loss,net,count}, items[]}`）——汇兑明细页数据源 |
 
+### closings · 月末结账
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/closings` | 结账计划：`{items[], closedPeriods[], suggestedPeriod, today, summary}`。`items` **同时含未结账的期间**（`closed=false`），前端一次画齐「哪些月有账、哪些已封存」 |
+| GET | `/api/closings/preview?period=YYYY-MM` | 结账预览（**不落库**）：结转额 + 期末净资产 + `closable` / `alreadyClosed` / `earlierOpenPeriods`。与真正结账走同一段代码，不会「预览一个数、结账另一个数」 |
+| POST | `/api/closings` | 执行结账（入参 `{period, note}`，201）：封存期间 + 生成结转损益凭证。响应里的 `alreadyClosed` 语义是**调用之前就已结账**，故成功时为 `false` |
+| DELETE | `/api/closings/{period}` | 反结账：删除结账记录并重建分录（结转凭证随之撤销），不阻止，永远留回头路 |
+
+> ⚠️ `/preview` **必须声明在 `/{period}` 之前**，否则 `preview` 会被当成期间去解析
+> （与 transactions 的 `/trash` 是同一个坑）。
+>
+> 结账的**封存**是拦在写路径上的：`services/closing.assert_period_open()` 是唯一入口，
+> 任何会改动某一天账务的写操作都必须先调它。漏掉一处，用户就能改到已封存的月份，
+> 结账单与分录会悄悄分叉且不报错。
+
 ### fx_rates · 每日汇率中间价
 
 | 方法 | 路径 | 说明 |
@@ -151,6 +172,28 @@
 > 这里是**账务口径**（借贷是否配平、科目余额）。两者数据同源（都读分录），
 > 但回答的问题不同 —— 这里回答的是「账有没有记错」。
 
+### database · 数据库设定
+
+对应前端「设置 · 数据库」标签。四个接口，其中两个是**不可逆 / 需重启**的敏感操作，
+所以都走了单独的确认闸，别把它们当普通 CRUD 看。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/db/info` | 数据库总览：**老字段**（`url`/`driver`/`backend`/`capabilities`，数据管理标签在用）+ `running`/`configured`/`restartRequired`/`configPath`/`configWritable`/`envLock`/`envLockHint`/`pool`/`options[]` |
+| PUT | `/api/db/driver` | 切换驱动（`DatabaseSwitchIn`）。**只写配置文件，当前进程不换库** —— 响应里 `configured` 变、`running` 不变，`restartRequired=true` 就是前端弹「需要重启」的根据 |
+| POST | `/api/db/test` | 试连目标库（`DatabaseSwitchIn`），**不改任何数据、不建表**。连不上也返回 200 + `ok:false` + `error`，否则页面只会看到「加载失败」 |
+| POST | `/api/db/purge` | ⚠️ **清除账本数据**（`DatabasePurgeIn`，必须 `confirm=true`，否则 400）。比 `/api/state/clear` 更彻底：连币种 / 分组 / 标签 / 对象 / 汇率中间价一起清，只重建默认目录 + 系统科目 |
+
+> ⚠️ 两个语义坑，改这块之前先看：
+> 1. **切换驱动不会迁移数据**。新库如果是空文件，首次启动会建表并灌示例数据；
+>    原库文件不会被删除，切回去还在。前端必须把这两件事都写进确认弹窗。
+> 2. **`purge` ≠ `clear`**。`clear` 保「用户攒下来的分类体系」（币种/分组/标签），
+>    `purge` 连这个也不留，回到出厂状态。两者都不可撤销，别互相顶替。
+>
+> `LEDGER_DB_URL` / `LEDGER_DB_DRIVER` 一旦设置就**接管**驱动选择，此时
+> `PUT /api/db/driver` 会被拒（`envLock` 非空），前端据此禁用切换并说明原因 ——
+> 否则用户会以为改配置文件没生效。
+
 ---
 
 ## 依赖关系
@@ -168,6 +211,7 @@
 | --- | --- |
 | 加一个接口 | 本文件加路由 → `services/ledger.py`（写）、`state.py`（读聚合）或 `fx.py`（汇率推算）加函数 → `schemas/contracts.py` 加入参 |
 | 加一个「表单边填边看」的预览接口 | 照 `cycle-preview` / `fx-preview` 的样子做成 `GET`，**不落库**，且必须复用落库路径上的同一批函数，保证预览口径 = 落库口径 |
+| 加一个会改配置 / 换库的接口 | 照 `database.py`：独立的 `APIRouter(prefix=...)`，探测类接口永远 200 + `ok` 字段，破坏性接口必须带 `confirm` 闸 |
 | 加一个新模块文件 | 建文件后**必须**去 `app/main.py` 的 `include_router` 列表登记 |
 | 改返回结构 | 优先改 `services/serializers.py`，不要在路由里手搓字典 |
 | 接口 404 | 检查 `main.py` 是否漏挂（尤其 `taxonomy` / `settings_stats` 这类多 router 模块） |

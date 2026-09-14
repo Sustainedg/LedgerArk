@@ -13,7 +13,10 @@
 
 新增一款数据库（如 MySQL）只需：
     - 继承 ``DatabaseBackend`` 实现抽象方法
-    - 注册到 ``BACKENDS``
+    - 在 ``build_backend()`` 里加一个分支，并在 ``resolve_backend()`` 的
+      探测元组里登记新类（两者是仅有的「注册点」，没有单独的注册表）
+    - 同步 ``core/config.py`` 的 ``database.<driver>`` 段、
+      ``schemas/contracts.py`` 的 ``DbDriver``、``services/database.py`` 的 ``DRIVERS``
 """
 from __future__ import annotations
 

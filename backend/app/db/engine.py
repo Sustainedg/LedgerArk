@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 from sqlalchemy import DateTime, Engine, create_engine, inspect
@@ -169,6 +171,88 @@ def _safe_url(url: str) -> str:
         user = creds.split(":", 1)[0]
         creds = f"{user}:***"
     return f"{scheme}://{creds}@{tail}"
+
+
+#: 脱敏函数的公开别名：设置页要展示「切过去连的是哪个库」，也必须脱敏，
+#: 但不该去碰另一个模块的下划线名字。
+safe_url = _safe_url
+
+
+def sqlite_file_of(url: str) -> Path | None:
+    """从 sqlite 连接串里取出库文件路径。"""
+    if not url.startswith("sqlite"):
+        return None
+    tail = url.split("///", 1)[-1]
+    return Path(tail) if tail else None
+
+
+def probe_target(url: str, *, driver: str, db_config: dict,
+                 timeout: int = 5) -> dict:
+    """试连一次**目标**数据库，只读、不改数据、不建表。
+
+    为什么不用 `Database` 现成的引擎：探测的是**另一个**库（用户准备切过去的那个），
+    而且必须满足两个条件 —— 连接超时要短（不能让一个卡住的 PG 把请求拖到 OS 默认
+    的几十秒），且绝不能把这次连接留在连接池里。所以这里直接用 NullPool 现起现收。
+
+    SQLite 不做真连接：它没有「连不上」这一说，路径不存在时首次启动会自动新建
+    （并灌入示例数据），那属于正常状态而不是错误 —— 顺手建个空文件才是错的。
+    """
+    from sqlalchemy import text
+
+    info: dict = {"driver": driver, "url": _safe_url(url)}
+
+    if driver == "sqlite":
+        path = sqlite_file_of(url)
+        if path is None:
+            return {**info, "ok": False, "error": "无法从连接串解析出库文件路径"}
+        parent = path.parent
+        info.update({
+            "target": str(path),
+            "exists": path.exists(),
+            "sizeBytes": path.stat().st_size if path.exists() else 0,
+            "writable": os.access(parent, os.W_OK) if parent.exists() else False,
+        })
+        if not parent.exists():
+            return {**info, "ok": False,
+                    "error": f"目录不存在：{parent}（首次启动无法建库）"}
+        if not info["writable"]:
+            return {**info, "ok": False, "error": f"目录不可写：{parent}"}
+        return {**info, "ok": True,
+                "message": ("库文件已存在，切换后将读到这份数据"
+                            if info["exists"] else
+                            "库文件尚不存在，首次启动会新建并灌入示例数据")}
+
+    try:
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+
+        backend = build_backend(driver, db_config)
+        engine = create_engine(
+            url,
+            echo=False,
+            future=True,
+            poolclass=NullPool,
+            connect_args={"connect_timeout": timeout},
+        )
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+                version = conn.exec_driver_sql("SHOW server_version").scalar()
+        finally:
+            engine.dispose()
+    except Exception as exc:                       # noqa: BLE001 —— 探测要如实回报任何失败
+        return {**info, "ok": False, "error": f"{type(exc).__name__}: {exc}"[:400]}
+
+    cfg = (db_config or {}).get("postgresql", {})
+    return {
+        **info,
+        "ok": True,
+        "backend": backend.name,
+        "serverVersion": str(version).strip() if version else "",
+        "target": f"{cfg.get('host', '127.0.0.1')}:{cfg.get('port', 5432)}"
+                  f"/{cfg.get('database', 'ledger')}",
+        "message": "连接成功，切换后建表与数据迁移都在这个库上进行",
+    }
 
 
 #: 全局单例

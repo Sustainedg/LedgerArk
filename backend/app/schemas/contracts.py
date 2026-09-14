@@ -37,6 +37,8 @@ Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
 Theme = Literal["light", "dark"]
+#: 可切换的数据库驱动。加新库时先扩这里，再补 db/dialects 的后端实现。
+DbDriver = Literal["sqlite", "postgresql"]
 
 
 class CamelModel(BaseModel):
@@ -327,6 +329,47 @@ class FxRateIn(CamelModel):
 
 class FxRatePatch(PatchModel):
     rate: Decimal = Decimal("1")
+
+
+# ==================================================================
+# 月末结账
+# ==================================================================
+#: 会计期间：自然月 ``YYYY-MM``
+PeriodCode = Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+
+
+class PeriodClosingIn(CamelModel):
+    """执行月末结账。
+
+    出参不用这个模型（是「结账单」快照），入参也只有这一个动作，
+    所以没有对应的 Patch 模型 —— 改备注属于反结账后重新结账。
+    """
+
+    period: PeriodCode
+    note: str = ""
+
+
+# ==================================================================
+# 数据库设定（设置页的「数据库」标签）
+# ==================================================================
+class DatabaseSwitchIn(CamelModel):
+    """切换底层数据库驱动（写 ``config.yaml``，**重启后生效**）。
+
+    出参是切换后的整份数据库设定快照，所以没有对应的 Patch 模型。
+    """
+
+    driver: DbDriver
+
+
+class DatabasePurgeIn(CamelModel):
+    """清除账本数据。
+
+    ``confirm`` 是刻意留的一道闸：这个接口会把当前库的业务数据清空且不可撤销，
+    要求显式带上 ``confirm=true``，免得一个手滑的请求（或脚本里的循环变量）
+    就把整本账清掉。
+    """
+
+    confirm: bool = False
 
 
 # ==================================================================

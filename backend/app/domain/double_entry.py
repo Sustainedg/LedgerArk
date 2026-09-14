@@ -45,6 +45,17 @@
 ``initial:<账户id>`` 凭证：账户方按其**余额方向**记借贷，对方科目固定为
 ``gl_equity``。折算汇率取**当前中间价**（与 ``rate_map`` 同一取值），
 理由与汇兑损益一致 —— 期初权益必须和净资产同源。
+
+月末结账
+--------
+结转损益凭证（``source_type="closing"``）**不由本模块生成** —— 算结转额需要
+「哪些期间已结账」这份 IO 数据，交给 ``domain/closing`` 算好后通过
+``closing_entries`` 参数传进来，本模块继续零 IO。两条硬约束：
+
+* 结转金额必须与 gl_income / gl_expense / gl_fx 的**分录行逐分相等**，
+  否则结账后科目余额不归零（不报错，只是试算平衡表里永远挂着余额）；
+* 因此结转额只能用 ``transactions.base_amount_minor``（交易日冻结汇率），
+  不能用统计页那套「按当前中间价重估」的口径。
 """
 from __future__ import annotations
 
@@ -61,6 +72,7 @@ GL_INCOME = "gl_income"
 GL_EXPENSE = "gl_expense"
 GL_FX = "gl_fx"
 GL_EQUITY = "gl_equity"
+GL_CLOSING = "gl_closing"
 
 #: 期初建账凭证的日期哨兵：足够早，保证任何「截至某日」的试算平衡都包含期初。
 #: 不用账户创建时间，是因为导入历史流水时账户创建时间可能晚于那些流水，
@@ -72,6 +84,12 @@ OPENING_PREFIX = "initial:"
 
 #: 凭证来源类型：期初建账（与 models.JournalEntry.source_type 的 vocabulary 对齐）
 INITIAL = "initial"
+
+#: 凭证来源类型：月末结转损益（``source_id`` 形如 ``closing:2026-08``）。
+#: 读分录时要留意这个来源 —— 它把损益类科目的余额对冲成 0，
+#: 按科目取数的旧口径（如 ``fx_pnl``）必须显式排除，否则会把结转当成本期损益。
+CLOSING = "closing"
+CLOSING_PREFIX = "closing:"
 
 #: 借方余额为正的科目性质；其余（负债 / 权益 / 收入 / 汇兑损益）贷方余额为正
 DEBIT_BALANCE_NATURES = frozenset({"asset", "expense"})
@@ -110,8 +128,13 @@ def _signed(amount_minor: int, direction: str) -> int:
     return amount_minor if direction == DEBIT else -amount_minor
 
 
-def _line(account_id, direction, currency, amount_minor,
-          base_signed, rate_micro, category=None) -> dict:
+def line(account_id, direction, currency, amount_minor,
+         base_signed, rate_micro, category=None) -> dict:
+    """构造一条分录行（``base_signed``：借正贷负）。
+
+    公开给 ``domain/closing`` 复用 —— 结转凭证必须与业务凭证用同一种行结构，
+    否则 ``journaling`` 落库时会漏字段。
+    """
     return {
         "account_id": account_id,
         "direction": direction,
@@ -121,6 +144,34 @@ def _line(account_id, direction, currency, amount_minor,
         "rate_micro": rate_micro,
         "category": category,
     }
+
+
+#: 旧名保留：模块内历史调用点较多，重命名只改公开面
+_line = line
+
+
+def exchange_gain_minor(
+    tx,
+    to_account,
+    rate_for: Callable[[str, dt.date | None], int],
+    *,
+    base_currency: str,
+) -> int:
+    """兑币的本位币已实现损益（**正 = 收益**）：转入腿按交易日中间价 − 转出腿按成交汇率。
+
+    抽成函数是为了让「生成分录」与「月末结转」共用同一个算式 ——
+    两边各写一遍迟早会分叉，而分叉的表现是「结账后 gl_fx 余额不归零」，
+    不报错，只是每月悄悄差一点。
+    """
+    from_base = int(tx.base_amount_minor or 0) or base_minor(
+        int(tx.amount_minor or 0), int(tx.rate_micro or 1_000_000)
+    )
+    to_amount = int(tx.to_amount_minor or 0)
+    if not to_amount:
+        # 未记录转入金额的旧数据：两条腿按同一个数结转，损益为 0
+        return 0
+    to_currency = to_account.currency if to_account is not None else base_currency
+    return base_minor(to_amount, rate_for(to_currency, tx.date)) - from_base
 
 
 def _opening_entries(
@@ -156,9 +207,9 @@ def _opening_entries(
             "date": OPENING_DATE,
             "description": f"期初建账 · {acc.name}",
             "lines": [
-                _line(acc.id, acc_dir, acc.currency, opening, signed_base, rate),
-                _line(GL_EQUITY, opp_dir, base_currency,
-                      abs(signed_base), -signed_base, 1_000_000),
+                line(acc.id, acc_dir, acc.currency, opening, signed_base, rate),
+                line(GL_EQUITY, opp_dir, base_currency,
+                     abs(signed_base), -signed_base, 1_000_000),
             ],
         })
     return out
@@ -170,6 +221,7 @@ def build_journal(
     *,
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
+    closing_entries: Sequence[dict] | None = None,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -178,6 +230,9 @@ def build_journal(
     :param base_currency: 本位币代码
     :param rate_for: ``(币种, 日期) -> 该币种折本位币的汇率（微单位）``。
         由调用方注入，本模块因此保持零 IO、可单测
+    :param closing_entries: 月末结转损益凭证（由 ``domain/closing`` 生成）。
+        本模块不自己算结转 —— 那需要「已结账期间」这份 IO 数据，
+        传进来才能让这里保持纯函数。
     :return: 每项 ``{"source_type", "source_id", "date", "description", "lines": [...]}``；
              每行 ``{"account_id", "direction", "currency", "amount_minor",
                      "base_amount_minor"(有符号), "rate_micro", "category"}``。
@@ -200,8 +255,8 @@ def build_journal(
 
         def add_line(account_id, direction, currency, amount_minor,
                      base_signed, rate_micro, category=None):
-            lines.append(_line(account_id, direction, currency, amount_minor,
-                               base_signed, rate_micro, category))
+            lines.append(line(account_id, direction, currency, amount_minor,
+                              base_signed, rate_micro, category))
 
         if tx_type == "income":
             # 借 账户（钱进），贷 收入汇总
@@ -233,7 +288,9 @@ def build_journal(
             to_currency = to_account.currency if to_account else base_currency
             to_rate = rate_for(to_currency, tx.date)
             to_base = base_minor(to_amount, to_rate) if to_amount else from_base
-            gain = to_base - from_base
+            gain = exchange_gain_minor(
+                tx, to_account, rate_for, base_currency=base_currency
+            )
 
             add_line(tx.account_id, CREDIT, currency, amount,
                      -from_base, rate_micro, tx.category)
@@ -257,4 +314,7 @@ def build_journal(
             "lines": lines,
         })
 
+    # 月末结转损益凭证（按期间升序由调用方给定），追加在业务凭证之后。
+    # 读取方按日期排序，插入顺序不影响任何口径。
+    entries.extend(closing_entries or [])
     return entries

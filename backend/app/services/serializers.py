@@ -15,6 +15,7 @@ from ..db.models import (
     Currency,
     Installment,
     Party,
+    PeriodClosing,
     Reconciliation,
     Setting,
     Tag,
@@ -190,6 +191,16 @@ def installment_out(row: Installment) -> dict:
     }
 
 
+def period_closing_out(row: PeriodClosing) -> dict:
+    """已结账期间的原始记录。金额不在这里 —— 结转额由分录派生的计划算出
+    （见 ``services/closing``），本函数只负责字段名与时间格式。"""
+    return {
+        "period": row.period,
+        "note": row.note,
+        "closedAt": _ts(row.created_at),
+    }
+
+
 # ------------------------------------------------------------------
 # 聚合辅助
 # ------------------------------------------------------------------
@@ -219,6 +230,7 @@ __all__ = [
     "installment_out",
     "money_map",
     "party_out",
+    "period_closing_out",
     "reconciliation_out",
     "settings_out",
     "tag_out",

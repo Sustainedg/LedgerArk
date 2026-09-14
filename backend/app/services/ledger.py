@@ -32,6 +32,7 @@ from ..domain.money import from_micro, from_minor, to_minor, to_micro
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
+from . import closing as closing_service
 from . import fx as fx_service
 from .seed import _ensure_system_accounts, seed_demo_ledger, seed_reference_data
 
@@ -255,6 +256,7 @@ def delete_currency(repos: Repositories, code: str) -> dict:
 # ==================================================================
 def create_transaction(repos: Repositories, payload: dict) -> dict:
     data = _prepare_transaction(repos, payload)
+    closing_service.assert_period_open(repos, data["date"])
     tx = repos.transactions.create(data)
     _rebuild_journal(repos)
     return S.transaction_out(tx)
@@ -280,6 +282,8 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
     }
     merged.update(payload)
     data = _prepare_transaction(repos, merged)
+    # 原日期与新日期都要查：把流水「挪进」已结账的月份和「修改」已结账月份同样危险
+    closing_service.assert_period_open(repos, tx.date, data["date"])
     tx = repos.transactions.update(tx, data)
     _rebuild_journal(repos)
     return S.transaction_out(tx)
@@ -291,7 +295,8 @@ def delete_transaction(repos: Repositories, tx_id: str) -> dict:
     两个入口（行内垃圾桶 / 批量删除）必须是同一种删除语义，
     否则「回收站」只覆盖一半路径，用户换个入口删就再也找不回来。
     """
-    repos.transactions.get_or_404(tx_id, "交易")
+    tx = repos.transactions.get_or_404(tx_id, "交易")
+    closing_service.assert_period_open(repos, tx.date)
     if repos.transactions.soft_delete([tx_id]) == 0:
         raise RepositoryError("该流水已不在正常流水中（可能已在回收站里）")
     _rebuild_journal(repos)
@@ -343,6 +348,10 @@ def batch_delete_transactions(repos: Repositories, payload: dict) -> dict:
     分录只在全部删除完成后重建一次；逐笔调用会做 N 次全量重建。
     """
     ids = _resolve_batch_ids(repos, payload.get("ids"), payload.get("filter"))
+    # 结账封存的期间必须先挡住：命中就整体拒绝，不做「删一半」的部分成功
+    closing_service.assert_period_open(
+        repos, *(t.date for t in repos.transactions.by_ids(ids))
+    )
     deleted = repos.transactions.soft_delete(ids)
     if deleted == 0:
         # 传入的 id 全都已经不在「未删除」集合里。静默返回 0 会让用户以为删掉了，
@@ -361,6 +370,10 @@ def restore_transactions(repos: Repositories, ids: Sequence[str]) -> dict:
     clean = list(dict.fromkeys(i for i in (ids or []) if i))
     if not clean:
         raise RepositoryError("请选择要恢复的流水")
+    # 恢复也是「把流水放回某个期间」，已结账的期间同样要挡
+    closing_service.assert_period_open(
+        repos, *(t.date for t in repos.transactions.by_ids(clean, include_deleted=True))
+    )
     restored = repos.transactions.restore(clean)
     if restored == 0:
         raise RepositoryError("这些流水已不在回收站中（可能已被恢复或彻底删除）")
@@ -545,6 +558,8 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
     diff = int(recon.diff_minor or 0)
     if diff == 0:
         raise RepositoryError("无差异，无需调整")
+    # 调整会按对账日期补一笔流水，落的期间必须是开放的
+    closing_service.assert_period_open(repos, recon.date)
 
     liab = is_liability(account.type)
     if diff > 0:
@@ -615,6 +630,8 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> di
     account = repos.accounts.get(inst.account_id)
     if account is None:
         raise RepositoryError("分期计划关联的账户已不存在", 404)
+    # 记账日期是「今天」，落在已结账的月份时同样要挡
+    closing_service.assert_period_open(repos, dt.date.today())
 
     info = summary(inst)
     row = next((r for r in info["rows"] if r["index"] == period), None)
@@ -668,6 +685,8 @@ def settle_installment(repos: Repositories, inst_id: str) -> dict:
     account = repos.accounts.get(inst.account_id)
     if account is None:
         raise RepositoryError("分期计划关联的账户已不存在", 404)
+    # 结清会按「今天」补一笔支出流水，落的期间必须是开放的
+    closing_service.assert_period_open(repos, dt.date.today())
 
     info = summary(inst)
     unpaid = [r for r in info["rows"] if not r["paid"]]
@@ -875,8 +894,77 @@ def clear_all(repos: Repositories) -> dict:
     }}
 
 
+def purge_ledger(repos: Repositories) -> dict:
+    """清除账本数据：把当前库恢复成「刚装好、一行记录都没有」的样子。
+
+    与 :func:`clear_all` 的区别（两者都不可撤销，别混淆）：
+
+    ==================  ==================  ==================
+    \\                   清空所有数据         清除账本数据
+    ==================  ==================  ==================
+    账户 / 流水 / 分期  清                  清
+    对账 / 结账记录     清                  清
+    交易对象            清                  清
+    币种 / 分组 / 标签  **保留**（含自定义）  **清**，只留默认目录
+    汇率中间价 `fx_rates` 保留                清
+    主题 / 壁纸设置      保留                保留
+    ==================  ==================  ==================
+
+    也就是说 ``clear_all`` 保的是「用户攒下来的分类体系」，``purge`` 连这个也不留，
+    真正回到出厂状态。清完立刻重建基础目录与系统科目 —— 分录必须有对手方科目，
+    否则下一次写流水就会因为找不到 ``gl_income`` 而炸。
+
+    汇率中间价一并清掉是有意的：它是本币记账下「净资产重估」的唯一真相源，
+    留着旧汇率表却没有任何流水，只会让统计页显示一段无主的历史汇兑损益。
+    外观设置（主题 / 壁纸 / 基准币种）不动 —— 那不属于账本数据。
+    """
+    before = {
+        # 只数真实账户：系统科目是清库后**要保留**的，算进「已清掉」会让前端
+        # 提示多报 5 个，和 kept.systemAccounts 也重复计数。
+        "accounts": len([a for a in repos.accounts.list() if not a.is_system]),
+        "systemAccounts": len([a for a in repos.accounts.list() if a.is_system]),
+        "transactions": len(repos.transactions.list(include_deleted=True)),
+        "installments": len(repos.installments.list()),
+        "reconciliations": len(repos.reconciliations.list()),
+        "currencies": len(repos.currencies.list()),
+        "groups": len(repos.groups.list()),
+        "tags": len(repos.tags.list()),
+        "parties": len(repos.parties.list()),
+        "fxRates": len(repos.fx_rates.list()),
+        "closings": len(repos.closings.list()),
+    }
+    base = repos.settings.get_singleton().base_currency
+
+    _wipe_ledger(repos)                 # 全清，含币种 / 分组 / 标签 / 对象
+    repos.fx_rates.clear()
+    # 基准币种可能是用户自己加的（不在默认目录里），必须先建回来：
+    # 紧接着的 seed_reference_data 会给系统科目挂上这个币种。
+    base_currency = repos.currencies.ensure(base) if base else None
+    repos.session.flush()
+
+    seed_reference_data(repos)          # 默认币种 / 分组 / 标签 / 系统科目
+    if base_currency is not None:
+        base_currency.rate_micro = 1_000_000    # 基准币种汇率恒为 1
+    repos.session.flush()
+    _rebuild_journal(repos)
+
+    return {
+        "purged": True,
+        "removed": before,
+        "kept": {
+            "baseCurrency": base,
+            "systemAccounts": len([a for a in repos.accounts.list() if a.is_system]),
+            "currencies": len(repos.currencies.list()),
+        },
+    }
+
 def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
-    """清空账本表。``keep_reference`` 为真时保留币种与分组。"""
+    """清空账本表。``keep_reference`` 为真时保留币种与分组。
+
+    已结账期间必须一并清掉：流水没了，期间记录却留着的话，
+    用户会莫名其妙地被「该期间已结账」挡住 —— 而那些月份可能已经没有任何数据。
+    """
+    repos.closings.clear()
     repos.journal.clear_lines()
     repos.reconciliations.clear()
     repos.transactions.clear()

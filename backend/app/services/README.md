@@ -12,6 +12,7 @@
 - 把十进制金额/汇率转成整数最小单位后落库
 - 解析结算汇率（显式传入 > 中间价 > Currency.rate）并计算本位币金额
 - 处理跨资源副作用（删账户时解除流水关联、删分组时清空组内账户……）
+- **任何会改动某一天账务的写操作，先过 `closing.assert_period_open()`** 拒绝已结账期间
 - 删除一律是**软删除**：置 `deleted_at` 进回收站（`delete_transaction` 单笔与
   `batch_delete_transactions` 批量**同口径**）；批量按 `ids` 或 `filter` 二选一
   （`filter` 优先），单次上限 `MAX_BATCH = 5000`
@@ -30,7 +31,7 @@
 
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
-| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_rebuild_journal` |
+| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_rebuild_journal` |
 | `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`currency_symbols`、`STATE_VERSION` |
 | `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`money_map`、`decimal_payload` |
 | `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts` |
@@ -38,11 +39,13 @@
 | `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`） |
 | `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`） |
 | `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`system_balances_minor`（只要系统科目）、`trial_balance`、`entries` |
+| `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
+| `database.py` | **数据库设定**：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了） |
 | `__init__.py` | — | 层说明 |
 
 ---
 
-## 五个值得记住的设计点
+## 七个值得记住的设计点
 
 ### 1. 写走 ledger、读走 state
 
@@ -99,6 +102,70 @@
 
 差额 = 未实现汇兑损益，只影响净资产，不进收支（用户口径：只算已实现）。
 看到「试算平衡表里外币账户合计 ≠ 净资产」时，先想这条，别急着改代码。
+
+### 6. 月末结账：封存期间 + 结转损益，且**必须可逆**
+
+结账做两件事，缺一件都不算结账：
+
+1. **封存期间** —— 该月的流水不能再新增 / 修改 / 删除 / 恢复。守卫是
+   `closing.assert_period_open(repos, *dates)`，它是**唯一入口**。所有会改动某一天账务的
+   写路径都得调它：新增 / 修改 / 删除 / 批量删除 / 恢复流水、对账生成调整流水、
+   分期记一笔 / 提前结清。**漏掉任一处，用户就能改到已封存的月份，结账单与分录静默分叉**。
+2. **结转损益** —— 把 `gl_income` / `gl_expense` / `gl_fx` 的余额结到 `gl_closing`，
+   使损益类科目在期末归零。
+
+关键设计：**结转凭证不单独维护，而是分录全量重建的派生物**。
+`domain/closing.py` 读「哪些期间已结账」，据此在重建时追加 / 不追加结转凭证；
+于是 **反结账不需要任何补偿动作** —— 删掉一行 `period_closings`，重建后结转凭证自然消失。
+这也是为什么 `reopen` 里只有 `delete()` + `rebuild_journal()` 两行。
+
+两个必须记住的口径细节：
+
+- **汇兑损益不能被结转吃掉**。`gl_fx` 的余额会被结转到 `gl_closing`，所以
+  `services/fx_pnl.py` 读 `gl_fx` 时必须 `exclude_source_type=CLOSING`，
+  否则结账后「已实现汇兑损益」会突然归零。smoke §12b 有专门断言。
+- **结账单是分录口径，统计页是重估口径**。结账卡片里的金额按**交易日**汇率冻结，
+  统计页外币按**当前**中间价重估 —— 本位币永远相等，外币会差一个未实现重估。
+  与上面第 5 条是同一件事的两种说法。
+
+### 7. 换库：**只写配置文件，当前进程绝不热切**
+
+`services/database.py` 把三个概念分得很开，别把它们混成一个 `driver`：
+
+| 概念 | 含义 | 来源 |
+| --- | --- | --- |
+| `running` | **本进程**实际连着的库 | `db.backend.name`，进程启动时定死 |
+| `configured` | **下次启动**会用哪个驱动 | 环境变量 > 配置文件 > 默认值 |
+| `restartRequired` | `configured != running` | 它就是前端弹「需要重启」的唯一根据 |
+
+`switch_driver()` 只做一件事：**改配置文件里 `database.driver` 那一行**（保留全部注释、
+原子写 + 回读校验）。当前进程的连接池、引擎、方言后端**一律不动** —— 这是有意的：
+运行中把引擎换掉，已经开着的会话会连到一个被 dispose 的池上，出错姿势千奇百怪。
+所以「要重启」不是偷懒，是设计。
+
+三条容易踩的边界：
+
+- **幂等**：目标驱动 == 配置文件里已有的值 → `changed=false`，**不重复写盘**
+  （否则每次点一下都把文件 mtime 刷新，用户以为出了事）。
+- **环境变量接管时拒绝**：`LEDGER_DB_URL` / `LEDGER_DB_DRIVER` 会覆盖配置文件，
+  此时再改文件毫无意义，`switch_driver` 直接抛错，前端据此禁用切换并说明原因。
+  （`LEDGER_CONFIG_PATH` 不算接管：它只是换个文件位置，改的还是「被指定的那个文件」。）
+- **探测走 NullPool**：`probe()` 试连的是**另一个**库，必须短超时（默认 5s）、
+  现起现收、不建表、不把连接留在池里。探测失败要返回 `ok:false` 而不是抛异常 ——
+  否则前端页面只能显示「加载失败」，用户看不到「其实是 PG 连不上」这个关键信息。
+
+`purge_ledger()`（清库）与 `clear_all()`（清空）是一对容易混的兄弟，**都不可撤销**：
+
+| | `clear_all` | `purge_ledger` |
+| --- | --- | --- |
+| 账户 / 流水 / 分期 / 对账 / 结账 | 清 | 清 |
+| 币种 / 分组 / 标签 / 对象 | **保留**（含用户自定义） | **清**，只留默认目录 |
+| 汇率中间价 `fx_rates` | 保留 | 清 |
+| 主题 / 壁纸 / 基准币种 | 保留 | 保留 |
+
+`purge` 顺手清 `fx_rates` 是有意的：它是净资产重估的唯一真相源，留着旧汇率却没有任何流水，
+统计页会凭空多出一段无主的历史汇兑损益。清完必须立刻 `seed_reference_data()` 重建默认目录与
+系统科目 —— 分录要有对手方科目，否则下一次写流水就因为找不到 `gl_income` 而炸。
 
 ---
 

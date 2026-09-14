@@ -38,6 +38,9 @@ python run.py --reload         # 开发热重载
 database:
   driver: sqlite          # sqlite | postgresql
   echo: false             # 打印 SQL
+  pool_size: 5            # 连接池（SQLite 走文件锁，会忽略这几项）
+  max_overflow: 10
+  pool_recycle: 1800
   sqlite:
     path: ../data/ledger.db
     wal: true
@@ -55,14 +58,19 @@ server:
   cors_origins: ["*"]     # 前后端分离部署时放开跨域
 ```
 
-常用环境变量：`LEDGER_DB_DRIVER`、`LEDGER_DB_URL`、`LEDGER_HOST`、`LEDGER_PORT`、`LEDGER_DB_ECHO`。
-完整说明见 [app/core/README.md](app/core/README.md)。
+常用环境变量：`LEDGER_DB_DRIVER`、`LEDGER_DB_URL`、`LEDGER_HOST`、`LEDGER_PORT`、
+`LEDGER_DB_ECHO`、`LEDGER_CONFIG_PATH`。完整说明见 [app/core/README.md](app/core/README.md)。
 
 切到 PostgreSQL 只需：
 
 ```bash
 LEDGER_DB_DRIVER=postgresql python run.py
 ```
+
+> ⚠️ 用环境变量指定驱动会让**设置页的「切换数据库」失效**（判为「环境变量接管中」）——
+> 环境变量优先级高于配置文件，改文件不会生效，接口会直接拒绝而不是假装成功。
+> 想用界面切换，就别设 `LEDGER_DB_DRIVER` / `LEDGER_DB_URL`，改 `config.yaml` 或用
+> **设置 → 数据库** 标签（它写的就是 `config.yaml` 的 `driver:` 那一行，注释全保留）。
 
 ---
 
@@ -83,7 +91,7 @@ backend/
 │   ├── schemas/           # 契约层：请求体校验
 │   └── routers/           # 接口层：HTTP 路由
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（237 项断言）
+    └── smoke_test.py      # 接口冒烟测试（366 项断言）
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引。
@@ -104,7 +112,13 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878
 ```
 
-预期输出：`通过 237 项 / 失败 0 项`。
+> ⚠️ 用 `LEDGER_DB_URL` 起的实例会被判定为「环境变量接管」，此时冒烟测试里的
+> **切换驱动**用例会自动跳过（它需要能改配置文件）。想让这段也真跑，就改用
+> **临时配置文件**：复制一份 `config.yaml` 到 `/tmp/`（把 `sqlite.path` 指向临时库），
+> `LEDGER_CONFIG_PATH=/tmp/xxx/config.yaml python run.py --port 8896`。
+> 测试只在 `configPath` 含 `tmp` 时才会真的改写这个文件，**真实 `config.yaml` 不会被动到**。
+
+预期输出：`通过 366 项 / 失败 0 项`。
 
 详情见 [tests/README.md](tests/README.md)。
 

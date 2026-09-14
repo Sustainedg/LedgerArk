@@ -22,6 +22,7 @@ from .db.engine import db
 from .repositories.base import RepositoryError
 from .routers import (
     accounts,
+    database,
     fx_rates,
     installments,
     journal,
@@ -61,8 +62,9 @@ app = FastAPI(
     title="个人记账工作台 · API",
     description=(
         "多币种记账 / 分期付款 / 对账 / 统计分析的后端服务。\n\n"
-        "底层数据库支持 SQLite 与 PostgreSQL，通过 `config.yaml` 或环境变量 "
-        "`LEDGER_DB_URL` 切换。"
+        "底层数据库支持 SQLite 与 PostgreSQL：可在「设置 · 数据库」里切换"
+        "（改写 `config.yaml`，**重启后生效**），"
+        "也可直接改 `config.yaml` 或用环境变量 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER`。"
     ),
     version="2.0.0",
     lifespan=lifespan,
@@ -95,7 +97,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # 路由装配
 # ------------------------------------------------------------------
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates, journal):
+               installments, reconciliations, fx_rates, journal, database):
     app.include_router(module.router)
 
 # 基础目录：分组 / 标签 / 交易对象 / 币种（一个模块内多个子路由）
@@ -104,6 +106,7 @@ for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties, taxonomy.cu
 
 app.include_router(settings_stats.settings_router)
 app.include_router(settings_stats.analytics_router)
+app.include_router(settings_stats.closing_router)
 
 
 @app.get("/api", include_in_schema=False)

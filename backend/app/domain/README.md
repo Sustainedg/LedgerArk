@@ -33,7 +33,8 @@
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
 | `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`top_categories_by_month` | 统计聚合（一律跳过系统科目） |
 | `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`SYSTEM_ACCOUNT_IDS`、`LIABILITY_TYPES`、`nature_for_type`、`is_liability_nature`、`account_type_label`、`category_label` | 静态枚举与展示预设、系统科目定义 |
-| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`INITIAL`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算 |
+| `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
+| `closing.py` | `PERIOD_RE`、`parse_period`、`is_valid_period`、`period_of`、`periods_of`、`current_period`、`period_label`、`period_bounds`、`net_minor`、`schedule`、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
 | `__init__.py` | — | 层说明 |
 
 ---
@@ -147,8 +148,32 @@
 > 同理 `analytics.currency_distribution` / `account_structure` 也一律跳过。
 
 **系统科目**（`catalog.SYSTEM_ACCOUNTS`）：
-`gl_income`（收入汇总）、`gl_expense`（费用汇总）、`gl_fx`（汇兑损益）、`gl_equity`（期初权益），
-随启动自动补齐，不面向用户列表。
+`gl_income`（收入汇总）、`gl_expense`（费用汇总）、`gl_fx`（汇兑损益）、`gl_equity`（期初权益）、
+`gl_closing`（结转损益），随启动自动补齐，不面向用户列表。
+
+> `gl_closing` 是月末结账的落点：结转凭证把三个损益科目的余额转到它身上，
+> 于是「本期损益」从损益类科目搬进了权益类科目。
+> 它**在结过账之前没有任何分录行**，所以不会出现在按分录成表的试算平衡表里
+> （`counts.systemAccounts` 是按账户表数的，恒为 5 —— 两个数字口径不同）。
+
+### 月末结账（`closing.py`）
+
+三件事，都是纯函数：
+
+1. **期间工具** —— `parse_period("2026-08")` / `period_of(date)` / `period_bounds(period)` /
+   `period_label`（转成「2026 年 8 月」给界面用）。月份边界一律用
+   `date(y + (m == 12), m % 12 + 1, 1) - 1 天` 推算，**不要手写 `-31`**。
+2. **结转计划** —— `schedule(accounts, transactions, ..., closed_periods)` 逐期给出
+   本期收入 / 支出 / 汇兑损益发生额，以及**已结账期间实际结转了多少**（`carry`）。
+   未结账的期间 `carry` 留空；一旦某期结账，此前所有未结账期间的累计额会**一并结转**
+   到该期（`sweepsEarlier` + `sweptPeriods`）—— 这就是「跳过 7 月直接结 9 月」也能结平的原因。
+3. **结转凭证** —— `entries_from_schedule(schedule_rows, base_currency=…)`：一张凭证四类行，
+   损益科目反向清账、差额进对方科目 `gl_closing`。本期有余额才生成行，
+   全 0 的空期间只占用「已结账」状态、**不产生空凭证**（空凭证只会污染凭证明细页）。
+   `closing_entries(...)` 是 `schedule + entries_from_schedule` 的便捷组合。
+
+> 这一层**只算不落库**：`closed_periods` 由 `services/closing.py` 从库里读出来喂进来，
+> 生成的凭证再由 `services/journaling.py` 写进 `journal_lines`。
 
 ---
 

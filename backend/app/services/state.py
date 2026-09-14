@@ -90,6 +90,10 @@ def build_state(repos: Repositories) -> dict:
     transactions = repos.transactions.list()
     installments = repos.installments.list()
     reconciliations = repos.reconciliations.list()
+    # 已结账期间：前端要据此给流水行加「已结账」徽标并禁用编辑按钮。
+    # 这里直接读仓储而不 import services/closing —— 那边要 import 本模块取汇率，
+    # 反过来引就会成环。
+    closed_periods = repos.closings.periods()
 
     net_worth = compute_net_worth(accounts, balances_minor, rates)
     # 兑币产生的已实现汇兑损益逐笔附在交易上，供流水行渲染
@@ -122,6 +126,8 @@ def build_state(repos: Repositories) -> dict:
         # 与后端净资产 / 汇兑损益用同一张表，不再各自读 Currency.rate 造成分叉。
         "rates": {code: float(from_micro(value)) for code, value in rates.items()},
         "cycles": cycles,
+        #: 已结账（封存）的会计期间，升序。空数组 = 从未结账
+        "closedPeriods": closed_periods,
         "counts": {
             # 只数真实账户：系统科目另成一类，侧栏「账户 N」不该把它们算进去
             "accounts": sum(1 for a in accounts if not a.is_system),
@@ -135,6 +141,8 @@ def build_state(repos: Repositories) -> dict:
             "trashed": repos.transactions.trashed_count(),
             "installments": len(installments),
             "reconciliations": len(reconciliations),
+            #: 已结账期间数（设置 · 月末结账的角标）
+            "closings": len(closed_periods),
             "groups": repos.groups.count(),
             "tags": repos.tags.count(),
             "parties": repos.parties.count(),

@@ -81,7 +81,14 @@ const API = (() => {
     /* ---------- 元信息 ---------- */
     health: () => get('/api/health'),
     meta: () => get('/api/meta'),
+    /* 数据库设定总览：当前后端 / 待生效驱动 / 可切换项（设置页「数据库」标签） */
     dbInfo: () => get('/api/db/info'),
+    /* 切换驱动只写 config.yaml，重启后才生效；不换当前进程的库 */
+    dbSwitchDriver: (driver) => request('PUT', '/api/db/driver', { driver }),
+    /* 探测目标库连通性（只读） */
+    dbTest: (driver) => post('/api/db/test', { driver }),
+    /* 清除账本数据：不可撤销，必须显式 confirm */
+    dbPurge: () => post('/api/db/purge', { confirm: true }),
     cyclePreview: (params) => get('/api/meta/cycle-preview', params),
     /* 兑币折算预览：汇率与折本位币口径与落库一致，仅推算不落库 */
     fxPreview: (params) => get('/api/meta/fx-preview', params),
@@ -165,5 +172,13 @@ const API = (() => {
     /* ---------- 设置 ---------- */
     settings: () => get('/api/settings'),
     updateSettings: (body) => patch('/api/settings', body),
+
+    /* ---------- 月末结账 ----------
+     * 结账 = 封存期间（该期间的流水不能再增删改）+ 结转当期损益。
+     * preview 与真正结账走的是后端同一段计算，不会「预览一个数、结账另一个数」。 */
+    closings: () => get('/api/closings'),
+    closingPreview: (params) => get('/api/closings/preview', params),
+    closePeriod: (body) => post('/api/closings', body),
+    reopenPeriod: (period) => del(`/api/closings/${period}`),
   };
 })();

@@ -39,7 +39,8 @@ app/
 
 ```python
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates, journal):
+               installments, reconciliations, fx_rates, journal,
+               database):
     app.include_router(module.router)
 
 # taxonomy.py 导出 4 个独立 router，没有 router 变量，需逐个挂
@@ -47,9 +48,10 @@ for sub_router in (taxonomy.groups, taxonomy.tags,
                    taxonomy.parties, taxonomy.currencies):
     app.include_router(sub_router)
 
-# settings_stats.py 同理，导出 2 个
+# settings_stats.py 同理，导出 3 个（结账独立挂一个 router）
 app.include_router(settings_stats.settings_router)
 app.include_router(settings_stats.analytics_router)
+app.include_router(settings_stats.closing_router)
 ```
 
 ### 静态资源挂载顺序

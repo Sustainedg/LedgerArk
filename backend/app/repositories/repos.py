@@ -18,6 +18,7 @@ from ..db.models import (
     JournalEntry,
     JournalLine,
     Party,
+    PeriodClosing,
     Reconciliation,
     Setting,
     Tag,
@@ -331,6 +332,21 @@ class TransactionRepository(TaggedRepository):
             filters.append(idx.date <= up_to)
         return self.list(filters=filters, order_by=[idx.date.asc(), idx.id.asc()])
 
+    def by_ids(self, ids: Sequence[str],
+               *, include_deleted: bool = False) -> list[Transaction]:
+        """按 id 批量取流水（一次查询，供批量操作的期间校验 / 批量恢复复用）。
+
+        ``include_deleted`` 必须显式打开才能拿到回收站里的行 —— 默认的
+        ``scope()`` 会把它们藏起来，而「恢复」恰恰要找这些行。
+        """
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(
+            filters=[Transaction.id.in_(clean)],
+            include_deleted=include_deleted,
+        )
+
     def by_installment(self, installment_id: str,
                        *, include_deleted: bool = False) -> list[Transaction]:
         return self.list(
@@ -518,11 +534,16 @@ class JournalRepository(BaseRepository):
         *,
         date_from: dt.date | None = None,
         date_to: dt.date | None = None,
+        exclude_source_type: str | None = None,
     ) -> list[tuple[dt.date, str | None, int]]:
         """按科目读取分录行：``(凭证日期, 来源单据 id, 本位币金额)``。
 
         ``base_amount_minor`` 带符号（借正贷负）。这是项目里「读分录」的第一个入口：
         汇兑损益、将来的试算平衡 / 损益表都从这里取数。
+
+        :param exclude_source_type: 排除某类来源的凭证。**按科目区间取数时必须**
+            排除 ``closing``（月末结转损益）—— 那类凭证的作用是把损益科目对冲成 0，
+            混进来会把结转当成本期损益（汇兑损益就会在结账后突然变成 0）。
         """
         stmt = (
             select(JournalEntry.date, JournalEntry.source_id, JournalLine.base_amount_minor)
@@ -533,6 +554,8 @@ class JournalRepository(BaseRepository):
             stmt = stmt.where(JournalEntry.date >= date_from)
         if date_to is not None:
             stmt = stmt.where(JournalEntry.date <= date_to)
+        if exclude_source_type is not None:
+            stmt = stmt.where(JournalEntry.source_type != exclude_source_type)
         stmt = stmt.order_by(JournalEntry.date.asc(), JournalEntry.source_id.asc())
         return [tuple(row) for row in self.session.execute(stmt)]
 
@@ -611,6 +634,26 @@ class JournalRepository(BaseRepository):
 
 
 # ------------------------------------------------------------------
+# 月末结账（期间封存）
+# ------------------------------------------------------------------
+class PeriodClosingRepository(BaseRepository):
+    model = PeriodClosing
+    #: 主键就是期间字符串（``YYYY-MM``），天然按时间排序
+    pk_field = "period"
+    default_order = "period"
+
+    def periods(self) -> list[str]:
+        """已结账期间的升序列表。"""
+        return [row.period for row in self.list()]
+
+    def is_closed(self, period: str) -> bool:
+        return self.get(period) is not None
+
+    def by_period(self, period: str) -> PeriodClosing | None:
+        return self.get(period)
+
+
+# ------------------------------------------------------------------
 # 每日汇率中间价
 # ------------------------------------------------------------------
 class FxRateRepository(BaseRepository):
@@ -655,6 +698,7 @@ class Repositories:
         self.reconciliations = ReconciliationRepository(session, database)
         self.installments = InstallmentRepository(session, database)
         self.journal = JournalRepository(session, database)
+        self.closings = PeriodClosingRepository(session, database)
         self.fx_rates = FxRateRepository(session, database)
 
     def commit(self) -> None:
@@ -679,5 +723,6 @@ __all__ = [
     "ReconciliationRepository",
     "InstallmentRepository",
     "JournalRepository",
+    "PeriodClosingRepository",
     "FxRateRepository",
 ]

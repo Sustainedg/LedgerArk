@@ -94,6 +94,6 @@ def fx_preview(
     )
 
 
-@router.get("/db/info", summary="当前数据库后端与能力")
-def db_info() -> dict:
-    return db.describe()
+# 注：`GET /api/db/info` 已迁到 `routers/database.py` —— 它现在返回的是
+# 「数据库设定总览」（含待生效驱动、可切换项），和 /api/db/driver、/api/db/test
+# 同属一族，放在一起才不会一半在 meta、一半在别处。

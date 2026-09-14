@@ -4,6 +4,8 @@
 ----
 * 数据源：``journal_lines`` 里 ``gl_fx`` 科目的分录行。分录行的
   ``base_amount_minor`` 带符号（借正贷负）：**借方 = 汇兑损失，贷方 = 汇兑收益**。
+* **必须排除月末结转凭证**（``source_type="closing"``）：那张凭证会把 gl_fx 的余额
+  冲成 0，混进来只会让已结账月份的汇兑损益显示为 0。见 :func:`_fx_lines`。
 * 只含**已实现**部分 —— 兑币时结转产生的损益。外币持仓按中间价重估的未实现浮盈亏
   不计入（它体现在净资产里，不体现在收支里）。
 * 与 ``balances.compute_net_worth`` 严格自洽：一次换汇对净资产的贡献恒等于这笔损益，
@@ -22,11 +24,28 @@ import datetime as dt
 from decimal import Decimal
 
 from ..domain.balances import EXCHANGE
-from ..domain.double_entry import GL_FX
+from ..domain.double_entry import CLOSING, GL_FX
 from ..domain.money import from_micro, from_minor
 from ..repositories.repos import Repositories
 
 ZERO = Decimal("0")
+
+
+def _fx_lines(
+    repos: Repositories,
+    *,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+) -> list[tuple[dt.date, str | None, int]]:
+    """区间内的 gl_fx 分录行，**排除月末结转凭证**。
+
+    结转凭证会借记 / 贷记 gl_fx 来把它的余额冲成 0。按科目区间取数时若不排除，
+    已结账月份的汇兑损益会「原始行 + 对冲行 = 0」，页面上表现为结账后汇兑损益凭空消失。
+    排除之后本模块的口径与结账前完全一致：汇兑损益只由兑币产生。
+    """
+    return repos.journal.lines_by_account(
+        GL_FX, date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
+    )
 
 
 def totals(
@@ -36,7 +55,7 @@ def totals(
     date_to: dt.date | None = None,
 ) -> dict:
     """区间内的已实现汇兑损益：``gain`` / ``loss`` 均为正数，``net`` 正为净收益。"""
-    rows = repos.journal.lines_by_account(GL_FX, date_from=date_from, date_to=date_to)
+    rows = _fx_lines(repos, date_from=date_from, date_to=date_to)
     # 借方（正）= 损失，贷方（负）= 收益；对外一律返回正数金额
     gain = sum((-int(value) for _, _, value in rows if value < 0), 0)
     loss = sum((int(value) for _, _, value in rows if value > 0), 0)
@@ -55,7 +74,7 @@ def by_source(
     date_to: dt.date | None = None,
 ) -> dict[str, Decimal]:
     """交易 id -> 该笔的汇兑损益（正为收益、负为损失）。"""
-    rows = repos.journal.lines_by_account(GL_FX, date_from=date_from, date_to=date_to)
+    rows = _fx_lines(repos, date_from=date_from, date_to=date_to)
     return {source_id: from_minor(-int(value)) for _, source_id, value in rows if source_id}
 
 

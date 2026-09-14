@@ -204,6 +204,10 @@ SYSTEM_ACCOUNTS: list[dict] = [
     {"id": "gl_expense", "name": "费用汇总", "nature": "expense", "type": "system"},
     {"id": "gl_fx", "name": "汇兑损益", "nature": "fx", "type": "system"},
     {"id": "gl_equity", "name": "期初权益", "nature": "equity", "type": "system"},
+    #: 月末结账的结转归宿：已结账期间的损益累计在这里（贷方余额 = 累计已结账利润）。
+    #: 不把结转损益并进 gl_equity，否则「期初权益」这个标签会同时承担期初与留存收益
+    #: 两种含义，试算平衡表里再也读不出「累计已结账利润」这个数。
+    {"id": "gl_closing", "name": "结转损益", "nature": "equity", "type": "system"},
 ]
 
 #: 系统科目 ID -> nature（供分录生成快速查找）

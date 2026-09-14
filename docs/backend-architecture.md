@@ -33,8 +33,8 @@
 | ④ | 领域层 | `app/domain/` | **纯函数**业务算法：金额、余额、周期、分期、统计（无 IO，可单测） | [domain/README.md](../backend/app/domain/README.md) |
 | ⑤ | 服务层 | `app/services/` | 业务编排：校验 → 换算 → 落库 → 副作用 → 整形出参 | [services/README.md](../backend/app/services/README.md) |
 | ⑥ | 契约层 | `app/schemas/` | 请求体（入参）校验模型 | [schemas/README.md](../backend/app/schemas/README.md) |
-| ⑦ | 接口层 | `app/routers/` | HTTP 边界：45 条路径 / 67 个操作，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
-| — | 测试 | `tests/` | 接口冒烟测试（237 项断言） | [tests/README.md](../backend/tests/README.md) |
+| ⑦ | 接口层 | `app/routers/` | HTTP 边界：51 条路径 / 74 个操作，薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
+| — | 测试 | `tests/` | 接口冒烟测试（366 项断言） | [tests/README.md](../backend/tests/README.md) |
 | — | 工程根 | `backend/` | 启动脚本、配置、依赖 | [backend/README.md](../backend/README.md) |
 
 ---
@@ -146,7 +146,7 @@ GET /api/state
 - 汇兑损益走 `gl_fx` 系统科目，**点差口径**：两条腿同取交易日中间价，差额即「实际成交 vs 当日中间价」，
   与净资产同源，满足 `Δ净资产 = 收入 − 支出 + 汇兑损益`。改交易类型时务必同步
   `domain/balances.compute_balances_minor`（见下）并确认该恒等式仍成立。
-- **系统科目是分录对手方，不是用户账户**：收入汇总 / 费用汇总 / 汇兑损益 / 期初权益
+- **系统科目是分录对手方，不是用户账户**：收入汇总 / 费用汇总 / 汇兑损益 / 期初权益 / 结转损益
   在任何交易里都不是账户方，所以**交易法算出来恒为 0** —— 它们只有「分录法」这一条口径。
   由此派生出两条硬约束：
 
@@ -162,6 +162,33 @@ GET /api/state
   本位币账户分毫不差（smoke §7e 有逐户断言），外币账户的差额就是**未实现**汇兑重估 ——
   只影响净资产，不进收支。看到两边不等时先想这条，不要急着改代码。
 
+### 月末结账（第二个横切点）
+
+结账 = **封存期间** + **把损益结转到 `gl_closing`**，两者缺一不可。关键在于它是
+**分录全量重建的派生物**，而不是一组需要手工补偿的操作：
+
+```
+period_closings  ←── 唯一的封存真相源（有行 = 该期间已结账）
+      │
+      ├─→ services/closing.assert_period_open()   拦在**所有**写路径上（增/改/删/恢复、对账调整、分期记账）
+      └─→ domain/closing.schedule() + entries_from_schedule()  →  重建时多出一张 source_type="closing" 的凭证
+```
+
+于是**反结账不需要任何补偿动作**：删掉那行记录，`journaling.rebuild_journal()` 全量重算，
+结转凭证自然消失。这也是为什么「跳过某月直接结后面的月」能把前面的累计额一并结转清平。
+
+改结账相关代码时的三条红线：
+
+1. **`assert_period_open()` 是唯一入口**。漏掉一处写路径，用户就能改到已封存的月份，
+   结账单与分录**静默分叉且不报错**。加新写接口时务必先接上它。
+2. **读 `gl_fx` 必须排除结转凭证**（`exclude_source_type=CLOSING`），否则结账后
+   「已实现汇兑损益」会突然归零 —— 因为 `gl_fx` 的余额已被结转到 `gl_closing`。
+3. **结账单是分录口径、统计页是重估口径**，外币上必然有差（同上面第 2 条的口径差异）。
+
+> `gl_closing`（结转损益）是第 5 个系统科目。它**在结过账之前没有分录行**，
+> 所以不会出现在按分录成表的试算平衡表里；而 `counts.systemAccounts` 是按账户表数的，恒为 5。
+> 两个数字口径不同，不是矛盾。
+
 > ⚠️ 加/改交易类型时，除了 `double_entry`，还必须同步 `domain/balances.py::compute_balances_minor`。
 > `exchange` 是唯一两条腿币种不同的类型：转出账户按 `amount_minor` 减，转入账户必须按
 > `to_amount_minor` 加。漏改的表现是「记账成功但余额不动」，且不报错。
@@ -176,7 +203,8 @@ GET /api/state
 实现方式是把「与具体数据库相关的差异」全部收敛到 `app/db/dialects.py` 的 Backend 实现里，
 只处理**四类差异**：引擎参数、连接期设置（PRAGMA / search_path）、upsert 构造、批量分片大小。
 
-新增一款数据库（如 MySQL）= 继承 `DatabaseBackend` + 注册进 `BACKENDS`，
+新增一款数据库（如 MySQL）= 继承 `DatabaseBackend` + 在 `build_backend()` 加分支 +
+把新类登记进 `resolve_backend()` 的探测元组（**没有单独的注册表**），
 **不需要碰 repositories / services / routers / domain**。
 
 详见 [db/README.md](../backend/app/db/README.md)。
@@ -191,10 +219,32 @@ GET /api/state
 | 分离 | `cors_origins` 填实际前端地址，前端设 `window.LEDGER_API_BASE` 指向后端 |
 
 前端的接口出口**只有一个文件**：`frontend/js/api.js`（`API` 对象），页面代码不直接 `fetch`。
-其中 `GET /api/state`（数据真相，含权威汇率表 `rates`）与 `GET /api/meta`（枚举与预设）是首屏引导，
+其中 `GET /api/state`（数据真相，含权威汇率表 `rates` 与已结账期间 `closedPeriods`）与
+`GET /api/meta`（枚举与预设）是首屏引导，
 其余接口按视图懒加载：`/api/dashboard`、`/api/stats`、`/api/net-worth`、`/api/fx-pnl`、
-`/api/journal/trial-balance`、`/api/journal/entries`、`/api/transactions` 等。
+`/api/journal/trial-balance`、`/api/journal/entries`、`/api/closings`、`/api/transactions` 等。
 完整接口清单见 [routers/README.md](../backend/app/routers/README.md)。
+
+> **前端只有 8 个一级菜单**（总览 / 账户 / 流水 / 汇兑 / 对账 / 分期 / 统计 / 设置）。
+> 「回收站」「凭证」「月末结账」「数据库」都在**设置页的标签页**里 ——
+> 它们是「偶尔进去处理一下」的账务工具，常驻左侧只会稀释天天要点的入口。
+> 设置页的标签由 `frontend/js/app.js` 的 `SETTINGS_TABS` 声明（现 8 个，分 `config` /
+> `ledger` 两组），只有结账 / 回收站 / 凭证 / 数据库这几个标签会在切进去时额外发请求
+> （`loadSettingsTabData`）。
+
+### 附：「设置 · 数据库」的能力与约束
+
+这个标签把两件**不可逆 / 需重启**的事暴露给了用户，所以接口设计上刻意保守：
+
+| 能力 | 接口 | 关键约束 |
+| --- | --- | --- |
+| 看当前库 / 下次启动会用哪个库 | `GET /api/db/info` | `running` 与 `configured` 分开；`restartRequired = configured != running` |
+| 切换驱动 | `PUT /api/db/driver` | **只改配置文件一行**，当前进程不换库；幂等（值相同不写盘）；被环境变量接管时拒绝 |
+| 试连目标库 | `POST /api/db/test` | NullPool + 5s 超时，只 `SELECT 1`，不建表；连不上返回 200 + `ok:false` |
+| 清除账本数据 | `POST /api/db/purge` | 必须 `confirm=true`；比 `/api/state/clear` 更彻底（连币种/分组/标签/对象/中间价一起清） |
+
+> 改这块前务必记住**切换驱动不会迁移数据**：原库文件不动，新库为空则首次启动建表并灌示例数据。
+> 前端确认弹窗必须同时讲清「要重启」和「数据不会跟过去」这两件事。
 
 ---
 
@@ -237,6 +287,22 @@ GET /api/state
 4. `app/domain/analytics.py` —— **统计口径**（是否并入收入/支出）
 
 改完跑 `tests/smoke_test.py`（含恒等式断言），并确认 `Δ净资产 = 收入 − 支出 + 汇兑损益` 仍成立。
+
+### 场景 E：新增一款数据库驱动（如 MySQL）
+
+驱动名是**四处联动的白名单**，漏一处就要么选不到、要么切过去起不来：
+
+1. `app/db/dialects.py` — 新增 `DatabaseBackend` 子类（收敛引擎参数 / 连接期设置 / upsert / 分片），在 `build_backend()` 加分支并登记进 `resolve_backend()` 的探测元组
+2. `app/core/config.py` — 配置文件里加 `database.<driver>` 段，`build_url_for()` 能拼出连接串
+3. `app/schemas/contracts.py` — 扩展 `DbDriver = Literal[...]`
+4. `app/services/database.py` — 往 `DRIVERS` 里加一项（含 `module`，用于检查驱动包是否已安装）
+
+前端不用改：驱动卡片由 `/api/db/info` 的 `options[]` 渲染。
+
+### 场景 F：调整设置页的标签
+
+`frontend/js/app.js` 的 `SETTINGS_TABS`（`{t, lbl, grp}`）+ 一个 `mountSetXxx(body)` 挂载函数，
+新标签若需要额外数据就补进 `loadSettingsTabData()`。业务逻辑一律不放在前端。
 
 ---
 

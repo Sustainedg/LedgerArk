@@ -34,6 +34,9 @@ let fxExpanded = false;
 let RECONS = null;  // GET /api/reconciliations  含所属周期的对账记录
 let INSTS = null;   // GET /api/installments     含还款计划的分期列表
 let TRASH = null;   // GET /api/transactions/trash  回收站列表
+let CLOSINGS = null; // GET /api/closings         月末结账计划（每期损益 + 封存状态）
+/** GET /api/db/info —— 数据库设定总览（当前/待生效驱动、可切换项、连通性）。 */
+let DBINFO = null;
 
 /** 批量删除用：勾选的流水 id。只作用于当前一页，换页 / 换筛选条件即清空。 */
 const TX_SEL = new Set();
@@ -41,6 +44,10 @@ const TX_SEL = new Set();
 const TRASH_SEL = new Set();
 /** 当前已渲染页面的 id 列表 —— 「全选本页」与「是否全选」判断都靠它。 */
 const PAGE_IDS = { tx: [], trash: [] };
+
+/** 设置页当前标签。设置里每块互不相干的功能各占一个标签，
+ *  免得为了改一个汇率把整页从头滚到尾。 */
+let SET_TAB = 'appearance';
 
 /* ============================================================
  * 二、通用工具（纯展示层）
@@ -192,14 +199,35 @@ const VIEWS = [
   { v: 'dashboard', lbl: '总览', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   { v: 'accounts', lbl: '账户', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
   { v: 'tx', lbl: '流水', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
-  { v: 'trash', lbl: '回收站', svg: '<path d="M9 3h6l1 2h4v2H4V5h4l1-2zM6 9h12l-1 11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 9zm4 2v9h1v-9h-1zm3 0v9h1v-9h-1z"/>' },
   { v: 'fx', lbl: '汇兑', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
-  { v: 'journal', lbl: '凭证', svg: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 7h10v2H7zm0 4h10v2H7zm0 4h7v2H7z"/>' },
   { v: 'recon', lbl: '对账', svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
   { v: 'installments', lbl: '分期', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
   { v: 'stats', lbl: '统计', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
   { v: 'settings', lbl: '设置', svg: '<path d="M19.43 12.98c.04-.32.07-.65.07-.98 0-.33-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98 0 .33.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/>' },
 ];
+
+/**
+ * 设置页的标签页。
+ *
+ * 「回收站」「凭证」原本是左侧一级菜单，但它们都属于「偶尔进去看一眼 / 处理一下」
+ * 的账务工具，常驻菜单只会稀释导航；移进设置后左侧只剩下天天要点的入口。
+ * `badge` 由 :func:`settingsTabBadge` 动态给出（如回收站待处理笔数）。
+ *
+ * 「数据库」放在 `config` 组最后：切库要重启 + 数据不随之迁移，
+ * 与「数据管理」相邻但性质完全不同 —— 后者是备份恢复，它是存储后端本身。
+ */
+const SETTINGS_TABS = [
+  { t: 'appearance', lbl: '外观', grp: 'config' },
+  { t: 'currency', lbl: '币种与汇率', grp: 'config' },
+  { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
+  { t: 'data', lbl: '数据管理', grp: 'config' },
+  { t: 'database', lbl: '数据库', grp: 'config' },
+  { t: 'closing', lbl: '月末结账', grp: 'ledger' },
+  { t: 'trash', lbl: '回收站', grp: 'ledger' },
+  { t: 'journal', lbl: '凭证', grp: 'ledger' },
+];
+
+const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
 
 function renderShell() {
   $('#nav').innerHTML = VIEWS.map(v => {
@@ -231,7 +259,6 @@ function navBadge(v) {
     const active = DB.installments.filter(i => i.status === 'active').length;
     return active ? active : '';
   }
-  if (v === 'trash') return DB.counts.trashed || '';
   return '';
 }
 
@@ -254,18 +281,9 @@ async function render() {
         TXPAGE = await API.transactions(txQuery());
         renderTx(view);
         break;
-      case 'trash':
-        TRASH = await API.trash({});
-        renderTrash(view);
-        break;
       case 'fx':
         FXPAGE = await API.fxPnl(FX_FILTER);
         renderFx(view);
-        break;
-      case 'journal':
-        JRPAGE = await API.journalEntries(JR_FILTER);
-        JRTRIAL = await API.trialBalance({});
-        renderJournal(view);
         break;
       case 'recon':
         RECONS = await API.reconciliations();
@@ -279,6 +297,7 @@ async function render() {
         renderAccounts(view);
         break;
       case 'settings':
+        await loadSettingsTabData();
         renderSettings(view);
         break;
       default:
@@ -922,7 +941,18 @@ function txFilterBody() {
 
 function renderTx(view) {
   TX_SEL.clear();
+  // 已结账的期间是封存的：这些月份连新增都会被后端 400 顶回来，
+  // 与其等用户填完表再报错，不如在列表顶上先说清楚。
+  const closed = (DB.closedPeriods || []);
+  const lockHint = closed.length
+    ? `<div class="badge warn" style="font-size:12px;padding:6px 10px;margin-bottom:12px">
+         <span>🔒</span> ${closed.length} 个期间已结账（${closed.slice(-3).map(escapeHtml).join('、')}${closed.length > 3 ? ' 等' : ''}），
+         这些月份的流水已锁定，需改动请先反结账
+         <button class="btn sm" style="margin-left:8px" data-act="goto-closing">去月末结账</button>
+       </div>`
+    : '';
   view.innerHTML = `
+    ${lockHint}
     <div class="between" style="margin-bottom:14px">
       <div class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围筛选。</div>
       <button class="btn primary" data-act="new-tx">记一笔</button>
@@ -1552,6 +1582,13 @@ function trialBalanceRows(tb) {
     </div>`).join('');
 }
 
+/** 凭证来源标签。结转凭证由月末结账自动生成，标出来免得被误读成业务流水。 */
+function entrySourceLabel(e) {
+  if (e.isOpening) return '期初建账';
+  if (e.sourceType === 'closing') return '结转损益';
+  return '流水';
+}
+
 function voucherHTML(e) {
   const lines = (e.lines || []).map(l => `
     <div class="muted small" style="display:flex;gap:8px;font-variant-numeric:tabular-nums">
@@ -1564,7 +1601,7 @@ function voucherHTML(e) {
     <div class="row2">
       <div class="meta">
         <strong style="font-size:13.5px">${escapeHtml(e.description || '(无摘要)')}</strong>
-        <span class="badge" style="margin-left:6px">${e.isOpening ? '期初建账' : '流水'}</span>
+        <span class="badge${e.sourceType === 'closing' ? ' accent' : ''}" style="margin-left:6px">${entrySourceLabel(e)}</span>
         <div class="muted small">${e.date}</div>
         <div style="margin-top:6px;display:grid;gap:3px">${lines}</div>
       </div>
@@ -1599,6 +1636,7 @@ function renderJournal(view) {
       <div class="muted small" style="max-width:620px">
         这里是<b>账务口径</b>：每笔业务生成一张复式凭证，借贷必须相等；账户的期初余额也已入账
         （对方科目「期初权益」），因此全账借方合计恒等于贷方合计。
+        月末结账会额外追加一张<b>「结转损益」</b>凭证，把当期损益结平到「结转损益」科目。
         账户页里的系统科目余额就是从这里反推的。
       </div>
       <div class="seg" id="jr-period">
@@ -1644,96 +1682,186 @@ function renderJournal(view) {
 }
 
 /* ============================================================
- * 十六、视图：设置
+ * 十六、视图：设置（多标签）
+ * ------------------------------------------------------------
+ * 设置从「一页长滚动」改成标签页：每块互不相干的功能各占一个标签，
+ * 免得为了改一条汇率把整页从头滚到底。
+ *
+ * 「回收站」「凭证」原本是左侧一级菜单，一并并入这里 —— 它们都是
+ * 「偶尔进去处理一下」的账务工具，常驻菜单只会稀释天天要点的入口。
+ *
+ * 取数：只有需要额外数据的标签（结账 / 回收站 / 凭证）才发请求，
+ * 由 render() 在画骨架之前调 :func:`loadSettingsTabData`；本段只负责渲染。
  * ============================================================ */
+
+/** 标签上的计数徽标。0 / 空值不显示 —— 常驻红点会变成噪音。 */
+function settingsTabBadge(t) {
+  if (t === 'trash') return num((DB.counts || {}).trashed);
+  if (t === 'closing') {
+    // 只催「已经过完、且有账没结」的月份；当月还在记，不该提示
+    const c = CLOSINGS;
+    const today = (c && c.today) || todayStr();
+    return ((c && c.items) || []).filter(i => !i.closed && i.periodEnd < today).length;
+  }
+  return 0;
+}
+
+/** 设置页各标签的取数入口（缺数据的标签才会真发请求）。 */
+async function loadSettingsTabData() {
+  if (SET_TAB === 'trash') {
+    TRASH = await API.trash({});
+  } else if (SET_TAB === 'journal') {
+    JRPAGE = await API.journalEntries(JR_FILTER);
+    JRTRIAL = await API.trialBalance({});
+  } else if (SET_TAB === 'closing') {
+    CLOSINGS = await API.closings();
+  } else if (SET_TAB === 'database') {
+    // 每次进标签都重取：用户可能在服务运行期间手改了 config.yaml，
+    // 「待生效驱动 / 需要重启」必须反映磁盘现状，不能吃缓存。
+    DBINFO = await API.dbInfo();
+  }
+}
+
+/** 数据库设定：拿不到就现取一份（「数据管理」标签也要用它的 driver 字段）。 */
+async function ensureDbInfo() {
+  if (!DBINFO) DBINFO = await API.dbInfo();
+  return DBINFO;
+}
+
 function renderSettings(view) {
+  view.innerHTML = `
+    <div class="tabs" id="set-tabs">
+      ${SETTINGS_TABS.map((x, i) => {
+    const prev = SETTINGS_TABS[i - 1];
+    const sep = prev && prev.grp !== x.grp ? '<span class="tabs-sep"></span>' : '';
+    const badge = settingsTabBadge(x.t);
+    return `${sep}<button data-set-tab="${x.t}" class="${x.t === SET_TAB ? 'active' : ''}">${x.lbl}${badge ? `<span class="badge">${badge}</span>` : ''}</button>`;
+  }).join('')}
+    </div>
+    <div id="set-body"></div>`;
+  mountSettingsTab();
+}
+
+/** 把当前标签的内容画进 #set-body。 */
+function mountSettingsTab() {
+  const body = $('#set-body');
+  if (!body) return;
+  switch (SET_TAB) {
+    case 'appearance': return mountSetAppearance(body);
+    case 'currency': return mountSetCurrency(body);
+    case 'taxonomy': return mountSetTaxonomy(body);
+    case 'data': return mountSetData(body);
+    case 'database': return mountSetDatabase(body);
+    case 'closing': return mountSetClosing(body);
+    // 回收站 / 凭证沿用原来的渲染函数，只是容器从整页换成标签面板
+    case 'trash': return renderTrash(body);
+    case 'journal': return renderJournal(body);
+    default: body.innerHTML = '<div class="empty">未实现的设置项</div>';
+  }
+}
+
+/* ------------------------------------------------------------
+ * 标签：外观
+ * ------------------------------------------------------------ */
+function mountSetAppearance(body) {
   const wp = DB.settings.wallpaper || { id: 'none' };
   const accent = DB.settings.accent || 'indigo';
   const presets = META.wallpaperPresets;
 
-  view.innerHTML = `
-    <div class="grid grid-2">
-      <div class="card">
-        <div class="card-h"><h3>外观</h3><span class="muted small">主题色 + 壁纸 + 模式</span></div>
+  body.innerHTML = `
+    <div class="card" style="max-width:820px">
+      <div class="card-h"><h3>外观</h3><span class="muted small">主题色 + 壁纸 + 模式</span></div>
 
-        <div class="field">
-          <label>主题色（强调色）</label>
-          <div class="accent-grid" id="accent-grid">
-            ${META.accentPresets.map(p => `
-              <button type="button" data-act="set-accent" data-v="${p.id}" class="${p.id === accent ? 'active' : ''}" title="${p.name}">
-                <span class="swatch" style="background:linear-gradient(135deg,${p.c1} 0%,${p.c2} 100%)"></span>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-
-        <div class="sep"></div>
-
-        <div class="field">
-          <label>明暗模式</label>
-          <div class="row" style="gap:8px">
-            <button class="btn ${DB.settings.theme === 'light' ? 'primary' : ''}" data-act="set-theme" data-v="light">☀ 浅色</button>
-            <button class="btn ${DB.settings.theme === 'dark' ? 'primary' : ''}" data-act="set-theme" data-v="dark">🌙 深色</button>
-          </div>
-        </div>
-
-        <div class="sep"></div>
-
-        <div class="field">
-          <label>背景壁纸</label>
-          <div class="wp-grid" id="wp-grid">
-            ${presets.map(p => `
-              <button type="button" data-act="set-wallpaper" data-v="${p.id}" class="${p.id === wp.id && !wp.custom ? 'active' : ''}" title="${p.name}">
-                <span class="wp-thumb" style="${p.id === 'none' ? 'background:var(--panel-3)' : (p.id === 'dots' || p.id === 'grid') ? `background-color:${p.bg};background-image:${p.css};background-size:${p.size}` : `background:${p.css}`}"></span>
-                <span class="wp-name">${p.name}</span>
-              </button>
-            `).join('')}
-            ${wp.custom ? `
-              <button type="button" data-act="set-wallpaper" data-v="custom" class="active" title="自定义">
-                <span class="wp-thumb" style="background:url(${wp.custom}) center/cover"></span>
-                <span class="wp-name">自定义</span>
-              </button>
-            ` : `
-              <label style="cursor:pointer;border-radius:12px;border:2px dashed var(--border-strong);display:grid;place-items:center;aspect-ratio:4/3;color:var(--muted);font-size:11px">
-                <input type="file" accept="image/*" data-act="upload-wallpaper" style="display:none">
-                + 上传图片
-              </label>
-            `}
-          </div>
-          <div class="row" style="margin-top:10px;gap:14px;align-items:center">
-            <div class="field" style="flex:1">
-              <label>卡片透明度（${num(wp.opacity ?? 0.78).toFixed(2)}）</label>
-              <input type="range" min="0.4" max="0.95" step="0.01" id="wp-opacity" value="${wp.opacity ?? 0.78}">
-            </div>
-            <div class="field" style="flex:1">
-              <label>背景模糊（${wp.blur ?? 16}px）</label>
-              <input type="range" min="0" max="28" step="1" id="wp-blur" value="${wp.blur ?? 16}">
-            </div>
-          </div>
-          ${wp.custom || wp.id !== 'none' ? `<div class="row" style="margin-top:8px;gap:8px">
-            <button class="btn sm" data-act="wp-reset">恢复默认（无壁纸）</button>
-            ${wp.custom ? '<button class="btn sm danger" data-act="wp-remove-custom">删除自定义图片</button>' : ''}
-          </div>` : ''}
+      <div class="field">
+        <label>主题色（强调色）</label>
+        <div class="accent-grid" id="accent-grid">
+          ${META.accentPresets.map(p => `
+            <button type="button" data-act="set-accent" data-v="${p.id}" class="${p.id === accent ? 'active' : ''}" title="${p.name}">
+              <span class="swatch" style="background:linear-gradient(135deg,${p.c1} 0%,${p.c2} 100%)"></span>
+            </button>
+          `).join('')}
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-h"><h3>基准币种</h3></div>
-        <div class="field">
-          <label>所有净资产与统计图表都将按该币种折算显示</label>
-          <select class="select" id="set-base">${optCurrencies(DB.settings.baseCurrency)}</select>
+      <div class="sep"></div>
+
+      <div class="field">
+        <label>明暗模式</label>
+        <div class="row" style="gap:8px">
+          <button class="btn ${DB.settings.theme === 'light' ? 'primary' : ''}" data-act="set-theme" data-v="light">☀ 浅色</button>
+          <button class="btn ${DB.settings.theme === 'dark' ? 'primary' : ''}" data-act="set-theme" data-v="dark">🌙 深色</button>
         </div>
-        <div class="sep"></div>
-        <div class="field">
-          <label>数据管理</label>
-          <div class="col" style="gap:8px">
-            <button class="btn" data-act="export-json">导出 JSON 备份</button>
-            <label class="btn" style="cursor:pointer"><input type="file" accept=".json" data-act="import-json" style="display:none">导入 JSON 备份</label>
-            <button class="btn warn" data-act="reset-demo">重置为示例数据</button>
-            <button class="btn danger" data-act="clear-all">清空所有数据</button>
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="field">
+        <label>背景壁纸</label>
+        <div class="wp-grid" id="wp-grid">
+          ${presets.map(p => `
+            <button type="button" data-act="set-wallpaper" data-v="${p.id}" class="${p.id === wp.id && !wp.custom ? 'active' : ''}" title="${p.name}">
+              <span class="wp-thumb" style="${p.id === 'none' ? 'background:var(--panel-3)' : (p.id === 'dots' || p.id === 'grid') ? `background-color:${p.bg};background-image:${p.css};background-size:${p.size}` : `background:${p.css}`}"></span>
+              <span class="wp-name">${p.name}</span>
+            </button>
+          `).join('')}
+          ${wp.custom ? `
+            <button type="button" data-act="set-wallpaper" data-v="custom" class="active" title="自定义">
+              <span class="wp-thumb" style="background:url(${wp.custom}) center/cover"></span>
+              <span class="wp-name">自定义</span>
+            </button>
+          ` : `
+            <label style="cursor:pointer;border-radius:12px;border:2px dashed var(--border-strong);display:grid;place-items:center;aspect-ratio:4/3;color:var(--muted);font-size:11px">
+              <input type="file" accept="image/*" data-act="upload-wallpaper" style="display:none">
+              + 上传图片
+            </label>
+          `}
+        </div>
+        <div class="row" style="margin-top:10px;gap:14px;align-items:center">
+          <div class="field" style="flex:1">
+            <label>卡片透明度（${num(wp.opacity ?? 0.78).toFixed(2)}）</label>
+            <input type="range" min="0.4" max="0.95" step="0.01" id="wp-opacity" value="${wp.opacity ?? 0.78}">
           </div>
-          <div class="muted small" style="margin-top:8px" id="store-info">数据存储于服务端数据库。</div>
+          <div class="field" style="flex:1">
+            <label>背景模糊（${wp.blur ?? 16}px）</label>
+            <input type="range" min="0" max="28" step="1" id="wp-blur" value="${wp.blur ?? 16}">
+          </div>
         </div>
+        ${wp.custom || wp.id !== 'none' ? `<div class="row" style="margin-top:8px;gap:8px">
+          <button class="btn sm" data-act="wp-reset">恢复默认（无壁纸）</button>
+          ${wp.custom ? '<button class="btn sm danger" data-act="wp-remove-custom">删除自定义图片</button>' : ''}
+        </div>` : ''}
+      </div>
+    </div>
+  `;
+
+  const opaInp = $('#wp-opacity');
+  if (opaInp) {
+    opaInp.addEventListener('input', e => { DB.settings.wallpaper.opacity = num(e.target.value); applyWallpaper(); });
+    opaInp.addEventListener('change', async e => {
+      try { await API.updateSettings({ wallpaper: { ...DB.settings.wallpaper, opacity: num(e.target.value) } }); }
+      catch (err) { handleError(err); }
+    });
+  }
+  const blurInp = $('#wp-blur');
+  if (blurInp) {
+    blurInp.addEventListener('input', e => { DB.settings.wallpaper.blur = num(e.target.value); applyWallpaper(); });
+    blurInp.addEventListener('change', async e => {
+      try { await API.updateSettings({ wallpaper: { ...DB.settings.wallpaper, blur: num(e.target.value) } }); }
+      catch (err) { handleError(err); }
+    });
+  }
+}
+
+/* ------------------------------------------------------------
+ * 标签：币种与汇率
+ * ------------------------------------------------------------ */
+function mountSetCurrency(body) {
+  body.innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h"><h3>基准币种</h3></div>
+      <div class="field">
+        <label>所有净资产与统计图表都将按该币种折算显示</label>
+        <select class="select" id="set-base">${optCurrencies(DB.settings.baseCurrency)}</select>
       </div>
     </div>
 
@@ -1753,8 +1881,30 @@ function renderSettings(view) {
         </tr>`).join('')}</tbody>
       </table></div>
     </div>
+  `;
 
-    <div class="grid grid-2" style="margin-top:14px">
+  $('#set-base').addEventListener('change', async e => {
+    try {
+      await API.updateSettings({ baseCurrency: e.target.value });
+      toast('基准币种已更新', 'success');
+      await reload();
+    } catch (err) { handleError(err); }
+  });
+
+  $$('#cur-table [data-cur-rate]').forEach(inp => {
+    inp.addEventListener('change', async e => {
+      try { await API.updateCurrency(e.target.dataset.curRate, { rate: num(e.target.value) || 1 }); await reload(); }
+      catch (err) { handleError(err); }
+    });
+  });
+}
+
+/* ------------------------------------------------------------
+ * 标签：分类与标签（标签 / 交易对象 / 账户分组）
+ * ------------------------------------------------------------ */
+function mountSetTaxonomy(body) {
+  body.innerHTML = `
+    <div class="grid grid-2">
       <div class="card">
         <div class="card-h"><h3>标签管理</h3><button class="btn sm" data-act="add-tag">+ 添加标签</button></div>
         <div class="muted small" style="margin-bottom:8px">标签用于对交易进行多维度标记，方便统计与筛选。</div>
@@ -1798,42 +1948,6 @@ function renderSettings(view) {
     </div>
   `;
 
-  $('#set-base').addEventListener('change', async e => {
-    try {
-      await API.updateSettings({ baseCurrency: e.target.value });
-      toast('基准币种已更新', 'success');
-      await reload();
-    } catch (err) { handleError(err); }
-  });
-
-  API.dbInfo().then(info => {
-    const box = $('#store-info');
-    if (box) box.textContent = `数据存储于服务端 · 数据库：${info.driver}`;
-  }).catch(() => { });
-
-  const opaInp = $('#wp-opacity');
-  if (opaInp) {
-    opaInp.addEventListener('input', e => { DB.settings.wallpaper.opacity = num(e.target.value); applyWallpaper(); });
-    opaInp.addEventListener('change', async e => {
-      try { await API.updateSettings({ wallpaper: { ...DB.settings.wallpaper, opacity: num(e.target.value) } }); }
-      catch (err) { handleError(err); }
-    });
-  }
-  const blurInp = $('#wp-blur');
-  if (blurInp) {
-    blurInp.addEventListener('input', e => { DB.settings.wallpaper.blur = num(e.target.value); applyWallpaper(); });
-    blurInp.addEventListener('change', async e => {
-      try { await API.updateSettings({ wallpaper: { ...DB.settings.wallpaper, blur: num(e.target.value) } }); }
-      catch (err) { handleError(err); }
-    });
-  }
-
-  $$('#cur-table [data-cur-rate]').forEach(inp => {
-    inp.addEventListener('change', async e => {
-      try { await API.updateCurrency(e.target.dataset.curRate, { rate: num(e.target.value) || 1 }); await reload(); }
-      catch (err) { handleError(err); }
-    });
-  });
   $$('[data-grp-sort]').forEach(inp => {
     inp.addEventListener('change', async e => {
       try { await API.updateGroup(e.target.dataset.grpSort, { sort: num(e.target.value) || 1 }); await reload(); }
@@ -1845,6 +1959,459 @@ function renderSettings(view) {
       try { await API.updateGroup(e.target.dataset.grpColor, { color: e.target.value }); await reload(); }
       catch (err) { handleError(err); }
     });
+  });
+}
+
+/* ------------------------------------------------------------
+ * 标签：数据管理
+ * ------------------------------------------------------------ */
+function mountSetData(body) {
+  const c = DB.counts || {};
+  body.innerHTML = `
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="card-h"><h3>备份与恢复</h3></div>
+        <div class="muted small" style="margin-bottom:10px">
+          导出的 JSON 是完整账本（账户 / 流水 / 币种 / 标签 / 分期 / 对账 / 结账记录），
+          可在任意机器上导入还原。
+        </div>
+        <div class="col" style="gap:8px">
+          <button class="btn" data-act="export-json">导出 JSON 备份</button>
+          <label class="btn" style="cursor:pointer"><input type="file" accept=".json" data-act="import-json" style="display:none">导入 JSON 备份</label>
+        </div>
+        <div class="sep"></div>
+        <div class="muted small" style="margin-bottom:8px">危险操作 —— 不可撤销，建议先导出备份。</div>
+        <div class="col" style="gap:8px">
+          <button class="btn warn" data-act="reset-demo">重置为示例数据</button>
+          <button class="btn danger" data-act="clear-all">清空所有数据</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h3>当前数据量</h3></div>
+        <div class="sheet">
+          <div class="sheet-row"><span class="k">账户</span><span class="v">${c.accounts || 0} 个</span></div>
+          <div class="sheet-row"><span class="k">系统科目</span><span class="v">${c.systemAccounts || 0} 个</span></div>
+          <div class="sheet-row"><span class="k">流水</span><span class="v">${c.transactions || 0} 笔</span></div>
+          <div class="sheet-row"><span class="k">回收站</span><span class="v">${c.trashed || 0} 笔</span></div>
+          <div class="sheet-row"><span class="k">分期计划</span><span class="v">${c.installments || 0} 个</span></div>
+          <div class="sheet-row"><span class="k">对账记录</span><span class="v">${c.reconciliations || 0} 条</span></div>
+          <div class="sheet-row"><span class="k">已结账期间</span><span class="v">${c.closings || 0} 期</span></div>
+        </div>
+        <div class="sep"></div>
+        <div class="muted small" id="store-info">数据存储于服务端数据库。</div>
+      </div>
+    </div>
+  `;
+
+  ensureDbInfo().then(info => {
+    const box = $('#store-info');
+    if (!box) return;
+    // 待生效驱动与原库不一致时，这里也要说清楚「重启后才换」。
+    // 驱动名统一走 dbLabel —— 后端给的是驱动 id（sqlite），直接显示会是小写裸标识。
+    const pending = info.restartRequired
+      ? ` → 已配置为 <strong>${escapeHtml(dbLabel(info.configured))}</strong>（重启后生效）` : '';
+    box.innerHTML = `数据存储于服务端 · 当前数据库：<strong>${escapeHtml(dbLabel(info.driver))}</strong>${pending}`;
+  }).catch(() => { });
+}
+
+/* ------------------------------------------------------------
+ * 标签：数据库
+ *
+ * 两件事都危险，但性质不同：
+ *   · 切换驱动 = 改配置文件，重启后才换库，**当前数据不会跟过去**；
+ *   · 清除账本数据 = 立刻清空当前库，不可撤销。
+ * 所以两个动作都走「勾选确认」弹窗，不做成一键按钮。
+ * ------------------------------------------------------------ */
+const DB_LABEL = { sqlite: 'SQLite', postgresql: 'PostgreSQL' };
+const dbLabel = id => DB_LABEL[id] || id || '—';
+
+/** 文件大小展示（只描述体量，不参与任何计算）。 */
+function fmtBytes(n) {
+  let x = num(n);
+  if (!(x > 0)) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
+  return `${i === 0 ? x : x.toFixed(1)} ${units[i]}`;
+}
+
+/** 驱动项里那行「它连的是哪儿」。 */
+function dbTargetHTML(o) {
+  const bits = [`<code>${escapeHtml(o.target || '—')}</code>`];
+  if (o.id === 'sqlite') {
+    bits.push(o.exists
+      ? `<span class="badge">已存在 ${fmtBytes(o.sizeBytes)}</span>`
+      : '<span class="badge warn">文件不存在</span>');
+  } else if (o.schema) {
+    bits.push(`<span class="badge">schema ${escapeHtml(o.schema)}</span>`);
+  }
+  return bits.join(' ');
+}
+
+function dbOptionHTML(o, canSwitch) {
+  const badges = [
+    `<span class="badge">${escapeHtml(o.kind)}</span>`,
+    o.active ? '<span class="badge accent">使用中</span>' : '',
+    (o.pending && !o.active) ? '<span class="badge warn">待重启生效</span>' : '',
+    !o.installed ? '<span class="badge exp">驱动包缺失</span>' : '',
+  ].filter(Boolean).join(' ');
+
+  // 已经配成它了 → 没什么可切；缺驱动包 → 切过去下次启动就崩，也不给切
+  const blocked = !canSwitch || o.pending || !o.installed;
+  let switchBtn = '';
+  if (blocked) {
+    // 说清「为什么不能切」。注意要区分两种 pending：
+    //   · 使用中的那个本来就是 pending（配置=运行），这是常态，不是「等待重启」；
+    //   · 非使用中的 pending 才是「已改配置、等重启生效」。
+    const why = !canSwitch ? '环境变量接管中'
+      : !o.installed ? '驱动包未安装'
+        : o.active ? '当前使用中' : '已配置，等待重启';
+    switchBtn = `<button class="btn sm" disabled title="${why}">${why}</button>`;
+  } else {
+    // 运行中的那个还能点：用于「撤销尚未重启的切换」
+    switchBtn = `<button class="btn sm ${o.active ? '' : 'primary'}"
+        data-act="db-switch" data-driver="${o.id}">${o.active ? '切回' : '切换到'}${escapeHtml(o.label)}</button>`;
+  }
+
+  return `<div class="db-opt ${o.active ? 'on' : ''}">
+    <div class="db-opt-main">
+      <div class="db-opt-t"><strong>${escapeHtml(o.label)}</strong>${badges}</div>
+      <div class="muted small">${escapeHtml(o.summary)}</div>
+      <div class="muted small">${dbTargetHTML(o)}</div>
+      ${o.note ? `<div class="muted small">${escapeHtml(o.note)}</div>` : ''}
+    </div>
+    <div class="db-opt-act">
+      <button class="btn sm" data-act="db-test" data-driver="${o.id}">测试连接</button>
+      ${switchBtn}
+    </div>
+  </div>`;
+}
+
+function mountSetDatabase(body) {
+  const info = DBINFO;
+  if (!info) { body.innerHTML = '<div class="empty">加载中…</div>'; return; }
+
+  const opts = info.options || [];
+  const activeOpt = opts.find(o => o.active) || {};
+  const pool = info.pool || {};
+  const canSwitch = info.configWritable !== false;
+
+  body.innerHTML = `
+    ${info.restartRequired ? `
+      <div class="notice warn" style="margin-bottom:14px">
+        <strong>已改配置，等待重启。</strong>
+        配置文件里写的是 <strong>${escapeHtml(dbLabel(info.configured))}</strong>，
+        但当前进程仍连着 <strong>${escapeHtml(dbLabel(info.running))}</strong>。
+        重启后端之后才会真正换库。
+      </div>` : ''}
+    ${info.envLock ? `
+      <div class="notice warn" style="margin-bottom:14px">
+        <strong>本页暂时不能切换。</strong>${escapeHtml(info.envLockHint)}
+      </div>` : ''}
+
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="card-h"><h3>当前数据库</h3><span class="muted small">运行中的连接</span></div>
+        <div class="sheet">
+          ${sheetRow('驱动', `${escapeHtml(dbLabel(info.running))} <span class="badge accent">使用中</span>`)}
+          ${sheetRow('存储位置', `<code>${escapeHtml(activeOpt.target || '—')}</code>`)}
+          ${sheetRow('连接串', `<code>${escapeHtml(info.url)}</code>`)}
+          ${sheetRow('配置文件', `<code>${escapeHtml(info.configPath)}</code>`)}
+          ${sheetRow('连接池', `size ${num(pool.pool_size)} · overflow ${num(pool.max_overflow)} · recycle ${num(pool.pool_recycle)}s`)}
+        </div>
+        <div class="sep"></div>
+        <div class="muted small">
+          ${info.envLock
+            ? `数据库选择由环境变量 <code>${escapeHtml(info.envLock)}</code> 接管，配置文件里的 driver 不生效。`
+            : `切换驱动就是改写上面这个配置文件里的 <code>database.driver</code>。`}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h3>切换数据库</h3><span class="muted small">重启后生效</span></div>
+        <div class="muted small" style="margin-bottom:10px">
+          切换<b>只改写配置文件</b>，当前进程不会跟着换库；
+          重启后连的是<b>另一个库</b>，<b>当前账本数据不会迁移过去</b>。
+          原库不会被删除 —— 把驱动切回来仍能读到它。
+        </div>
+        <div class="col" style="gap:10px">
+          ${opts.map(o => dbOptionHTML(o, canSwitch)).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-h"><h3>清除账本数据</h3><span class="muted small">不可撤销</span></div>
+      <div class="muted small">
+        把当前数据库里的账本数据清空，回到「刚装好」的状态：账户 / 流水 / 分期 / 对账 /
+        结账记录 / 交易对象全部清掉，<b>币种、分组、标签、汇率中间价也一并清</b>，
+        只留下系统科目与默认目录。
+        与「数据管理 → 清空所有数据」的区别：后者会保留你自定义的币种与分组。
+        只清数据、不动表结构，主题与壁纸设置也不受影响，另一个数据库更是完全不受影响。
+        建议先到「数据管理」导出 JSON 备份。
+      </div>
+      <div class="row" style="gap:8px;margin-top:12px">
+        <button class="btn danger" data-act="db-purge">清除账本数据</button>
+      </div>
+    </div>
+  `;
+}
+
+/** 切换驱动前的警告弹窗 —— 必须勾选确认才能提交。 */
+function openDbSwitchDialog(option) {
+  const info = DBINFO || {};
+  const c = DB.counts || {};
+  const activeOpt = (info.options || []).find(o => o.active) || {};
+
+  openModal({
+    title: `切换到 ${dbLabel(option.id)}？`,
+    body: `
+      <div class="notice warn">
+        <strong>请先确认这两件事：</strong>
+        <ol style="margin:8px 0 0 18px;padding:0">
+          <li><b>需要重启后端才会生效。</b>本页只改写 <code>config.yaml</code>，
+              当前进程仍然连着 ${escapeHtml(dbLabel(info.running))}。</li>
+          <li><b>数据不会跟着迁移。</b>重启后连的是另一个库
+              <code>${escapeHtml(option.target || '—')}</code>，
+              你现在的 ${num(c.accounts)} 个账户、${num(c.transactions)} 笔流水不会出现在那里
+              （新库首次启动会灌入示例数据）。</li>
+        </ol>
+      </div>
+      <div class="muted small" style="margin-top:12px">
+        原库不会被删除 —— 把驱动切回 ${escapeHtml(dbLabel(activeOpt.id))} 就能重新读到这份数据。
+        切换前建议先到「数据管理」导出 JSON 备份。
+      </div>
+      <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
+        <input type="checkbox" id="db-ack" style="margin-top:2px">
+        <span>我已了解：<b>需要重启</b>，且新库中<b>看不到当前数据</b>。</span>
+      </label>`,
+    footer: `<button class="btn" data-close>取消</button>
+             <button class="btn danger" id="db-go" disabled>确认切换</button>`,
+    onMount(bg) {
+      const ack = bg.querySelector('#db-ack');
+      const go = bg.querySelector('#db-go');
+      ack.addEventListener('change', () => { go.disabled = !ack.checked; });
+      go.addEventListener('click', async () => {
+        closeModal();
+        try {
+          const r = await API.dbSwitchDriver(option.id);
+          await render();
+          toast(r.changed
+            ? `已写入配置：${dbLabel(r.configured)}。重启后端后生效`
+            : `${dbLabel(r.configured)} 已经是当前配置，无需改动`, 'success');
+        } catch (err) { handleError(err); }
+      });
+    },
+  });
+}
+
+/** 清除账本数据前的确认弹窗 —— 同样必须勾选。 */
+function openDbPurgeDialog() {
+  const info = DBINFO || {};
+  const c = DB.counts || {};
+  const other = (info.options || []).find(o => !o.active) || {};
+
+  openModal({
+    title: '清除账本数据',
+    body: `
+      <div class="notice danger">
+        <strong>此操作不可撤销。</strong>
+        将清空 <b>${escapeHtml(dbLabel(info.running))}</b> 库里的账本数据，并恢复到「刚装好」的状态。
+      </div>
+      <div class="sheet" style="margin-top:12px">
+        ${sheetRow('会清掉', `账户 ${num(c.accounts)} · 流水 ${num(c.transactions)} · 分期 ${num(c.installments)} · 对账 ${num(c.reconciliations)}`)}
+        ${sheetRow('连这些也清', '币种 / 分组 / 标签 / 交易对象 / 汇率中间价')}
+        ${sheetRow('会保留', '系统科目、默认目录、主题与壁纸设置')}
+        ${sheetRow('所在数据库', escapeHtml(dbLabel(info.running)))}
+      </div>
+      <div class="muted small" style="margin-top:12px">
+        只清数据、不动表结构；另一个数据库${other.id ? `（${escapeHtml(dbLabel(other.id))}）` : ''}完全不受影响。
+        想留一份能恢复的备份，请先到「数据管理」导出 JSON。
+      </div>
+      <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
+        <input type="checkbox" id="purge-ack" style="margin-top:2px">
+        <span>我已了解此操作<b>不可撤销</b>，并已导出备份（或确认不需要）。</span>
+      </label>`,
+    footer: `<button class="btn" data-close>取消</button>
+             <button class="btn danger" id="purge-go" disabled>清除账本数据</button>`,
+    onMount(bg) {
+      const ack = bg.querySelector('#purge-ack');
+      const go = bg.querySelector('#purge-go');
+      ack.addEventListener('change', () => { go.disabled = !ack.checked; });
+      go.addEventListener('click', async () => {
+        closeModal();
+        try {
+          const r = await API.dbPurge();
+          // 设置页每帧都会重新取数（render → loadSettingsTabData），
+          // 所以不用手工清缓存，重拉即可
+          await reload();
+          const removed = (r && r.removed) || {};
+          toast(`已清除账本数据（${num(removed.transactions)} 笔流水、${num(removed.accounts)} 个账户）`, 'success');
+        } catch (err) { handleError(err); }
+      });
+    },
+  });
+}
+
+/* ------------------------------------------------------------
+ * 标签：月末结账
+ * ------------------------------------------------------------ */
+/** 结账单里的一行：左标题右数值。 */
+const sheetRow = (k, v, cls = '') =>
+  `<div class="sheet-row"><span class="k">${k}</span><span class="v ${cls}">${v}</span></div>`;
+
+function closingRowsHTML(c) {
+  const items = (c && c.items) || [];
+  if (!items.length) {
+    return '<div class="empty" style="border:0;background:transparent">还没有可结账的月份</div>';
+  }
+  return items.map(i => {
+    const net = num(i.net), fx = num(i.fxNet);
+    const swept = (i.sweptPeriods || []);
+    // 结转额只对「已结账」的期间有意义：未结账时 carry == flows，说了等于没说
+    const carryNote = i.closed && i.sweepsEarlier && swept.length
+      ? `<div class="muted small">含 ${swept.join('、')}</div>` : '';
+    return `<tr>
+      <td>
+        <strong>${escapeHtml(i.label)}</strong>
+        <div class="muted small">${i.transactionCount} 笔</div>
+      </td>
+      <td style="color:var(--inc)">${fmtBase(i.income)}</td>
+      <td style="color:var(--exp)">${fmtBase(i.expense)}</td>
+      <td>
+        <strong style="color:${net > 0 ? 'var(--inc)' : net < 0 ? 'var(--exp)' : 'inherit'}">${fmtBaseSigned(net)}</strong>
+        ${fx ? `<div class="fx-pnl ${fx > 0 ? 'gain' : 'loss'}">汇兑 ${fmtBaseSigned(fx)}</div>` : ''}
+      </td>
+      <td>
+        ${fmtBase(i.closingNetWorth)}
+        <div class="muted small">期初 ${fmtBase(i.openingNetWorth)}</div>
+      </td>
+      <td>
+        ${i.closed ? '<span class="badge accent">已结账</span>' : '<span class="badge">未结账</span>'}
+        ${carryNote}
+      </td>
+      <td class="nowrap">
+        <button class="btn sm ${i.closed ? '' : 'primary'}" data-act="closing-sheet" data-period="${i.period}">
+          ${i.closed ? '看结账单' : '预览并结账'}
+        </button>
+        ${i.closed ? `<button class="btn sm danger" data-act="closing-reopen" data-period="${i.period}">反结账</button>` : ''}
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function mountSetClosing(body) {
+  const c = CLOSINGS || { items: [], summary: {} };
+  const sum = c.summary || {};
+  const today = c.today || todayStr();
+  const pending = ((c.items) || []).filter(i => !i.closed && i.periodEnd < today).length;
+  const carried = num(sum.carriedNet);
+
+  body.innerHTML = `
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small" style="max-width:760px">
+        <b>月末结账</b>做两件事：把该期间的流水<b>封存</b>（不能再新增 / 修改 / 删除），
+        并把当期收入、费用与汇兑损益<b>结转到「结转损益」科目</b>，让损益类科目在期末归零。
+        结账是可逆的 —— 随时可以反结账，结转凭证会随之撤销并重算。
+      </div>
+      <div class="row" style="gap:8px;flex:0 0 auto">
+        <input class="input" type="month" id="cl-period" style="width:150px" title="结账其他月份（含没有流水的月份）">
+        <button class="btn sm" data-act="closing-other">结账该月份…</button>
+      </div>
+    </div>
+
+    <div class="grid grid-4" style="margin-bottom:14px">
+      <div class="kpi"><div class="label">已结账</div><div class="v">${sum.closedCount || 0}</div><div class="sub">个期间${sum.lastClosedPeriod ? ` · 最近 ${sum.lastClosedPeriod}` : ''}</div></div>
+      <div class="kpi${pending ? ' warn' : ''}"><div class="label">待结账</div><div class="v">${pending}</div><div class="sub">个已结束的月份</div></div>
+      <div class="kpi"><div class="label">建议结账</div><div class="v" style="font-size:19px">${c.suggestedPeriod ? escapeHtml(c.suggestedPeriod) : '—'}</div><div class="sub">${c.suggestedPeriod ? '最后一个有账的已结束月份' : '暂无可结账月份'}</div></div>
+      <div class="kpi"><div class="label">累计已结转损益</div><div class="v" style="color:${carried > 0 ? 'var(--inc)' : carried < 0 ? 'var(--exp)' : 'inherit'}">${fmtBaseSigned(carried)}</div><div class="sub">已结账期间合计</div></div>
+    </div>
+
+    <div class="card" style="padding:0">
+      <div class="card-h" style="padding:16px 18px 0">
+        <h3>结账计划</h3>
+        <span class="muted small ml">收入 / 支出为分录口径（按交易日汇率冻结），与统计页的重估口径在外币上会有差异</span>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table class="table">
+          <thead><tr><th>期间</th><th>收入</th><th>支出</th><th>结余</th><th>期末净资产</th><th>状态</th><th></th></tr></thead>
+          <tbody>${closingRowsHTML(c)}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+/** 结账单弹窗：预览（未结账）与回看（已结账）共用一张单子。 */
+async function openClosingSheet(period) {
+  let pv;
+  try {
+    pv = await API.closingPreview({ period });
+  } catch (err) { return handleError(err); }
+
+  const openable = !pv.alreadyClosed;
+  const swept = pv.sweptPeriods || [];
+  const earlier = pv.earlierOpenPeriods || [];
+  const net = num(pv.net), carryNet = num(pv.carryNet), fx = num(pv.fxNet);
+  const delta = num(pv.netWorthDelta);
+
+  const body = `
+    <div class="sheet">
+      ${sheetRow('会计期间', `${escapeHtml(pv.label)} <span class="muted small">${pv.periodStart} ~ ${pv.periodEnd}</span>`)}
+      ${sheetRow('本期笔数', `${pv.transactionCount} 笔`)}
+      ${sheetRow('本期收入', fmtBase(pv.income), 'inc')}
+      ${sheetRow('本期支出', fmtBase(pv.expense), 'exp')}
+      ${fx ? sheetRow('本期汇兑损益', fmtBaseSigned(fx)) : ''}
+      ${sheetRow('本期损益', fmtBaseSigned(net), net >= 0 ? 'inc' : 'exp')}
+    </div>
+    <div class="sep"></div>
+    <div class="sheet">
+      ${sheetRow('期初净资产', fmtBase(pv.openingNetWorth))}
+      ${sheetRow('期末净资产', fmtBase(pv.closingNetWorth))}
+      ${sheetRow('净资产变动', fmtBaseSigned(delta), delta >= 0 ? 'inc' : 'exp')}
+    </div>
+    <div class="sep"></div>
+    <div class="sheet">
+      ${sheetRow('本次结转损益', fmtBaseSigned(carryNet), 'big ' + (carryNet >= 0 ? 'inc' : 'exp'))}
+      ${swept.length ? sheetRow('顺带结转更早期间', swept.join('、')) : ''}
+    </div>
+    ${openable && earlier.length ? `
+      <div class="badge warn" style="margin-top:12px">
+        ⚠ ${earlier.join('、')} 还没结账，本次会一并结转到 ${escapeHtml(pv.label)}
+      </div>` : ''}
+    <div class="muted small" style="margin-top:12px">
+      ${openable
+      ? '结账后该期间的流水不能再新增 / 修改 / 删除；如需改动，可在结账计划里反结账。'
+      : '该期间已结账。反结账会撤销这张结转凭证并解除期间封存。'}
+    </div>`;
+
+  const footer = openable
+    ? `<button class="btn ghost" data-close>取消</button>
+       <button class="btn primary" id="closing-confirm">确认结账 ${escapeHtml(pv.label)}</button>`
+    : '<button class="btn" data-close>关闭</button>';
+
+  openModal({
+    title: `结账单 · ${pv.label}`,
+    body,
+    footer,
+    large: true,
+    onMount: root => {
+      const btn = root.querySelector('#closing-confirm');
+      if (!btn) return;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const r = await API.closePeriod({ period, note: '' });
+          closeModal();
+          await reload();
+          toast(`${r.label} 已结账，结转损益 ${fmtBaseSigned(r.carryNet)}`, 'success');
+        } catch (err) {
+          btn.disabled = false;
+          handleError(err);
+        }
+      });
+    },
   });
 }
 
@@ -2515,6 +3082,10 @@ document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-nav]');
   if (nav) { currentView = nav.dataset.nav; await render(); return; }
 
+  // 设置页的标签切换：改状态后整页重来一遍，由 render() 按标签决定要不要补取数
+  const tab = e.target.closest('[data-set-tab]');
+  if (tab) { SET_TAB = tab.dataset.setTab; await render(); return; }
+
   const act = e.target.closest('[data-act]');
   if (!act) return;
   const a = act.dataset.act, id = act.dataset.id;
@@ -2708,6 +3279,24 @@ document.addEventListener('click', async e => {
     return guard(async () => { await API.deleteCurrency(code); await reload(); toast('已删除', 'success'); });
   }
 
+  /* ---------- 月末结账 ---------- */
+  if (a === 'goto-closing') { currentView = 'settings'; SET_TAB = 'closing'; await render(); return; }
+  if (a === 'closing-sheet') return openClosingSheet(act.dataset.period);
+  if (a === 'closing-other') {
+    const v = ($('#cl-period')?.value || '').trim();
+    if (!v) return toast('请先选择要结账的月份', 'info');
+    return openClosingSheet(v);
+  }
+  if (a === 'closing-reopen') {
+    const period = act.dataset.period;
+    if (!confirm(`确定反结账 ${period}？\n\n将撤销该期间的结转凭证并解除封存，之后该期间的流水可以再修改。`)) return;
+    return guard(async () => {
+      await API.reopenPeriod(period);
+      await reload();
+      toast(`${period} 已反结账`, 'success');
+    });
+  }
+
   /* ---------- 数据管理 ---------- */
   if (a === 'export-json') {
     return guard(async () => {
@@ -2729,6 +3318,36 @@ document.addEventListener('click', async e => {
     if (!confirm('将清空所有数据（账户/流水/分期/对账/标签等），仅保留币种表与分组。确定？')) return;
     if (!confirm('再次确认：此操作不可撤销！')) return;
     return guard(async () => { await API.clearAll(); await reload(); toast('已清空', 'success'); });
+  }
+
+  /* ---------- 数据库设定 ---------- */
+  if (a === 'db-switch') {
+    // 目标驱动的展示信息从最近一次快照里取 —— 弹窗要把「连的是哪个库」写清楚
+    const opt = ((DBINFO && DBINFO.options) || []).find(o => o.id === act.dataset.driver);
+    if (!opt) return handleError(new Error('没有该驱动（请刷新页面重试）'));
+    return openDbSwitchDialog(opt);
+  }
+  if (a === 'db-test') {
+    const driver = act.dataset.driver;
+    act.disabled = true;
+    const label = act.textContent;
+    act.textContent = '测试中…';
+    return guard(async () => {
+      try {
+        const r = await API.dbTest(driver);
+        if (r.ok) {
+          toast(r.message || `${dbLabel(driver)} 连接正常`, 'success');
+        } else {
+          toast(`${dbLabel(driver)} 连接失败：${r.error || '未知原因'}`, 'error');
+        }
+      } finally {
+        act.disabled = false;
+        act.textContent = label;
+      }
+    });
+  }
+  if (a === 'db-purge') {
+    return openDbPurgeDialog();
   }
 
   /* ---------- 外观 ---------- */
