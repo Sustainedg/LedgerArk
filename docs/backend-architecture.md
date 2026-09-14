@@ -151,7 +151,7 @@ GET /api/state
   由此派生出两条硬约束：
 
   1. `state._balances()` / `routers.accounts._with_balances()` 必须
-     `balances.update(journal.system_balances_minor(repos))` 把系统科目补上；
+     `balances.update(journal.nontransaction_balances_minor(repos))` 把系统科目补上；
   2. `compute_net_worth` 与统计聚合**必须跳过系统科目**，否则重复计算。
 
 - **分录只写不读是历史陷阱**：`compute_balances_minor` 直接按 `transactions` 加减，
@@ -193,6 +193,32 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
 > 当前 6 种交易类型：`expense`（支出）、`income`（收入）、`transfer`（转账）、`exchange`（换汇）、`buy`（买入）、`sell`（卖出）。
 > `exchange` 是唯一两条腿币种不同的类型：转出账户按 `amount_minor` 减，转入账户必须按
 > `to_amount_minor` 加。漏改的表现是「记账成功但余额不动」，且不报错。
+
+### 统一标的 / 证券持仓（第三个横切点）
+
+「统一标的」= **账户持有的不是钱，而是某个标的的数量；货币只是「价格为 1 的那种标的」**。
+Phase 1 已落地（`a428db9`），评估与待办见 `docs/instrument-model-assessment.md`。
+
+| 维度 | 货币（kind=currency） | 证券（stock / fund / wealth） |
+| --- | --- | --- |
+| 账户余额 | **金额** `amount_minor`（×100） | **数量** `qty_minor`（×1e8，8 位小数） |
+| 价格 | `fx_rates` 日表汇率 | `fx_rates` 同表，**语义是单价** |
+| 净资产 | 金额 × 汇率 | **数量 × 单价** |
+| 买入 / 卖出 | — | 双账户：资金腿用 `amount`，证券腿用 `qty` |
+
+三条由此派生的硬约束：
+
+1. **数量不能与金额同维求和**。任何持仓 / 估值汇总都必须先估值再相加；`compute_net_worth`
+   靠 `security_codes` 识别证券腿。直接对余额求和会把「1000 份」和「1000 元」加在一起，
+   **不报错、但结果全错**。
+2. **买入 / 卖出不是收支**。`analytics.summarize` 只认 `income` / `expense`，
+   买卖天然不进统计（若建成 `expense`，买 10 万股票会让「本月支出」暴涨 10 万）。
+3. **两条余额口径在证券账户上尚未统一**：`domain/balances`（交易法）存数量，
+   `services/journal`（分录法）仍是金额口径 —— 见 `services/README.md` 第 5 点。
+
+> ⚠️ 已知缺口（Phase 2）：无成本基础，卖出按**卖出价**结转，已实现投资损益没有科目承接；
+> 买卖差额目前一律进 `gl_fx`，而 `fx_pnl` 读 `gl_fx` 只排除结转凭证 ——
+> 于是手续费 / 投资损益会被当成「汇兑损益」并入收支统计。
 
 ---
 

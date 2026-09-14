@@ -12,12 +12,12 @@
 | [../backend/README.md](../backend/README.md) | 后端运行手册：启动、配置、测试、数据安全 |
 
 
-### 待决策的大改造（评估报告，均未实施）
+### 大改造评估报告（附落地状态，别只看标题就当「没做」）
 
-| 文档 | 内容 |
-| --- | --- |
-| [instrument-model-assessment.md](instrument-model-assessment.md) | 「统一标的 / 持仓」模型（货币 = 价格为 1 的标的）可行性评估 |
-| [category-account-unification-assessment.md](category-account-unification-assessment.md) | 「分类 = 账户」（5 类：收入/支出/资产/负债/权益）可行性评估 |
+| 文档 | 内容 | 状态 |
+| --- | --- | --- |
+| [instrument-model-assessment.md](instrument-model-assessment.md) | 「统一标的 / 持仓」模型（货币 = 价格为 1 的标的）可行性评估 | **Phase 1 已落地**（`a428db9`）：标的 `kind`、数量 `qty_minor`、买入 / 卖出、净资产按「数量 × 单价」估值。Phase 2（成本基础 / 持仓视图）、Phase 3（行情源）待做 |
+| [category-account-unification-assessment.md](category-account-unification-assessment.md) | 「分类 = 账户」（5 类：收入/支出/资产/负债/权益）可行性评估 | **已落地**（`efc6e5a`） |
 
 ### 功能层文档（每层一个 README）
 

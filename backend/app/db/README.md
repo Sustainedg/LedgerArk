@@ -43,7 +43,7 @@
 | `installments` | `Installment` | 分期计划：总额、期数、间隔、还款进度 |
 | `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |
 | `journal_lines` | `JournalLine` | 凭证分录行：科目、借贷方向、原币金额、本位币金额（带符号）、汇率、分类 |
-| `fx_rates` | `FxRate` | 每日汇率中间价：币种、日期、汇率（`rate_micro`），唯一约束 `(currency, date)` |
+| `fx_rates` | `FxRate` | 每日中间价：标的、日期、价格（`rate_micro`），唯一约束 `(currency, date)`。**货币存汇率、证券存单价，同表同语义**（`1 单位 → 本位币`），见 `currencies` 行的 `kind` |
 | `period_closings` | `PeriodClosing` | 已结账的会计期间（`period` = `YYYY-MM`，唯一）+ 备注。**这张表是唯一的封存真相**：写在里面就意味着该期间锁定 + 生成结转凭证；删掉即反结账（分录全量重建，结转凭证自然消失） |
 | `transaction_tags` / `party_tags` / `installment_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**） |
 

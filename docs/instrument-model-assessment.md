@@ -432,6 +432,43 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 
 ---
 
+## 十二、Phase 1 落地记录（a428db9，2026-09-14）
+
+> 本节回答「§十一 11.4 那四条还需要自己动手的，现在动了多少」。
+> 核对方式：读提交 diff + 逐条回到代码核实，不采信提交信息的自我宣称。
+
+### 12.1 实际落地了什么（已核实）
+
+| 项 | 落地情况 |
+| --- | --- |
+| 标的类别 | `Currency` 加 `kind`（currency / stock / fund / wealth），`LIGHT_COLUMNS` 登记 + `seed` 回填老库为 `currency`；`/api/meta` 下发 `instrumentKinds`。**表名仍叫 `currencies`，未改名为 `instruments`** |
+| 数量维度 | `Transaction` 加 `qty_minor` / `price_micro`；`money.py` 新增 `QTY_SCALE = 1e8` 与 `to_qty_minor` / `from_qty_minor` |
+| 交易类型 | 新增 `buy` / `sell`（4 → 6 种）：双账户结构，资金腿走 `amount_minor`、证券腿走 `qty_minor` |
+| 余额与估值 | `compute_balances_minor` 加 buy/sell 分支（证券账户存**数量**）；`compute_net_worth` 加 `security_codes`，命中走「数量 × 单价」，否则走「金额 × 汇率」 |
+| 分录 | `double_entry` 加 buy / sell 分支，**差额一律进 `gl_fx`** |
+| 前端 | 买入 / 卖出表单（qty / price / amount 三项联动）、资金/证券账户下拉分离、设置页可创建证券标的 |
+| 测试 | smoke §7f（证券标的、证券账户、买卖、余额、净资产估值、筛选、校验），断言 374 → 415 |
+
+### 12.2 与本文档原计划的两处偏差（都是刻意简化）
+
+| 原计划 | 实际做法 | 为什么 |
+| --- | --- | --- |
+| `currencies` 升级为 `instruments`（新建表 / 改名） | 保留 `currencies` 表名，加 `kind` 列 | 零数据迁移；`code` 仍是主键，证券代码与币种代码同命名空间 |
+| 按标的配置 `price_scale`（P1） | 数量统一 `QTY_SCALE = 1e8`（固定 8 位小数） | 一份精度覆盖基金份额与加密币，省掉「每个标的配一个 scale」的维护面 |
+
+### 12.3 仍未解决（Phase 2 待办，按优先级）
+
+| # | 缺口 | 具体表现 |
+| --- | --- | --- |
+| 1 | **P3 成本基础未建** | 无 `cost_base_minor`、无持仓账。卖出分录按**卖出价**结转证券（`sec_base = qty × 卖出价`），买价与卖价之差——真正的已实现投资收益——**没有科目承接**，滞留在证券账户的分录法余额里。现在**算不出「这只标的赚了多少」** |
+| 2 | **两处余额口径只改了一处** | `services/balances.py`（交易法，数量口径）已改；`services/journal.py::account_balances_minor`（纯分录法）未动 → 证券账户在试算平衡表仍是金额口径。正是 §10.4 警告的「账户页对了、试算平衡表错了，不报错」 |
+| 3 | **`gl_fx` 语义被污染** | 买卖差额也进 `gl_fx`，而 `fx_pnl` 读 `gl_fx` 只排除结转凭证 → 手续费 / 投资损益被计入「汇兑损益」，进而并入收支统计的 `fxGain` / `fxLoss` |
+
+> Phase 3（行情源 `PriceSeries` 抽象、分红 / 拆分 / 送股、手续费独立科目）尚未开始；
+> 前端也还没有持仓视图（仍是 7 个一级菜单）。
+
+---
+
 ## 附：一句话版本
 
 > 你的直觉对：**货币只是「价格为 1 的标的」**。但要真正落地，还得承认另外三件事——

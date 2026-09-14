@@ -27,14 +27,14 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、`from_minor`、`from_micro`、`convert`、`round2` | 金额/汇率的唯一换算出入口 |
-| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**）、`is_liability`、`account_sign`、`EXCHANGE` | 余额与净资产的**权威实现**（真实账户走交易法） |
+| `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、**`QTY_SCALE=100_000_000`**、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、**`to_qty_minor` / `from_qty_minor`**、`from_minor`、`from_micro`、`convert`、`round2` | 金额 / 汇率 / **证券数量**的唯一换算出入口（数量固定 8 位小数，覆盖基金份额与加密币精度） |
+| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法） |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day` | 账单周期 + **月份算术的唯一出口**（`make_date`） |
 | `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
 | `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目） |
 | `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、`INSTRUMENT_KINDS`、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
-| `hierarchy.py` | `children_map`、`parent_map`、`leaf_ids`、`rollup_balances`、`depth_map`、`ancestors_of`、`descendants_of`、`subtree_ids`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets`、`flatten` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验、排序遍历 |
+| `hierarchy.py` | `children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`ancestors_of`、`descendants_of`、`subtree_ids`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets`、`flatten` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验、排序遍历 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
 | `__init__.py` | — | 层说明 |
@@ -53,6 +53,16 @@
 | `transfer` 转入 | 增加余额 | — |
 | `exchange` 转出 | 减少 `amount`（转出币种金额） | 减少欠款 |
 | `exchange` 转入 | 增加 `toAmount`（**转入币种**金额） | — |
+| `buy` 资金腿（转出） | 减少 `amount`（付出的资金） | 减少欠款 |
+| `buy` 证券腿（转入） | 增加 **`qty`**（证券**数量**，×1e8） | — |
+| `sell` 证券腿（转出） | 减少 **`qty`** | — |
+| `sell` 资金腿（转入） | 增加 `amount`（收回的资金） | — |
+
+> ⚠️ **买入 / 卖出的两条腿一个是金额、一个是数量**，所以它是唯一不能靠 `amount_minor`
+> 一刀切的类型（兑币靠 `to_amount_minor`，买卖靠 `qty_minor`）。由此推出的硬约束：
+> **证券账户的余额是「数量」，不是钱**——`compute_net_worth` 靠 `security_codes` 识别出它，
+> 走「数量 × 单价」估值；任何新增的持仓 / 估值求和也必须先估值再相加，
+> 直接对余额求和会把「1000 份」和「1000 元」加在一起，**不报错、但结果是错的**。
 
 负债类账户的 `initial_balance` 语义是「初始欠款」。
 
