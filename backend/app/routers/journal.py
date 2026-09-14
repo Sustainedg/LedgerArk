@@ -10,22 +10,13 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Query
 
-from ..core.deps import get_repos
+from ..core.deps import get_repos, parse_date
 from ..repositories.repos import Repositories
 from ..services import journal as journal_service
 from ..services import state
 from ..services.serializers import decimal_payload
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
-
-
-def _parse_date(value: str | None) -> dt.date | None:
-    if not value:
-        return None
-    try:
-        return dt.date.fromisoformat(value)
-    except ValueError:
-        return None
 
 
 @router.get("/trial-balance", summary="试算平衡表（科目借贷合计与余额）")
@@ -39,7 +30,7 @@ def trial_balance(
     ``balanced`` 为 ``False`` 就说明有凭证没配平，可直接当账务健康检查。
     """
     return decimal_payload(
-        journal_service.trial_balance(repos, as_of=_parse_date(as_of))
+        journal_service.trial_balance(repos, as_of=parse_date(as_of))
     )
 
 
@@ -51,7 +42,7 @@ def entries(
     limit: int = Query(200, ge=1, le=2000, description="最多返回多少张凭证"),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
-    start, end = state.resolve_period(period, _parse_date(date_from), _parse_date(date_to))
+    start, end = state.resolve_period(period, parse_date(date_from), parse_date(date_to))
     payload = journal_service.entries(repos, date_from=start, date_to=end, limit=limit)
     payload["range"] = {
         "period": period,

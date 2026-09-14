@@ -21,6 +21,7 @@ from ..domain.installments import due_soon, schedule, summary
 from ..domain.money import from_micro, from_minor, round2
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
+from . import balances as balances_service
 from . import fx as fx_service
 from . import fx_pnl
 from . import journal as journal_service
@@ -47,22 +48,13 @@ def rate_map(repos: Repositories) -> dict[str, int]:
     return fx_service.mid_rate_map(repos)
 
 
-def currency_symbols(repos: Repositories) -> dict[str, str]:
-    return {c.code: c.symbol for c in repos.currencies.list()}
-
-
 def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
     """全部账户 + 余额（最小单位）。
 
-    真实账户走交易法（``compute_balances_minor``）；**系统科目必须额外由分录反推** ——
-    收入汇总 / 费用汇总 / 汇兑损益 / 期初权益在任何交易里都不是账户方，
-    交易法算出来恒为 0，表现为「账户页里汇兑损益卡片余额是 0」。
-    两条口径对真实账户给出同一个数，smoke 里有断言。
+    转发 :mod:`services.balances` —— 那里是「算余额」的唯一实现，
+    系统科目补分录的逻辑只此一处。
     """
-    accounts = repos.accounts.list()
-    balances = compute_balances_minor(accounts, repos.transactions.list())
-    balances.update(journal_service.system_balances_minor(repos))
-    return accounts, balances
+    return balances_service.account_balances(repos)
 
 
 def _attach_fx(rows: Sequence, fx_by_tx: dict) -> list[dict]:
@@ -177,13 +169,12 @@ def build_recon_board(repos: Repositories, account_id: str,
     ref = on or today
     cycle = cycle_of(account, ref)
 
-    accounts = repos.accounts.list()
     transactions = repos.transactions.list()
     rows = recon_domain.cycle_rows(account, transactions, cycle.start, cycle.end)
     flows = recon_domain.cycle_flows(account, rows)
 
     def balance_at(day: dt.date) -> int:
-        return compute_balances_minor(accounts, transactions, up_to=day).get(account.id, 0)
+        return balances_service.balance_of(repos, account.id, up_to=day)
 
     closing = balance_at(cycle.end)
     opening = balance_at(cycle.start - dt.timedelta(days=1))
@@ -526,14 +517,5 @@ def build_trash_page(
 @json_safe
 def build_installment_detail(repos: Repositories, installment_id: str) -> dict:
     inst = repos.installments.get_or_404(installment_id, "分期计划")
-    data = S.installment_out(inst)
-    info = summary(inst)
-    data["schedule"] = [
-        {**row, "dueDate": row["dueDate"].isoformat()}
-        for row in info["rows"]
-    ]
-    data["summary"] = {
-        k: (float(v) if isinstance(v, Decimal) else v)
-        for k, v in info.items() if k != "rows"
-    }
-    return data
+    # 与列表接口共用同一个整形出口（serializers），避免两处各写一份
+    return S.installment_detail_out(inst)

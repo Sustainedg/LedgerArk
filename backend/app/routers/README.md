@@ -134,7 +134,11 @@
 ### taxonomy · 基础目录
 
 `groups` / `tags` / `parties` / `currencies` **四套 CRUD 形状完全一致**，
-由一组工厂函数生成，每套都是 `GET` 列表 / `POST` 新增 / `PATCH` 修改 / `DELETE` 删除。
+每套都是 `GET` 列表 / `POST` 新增 / `PATCH` 修改 / `DELETE` 删除。
+
+实现是**手写的 16 个端点**而不是工厂生成：FastAPI 靠函数签名产出 OpenAPI 与入参校验，
+工厂闭包会把签名退化成 `**kwargs`，接口文档与校验都会失真。形状统一靠这四段代码
+彼此对齐来维持 —— 改动其中一组时，请顺带看另外三组。
 列表接口会附带使用次数，删除时自动解除各处引用。
 
 ### settings_stats · 设置与统计

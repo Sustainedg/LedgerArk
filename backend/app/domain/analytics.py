@@ -9,9 +9,10 @@ from __future__ import annotations
 import datetime as dt
 from collections import OrderedDict
 from decimal import Decimal
-from typing import Iterable, Mapping, Sequence
+from typing import Mapping, Sequence
 
 from .balances import EXPENSE, INCOME, TRANSFER, is_liability
+from .cycles import make_date
 from .money import convert, from_minor, round2
 
 ZERO = Decimal("0")
@@ -34,9 +35,8 @@ def month_label(value: dt.date) -> str:
 
 
 def shift_month(value: dt.date, months: int) -> dt.date:
-    total = value.year * 12 + value.month - 1 + months
-    year, month0 = divmod(total, 12)
-    return dt.date(year, month0 + 1, 1)
+    """按整月推进，日号归一到 1（月度序列用）。"""
+    return make_date(value.year, value.month - 1 + months, 1)
 
 
 # ------------------------------------------------------------------
@@ -351,21 +351,3 @@ def account_structure(
         })
     rows.sort(key=lambda r: abs(r["balanceBase"]), reverse=True)
     return rows
-
-
-def top_categories_by_month(
-    transactions: Iterable, rate_micro: Mapping[str, int]
-) -> list[dict]:
-    """辅助：按「月份 + 分类」聚合支出，便于前端画堆叠图。"""
-    buckets: dict[str, dict[str, Decimal]] = {}
-    for tx in transactions:
-        if tx.type != EXPENSE:
-            continue
-        key = month_key(tx.date)
-        amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
-        row = buckets.setdefault(key, {})
-        row[tx.category or "other"] = row.get(tx.category or "other", ZERO) + amount
-    return [
-        {"ym": key, "categories": {k: round2(v) for k, v in sorted(row.items())}}
-        for key, row in sorted(buckets.items())
-    ]

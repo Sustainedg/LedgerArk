@@ -23,7 +23,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `config.py` | `Settings`、`settings`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、`write_driver()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 driver 行** |
-| `deps.py` | `get_session`、`get_repos`、`patch_payload` | FastAPI `Depends` 依赖工厂 |
+| `deps.py` | `get_session`、`get_repos`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** |
 | `__init__.py` | — | 层说明 |
 
 ### config.py
@@ -37,7 +37,6 @@
 | `db` / `driver` / `echo_sql` | 数据库段配置（`driver` = **当前生效**的驱动） |
 | `build_db_url()` | 产出 SQLAlchemy 连接串（PostgreSQL 会做 URL 转义） |
 | `build_url_for(driver)` | 产出**指定**驱动的连接串，用于设置页展示「切过去会连哪个库」 |
-| `sqlite_wal` / `sqlite_path` | SQLite 专属参数 |
 | `server` / `cors_origins` / `serve_static` / `frontend_dir` | 服务段配置 |
 | `config_path` / `file_raw` | 配置文件绝对路径 / 文件原文解析结果（**不含环境变量覆盖**） |
 | `file_driver` / `default_driver` / `next_driver` | 文件里的驱动 / 代码默认驱动 / **下次启动**会用的驱动 |
@@ -67,6 +66,12 @@
 | `get_session` | 每请求 | 生成器依赖，出栈时 `commit()`，异常时 `rollback()`，最终 `close()` |
 | `get_repos` | 每请求 | 基于会话构造 `Repositories` 聚合门面 |
 | `patch_payload` | — | 工具函数：`model_dump(exclude_unset=True)`，实现 PATCH「只改显式提交的字段」语义 |
+| `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
+
+> ⚠️ `parse_date` 之前在 `routers/transactions.py`、`routers/journal.py`、
+> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（10 处调用）。
+> **例外**：`services/ledger.py::_to_date(value, strict=False)` 只服务
+> `import_state` 的脏日期（宽松解析），不要拿它做接口入参校验。
 
 ```python
 # 路由里的标准写法

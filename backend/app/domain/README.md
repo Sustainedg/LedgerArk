@@ -27,15 +27,15 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、`from_minor`、`from_micro`、`convert`、`round2`、`fmt_amount` | 金额/汇率的唯一换算出入口 |
-| `balances.py` | `compute_balances_minor`、`compute_balances`、`compute_net_worth`（**跳过系统科目**）、`is_liability`、`account_sign`、`EXCHANGE` | 余额与净资产的**权威实现**（真实账户走交易法） |
-| `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label` | 账单周期 |
+| `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、`from_minor`、`from_micro`、`convert`、`round2` | 金额/汇率的唯一换算出入口 |
+| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**）、`is_liability`、`account_sign`、`EXCHANGE` | 余额与净资产的**权威实现**（真实账户走交易法） |
+| `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day` | 账单周期 + **月份算术的唯一出口**（`make_date`） |
 | `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
-| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`top_categories_by_month` | 统计聚合（一律跳过系统科目） |
-| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`SYSTEM_ACCOUNT_IDS`、`LIABILITY_TYPES`、`nature_for_type`、`is_liability_nature`、`account_type_label`、`category_label` | 静态枚举与展示预设、系统科目定义 |
+| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目） |
+| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`）、`CATEGORY_PRESETS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、系统科目定义 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_INCOME`、`GL_EXPENSE`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`build_journal` | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
-| `closing.py` | `PERIOD_RE`、`parse_period`、`is_valid_period`、`period_of`、`periods_of`、`current_period`、`period_label`、`period_bounds`、`net_minor`、`schedule`、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
+| `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
 | `__init__.py` | — | 层说明 |
 
 ---
@@ -78,6 +78,16 @@
 > 曾经写成 `end - 1` / `start + 1` —— 那两个日期**仍落在本期区间内**，`cycle_of` 原样返回当期，
 > 于是「上一期 / 下一期」显示成同一个区间（跨月周期 `5→4` 同样中招）。
 > 这个错不报错、不抛异常，只是翻页翻不动。
+
+#### `make_date`：月份算术的唯一出口
+
+`make_date(year, month0, day)` 收 **0-based 月份**，越界自动归一化（`month0=12` → 次年 1 月，
+`month0=-1` → 上年 12 月），并把 `day` 夹到该月最后一天（`clamp_day` / `days_in_month`）。
+
+域内所有「加减 N 个月」都必须走它：`installments.py` 的分期推进、
+`closing.py::period_bounds`（`make_date(y, m, 1) - 1 天` 直接拿到月末，不必再分叉 12 月）。
+之前这两处各有一份自己的月份加法（一份私有函数 + 一份内联的 `calendar.monthrange`），
+已全部收敛。
 
 ### 账单周期对账（`reconciliation.py`）
 

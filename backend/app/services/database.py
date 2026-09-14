@@ -91,7 +91,7 @@ def _driver_option(settings: Settings, entry: dict, *, running: str,
         "label": entry["label"],
         "kind": entry["kind"],
         "summary": entry["summary"],
-        "url": _mask(url),
+        "url": safe_url(url),
         "target": "",
         "exists": None,
         "sizeBytes": None,
@@ -119,8 +119,19 @@ def _driver_option(settings: Settings, entry: dict, *, running: str,
     return option
 
 
-def _mask(url: str) -> str:
-    return safe_url(url)
+def _resolve_driver(driver: str) -> dict:
+    """校验驱动名并取回它的定义表项；不在白名单里抛 400。
+
+    ``switch_driver`` 与 ``probe`` 都需要这一步，抽出来是为了让校验规则和
+    报错文案都只有一份。
+    """
+    key = (driver or "").strip().lower()
+    known = {entry["id"] for entry in DRIVERS}
+    if key not in known:
+        raise RepositoryError(
+            f"不支持的数据库驱动：{driver!r}。可选：{'、'.join(sorted(known))}"
+        )
+    return next(entry for entry in DRIVERS if entry["id"] == key)
 
 
 def snapshot(settings: Settings, database) -> dict:
@@ -136,7 +147,7 @@ def snapshot(settings: Settings, database) -> dict:
 
     return {
         # ---- 与原 /api/db/info 同形（勿改）----
-        "url": _mask(database.url),
+        "url": safe_url(database.url),
         "driver": running,
         "backend": running,
         "capabilities": database.backend.describe().get("capabilities", {}),
@@ -172,12 +183,7 @@ def switch_driver(settings: Settings, database, driver: str) -> dict:
       用户会以为切换失败；
     * 配置里已经写着同一个驱动 —— 不写盘，直接返回现状（``changed=false``，幂等）。
     """
-    driver = (driver or "").strip().lower()
-    known = {entry["id"] for entry in DRIVERS}
-    if driver not in known:
-        raise RepositoryError(
-            f"不支持的数据库驱动：{driver!r}。可选：{'、'.join(sorted(known))}"
-        )
+    _resolve_driver(driver)          # 不在白名单里直接 400
 
     live = _fresh(settings)
 
@@ -209,15 +215,10 @@ def switch_driver(settings: Settings, database, driver: str) -> dict:
 
 def probe(settings: Settings, database, driver: str) -> dict:
     """探测「切到该驱动后」的目标库能否连上（只读，不改任何数据）。"""
-    driver = (driver or "").strip().lower()
-    known = {entry["id"] for entry in DRIVERS}
-    if driver not in known:
-        raise RepositoryError(
-            f"不支持的数据库驱动：{driver!r}。可选：{'、'.join(sorted(known))}"
-        )
+    entry = _resolve_driver(driver)  # 不在白名单里直接 400
+    driver = entry["id"]
 
     live = _fresh(settings)
-    entry = next(e for e in DRIVERS if e["id"] == driver)
     if not _module_available(entry.get("module")):
         return {
             "driver": driver,
@@ -236,7 +237,7 @@ def probe(settings: Settings, database, driver: str) -> dict:
         return {
             "driver": driver,
             "ok": bool(info.get("ok")),
-            "url": _mask(database.url),
+            "url": safe_url(database.url),
             "backend": database.backend.name,
             "inUse": True,
             "installed": True,

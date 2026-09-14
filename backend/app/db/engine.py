@@ -104,9 +104,6 @@ class Database:
     def create_all(self) -> None:
         Base.metadata.create_all(self.engine)
 
-    def drop_all(self) -> None:
-        Base.metadata.drop_all(self.engine)
-
     def sync_schema(self) -> list[str]:
         """把 ``LIGHT_COLUMNS`` / ``LIGHT_INDEXES`` 补到已存在的表上。
 

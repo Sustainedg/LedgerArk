@@ -64,22 +64,6 @@ def round2(value: Any) -> Decimal:
     return to_decimal(value).quantize(MONEY_Q, rounding=ROUND_HALF_UP)
 
 
-def minor_to_float(value: int | None) -> float:
-    """给 JSON 响应用的浮点表示。"""
-    return float(from_minor(value))
-
-
-# ------------------------------------------------------------------
-# 展示格式化（与原前端 fmtMoney / fmtSigned 保持一致）
-# ------------------------------------------------------------------
-def fmt_amount(value: Any, *, symbol: str = "", show_sign: bool = False) -> str:
-    """例：``-¥89.50`` / ``+¥1,200.00``。"""
-    dec = to_decimal(value)
-    sign = "-" if dec < 0 else ("+" if (show_sign and dec > 0) else "")
-    body = f"{abs(dec):,.2f}"
-    return f"{sign}{symbol}{body}"
-
-
 def convert(amount: Any, rate_micro: int) -> Decimal:
     """按汇率折算，结果保留两位小数。"""
     return round2(to_decimal(amount) * from_micro(rate_micro))

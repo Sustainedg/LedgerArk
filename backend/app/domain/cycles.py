@@ -45,12 +45,6 @@ def make_date(year: int, month0: int, day: int) -> dt.date:
     return dt.date(y, m + 1, min(int(day), calendar.monthrange(y, m + 1)[1]))
 
 
-def add_months(value: dt.date, months: int, day: int | None = None) -> dt.date:
-    """按月推进，保留（或指定）日号并自动兜底月末。"""
-    target_day = value.day if day is None else day
-    return make_date(value.year, value.month - 1 + months, target_day)
-
-
 # ------------------------------------------------------------------
 # 周期描述
 # ------------------------------------------------------------------

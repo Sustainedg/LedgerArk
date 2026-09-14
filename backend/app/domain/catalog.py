@@ -210,37 +210,9 @@ SYSTEM_ACCOUNTS: list[dict] = [
     {"id": "gl_closing", "name": "结转损益", "nature": "equity", "type": "system"},
 ]
 
-#: 系统科目 ID -> nature（供分录生成快速查找）
-SYSTEM_ACCOUNT_IDS: dict[str, str] = {a["id"]: a["nature"] for a in SYSTEM_ACCOUNTS}
-
 
 def nature_for_type(account_type: str | None) -> str:
     """由账户 type 推导复式记账科目性质。"""
     if (account_type or "") in LIABILITY_TYPES:
         return "liability"
     return "asset"
-
-
-ASSET_NATURES: set[str] = {"asset"}
-LIABILITY_NATURES: set[str] = {"liability"}
-
-
-def is_liability_nature(nature: str | None) -> bool:
-    return (nature or "") in LIABILITY_NATURES
-
-
-def account_type_label(value: str) -> str:
-    for t in ACCOUNT_TYPES:
-        if t["v"] == value:
-            return t["lbl"]
-    return value
-
-
-def category_label(kind: str, value: str) -> str:
-    for c in CATEGORY_PRESETS.get(kind, []):
-        if c["v"] == value:
-            return c["lbl"]
-    for c in CATEGORY_PRESETS.get("expense", []):
-        if c["v"] == value:
-            return c["lbl"]
-    return value

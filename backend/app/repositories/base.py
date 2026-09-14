@@ -50,10 +50,6 @@ class BaseRepository(Generic[ModelT]):
     # ------------------------------------------------------------------
     # 查询
     # ------------------------------------------------------------------
-    @property
-    def pk_column(self):
-        return getattr(self.model, self.pk_field)
-
     def _base_select(self) -> Select:
         return select(self.model)
 
@@ -138,15 +134,6 @@ class BaseRepository(Generic[ModelT]):
         self.after_write(obj)
         return obj
 
-    def create_or_update(self, pk: Any, data: dict[str, Any]) -> tuple[ModelT, bool]:
-        """按主键决定插入还是更新，返回 (对象, 是否新建)。"""
-        existing = self.get(pk)
-        if existing is None:
-            payload = dict(data)
-            payload[self.pk_field] = pk
-            return self.create(payload), True
-        return self.update(existing, data), False
-
     def delete(self, obj_or_pk: ModelT | Any) -> bool:
         obj = obj_or_pk if not isinstance(obj_or_pk, (str, int)) else self.get(obj_or_pk)
         if obj is None:
@@ -165,29 +152,6 @@ class BaseRepository(Generic[ModelT]):
         """清空整表。"""
         result = self.session.execute(delete(self.model))
         return int(result.rowcount or 0)
-
-    # ------------------------------------------------------------------
-    # 批量（走方言层）
-    # ------------------------------------------------------------------
-    def bulk_upsert(
-        self,
-        rows: Sequence[dict[str, Any]],
-        *,
-        index_elements: Iterable[str] | None = None,
-        update_columns: Iterable[str] | None = None,
-    ) -> int:
-        """按主键冲突插入或更新，跨数据库通用。"""
-        index_elements = list(index_elements or [self.pk_field])
-        return self.db.backend.upsert(
-            self.session,
-            self.model,
-            list(rows),
-            index_elements=index_elements,
-            update_columns=update_columns,
-        )
-
-    def bulk_insert(self, rows: Sequence[dict[str, Any]]) -> int:
-        return self.db.backend.simple_insert(self.session, self.model, list(rows))
 
     # ------------------------------------------------------------------
     # 钩子

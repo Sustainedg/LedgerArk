@@ -32,12 +32,13 @@
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
 | `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、`*_transaction`（含 `exchange` 换汇）、`*_installment`（分期 CRUD）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`complete_reconciliation`（账单周期对账：逐笔核对标记 + 本期对账记录，幂等）、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_to_date`、`_rebuild_journal` |
-| `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`currency_symbols`、`STATE_VERSION` |
-| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/`reconciledAt`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`money_map`、`decimal_payload` |
+| `state.py` | **读**：状态快照与聚合 | `build_state`（下发 `rates` 权威汇率表）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`STATE_VERSION` |
+| `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/`reconciledAt`）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`、`settings_out`（含 `settlementRateSource`）、`installment_detail_out`（分期明细，列表与详情共用）、`decimal_payload` |
 | `seed.py` | 首次启动引导 | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts` |
 | `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、`mid_rate_map`、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
 | `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`） |
 | `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`） |
+| `balances.py` | **算余额的唯一出口**（收口了曾散在 4 个模块 8 处的重复实现） | `account_balances`（真实账户交易法 + 系统科目分录法，支持 `up_to`）、`balance_of`（单账户）、`net_worth` / `net_worth_detail`（净资产，跳过系统科目） |
 | `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`system_balances_minor`（只要系统科目）、`trial_balance`、`entries` |
 | `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
 | `database.py` | **数据库设定**：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了） |
@@ -91,8 +92,10 @@
 | **分录法** | `services/journal.account_balances_minor` | 全账（读 `journal_lines`，含系统科目） |
 
 为什么必须两条：系统科目在任何交易里都不是账户方，交易法眼里它们不存在（余额恒为 0）。
-所以 `state._balances()` 与 `routers.accounts._with_balances()` 都用交易法算真实账户，
+所以 **`services/balances.account_balances()`** 是唯一出口：先用交易法算真实账户，
 再 **`balances.update(journal.system_balances_minor(repos))`** 把系统科目补上。
+`state` / `ledger` / `closing` / `routers.accounts` / `routers.settings_stats` 一律调它 ——
+这段逻辑曾在这 4 个模块里被抄了 8 遍，对系统科目还有 3 种不同写法，现在只有一份。
 
 **它们在本位币账户上必须分毫不差**（smoke §7e 逐户断言）；但**外币账户上会差出一块
 未实现汇兑重估**，这是设计如此、不是 bug：

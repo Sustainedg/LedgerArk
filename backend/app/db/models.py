@@ -31,7 +31,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .base import Base, TimestampMixin, new_id
+from .base import Base, StrId, TimestampMixin
 
 # ------------------------------------------------------------------
 # 关联表
@@ -140,7 +140,7 @@ class Currency(Base):
 class AccountGroup(Base):
     __tablename__ = "account_groups"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("g_"))
+    id: Mapped[str] = StrId("g_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#4f6ef7")
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -154,7 +154,7 @@ class AccountGroup(Base):
 class Account(TimestampMixin, Base):
     __tablename__ = "accounts"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("a_"))
+    id: Mapped[str] = StrId("a_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="debit")
     #: 复式记账科目性质：asset | liability | equity | income | expense | fx
@@ -183,7 +183,7 @@ class Account(TimestampMixin, Base):
 class Tag(Base):
     __tablename__ = "tags"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("t_"))
+    id: Mapped[str] = StrId("t_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
 
@@ -194,7 +194,7 @@ class Tag(Base):
 class Party(Base):
     __tablename__ = "parties"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("p_"))
+    id: Mapped[str] = StrId("p_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="商户")
 
@@ -207,7 +207,7 @@ class Party(Base):
 class Transaction(TimestampMixin, Base):
     __tablename__ = "transactions"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("t_"))
+    id: Mapped[str] = StrId("t_")
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: expense | income | transfer | exchange
     type: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
@@ -258,7 +258,7 @@ class Transaction(TimestampMixin, Base):
 class Reconciliation(TimestampMixin, Base):
     __tablename__ = "reconciliations"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("r_"))
+    id: Mapped[str] = StrId("r_")
     account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True
     )
@@ -277,7 +277,7 @@ class Reconciliation(TimestampMixin, Base):
 class Installment(TimestampMixin, Base):
     __tablename__ = "installments"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("inst_"))
+    id: Mapped[str] = StrId("inst_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
@@ -310,7 +310,7 @@ class JournalEntry(TimestampMixin, Base):
 
     __tablename__ = "journal_entries"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("j_"))
+    id: Mapped[str] = StrId("j_")
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: 业务单据来源类型：transaction | initial | reconcile
     source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="transaction")
@@ -328,7 +328,7 @@ class JournalLine(Base):
 
     __tablename__ = "journal_lines"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("l_"))
+    id: Mapped[str] = StrId("l_")
     entry_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -391,26 +391,9 @@ class FxRate(Base):
 
     __tablename__ = "fx_rates"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("fx_"))
+    id: Mapped[str] = StrId("fx_")
     currency: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
 
     __table_args__ = (Index("uq_fx_rates_currency_date", "currency", "date", unique=True),)
-
-
-ALL_TABLES = [
-    Setting,
-    Currency,
-    AccountGroup,
-    Account,
-    Tag,
-    Party,
-    Transaction,
-    Reconciliation,
-    Installment,
-    JournalEntry,
-    JournalLine,
-    PeriodClosing,
-    FxRate,
-]

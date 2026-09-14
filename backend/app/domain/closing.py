@@ -32,6 +32,8 @@ import datetime as dt
 import re
 from typing import Callable, Iterable, Mapping, Sequence
 
+from .balances import EXCHANGE, EXPENSE, INCOME
+from .cycles import make_date
 from .double_entry import (
     CLOSING,
     CLOSING_PREFIX,
@@ -50,11 +52,6 @@ PERIOD_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 
 #: 结账时用的本位币汇率（本位币折本位币恒为 1）
 BASE_RATE_MICRO = 1_000_000
-
-#: 交易类型常量（与 domain/balances 对齐，这里不 import 以避免同层循环引用）
-EXPENSE = "expense"
-INCOME = "income"
-EXCHANGE = "exchange"
 
 #: 结转计划的三个金额桶：(本期发生额 / 本次结转额) 的键
 _BUCKETS = ("income", "expense", "fxGain", "fxLoss")
@@ -87,26 +84,13 @@ def period_of(value: dt.date) -> str:
 def period_bounds(period: str) -> tuple[dt.date, dt.date]:
     """期间的起止日（含）。"""
     year, month = parse_period(period)
-    start = dt.date(year, month, 1)
-    if month == 12:
-        end = dt.date(year, 12, 31)
-    else:
-        end = dt.date(year, month + 1, 1) - dt.timedelta(days=1)
-    return start, end
+    # make_date 会把 month=12 的下一个月归一化到次年 1 月，月末不用再分叉
+    return make_date(year, month - 1, 1), make_date(year, month, 1) - dt.timedelta(days=1)
 
 
 def period_label(period: str) -> str:
     year, month = parse_period(period)
     return f"{year} 年 {month} 月"
-
-
-def periods_of(dates: Iterable[dt.date]) -> list[str]:
-    """一批日期的所属期间，升序去重。"""
-    return sorted({period_of(d) for d in dates if d is not None})
-
-
-def current_period(today: dt.date | None = None) -> str:
-    return period_of(today or dt.date.today())
 
 
 # ------------------------------------------------------------------

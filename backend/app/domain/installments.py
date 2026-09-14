@@ -8,7 +8,8 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
-from .money import from_micro, round2, to_decimal
+from .cycles import make_date
+from .money import from_micro, from_minor, round2, to_decimal
 
 #: 分期间隔常量
 MONTHLY = "monthly"
@@ -26,20 +27,11 @@ def _add_periods(start: dt.date, periods: int, mode: str) -> dt.date:
     """从起始日推进 ``periods`` 期后的日期（与原 ``addPeriods`` 语义一致）。"""
     if mode == BIWEEKLY:
         return start + dt.timedelta(days=14 * periods)
+    # 月份推进统一走 cycles.make_date（0-based 月份 + 月末兜底），
+    # 不再自留一份同样的算术
     if mode == QUARTERLY:
-        return _add_months_clamped(start, 3 * periods)
-    return _add_months_clamped(start, periods)
-
-
-def _add_months_clamped(value: dt.date, months: int) -> dt.date:
-    """按月推进，日号超出目标月天数时兜底到月末。"""
-    total = (value.year * 12 + value.month - 1) + months
-    year, month0 = divmod(total, 12)
-    month = month0 + 1
-    import calendar
-
-    day = min(value.day, calendar.monthrange(year, month)[1])
-    return dt.date(year, month, day)
+        return make_date(start.year, start.month - 1 + 3 * periods, start.day)
+    return make_date(start.year, start.month - 1 + periods, start.day)
 
 
 def schedule(installment) -> list[dict]:
@@ -48,7 +40,7 @@ def schedule(installment) -> list[dict]:
     :returns: ``[{index, principal, fee, total, dueDate, paid}, ...]``
     """
     n = max(1, int(installment.periods or 1))
-    total = to_decimal(installment.total_amount_minor) / 100
+    total = from_minor(installment.total_amount_minor)
     fee_rate = from_micro(installment.fee_rate_micro)
     paid_periods = int(installment.paid_periods or 0)
 
@@ -79,7 +71,7 @@ def summary(installment) -> dict:
     rows = schedule(installment)
     periods = max(1, int(installment.periods or 1))
     paid_periods = int(installment.paid_periods or 0)
-    total = to_decimal(installment.total_amount_minor) / 100
+    total = from_minor(installment.total_amount_minor)
     fee_rate = from_micro(installment.fee_rate_micro)
 
     paid_sum = sum((r["total"] for r in rows if r["paid"]), Decimal("0"))

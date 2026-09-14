@@ -49,7 +49,7 @@
 
 ---
 
-## 方言层：差异只有四类
+## 方言层：差异只有两类
 
 新增一款数据库（如 MySQL）只需继承 `DatabaseBackend` 实现抽象方法，再在 `build_backend()`
 里加一个分支、把新类登记进 `resolve_backend()` 的探测元组，
@@ -58,9 +58,12 @@
 | # | 差异点 | 抽象方法 / 属性 |
 | --- | --- | --- |
 | 1 | 引擎参数（连接池、线程检查） | `create_engine()` |
-| 2 | 连接期设置（PRAGMA / search_path） | `on_connect()`、`on_session()` |
-| 3 | Upsert 语句构造 | `upsert()`、`_insert_factory()` |
-| 4 | 批量写入分片大小 | `capabilities.max_bind_params` |
+| 2 | 连接期设置（PRAGMA / search_path） | `on_connect()` |
+
+> 差异点 3 / 4 曾登记为「Upsert 语句构造」与「批量写入分片」，但仓储层**没有批量写入
+> 调用点**（基类的两个批量写入方法已随死代码清理移除），
+> 语句构造与分片逻辑也就一起删了。`DialectCapabilities` 里的 `supports_upsert` /
+> `max_bind_params` 作为**预留能力位**保留 —— 将来要加批量写入，从这里重新开始。
 
 `DialectCapabilities` 描述当前库的能力，供上层做降级决策：
 
@@ -69,7 +72,7 @@
 | `supports_upsert` | ✅ | ✅ |
 | `supports_returning` | ✅（≥3.35） | ✅ |
 | `supports_schema` | ❌ | ✅ |
-| `max_bind_params` | 999（保守取值） | 30000 |
+| `max_bind_params` | 999（保守取值） | 32000 |
 
 SQLite 连接期设置：`PRAGMA foreign_keys=ON`、`PRAGMA busy_timeout=30000`、WAL。
 
@@ -86,7 +89,6 @@ db.transaction()     # with 上下文：正常提交 / 异常回滚
 db.dependency()      # FastAPI Depends 用生成器
 db.create_all()      # 建表（只建缺失的表，不改已存在的表）
 db.sync_schema()     # 轻量迁移：按 LIGHT_COLUMNS / LIGHT_INDEXES 给老库补列与索引（幂等）
-db.drop_all()        # 删表
 db.health()          # 连通性 + 表清单
 db.describe()        # 连接串（已脱敏）+ 方言能力
 ```
@@ -124,8 +126,10 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 ## 硬约束（改模型前必读）
 
-1. **主键一律字符串**：全部用 `StrId(prefix)`（内部调 `new_id()`），不依赖自增序列。
-   这样 SQLite / PostgreSQL 行为完全一致，导入导出也能保留原始 ID。
+1. **主键一律字符串**：需要生成 ID 的表用 `StrId(prefix)`（内部调 `new_id()`），
+   不依赖自增序列。这样 SQLite / PostgreSQL 行为完全一致，导入导出也能保留原始 ID。
+   `Setting.id`（单例，固定 `1`）、`Currency.code`、`PeriodClosing.period` 是**业务主键**，
+   本身就有自然含义，不走 `StrId`。
 
 2. **金额一律整数最小单位**：字段名以 `_minor` 结尾，值 = 元 × 100。
    汇率以 `_micro` 结尾，值 = 汇率 × 1e6。

@@ -226,19 +226,6 @@ class Settings:
             db_path = (BACKEND_DIR / db_path).resolve()
         return f"sqlite+pysqlite:///{db_path}"
 
-    @property
-    def sqlite_wal(self) -> bool:
-        return bool(self.db.get("sqlite", {}).get("wal", True))
-
-    @property
-    def sqlite_path(self) -> Path | None:
-        """当前 sqlite 库的绝对路径（非 sqlite 驱动时返回 None）。"""
-        url = self.build_db_url()
-        if not url.startswith("sqlite"):
-            return None
-        tail = url.split("///", 1)[-1]
-        return Path(tail) if tail else None
-
     # ---------- 服务 ----------
     @property
     def server(self) -> dict[str, Any]:

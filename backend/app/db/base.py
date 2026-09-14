@@ -47,15 +47,6 @@ def base36(value: int) -> str:
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
-    def to_dict(self, *, exclude: set[str] | None = None) -> dict:
-        exclude = exclude or set()
-        return {
-            c.name: getattr(self, c.name)
-            for c in self.__table__.columns
-            if c.name not in exclude
-        }
-
-
 class TimestampMixin:
     """创建/更新时间戳，由数据库侧默认值与 ORM 事件共同维护。"""
 

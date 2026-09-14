@@ -21,6 +21,7 @@ from ..db.models import (
     Tag,
     Transaction,
 )
+from ..domain.installments import summary
 from ..domain.money import from_micro, from_minor
 
 
@@ -29,12 +30,6 @@ def _num(value: Decimal | int | float | None) -> float:
     if value is None:
         return 0.0
     return float(value)
-
-
-def _iso(value: dt.date | dt.datetime | None) -> str | None:
-    if value is None:
-        return None
-    return value.isoformat()
 
 
 def _day(value: dt.date | None) -> str | None:
@@ -194,6 +189,24 @@ def installment_out(row: Installment) -> dict:
     }
 
 
+def installment_detail_out(row: Installment) -> dict:
+    """分期计划 + 完整还款计划表 + 汇总。
+
+    列表（``GET /api/installments``）与详情（``GET /api/installments/{id}``）
+    共用这一个整形，避免「同一份数据在两个接口里长成两种形状」。
+    """
+    data = installment_out(row)
+    info = summary(row)
+    data["schedule"] = [
+        {**srow, "dueDate": srow["dueDate"].isoformat()} for srow in info["rows"]
+    ]
+    data["summary"] = {
+        key: (_num(value) if isinstance(value, Decimal) else value)
+        for key, value in info.items() if key != "rows"
+    }
+    return data
+
+
 def period_closing_out(row: PeriodClosing) -> dict:
     """已结账期间的原始记录。金额不在这里 —— 结转额由分录派生的计划算出
     （见 ``services/closing``），本函数只负责字段名与时间格式。"""
@@ -207,11 +220,6 @@ def period_closing_out(row: PeriodClosing) -> dict:
 # ------------------------------------------------------------------
 # 聚合辅助
 # ------------------------------------------------------------------
-def money_map(mapping: dict[str, Decimal]) -> dict[str, float]:
-    """批量把 Decimal 映射转成 JSON 数字映射。"""
-    return {key: _num(value) for key, value in mapping.items()}
-
-
 def decimal_payload(value):
     """递归把结构里的 Decimal 转成 float，便于直接进 JSON 响应。"""
     if isinstance(value, Decimal):
@@ -230,8 +238,8 @@ __all__ = [
     "currency_out",
     "decimal_payload",
     "group_out",
+    "installment_detail_out",
     "installment_out",
-    "money_map",
     "party_out",
     "period_closing_out",
     "reconciliation_out",

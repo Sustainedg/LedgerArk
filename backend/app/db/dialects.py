@@ -5,11 +5,12 @@
 上层仓储层（``app.repositories``）只调用一套统一接口，不关心底层是哪款数据库；
 本模块负责把「与具体数据库相关的差异」收敛到各自的 Backend 实现里。
 
-差异化集中在四类：
-    1. 引擎参数          —— 连接池策略、线程检查等
-    2. 连接期设置        —— SQLite 的 PRAGMA / PostgreSQL 的 search_path
-    3. Upsert 语句       —— ``ON CONFLICT DO UPDATE`` 的方言构造
-    4. 批量写入分片大小  —— 不同库对单语句绑定参数数量上限不同
+差异化集中在两类：
+    1. 引擎参数    —— 连接池策略、线程检查等
+    2. 连接期设置  —— SQLite 的 PRAGMA / PostgreSQL 的 search_path
+
+（``DialectCapabilities`` 里的 ``supports_upsert`` / ``max_bind_params`` 是为
+批量 upsert 预留的能力位，当前仓储层没有批量写入调用点，故未实现对应语句构造。）
 
 新增一款数据库（如 MySQL）只需：
     - 继承 ``DatabaseBackend`` 实现抽象方法
@@ -23,10 +24,10 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Iterable, Sequence
+from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy import Engine, event, insert
+from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
 
 log = logging.getLogger("ledger.db.dialects")
@@ -70,72 +71,6 @@ class DatabaseBackend(ABC):
 
     def on_connect(self, engine: Engine) -> None:
         """注册连接期钩子（PRAGMA / search_path 等）。默认无操作。"""
-
-    def on_session(self, session: Session) -> None:
-        """会话级初始化。默认无操作。"""
-
-    # ---------- 语句构造 ----------
-    def upsert(
-        self,
-        session: Session,
-        model: type,
-        rows: Sequence[dict[str, Any]],
-        *,
-        index_elements: Iterable[str],
-        update_columns: Iterable[str] | None = None,
-        chunk_size: int | None = None,
-    ) -> int:
-        """按主键冲突做插入或更新，返回处理行数。"""
-        rows = [r for r in rows if r]
-        if not rows:
-            return 0
-
-        stmt_factory = self._insert_factory(model)
-        index_cols = list(index_elements)
-        update_cols = [c for c in (update_columns or []) if c not in index_cols]
-
-        stmt = stmt_factory(model)
-        if update_cols:
-            stmt = stmt.on_conflict_do_update(
-                index_elements=index_cols,
-                set_={c: getattr(stmt.excluded, c) for c in update_cols},
-            )
-        else:
-            stmt = stmt.on_conflict_do_nothing(index_elements=index_cols)
-
-        limit = chunk_size or self.capabilities.max_bind_params
-        # 按「列数 × 行数」估算分片
-        col_count = max(1, len(rows[0].keys()))
-        per_chunk = max(1, limit // col_count)
-
-        affected = 0
-        for start in range(0, len(rows), per_chunk):
-            batch = rows[start : start + per_chunk]
-            result = session.execute(stmt, batch)
-            affected += result.rowcount or 0
-        return affected
-
-    def simple_insert(
-        self,
-        session: Session,
-        model: type,
-        rows: Sequence[dict[str, Any]],
-        *,
-        chunk_size: int | None = None,
-    ) -> int:
-        """纯插入（不处理冲突）。"""
-        rows = [r for r in rows if r]
-        if not rows:
-            return 0
-        limit = chunk_size or self.capabilities.max_bind_params
-        col_count = max(1, len(rows[0].keys()))
-        per_chunk = max(1, limit // col_count)
-        for start in range(0, len(rows), per_chunk):
-            session.execute(insert(model), rows[start : start + per_chunk])
-        return len(rows)
-
-    def _insert_factory(self, model: type):
-        raise NotImplementedError
 
     # ---------- 维护 ----------
     def healthcheck(self, engine: Engine) -> dict[str, Any]:
@@ -204,11 +139,6 @@ class SqliteBackend(DatabaseBackend):
                 cur.execute("PRAGMA journal_mode=WAL")
             cur.close()
 
-    def _insert_factory(self, model: type):
-        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-
-        return sqlite_insert
-
 
 # ------------------------------------------------------------------
 # PostgreSQL
@@ -254,11 +184,6 @@ class PostgresBackend(DatabaseBackend):
             cur = dbapi_conn.cursor()
             cur.execute(f'SET search_path TO "{schema}"')
             cur.close()
-
-    def _insert_factory(self, model: type):
-        from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-        return pg_insert
 
 
 # ------------------------------------------------------------------

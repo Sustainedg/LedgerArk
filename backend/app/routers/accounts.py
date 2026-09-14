@@ -13,7 +13,7 @@ from ..domain.cycles import cycle_of, next_cycle, previous_cycle
 from ..domain.money import from_minor
 from ..repositories.repos import Repositories
 from ..schemas import AccountIn, AccountPatch
-from ..services import journal as journal_service
+from ..services import balances as balances_service
 from ..services import ledger
 from ..services import state as state_service
 from ..services.serializers import account_out
@@ -22,19 +22,8 @@ router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
 
 def _with_balances(repos: Repositories) -> list[dict]:
-    accounts = repos.accounts.list()
-    balances = compute_balances_minor(accounts, repos.transactions.list())
-    # 系统科目在任何交易里都不是账户方，交易法算出来恒为 0；必须由分录反推
-    balances.update(journal_service.system_balances_minor(repos))
+    accounts, balances = balances_service.account_balances(repos)
     return [account_out(a, balance=from_minor(balances.get(a.id, 0))) for a in accounts]
-
-
-def _transaction_count(repos: Repositories, account_id: str) -> int:
-    stmt = select(func.count()).select_from(Transaction).where(
-        or_(Transaction.account_id == account_id,
-            Transaction.to_account_id == account_id)
-    )
-    return int(repos.session.execute(stmt).scalar_one())
 
 
 @router.get("", summary="账户列表（含余额）")
@@ -52,12 +41,13 @@ def list_accounts(
 @router.get("/{account_id}", summary="账户详情（含周期与使用统计）")
 def get_account(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
-    balances = compute_balances_minor(repos.accounts.list(), repos.transactions.list())
-    if account.is_system:
-        # 系统科目余额只能由分录反推（交易法恒为 0）
-        balances.update(journal_service.system_balances_minor(repos))
-    data = account_out(account, balance=from_minor(balances.get(account.id, 0)))
-    data["transactionCount"] = _transaction_count(repos, account_id)
+    # 系统科目余额由 account_balances 内部的分录口径兜住，这里不再分支
+    data = account_out(
+        account,
+        balance=from_minor(balances_service.balance_of(repos, account.id)),
+    )
+    # 走仓储而非手写 SQL：回收站里的流水不该继续计入（口径同侧栏角标）
+    data["transactionCount"] = repos.accounts.usage_counts().get(account_id, 0)
     return data
 
 
@@ -88,10 +78,7 @@ def account_statement(
 
 
 def _balance_as_of(repos: Repositories, account_id: str, ref: dt.date) -> int:
-    accounts = repos.accounts.list()
-    transactions = repos.transactions.list()
-    balances = compute_balances_minor(accounts, transactions, up_to=ref)
-    return balances.get(account_id, 0)
+    return balances_service.balance_of(repos, account_id, up_to=ref)
 
 
 @router.get("/{account_id}/recon-board", summary="账户对账面板（账单周期的收支汇总与逐笔核对清单）")

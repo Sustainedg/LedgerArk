@@ -74,11 +74,9 @@ def _schedule(repos: Repositories, closed: set[str]) -> list[dict]:
 
 def _net_worth_at(repos: Repositories, day: dt.date) -> Decimal:
     """截至某日的净资产（按当前中间价重估，与 /api/net-worth 同口径）。"""
-    from . import state as state_service
+    from . import balances as balances_service
 
-    accounts = repos.accounts.list()
-    balances = compute_balances_minor(accounts, repos.transactions.list(), up_to=day)
-    return compute_net_worth(accounts, balances, state_service.rate_map(repos))["net"]
+    return balances_service.net_worth(repos, up_to=day)["net"]
 
 
 def _snapshot(repos: Repositories, item: dict, row_map: dict) -> dict:

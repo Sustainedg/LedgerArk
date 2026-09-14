@@ -84,20 +84,6 @@ class SettingRepository(BaseRepository):
             self.session.flush()
         return obj
 
-    def to_dict(self) -> dict:
-        s = self.get_singleton()
-        return {
-            "baseCurrency": s.base_currency,
-            "theme": s.theme,
-            "accent": s.accent,
-            "wallpaper": {
-                "id": s.wallpaper_id,
-                "custom": s.wallpaper_custom,
-                "opacity": s.wallpaper_opacity,
-                "blur": s.wallpaper_blur,
-            },
-        }
-
 
 # ------------------------------------------------------------------
 # 币种
@@ -130,12 +116,6 @@ class AccountGroupRepository(BaseRepository):
     model = AccountGroup
     default_order = "sort"
 
-    def reorder(self, group_id: str, sort: int) -> AccountGroup:
-        group = self.get_or_404(group_id, "账户分组")
-        group.sort = sort
-        self.session.flush()
-        return group
-
 
 # ------------------------------------------------------------------
 # 账户
@@ -143,9 +123,6 @@ class AccountGroupRepository(BaseRepository):
 class AccountRepository(BaseRepository):
     model = Account
     default_order = "name"
-
-    def find_by_name(self, name: str) -> Account | None:
-        return self.find_one(name=name)
 
     def physical(self) -> list[Account]:
         """仅用户可见的实体账户（排除系统科目）。"""
@@ -156,17 +133,22 @@ class AccountRepository(BaseRepository):
         return self.list(filters=[Account.is_system.is_(True)])
 
     def usage_counts(self) -> dict[str, int]:
-        """每个账户的流水条数（含转入）；已进回收站的流水不计入。"""
-        rows = self.session.execute(
-            select(Transaction.account_id, func.count())
-            .where(
-                Transaction.account_id.is_not(None),
-                # 手写 SQL 不吃 BaseRepository.scope() 钩子，软删除条件必须自己补
-                Transaction.deleted_at.is_(None),
-            )
-            .group_by(Transaction.account_id)
-        ).all()
-        return {acc_id: int(cnt) for acc_id, cnt in rows if acc_id}
+        """每个账户的流水条数（转出 **+ 转入**）；已进回收站的流水不计入。"""
+        counts: dict[str, int] = {}
+        for col in (Transaction.account_id, Transaction.to_account_id):
+            rows = self.session.execute(
+                select(col, func.count())
+                .where(
+                    col.is_not(None),
+                    # 手写 SQL 不吃 BaseRepository.scope() 钩子，软删除条件必须自己补
+                    Transaction.deleted_at.is_(None),
+                )
+                .group_by(col)
+            ).all()
+            for acc_id, cnt in rows:
+                if acc_id:
+                    counts[acc_id] = counts.get(acc_id, 0) + int(cnt)
+        return counts
 
     def unassign_group(self, group_id: str) -> int:
         accounts = self.list(filters=[Account.group_id == group_id])
@@ -249,10 +231,6 @@ class TransactionRepository(TaggedRepository):
         这是软删除能安全落地的前提：漏改一处就会把回收站里的流水算进账。
         """
         return [] if include_deleted else [Transaction.deleted_at.is_(None)]
-
-    def live_filters(self) -> list[Any]:
-        """显式版的「未删除」条件，供裸 SQL 查询复用。"""
-        return [Transaction.deleted_at.is_(None)]
 
     def build_filters(
         self,
@@ -355,22 +333,6 @@ class TransactionRepository(TaggedRepository):
             include_deleted=include_deleted,
         )
 
-    def next_period_index(self, installment_id: str) -> int:
-        rows = self.session.execute(
-            select(func.max(Transaction.period_index)).where(
-                Transaction.installment_id == installment_id,
-                *self.live_filters(),
-            )
-        ).scalar()
-        return int(rows or 0)
-
-    def date_bounds(self) -> tuple[dt.date | None, dt.date | None]:
-        row = self.session.execute(
-            select(func.min(Transaction.date), func.max(Transaction.date)).where(
-                *self.live_filters()
-            )
-        ).one()
-        return row[0], row[1]
 
     # ------------------------------------------------------------------
     # 回收站：软删除 / 恢复 / 彻底删除
@@ -483,16 +445,6 @@ class InstallmentRepository(TaggedRepository):
     def active(self) -> list[Installment]:
         return self.list(filters=[Installment.status == "active"])
 
-    def paid_amount_minor(self, installment_id: str) -> int:
-        total = self.session.execute(
-            select(func.coalesce(func.sum(Transaction.amount_minor), 0)).where(
-                Transaction.installment_id == installment_id,
-                Transaction.type == "expense",
-                Transaction.deleted_at.is_(None),
-            )
-        ).scalar()
-        return int(total or 0)
-
 
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
@@ -507,26 +459,6 @@ class JournalRepository(BaseRepository):
         self.session.execute(delete(JournalLine))
         self.session.execute(delete(JournalEntry))
         self.session.flush()
-
-    def by_source(self, source_id: str) -> list[JournalEntry]:
-        return self.list(
-            filters=[JournalEntry.source_id == source_id],
-            order_by=[JournalEntry.date.asc()],
-        )
-
-    def delete_by_source(self, source_id: str) -> int:
-        """删除某业务单据对应的全部凭证（删除交易时级联清理汇兑损益）。"""
-        entries = self.session.execute(
-            select(JournalEntry.id).where(JournalEntry.source_id == source_id)
-        ).scalars().all()
-        for entry_id in entries:
-            self.session.execute(
-                delete(JournalLine).where(JournalLine.entry_id == entry_id)
-            )
-        result = self.session.execute(
-            delete(JournalEntry).where(JournalEntry.source_id == source_id)
-        )
-        return int(result.rowcount or 0)
 
     def lines_by_account(
         self,

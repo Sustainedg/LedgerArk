@@ -8,7 +8,7 @@
 ## 职责边界
 
 **做**
-- 单表 CRUD、条件查询、计数、批量 upsert / insert
+- 单表 CRUD、条件查询、计数
 - 把"对象不存在"翻译成 `NotFound`（带 404 语义）
 - 覆写写入钩子维护关联表（标签等）
 
@@ -41,16 +41,16 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写 |
-| `CurrencyRepository` | `currencies` | 含"被引用则不可删"判断 |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 16 处调用） |
+| `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、`codes_in_use()`（被账户或流水引用 = 不可删） |
 | `AccountGroupRepository` | `account_groups` | |
-| `AccountRepository` | `accounts` | 含按类型/归档筛选、`physical()`（排除系统科目）、`system()` |
-| `TagRepository` | `tags` | 含使用次数统计 |
+| `AccountRepository` | `accounts` | 含按类型/归档筛选、`physical()`（排除系统科目）、`system()`、`unassign_group()`（删分组时把组内账户的 `group_id` 置空） |
+| `TagRepository` | `tags` | 含使用次数统计、`name_exists(name, exclude_id=)`（唯一性校验，判断在服务层抛 `RepositoryError`） |
 | `PartyRepository` | `parties` | 继承 `TaggedRepository` |
-| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 + 按账户 / 按 ID / 按分期取（`by_account()`、`by_ids()`、`by_installment()`）；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行） |
+| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 + 按账户 / 按 ID / 按分期取（`by_account()`、`by_ids()`、`by_installment()`）；`build_filters(…)`（把接口筛选参数翻译成 SQL 条件，**列表与详情共用**）、`query(filters=/limit=/offset=)`（流水页与回收站页的分页查询）；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行） |
 | `ReconciliationRepository` | `reconciliations` | |
 | `InstallmentRepository` | `installments` | 继承 `TaggedRepository` |
-| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）、`by_source()`、`delete_by_source()`；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细） |
+| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细） |
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session |
@@ -76,8 +76,7 @@ class BaseRepository(Generic[ModelT]):
 | 分组 | 方法 |
 | --- | --- |
 | 查询 | `get` · `get_or_404` · `exists` · `list`(filters/order_by/limit/offset/**include_deleted**) · `count`(同参) · `find_one` |
-| 写入 | `create` · `update` · `create_or_update` · `delete` · `delete_where` · `clear` |
-| 批量 | `bulk_upsert`（走方言层 upsert）· `bulk_insert` |
+| 写入 | `create` · `update` · `delete` · `delete_where` · `clear` |
 | 钩子 | `before_create` · `before_update` · `after_write` · **`scope(include_deleted=)`**（默认为空；子类覆写它以注入"永远成立"的过滤条件——软删除就挂在这里） |
 
 **安全约束**：`delete_where()` 不传条件会直接抛 `RepositoryError`，防误删全表。
@@ -98,10 +97,12 @@ class BaseRepository(Generic[ModelT]):
 1. **要特意读已删除的行，只有两个正当入口**：`trashed()` / `trashed_count()`
    （回收站列表），以及显式 `include_deleted=True`（删账户 / 往来方 / 分期时解除悬空引用）。
 2. **本文件里手写的 `select()` 不吃这个钩子**，必须自己补 `deleted_at IS NULL`：
-   `TransactionRepository.next_period_index()` / `date_bounds()`、
    `TagRepository.usage_counts()`、`PartyRepository.usage_counts()`、
-   `InstallmentRepository.paid_amount_minor()`、`AccountRepository.usage_counts()`
-   共 6 处已补。**新增裸 SQL 时务必自查**。
+   `AccountRepository.usage_counts()`（转出腿与转入腿各统计一次后相加，
+   即「与该账户有关的流水条数」）共 3 处。**新增裸 SQL 时务必自查**。
+   ⚠️ 同样的问题也出现在**路由层**：`routers/accounts.py` 曾经手写过一份
+   `transactionCount` 计数并漏掉这个条件，回收站里的流水会被算进账户详情 ——
+   已改为调用 `AccountRepository.usage_counts()`。
 
 ---
 

@@ -25,7 +25,7 @@ from __future__ import annotations
 import datetime as dt
 
 from ..domain.double_entry import INITIAL, balance_direction
-from ..domain.money import from_minor
+from ..domain.money import from_micro, from_minor
 from ..repositories.repos import Repositories
 
 ZERO = 0
@@ -180,7 +180,7 @@ def entries(
                 "baseAmount": from_minor(abs(base)),
                 #: 借正贷负，便于前端直接求和校验
                 "baseSigned": from_minor(base),
-                "rate": from_minor(rate_micro),
+                "rate": from_micro(rate_micro),
                 "category": category,
             })
 

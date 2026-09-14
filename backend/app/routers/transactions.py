@@ -5,7 +5,7 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Query
 
-from ..core.deps import get_repos, patch_payload
+from ..core.deps import get_repos, parse_date, patch_payload
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..schemas import (
@@ -18,15 +18,6 @@ from ..schemas import (
 from ..services import ledger, state
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
-
-
-def _parse_date(value: str | None) -> dt.date | None:
-    if not value:
-        return None
-    try:
-        return dt.date.fromisoformat(value)
-    except ValueError as exc:
-        raise RepositoryError(f"日期格式应为 YYYY-MM-DD，收到：{value}") from exc
 
 
 @router.get("", summary="流水列表（筛选 + 分页 + 区间汇总）")
@@ -53,8 +44,8 @@ def list_transactions(
         currency=currency,
         category=category,
         keyword=q,
-        date_from=_parse_date(date_from),
-        date_to=_parse_date(date_to),
+        date_from=parse_date(date_from),
+        date_to=parse_date(date_to),
         page=page,
         size=size,
     )

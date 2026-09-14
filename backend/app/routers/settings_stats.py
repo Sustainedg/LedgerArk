@@ -5,11 +5,12 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, Query
 
-from ..core.deps import get_repos, patch_payload
+from ..core.deps import get_repos, parse_date, patch_payload
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..schemas import PeriodClosingIn, SettingsPatch
 from ..services import closing as closing_service
+from ..services import balances as balances_service
 from ..services import ledger, state
 
 settings_router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -53,8 +54,8 @@ def stats(
     return state.build_stats(
         repos,
         period=period,
-        date_from=_parse_date(date_from),
-        date_to=_parse_date(date_to),
+        date_from=parse_date(date_from),
+        date_to=parse_date(date_to),
     )
 
 
@@ -68,7 +69,7 @@ def fx_pnl_list(
     from ..services import fx_pnl as fx_pnl_service
     from ..services.serializers import decimal_payload
 
-    start, end = state.resolve_period(period, _parse_date(date_from), _parse_date(date_to))
+    start, end = state.resolve_period(period, parse_date(date_from), parse_date(date_to))
     return decimal_payload({
         "range": {
             "period": period,
@@ -82,16 +83,11 @@ def fx_pnl_list(
 
 @analytics_router.get("/net-worth", summary="净资产明细")
 def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
-    from ..domain.balances import compute_balances_minor, compute_net_worth
     from ..domain.money import from_minor
 
-    accounts = repos.accounts.list()
-    balances = compute_balances_minor(accounts, repos.transactions.list())
-    # 与分录 / 统计用同一个汇率来源（优先当日中间价），否则两张汇率表一分叉
-    # 「Δ净资产 = 收入 − 支出 + 汇兑损益」这条恒等式就会被破坏
-    rates = state.rate_map(repos)
-    # compute_net_worth 内部跳过系统科目：它们是分录对手方，余额已隐含在真实账户里
-    totals = compute_net_worth(accounts, balances, rates)
+    # 汇率来源、系统科目的处理都在 services.balances 里，与统计页 / 结账页同一口径；
+    # 否则两张汇率表一分叉，「Δ净资产 = 收入 − 支出 + 汇兑损益」这条恒等式就会被破坏
+    accounts, balances, totals = balances_service.net_worth_detail(repos)
 
     return {
         "totals": {k: float(v) for k, v in totals.items()},
@@ -140,10 +136,3 @@ def reopen_period(period: str,
     return closing_service.reopen(repos, period)
 
 
-def _parse_date(value: str | None) -> dt.date | None:
-    if not value:
-        return None
-    try:
-        return dt.date.fromisoformat(value)
-    except ValueError as exc:
-        raise RepositoryError(f"日期格式应为 YYYY-MM-DD，收到：{value}") from exc

@@ -889,16 +889,12 @@ def _prepare_installment(repos: Repositories, payload: dict,
 
 
 def installment_with_summary(repos: Repositories, inst) -> dict:
-    data = S.installment_out(inst)
-    info = summary(inst)
-    data["schedule"] = [
-        {**row, "dueDate": row["dueDate"].isoformat()} for row in info["rows"]
-    ]
-    data["summary"] = {
-        k: (float(v) if isinstance(v, Decimal) else v)
-        for k, v in info.items() if k != "rows"
-    }
-    return S.decimal_payload(data)
+    """分期计划 + 还款计划表 + 汇总。
+
+    整形只在 ``serializers.installment_detail_out`` 一处，列表与详情接口
+    因此必然是同一个形状。
+    """
+    return S.decimal_payload(S.installment_detail_out(inst))
 
 
 # ==================================================================
@@ -1197,7 +1193,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "currency": (inst.get("currency") or "CNY").upper(),
             "periods": max(1, int(inst.get("periods") or 1)),
             "paid_periods": max(0, int(inst.get("paidPeriods") or 0)),
-            "start_date": _as_date(inst.get("startDate")) or dt.date.today(),
+            "start_date": _to_date(inst.get("startDate"), strict=False) or dt.date.today(),
             "interval": inst.get("interval") or "monthly",
             "fee_rate_micro": to_micro(inst.get("feeRate") or 0),
             "category": inst.get("category") or "other",
@@ -1233,7 +1229,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
 
         tx_rows.append({
             "id": tx.get("id") or new_id("t_"),
-            "date": _as_date(tx.get("date")) or dt.date.today(),
+            "date": _to_date(tx.get("date"), strict=False) or dt.date.today(),
             "type": tx.get("type") or "expense",
             "account_id": account_id,
             "to_account_id": to_account_id,
@@ -1262,9 +1258,9 @@ def import_state(repos: Repositories, payload: dict) -> dict:
         if account_id and not repos.accounts.exists(account_id):
             account_id = None
         repos.reconciliations.create({
-            "id": recon.get("id") or __import__("app.db.base", fromlist=["new_id"]).new_id("r_"),
+            "id": recon.get("id") or new_id("r_"),
             "account_id": account_id,
-            "date": _as_date(recon.get("date")) or dt.date.today(),
+            "date": _to_date(recon.get("date"), strict=False) or dt.date.today(),
             "statement_balance_minor": to_minor(recon.get("statementBalance") or 0),
             "system_balance_minor": to_minor(recon.get("systemBalance") or 0),
             "diff_minor": to_minor(recon.get("diff") or 0),
@@ -1312,16 +1308,27 @@ def _require(value, message: str) -> None:
         raise RepositoryError(message)
 
 
-def _to_date(value) -> dt.date | None:
+def _to_date(value, *, strict: bool = True) -> dt.date | None:
     """把入参里的日期统一成 ``dt.date``（Pydantic 给的是 ``date``，
-    直接调服务层（如 smoke / 脚本）时可能是 ISO 字符串）。"""
+    直接调服务层（如 smoke / 脚本）时可能是 ISO 字符串）。
+
+    ``strict=True``（默认）：格式非法直接抛 ``ValueError``。
+    ``strict=False``：格式非法返回 ``None`` —— 只用于导入外部数据
+    （``import_state``），那里一条脏日期不该让整份导入失败。
+    """
     if value is None or value == "":
         return None
     if isinstance(value, dt.datetime):
         return value.date()
     if isinstance(value, dt.date):
         return value
-    return dt.date.fromisoformat(str(value))
+    raw = str(value)
+    try:
+        return dt.date.fromisoformat(raw if strict else raw[:10])
+    except ValueError:
+        if strict:
+            raise
+        return None
 
 
 def _clamp(value, low: int, high: int, default: int) -> int:
@@ -1330,19 +1337,6 @@ def _clamp(value, low: int, high: int, default: int) -> int:
     except (TypeError, ValueError):
         return default
     return max(low, min(high, number))
-
-
-def _as_date(value) -> dt.date | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, dt.datetime):
-        return value.date()
-    if isinstance(value, dt.date):
-        return value
-    try:
-        return dt.date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
 
 
 def _ensure_currency(repos: Repositories, code: str | None) -> None:
@@ -1362,24 +1356,17 @@ def _symbol(repos: Repositories, code: str) -> str:
 
 
 def _balance_of(repos: Repositories, account_id: str, up_to: dt.date | None = None) -> int:
-    """账户余额（最小单位）。系统科目由分录反推，其余走交易法。"""
-    accounts = repos.accounts.list()
-    transactions = repos.transactions.by_account(account_id, up_to) if up_to \
-        else repos.transactions.list()
-    balances = compute_balances_minor(accounts, transactions, up_to=up_to)
-    if balances.get(account_id, 0) == 0:
-        # 系统科目在任何交易里都不是账户方，交易法恒为 0 —— 回落到分录口径
-        from . import journal as journal_service
+    """账户余额（最小单位）。统一走 :mod:`services.balances` 的唯一实现。"""
+    from . import balances as balances_service
 
-        balances.update(journal_service.system_balances_minor(repos, as_of=up_to))
-    return balances.get(account_id, 0)
+    # up_to 有值时可以只取该账户的流水，省一次全表扫描
+    transactions = repos.transactions.by_account(account_id, up_to) if up_to else None
+    return balances_service.balance_of(
+        repos, account_id, up_to=up_to, transactions=transactions
+    )
 
 
 def _or_account_refs(account_id: str):
-    from sqlalchemy import or_
-
-    from ..db.models import Transaction
-
     return or_(Transaction.account_id == account_id,
                Transaction.to_account_id == account_id)
 
