@@ -53,6 +53,11 @@
 
 负债类账户的 `initial_balance` 语义是「初始欠款」。
 
+> **入参契约**：`compute_balances_minor(accounts, transactions, ...)` 拿到的 `transactions`
+> 必须是**已经过滤好的**。域层是纯函数、不认识 `deleted_at`，回收站里的流水由调用方
+> （`repos.transactions.list()`）在仓储层就剔掉了。手工传全量行进来，已删除的流水会被
+> 重新算进余额——不报错，只是数错了。`compute_net_worth`、`analytics.summarize` 同理。
+
 > ⚠️ 兑币（`exchange`）两条腿**币种不同**，所以转入方不能用 `amount_minor`
 > （那是转出币种金额），必须用 `to_amount_minor`；缺失时回退 `amount_minor`，
 > 以保证 `to_amount_minor` 为 0 的历史数据行为不变。

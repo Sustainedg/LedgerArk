@@ -74,12 +74,33 @@ class BaseRepository(Generic[ModelT]):
 
 | 分组 | 方法 |
 | --- | --- |
-| 查询 | `get` · `get_or_404` · `exists` · `list`(filters/order_by/limit/offset) · `count` · `find_one` |
+| 查询 | `get` · `get_or_404` · `exists` · `list`(filters/order_by/limit/offset/**include_deleted**) · `count`(同参) · `find_one` |
 | 写入 | `create` · `update` · `create_or_update` · `delete` · `delete_where` · `clear` |
 | 批量 | `bulk_upsert`（走方言层 upsert）· `bulk_insert` |
-| 钩子 | `before_create` · `before_update` · `after_write` |
+| 钩子 | `before_create` · `before_update` · `after_write` · **`scope(include_deleted=)`**（默认为空；子类覆写它以注入"永远成立"的过滤条件——软删除就挂在这里） |
 
 **安全约束**：`delete_where()` 不传条件会直接抛 `RepositoryError`，防误删全表。
+
+### 软删除：为什么过滤挂在 `scope()` 而不是每个调用点
+
+流水不做物理删除。删除 = 置 `transactions.deleted_at`（见 `db/README.md`），
+`TransactionRepository.scope()` 在**未显式传 `include_deleted=True`** 时返回
+`[Transaction.deleted_at.is_(None)]`，`list()` / `count()` 自动带上它。
+
+这样做不是为了优雅，而是为了**不漏**：过滤条件挂在基类上，上层十几个读取点
+（`state` / `journaling` / `fx_pnl` / `ledger` / `routers`）都不需要各自记得加条件，
+新增读取路径时也自动生效。反过来，任何一处漏过滤都不会报错，只会让已删除的流水
+悄悄重新参与余额与统计。
+
+两条纪律：
+
+1. **要特意读已删除的行，只有两个正当入口**：`trashed()` / `trashed_count()`
+   （回收站列表），以及显式 `include_deleted=True`（删账户 / 往来方 / 分期时解除悬空引用）。
+2. **本文件里手写的 `select()` 不吃这个钩子**，必须自己补 `deleted_at IS NULL`：
+   `TransactionRepository.next_period_index()` / `date_bounds()`、
+   `TagRepository.usage_counts()`、`PartyRepository.usage_counts()`、
+   `InstallmentRepository.paid_amount_minor()`、`AccountRepository.usage_counts()`
+   共 6 处已补。**新增裸 SQL 时务必自查**。
 
 ---
 

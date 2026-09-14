@@ -121,7 +121,7 @@ db.describe()        # 连接串（已脱敏）+ 方言能力
 
 | 需求 | 改哪里 |
 | --- | --- |
-| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → 无迁移工具时删除 `data/*.db` 让它重建 |
+| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository。**新表不用删库**：启动时 `create_all()` 会建缺失的表 |
 | 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列 / 改类型仍需手工或重建库 |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + 注册 `BACKENDS` |
 | 打开 SQL 日志 | `config.yaml` 里 `database.echo: true`，或 `LEDGER_DB_ECHO=1` |

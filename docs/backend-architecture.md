@@ -121,7 +121,7 @@ GET /api/state
 
 ---
 
-## 五、贯穿全栈的六条强约束
+## 五、贯穿全栈的七条强约束
 
 改任何代码前请先确认没有违反这几条：
 
@@ -133,6 +133,7 @@ GET /api/state
 | 4 | **业务逻辑只在后端**：余额、账单周期、分期计划、统计聚合 | 前端只做渲染 + 表单必填校验 + 展示格式化 |
 | 5 | **接口字段一律 camelCase**，前端不做字段映射 | 与迁移前 `app.js` 的数据结构保持一致 |
 | 6 | **汇率只有一个真相源：`fx_service` 的 `fx_rates` 日表中间价** | 净资产、复式分录、汇兑损益、统计、前端都必须走 `mid_rate_micro`/`rate_map`/`rate_for`。任何一处退回 `Currency.rate`，就会「净资产算一个数、汇兑损益算另一个数」，且**静默不报错** |
+| 7 | **删除一律软删除**：置 `deleted_at` 时间戳进回收站，**不 `DELETE` 行**；唯一例外是回收站的「彻底删除」（`batch-purge`） | 过滤靠 `BaseRepository.scope()` 钩子（`TransactionRepository` 默认只返回 `deleted_at IS NULL`），新增读取路径自动生效；但**在 `repositories` 里手写 SQL 时钩子不生效，必须自己补 `deleted_at IS NULL`**。漏了不报错，只是已删除的流水重新参与余额与统计 |
 
 ### 复式记账与汇兑损益（一个易踩的横切点）
 
@@ -214,7 +215,11 @@ GET /api/state
 → `app/repositories/repos.py`（加 Repository 并挂到 `Repositories` 门面）
 → 后续按场景 A 走。
 
-> 项目当前没有迁移工具，改表结构后需删除 `data/*.db` 让其重建（`seed.py` 会自动补齐基础数据）。
+> **给已有表加字段**必须同时登记到 `app/db/engine.py` 的 `LIGHT_COLUMNS`（索引则登记 `LIGHT_INDEXES`）：
+> `create_all()` 只建缺失的表、**不会给老表补列**，靠启动时 `sync_schema()` 幂等执行
+> `ALTER TABLE ADD COLUMN` / `CREATE INDEX` 补上。漏登记的后果是老库直接报 `no such column`。
+> **不要再靠删 `data/*.db` 重建来加字段** —— 那会连真实账目一起清掉。
+> 加一张新表不受影响（`create_all()` 会建）；删列 / 改类型 `sync_schema()` 不管，仍需手工迁移。
 
 ### 场景 C：新增一个统计维度
 

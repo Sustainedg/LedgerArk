@@ -8,7 +8,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [backend-architecture.md](backend-architecture.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、六条强约束、多数据库机制、新功能落地指引 |
+| [backend-architecture.md](backend-architecture.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、七条强约束、多数据库机制、新功能落地指引 |
 | [../backend/README.md](../backend/README.md) | 后端运行手册：启动、配置、测试、数据安全 |
 
 ### 功能层文档（每层一个 README）

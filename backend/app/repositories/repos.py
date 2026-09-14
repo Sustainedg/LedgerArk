@@ -155,10 +155,14 @@ class AccountRepository(BaseRepository):
         return self.list(filters=[Account.is_system.is_(True)])
 
     def usage_counts(self) -> dict[str, int]:
-        """每个账户的流水条数（含转入）。"""
+        """每个账户的流水条数（含转入）；已进回收站的流水不计入。"""
         rows = self.session.execute(
             select(Transaction.account_id, func.count())
-            .where(Transaction.account_id.is_not(None))
+            .where(
+                Transaction.account_id.is_not(None),
+                # 手写 SQL 不吃 BaseRepository.scope() 钩子，软删除条件必须自己补
+                Transaction.deleted_at.is_(None),
+            )
             .group_by(Transaction.account_id)
         ).all()
         return {acc_id: int(cnt) for acc_id, cnt in rows if acc_id}

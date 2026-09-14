@@ -12,6 +12,9 @@
 - 把十进制金额/汇率转成整数最小单位后落库
 - 解析结算汇率（显式传入 > 中间价 > Currency.rate）并计算本位币金额
 - 处理跨资源副作用（删账户时解除流水关联、删分组时清空组内账户……）
+- 删除一律是**软删除**：置 `deleted_at` 进回收站（`delete_transaction` 单笔与
+  `batch_delete_transactions` 批量**同口径**）；批量按 `ids` 或 `filter` 二选一
+  （`filter` 优先），单次上限 `MAX_BATCH = 5000`
 - 任何写操作后全量重建会计分录（`_rebuild_journal`）
 - 组织读接口的聚合结果（快照 / 总览 / 统计）
 - 把 ORM 对象交给 `serializers` 转成前端既有结构
@@ -132,6 +135,7 @@ def create_transaction(repos, payload):
 | --- | --- |
 | 加一条业务校验 | 对应 `_prepare_*()` 私有函数，抛 `RepositoryError("…")` |
 | 加一个写接口 | `ledger.py` 加函数 → `routers/` 加路由 → 契约层加 `*In` 模型 |
+| 加一个删除入口 | **必须复用 `repos.transactions.soft_delete()`**，与现有单笔 / 批量删除同口径（都进回收站）。写成硬删 `delete()` 会产生"删了就找不回"的暗坑——同一件事两个入口两种语义，用户换个入口删就丢了 |
 | 改某个接口的返回字段 | `serializers.py`（改完前端字段名要同步，见前端 `js/`） |
 | 加一个只读聚合 | `domain/analytics.py` 算 → `state.py` 组织 → 路由暴露 |
 | 改初始/示例数据 | `seed.py`（注意：仅对空库生效） |
