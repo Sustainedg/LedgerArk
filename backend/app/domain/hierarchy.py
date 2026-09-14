@@ -20,7 +20,7 @@
 """
 from __future__ import annotations
 
-from typing import Callable, Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
 #: ---------------- 基础索引 ----------------
 
@@ -61,8 +61,8 @@ def parent_map(accounts: Iterable) -> dict[str, str | None]:
 def depth_map(accounts: Sequence) -> dict[str, int]:
     """``{id: 层级}``，根为 0。
 
-    环会被自动截断（走到重复节点就停），因此**不用来代替** :func:`detect_cycle` ——
-    它的职责是"算出个数"，环的拦截请看 :func:`cycle_error`。
+    环会被自动截断（走到重复节点就停），因此它的职责是"算出个数"，
+    **不要拿它当环的拦截** —— 环的拦截请看 :func:`cycle_error`。
     """
     parents = parent_map(accounts)
     depths: dict[str, int] = {}
@@ -80,19 +80,6 @@ def depth_map(accounts: Sequence) -> dict[str, int]:
         for offset, node in enumerate(reversed(chain)):
             depths[node] = base + offset + 1
     return depths
-
-
-def ancestors_of(account_id: str, parents: Mapping[str, str | None],
-                 *, include_self: bool = False) -> list[str]:
-    """自底向上的祖先链（不含自身，除非 ``include_self``）。已做环截断。"""
-    chain: list[str] = [account_id] if include_self else []
-    seen = {account_id}
-    cursor = parents.get(account_id)
-    while cursor is not None and cursor not in seen:
-        chain.append(cursor)
-        seen.add(cursor)
-        cursor = parents.get(cursor)
-    return chain
 
 
 def descendants_of(root_id: str, children: Mapping[str | None, Sequence]) -> list[str]:
@@ -122,11 +109,6 @@ def leaf_ids(accounts: Sequence) -> set[str]:
     return {a.id for a in accounts if is_leaf(a.id, children)}
 
 
-def roots_of(accounts: Sequence) -> list:
-    """根节点列表，按 ``(sort, name)`` 升序。"""
-    return children_map(accounts).get(None, [])
-
-
 # ---------------- 余额上卷 ----------------
 
 def rollup_balances(accounts: Sequence, balances_minor: Mapping[str, int]) -> dict[str, int]:
@@ -147,11 +129,6 @@ def rollup_balances(accounts: Sequence, balances_minor: Mapping[str, int]) -> di
     return own
 
 
-def subtree_ids(root_id: str, children: Mapping[str | None, Sequence]) -> list[str]:
-    """``root_id`` 自身 + 全部后代的 id 列表。"""
-    return [root_id, *descendants_of(root_id, children)]
-
-
 # ---------------- 合法性校验 ----------------
 
 def cycle_error(account_id: str, new_parent_id: str | None,
@@ -168,17 +145,6 @@ def cycle_error(account_id: str, new_parent_id: str | None,
     if new_parent_id in descendants_of(account_id, children):
         return "不能把科目挂到自己的子科目下（会形成环）"
     return None
-
-
-def subtree_natures(subtree_root_id: str, accounts: Mapping[str, object],
-                    children: Mapping[str | None, Sequence]) -> set[str]:
-    """一棵子树里出现过的全部 ``nature``。用于挂载前判断会不会串类。"""
-    index = accounts if isinstance(accounts, Mapping) else index_by_id(accounts.values())
-    return {
-        index[nid].nature
-        for nid in subtree_ids(subtree_root_id, children)
-        if nid in index
-    }
 
 
 def same_class_error(child_nature: str | None, parent_nature: str | None) -> str | None:
@@ -235,22 +201,3 @@ def category_presets(accounts: Sequence) -> dict[str, list[dict]]:
                     "disabled": not is_leaf(node.id, children),
                 })
     return presets
-
-def flatten(accounts: Sequence, *,
-            sort_key: Callable | None = None) -> list[tuple[object, int]]:
-    """深度优先摊平成 ``[(account, depth), ...]``，供下拉框 / 树界面直接渲染。
-
-    同层默认按 ``(sort, name)`` 升序，可用 ``sort_key`` 覆盖。
-    """
-    children = children_map(accounts)
-    key = sort_key or (lambda a: (int(getattr(a, "sort", 0) or 0), a.name))
-    out: list[tuple[object, int]] = []
-
-    def walk(parent: str | None, depth: int) -> None:
-        bucket = sorted(children.get(parent, []), key=key)
-        for node in bucket:
-            out.append((node, depth))
-            walk(node.id, depth + 1)
-
-    walk(None, 0)
-    return out

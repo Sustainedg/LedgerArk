@@ -56,10 +56,8 @@ ROOT_ACCOUNTS: list[dict] = [
     {"id": "root_expense", "name": "支出", "nature": "expense", "ic": "📤", "sort": 5},
 ]
 
-#: 根科目 id 常量（给 double_entry / closing 引用，避免各处写死字符串）
-ROOT_ASSET = "root_asset"
-ROOT_LIABILITY = "root_liability"
-ROOT_EQUITY = "root_equity"
+#: 根科目 id 常量（给 double_entry / closing 引用，避免各处写死字符串）。
+#: 只保留确实被引用的两个 —— 资产 / 负债 / 权益三棵树的根目前没有任何代码按 id 点名。
 ROOT_INCOME = "root_income"
 ROOT_EXPENSE = "root_expense"
 
