@@ -46,10 +46,10 @@ from . import fx as fx_service
 from .seed import (
     _ensure_system_accounts,
     retire_orphan_holdings,
-    seed_demo_ledger,
     seed_instrument_kinds,
     seed_reference_data,
 )
+from ..modules.personal.services.seed import seed_demo_ledger
 
 
 # ==================================================================
