@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | 12 个具体仓储（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | 13 个具体仓储（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -42,7 +42,8 @@
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
 | `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 16 处调用） |
-| `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、`codes_in_use()`（被账户或流水引用 = 不可删） |
+| `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
+| `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
 | `AccountRepository` | `accounts` | 含按类型/归档筛选、`physical()`（排除系统科目）、`system()`、`unassign_group()`（删分组时把组内账户的 `group_id` 置空） |
 | `TagRepository` | `tags` | 含使用次数统计、`name_exists(name, exclude_id=)`（唯一性校验，判断在服务层抛 `RepositoryError`） |
@@ -100,6 +101,8 @@ class BaseRepository(Generic[ModelT]):
    `TagRepository.usage_counts()`、`PartyRepository.usage_counts()`、
    `AccountRepository.usage_counts()`（转出腿与转入腿各统计一次后相加，
    即「与该账户有关的流水条数」）共 3 处。**新增裸 SQL 时务必自查**。
+   （`InstrumentKindRepository.usage_counts()` 也是手写聚合，但它数的是 `currencies` ——
+   那张表没有软删除，所以不需要补条件。）
    ⚠️ 同样的问题也出现在**路由层**：`routers/accounts.py` 曾经手写过一份
    `transactionCount` 计数并漏掉这个条件，回收站里的流水会被算进账户详情 ——
    已改为调用 `AccountRepository.usage_counts()`。

@@ -23,8 +23,8 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
-| `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移 / 健康检查 / **试连目标库** |
-| `models.py` | 13 张表 + 3 张关联表 | ORM 模型 |
+| `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、**`LIGHT_WIDTHS`**、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移（补列 + **列宽对齐** + 补索引）/ 健康检查 / **试连目标库** |
+| `models.py` | 14 张表 + 3 张关联表 | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -33,12 +33,13 @@
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
 | `settings` | `Setting` | 单行表（`id` 固定为 1）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、主题、强调色、壁纸 |
-| `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`/`stock`/`fund`/`wealth`） |
+| `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`code`（**标的代码**，`String(24)`，允许 `SH.600519` 这类带点号 / 后缀的写法，与 `schemas.contracts.CurrencyCode` 的 24 必须一致）、`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`（现金）或 **`instrument_kinds` 表里的一个代码**，不再是写死的枚举） |
+| `instrument_kinds` | `InstrumentKind` | **「标的类型」目录**（设置页可增删改）：`code` 是**人类可读主键**（`bond`/`fund`/`stock`/`future`…，不走 `StrId` —— 它要落到 `currencies.kind` 与 `transactions.kind` 上，随机串两处都读不懂）、`name`、`sort`。现金 `currency` **不在这张表里**（结构性常量）。改 `code` 等于让引用它的标的失去类型，故 PATCH 不收 `code` |
 | `account_groups` | `AccountGroup` | 账户分组 |
 | `accounts` | `Account` | 科目（「分类 = 账户」大一统模型）：`nature`（财务元类别）、`type`（业务子类型）、`is_system`（系统科目标记）、`parent_id`（邻接表父指针，NULL=根节点）、`sort`（同级排序）、`meta_data`（JSON 扩展元数据）、`initial_balance_minor`、账单周期起止日、归档标记 |
 | `tags` | `Tag` | 标签 |
 | `parties` | `Party` | 交易对象 |
-| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇/买入/卖出）、`qty_minor`（证券数量，缩放 1e8）、`price_micro`（成交单价，缩放 1e6）、关联账户；`deleted_at` 非空 = **已进回收站**（软删除，默认不参与任何查询）；`reconciled_at` 非空 = **该笔已与账单逐笔核对过**（纯对账元数据，不参与任何金额计算） |
+| `transactions` | `Transaction` | 流水：原币金额、转入金额（`to_amount_minor`）、币种、结算汇率（`rate_micro`）、本位币金额（`base_amount_minor`）、类型（支出/收入/转账/换汇/买入/卖出）、`qty_minor`（证券数量，缩放 1e8）、`price_micro`（成交单价，缩放 1e6）、`instrument`（**标的代码**，买卖专用，其余类型恒为空串）、`kind`（**标的类型的冗余快照**：现金类变动恒为 `currency`，买卖记下当时那只标的的类型 —— 之所以冗余而非回查 `currencies.kind`，是因为标的类型日后可改，流水要留住「当时那一笔是什么类型」）、关联账户；`deleted_at` 非空 = **已进回收站**（软删除，默认不参与任何查询）；`reconciled_at` 非空 = **该笔已与账单逐笔核对过**（纯对账元数据，不参与任何金额计算） |
 | `reconciliations` | `Reconciliation` | 对账记录：系统账面 vs 实际、差异、状态 |
 | `installments` | `Installment` | 分期计划：总额、期数、间隔、还款进度 |
 | `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |
@@ -86,12 +87,17 @@ from app.db.engine import db
 db.engine            # 原生 Engine
 db.session()         # 新建会话（调用方负责关闭）
 db.transaction()     # with 上下文：正常提交 / 异常回滚
-db.dependency()      # FastAPI Depends 用生成器
+db.dependency()      # FastAPI Depends 用生成器（实际由 core/deps.get_session 包装后使用）
 db.create_all()      # 建表（只建缺失的表，不改已存在的表）
-db.sync_schema()     # 轻量迁移：按 LIGHT_COLUMNS / LIGHT_INDEXES 给老库补列与索引（幂等）
+db.sync_schema()     # 轻量迁移：按 LIGHT_COLUMNS / LIGHT_WIDTHS / LIGHT_INDEXES 给老库补列、对齐列宽、补索引（幂等）
 db.health()          # 连通性 + 表清单
 db.describe()        # 连接串（已脱敏）+ 方言能力
 ```
+
+> ⚠️ **请求级会话的提交时机不在 `dependency()` 里**：FastAPI 的 yield 依赖在响应
+> 发出之后才收尾，`dependency()` 里的 `commit()` 因此晚了一步。真正的提交由
+> `core/session_commit.SessionCommitMiddleware` 在响应体发出之前完成（详见
+> `core/README.md`）。改这里时别把两处提交逻辑拆开。
 
 ### 试连「另一个」库：`probe_target()`
 
@@ -128,8 +134,8 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 1. **主键一律字符串**：需要生成 ID 的表用 `StrId(prefix)`（内部调 `new_id()`），
    不依赖自增序列。这样 SQLite / PostgreSQL 行为完全一致，导入导出也能保留原始 ID。
-   `Setting.id`（单例，固定 `1`）、`Currency.code`、`PeriodClosing.period` 是**业务主键**，
-   本身就有自然含义，不走 `StrId`。
+   `Setting.id`（单例，固定 `1`）、`Currency.code`、`InstrumentKind.code`、`PeriodClosing.period`
+   是**业务主键**，本身就有自然含义，不走 `StrId`。
 
 2. **金额一律整数最小单位**：字段名以 `_minor` 结尾，值 = 元 × 100。
    汇率以 `_micro` 结尾，值 = 汇率 × 1e6。
@@ -147,7 +153,8 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 | 需求 | 改哪里 |
 | --- | --- |
-| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository。**新表不用删库**：启动时 `create_all()` 会建缺失的表 |
-| 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列 / 改类型仍需手工或重建库 |
+| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository。**新表不用删库**：启动时 `create_all()` 会建缺失的表。近期先例：`instrument_kinds`（标的类型目录，纯新表 → 只需 `create_all`）；而它配套的 `currencies.kind` / `transactions.kind` 两个**列**走的是 `LIGHT_COLUMNS`，两条路径不要混 |
+| 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列仍需手工或重建库 |
+| **放宽已有列的宽度** | `models.py` 改列宽 → 登记到 **`LIGHT_WIDTHS`**（启动时按需 `ALTER TABLE … ALTER COLUMN … TYPE …`）。这是第三种迁移，前两种都管不到「已存在列的宽度」：`create_all()` 整表跳过、`LIGHT_COLUMNS` 只 `ADD COLUMN`。先例：标的代码 `VARCHAR(8)` → `VARCHAR(24)`（支持 `SH.600519`）。**只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/backend-architecture.md` 场景 E） |
 | 打开 SQL 日志 | `config.yaml` 里 `database.echo: true`，或 `LEDGER_DB_ECHO=1` |

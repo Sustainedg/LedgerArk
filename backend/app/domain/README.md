@@ -29,13 +29,13 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、**`QTY_SCALE=100_000_000`**、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、**`to_qty_minor` / `from_qty_minor`**、`from_minor`、`from_micro`、`convert`、`round2` | 金额 / 汇率 / **证券数量**的唯一换算出入口（数量固定 8 位小数，覆盖基金份额与加密币精度） |
-| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、**`security_value`**（数量 × 单价 → 金额）、**`account_value`**（账户展示口径：证券折算成金额、货币**保持原币不折汇率**）、**`net_worth_value`**（净资产口径：在 `account_value` 之上再对货币腿折汇率）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法） |
-| **`cost_basis.py`** | **`METHODS`**（方法注册表：**`wavg`** 移动加权平均 / **`fifo`** 先进先出）、`DEFAULT_METHOD`、`normalize_method`（非法值静默回退默认）、**`sell_costs`**（交易 id → 该笔卖出的结转成本）、**`positions`**（账户 → `{qtyMinor, costMinor, oversoldMinor}`） | **持仓成本结转**：决定卖出按什么成本价出账，进而决定已实现投资损益。**减法反推**（剩余成本 = 累计成本 − 累计已结转）保证清仓后归零，不会因浮点累积留下尾差 |
+| `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、**`security_value`**（数量 × 单价 → 金额）、**`account_value`**（账户展示口径：证券折算成金额、货币**保持原币不折汇率**）、**`net_worth_value`**（净资产口径：在 `account_value` 之上再对货币腿折汇率）、**`is_holding_account`**（是不是「按标的自动维护的持仓科目」）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法）；`is_holding_account` 是「持仓科目」判据的**唯一出口** |
+| **`cost_basis.py`** | **`METHODS`**（方法注册表：**`wavg`** 移动加权平均 / **`fifo`** 先进先出）、`DEFAULT_METHOD`、`normalize_method`（非法值静默回退默认）、**`sell_costs`**（交易 id → 该笔卖出的结转成本）、**`positions`**（账户 → `{qtyMinor, costMinor, oversoldMinor}`）、**`avg_cost_price_micro`**（剩余成本 ÷ 数量 → 与 `rate_micro` 同量纲的**成本均价**，供「没有行情时按成本价估值」用） | **持仓成本结转**：决定卖出按什么成本价出账，进而决定已实现投资损益。**减法反推**（剩余成本 = 累计成本 − 累计已结转）保证清仓后归零，不会因浮点累积留下尾差 |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day` | 账单周期 + **月份算术的唯一出口**（`make_date`） |
 | `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
 | `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
-| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目） |
-| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、`INSTRUMENT_KINDS`、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
+| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目；结构图与币种分布还额外排掉 **`is_holding_account` 的持仓科目** —— 持仓只在「持仓」页展示） |
+| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、**`CURRENCY_KIND`**（`"currency"`，现金这个**保留类型**）、`CURRENCY_KIND_LABEL`（「现金」）、**`DEFAULT_INSTRUMENT_KINDS`**（标的类型目录的**种子默认值**：`bond`/`fund`/`stock`/`future`，只影响新建库）、**`kind_options(instrument_kinds)`** / **`security_kind_options(instrument_kinds)`**（把目录压成前端下拉要的 `{v,lbl}`，后者去掉现金，给「记一笔 · 买入」的类型下拉用）、**`HOLDING_FLAG`**（`"holding"`，持仓科目的标识）、**`ROOT_ASSET`**（持仓科目挂靠的资产根）、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
@@ -56,15 +56,21 @@
 | `exchange` 转出 | 减少 `amount`（转出币种金额） | 减少欠款 |
 | `exchange` 转入 | 增加 `toAmount`（**转入币种**金额） | — |
 | `buy` 资金腿（转出） | 减少 `amount`（付出的资金） | 减少欠款 |
-| `buy` 证券腿（转入） | 增加 **`qty`**（证券**数量**，×1e8） | — |
-| `sell` 证券腿（转出） | 减少 **`qty`** | — |
+| `buy` 持仓腿（转入） | 增加 **`qty`**（标的**数量**，×1e8） | — |
+| `sell` 持仓腿（转出） | 减少 **`qty`** | — |
 | `sell` 资金腿（转入） | 增加 `amount`（收回的资金） | — |
 
 > ⚠️ **买入 / 卖出的两条腿一个是金额、一个是数量**，所以它是唯一不能靠 `amount_minor`
 > 一刀切的类型（兑币靠 `to_amount_minor`，买卖靠 `qty_minor`）。由此推出的硬约束：
-> **证券账户的余额是「数量」，不是钱**——`compute_net_worth` 靠 `security_codes` 识别出它，
+> **持仓科目的余额是「数量」，不是钱**——`compute_net_worth` 靠 `security_codes` 识别出它，
 > 走「数量 × 单价」估值；任何新增的持仓 / 估值求和也必须先估值再相加，
 > 直接对余额求和会把「1000 份」和「1000 元」加在一起，**不报错、但结果是错的**。
+>
+> 🤖 **那条「数量腿」的科目由后端按标的自动维护**（`ledger._resolve_instrument_account`），
+> 用户侧只谈「资金账户 + 标的类型 + 标的代码」，没有「证券账户」这个概念。
+> 判据是 `meta_data.holding`（`catalog.HOLDING_FLAG`），`balances.is_holding_account()`
+> 是唯一出口；`analytics._worth_leaves` 也要把它排掉，否则持仓会以「账户」的身份
+> 混进结构图与币种分布。
 
 负债类账户的 `initial_balance` 语义是「初始欠款」。
 
@@ -143,8 +149,11 @@
 | `expense` | **支出科目**（科目树叶子，如 `exp_food_lunch`） | 账户 |
 | `transfer` | 转入账户 | 转出账户 |
 | `exchange` | 转入账户 + 汇兑损益（若有） | 转出账户 |
-| `buy` | 证券账户（按**实付本位币金额**入账，含手续费） | 资金账户 |
-| `sell` | 资金账户（按**实收本位币金额**入账）+ 投资损失（若亏） | 证券账户（按**结转成本**出账）+ 投资收益（若赚） |
+| `buy` | **持仓科目**（按**实付本位币金额**入账，含手续费） | 资金账户 |
+| `sell` | 资金账户（按**实收本位币金额**入账）+ 投资损失（若亏） | **持仓科目**（按**结转成本**出账）+ 投资收益（若赚） |
+
+> 「持仓科目」= 后端按标的代码自动维护的那个科目（`meta_data.holding`），
+> 不是用户建出来的账户。下表里与之对应的「证券」字样是同义。
 
 **汇兑损益（点差口径）**：两条腿都用**交易日中间价**折算本位币，差额由 `gl_fx` 兜平——
 损失借记、收益贷记。
@@ -174,18 +183,24 @@
 证券的两条腿一个是金额、一个是数量，所以**卖出时「出掉多少成本」必须由成本结转方法决定**，
 不能沿用成交价。三条已定型的规则：
 
-1. **手续费资本化**。买入的证券腿按**实付**本位币金额入账（= 数量 × 单价 + 手续费），
+1. **手续费资本化**。买入的持仓腿按**实付**本位币金额入账（= 数量 × 单价 + 手续费），
    两条腿本位币金额恒等、**不产生 `gl_fx`**。手续费因此变成持仓成本的一部分，
    既不会污染生活支出统计，也不必另开科目承接。
    卖出反之：资金腿按**实收**金额入账（= 数量 × 单价 − 手续费），手续费冲减处置收入。
-   > 前端不存「手续费」字段：金额本身就是含费后的数，编辑时按 `费用 = 金额 − 数量 × 单价` 反推。
+   > 前端不存「手续费」字段：金额本身就是含费后的数，编辑时按 `|金额 − 数量 × 单价|` 反推，
+   > 方向按买卖各取一次（卖出那笔金额更小，照搬买入的减法会反推出一个负数手续费）。
 2. **已实现损益 = 实收 − 结转成本**，全部投向 `INVEST_PNL_ACCOUNT`（`inc_invest`「理财收益」）：
    赚了贷记（余额为正）、亏了借记（余额为负）。不碰任何收支科目，也不新建系统科目。
    结转成本由 `cost_basis.sell_costs()` 按 `settings.cost_method` 算出后注入 `build_journal`。
-3. **试算平衡表因此是「成本口径」**：证券科目的分录法余额 = **剩余持仓的成本**，
+3. **试算平衡表因此是「成本口径」**：持仓科目的分录法余额 = **剩余持仓的成本**，
    而不是市值。卖出按成本价结转 → 借贷两边必然相等 → 试算平衡保得住。
    市值与未实现浮盈走估值路径（`balances.account_value` / `services/positions.py`），
    不进复式账。
+4. **成本价还有第二个用途：没有行情时的兜底市价**。`avg_cost_price_micro(cost_minor,
+   qty_minor)` 把「剩余成本 ÷ 数量」换算成与 `rate_micro` 同量纲的单价，供
+   `services.balances.valuation_price_map` 在「`fx_rates` 无日价、`currencies.rate_micro`
+   也还是兜底 1」时使用 —— 也就是「**数据库里没有价格，市场价默认就是成本价**」。
+   数量为 0（已清仓）或成本为 0 时返回 0（**刻意不返回 1e6**，那会被下游当成真实价格）。
 
 > ⚠️ **回放顺序必须是 `date → created_at → id`**，不能只按 `(date, id)`。
 > `new_id()` 是「6 位随机 + 3 位时间戳」，同一天里的 id 顺序是**随机**的；

@@ -34,7 +34,7 @@
 ```
 currencies(code PK, name, symbol, rate_micro)          ← 单位注册表
         ▲
-        │ Account.currency  (String(8))                 ← 账户绑定唯一单位
+        │ Account.currency  (String(24))                ← 账户绑定唯一单位
         │ Transaction.currency / .rate_micro
         ▼
 fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位 → 本位币」的日价格序列
@@ -58,7 +58,7 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 | 汇率一律 ×1e6 存整数（`RATE_SCALE`） | `app/domain/money.py:19` |
 | 「单位 → 本位币」的日价格序列 | `fx_rates` 表，唯一键 `(currency, date)` — `models.py:427-440` |
 | 净资产 = Σ(余额 × 该账户币种汇率)，三重过滤（系统科目 + asset/liability + 叶子） | `app/domain/balances.py:114-155` |
-| 唯一的汇率真相源 | `services/fx.py`：`mid_rate_micro` / `mid_rate_map` / `rate_for` |
+| 唯一的汇率真相源 | `services/fx.py`：`mid_rate_micro` / `mid_rate_map` / `rate_for`（**注记**：估值取价后来再收口了一层 —— `services/balances.valuation_price_map()` 在汇率之外还要处理「证券没有行情 ⇒ 取持仓成本价」，见 `docs/backend-architecture.md` 与 `services/README.md`） |
 | 唯一的跨单位搬运类型 | `double_entry.py:325` 起的 `exchange` 分支 |
 | 已预留的「投资账户」类型 | `domain/catalog.py:15` `{"v": "invest", "lbl": "投资账户"}` |
 
@@ -193,7 +193,7 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 | 「账户余额」实现散落处 | **8 处**（见下，现已全部收口为 `services/balances.py` 转发） |
 | 系统科目 / 根科目 | 系统科目 3 个（`gl_fx` / `gl_equity` / `gl_closing`）＋根科目 5 个（`root_*`）；重构前为 5 个（含已退役的 `gl_income` / `gl_expense`） |
 | 前端规模 | `app.js` 3931 行 + `api.js` 189 行 + `index.html` + `style.css` |
-| 现有接口 | 53 路径 / 76 操作 / 374 冒烟断言（**记录时**；标的模型整改后为 **54 路径 / 77 操作 / 470 断言**，新增 `GET /api/positions`） |
+| 现有接口 | 53 路径 / 76 操作 / 374 冒烟断言（**记录时**；标的模型整改后为 **54 路径 / 77 操作 / 470 断言**，新增 `GET /api/positions`；「去除证券账户 + 持仓视图」落地后为 **54 路径 / 77 操作 / 501 断言**；「标的类型目录化」落地后为 **56 路径 / 81 操作 / 549 断言**，新增 `GET/POST /api/instrument-kinds` 与 `PATCH/DELETE /api/instrument-kinds/{code}`；「长标的代码 + 无行情按成本价估值」落地后为 **56 路径 / 81 操作 / 571 断言**，接口面不变；「改标的代码不留幽灵持仓」落地后为 **56 路径 / 81 操作 / 586 断言**，接口面不变） |
 
 **重构前的 8 处余额口径（行号已校准为当前代码，现全部是 `services/balances.py` 的转发）：**
 
@@ -314,7 +314,7 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 
 | 验证 | 方法 | 结果 |
 | --- | --- | --- |
-| 接口面 | `app.openapi()['paths']` | **53 路径 / 76 操作**，与文档一致 ✅（记录时；现 54 / 77） |
+| 接口面 | `app.openapi()['paths']` | **53 路径 / 76 操作**，与文档一致 ✅（记录时值；**现 56 / 81** —— 先后新增了 `/api/positions` 与 `/api/instrument-kinds`） |
 | 行为未退化 | 临时库（`/tmp/…`）+ 独立端口 8923 起实例，跑 `tests/smoke_test.py` | **通过 388 项 / 失败 0 项** ✅ |
 | 手写 SQL | 全仓检索 | 只剩 `repositories/repos.py` **3 处**（`Account` / `Tag` / `Party` 的 `usage_counts`），**每处都补了 `deleted_at IS NULL`**；**路由层已清零**（原来漏过滤的 `_transaction_count` 已删）✅ |
 
@@ -465,7 +465,12 @@ fx_rates(currency, date, rate_micro)  唯一索引(currency,date)  ← 「单位
 | 3 | **`gl_fx` 语义被污染** | 买卖差额也进 `gl_fx`，而 `fx_pnl` 读 `gl_fx` 只排除结转凭证 → 手续费 / 投资损益被计入「汇兑损益」，进而并入收支统计的 `fxGain` / `fxLoss` |
 
 > Phase 3（行情源 `PriceSeries` 抽象、分红 / 拆分 / 送股、手续费独立科目）尚未开始；
-> 前端也还没有持仓视图（仍是 7 个一级菜单）。
+> 前端也还没有持仓视图（仍是 7 个一级菜单）。〔**现已落地**，见下方附注〕
+>
+> **本节是当时（Phase 1 之后）的现状记录，勿直接当「现在还没做」。**
+> 上面三条 P3 已全部整改；持仓视图也已落地（前端现 8 个一级菜单，第 8 个是「持仓」`#/positions`），
+> 并附带完成「去除证券账户」（用户侧只有资金账户 + 标的）。逐条状态看
+> [instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md)。
 
 ### 12.4 下一步的施工图
 

@@ -29,7 +29,7 @@ app/
 | 段落 | 内容 |
 | --- | --- |
 | 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `ensure_bootstrapped()`，关闭时释放连接池 |
-| 中间件 | CORS（`settings.cors_origins`） |
+| 中间件 | **`SessionCommitMiddleware`（内层）+ CORS（外层）**。前者把请求级会话的提交从「响应发出之后」提前到「响应体发出之前」，否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据（详见 `core/README.md`） |
 | 错误处理 | `RepositoryError` → JSON（用异常自带的 `status_code`，仓储/服务层的 400/404 直接透出） |
 | 路由装配 | 逐个 `include_router`，最后挂载 `frontend/` 静态资源 |
 
@@ -39,13 +39,12 @@ app/
 
 ```python
 for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates, journal,
-               database):
+               installments, reconciliations, fx_rates, journal, database, positions):
     app.include_router(module.router)
 
-# taxonomy.py 导出 4 个独立 router，没有 router 变量，需逐个挂
-for sub_router in (taxonomy.groups, taxonomy.tags,
-                   taxonomy.parties, taxonomy.currencies):
+# taxonomy.py 导出 5 个独立 router，没有 router 变量，需逐个挂
+for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,
+                   taxonomy.currencies, taxonomy.instrument_kinds):
     app.include_router(sub_router)
 
 # settings_stats.py 同理，导出 3 个（结账独立挂一个 router）

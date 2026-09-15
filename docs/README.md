@@ -16,9 +16,9 @@
 
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
-| [instrument-model-assessment.md](instrument-model-assessment.md) | 「统一标的 / 持仓」模型（货币 = 价格为 1 的标的）可行性评估 | **Phase 1 已落地**（`a428db9`）：标的 `kind`、数量 `qty_minor`、买入 / 卖出、净资产按「数量 × 单价」估值。**Phase 2 的成本与盈亏部分已落地**：`domain/cost_basis.py` 多方法成本结转、手续费资本化、已实现损益入 `inc_invest`、`GET /api/positions`。剩余：持仓视图前端、Phase 3（行情源） |
+| [instrument-model-assessment.md](instrument-model-assessment.md) | 「统一标的 / 持仓」模型（货币 = 价格为 1 的标的）可行性评估 | **Phase 1 已落地**（`a428db9`）：标的 `kind`、数量 `qty_minor`、买入 / 卖出、净资产按「数量 × 单价」估值。**Phase 2 的成本与盈亏部分已落地**：`domain/cost_basis.py` 多方法成本结转、手续费资本化、已实现损益入 `inc_invest`、`GET /api/positions` + **前端持仓页 `#/positions`**。另完成「**标的类型目录化**」（写死的 `SECURITY_KINDS` 退役 → `instrument_kinds` 表，设置页可增删改）。剩余：Phase 3（行情源） |
 | [category-account-unification-assessment.md](category-account-unification-assessment.md) | 「分类 = 账户」（5 类：收入/支出/资产/负债/权益）可行性评估 | **已落地**（`efc6e5a`） |
-| [instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md) | **标的模型体检报告**：现状盘点、9 条问题（G1~G9，含 3 条 P0 静默算错）、三阶段整改方向、动手前必须先定的 3 个语义决策、防回归断言清单 | **阶段 A+B1 已落地**：G1/G2/G3/G4/G5/G9 已整改（成本口径 + 手续费资本化 + 损益入 `inc_invest` + 超卖校验 + 估值收口），含非退化数据的冒烟 §7g。剩余 B4（持仓视图前端）、阶段 C（行情源）待做 |
+| [instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md) | **标的模型体检报告**：现状盘点、9 条问题（G1~G9，含 3 条 P0 静默算错）、三阶段整改方向、动手前必须先定的 3 个语义决策、防回归断言清单 | **阶段 A+B 已落地**：G1/G2/G3/G4/G5/G6/G7/G9 已整改（成本口径 + 手续费资本化 + 损益入 `inc_invest` + 超卖校验 + 估值收口 + **持仓视图前端**），含非退化数据的冒烟 §7g；另完成「**去除证券账户**」（持仓科目后端自动维护，用户侧只有资金账户 + 标的）与「**标的类型目录化**」（类型改为可配置目录表 + CRUD 接口，G4 的证券判定再收一步到单一出口）。剩余 G8（行情源，阶段 C）待做 |
 
 ### 功能层文档（每层一个 README）
 
@@ -51,7 +51,8 @@
 | 子链接 | 页面 |
 | --- | --- |
 | `#/dashboard` | 总览 |
-| `#/accounts` | 账户 |
+| `#/accounts` | 账户（**只列资金账户**；持仓科目不在其中） |
+| `#/positions` | 持仓（**按标的聚合的独立页**：数量 / 均价 / 现价 / 成本 / 市值 / 未实现 / 已实现；类型筛选是视图内软状态，不入链接） |
 | `#/tx?type=&accountId=&tagIds=&partyId=&currency=&category=&q=&from=&to=&page=` | 流水（筛选与翻页随链接走） |
 | `#/fx?period=month\|3m\|year\|all` | 汇兑 |
 | `#/installments` | 分期 |

@@ -24,6 +24,7 @@
 | --- | --- | --- |
 | `config.py` | `Settings`、`settings`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、`write_driver()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 driver 行** |
 | `deps.py` | `get_session`、`get_repos`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** |
+| `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `__init__.py` | — | 层说明 |
 
 ### config.py
@@ -63,7 +64,7 @@
 
 | 依赖 | 作用域 | 行为 |
 | --- | --- | --- |
-| `get_session` | 每请求 | 生成器依赖，出栈时 `commit()`，异常时 `rollback()`，最终 `close()` |
+| `get_session` | 每请求 | 生成器依赖，把会话挂到 `scope[SESSION_KEY]`，出栈时 `commit()`、异常时 `rollback()`、最终 `close()`（**真正的提交时机不在这里**，见下） |
 | `get_repos` | 每请求 | 基于会话构造 `Repositories` 聚合门面 |
 | `patch_payload` | — | 工具函数：`model_dump(exclude_unset=True)`，实现 PATCH「只改显式提交的字段」语义 |
 | `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
@@ -80,6 +81,25 @@ def update_account(account_id: str,
                    repos: Repositories = Depends(get_repos)) -> dict:
     return ledger.update_account(repos, account_id, patch_payload(payload))
 ```
+
+### session_commit.py —— 提交时机
+
+🚨 **FastAPI 的 `yield` 依赖是在响应发出「之后」才收尾的**（`fastapi/routing.py` 里
+`await response(scope, receive, send)` 写在 `async with AsyncExitStack()` **之外**）。
+如果只靠 `get_session` 里的 `commit()`，那么「接口返回 201」和「事务真正落库」之间
+存在一个窗口：客户端拿到成功响应后立刻发下一个请求（uvicorn 并发处理新连接，同步
+端点又跑在线程池里），后一个请求会**读不到刚写的数据**。
+
+实测表现：冒烟的「重复月末结账应被拒」偶发返回 **500**（`UNIQUE constraint failed:
+period_closings.period`）而不是 400 —— 第二次结账没读到第一次刚写的那行，于是又插一次。
+
+修法是一层**纯 ASGI 中间件** `SessionCommitMiddleware`（`main.py` 里注册，包在 CORS 之内）：
+包住 `send`，在**最后一个响应体分片发出之前**按状态码收尾会话（<400 提交，否则回滚）。
+不用 `BaseHTTPMiddleware` —— 它拿不到这个精确时刻。同步端点跑在线程池里，
+ContextVar 传不回事件循环线程，所以会话借 **`scope`** 传递（同一个 dict 对象）。
+
+验证手法：临时把提交延迟 50ms（放大窗口），重复结账异常 **10/20**；加上中间件后同样
+延迟下 **0/20**。
 
 ---
 

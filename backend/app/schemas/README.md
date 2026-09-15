@@ -48,10 +48,11 @@
 
 | 别名 | 约束 |
 | --- | --- |
-| `CurrencyCode` | 1–8 字符 |
+| `CurrencyCode` | **标的代码**：1–24 字符，`^[A-Za-z0-9][A-Za-z0-9._:-]*$`（首字符必须是字母或数字，允许 `.` `_` `-` `:`）。写成 `SH.600519` / `SH600519.SS` / `0700.HK` / `AAPL` 这类真实代码都合法；**曾经限死 8 字符**，把最普通的 `SH.600519` 挡在门外且报错像是用户输错。列宽须与 `db/models.py` 的 `String(24)` 一致 |
 | `HexColor` | `#RGB` 或 `#RRGGBB` |
 | `OptionalId` | 空字符串 → `None`（前端下拉框常传 `""` 表示"不选"） |
 | `TxType`（含 `exchange`、`buy`、`sell`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
+| `InstrumentKindCode` | 1–16 字符；**刻意不是 `Literal`** —— 合法值由 `instrument_kinds` 目录（用户可在设置页增删改）决定，写死枚举会让「自己新建的类型」一选就 422。真正的校验在 `ledger._assert_known_kind()` |
 | `CostMethod`（`wavg` / `fifo`） | 持仓成本结转方法；合法值由 `domain/cost_basis.METHODS` 定义，加方法时两处一起改 |
 | `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |
 
@@ -63,8 +64,9 @@
 | 分组 | `GroupIn` | `GroupPatch` |
 | 标签 | `TagIn` | `TagPatch` |
 | 交易对象 | `PartyIn` | `PartyPatch` |
-| 币种 | `CurrencyIn` | `CurrencyPatch` |
-| 流水 | `TransactionIn`（含 `rate`、`toAmount`） | `TransactionPatch` |
+| 币种 / 标的 | `CurrencyIn`（含 `kind`，缺省 `currency`） | `CurrencyPatch`（含 `kind`） |
+| 标的类型目录 | `InstrumentKindIn`（`code` 是主键 + `name` + `sort`） | `InstrumentKindPatch`（**不收 `code`**，只改 `name` / `sort`） |
+| 流水 | `TransactionIn`（含 `rate`、`toAmount`、`instrument`、`instrumentKind`、`instrumentName`） | `TransactionPatch` |
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
@@ -80,6 +82,22 @@
 >
 > `DatabasePurgeIn` 的 `confirm` 默认 `False` 是有意的：清库这种不可逆操作，
 > **漏传参数必须等于拒绝**，而不是等于执行。
+>
+> **买 / 卖走同一个 `TransactionIn`，但入参形状是特化的**（`type` 为 `buy` / `sell` 时）：
+> 只收 `accountId`（**资金账户**）+ `instrument`（**标的代码，可手输**）+ `qty` / `price` / `amount`（+ 可选 `fee`），
+> **不传 `toAccountId`** —— 持仓科目由 `services/ledger.py::_resolve_instrument_account` 按标的代码自动解析/创建，
+> 前端不感知、不可见。回参则用 `fundAccountId`（资金腿）+ `instrument` 描述，持仓科目不会出现在 `accountId` 位置上。
+> 编辑（PATCH）卖出时同样只传资金账户，服务层会把持仓腿还原回资金腿。
+>
+> 代码是手输的，于是多出两个**只在「标的首建」时被采纳**的字段：
+> `instrumentKind`（标的类型代码，必须是 `instrument_kinds` 目录里的一个；
+> 不传则沿用该标的已注册的类型，新标的不传按 `currency` 处理）与
+> `instrumentName`（新标的的名称，缺省用代码兜底）。
+> 标的**已注册**时这两个字段一律被忽略 —— 以注册表为准，避免「记一笔流水顺手把已有标的改了名 / 改了类型」。
+> 首建与流水写入在**同一个事务**里（`ledger.register_instrument`），流水写失败不会留下一只孤儿标的。
+>
+> 标的类型代码（`kind`）在落库时**冗余快照到流水上**：标的的类型日后可以被改，
+> 而流水要记住「当时那一笔是什么类型」，否则改一次标的类型就会把历史流水的归类一起改写。
 
 ---
 

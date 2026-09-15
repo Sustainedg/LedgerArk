@@ -9,6 +9,11 @@
 标出 `文件:行号`。**不采信提交信息与旧文档的自我宣称**。
 本文所有代码引用以 `eab94d0` 为准，工作区干净。
 
+> ⚠️ **行号是快照，会漂移**。后续几轮改造（成本结转、去除证券账户、标的类型目录化）之后，
+> 文中 `文件:行号` 大多已不再指向原来的位置 —— 引用请**以符号名为准**、重新 grep 定位，
+> 不要照抄行号。文中描述「写死的 `INSTRUMENT_KINDS` / `SECURITY_KINDS` frozenset」的段落
+> 是**整改前**的现状记录，该机制已被 `instrument_kinds` 目录表取代（见下方整改进度表末行）。
+
 ---
 
 ## 摘要
@@ -34,7 +39,7 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 
 ---
 
-## 整改进度（阶段 A + B1~B3 已完成）
+## 整改进度（阶段 A + B1~B4 已完成，另含「去除证券账户」）
 
 本文写于整改前。以下条目**已落地并通过冒烟 §7g 的非退化断言**，逐条对照本文的问题编号：
 
@@ -50,8 +55,16 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | 新 | 已实现投资损益落到 `inc_invest`「理财收益」，并进结账结转与统计（`investGain` / `investLoss`） | `domain/catalog.INVEST_PNL_ACCOUNT` |
 | 新 | 成本方法可配置（`settings.cost_method` + `GET /api/meta` 下发 `costMethods`） | `db` 轻量迁移补列 |
 | 新 | 持仓读模型与 `GET /api/positions` | `services/positions.py` |
+| 新 | **G6 持仓视图前端**：第 8 个一级菜单「持仓」，按标的聚合数量 / 均价 / 现价 / 成本 / 市值 / 未实现 / 已实现 | 前端 `VIEWS` + `#/positions` |
+| 新 | **「去除证券账户」**：持仓科目由后端按标的代码自动解析 / 创建（`meta_data.holding` 标记，挂 `ROOT_ASSET`），用户侧只有「资金账户 + 标的」；买卖只传 `accountId` + `instrument` | `ledger._resolve_instrument_account` + `seed.adopt_holding_accounts` |
+| 新 | **标的代码放宽到 24 字符、允许字母与 `.` `_` `-` `:`**（`SH.600519` / `SH600519.SS` / `0700.HK` 可直接录）；老库列宽由 `LIGHT_WIDTHS` 对齐 | `schemas/contracts.CurrencyCode` + `db/models.py` + `db/engine.py` |
+| 新 | 🚨 **G4 那条的唯一出口再向前一步：取价也收口**。`services.balances.valuation_price_map()` = `fx_rates` 日价 → `currencies.rate_micro` 建档价 → **证券的持仓成本均价** → 1:1 兜底。**数据库里没有价格时，市场价默认就是成本价**（市值 = 持仓成本、未实现损益为 0），不再是静默的「单价 1」；`unpriced_security_codes()` 仍列出这些标的，界面提示「按成本价估算」 | `domain/cost_basis.avg_cost_price_micro` + `services/balances.cost_price_map` / `valuation_price_map` |
+| 新 | **标的类型目录化**：写死的 `INSTRUMENT_KINDS` / `SECURITY_KINDS` frozenset 退役，改为 `instrument_kinds` 表（设置页可增删改，预设 `bond`/`fund`/`stock`/`future`）；「哪些类型算标的」收口到 `balances.security_kinds()` 一处；老库遗留的 `wealth` 等类型由 `seed.seed_instrument_kinds()` 认领 | `GET/POST /api/instrument-kinds` + `PATCH/DELETE /api/instrument-kinds/{code}`、`ledger.*_instrument_kind`、`register_instrument`（手输标的首建建档） |
+| 新 | 🚨 **改标的代码不留幽灵持仓**：持仓页按「名下有没有流水」过滤持仓科目。改一笔买入的 `instrument` 后，原标的整行消失（此前会留一个 `qty=0` 的「已清仓」幽灵，用户以为自己清过仓）；**真·清仓因仍有卖单而保留**，已实现损益照常可见 | `services/positions.py::positions`（`traded_codes` 判据）+ 冒烟 §7i |
 
-**仍未做**：G6（前端持仓视图，Phase 2 B4）、G8（行情源，阶段 C）。
+| 新 | 🚨 **孤儿持仓科目不再挡住删除标的**（上一条的收口）：改掉流水的标的代码之后，旧代码下自动建的那条持仓科目会被 `seed.retire_orphan_holdings()` 回收（否则它带着 `currency = 旧代码`，让旧标的在「币种与汇率」页永远删不掉 —— 用户看到的是「我查过流水了，一条都没有」）；`repos.currencies.codes_in_use()` 与它同口径：**排除持仓科目 + 数 `transactions.instrument`（含回收站里的软删流水）**，所以「还在持仓的标的」照样删不掉 | `services/seed.retire_orphan_holdings`（挂在 `journaling.rebuild_journal` 末尾 + `delete_currency` 检查之前）+ `repositories/repos.py::codes_in_use` + 冒烟 §7j |
+
+**仍未做**：G8（行情源，阶段 C）。
 
 三个语义决策（整改前必须先定的那三条）的最终结论：**手续费全部资本化进持仓成本**、
 **试算平衡表走成本口径**、**成本方法支持多方法架构、默认移动加权平均**。
@@ -79,8 +92,15 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | 净资产估值 | `compute_net_worth(..., security_codes=)`（`domain/balances.py:128`）；命中 → `数量(×1e8) × 单价(×1e6)`（`:167-171`） | 落地。三重过滤（跳系统科目 / 只认 asset·liability / 只按叶子）都在 |
 | 统计口径 | `analytics.summarize` 只累加 `income` / `expense`（`domain/analytics.py:78-85`） | 落地。**买卖天然不进收支**——这一条守住了 |
 | 校验 | 买卖方向校验（`ledger.py:628-639`）：买入转入必须证券账户、卖出转出必须证券账户 | 落地，但**不含持仓充足性**，见 §2 G5 |
-| 前端 | 买卖表单（数量 / 单价 / 金额三项联动，`app.js:3088-3129`）；设置页可创建证券标的；`/api/meta` 下发 `instrumentKinds`（`routers/meta.py:38`） | 落地。无持仓视图 |
+| 前端 | 买卖表单（资金账户 + 类型 + 标的 + 数量 / 单价 / 金额三项联动 + 费用）、**持仓视图 `#/positions`**；设置页可创建证券标的；`/api/meta` 下发 `instrumentKinds`（5：currency + 4 类）与 `securityKinds`（4：stock / future / fund / wealth） | 落地 |
 | 测试 | 冒烟 §7f「证券标的与买入 / 卖出交易」（`tests/smoke_test.py:541` 起） | 存在，但**数据退化**，见 §3 |
+
+> ⚠️ **上表是 Phase 1 落地时的核实记录，其中「标的类型」相关的三行（标的 = 货币 + 证券、
+> 证券判定、前端 `/api/meta` 下发）描述的是**当时**的写死枚举机制，**已被「标的类型目录化」取代**：
+> 类型现在是 `instrument_kinds` 表（用户可增删改），`SECURITY_KINDS` frozenset 不存在了，
+> 「哪些类型算标的」只剩 `services/balances.security_kinds()` 一处，`/api/meta` 每次现读目录。
+> 表格其余各行的口径（数量维度、余额、估值、统计、成本结转）仍然成立。
+> 另：表中行号是本文件写作时的，代码改动后已漂移，以符号名为准。
 
 ### 1.2 一笔买卖走到的三种口径
 
@@ -183,6 +203,10 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 
 ### G4 【P1】「判断是不是证券」与「数量折金额」两条口径都散在各处 ✅ 已整改
 
+> 本文写作时为「整改前现象」记录。整改后**「构造证券代码集合」这一项已再收一步**：
+> 类型目录化之后，那 7 处变成 `balances.security_kinds()` 一个出口，
+> `SECURITY_KINDS` frozenset 本身也已删除（见上表末行）。下面描述的是当时的样子。
+
 - **现象**：两个本该只有一个出口的判断，各自被复制了多遍。
   - **数量 → 本位币金额**：`from_qty_minor(bal) * from_micro(rates.get(code, 1_000_000))`
     被抄了 5 遍——`services/state.py:143`、`services/state.py:158`、
@@ -211,12 +235,16 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 - **对照**：§7f 的负向测试只覆盖了「方向」两条（`smoke_test.py:615-628`），
   没有「超卖」用例。
 
-### G6 【P1】没有持仓视图 → 持仓只能"猜" ⏳ 待做（`GET /api/positions` 已就绪，前端视图未做）
+### G6 【P1】没有持仓视图 → 持仓只能"猜" ✅ 已整改（第 8 个一级菜单「持仓」`#/positions`）
 
-- **现象**：前端一级菜单仍是 7 个（`app.js:227-239`：总览 / 账户 / 流水 / 汇兑 / 分期 / 统计 / 设置）。
+- **原现象**：前端一级菜单只有 7 个（总览 / 账户 / 流水 / 汇兑 / 分期 / 统计 / 设置）。
   看持仓只能进「账户」看单个账户余额，拿不到「按标的聚合的持仓表」。
 - **后果**：模型已是持仓模型，但用户界面仍是账户模型。买卖记账后的第一反应
   「我这几只票现在什么情况」无处可看。
+- **落点**：前端 `VIEWS` 新增 `positions`（现 8 个一级菜单）+ 路由 `#/positions`，
+  数据全部来自 `GET /api/positions`；类型筛选（现由 `instrumentKinds` 目录动态生成，
+  设置页加一种类型这里就多一个筛选项）是视图内软状态。
+  持仓科目既不在账户页、也不在账户下拉里，这个页面就是它**唯一的展示出口**。
 
 ### G7 【P2】前端强制 `金额 = 数量 × 单价` → 手续费记不进去 ✅ 已整改
 
@@ -249,7 +277,7 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | G3 | `gl_fx` 语义被复用 | P0 | 静默算错 | `fx_pnl.py:47` + `analytics.py:87-88` | ✅ |
 | G4 | 估值换算与证券判定都散在各处 | P1 | 静默算错 | 估值 6 处 + 判定 7 处 | ✅ |
 | G5 | 卖出不校验持仓 | P1 | 数据失真 | `ledger.py:620-639` | ✅ |
-| G6 | 无持仓视图 | P1 | 功能缺失 | `app.js:227-239` | ⏳ 后端已就绪 |
+| G6 | 无持仓视图 | P1 | 功能缺失 | `app.js` `VIEWS` | ✅ |
 | G7 | 手续费记不进买卖 | P2 | 手感 + 统计口径 | `app.js:3106-3122` | ✅ |
 | G8 | 无行情源 | P2 | 数据时效 | `fx.py:23-35` | ⏳ |
 | G9 | 舍入漂移进 `gl_fx` | P2 | 静默算错（小） | `app.js:3114` | ✅ |
@@ -314,6 +342,9 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
   `grep -rn "kind in SECURITY_KINDS" backend/app` 只剩一处；
   冒烟全绿（行为不变）；新增一条「标的未配价」的断言。
 - **风险**：低。纯收口，不改任何数值。
+- **后续注记**：本条的 `unpriced_security_codes()` 后来从「只提示」升级为「真兜底」——
+  这类标的的市价改取**持仓成本均价**（`balances.valuation_price_map()`，见上面进度表最后一行），
+  不再是单价 1。判定函数本身未变，仍是这两处共用的 `balances._price_missing()`。
 
 #### A2 分录法补数量腿（对应 G2）
 
@@ -375,13 +406,29 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
   避免与并发写入竞态；余额取交易法（`compute_balances_minor`）而非分录法。
 - **验收**：新增负向用例「卖出超过持有量 → 400」，且断言账户余额未变。
 
-#### B4 持仓视图（对应 G6）
+#### B4 持仓视图（对应 G6）✅ 已落地
 
-- **目标**：第 8 个一级菜单「持仓」，按标的聚合：数量 / 成本 / 市价 / 市值 / 浮盈 / 浮亏 / 已实现。
-- **落点**：前端 `VIEWS`（`app.js:227-239`）+ `routeHash` / `applyRoute` 补 `#/positions`；
-  后端新增只读接口（复用 A1 的估值出口与 B1 的成本数据）。
+- **目标**：第 8 个一级菜单「持仓」，按标的聚合：数量 / 均价 / 现价 / 成本 / 市值 / 未实现 / 已实现。
+- **落点**：前端 `VIEWS` 新增 `positions` + `routeHash` / `applyRoute` 补 `#/positions`；
+  后端只读接口 `GET /api/positions`（`services/positions.py`，复用估值出口与成本数据）。
+- **已完成**：`renderPositions` / `posCardHTML`（KPI 卡片 + 每只标的明细 + 类型筛选）。
 - **注意**：本项目路由纪律——**换页用 `navTo()`（pushState）、视图内软状态用 `syncRoute(true)`**，
   不要直接写 `location.hash =`。
+
+#### B4′ 去除证券账户（本次追加，超出原 B4 范围）
+
+- **目标**：用户侧不再有「证券账户」概念，只有「资金账户 + 标的」。买入时先选**类型**
+  （取自 `instrumentKinds` 目录，默认 债券 / 基金 / 股票 / 期货，可在设置页增删改），
+  再填**标的代码**（可手输：未注册就当场建档，另附名称）。
+- **落点**：`ledger._resolve_instrument_account()` 按标的代码解析 / 创建持仓科目
+  （打 `meta_data.holding`，挂 `ROOT_ASSET`）；买卖入参只需 `accountId` + `instrument`；
+  `state.build_state(with_holdings=False)` 与 `accounts` 列表把持仓科目摘除
+  （**但净资产 / 估值 / 科目树仍按全量账户算**）；老库由 `seed.adopt_holding_accounts()`
+  与 `seed.backfill_trade_instruments()` 幂等修补。**生命周期的收口**在
+  `seed.retire_orphan_holdings()`：改了流水的标的代码之后，旧代码的持仓科目会被回收
+  （否则它带着 `currency = 旧代码`，会让旧标的在「币种与汇率」页永远删不掉）。
+- **验收**：冒烟 §7f 断言「持仓科目不进账户列表 / 不可删 / 可被 id 取」，§7g 从
+  `/api/positions` 按持仓科目 id 取数；E2E 全链路（买入 → 编辑 → 卖出 → 编辑卖出）通过。
 
 #### B5 手续费并入买卖（对应 G7）
 
@@ -432,6 +479,7 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | 汇兑页 `totals` = `detail` 之和 | G3 | 存在非 exchange 的 `gl_fx` 行 |
 | 卖出超过持有量 → 400，且余额未变 | G5 | 超卖用例 |
 | 标的未配价 → 明确提示（不静默按 1） | G4 | 新建标的时不填价 |
+| 标的未配价 → **市值按持仓成本价兜底**（市值 = 成本、未实现损益 = 0；补一条日价后立刻改按行情） | G4（后续加严） | 先建不带价的标的，再买入并带一笔手续费 |
 | `grep` 校验：估值式子与 `kind in SECURITY_KINDS` 各只剩一处 | G4 | — |
 
 > 项目既往教训适用：**改完必须跑冒烟**，且要确认新断言在**未修之前是失败的**
@@ -443,7 +491,7 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 
 | 文件 | 行 | 内容 |
 | --- | --- | --- |
-| `backend/app/domain/catalog.py` | 30 / 38 | `INSTRUMENT_KINDS` / `SECURITY_KINDS` |
+| `backend/app/domain/catalog.py` | 30 / 38 | `INSTRUMENT_KINDS` / `SECURITY_KINDS`（**两个符号现已删除**：类型目录化后改为 `Currencies.kind` 指向 `instrument_kinds` 表，目录种子 `DEFAULT_INSTRUMENT_KINDS`，判定 `services/balances.security_kinds()`） |
 | `backend/app/domain/catalog.py` | 82 / 89 | `exp_fee`「手续费」/ `inc_invest`「理财收益」（A3、B1 可直接复用） |
 | `backend/app/domain/catalog.py` | 65-93 | `CATEGORY_TREE`（收入 / 支出两棵科目树的种子） |
 | `backend/app/db/models.py` | 145 | `Currency.kind` |
@@ -462,7 +510,7 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | `backend/app/services/fx_pnl.py` | 34-48 | `_fx_lines`：只排除 `CLOSING`（G3 主因） |
 | `backend/app/services/fx_pnl.py` | 51-67 / 70-78 / 102-140 | `totals` / `by_source` / `detail`（三处过滤条件不统一） |
 | `backend/app/domain/analytics.py` | 87-88 / 98-102 | `income += fx_gain` / `fxGain` 输出（G3 的传播路径） |
-| `backend/app/services/state.py` | 109 / 118 / 307 | `rate_map`（= `mid_rate_map`）/ 两处各自构造 `sec_codes`（G4） |
+| `backend/app/services/state.py` | 109 / 118 / 307 | `rate_map`（原文记作「= `mid_rate_map`」；**现已改走** `balances.valuation_price_map()`，以便吃到证券的成本价兜底）/ 两处各自构造 `sec_codes`（G4） |
 | `backend/app/services/state.py` | 143 / 158 | 散落的估值换算（G4） |
 | `backend/app/services/state.py` | 88-100 | `_attach_fx`（会给买卖行挂 `fxAmount`） |
 | `backend/app/services/state.py` | 448 / 456-459 | `fx_pnl.totals` → `summarize(fx_gain=…)`（G3 的入口） |
@@ -471,10 +519,13 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | `backend/app/services/ledger.py` | 498-519 | `_ensure_funding_leg`（资金腿校验：资产 / 负债 + 叶子 + 非系统） |
 | `backend/app/services/ledger.py` | 620-639 | 买卖校验（**无持仓充足性**，G5） |
 | `backend/app/services/fx.py` | 23-35 | `mid_rate_micro`：`fx_rates` → `Currency.rate` → `1e6`（G8） |
-| `frontend/js/app.js` | 227-239 | `VIEWS`（7 个一级菜单，G6） |
-| `frontend/js/app.js` | 3088-3129 | `tradeLink` 三项联动（G7） |
+| `frontend/js/app.js` | 227-239 | `VIEWS`（G6；**整改前** 7 个一级菜单，现已 8 个，新增「持仓」） |
+| `frontend/js/app.js` | 3088-3129 | `tradeLink` 三项联动（G7；现为「数量 / 单价 / 费用 / 金额」四项联动 —— **费用已移到金额之前**，买入 金额 = 数量 × 单价 + 费用、卖出 − 费用；表单还多了「标的类型」与可手输的「标的代码 / 名称」） |
 | `frontend/js/app.js` | 3114 | 金额四舍五入到分（G9） |
-| `backend/tests/smoke_test.py` | 541-645 | §7f：买卖、余额、净资产估值、方向校验、筛选（止于 §8 之前） |
+| `backend/tests/smoke_test.py` | 542-687 | §7f：标的类型与买入 / 卖出（**没有证券账户**）、持仓科目不进账户列表 / 不可删 / 可被 id 取、余额、净资产估值、方向校验、筛选（止于 §7g 之前） |
+
+> ⚠️ 本表 `文件:行号` 是**整改前基线**，用于回溯定位；经过阶段 A+B 与「去除证券账户」后
+> 行号已普遍偏移，其中 `app.js` 的 `VIEWS`、`tradeLink` 与 `smoke_test.py` §7f 三处已在上面就地标注现状。
 
 ---
 

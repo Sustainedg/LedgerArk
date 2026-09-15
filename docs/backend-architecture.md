@@ -27,14 +27,14 @@
 | # | 层 | 目录 | 一句话职责 | 详细文档 |
 | --- | --- | --- | --- | --- |
 | — | 组装根 | `app/main.py` | 唯一知道"有哪些层"的地方：中间件、错误处理、路由装配、静态托管 | [app/README.md](../backend/app/README.md) |
-| ① | 内核层 | `app/core/` | 配置加载（`Settings`）+ 请求级依赖装配（`get_repos`） | [core/README.md](../backend/app/core/README.md) |
+| ① | 内核层 | `app/core/` | 配置加载（`Settings`）+ 请求级依赖装配（`get_repos`）+ **提交时机中间件** | [core/README.md](../backend/app/core/README.md) |
 | ② | 数据层 | `app/db/` | 方言差异收敛 + Engine/会话/事务 + ORM 模型 | [db/README.md](../backend/app/db/README.md) |
 | ③ | 仓储层 | `app/repositories/` | 全项目唯一的数据库读写入口，一套接口屏蔽两种库 | [repositories/README.md](../backend/app/repositories/README.md) |
 | ④ | 领域层 | `app/domain/` | **纯函数**业务算法：金额、余额、周期、分期、统计（无 IO，可单测） | [domain/README.md](../backend/app/domain/README.md) |
 | ⑤ | 服务层 | `app/services/` | 业务编排：校验 → 换算 → 落库 → 副作用 → 整形出参 | [services/README.md](../backend/app/services/README.md) |
 | ⑥ | 契约层 | `app/schemas/` | 请求体（入参）校验模型 | [schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ | 接口层 | `app/routers/` | HTTP 边界：薄到一眼看完 | [routers/README.md](../backend/app/routers/README.md) |
-| — | 测试 | `tests/` | 接口冒烟测试（415 项断言） | [tests/README.md](../backend/tests/README.md) |
+| — | 测试 | `tests/` | 接口冒烟测试（604 项断言） | [tests/README.md](../backend/tests/README.md) |
 | — | 工程根 | `backend/` | 启动脚本、配置、依赖 | [backend/README.md](../backend/README.md) |
 
 ---
@@ -104,7 +104,10 @@ POST /api/transactions
   ├─ repositories/repos.py     统一 CRUD（不写 SQL）
   ├─ db/engine.py              请求级会话；出栈时 commit，异常时 rollback
   ├─ db/dialects.py            方言执行（upsert / 分片等跨库差异在这里被吃掉）
-  └─ services/serializers.py   ORM 对象 → 精确控制形状的 camelCase 字典
+  ├─ services/serializers.py   ORM 对象 → 精确控制形状的 camelCase 字典
+  └─ core/session_commit.py    ⚠️ 在**响应体发出之前**提交（不是在依赖出栈时）——
+                               否则「返回 201」和「真正落库」之间有窗口，
+                               客户端紧接着的下一个请求会读不到刚写的数据
 ```
 
 ### 读操作（以"首屏快照"为例）
@@ -197,16 +200,50 @@ period_closings  ←── 唯一的封存真相源（有行 = 该期间已结�
 ### 统一标的 / 证券持仓（第三个横切点）
 
 「统一标的」= **账户持有的不是钱，而是某个标的的数量；货币只是「价格为 1 的那种标的」**。
-Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）也已落地，
+Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B4，含前端持仓视图）也已落地，
+另已完成「**去除证券账户**」（用户侧只有资金账户 + 标的，持仓科目由后端自动维护），
 评估与剩余待办见 `docs/instrument-model-assessment.md` 与
-`docs/instrument-model-status-and-remediation.md`。
+`docs/instrument-model-status-and-remediation.md`（只剩行情源未做）。
 
-| 维度 | 货币（kind=currency） | 证券（stock / fund / wealth） |
+| 维度 | 货币（`kind=currency`，现金） | 证券（`kind` ∈ **`instrument_kinds` 表**，默认 `bond`/`fund`/`stock`/`future`） |
 | --- | --- | --- |
 | 账户余额 | **金额** `amount_minor`（×100） | **数量** `qty_minor`（×1e8，8 位小数） |
-| 价格 | `fx_rates` 日表汇率 | `fx_rates` 同表，**语义是单价** |
-| 净资产 | 金额 × 汇率 | **数量 × 单价** |
-| 买入 / 卖出 | — | 双账户：资金腿用 `amount`，证券腿用 `qty` |
+| 价格 | `fx_rates` 日表汇率，兜底 1:1 | `fx_rates` 同表，**语义是单价**；没有行情时**兜底取持仓成本价** |
+| 净资产 | 金额 × 汇率 | **数量 × 单价**（单价同上，见 `valuation_price_map`） |
+| 买入 / 卖出 | — | **资金腿 + 持仓腿**：资金腿用 `amount`，持仓腿用 `qty` |
+
+> **持仓腿不是用户账户**：买卖时用户只选「资金账户 + 标的」，持仓那条腿由
+> `services/ledger._resolve_instrument_account()` 按标的代码**自动解析 / 创建**，
+> 打 `meta_data.holding` 标记并挂到 `ROOT_ASSET`。所以前端**没有「证券账户」概念**，
+> 持仓科目也不出现在账户列表与账户下拉里（`state.build_state(with_holdings=False)`），
+> 只在 `GET /api/positions` 与持仓页 `#/positions` 露出。
+>
+> **持仓科目一旦名下没有流水就不再展示**：把一笔买入的 `instrument` 从 `600519` 改成
+> `600518` 之后，`600519` 会整行消失，而不是留一个 `qty=0` 的「已清仓」幽灵 ——
+> 判据是「这个代码下面还有没有流水」，所以**真·清仓（卖光了但有已实现损益）仍然保留**。
+>
+> **同一条判据也要管删除**：孤儿持仓科目若留在库里，`codes_in_use()` 会把它当成
+> 「还有东西引用 600519」，于是「币种与汇率」页拒绝删除该标的（用户只见「我没有它的流水」）。
+> `seed.retire_orphan_holdings()` 在 `journaling.rebuild_journal` 末尾与 `delete_currency`
+> 检查之前各跑一次回收它；`codes_in_use()` 自身也把持仓科目排除 —— 两边口径同源。
+> 反向不能失守：`transactions.instrument` 必须数（含回收站里的软删流水），
+> 否则「还在持仓的标的」也会被判成可以删。
+
+> **标的代码是自由文本，不是数字编号**。合法字符集 = 字母 / 数字 / `.` `_` `-` `:`，
+> 首字符必须是字母或数字，最长 24 字符（契约 `schemas.contracts.CurrencyCode`）。
+> 于是 `600519`、`SH.600519`、`SH600519.SS`、`0700.HK`、`AAPL`、`BTC-USD` 都能直接用 ——
+> 曾经的 8 字符上限会把 `SH.600519` 这种最普通的写法 422 掉。代码统一 `strip().upper()`
+> 归一化；它同时也是 `accounts.currency` / `transactions.currency` / `transactions.instrument` /
+> `journal_lines.currency` / `fx_rates.currency` 的取值，**这些列的宽度必须与契约保持一致**
+> （`db/models.py` 写 24，`db/engine.py` 的 `LIGHT_WIDTHS` 给老库做列宽对齐）。
+
+> **标的类型是可配置目录，不再是枚举**。旧的 `SECURITY_KINDS` frozenset 已退役，改为
+> `instrument_kinds` 表（设置页「标的类型」卡片可增删改，`code` 即 `currencies.kind` 与
+> `transactions.kind` 存的那个值）。「哪些类型算标的」的判定只剩
+> `services/balances.security_kinds()` **一处**（`security_codes()` 由它推出）；
+> `GET /api/meta` 每次请求现读目录，绝不缓存。加一种类型（`bond`/`crypto`…）不必改代码 ——
+> 这正是为了消除「加期货时漏改一处 → 新类型被静默当成现金、余额按金额算而不是数量 × 单价」那类退化。
+> 现金 `currency` 是保留类型，不在目录里、不可增删改。
 
 三条由此派生的硬约束：
 
@@ -215,7 +252,7 @@ Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）�
    **不报错、但结果全错**。
 2. **买入 / 卖出不是收支**。`analytics.summarize` 只认 `income` / `expense`，
    买卖天然不进统计（若建成 `expense`，买 10 万股票会让「本月支出」暴涨 10 万）。
-3. **两条余额口径在证券账户上是「数量 vs 成本」，不是「数量 vs 市值」**：
+3. **两条余额口径在持仓科目上是「数量 vs 成本」，不是「数量 vs 市值」**：
    `domain/balances`（交易法）存数量，`services/journal`（分录法）存**剩余成本** ——
    见 `services/README.md` 第 5 点。差额 = 未实现浮盈，走估值路径，不进复式账。
 
@@ -236,8 +273,14 @@ Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）�
   也按来源二次过滤。否则买卖差额会被当成汇兑损益并进收支统计，且汇兑页「合计 ≠ 明细之和」。
 - **卖出前校验持仓充足**（`ledger._assert_position_enough()`），否则可超卖致余额为负，
   后续所有成本结转跟着错。
-- **估值换算只走 `services/balances.account_values()`**。它曾散在 5 处，
-  其中「标的没配价就按 1 估值」是静默错误；现在 `unpriced_security_codes()` 会把未配价标的暴露出来。
+- **取价只有一个出口：`services/balances.valuation_price_map()`**（估值换算则是
+  `account_values()` / `net_worth_detail()`）。取价链自下而上为
+  **`fx_rates` 日价 → `currencies.rate_micro` 建档价 → 证券的「持仓成本均价」→ 1:1 兜底**。
+  它曾散在 5 处、且「标的没配价就按 1 估值」是静默错误（1000 股算成 1000 元）；
+  现在 **数据库里没有价格时，市场价默认取成本价** —— 市值 = 持仓成本、未实现损益为 0，
+  同时 `unpriced_security_codes()` 仍把这类标的列出来，让界面能提示「按成本价估算」。
+  货币不走成本价兜底（它自己就是价）；`fx.mid_rate_map()` 已经降级为它的内部实现，
+  不要绕过它直接调用。
 
 > ⚠️ 回放卖出顺序必须是 `date → created_at → id`，不能只按 `(date, id)`：
 > `new_id()` 是「6 位随机 + 3 位时间戳」，同一天内 id 顺序随机，
@@ -280,7 +323,9 @@ Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）�
 `/api/journal/trial-balance`、`/api/journal/entries`、`/api/closings`、`/api/transactions` 等。
 完整接口清单见 [routers/README.md](../backend/app/routers/README.md)。
 
-> **前端只有 7 个一级菜单**（总览 / 账户 / 流水 / 汇兑 / 分期 / 统计 / 设置）。
+> **前端有 8 个一级菜单**（总览 / 账户 / **持仓** / 流水 / 汇兑 / 分期 / 统计 / 设置）。
+> 「账户」只列**资金账户**：承载持仓数量与成本的那些科目由后端按标的自动维护，
+> 不进账户列表也不进账户下拉，它们的唯一展示出口是「持仓」页（`#/positions`）。
 > 「回收站」「凭证」「月末结账」「数据库」都在**设置页的标签页**里 ——
 > 它们是「偶尔进去处理一下」的账务工具，常驻左侧只会稀释天天要点的入口。
 > **「对账」没有独立菜单**：它已经收进**账户卡片上的「对账」按钮**，点进去是该账户专属的
@@ -289,6 +334,8 @@ Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）�
 > 设置页的标签由 `frontend/js/app.js` 的 `SETTINGS_TABS` 声明（现 8 个，分 `config` /
 > `ledger` 两组），只有结账 / 回收站 / 凭证 / 数据库这几个标签会在切进去时额外发请求
 > （`loadSettingsTabData`）。
+> 「**标的类型**」是「币种与汇率」标签里的一张卡片（`mountSetCurrency`），不单独占一个标签 ——
+> 它管理的是买入 / 卖出那个「类型」下拉的选项来源（`instrument_kinds` 表），与币种是同一层目录。
 
 ### 附：「设置 · 数据库」的能力与约束
 
@@ -361,6 +408,24 @@ Phase 1 已落地（`a428db9`），成本与盈亏部分（Phase 2 的 B1~B3）�
 
 `frontend/js/app.js` 的 `SETTINGS_TABS`（`{t, lbl, grp}`）+ 一个 `mountSetXxx(body)` 挂载函数，
 新标签若需要额外数据就补进 `loadSettingsTabData()`。业务逻辑一律不放在前端。
+
+### 场景 G：新增一种标的类型（如 `bond`、`crypto`）
+
+**不需要改任何代码** —— 这是「标的类型目录化」的目的所在。
+
+用户在**设置 · 币种与汇率 · 标的类型**卡片里新增即可（落 `instrument_kinds` 表），
+买入 / 卖出的类型下拉、持仓页的类型筛选、流水的类型徽标都会立刻跟着长出来。
+
+只有两种情况才动代码：
+
+1. 想改**新建库**的默认种子 → `app/domain/catalog.py::DEFAULT_INSTRUMENT_KINDS`
+   （已存在的库不受影响，见 `seed.seed_instrument_kinds` 的「已存在一律不动」纪律）。
+2. 想给类型加**额外语义**（例如「加密币数量用更多小数位」）→ 那要碰 `domain/money.py` 与估值路径。
+
+> ⚠️ 唯一红线：**不要在别处再写一个 `kind in (...)` 集合**。
+> 「哪些类型算标的」只认 `services/balances.security_kinds()` 一处 ——
+> 这正是这条改造要消灭的东西：写死的 frozenset 加一种类型要同步好几处，
+> 漏一处不报错，只是新类型被当成现金（余额按金额算而不是数量 × 单价）。
 
 ---
 

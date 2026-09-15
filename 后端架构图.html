@@ -144,7 +144,7 @@
       <div class="box">
         <span class="tag" style="background:#0f9d6b">Browser</span>
         <h4>前端（静态资源）</h4>
-        <p><code>frontend/</code> 纯渲染、无构建。7 个一级菜单 + 设置页 8 标签，hash 路由。同源托管或 <code>window.LEDGER_API_BASE</code> 分离部署。</p>
+        <p><code>frontend/</code> 纯渲染、无构建。8 个一级菜单（总览 / 账户 / <b>持仓</b> / 流水 / 汇兑 / 分期 / 统计 / 设置）+ 设置页 8 标签，hash 路由。同源托管或 <code>window.LEDGER_API_BASE</code> 分离部署。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--routers)">Backend</span>
@@ -254,9 +254,9 @@
       <table class="tbl">
         <thead><tr><th>层</th><th>目录</th><th>关键模块（职责）</th></tr></thead>
         <tbody>
-          <tr><td><b style="color:var(--routers)">路由</b></td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水(+批量删) · installments 分期 · reconciliations 对账 · fx_rates 汇率 · journal 分录视图 · database 数据库设置 · meta 元信息 · state 状态 · taxonomy(分组/标签/对象/币种 4 子路由) · settings_stats(设置/分析/结账 3 路由)</td></tr>
-          <tr><td><b style="color:var(--services)">业务</b></td><td><code>services/</code></td><td>ledger 核心记账 · balances <b>余额唯一出口</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · serializers Decimal→浮点 · seed 基础目录 · database 驱动管理</td></tr>
-          <tr><td><b style="color:var(--domain)">纯函数</b></td><td><code>domain/</code></td><td>double_entry 构建分录 · money 金额精度 · cycles 账期 · catalog · reconciliation 对账 · analytics 统计 · installments 分期 · closing 结账 · balances 余额计算</td></tr>
+          <tr><td><b style="color:var(--routers)">路由</b></td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水(+批量删) · <b>positions 持仓读模型</b> · installments 分期 · reconciliations 对账 · fx_rates 汇率 · journal 分录视图 · database 数据库设置 · meta 元信息 · state 状态 · taxonomy(分组/标签/对象/币种/标的类型 5 子路由) · settings_stats(设置/分析/结账 3 路由)</td></tr>
+          <tr><td><b style="color:var(--services)">业务</b></td><td><code>services/</code></td><td>ledger 核心记账(含持仓腿解析) · balances <b>余额唯一出口</b>(含 <code>exclude_holdings</code>) · <b>positions 持仓聚合</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · serializers Decimal→浮点 · seed 基础目录+幂等修补 · database 驱动管理</td></tr>
+          <tr><td><b style="color:var(--domain)">纯函数</b></td><td><code>domain/</code></td><td>double_entry 构建分录 · <b>cost_basis 成本结转(wavg/fifo)</b> · money 金额精度 · cycles 账期 · catalog · reconciliation 对账 · analytics 统计 · installments 分期 · closing 结账 · balances 余额计算</td></tr>
           <tr><td><b style="color:var(--repos)">数据</b></td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库</td></tr>
           <tr><td><b style="color:var(--db)">存储</b></td><td><code>db/</code></td><td>engine <code>Database</code> 门面/轻量迁移/探测 · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
           <tr><td><b style="color:var(--core)">核心</b></td><td><code>core/</code></td><td>config <b>配置唯一入口</b>（优先级+外科式回写） · deps <b>日期解析唯一出口</b></td></tr>
@@ -300,11 +300,23 @@
         <h4><span class="ic" style="background:var(--db)"></span>多币种复式记账</h4>
         <p>每笔交易派生借贷分录，账户余额由分录反推。</p>
         <ul>
-          <li>表 <code>journal_entries</code> / <code>journal_lines</code>；10 张表统一 <code>new_id(prefix)</code></li>
-          <li>系统科目 <code>gl_income/expense/fx/equity/closing</code> 只读成组、不计入净资产</li>
+          <li>表 <code>journal_entries</code> / <code>journal_lines</code>；14 个模型 + 3 张关联表，主键统一 <code>new_id(prefix)</code> → <code>StrId</code>（<code>settings</code> / <code>currencies</code> / <code>instrument_kinds</code> / <code>period_closings</code> 用自然键）</li>
+          <li>系统科目<b>只剩 3 个</b>：<code>gl_fx</code> / <code>gl_equity</code> / <code>gl_closing</code>（<code>gl_income</code> / <code>gl_expense</code> 已退役 —— 收支两棵树自己就是汇总科目），不计入净资产</li>
           <li><code>build_journal</code>(纯函数) → <code>rebuild_journal</code>(全量重建) 挂所有写后</li>
           <li>期初入账：非零真实账户 <code>source_type="initial"</code>，对方 <code>gl_equity</code></li>
           <li>恒等式 <code>Δ净资产 = 收入 − 支出 + 汇兑损益</code></li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--domain)"></span>统一标的与持仓（没有「证券账户」）</h4>
+        <p>账户持有的不是钱，而是<b>标的的数量</b>；货币只是「价格为 1 的那种标的」（<code>Currency.kind</code>）。</p>
+        <ul>
+          <li>标的 <code>kind</code>：<code>currency</code>（现金，保留常量）或 <b><code>instrument_kinds</code> 表里的代码</b>（默认 <code>bond</code> / <code>fund</code> / <code>stock</code> / <code>future</code>，设置页可增删改）—— 旧的 <code>SECURITY_KINDS</code> 写死集合已退役，「哪些类型算标的」只认 <code>balances.security_kinds()</code> 一处</li>
+          <li>持仓科目余额是<b>数量</b> <code>qty_minor</code>（×1e8）；资金腿才是 <code>amount_minor</code></li>
+          <li>买卖只传「资金账户 + 标的」：持仓腿由 <code>ledger._resolve_instrument_account()</code> 按标的代码自动建（<code>meta_data.holding</code>，挂 <code>ROOT_ASSET</code>）</li>
+          <li>持仓科目不进账户列表 / 下拉（<code>exclude_holdings()</code>），<b>只在 <code>GET /api/positions</code> 与持仓页露出</b></li>
+          <li>成本结转 <code>domain/cost_basis.py</code>（<code>wavg</code> 默认 / <code>fifo</code>）；手续费资本化；已实现损益入 <code>inc_invest</code></li>
+          <li>🚨 成本回放顺序必须 <code>date → created_at → id</code>（同日 id 随机，否则卖出排在买入前 → 成本算 0）</li>
         </ul>
       </div>
       <div class="sub">
@@ -367,17 +379,16 @@
     <div class="card">
       <h4 style="margin:0 0 12px;font-size:14px">系统科目（借贷中转，不计入净资产）</h4>
       <div class="sysacc">
-        <div class="a"><div class="n">gl_income</div><div class="d">收入汇总科目</div></div>
-        <div class="a"><div class="n">gl_expense</div><div class="d">支出汇总科目</div></div>
-        <div class="a"><div class="n">gl_fx</div><div class="d">汇兑损益科目</div></div>
-        <div class="a"><div class="n">gl_equity</div><div class="d">权益 / 期初对方</div></div>
-        <div class="a"><div class="n">gl_closing</div><div class="d">月末结转科目</div></div>
+        <div class="a"><div class="n">gl_fx</div><div class="d">汇兑损益（<b>只认 exchange 来源</b>，买卖不生成）</div></div>
+        <div class="a"><div class="n">gl_equity</div><div class="d">期初权益 / 期初对方</div></div>
+        <div class="a"><div class="n">gl_closing</div><div class="d">月末结转损益</div></div>
       </div>
-      <h4 style="margin:20px 0 12px;font-size:14px">核心表（部分）</h4>
+      <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted)">仅此 3 个。<code>gl_income</code> / <code>gl_expense</code> 已在「分类 = 账户」改造中退役：收入 / 支出两棵树的根科目（<code>root_income</code> / <code>root_expense</code>）本身就承担汇总职责，再留这两个会把每笔收入记两遍 —— 而且试算平衡照样平、不报错。</p>
+      <h4 style="margin:20px 0 12px;font-size:14px">核心表（部分，共 16 张）</h4>
       <table class="tbl">
         <thead><tr><th>表</th><th>作用</th></tr></thead>
         <tbody>
-          <tr><td><code>accounts</code></td><td>真实账户 + 系统科目（nature 区分资产/负债/权益/收入/支出/fx）</td></tr>
+          <tr><td><code>accounts</code></td><td>真实账户 + <b>持仓科目</b> + 系统科目（nature 区分资产/负债/权益/收入/支出/fx）；持仓科目靠 <code>meta_data.holding</code> 识别</td></tr>
           <tr><td><code>transactions</code></td><td>流水主表，含 <code>deleted_at</code>/<code>reconciled_at</code> 轻量补列</td></tr>
           <tr><td><code>journal_entries</code> / <code>journal_lines</code></td><td>复式记账分录与借贷行</td></tr>
           <tr><td><code>fx_rates</code></td><td>日表中间价，汇率唯一真相源</td></tr>
@@ -400,6 +411,7 @@
           <tr><th>配置优先级</th><td>代码默认值 → <code>backend/config.yaml</code> → 环境变量（<code>LEDGER_DB_URL/DRIVER/HOST/PORT/ECHO/CONFIG_PATH</code>）</td></tr>
           <tr><th>端口</th><td>默认 8000，可 <code>LEDGER_PORT</code> / <code>config.yaml</code> 覆盖（当前运行实例 8877）</td></tr>
           <tr><th>CORS</th><td><code>allow_origins = settings.cors_origins</code>（默认 <code>*</code>），本地可分离部署前端</td></tr>
+          <tr><th>提交时机</th><td><b><code>SessionCommitMiddleware</code></b>：把请求级会话的提交从「响应发出之后」提前到「响应体发出之前」——否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据</td></tr>
           <tr><th>配置回写</th><td><code>write_driver()</code> 外科式只改 <code>driver</code> 一行，原子写 + 回读校验；被环境变量接管时禁用切换</td></tr>
         </tbody>
       </table>
@@ -415,6 +427,7 @@
     <div class="guard"><b>汇率</b>：唯一真相源 = <code>fx_rates</code> 日表中间价；退回 <code>Currency.rate</code> 会静默口径分叉。</div>
     <div class="guard"><b>软删除</b>：统一 <code>deleted_at</code> + <code>BaseRepository.scope()</code>；裸 SQL 不吃 scope；<code>batch-purge</code> 才真删且不可逆。</div>
     <div class="guard"><b>余额</b>：唯一出口 = <code>services/balances.py</code>（含 up_to 历史口径）；净资产在其内部跳过系统科目。</div>
+    <div class="guard"><b>持仓口径</b>：没有「证券账户」—— 持仓腿由后端按标的代码自动维护（<code>meta_data.holding</code>），不进账户列表 / 下拉；但<b>净资产 / 估值 / 科目树仍按全量账户算</b>，漏了会凭空少一块且不报错。「哪些算账户」的唯一出口 = <code>balances.exclude_holdings()</code>。</div>
     <div class="guard"><b>日期</b>：解析唯一出口 = <code>core.deps.parse_date</code>（非法抛 400）；唯一例外 <code>ledger._to_date(strict=False)</code> 只服务脏日期导入。</div>
     <div class="guard"><b>多库</b>：切换只改配置，本进程不换库；新方言 = 继承 <code>DatabaseBackend</code> + 注册 <code>build_backend()</code>。</div>
     <div class="guard"><b>列表接口</b>：裸查询参数必须 <code>Query(alias="xxxYyy")</code>；写成 <code>account_id</code> 会被 FastAPI 静默忽略，返回全量不报错。</div>

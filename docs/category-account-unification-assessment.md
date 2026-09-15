@@ -489,7 +489,7 @@ const isLiability = a => !!(a && accountType(a) && accountType(a).liab);
 | 现存缺陷 | 未评估 | **新增 §7.4（N1/N2/N3）**，含 5 处死链 |
 | 冒烟断言计数 | 374 | 实测 **374 项通过 / 0 失败**（临时库基线）；静态 `check(` 仅 234 处，差额来自循环内展开。真库跑法另有 388 口径 |
 | 行号 | 重构前 | **全部重校**（`state.py` / `accounts.py` / `analytics.py` / `reconciliations.py` / `contracts.py` 均有漂移） |
-| 接口面 | 53 路径 / 76 操作 | **未变**（实测一致；记录时值。后续标的模型整改新增 `GET /api/positions`，现为 54 / 77） |
+| 接口面 | 53 路径 / 76 操作 | **未变**（实测一致；记录时值。后续标的模型整改陆续新增 `GET /api/positions` 与 `/api/instrument-kinds`，**现为 56 / 81**） |
 | `settings_stats._parse_date` | 本地私有函数 | 已成为 `core.deps.parse_date`（路由层唯一日期解析出口） |
 
 ## 附二、一句话版本

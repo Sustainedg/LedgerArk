@@ -30,7 +30,7 @@
 | `transactions.py` | `router` | `/api/transactions` · transactions |
 | `installments.py` | `router` | `/api/installments` · installments |
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
-| `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies`**（4 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies` |
+| `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies` / `instrument_kinds`**（5 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies`、`/api/instrument-kinds` |
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
@@ -43,17 +43,20 @@
 
 ---
 
-## 接口总览（路径 54 条 / 操作 77 个）
+## 接口总览（路径 56 条 / 操作 81 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-14，确认仍为 53 / 76。**
+> **最近复核：2026-09-15，实测 56 / 81**（上一版是 54 / 77，新增了 `/api/instrument-kinds` 的 4 个操作）。
+>
+> ⚠️ **这个数只能实测**，不要从别处推算 —— 这里曾长期挂着错值（288 / 276 / 470 / 501 都出现过）。
+> 临时库起服务跑一遍 + `curl /openapi.json` 是最省事的复核方式。
 
 ### meta · 元数据
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/meta` | 静态目录与预设（账户类型/交易类型/分类/币种等，供前端渲染下拉框） |
+| GET | `/api/meta` | 目录与预设（账户类型/交易类型/分类等，供前端渲染下拉框）。其中 **`instrumentKinds`** = 现金 + 标的类型目录（新增标的的类型下拉）、**`securityKinds`** = 只去掉现金的可交易类型（「记一笔 · 买入」那个「类型」下拉）—— 两者都由 `domain.catalog.kind_options()` / `security_kind_options()` 现读 `instrument_kinds` 表生成。前端不再自己按 `kind !== 'currency'` 过滤。**类型可在设置页增删改，所以每次请求都要现读，不能缓存** |
 | GET | `/api/meta/cycle-preview` | 账单周期预览（账户表单即时反馈） |
 | GET | `/api/meta/fx-preview` | 兑币折算预览（入参 `amount`/`toAmount`；返回折本位币与 `fxGain`，正=收益负=损失；汇率与落库口径同一批函数） |
 | GET | `/api/health` | 健康检查（含数据库方言信息） |
@@ -74,15 +77,20 @@
 
 ### accounts · 账户
 
+> 这一组是**资金账户**的口径：列表与详情里的「余额」都按 `services/balances.exclude_holdings()`
+> 过滤后的集合给出 —— 后端按标的自动维护的**持仓科目**不在其中（它们只在 `/api/positions` 出现）。
+> 但 `GET /api/accounts/{id}` 仍**可以**按 id 取到持仓科目（持仓页与试算平衡表靠它），
+> 而 `DELETE /api/accounts/{id}` 对持仓科目一律 400（用户不该手工删掉一条持仓腿）。
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/accounts` | 列表（含余额） |
-| GET | `/api/accounts/{id}` | 详情（含周期与使用统计） |
+| GET | `/api/accounts` | 列表（含余额；**不含持仓科目**） |
+| GET | `/api/accounts/{id}` | 详情（含周期与使用统计；持仓科目也可按 id 取） |
 | GET | `/api/accounts/{id}/statement` | 指定日期的账面余额与账单周期 |
 | GET | `/api/accounts/{id}/recon-board` | **账户对账页**数据源（`on` 锚点日期，缺省今天）：周期 + 收支汇总 + 期初 / 期末余额 + 逐笔清单 + 本期对账记录 |
 | POST | `/api/accounts` | 新增（201） |
 | PATCH | `/api/accounts/{id}` | 修改 |
-| DELETE | `/api/accounts/{id}` | 删除（关联流水保留但解除关联） |
+| DELETE | `/api/accounts/{id}` | 删除（关联流水保留但解除关联）；**持仓科目 400** |
 | POST | `/api/accounts/{id}/archive` | 切换归档状态 |
 
 ### transactions · 流水
@@ -101,6 +109,17 @@
 
 > ⚠️ `/trash` 与 `/batch-*` **必须声明在 `/{tx_id}` 之前**，否则 `trash` 会被当成
 > 流水 id 匹配到详情路由，静默返回 404。
+
+> 🚨 **买入 / 卖出的入参形状与其他类型不同**：只收 `accountId`（**资金账户** ——
+> 买入的付款方 / 卖出的收款方）+ `instrument`（**标的代码，可手输**）+ `qty` / `price` / `amount`。
+> **没有 `toAccountId`**：另一条腿是后端按标的代码解析出来的持仓科目
+> （`ledger._resolve_instrument_account`），`toAccountId` 传了也会被忽略。
+> 手输的代码若还没注册，另需 `instrumentKind`（类型代码）+ `instrumentName`（名称），
+> 由 `ledger.register_instrument` 在**同一事务**里当场建档；已注册标的则这两个字段被忽略（以注册表为准）。
+> 回参里用 **`fundAccountId`** 表达资金腿（卖出那笔的 `accountId` 存的是持仓科目，
+> 渲染层不该去猜哪条腿是钱），用 **`instrument`** 表达标的。
+> 编辑一笔卖出时后端会先把资金腿还原再交给 `_prepare_transaction` ——
+> 否则会被「请选择资金账户」挡下（400）。
 
 ### installments · 分期
 
@@ -135,13 +154,29 @@
 
 ### taxonomy · 基础目录
 
-`groups` / `tags` / `parties` / `currencies` **四套 CRUD 形状完全一致**，
+`groups` / `tags` / `parties` / `currencies` / `instrument_kinds` **五套 CRUD 形状一致**，
 每套都是 `GET` 列表 / `POST` 新增 / `PATCH` 修改 / `DELETE` 删除。
 
-实现是**手写的 16 个端点**而不是工厂生成：FastAPI 靠函数签名产出 OpenAPI 与入参校验，
-工厂闭包会把签名退化成 `**kwargs`，接口文档与校验都会失真。形状统一靠这四段代码
-彼此对齐来维持 —— 改动其中一组时，请顺带看另外三组。
-列表接口会附带使用次数，删除时自动解除各处引用。
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/instrument-kinds` | 标的类型目录，按 `sort` 升序，每项附 `usageCount`（有多少只标的正在用它） |
+| POST | `/api/instrument-kinds` | 新增（201）。`code` 是**人类可读的主键**（`bond`/`fund`/…，`^[a-z][a-z0-9_]{0,15}$`），重复 400；保留代码 `currency` 不可新增 |
+| PATCH | `/api/instrument-kinds/{code}` | 只改 `name` / `sort`。**不收 `code`** —— 改代码会让引用它的标的失去类型（与 `CurrencyPatch` 同一约定） |
+| DELETE | `/api/instrument-kinds/{code}` | 删除。**仍有标的在用则 400**（`usageCount > 0`），不存在 404 |
+
+> 这张表是「标的类型」的**唯一真相源**：`/api/meta` 每次现读它，`currencies.kind` 与
+> `transactions.kind` 存的就是这里的 `code`。此前类型是写死在 `domain/catalog.py` 的
+> frozenset，加一种类型（期货当年就是这样）要在好几处同步，漏一处不报错、只是新类型被当成现金 —— 静默退化。
+> 现在加类型只需在设置页点一下，不碰代码。
+>
+> ⚠️ 保留类型 **`currency`（现金）不在这张表里**，也不允许增删改：资金账户认币种、
+> 汇率中间价、收支流水全挂在它上面，它是结构性常量（`catalog.CURRENCY_KIND`）。
+
+实现是**手写的 20 个端点**而不是工厂生成：FastAPI 靠函数签名产出 OpenAPI 与入参校验，
+工厂闭包会把签名退化成 `**kwargs`，接口文档与校验都会失真。形状统一靠这几段代码
+彼此对齐来维持 —— 改动其中一组时，请顺带看另外几组。
+列表接口会附带使用次数，删除时自动解除各处引用（`instrument_kinds` 例外：**有引用就拒绝删**，
+因为改类型会静默改写历史流水的归类，宁可让用户先撤引用）。
 
 ### settings_stats · 设置与统计
 
@@ -157,7 +192,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/positions` | 按标的聚合的持仓读模型：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / 未配价标的。数字全由 `services/positions.py` 算好，前端只渲染 |
+| GET | `/api/positions` | 按标的聚合的持仓读模型：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价）。**没配过价的标的市值按持仓成本价兜底**（未实现损益为 0），同时在 `unpricedInstruments` 里列出，供界面提示「按成本价估算」。数字全由 `services/positions.py` 算好，前端只渲染。**没有流水的持仓科目不返回**（改了标的代码后原标的整行消失，不留「已清仓」幽灵） |
 
 ### closings · 月末结账
 
@@ -236,5 +271,6 @@
 | 加一个「表单边填边看」的预览接口 | 照 `cycle-preview` / `fx-preview` 的样子做成 `GET`，**不落库**，且必须复用落库路径上的同一批函数，保证预览口径 = 落库口径 |
 | 加一个会改配置 / 换库的接口 | 照 `database.py`：独立的 `APIRouter(prefix=...)`，探测类接口永远 200 + `ok` 字段，破坏性接口必须带 `confirm` 闸 |
 | 加一个新模块文件 | 建文件后**必须**去 `app/main.py` 的 `include_router` 列表登记 |
+| 加一种**标的类型** | **不用改代码**：设置页「标的类型」卡片增删改即可（写进 `instrument_kinds` 表）。只有要改**默认种子**才动 `domain/catalog.DEFAULT_INSTRUMENT_KINDS`（只影响新建库） |
 | 改返回结构 | 优先改 `services/serializers.py`，不要在路由里手搓字典 |
-| 接口 404 | 检查 `main.py` 是否漏挂（尤其 `taxonomy` / `settings_stats` 这类多 router 模块） |
+| 接口 404 | 检查 `main.py` 是否漏挂（尤其 `taxonomy` / `settings_stats` 这类多 router 模块，现在是 5 个 / 3 个） |
