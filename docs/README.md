@@ -19,6 +19,8 @@
 | [instrument-model-assessment.md](instrument-model-assessment.md) | 「统一标的 / 持仓」模型（货币 = 价格为 1 的标的）可行性评估 | **Phase 1 已落地**（`a428db9`）：标的 `kind`、数量 `qty_minor`、买入 / 卖出、净资产按「数量 × 单价」估值。**Phase 2 的成本与盈亏部分已落地**：`domain/cost_basis.py` 多方法成本结转、手续费资本化、已实现损益入 `inc_invest`、`GET /api/positions` + **前端持仓页 `#/positions`**。另完成「**标的类型目录化**」（写死的 `SECURITY_KINDS` 退役 → `instrument_kinds` 表，设置页可增删改）。剩余：Phase 3（行情源） |
 | [category-account-unification-assessment.md](category-account-unification-assessment.md) | 「分类 = 账户」（5 类：收入/支出/资产/负债/权益）可行性评估 | **已落地**（`efc6e5a`） |
 | [instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md) | **标的模型体检报告**：现状盘点、9 条问题（G1~G9，含 3 条 P0 静默算错）、三阶段整改方向、动手前必须先定的 3 个语义决策、防回归断言清单 | **阶段 A+B 已落地**：G1/G2/G3/G4/G5/G6/G7/G9 已整改（成本口径 + 手续费资本化 + 损益入 `inc_invest` + 超卖校验 + 估值收口 + **持仓视图前端**），含非退化数据的冒烟 §7g；另完成「**去除证券账户**」（持仓科目后端自动维护，用户侧只有资金账户 + 标的）与「**标的类型目录化**」（类型改为可配置目录表 + CRUD 接口，G4 的证券判定再收一步到单一出口）。剩余 G8（行情源） |
+| [modular-architecture-feasibility.md](modular-architecture-feasibility.md) | 后端三层模块化拆分（core / modules / shared）可行性评估 | **后端 Phase 1 已落地**（`50a514f` + `7089738`）：`analytics`/`installments`/`reconciliation`/`catalog`(个人部分)/`seed`(个人部分) 已物理迁至 `modules/personal/`，10 处 import 已改指、无 shim 残留。Phase 2（服务层拆分）、Phase 3（扩展点简化 + import-linter）未开始 |
+| [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | **前端模块化可行性评估**：4595 行 `app.js` 的拆分方案 | **评估完成，未动工**。结论：按「层」拆（core/ui/views）**必要**；照搬后端建 `modules/personal/` **不必要**（动机错配——前端无可复用内核、无第二业务场景）。前置条件是先补前端冒烟测试（当前**零测试** vs 后端 604 断言） |
 
 ### 功能层文档（每层一个 README）
 
