@@ -49,7 +49,7 @@
 <div id="toast"></div>
 
 <!-- 前端只做渲染：全部数据经 REST 接口从后端获取 -->
-<script src="js/api.js"></script>
-<script src="js/app.js"></script>
+<!-- 原生 ES Module（无构建步骤）：入口 js/app.js，按 core / ui / views / forms 分层 -->
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
