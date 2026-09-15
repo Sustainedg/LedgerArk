@@ -11,7 +11,14 @@ from collections import OrderedDict
 from decimal import Decimal
 from typing import Mapping, Sequence
 
-from .balances import EXPENSE, INCOME, TRANSFER, WORTH_NATURES, is_liability_nature
+from .balances import (
+    EXPENSE,
+    INCOME,
+    TRANSFER,
+    WORTH_NATURES,
+    is_holding_account,
+    is_liability_nature,
+)
 from .cycles import make_date
 from .money import convert, from_minor, round2
 
@@ -264,13 +271,17 @@ def ranked_breakdown(
 def _worth_leaves(accounts: Sequence) -> list:
     """统计页的取数集合：**未归档、非系统、资产 / 负债类、且必须是叶子**。
 
-    四条一起过滤，少任何一条都会让结构图悄悄错（而且不报错）：
+    五条一起过滤，少任何一条都会让结构图悄悄错（而且不报错）：
 
     * 剔 system —— 它们是分录对手方，不是用户持有的资产；
     * 剔 income / expense / equity —— 「分类 = 账户」之后，分类科目也有余额了，
       不剔会把结构图和结余 Cockpit 图撑爆，并且和净资产口径打架；
     * 剔非叶子 —— 树模型特有：``资产 → 流动资产 → 招行`` 这条链上的每一层
-      都带着同一笔钱，全算进来就是重复计数。
+      都带着同一笔钱，全算进来就是重复计数；
+    * 剔**标的持仓科目** —— 它们是后端按标的自动维护的（``meta_data.holding``），
+      用户在账户页看不到也管不着。留着会让结构图/币种分布凭空多出
+      「600519 / 未分组」这种条目，而账户页里根本没有这个账户。
+      注意这与净资产不同：净资产**必须**算上持仓科目，那才是用户的资产。
     """
     from .hierarchy import leaf_ids
 
@@ -281,6 +292,7 @@ def _worth_leaves(accounts: Sequence) -> list:
         and not getattr(a, "is_system", False)
         and (a.nature or "") in WORTH_NATURES
         and a.id in leaves
+        and not is_holding_account(a)
     ]
 
 

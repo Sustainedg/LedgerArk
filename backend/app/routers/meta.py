@@ -25,18 +25,28 @@ router = APIRouter(prefix="/api", tags=["meta"])
 
 @router.get("/meta", summary="静态目录与预设")
 def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
-    """静态目录 + **由科目树反合成的分类下拉**。
+    """静态目录 + **由科目树反合成的分类下拉** + **可自定义的标的类型目录**。
 
     ``categories`` 不再下发常量表 —— 分类已经是可以增删、可以嵌套的账户了，
     继续下发写死的两层预设会立刻变成第二个真相源（新建的分类不出现、
     删掉的分类还在下拉里招手）。形状沿用 ``{v, lbl, ic}`` 旧契约，
     额外附 ``depth`` / ``disabled``；老前端忽略它们也能跑，只是不缩进。
+
+    ``instrumentKinds`` / ``securityKinds`` 也不再有常量来源：类型的唯一真相源是
+    ``instrument_kinds`` 表（设置页可增删改），这里每次请求现读。
     """
+    kinds = repos.instrument_kinds.list()
     return {
         "version": STATE_VERSION,
         "accountTypes": catalog.ACCOUNT_TYPES,
         "transactionTypes": catalog.TRANSACTION_TYPES,
-        "instrumentKinds": catalog.INSTRUMENT_KINDS,
+        #: 任意标的类型的下拉选项（**含现金**）：给「新增标的」表单用 ——
+        #: 它既能建货币标的也能建证券标的，所以必须带 currency 这一项。
+        "instrumentKinds": catalog.kind_options(kinds),
+        #: 买入 / 卖出表单那个「类型」下拉的选项：**只列可交易标的**（不含现金）。
+        #: 与 ``instrumentKinds`` 同源，前端不再自己按 ``kind !== 'currency'``
+        #: 过滤 —— 那种平行实现，加一种标的类型就会漏一处。
+        "securityKinds": catalog.security_kind_options(kinds),
         "categories": category_presets(repos.accounts.list()),
         "tagColors": catalog.TAG_COLORS,
         "accentPresets": catalog.ACCENT_PRESETS,

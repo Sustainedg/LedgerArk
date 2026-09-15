@@ -45,6 +45,11 @@ class DialectCapabilities:
     supports_returning: bool = True
     supports_upsert: bool = True
     supports_schema: bool = False
+    #: 是否支持 ``ALTER TABLE ... ALTER COLUMN ... TYPE ...``（就地改列宽 / 改类型）。
+    #: SQLite **不支持**，而它恰好也不强制 VARCHAR 长度，所以「放宽标的代码列宽」
+    #: 这件事在 SQLite 上是天然成立的；PostgreSQL 会严格拒绝超长值，
+    #: 必须靠 ``db/engine.py::sync_schema`` 的列宽对齐补上（见 ``LIGHT_WIDTHS``）。
+    supports_alter_column_type: bool = False
     #: 单条 INSERT 允许的最大绑定参数个数，用于批量写入分片
     max_bind_params: int = 30000
 
@@ -88,6 +93,8 @@ class DatabaseBackend(ABC):
                 "returning": self.capabilities.supports_returning,
                 "upsert": self.capabilities.supports_upsert,
                 "schema": self.capabilities.supports_schema,
+                # 新增位：老字段一律保留，只加不改（设置页的「数据库」标签在读它）
+                "alterColumnType": self.capabilities.supports_alter_column_type,
             },
         }
 
@@ -151,6 +158,9 @@ class PostgresBackend(DatabaseBackend):
         supports_returning=True,
         supports_upsert=True,
         supports_schema=True,
+        # 唯一的「就地改列宽」方言。SQLite 那条路走不通（不支持 ALTER COLUMN TYPE），
+        # 但它不强制长度，所以两边都不需要重建表。
+        supports_alter_column_type=True,
         max_bind_params=32000,
     )
 

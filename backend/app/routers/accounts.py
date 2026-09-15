@@ -26,12 +26,16 @@ def _with_balances(repos: Repositories) -> list[dict]:
     # 证券判定与「余额 → 本位币金额」都走唯一出口（services.balances），
     # 这里不再自己写三元判断 —— 抄错一次就是一次静默算错（G4）
     codes = balances_service.security_codes(repos)
-    rates = balances_service.fx_service.mid_rate_map(repos)
+    # 估值单价走唯一出口（行情 → 建档价 → 证券的成本价兜底 → 1），
+    # 别再自己调 fx.mid_rate_map，两套取价链必然对不上账
+    rates = balances_service.valuation_price_map(repos, accounts=accounts)
     values = balances_service.account_values(accounts, balances, rates, codes)
     tree = tree_of(accounts)
+    # 账户列表 = 用户自己的账户。**标的持仓科目**（后端按标的自动维护的那些）
+    # 不在这里出现：用户既创建不了也选不中，露出来只会和持仓页重复一遍。
     return [
         account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree)
-        for a in accounts
+        for a in balances_service.exclude_holdings(accounts)
     ]
 
 
@@ -51,7 +55,7 @@ def list_accounts(
 def get_account(account_id: str, repos: Repositories = Depends(get_repos)) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
     codes = balances_service.security_codes(repos)
-    rates = balances_service.fx_service.mid_rate_map(repos)
+    rates = balances_service.valuation_price_map(repos)
     bal_minor = balances_service.balance_of(repos, account.id)
     data = account_out(
         account,

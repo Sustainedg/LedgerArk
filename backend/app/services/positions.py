@@ -7,7 +7,8 @@
 ======================  ==============================================
 数量                     交易法 ``domain.balances.compute_balances_minor``
 成本                     ``domain.cost_basis``（方法取设置项 ``cost_method``）
-市价                     汇率 / 单价表（``services.fx.mid_rate_map``）
+市价                     ``services.balances.valuation_price_map``（唯一出口；
+                         行情 → 建档价 → **成本价兜底** → 1）
 数量 → 市值               ``services.balances.account_value``（唯一出口）
 ======================  ==============================================
 
@@ -24,12 +25,11 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 
 from ..domain import cost_basis
-from ..domain.balances import SELL, WORTH_NATURES
+from ..domain.balances import BUY, SELL, WORTH_NATURES
 from ..domain.hierarchy import leaf_ids
 from ..domain.money import from_micro, from_minor, from_qty_minor
 from ..repositories.repos import Repositories
 from . import balances as balances_service
-from . import fx as fx_service
 
 ZERO = Decimal("0")
 #: 持仓均价的展示精度（6 位小数，与汇率精度一致）
@@ -37,10 +37,12 @@ AVG_Q = Decimal("0.000001")
 
 
 def cost_method(repos: Repositories) -> str:
-    """当前生效的持仓成本结转方法（设置项 ``cost_method``，默认移动加权平均）。"""
-    return cost_basis.normalize_method(
-        getattr(repos.settings.get_singleton(), "cost_method", None)
-    )
+    """当前生效的持仓成本结转方法（设置项 ``cost_method``，默认移动加权平均）。
+
+    实现在 :func:`services.balances.cost_method` —— 估值那边也要用它算成本价兜底，
+    两处各写一遍迟早漂移。这里保留同名转发，免得调用方改 import。
+    """
+    return balances_service.cost_method(repos)
 
 
 def sell_costs(repos: Repositories) -> dict[str, int]:
@@ -90,15 +92,30 @@ def realized_pnl(
 def positions(repos: Repositories) -> dict:
     """按标的汇总的持仓表（含未实现与已实现损益）。
 
-    「是不是持仓账户」的判据与资金账户口径一致：非系统科目 + ``nature`` 属于
-    ``WORTH_NATURES`` + **叶子** + 币种是证券标的。少了任何一条都会把收支科目
-    或父科目算成一只持仓。
+    数据源是**标的持仓科目**：一个标的恰好一个（由
+    ``ledger._resolve_instrument_account`` 按标的代码自动维护），所以这里的
+    每一行也就是「一只票的持仓」。这些科目不出现在账户页 / 账户下拉里
+    （``services.balances.exclude_holdings``），本接口就是它们唯一的展示出口。
+
+    「是不是持仓」的判据与账户口径的一致，但顺序反过来了：这里**只认**
+    非系统科目 + ``nature`` 属于 ``WORTH_NATURES`` + **叶子** + 币种是证券标的。
+    少了任何一条都会把收支科目或父科目算成一只持仓。
+
+    **孤儿持仓不展示**：编辑流水把标的代码改掉之后，旧代码的持仓科目还在
+    （科目由后端按代码自动建，改代码不会去动它），数量归零却仍占一行
+    「已清仓」。判据是「这个代码下还有没有买卖流水」——没有流水，且数量 /
+    剩余成本 / 已实现损益全为 0 的，就是孤儿，跳过。**真·清仓（买过卖过、
+    现在数量为 0）有流水，因此保留**：它的已实现损益是用户要看的信息。
     """
     accounts = repos.accounts.list()
     txs = repos.transactions.list()
     method = cost_method(repos)
     codes = balances_service.security_codes(repos)
-    rates = fx_service.mid_rate_map(repos)
+    # 取价走唯一出口：行情 → 建档价 → **成本价兜底**（没配价的标的未实现损益为 0，
+    # 而不是按单价 1 把 1000 股算成 1000 元）
+    rates = balances_service.valuation_price_map(
+        repos, accounts=accounts, transactions=txs
+    )
     unpriced = balances_service.unpriced_security_codes(repos)
     instruments = {c.code: c for c in repos.currencies.list()}
 
@@ -107,14 +124,22 @@ def positions(repos: Repositories) -> dict:
     leaves = leaf_ids(accounts)
     info = {a.id: a for a in accounts}
 
-    # 已实现损益按**标的代码**聚合：同一只票可能开在两个证券账户里
+    # 已实现损益按**标的代码**聚合：标的代码取流水自己的 ``instrument``
+    # （权威来源），老数据没有它才退回「持仓科目的币种」。
     costs = cost_basis.sell_costs(txs, method=method)
     realized: dict[str, Decimal] = {}
+    #: 有过买卖流水的标的代码 —— 「这个代码下面到底还有没有账」的唯一判据。
+    #: 老数据没有 ``instrument`` 的由 ``seed.backfill_trade_instruments`` 回填。
+    traded_codes: set[str] = set()
     for tx in txs:
+        acc = info.get(tx.account_id)
+        code = (tx.instrument or "").strip().upper() or (
+            (acc.currency or "").upper() if acc else ""
+        )
+        if tx.type in (BUY, SELL) and code:
+            traded_codes.add(code)
         if tx.type != SELL or tx.id not in costs:
             continue
-        acc = info.get(tx.account_id)
-        code = acc.currency if acc else ""
         pnl = from_minor(int(tx.base_amount_minor or 0) - int(costs[tx.id]))
         realized[code] = realized.get(code, ZERO) + pnl
 
@@ -130,12 +155,29 @@ def positions(repos: Repositories) -> dict:
         qty_minor = int(balances.get(acc.id, 0))
         qty = from_qty_minor(qty_minor)
         cost = from_minor(held.get("costMinor", 0))
+        realized_total = realized.get(acc.currency, ZERO)
+
+        #: **改标的代码会把旧代码变成孤儿**：那笔流水已经改挂到新代码下，
+        #: 旧代码的持仓科目还在但数量归零，于是持仓页永远留一行「已清仓」——
+        #: 用户看到的是「我明明改掉了，它怎么还在」。判据是「这个代码下还有没有
+        #: 买卖流水」：没有流水且数量 / 成本 / 已实现损益全为 0 的，就是孤儿，不展示。
+        #: **真·清仓（买过卖过、现在数量为 0）有流水，靠这条保住** —— 它的已实现
+        #: 损益是用户要看的信息，不能一刀切按数量过滤掉。
+        if (
+            acc.currency.upper() not in traded_codes
+            and qty == 0
+            and cost == ZERO
+            and realized_total == ZERO
+        ):
+            continue
+
         # 市值走唯一出口（数量 × 单价），不自算
         market = balances_service.account_value(acc, qty_minor, rates, codes)
         instrument = instruments.get(acc.currency)
         items.append({
+            #: 承载这只持仓的科目 id（后端自动维护）。留着是为了让「持仓 → 对账口径」
+            #: 这类排查有据可查，前端渲染不需要它。
             "accountId": acc.id,
-            "accountName": acc.name,
             "code": acc.currency,
             "name": instrument.name if instrument else acc.currency,
             "kind": instrument.kind if instrument else "",
@@ -145,9 +187,10 @@ def positions(repos: Repositories) -> dict:
             "price": from_micro(rates.get(acc.currency, 1_000_000)),
             "marketValue": market,
             "unrealized": market - cost,
-            "realized": realized.get(acc.currency, ZERO),
+            "realized": realized_total,
             "oversoldQty": from_qty_minor(held.get("oversoldMinor", 0)),
-            #: 该标的还没配价 —— 市值是按兜底单价 1 算出来的，界面必须提示
+            #: 该标的没手工配过价 —— 市值是按**持仓成本价**兜底的（未实现损益为 0）。
+            #: 界面要标出来，用户才知道该去补一个真实行情。
             "priced": acc.currency not in unpriced,
         })
 

@@ -9,12 +9,14 @@ from typing import Any, Sequence
 
 from sqlalchemy import delete, func, or_, select, update
 
+from ..domain.catalog import HOLDING_FLAG
 from ..db.models import (
     Account,
     AccountGroup,
     Currency,
     FxRate,
     Installment,
+    InstrumentKind,
     JournalEntry,
     JournalLine,
     Party,
@@ -94,9 +96,48 @@ class CurrencyRepository(BaseRepository):
     default_order = "code"
 
     def codes_in_use(self) -> set[str]:
-        """被账户或流水引用的币种代码。"""
+        """仍被引用的币种 / 标的代码 —— 删除前的唯一判据。
+
+        两条路径各有一个容易踩空的点，**两边都写全才对**：
+
+        * **账户**：``meta_data.holding`` 标记出来的**持仓科目按「有没有分录行」分开看**。
+          它是后端按标的代码自动维护的影子行（随买卖生灭，见
+          ``services.ledger._resolve_instrument_account``）。用户把一笔买入的标的
+          从 ``600519`` 改成 ``SH.600519`` 之后，旧代码下的科目就变成一个**看不见、
+          也没余额的孤儿**（一条分录行都不剩），把它算成引用会让「我明明已经没有这只票的
+          任何流水」的用户永远删不掉这只标的。孤儿由
+          ``services.seed.retire_orphan_holdings`` 回收，这里是同一口径的第二重保险 ——
+          就算哪次回收没跑到，也不该由用户承担。**还挂着分录行的持仓科目照旧算引用**：
+          那说明它真有仓位（或期初），删掉标的会让一条有余额的科目失去单位。
+        * **流水**：``currency`` 与 ``instrument`` **都要数**。买卖流水的 ``currency``
+          是资金账户的本币，真正指着标的的是 ``instrument`` —— 少了后半句，
+          上面剔掉持仓科目之后，「还有流水在买 / 卖」的标的也会变成可以删。
+
+        最后一个刻意的取舍：**行数不滤回收站**（``deleted_at``）。软删的流水随时
+        能被恢复，恢复之后它又是活引用；回收孤儿用的是同一条判据，两边必须同源，
+        否则会出现「流水在回收站 ⇒ 科目不回收、但代码判成没人用」的悬空引用。
+        要彻底删，先清空回收站。
+        """
         used: set[str] = set()
-        for model, col in ((Account, Account.currency), (Transaction, Transaction.currency)):
+        #: 一次取三列就够了（id 用于跟分录行对齐），不必把整行 ORM 对象拉回来
+        rows = self.session.execute(
+            select(Account.id, Account.currency, Account.meta_data)
+        ).all()
+        holding_ids: set[str] = set()
+        for acc_id, currency, meta in rows:
+            if not currency:
+                continue
+            if (meta or {}).get(HOLDING_FLAG):
+                holding_ids.add(acc_id)
+            else:
+                used.add(currency)
+        if holding_ids:
+            lined = set(self.session.execute(
+                select(JournalLine.account_id)
+                .where(JournalLine.account_id.in_(list(holding_ids)))
+            ).scalars().all())
+            used.update(c for i, c, _ in rows if i in lined and c)
+        for col in (Transaction.currency, Transaction.instrument):
             used.update(
                 c for c in self.session.execute(select(col).distinct()).scalars().all() if c
             )
@@ -115,6 +156,33 @@ class CurrencyRepository(BaseRepository):
 class AccountGroupRepository(BaseRepository):
     model = AccountGroup
     default_order = "sort"
+
+
+# ------------------------------------------------------------------
+# 标的类型（可自定义目录）
+# ------------------------------------------------------------------
+class InstrumentKindRepository(BaseRepository):
+    """「标的类型」目录（债券 / 基金 / 股票 / 期货 …）。
+
+    硬删（与币种 / 标签一致），删之前由服务层校验「没有标的在用这个类型」——
+    软删在这里没有意义：类型不是一个可恢复的实体，留一行隐形的记录只会让
+    ``security_kinds()`` 多一个不该出现的代码。
+    """
+
+    model = InstrumentKind
+    default_order = "sort"
+
+    def usage_counts(self) -> dict[str, int]:
+        """每个类型被多少只**标的**在用（删除前的前置校验 + 设置页展示）。
+
+        只数 ``currencies``：流水上的 ``transactions.kind`` 是**历史快照**
+        （它记的是当时那一笔的类型），不构成「这个类型还在被使用」——
+        否则删掉一个不再有标的的类型会被永远拦住。
+        """
+        rows = self.session.execute(
+            select(Currency.kind, func.count()).group_by(Currency.kind)
+        ).all()
+        return {kind: int(cnt) for kind, cnt in rows if kind}
 
 
 # ------------------------------------------------------------------
@@ -619,6 +687,7 @@ class Repositories:
         self.session = session
         self.settings = SettingRepository(session, database)
         self.currencies = CurrencyRepository(session, database)
+        self.instrument_kinds = InstrumentKindRepository(session, database)
         self.groups = AccountGroupRepository(session, database)
         self.accounts = AccountRepository(session, database)
         self.tags = TagRepository(session, database)
@@ -638,6 +707,7 @@ __all__ = [
     "Repositories",
     "SettingRepository",
     "CurrencyRepository",
+    "InstrumentKindRepository",
     "AccountGroupRepository",
     "AccountRepository",
     "TagRepository",

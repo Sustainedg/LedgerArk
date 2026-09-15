@@ -47,8 +47,33 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "qty_minor", BigInteger()),
     # 成交单价（元 / 份，×1e6）；货币流水恒 0
     ("transactions", "price_micro", BigInteger()),
+    # 标的代码（buy / sell 专用）：持仓科目由后端按它自动维护，
+    # 用户看到的买卖流水只谈「标的」，不谈「证券账户」。老库回填见 seed。
+    # 列宽 24 = `Currency.code`，见 LIGHT_WIDTHS 的说明。
+    ("transactions", "instrument", String(24)),
+    # 标的类型（老库回填：买卖取那只标的 kind，其余回填 currency，见 seed）。
+    # 「统一标的」之后每笔流水都要能回答「动的是哪类标的」，现金类变动即 currency。
+    ("transactions", "kind", String(16)),
     # —— 持仓成本：结转方法（老库回填 wavg，见 seed.seed_reference_data）——
     ("settings", "cost_method", String(16)),
+)
+
+#: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——
+#: ``create_all()`` 整表跳过，``LIGHT_COLUMNS`` 只 ``ADD COLUMN``。
+#: 标的代码从 8 放宽到 24（支持 ``SH.600519``）正属于这类改动：老 SQLite 库
+#: 不迁也「看起来没事」（SQLite 不强制 VARCHAR 长度），一换成 PostgreSQL 就会
+#: ``value too long for type character varying(8)`` —— 是那种上线才炸的静默退化。
+#: 因此这里声明**目标列宽**，启动时只在「当前宽度更小」时执行 ``ALTER COLUMN TYPE``。
+#: SQLite 不支持该语句（也不需要，见 ``DialectCapabilities.supports_alter_column_type``）。
+LIGHT_WIDTHS: tuple[tuple[str, str, object], ...] = (
+    ("currencies", "code", String(24)),
+    ("accounts", "currency", String(24)),
+    ("transactions", "currency", String(24)),
+    ("transactions", "instrument", String(24)),
+    ("installments", "currency", String(24)),
+    ("journal_lines", "currency", String(24)),
+    ("fx_rates", "currency", String(24)),
+    ("settings", "base_currency", String(24)),
 )
 
 #: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。
@@ -124,7 +149,7 @@ class Database:
         Base.metadata.create_all(self.engine)
 
     def sync_schema(self) -> list[str]:
-        """把 ``LIGHT_COLUMNS`` / ``LIGHT_INDEXES`` 补到已存在的表上。
+        """把 ``LIGHT_COLUMNS`` / ``LIGHT_WIDTHS`` / ``LIGHT_INDEXES`` 补到已存在的表上。
 
         ``create_all()`` 遇到同名的表会整表跳过，因此「老库 + 新增列」这种升级
         路径必须靠这里兜住，否则新代码一读新列就报 no such column。
@@ -148,6 +173,30 @@ class Database:
                 conn.exec_driver_sql(ddl)
             executed.append(ddl)
             log.info("轻量迁移：%s", ddl)
+
+        # ---- 列宽对齐（仅在方言支持 ALTER COLUMN TYPE 时执行）----
+        if self.backend.capabilities.supports_alter_column_type:
+            # 上一轮可能刚 ADD COLUMN 过，取一份新的表结构再比对宽度
+            inspector = inspect(self.engine)
+            for table, column, coltype in LIGHT_WIDTHS:
+                if table not in tables:
+                    continue
+                found = {c["name"]: c for c in inspector.get_columns(table)}
+                current = found.get(column)
+                if current is None:
+                    continue  # 列还没有：由 LIGHT_COLUMNS / create_all 负责，这里不管
+                have = getattr(current["type"], "length", None)
+                want = getattr(coltype, "length", None)
+                if have is None or want is None or have >= want:
+                    continue
+                ddl = (
+                    f"ALTER TABLE {table} ALTER COLUMN {column} TYPE "
+                    f"{coltype.compile(dialect=self.engine.dialect)}"
+                )
+                with self.engine.begin() as conn:
+                    conn.exec_driver_sql(ddl)
+                executed.append(ddl)
+                log.info("轻量迁移（列宽 %s→%s）：%s", have, want, ddl)
 
         # 新加过列之后需要重新取一份表结构，索引检查才准
         inspector = inspect(self.engine)

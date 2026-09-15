@@ -60,7 +60,13 @@ def resolve_settlement_rate(
 
 
 def mid_rate_map(repos: Repositories, on_date: dt.date | None = None) -> dict[str, int]:
-    """币种 -> 本位币汇率（优先当日中间价），用于净资产与统计折算。"""
+    """币种 -> 本位币汇率（优先当日中间价）。
+
+    ⚠️ **不要直接拿它去估值**：它不认识「证券没有行情」这回事，证券会掉到
+    兜底 1e6（单价 1）。估值 / 折算一律走
+    :func:`services.balances.valuation_price_map` —— 那是唯一的取价出口，
+    多一条链就多一次「账户页与净资产对不上」的机会。
+    """
     return {
         c.code: mid_rate_micro(repos, c.code, on_date)
         for c in repos.currencies.list()

@@ -85,7 +85,8 @@ def fx_pnl_list(
 @analytics_router.get("/net-worth", summary="净资产明细")
 def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
     accounts, balances, totals = balances_service.net_worth_detail(repos)
-    rates = balances_service.fx_service.mid_rate_map(repos)
+    # 与 totals 同一条取价链（含证券的成本价兜底），否则「总额」与逐账户明细对不上
+    rates = balances_service.valuation_price_map(repos, accounts=accounts)
     codes = balances_service.security_codes(repos)
     values = balances_service.account_values(accounts, balances, rates, codes)
 

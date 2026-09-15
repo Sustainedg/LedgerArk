@@ -68,3 +68,10 @@ def rebuild_journal(repos: Repositories) -> None:
                 category=line["category"],
             ))
     repos.session.flush()
+
+    # 分录重建完成 ⇒ 此刻「哪只标的还有仓位」是最新事实，正好回收孤儿持仓科目
+    # （改了买卖的标的代码之后，旧标的按代码自动建的那条科目就成了空壳）。
+    # 延迟导入：seed 只在函数内部用 journaling，避免模块层的相互引用。
+    from .seed import retire_orphan_holdings
+
+    retire_orphan_holdings(repos)

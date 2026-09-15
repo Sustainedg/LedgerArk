@@ -26,16 +26,56 @@ TRANSACTION_TYPES: list[dict] = [
     {"v": "sell", "lbl": "卖出"},
 ]
 
-#: 标的类别（「统一标的」Phase 1：货币只是 kind=currency 的特例）
-INSTRUMENT_KINDS: list[dict] = [
-    {"v": "currency", "lbl": "货币"},
-    {"v": "stock", "lbl": "股票"},
-    {"v": "fund", "lbl": "基金"},
-    {"v": "wealth", "lbl": "理财/债券"},
+#: **保留类型：现金**（即 ``Currency.kind == "currency"``）。
+#: 它**不在** ``instrument_kinds`` 目录里，也不允许用户增删改 ——
+#: 资金账户认币种、汇率中间价、收入 / 支出这类现金类流水全挂在它上面，
+#: 它是一个结构性常量。界面上统一显示成「现金」（见 ``CURRENCY_KIND_LABEL``）。
+CURRENCY_KIND = "currency"
+CURRENCY_KIND_LABEL = "现金"
+
+#: 「标的类型」目录的**种子默认值**（首次启动播种到 ``instrument_kinds`` 表）。
+#: 只列**可交易标的**（买入 / 卖出表单那个「类型」下拉的初值），因此不含现金。
+#: 表才是唯一真相源，这里改完只影响**新建库**；老库的增删改不会被覆盖
+#: （见 ``services.seed.seed_instrument_kinds``）。
+DEFAULT_INSTRUMENT_KINDS: list[dict] = [
+    {"code": "bond", "name": "债券", "sort": 1},
+    {"code": "fund", "name": "基金", "sort": 2},
+    {"code": "stock", "name": "股票", "sort": 3},
+    {"code": "future", "name": "期货", "sort": 4},
 ]
 
-#: 非货币标的（证券类）：这些 kind 的账户余额是**数量**（qty_minor），须按「数量 × 单价」估值
-SECURITY_KINDS: frozenset[str] = frozenset({"stock", "fund", "wealth"})
+
+def kind_options(instrument_kinds) -> list[dict]:
+    """把「现金 + 标的类型目录」压成前端下拉要的 ``{v, lbl}`` 列表。
+
+    ``instrument_kinds`` 是 ORM 行（.code / .name）；领域层不 import db，
+    只按属性取值，因此这里不需要（也不该）感知 ``InstrumentKind`` 这个类。
+
+    前端拿它渲染两处：**新增标的**的类型下拉（含现金）与
+    **买入 / 卖出**的类型下拉（只取非现金项，见 ``security_kind_options``）。
+    """
+    return [{"v": CURRENCY_KIND, "lbl": CURRENCY_KIND_LABEL}] + [
+        {"v": k.code, "lbl": k.name} for k in instrument_kinds
+    ]
+
+
+def security_kind_options(instrument_kinds) -> list[dict]:
+    """只取**可交易标的**的类型选项（买入 / 卖出表单那个「类型」下拉）。
+
+    与 ``kind_options`` 同源、只是去掉现金；不再是写死的 ``SECURITY_KINDS``
+    过滤 —— 那张 frozenset 加一种类型就要改好几处（期货当年就是这么被漏的）。
+    """
+    return [{"v": k.code, "lbl": k.name} for k in instrument_kinds]
+
+#: 「标的持仓科目」的 ``Account.meta_data`` 标记键。
+#: 买入 / 卖出时后端按标的代码**自动建**一个持仓科目承载数量与成本（复式记账的借方，
+#: 见 ``domain/double_entry.build_journal``），但它**不是用户账户**：
+#: 用户在买入表单里只选「资金账户 + 标的类型 + 标的」，既不创建也不选择它。
+#: 账户页 / 账户下拉 / 侧栏计数一律按这个标记把它挡在外面（``services.state``）。
+#: 与 ``meta_data.root`` 同类：靠创建时打的标记识别，因此**必须配回填路径**
+#: （``services.seed.adopt_holding_accounts``）——
+#: 老库里由用户手工建的证券账户、以及导入备份带回来的行，都靠它补上标记。
+HOLDING_FLAG = "holding"
 
 #: **已实现投资损益**的承接科目（收入树的叶子「理财收益」）。
 #: 买卖差额一律投这里，**收益贷记、损失借记** —— 亏损表现为该科目的负余额，
@@ -56,10 +96,12 @@ ROOT_ACCOUNTS: list[dict] = [
     {"id": "root_expense", "name": "支出", "nature": "expense", "ic": "📤", "sort": 5},
 ]
 
-#: 根科目 id 常量（给 double_entry / closing 引用，避免各处写死字符串）。
-#: 只保留确实被引用的两个 —— 资产 / 负债 / 权益三棵树的根目前没有任何代码按 id 点名。
+#: 根科目 id 常量（给 double_entry / closing / ledger 引用，避免各处写死字符串）。
 ROOT_INCOME = "root_income"
 ROOT_EXPENSE = "root_expense"
+#: 资产根。**标的持仓科目**（后端按标的自动维护的那些）挂在它下面，
+#: 因此「净资产 / 试算平衡按树聚合」时它们与普通资产账户同处一棵树。
+ROOT_ASSET = "root_asset"
 
 #: **分类树种子**（邻接表扁平写法：``parent`` 指向父科目 id）。
 #: 叶子才是能记账的科目，父科目随手加层即可 —— 「餐饮 → 工作餐 → 团建聚餐」

@@ -55,6 +55,16 @@ def currency_out(row: Currency) -> dict:
     }
 
 
+def instrument_kind_out(row) -> dict:
+    """「标的类型」目录的一行（``code`` / ``name`` / ``sort``）。
+
+    只回这三个字段：``code`` 是给 ``Currency.kind`` 与 ``Transaction.kind`` 用的值，
+    ``name`` 是界面上显示的中文名，``sort`` 决定下拉顺序。**不下发 usageCount** ——
+    那是设置页列表要的展示数据，由路由层按需拼（与标签 / 交易对象同一写法）。
+    """
+    return {"code": row.code, "name": row.name, "sort": int(row.sort or 0)}
+
+
 def settings_out(row: Setting) -> dict:
     return {
         "baseCurrency": row.base_currency,
@@ -153,6 +163,20 @@ def party_out(row: Party) -> dict:
 # ------------------------------------------------------------------
 # 交易流水
 # ------------------------------------------------------------------
+def fund_account_id(row: Transaction) -> str | None:
+    """买卖流水的**资金腿**账户 id（买入 = 转出方，卖出 = 转入方），其余类型为 ``None``。
+
+    为什么要单独给这一个字段：买卖在库里是「资金腿 ↔ 持仓科目」两条腿，
+    哪一条是 ``account_id`` 属于复式记账的实现细节（数量腿在 src 还是 dst），
+    渲染层不该去猜 —— 猜错的表现是「卖出流水显示成从某个看不见的科目收钱」。
+    """
+    if row.type == "buy":
+        return row.account_id
+    if row.type == "sell":
+        return row.to_account_id
+    return None
+
+
 def transaction_out(row: Transaction) -> dict:
     return {
         "id": row.id,
@@ -160,6 +184,8 @@ def transaction_out(row: Transaction) -> dict:
         "type": row.type,
         "accountId": row.account_id,
         "toAccountId": row.to_account_id,
+        #: 买卖流水的资金腿；其余类型为 None
+        "fundAccountId": fund_account_id(row),
         "amount": _num(from_minor(row.amount_minor)),
         "toAmount": _num(from_minor(row.to_amount_minor)),
         "currency": row.currency,
@@ -167,6 +193,13 @@ def transaction_out(row: Transaction) -> dict:
         "baseAmount": _num(from_minor(row.base_amount_minor)),
         "qty": _num(from_qty_minor(row.qty_minor)),
         "price": _num(from_micro(row.price_micro)),
+        #: 买卖流水的**标的代码**：用户在前端看到与选择的都是它。
+        #: 承载数量与成本的那个持仓科目是后端自动维护的，不出现在前端任何列表里。
+        "instrument": row.instrument or "",
+        #: 这一笔动的**标的类型**（现金类变动恒为 currency）。
+        #: 老库刚补列时可能是 NULL（``ALTER TABLE ADD COLUMN`` 不回填），
+        #: 兜底成现金 —— 与 ``backfill_trade_instruments`` 的回填判据一致。
+        "kind": row.kind or "currency",
         "category": row.category,
         "partyId": row.party_id,
         "tagIds": [t.id for t in row.tags],
@@ -277,6 +310,7 @@ __all__ = [
     "group_out",
     "installment_detail_out",
     "installment_out",
+    "instrument_kind_out",
     "party_out",
     "period_closing_out",
     "reconciliation_out",

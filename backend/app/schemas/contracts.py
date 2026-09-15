@@ -18,7 +18,18 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
-CurrencyCode = Annotated[str, Field(min_length=1, max_length=8)]
+#: 标的代码。允许字母、数字与 ``. _ - :`` —— 真实世界的证券代码几乎都长这样：
+#: ``600519``（A 股）、``SH.600519`` / ``SH600519.SS``（带交易所前缀 / 后缀）、
+#: ``AAPL``、``0700.HK``、``BTC-USD``。**曾经限死 8 个字符**，于是 ``SH.600519``
+#: 这种最普通的写法会被 422 拒掉，而报错落在「字符太长」上，看起来像用户输错了。
+#: 上限放宽到 24（与 ``db/models.py`` 的 ``Currency.code`` 列宽**必须一致**，
+#: 否则 SQLite 能存、PostgreSQL 直接报 overflow）。
+#: 首字符必须是字母或数字：排除 ``.`` / ``-`` 开头的代码，那类值进了 URL 路径
+#: （``/api/currencies/{code}``）或 CSV 之后很难分辨是不是笔误。
+CurrencyCode = Annotated[
+    str,
+    Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"),
+]
 HexColor = Annotated[str, Field(pattern=r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")]
 
 
@@ -33,8 +44,13 @@ def _empty_to_none(value: Any) -> Any:
 OptionalId = Annotated[str | None, BeforeValidator(_empty_to_none)]
 
 TxType = Literal["expense", "income", "transfer", "exchange", "buy", "sell"]
-#: 标的类别（「统一标的」Phase 1：货币是 kind=currency 的特例）
-InstrumentKind = Literal["currency", "stock", "fund", "wealth"]
+#: 标的类型代码（现金 ``currency`` / 债券 / 基金 / 股票 / 期货 …）。
+#: **刻意不再是 ``Literal``**：类型由 ``instrument_kinds`` 目录决定，而那张表
+#: 是用户可以在设置页增删改的 —— 写死的枚举会让「自己新建的类型」一选就 422，
+#: 而那种报错看起来像前端传错了参数，很难联想到是枚举该松绑了。
+#: 合法值改由服务层校验（``ledger._assert_known_kind``），保留 ``currency`` 这个
+#: 结构性常量（现金）。
+InstrumentKindCode = Annotated[str, Field(min_length=1, max_length=16)]
 #: 持仓成本结转方法（须与 ``domain.cost_basis.METHODS`` 的键一致）
 CostMethod = Literal["wavg", "fifo"]
 Interval = Literal["monthly", "biweekly", "quarterly"]
@@ -138,7 +154,7 @@ class CurrencyIn(CamelModel):
     name: str | None = None
     symbol: str | None = Field(default=None, max_length=8)
     rate: Decimal | None = None
-    kind: InstrumentKind = "currency"
+    kind: InstrumentKindCode = "currency"
 
     @field_validator("code")
     @classmethod
@@ -150,7 +166,35 @@ class CurrencyPatch(PatchModel):
     name: str | None = None
     symbol: str | None = Field(default=None, max_length=8)
     rate: Decimal | None = None
-    kind: InstrumentKind | None = None
+    kind: InstrumentKindCode | None = None
+
+
+# ==================================================================
+# 标的类型（可自定义目录）
+# ==================================================================
+class InstrumentKindIn(CamelModel):
+    """新增一个标的类型。
+
+    ``code`` 用**小写短代码**（``bond`` / ``crypto`` …）：它会落到
+    ``currencies.kind`` 上参与 ``security_kinds()`` 判定，全大写会与
+    ``Currency.code`` 的书写习惯混淆（那才是大写标的代码）。
+    """
+
+    code: InstrumentKindCode
+    name: str = Field(min_length=1, max_length=24)
+    #: 下拉顺序；可为负（seed 认领的历史遗留类型排在前面）
+    sort: int = Field(default=0, ge=-9999, le=9999)
+
+
+class InstrumentKindPatch(PatchModel):
+    """改类型：**只允许改名称与顺序**。
+
+    ``code`` 不在可改字段里 —— 它已经落到 ``currencies.kind`` /
+    ``transactions.kind`` 上，改掉会让引用它的标的瞬间失去类型。
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=24)
+    sort: int | None = Field(default=None, ge=-9999, le=9999)
 
 
 # ==================================================================
@@ -171,6 +215,15 @@ class TransactionIn(CamelModel):
     qty: Decimal | None = None
     #: 成交单价（元 / 份，仅 buy / sell 使用）
     price: Decimal | None = None
+    #: **买卖的标的代码**（仅 buy / sell 使用）。买入 / 卖出只谈「资金账户 + 标的」；
+    #: 承载数量与成本的那条腿是后端按标的自动维护的持仓科目，不进这个契约。
+    #: **代码是手输的**：可以在「记一笔」里直接敲一只从没录过的票，见下两个字段。
+    instrument: CurrencyCode | None = None
+    #: 标的**名称**。只在「这只标的还没注册过」时被采用（当场建档）；
+    #: 已注册的标的一律以注册表里的名称为准 —— 记账顺手改掉别人的名字是另一种静默。
+    instrument_name: str | None = Field(default=None, max_length=32)
+    #: 标的**类型**。同样只在新建标的那一次用到（已注册的标的以自己的 kind 为准）。
+    instrument_kind: InstrumentKindCode | None = None
     category: str = Field(default="other", max_length=24)
     party_id: OptionalId = None
     tag_ids: list[str] = Field(default_factory=list)
@@ -197,6 +250,9 @@ class TransactionPatch(PatchModel):
     rate: Decimal | None = None
     qty: Decimal | None = None
     price: Decimal | None = None
+    instrument: CurrencyCode | None = None
+    instrument_name: str | None = Field(default=None, max_length=32)
+    instrument_kind: InstrumentKindCode | None = None
     category: str | None = Field(default=None, max_length=24)
     party_id: OptionalId = None
     tag_ids: list[str] | None = None

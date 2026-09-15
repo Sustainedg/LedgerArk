@@ -18,6 +18,7 @@ from ..domain.balances import (
     WORTH_NATURES,
     compute_balances_minor,
     compute_net_worth,
+    is_holding_account,
     is_liability_nature,
 )
 from ..domain.hierarchy import category_presets, leaf_ids
@@ -27,7 +28,6 @@ from ..domain.money import from_micro, from_minor, round2
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import balances as balances_service
-from . import fx as fx_service
 from . import fx_pnl
 from . import journal as journal_service
 from . import positions as positions_service
@@ -50,8 +50,13 @@ def json_safe(fn):
 # 公共辅助
 # ------------------------------------------------------------------
 def rate_map(repos: Repositories) -> dict[str, int]:
-    """币种 -> 汇率（微单位），优先当日中间价，回退 Currency.rate。"""
-    return fx_service.mid_rate_map(repos)
+    """标的代码 -> **估值单价 / 汇率**（微单位）。
+
+    走 :func:`services.balances.valuation_price_map` 这个唯一出口：
+    行情 → 建档价 → **证券的成本价兜底** → 1。名称与出参字段（``rates``）
+    保持不变，前端与既有接口形状都不动。
+    """
+    return balances_service.valuation_price_map(repos)
 
 
 def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
@@ -64,17 +69,21 @@ def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
 
 
 def _is_funding(account, leaves: set[str] | None = None) -> bool:
-    """是否资金账户（侧栏「账户 N」的计数口径）。三重排除，缺一不可：
+    """是否资金账户（侧栏「账户 N」的计数口径）。四重排除，缺一不可：
 
     * 系统科目 —— 分录对手方，从来不是账户；
     * 非资产 / 负债类 —— 收支科目是分类，不是账户；
     * **根科目与中间层** —— 它们只是聚合文件夹。根科目尤其隐蔽：
       清库后它没有子节点，按「叶子」判据会被当成真实账户数进去，
       于是侧栏凭空显示「账户 2」。靠 ``meta_data.root`` 标记识别。
+    * **标的持仓科目** —— 后端按标的自动维护（``meta_data.holding``），
+      用户既不创建也不选择它；算进来会让「账户 N」跟着买过几只票一起涨。
     """
     if account.is_system or (account.nature or "") not in WORTH_NATURES:
         return False
     if (account.meta_data or {}).get("root"):
+        return False
+    if is_holding_account(account):
         return False
     return leaves is None or account.id in leaves
 
@@ -104,8 +113,20 @@ def _attach_fx(rows: Sequence, fx_by_tx: dict) -> list[dict]:
 # 全量快照
 # ------------------------------------------------------------------
 @json_safe
-def build_state(repos: Repositories) -> dict:
-    accounts, balances_minor = _balances(repos)
+def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
+    """全量快照。
+
+    :param with_holdings: 是否把**标的持仓科目**一起下发。缺省 ``False`` ——
+        它们是后端按标的自动维护的，用户既创建不了也选不中，混在 ``accounts``
+        里只会让账户页、账户下拉、科目树平白多出几行「看不见的账户」。
+        **只有导出备份时传 ``True``**：备份必须完整，否则买卖流水的数量腿
+        会丢在半路上（见 ``ledger.export_state``）。
+
+        注意「不下发」只影响这一份展示用的列表：净资产、试算平衡、
+        持仓读模型读的都是全量账户，持仓该算的钱一分不少。
+    """
+    all_accounts, balances_minor = _balances(repos)
+    accounts = all_accounts if with_holdings else balances_service.exclude_holdings(all_accounts)
     rates = rate_map(repos)
     today = dt.date.today()
 
@@ -118,14 +139,17 @@ def build_state(repos: Repositories) -> dict:
     # 判定与算式都收口在 services.balances（唯一出口），这里只取用。
     sec_codes = balances_service.security_codes(repos)
 
-    net_worth = compute_net_worth(accounts, balances_minor, rates,
+    # 净资产、折算表、科目树层级、周期、计数一律按**全量账户**算：
+    # 持仓科目是真实的资产科目，漏了它净资产就会凭空少一块（而且不报错）。
+    # 只有下面 ``accounts`` 那个键用过滤后的列表 —— 它决定前端能看到哪些账户。
+    net_worth = compute_net_worth(all_accounts, balances_minor, rates,
                                    security_codes=sec_codes)
     #: 每个账户的余额折算值（本位币金额）—— 账户卡片、侧栏与 balances 都读这一份
-    values = balances_service.account_values(accounts, balances_minor, rates, sec_codes)
+    values = balances_service.account_values(all_accounts, balances_minor, rates, sec_codes)
     #: 科目树的层级信息（depth / hasChildren），前端下拉据此缩进
-    tree_info = S.tree_of(accounts)
+    tree_info = S.tree_of(all_accounts)
     #: 资金账户的叶子集合：侧栏计数与取数口径都只认叶子
-    funding_leaves = leaf_ids(accounts)
+    funding_leaves = leaf_ids(all_accounts)
     # 兑币产生的已实现汇兑损益逐笔附在交易上，供流水行渲染
     fx_by_tx = fx_pnl.by_source(repos)
     cycles = {
@@ -133,7 +157,7 @@ def build_state(repos: Repositories) -> dict:
             **cycle_of(a, today).to_dict(),
             "label": cycle_range_label(a),
         }
-        for a in accounts
+        for a in all_accounts
     }
 
     return {
@@ -147,14 +171,19 @@ def build_state(repos: Repositories) -> dict:
         ],
         "tags": [S.tag_out(t) for t in repos.tags.list()],
         "parties": [S.party_out(p) for p in repos.parties.list()],
+        # 「标的类型」目录（债券 / 基金 / 股票 / 期货 …，可在设置页增删改）。
+        # 前端据此渲染买入 / 卖出那个「类型」下拉、给流水打类型徽标 ——
+        # 不再自己维护一张 kind → 中文名的映射（加一种类型就漏一处）。
+        # 不含现金：现金是保留类型，由 /api/meta 的 instrumentKinds 负责呈现。
+        "instrumentKinds": [S.instrument_kind_out(k) for k in repos.instrument_kinds.list()],
         # 分类下拉：**由科目树反合成**（v/lbl/ic 沿用旧契约，额外带 depth/disabled）。
         # 不再读 catalog.CATEGORY_PRESETS —— 分类已经是可增删繁殖的账户了，
         # 继续用硬编码常量会立刻变成第二个真相源。
-        "categories": category_presets(accounts),
+        "categories": category_presets(all_accounts),
         "transactions": _attach_fx(transactions, fx_by_tx),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],
-        "balances": {a.id: float(values.get(a.id, Decimal("0"))) for a in accounts},
+        "balances": {a.id: float(values.get(a.id, Decimal("0"))) for a in all_accounts},
         "netWorth": {k: float(v) for k, v in net_worth.items()},
         #: **还没配价的证券标的**。它们的余额会被兜底价 1 估值（1000 股 = 1000 元），
         #: 这里显式报出来，避免「静默算错」；数值行为与改造前完全一致。
@@ -170,15 +199,17 @@ def build_state(repos: Repositories) -> dict:
             # 侧栏「账户 N」指的自然是**资金账户**（资产 / 负债类），
             # 收支科目单列成 counts.categories —— 否则清空流水后侧栏会显示
             # 「账户 40」这种把分类也算进去的荒谬数字。
-            "accounts": sum(1 for a in accounts if _is_funding(a, funding_leaves)),
+            # 两个计数都按**全量**账户过 ``_is_funding``：判定只有那一处，
+            # 别再叠一层「已经过滤掉的列表」—— 两份口径叠在一起，将来改一处就分叉。
+            "accounts": sum(1 for a in all_accounts if _is_funding(a, funding_leaves)),
             "activeAccounts": sum(
-                1 for a in accounts if _is_funding(a, funding_leaves) and not a.archived
+                1 for a in all_accounts if _is_funding(a, funding_leaves) and not a.archived
             ),
             #: 收入 / 支出科目条数（含各级父科目），供设置页展示科目规模
-            "categories": sum(1 for a in accounts if _is_category(a)),
+            "categories": sum(1 for a in all_accounts if _is_category(a)),
             # 退役后归档的旧系统科目（gl_income / gl_expense）不该再占位
             "systemAccounts": sum(
-                1 for a in accounts if a.is_system and not a.archived
+                1 for a in all_accounts if a.is_system and not a.archived
             ),
             "transactions": len(transactions),
             # 回收站条数：侧栏「回收站」角标。transactions 已排除软删除，
@@ -278,7 +309,10 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
     accounts, balances_minor = _balances(repos)
     rates = rate_map(repos)
     all_tx = repos.transactions.list()
-    active_accounts = [a for a in accounts if not a.archived]
+    # 「要处理的账户」= 用户自己的账户：持仓科目是后端按标的维护的，
+    # 它没有银行 / 平台账单可对，也不该出现在「账户数」里。
+    active_accounts = balances_service.exclude_holdings(accounts)
+    active_accounts = [a for a in active_accounts if not a.archived]
 
     # ---- 本月 KPI ----
     month_start = today.replace(day=1)

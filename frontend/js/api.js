@@ -104,6 +104,10 @@ const API = (() => {
     dashboard: () => get('/api/dashboard'),
     stats: (params) => get('/api/stats', params),
     netWorth: () => get('/api/net-worth'),
+    /* 持仓读模型：按标的聚合的 数量 / 成本 / 市值 / 未实现 / 已实现。
+       承载这些持仓的科目由后端按标的自动维护，**不出现在账户页与账户下拉里**
+       （见 `services.balances.exclude_holdings`），本接口是它们唯一的展示出口。 */
+    positions: () => get('/api/positions'),
     fxPnl: (params) => get('/api/fx-pnl', params),
 
     /* ---------- 分录（账务口径：试算平衡 / 凭证明细） ---------- */
@@ -154,6 +158,14 @@ const API = (() => {
     createCurrency: (body) => post('/api/currencies', body),
     updateCurrency: (code, body) => patch(`/api/currencies/${code}`, body),
     deleteCurrency: (code) => del(`/api/currencies/${code}`),
+
+    /* 标的类型目录：债券/基金/股票/期货是默认项，用户可在设置页增删改。
+       code 是主键、创建后不可改（改了等于改写历史流水归类），只能改 name/sort。
+       list 带 usageCount（该类型被多少标的引用），>0 时删除会被后端 400 拒绝。 */
+    instrumentKinds: () => get('/api/instrument-kinds'),
+    createInstrumentKind: (body) => post('/api/instrument-kinds', body),
+    updateInstrumentKind: (code, body) => patch(`/api/instrument-kinds/${code}`, body),
+    deleteInstrumentKind: (code) => del(`/api/instrument-kinds/${code}`),
 
     /* ---------- 分期 ---------- */
     installments: (params) => get('/api/installments', params),

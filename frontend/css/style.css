@@ -314,6 +314,9 @@
   .fx-pnl.gain{color:var(--inc)}
   .fx-pnl.loss{color:var(--exp)}
   .badge.accent{background:var(--accent-soft);color:var(--accent-strong);border-color:transparent}
+  /* 买入 / 卖出徽标（流水行）：与「记一笔」标签页的选中色同一套 */
+  .badge.buy{background:var(--accent-soft);color:var(--accent-strong);border-color:transparent}
+  .badge.sell{background:var(--warn-soft);color:var(--warn);border-color:transparent}
 
   .chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:10px;font-size:11.5px;border:1px solid var(--border);background:var(--panel-2);color:var(--text-2);font-weight:500}
   .chip .dot{width:7px;height:7px;border-radius:50%}
@@ -447,6 +450,10 @@
   .type-tabs button.active.inc{background:var(--inc);color:#fff;box-shadow:0 4px 12px -4px var(--inc)}
   .type-tabs button.active.transfer{background:var(--info);color:#fff;box-shadow:0 4px 12px -4px var(--info)}
   .type-tabs button.active.exchange{background:var(--fx);color:#fff;box-shadow:0 4px 12px -4px var(--fx)}
+  /* 买入 / 卖出：这两个标签一直存在但**没有配色**，选中的标签因此看起来像没选中。
+     买卖是本项目的主要入口之一，补上高亮。 */
+  .type-tabs button.active.buy{background:var(--accent);color:#fff;box-shadow:0 4px 12px -4px var(--accent)}
+  .type-tabs button.active.sell{background:var(--warn);color:#fff;box-shadow:0 4px 12px -4px var(--warn)}
 
   .pill-row{display:flex;flex-wrap:wrap;gap:6px}
   .pill{

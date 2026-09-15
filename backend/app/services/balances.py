@@ -27,6 +27,7 @@
                                    —— 余额 → **账户自身口径**金额（证券按「数量 × 单价」、
                                       货币按原币；**不折汇率**）
 * :func:`unpriced_security_codes`   —— 哪些证券还没配价（**不再静默按 1 估值**）
+* :func:`exclude_holdings`          —— 从「用户账户」口径里剔掉**标的持仓科目**
 
 ⚠️ 「账户展示口径」（原币）与「净资产口径」（本位币）是两件事，别混：
 前者由上面的 ``account_value`` 提供，后者在 ``domain.balances.net_worth_value`` 里
@@ -40,26 +41,38 @@ import datetime as dt
 from decimal import Decimal
 from typing import Collection, Iterable, Mapping
 
+from ..domain import cost_basis
 from ..domain.balances import account_value as _domain_account_value
 from ..domain.balances import compute_balances_minor, compute_net_worth
-from ..domain.catalog import SECURITY_KINDS
+from ..domain.balances import is_holding_account
 from ..repositories.repos import Repositories
 from . import fx as fx_service
 from . import journal as journal_service
 
-#: 取不到价格 / 汇率时的兜底（1:1）。**对证券而言这就是「单价 1」**，
-#: 1000 股会被算成 1000 元且不报错 —— 所以 :func:`unpriced_security_codes`
-#: 必须把这种情况显式报出去。
+#: 取不到价格 / 汇率时的**最后**兜底（1:1）。对证券而言这是「单价 1」，但走到
+#: 这一步之前会先试 :func:`cost_price_map` 的**持仓成本价**，因此它实际只在
+#: 「标的没配价且没有持仓成本」时才生效。
 DEFAULT_RATE_MICRO = 1_000_000
 
 
+def security_kinds(repos: Repositories) -> frozenset[str]:
+    """**「哪些类型算可交易标的」的唯一判定**：``instrument_kinds`` 表里的全部代码。
+
+    取代了写死的 ``SECURITY_KINDS`` frozenset —— 类型现在可以在设置页增删改，
+    写死的集合会让「用户新建的类型」不被当成标的（余额按金额算而不是数量 × 单价、
+    持仓科目不被排除出账户页），**而且不报错**。
+    """
+    return frozenset(k.code for k in repos.instrument_kinds.list())
+
+
 def security_codes(repos: Repositories) -> frozenset[str]:
-    """**「哪些代码是证券」的唯一判定**：``kind`` 属于 ``SECURITY_KINDS``。
+    """**「哪些代码是证券」的唯一判定**：``kind`` 属于 :func:`security_kinds`。
 
     这个判断在 Phase 1 落地时被抄了 7 处（``docs/instrument-model-status-and-remediation.md``
     G4），将来加一种标的类型（``bond`` / ``crypto``）要逐处补 —— 现在只改这里。
     """
-    return frozenset(c.code for c in repos.currencies.list() if c.kind in SECURITY_KINDS)
+    kinds = security_kinds(repos)
+    return frozenset(c.code for c in repos.currencies.list() if c.kind in kinds)
 
 
 def account_value(
@@ -95,23 +108,133 @@ def account_values(
     }
 
 
-def unpriced_security_codes(repos: Repositories) -> frozenset[str]:
-    """**没有配置价格的证券标的**：既无 ``fx_rates`` 日价，创建时的 ``rate_micro`` 也仍是 1。
+def exclude_holdings(accounts: Iterable) -> list:
+    """剔除**标的持仓科目**（``meta_data.holding``），得到「用户账户」口径。
 
-    这类标的会被静默按「单价 1」估值（1000 股 = 1000 元）。把它返回给接口是为了让
-    这件事从「静默」变成「可见」，**而不是改变任何既有数值** ——
-    改数值会让历史页面凭空变形，那是另一种静默算错。
+    用在账户页 / 账户下拉 / 侧栏计数 / 统计结构图这些**只该看见用户自己账户**的地方。
+    **不要**用在净资产与试算平衡上 —— 那两个口径必须算上持仓科目，
+    否则「买入一手股票」会让净资产凭空少一块（而且不报错）。
+
+    判定收在 ``domain.balances.is_holding_account``，本函数只是服务层包装，
+    免得每处都写一遍 ``(a.meta_data or {}).get("holding")``。
+    """
+    return [a for a in accounts if not is_holding_account(a)]
+
+
+# ------------------------------------------------------------------
+# 估值单价（**唯一出口**）
+# ------------------------------------------------------------------
+def cost_method(repos: Repositories) -> str:
+    """当前生效的持仓成本结转方法（设置项 ``cost_method``，默认移动加权平均）。
+
+    定义在这里而不是 ``services.positions``：估值（本模块）与持仓读模型都要用它，
+    放在下游会绕成循环 import。``positions.cost_method`` 保留为转发别名。
+    """
+    return cost_basis.normalize_method(
+        getattr(repos.settings.get_singleton(), "cost_method", None)
+    )
+
+
+def _price_missing(repos: Repositories, cur, today: dt.date) -> bool:
+    """该标的是否**一点价格都没有**：``fx_rates`` 无日价，建档价也仍是兜底 1。
+
+    这是「未配价」的唯一判据，:func:`unpriced_security_codes` 与
+    :func:`valuation_price_map` 必须同源 —— 两处各写一遍，迟早一边改一边忘。
+    """
+    if int(cur.rate_micro or DEFAULT_RATE_MICRO) != DEFAULT_RATE_MICRO:
+        return False
+    return repos.fx_rates.latest(cur.code, before=today) is None
+
+
+def cost_price_map(
+    repos: Repositories,
+    *,
+    accounts: list | None = None,
+    transactions: Iterable | None = None,
+) -> dict[str, int]:
+    """标的代码 -> **持仓成本均价**（micro）。只含「有持仓且成本大于 0」的标的。
+
+    成本账本的键是**持仓科目的 id**（买卖的那条腿落在科目上），所以这里要拿账户
+    列表把 id 翻译回标的代码。数量与成本都取自 ``domain.cost_basis``，
+    与持仓页「持仓均价」一栏是同一个数 —— 不允许第二套算法。
+    """
+    accounts = accounts if accounts is not None else repos.accounts.list()
+    txs = transactions if transactions is not None else repos.transactions.list()
+    book = cost_basis.positions(txs, method=cost_method(repos))
+    out: dict[str, int] = {}
+    for acc in accounts:
+        if not is_holding_account(acc):
+            continue
+        held = book.get(acc.id)
+        if not held:
+            continue
+        price = cost_basis.avg_cost_price_micro(
+            int(held.get("costMinor", 0)), int(held.get("qtyMinor", 0)),
+        )
+        if price > 0:
+            out[acc.currency] = price
+    return out
+
+
+def valuation_price_map(
+    repos: Repositories,
+    *,
+    accounts: list | None = None,
+    transactions: Iterable | None = None,
+) -> dict[str, int]:
+    """**估值单价的唯一出口**：标的代码 -> 用于估值 / 折算的单价（micro）。
+
+    取价链自上而下，第一个有值的胜出：
+
+    =====  =========================================  ==============================
+    顺序    来源                                        说明
+    =====  =========================================  ==============================
+    1      ``fx_rates`` 该标的最近一条日价              用户填的「行情」，最权威
+    2      ``currencies.rate_micro``                    建档时的价 / 汇率
+    3      **持仓成本均价**（:func:`cost_price_map`）    **仅证券**，见下
+    4      ``DEFAULT_RATE_MICRO``（1e6 = 1:1）          货币 1:1；无持仓的证券单价 1
+    =====  =========================================  ==============================
+
+    第 3 步就是「**数据库里没有价格，市场价默认就是成本价**」。缺了它，一只从没配过价
+    的股票会被按「单价 1」估值 —— 1000 股算成 1000 元、净资产凭空少一大块，而且不报错。
+
+    第 3 步**只对证券生效**：货币本身就是价（1 USD = 7.18 CNY 里的 7.18 就是它的
+    「成本」），对 CNY / USD 谈「持仓成本均价」没有意义。
+
+    所有「余额 → 金额」的展示路径都必须走这里，别再各自调 ``fx.mid_rate_map`` ——
+    抄成两套取价链，必然出现「账户页 1500、净资产 800」这种对不上的账。
+    """
+    base = fx_service.mid_rate_map(repos)
+    today = dt.date.today()
+    kinds = security_kinds(repos)
+    missing = {
+        c.code for c in repos.currencies.list()
+        if c.kind in kinds and _price_missing(repos, c, today)
+    }
+    if not missing:
+        return base
+    for code, price in cost_price_map(
+        repos, accounts=accounts, transactions=transactions
+    ).items():
+        if code in missing:
+            base[code] = price
+    return base
+
+
+def unpriced_security_codes(repos: Repositories) -> frozenset[str]:
+    """**没有手工配过价的证券标的**：既无 ``fx_rates`` 日价，建档价也仍是兜底 1。
+
+    注意语义：这些标的**不再是「按单价 1 估值」**，而是由
+    :func:`valuation_price_map` 取**持仓成本均价**兜底 —— 未实现损益为 0。
+    返回给接口仍然必要：界面上要标一句「按成本价估值」，
+    用户才知道该去「设置 · 币种与汇率」补一个真实行情。
     """
     today = dt.date.today()
-    out: set[str] = set()
-    for cur in repos.currencies.list():
-        if cur.kind not in SECURITY_KINDS:
-            continue
-        if int(cur.rate_micro or DEFAULT_RATE_MICRO) != DEFAULT_RATE_MICRO:
-            continue
-        if repos.fx_rates.latest(cur.code, before=today) is None:
-            out.add(cur.code)
-    return frozenset(out)
+    kinds = security_kinds(repos)
+    return frozenset(
+        c.code for c in repos.currencies.list()
+        if c.kind in kinds and _price_missing(repos, c, today)
+    )
 
 
 def account_balances(
@@ -167,9 +290,18 @@ def net_worth_detail(
 
     系统科目不进净资产：它们的余额已隐含在真实账户里，再计一次就是重复计算
     （详见 ``domain.balances.compute_net_worth``）。
+
+    账户与流水只读一次，同时喂给「算余额」与「算估值单价」——
+    后者要用流水回放成本价（无行情时的兜底），各自再查一遍等于把同一份数据
+    读两次，还会在并发写入下读到两个版本。
     """
-    accounts, balances = account_balances(repos, up_to=up_to)
+    accounts = repos.accounts.list()
+    txs = repos.transactions.list()
+    accounts, balances = account_balances(
+        repos, up_to=up_to, accounts=accounts, transactions=txs
+    )
     return accounts, balances, compute_net_worth(
-        accounts, balances, fx_service.mid_rate_map(repos),
+        accounts, balances,
+        valuation_price_map(repos, accounts=accounts, transactions=txs),
         security_codes=security_codes(repos),
     )

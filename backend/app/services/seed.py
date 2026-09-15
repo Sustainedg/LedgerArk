@@ -12,13 +12,17 @@ from sqlalchemy.orm import Session
 
 from ..domain.catalog import (
     CATEGORY_TREE,
+    CURRENCY_KIND,
     DEFAULT_ACCOUNTS,
     DEFAULT_CURRENCIES,
     DEFAULT_GROUPS,
+    DEFAULT_INSTRUMENT_KINDS,
     DEFAULT_PARTIES,
     DEFAULT_TAGS,
+    HOLDING_FLAG,
     LEGACY_CATEGORY_IDS,
     ROOT_ACCOUNTS,
+    ROOT_ASSET,
     SYSTEM_ACCOUNTS,
     nature_for_type,
 )
@@ -152,6 +156,9 @@ def seed_reference_data(repos: Repositories) -> None:
         if not repos.tags.exists(tag["id"]):
             repos.tags.create({"id": tag["id"], "name": tag["name"], "color": tag["color"]})
 
+    # 标的类型目录：买入 / 卖出那个「类型」下拉的选项来源（用户可在设置页增删改）
+    seed_instrument_kinds(repos)
+
     _ensure_system_accounts(repos)
     #: 科目树的骨架（五个根 + 分类树）与币种 / 分组同级：**无论用户有没有账本**
     #: 都要补齐。否则一个只建过自己账户的用户，记账时会挑不到任何分类。
@@ -159,6 +166,52 @@ def seed_reference_data(repos: Repositories) -> None:
 
     repos.settings.get_singleton()
     repos.session.flush()
+
+
+def seed_instrument_kinds(repos: Repositories) -> None:
+    """播种「标的类型」目录，并**认领历史遗留的类型代码**（幂等）。
+
+    两件事，缺一不可：
+
+    1. **补齐默认项**：缺哪一项补哪一项。**已存在的一律不动** —— 用户改过的
+       名字（「债券」改成「国债」）和删过的项必须被尊重，否则每次重启都会复活。
+    2. **认领遗留类型**：老库里 ``currencies.kind`` 可能是任何字符串
+       （改造前写死的是 ``stock / future / fund / wealth``，其中
+       「理财 / 债券」是**合并成一项**的 ``wealth``）。这些类型的代码不在目录里，
+       而 :func:`services.balances.security_kinds` 只会认目录里的代码 ——
+       于是那些标的会**静默**从「证券」退化成「货币」：余额按金额算而不是
+       数量 × 单价、持仓科目也不再被排除出账户页。认领 = 给它们补一条目录记录，
+       让它们继续按证券处理。**绝不删用户数据，只补目录。**
+
+    这是「靠创建时打的标记识别的行，必须配回填路径」这条通则的又一次应用。
+
+    > 流水上的 ``transactions.kind`` 也是同一批要回填的数据，但它**不在这里**：
+    > 买卖流水的类型要靠 ``instrument`` 反推，所以必须排在
+    > :func:`backfill_trade_instruments` 之后（见 ``ensure_bootstrapped`` 的调用顺序）。
+    """
+    for item in DEFAULT_INSTRUMENT_KINDS:
+        if not repos.instrument_kinds.exists(item["code"]):
+            repos.instrument_kinds.create({
+                "code": item["code"], "name": item["name"], "sort": item["sort"],
+            })
+
+    known = {k.code for k in repos.instrument_kinds.list()} | {CURRENCY_KIND}
+    orphans = sorted({
+        (c.kind or "").strip() for c in repos.currencies.list()
+        if (c.kind or "").strip() and (c.kind or "").strip() not in known
+    })
+    # 排在最前，免得它们挤在用户自定义项之后、序号还和默认项撞在一起
+    for offset, code in enumerate(orphans):
+        repos.instrument_kinds.create({"code": code, "name": code, "sort": -100 + offset})
+
+    repos.session.flush()
+
+
+def _security_kinds(repos: Repositories) -> frozenset[str]:
+    """``services.balances.security_kinds`` 的本地别名（延迟导入避免循环依赖）。"""
+    from .balances import security_kinds
+
+    return security_kinds(repos)
 
 
 #: 「分类 = 账户」之前由 ``gl_income`` / ``gl_expense`` 承担收支汇总，
@@ -268,6 +321,143 @@ def seed_account_tree(repos: Repositories) -> None:
         })
 
     repos.session.flush()
+
+
+def adopt_holding_accounts(repos: Repositories) -> int:
+    """把**币种是证券标的**的账户就地认领为「持仓科目」（幂等），返回本次改动的行数。
+
+    为什么必须有这条回填路径：``meta_data.holding`` 是**创建时打的标记**
+    （``services.ledger._resolve_instrument_account``），而这两类行不是今天的代码建的：
+
+    * 老库里用户手工建的证券账户 —— 「统一标的」之前，持仓就靠这种账户表达；
+    * 导入备份带回来的行 —— 老备份里根本没有 ``metaData`` 字段。
+
+    没有回填会静默裂成两处：它们在账户页是「普通账户」，而买卖流水又按标的
+    自动建了另一个持仓科目，同一只票的持仓被拆成两半，账户页与持仓页各说各话。
+    顺手把没挂树的持仓科目挂到资产根下（与新建时的形态一致）。
+    """
+    codes = {c.code for c in repos.currencies.list() if c.kind in _security_kinds(repos)}
+    touched = 0
+    for acc in repos.accounts.list():
+        if acc.is_system or acc.currency not in codes:
+            continue
+        meta = dict(acc.meta_data or {})
+        if meta.get(HOLDING_FLAG) and acc.parent_id:
+            continue
+        meta[HOLDING_FLAG] = True
+        acc.meta_data = meta
+        if not acc.parent_id:
+            acc.parent_id = ROOT_ASSET
+        touched += 1
+    if touched:
+        repos.session.flush()
+    return touched
+
+
+def retire_orphan_holdings(repos: Repositories) -> int:
+    """回收**没有流水支撑的持仓科目**（幂等），返回本次回收的行数。
+
+    为什么必须有这条路径：持仓科目不是用户建的，是 ``ledger._resolve_instrument_account``
+    按标的代码**自动**建的影子行（``meta_data.holding``）—— 用户在任何界面上都看不见它，
+    也就永远没有机会手工删掉它。而它的生命周期本该跟着流水走：
+
+    * 一笔买入的标的代码被改掉（「600519 录错了，改成 SH.600519」是最常见的场景）；
+    * 流水被删掉、标的被换掉。
+
+    这两种情况都会让旧标的的持仓科目变成**孤儿**：余额为 0、任何界面都不显示它，
+    但它还带着 ``currency = 600519``。于是好的那一半（把它排除出「账户」口径）
+    躲过去了，坏的那一半留下来 —— 「币种与汇率」页因为它在而被拒绝删除该标的，
+    用户看到的却是「我查过流水了，根本没有这只票的任何记录」。
+
+    判据**宁可漏删不可错删**，四条必须同时成立：
+
+    1. 是持仓科目（看 ``meta_data.holding`` 标记，不看币种）且不是系统科目；
+    2. **期初余额为 0** —— 有期初说明它承载过真实仓位，分录里还有对应的期初行；
+    3. **没有任何流水把它当成买卖腿** —— 连回收站里的都要算：软删的流水随时能被
+       恢复，而流水上的 ``to_account_id`` 正指着这只科目，提前删了会让恢复出来的
+       分录挂在一个不存在的科目上（与 ``codes_in_use`` 的口径同源）；
+    4. **没有任何分录行、任何子科目指向它** —— 分录是全量重建的，这一条是第二重保险。
+
+    回收用**硬删**而不是归档：账户表没有软删列，而这类行百分之百由系统按代码重建
+    （下次再买这只票就自动回来了），留一个看不见的空行只会白白污染试算平衡表。
+    """
+    from sqlalchemy import select
+
+    from ..db.models import Account, JournalLine, Transaction
+    from ..domain.balances import is_holding_account
+
+    holdings = [
+        a for a in repos.accounts.list()
+        if not a.is_system and is_holding_account(a) and int(a.initial_balance_minor or 0) == 0
+    ]
+    if not holdings:
+        return 0
+    ids = [a.id for a in holdings]
+    codes = [a.currency for a in holdings if a.currency]
+
+    referenced: set[str] = set()
+    for col in (Transaction.account_id, Transaction.to_account_id):
+        referenced.update(
+            i for i in repos.session.execute(select(col).where(col.in_(ids))).scalars().all()
+            if i
+        )
+    traded = set()
+    if codes:
+        traded = set(repos.session.execute(
+            select(Transaction.instrument).where(Transaction.instrument.in_(codes))
+        ).scalars().all())
+    lined = set(repos.session.execute(
+        select(JournalLine.account_id).where(JournalLine.account_id.in_(ids))
+    ).scalars().all())
+    parents = set(repos.session.execute(
+        select(Account.parent_id).where(Account.parent_id.in_(ids))
+    ).scalars().all())
+
+    touched = 0
+    for acc in holdings:
+        if (acc.id in referenced or acc.id in lined or acc.id in parents
+                or acc.currency in traded):
+            continue
+        repos.accounts.delete(acc)
+        touched += 1
+    return touched
+
+
+def backfill_trade_instruments(repos: Repositories) -> int:
+    """给老库补两样与「这笔动了什么标的」有关的东西，返回补的行数。
+
+    1. **买卖流水的 ``instrument``**：从证券腿账户的币种反推。
+       那时「买了什么」是靠**证券账户**表达的（证券账户的 ``currency`` 就是标的代码），
+       新模型把它提升成流水自己的字段。不回填的话这些流水在界面上会显示成
+       「买入 —」——而且一编辑就报「请选择标的」，等于历史流水变成只读。
+    2. **所有流水的 ``kind``**（``ALTER TABLE ADD COLUMN`` 不给老行赋值）：
+       买卖取**那只标的**的类型，其余一律现金。必须排在上面那条之后 ——
+       旧买卖流水起初没有 ``instrument``，先补 kind 会一律填成「现金」，
+       于是「股票」的历史买卖在流水页显示成现金类型（静默出错）。
+    """
+    info = {a.id: a for a in repos.accounts.list()}
+    touched = 0
+    for tx in repos.transactions.list(include_deleted=True):
+        if tx.type not in {"buy", "sell"} or (tx.instrument or ""):
+            continue
+        # 数量腿在买入时是转入方、卖出时是转出方
+        sec = info.get(tx.to_account_id if tx.type == "buy" else tx.account_id)
+        code = (sec.currency if sec else "") or ""
+        if not code:
+            continue
+        tx.instrument = code
+        touched += 1
+
+    kind_of = {c.code: (c.kind or CURRENCY_KIND) for c in repos.currencies.list()}
+    for tx in repos.transactions.list(include_deleted=True):
+        if tx.kind:
+            continue
+        tx.kind = kind_of.get(tx.instrument, CURRENCY_KIND) if tx.instrument else CURRENCY_KIND
+        touched += 1
+
+    if touched:
+        repos.session.flush()
+    return touched
 
 
 def seed_demo_ledger(repos: Repositories) -> None:
@@ -396,6 +586,11 @@ def ensure_bootstrapped(session: Session) -> None:
 
     repos = Repositories(session)
     seed_reference_data(repos)
+
+    # 「统一标的」的两条回填：都必须在建分录之前跑完 ——
+    # 标记与 instrument 决定了两条腿怎么摆、余额怎么算，晚一步就是算完再改口径。
+    adopt_holding_accounts(repos)
+    backfill_trade_instruments(repos)
 
     if not _has_real_ledger(repos):
         seed_demo_ledger(repos)

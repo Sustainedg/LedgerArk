@@ -16,6 +16,14 @@ import urllib.request
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8877"
 PASS, FAIL = [], []
 
+# ⚠️ 回环地址**不能走代理**。很多环境（含本机沙箱、公司 VPN）默认带着
+# `HTTP_PROXY` / `http_proxy`，而 `urllib` 会把它应用到 127.0.0.1 上 —— 结果是
+# 整场测试「全部失败」，且错误信息长成 `'str' object has no attribute 'get'`
+# （因为 `call()` 在连不上时返回的是异常字符串，而不是 JSON），
+# 看起来像接口坏了，其实是请求根本没到服务端。
+# 装一个空的 ProxyHandler 强制直连，与 `curl --noproxy '*'` 同一个意思。
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 def call(method: str, path: str, body=None, expect=None, quiet=True):
     # 路径中可能含中文（如搜索关键字），需要按段编码
@@ -27,7 +35,7 @@ def call(method: str, path: str, body=None, expect=None, quiet=True):
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with _OPENER.open(req, timeout=20) as resp:
             status, payload = resp.status, resp.read().decode()
     except urllib.error.HTTPError as exc:
         status, payload = exc.code, exc.read().decode()
@@ -67,8 +75,18 @@ check("元数据含分类预设", isinstance(meta, dict) and "categories" in met
 check("元数据含账户类型", isinstance(meta, dict) and len(meta.get("accountTypes", [])) == 7)
 check("元数据含交易类型（含换汇/买入/卖出）",
       isinstance(meta, dict) and len(meta.get("transactionTypes", [])) == 6)
-check("元数据含标的类别（instrumentKinds）",
-      isinstance(meta, dict) and len(meta.get("instrumentKinds", [])) == 4)
+check("元数据含标的类别（instrumentKinds = 现金 + 目录里的 4 个预设）",
+      isinstance(meta, dict) and len(meta.get("instrumentKinds", [])) == 5,
+      str(meta.get("instrumentKinds")))
+# 预设四个可交易类型 + 保留的现金。类型是**数据**（`instrument_kinds` 表），
+# 所以这里断言的是「默认播种结果」，不是一份写死的枚举 —— 用户可以在设置页增删改。
+check("预设标的类型为 债券/基金/股票/期货（现金是保留项，不在目录表里）",
+      sorted(k["v"] for k in meta.get("instrumentKinds", []) if k["v"] != "currency")
+      == ["bond", "fund", "future", "stock"],
+      str([(k["v"], k["lbl"]) for k in meta.get("instrumentKinds", [])]))
+check("现金的显示名是「现金」而非「货币」",
+      next((k["lbl"] for k in meta.get("instrumentKinds", []) if k["v"] == "currency"), None) == "现金",
+      str(meta.get("instrumentKinds")))
 check("元数据币种含 kind 字段",
       isinstance(meta, dict) and all("kind" in c for c in meta.get("currencies", [])))
 _, dbinfo = call("GET", "/api/db/info", expect=200)
@@ -538,7 +556,7 @@ print(f"  凭证 {jr['count']} 张（其中期初建账 "
       f"{sum(1 for e in jr['items'] if e['isOpening'])} 张），未配平 {jr['unbalanced']} 张")
 
 # ==================================================================
-section("7f. 证券标的与买入/卖出交易")
+section("7f. 标的类型与买入/卖出交易（没有证券账户）")
 # ==================================================================
 # 创建证券标的（kind=stock）
 _, stock_cur = call("POST", "/api/currencies", {
@@ -555,85 +573,199 @@ _, fund_cur = call("POST", "/api/currencies", {
 }, expect=201)
 check("基金标的创建成功", fund_cur["kind"] == "fund")
 
-# 创建证券账户（币种为证券标的代码）
-_, sec_acc = call("POST", "/api/accounts", {
-    "name": "茅台持仓", "type": "debit", "currency": "600519",
-    "groupId": "g_savings", "initialBalance": 0, "icon": "📈",
+# 创建期货标的（kind=future）：类型是**数据**，加一种类型不该改任何分支
+_, fut_cur = call("POST", "/api/currencies", {
+    "code": "IF2412", "name": "沪深300股指期货", "symbol": "IF", "kind": "future", "rate": 3900.0,
 }, expect=201)
-sec_id = sec_acc["id"]
-check("证券账户创建成功", sec_acc["currency"] == "600519")
-check("证券账户 nature 为 asset", sec_acc["nature"] == "asset")
-print(f"  证券账户 {sec_id} 币种={sec_acc['currency']}")
+check("期货标的创建成功", fut_cur["kind"] == "future")
 
-# 买入交易：从资金账户买入证券到证券账户
+_, meta_kinds = call("GET", "/api/meta", expect=200)
+check("元数据下发「非现金标的类型」（按 sort 排序，且**不含**现金）",
+      [k["v"] for k in meta_kinds.get("securityKinds", [])] == ["bond", "fund", "stock", "future"],
+      str(meta_kinds.get("securityKinds")))
+check("买入表单的类型下拉里没有现金（现金不是可交易标的）",
+      all(k["v"] != "currency" for k in meta_kinds.get("securityKinds", [])),
+      str(meta_kinds.get("securityKinds")))
+_, kinds_list = call("GET", "/api/instrument-kinds", expect=200)
+check("标的类型目录列表带 usageCount",
+      isinstance(kinds_list, list) and all("usageCount" in k for k in kinds_list),
+      str(kinds_list)[:200])
+check("目录里债券 / 基金 / 股票 各被 1 只标的引用（§7f 刚建的三只）",
+      {k["code"]: k["usageCount"] for k in kinds_list}.get("stock") == 1
+      and {k["code"]: k["usageCount"] for k in kinds_list}.get("fund") == 1
+      and {k["code"]: k["usageCount"] for k in kinds_list}.get("future") == 1,
+      str({k["code"]: k["usageCount"] for k in kinds_list}))
+
+# ---- 买入：只给「资金账户 + 标的」，另一条腿（持仓科目）由后端按标的自动维护 ----
 _, fund_acc = call("GET", "/api/accounts/a_cmb", expect=200)
 _, buy_tx = call("POST", "/api/transactions", {
-    "type": "buy", "accountId": "a_cmb", "toAccountId": sec_id,
+    "type": "buy", "accountId": "a_cmb", "instrument": "600519",
     "amount": 16800.0, "qty": 10, "price": 1680.0,
     "date": "2026-09-14", "note": "买入10股茅台",
 }, expect=201)
 check("买入交易创建成功", buy_tx["type"] == "buy")
+check("买入流水的资金腿 = 用户选的那个资金账户",
+      buy_tx["fundAccountId"] == "a_cmb", str(buy_tx.get("fundAccountId")))
+check("买入流水记下标的代码",
+      buy_tx["instrument"] == "600519", str(buy_tx.get("instrument")))
+# 流水上冗余的**标的类型快照**：买卖记标的的类型，现金类变动恒为 currency。
+# 冗余而不是回查 currencies.kind —— 标的是可以改类型的，回查会把历史归类一起改写。
+check("买入流水的类型 = 标的类型（stock）",
+      buy_tx.get("kind") == "stock", str(buy_tx.get("kind")))
 check("买入交易含 qty", buy_tx["qty"] == 10.0, str(buy_tx.get("qty")))
 check("买入交易含 price", abs(buy_tx["price"] - 1680.0) < 0.01, str(buy_tx.get("price")))
 check("买入交易 amount = qty × price", abs(buy_tx["amount"] - 16800.0) < 0.01)
 print(f"  买入 {buy_tx['qty']} 股 @ {buy_tx['price']} = {buy_tx['amount']}")
 
-# 买入后资金账户减少、证券账户增加数量
+# 买入后资金账户减少；持仓出现在 /api/positions ——**而不是**账户页
 _, fund_after_buy = call("GET", "/api/accounts/a_cmb", expect=200)
-_, sec_after_buy = call("GET", f"/api/accounts/{sec_id}", expect=200)
 check("买入后资金账户减少",
       abs((fund_acc["balance"] - fund_after_buy["balance"]) - 16800.0) < 0.01,
       f"{fund_acc['balance']} -> {fund_after_buy['balance']}")
-check("买入后证券账户余额 = 估值金额（数量×单价）",
-      abs(sec_after_buy["balance"] - 16800.0) < 0.01,
-      f"证券账户余额(估值)={sec_after_buy['balance']}")
-print(f"  资金 {fund_acc['balance']} -> {fund_after_buy['balance']} / 证券估值 {sec_after_buy['balance']}")
 
-# 卖出交易：从证券账户卖出证券到资金账户
+_, pos_after_buy = call("GET", "/api/positions", expect=200)
+pos_buy_row = [r for r in pos_after_buy["items"] if r["code"] == "600519"]
+check("买入后 /api/positions 出现该标的", len(pos_buy_row) == 1,
+      str([(r["code"], r["qty"]) for r in pos_after_buy["items"]]))
+holding_id = pos_buy_row[0]["accountId"] if pos_buy_row else ""
+if pos_buy_row:
+    check("持仓数量 = 10", abs(pos_buy_row[0]["qty"] - 10) < 1e-9, str(pos_buy_row[0]["qty"]))
+    check("持仓市值 = 10 × 1680 = 16800",
+          abs(pos_buy_row[0]["marketValue"] - 16800.0) < 0.01, str(pos_buy_row[0]["marketValue"]))
+    check("持仓行下发标的类型 kind=stock",
+          pos_buy_row[0]["kind"] == "stock", str(pos_buy_row[0]["kind"]))
+print(f"  持仓科目 {holding_id}（后端按标的自动维护）")
+
+# 持仓科目是**实现细节**：不进账户列表，也不能被用户删掉
+_, acc_list = call("GET", "/api/accounts", expect=200)
+check("持仓科目不出现在账户列表（账户页只列资金账户）",
+      bool(holding_id) and all(a["id"] != holding_id for a in acc_list),
+      f"holding={holding_id} 出现在账户列表里")
+_, del_holding = call("DELETE", f"/api/accounts/{holding_id}", expect=400)
+check("持仓科目不允许删除（400）", del_holding is not None)
+
+# 但按 id 仍取得到（持仓页 / 试算平衡表的成本行都靠它）
+_, holding_acc = call("GET", f"/api/accounts/{holding_id}", expect=200)
+check("持仓科目带 metaData.holding 标记（与「资金账户」判据同源）",
+      (holding_acc.get("metaData") or {}).get("holding") is True,
+      str(holding_acc.get("metaData")))
+
+# 资金账户列表里也拿不到它（前端账户下拉与这里同源）
+_, fund_only = call("GET", "/api/accounts?includeArchived=false", expect=200)
+check("资金账户口径里没有持仓科目",
+      all(a["id"] != holding_id for a in fund_only))
+
+# ---- 卖出：同样只给「资金账户 + 标的」 ----
 _, sell_tx = call("POST", "/api/transactions", {
-    "type": "sell", "accountId": sec_id, "toAccountId": "a_cmb",
+    "type": "sell", "accountId": "a_cmb", "instrument": "600519",
     "amount": 8400.0, "qty": 5, "price": 1680.0,
     "date": "2026-09-14", "note": "卖出5股茅台",
 }, expect=201)
 check("卖出交易创建成功", sell_tx["type"] == "sell")
+check("卖出流水的资金腿 = 收款方资金账户",
+      sell_tx["fundAccountId"] == "a_cmb", str(sell_tx.get("fundAccountId")))
 check("卖出交易含 qty", sell_tx["qty"] == 5.0, str(sell_tx.get("qty")))
 check("卖出交易含 price", abs(sell_tx["price"] - 1680.0) < 0.01)
 print(f"  卖出 {sell_tx['qty']} 股 @ {sell_tx['price']} = {sell_tx['amount']}")
 
-# 卖出后证券账户减少、资金账户增加
-_, sec_after_sell = call("GET", f"/api/accounts/{sec_id}", expect=200)
+_, pos_after_sell = call("GET", "/api/positions", expect=200)
+pos_sell_row = [r for r in pos_after_sell["items"] if r["code"] == "600519"]
 _, fund_after_sell = call("GET", "/api/accounts/a_cmb", expect=200)
-check("卖出后证券账户估值减少",
-      abs((sec_after_buy["balance"] - sec_after_sell["balance"]) - 8400.0) < 0.01,
-      f"{sec_after_buy['balance']} -> {sec_after_sell['balance']}")
+check("卖出后持仓数量降到 5",
+      bool(pos_sell_row) and abs(pos_sell_row[0]["qty"] - 5) < 1e-9,
+      str(pos_sell_row[0]["qty"] if pos_sell_row else None))
 check("卖出后资金账户增加",
       abs((fund_after_sell["balance"] - fund_after_buy["balance"]) - 8400.0) < 0.01,
       f"{fund_after_buy['balance']} -> {fund_after_sell['balance']}")
-print(f"  证券估值 {sec_after_buy['balance']} -> {sec_after_sell['balance']} / 资金 {fund_after_buy['balance']} -> {fund_after_sell['balance']}")
+print(f"  持仓 10 -> {pos_sell_row[0]['qty'] if pos_sell_row else '?'} / "
+      f"资金 {fund_after_buy['balance']} -> {fund_after_sell['balance']}")
 
-# 买入校验：转入账户必须是证券账户
-_, bad_buy = call("POST", "/api/transactions", {
-    "type": "buy", "accountId": "a_cmb", "toAccountId": "a_alipay",
-    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
-}, expect=400)
-check("买入的转入账户必须是证券账户", bad_buy is not None)
-
-# 卖出校验：转出账户必须是证券账户
-_, bad_sell = call("POST", "/api/transactions", {
-    "type": "sell", "accountId": "a_cmb", "toAccountId": "a_alipay",
-    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
-}, expect=400)
-check("卖出的转出账户必须是证券账户", bad_sell is not None)
-
-# 净资产估值含证券账户（按数量×单价）
+# 净资产估值含持仓（数量 × 单价）
 _, nw_detail = call("GET", "/api/net-worth", expect=200)
-sec_in_nw = [a for a in nw_detail["accounts"] if a["accountId"] == sec_id]
-check("净资产明细含证券账户", len(sec_in_nw) == 1, str([a["accountId"] for a in nw_detail["accounts"]]))
+sec_in_nw = [a for a in nw_detail["accounts"] if a["accountId"] == holding_id]
+check("净资产明细含持仓科目", len(sec_in_nw) == 1,
+      str([a["accountId"] for a in nw_detail["accounts"]]))
 if sec_in_nw:
-    check("证券账户净资产估值 = 剩余数量 × 单价",
+    check("持仓净资产估值 = 剩余数量 × 单价",
           abs(sec_in_nw[0]["balance"] - 8400.0) < 0.01,
           f"估值={sec_in_nw[0]['balance']} (5份 × 1680)")
-    print(f"  证券账户净资产估值: {sec_in_nw[0]['balance']} (5份 × 1680)")
+    print(f"  持仓净资产估值: {sec_in_nw[0]['balance']} (5份 × 1680)")
+
+# ---- 入参校验：标的代码手输 ⇒「未注册」不再是错误，但必须带类型与名称 ----
+# 代码是手输的（用户可能拿着一只从没录过的票直接记账），所以后端会**当场建档**
+# （`ledger.register_instrument`，与那笔流水同一个事务，失败整笔回滚）。
+# 但类型与名称必须齐：缺类型会静默退化成现金口径，缺名称会让持仓页只剩一行代码，
+# 两者都是「不报错但难看」的静默退化，所以在这里守住。
+_, no_kind = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "NOPE",
+    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
+}, expect=400)
+check("新标的缺类型被拒（400，缺了会静默退化成现金口径）", no_kind is not None)
+
+_, bad_kind = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "NOPE", "instrumentKind": "nope",
+    "instrumentName": "不在目录里的类型", "amount": 100, "qty": 1, "price": 100,
+    "date": "2026-09-14",
+}, expect=400)
+check("新标的的类型不在目录里被拒（400）", bad_kind is not None)
+
+# 手输一个全新代码 + 类型 + 名称 ⇒ 当场建档并成交
+_, new_ins_tx = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "601398", "instrumentKind": "stock",
+    "instrumentName": "工商银行", "amount": 520.0, "qty": 100, "price": 5.2,
+    "date": "2026-09-14", "note": "手输新代码",
+}, expect=201)
+check("手输未注册代码 + 类型 + 名称 ⇒ 当场建档并成交",
+      new_ins_tx.get("instrument") == "601398" and new_ins_tx.get("kind") == "stock",
+      str({k: new_ins_tx.get(k) for k in ("instrument", "kind")}))
+_, new_ins_reg = call("GET", "/api/currencies", expect=200)
+check("新标的已进注册表（名称 / 类型按流水里填的落库）",
+      any(c["code"] == "601398" and c["name"] == "工商银行" and c["kind"] == "stock"
+          for c in new_ins_reg),
+      str([(c["code"], c["name"], c["kind"]) for c in new_ins_reg if c["code"] == "601398"]))
+check("新标的的单价取本次成交价（不是兜底 1，否则持仓页会标成「未配价」）",
+      any(c["code"] == "601398" and abs(c["rate"] - 5.2) < 1e-6 for c in new_ins_reg),
+      str([(c["code"], c["rate"]) for c in new_ins_reg if c["code"] == "601398"]))
+
+# 已注册的标的一律以注册表为准：记账顺手改名 / 改类型是另一种静默
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "601398", "instrumentKind": "fund",
+    "instrumentName": "顺手改个名字", "amount": 520.0, "qty": 100, "price": 5.2,
+    "date": "2026-09-14",
+}, expect=201)
+_, after_reg = call("GET", "/api/currencies", expect=200)
+check("已注册的标的不会被记账顺手改名 / 改类型",
+      any(c["code"] == "601398" and c["name"] == "工商银行" and c["kind"] == "stock"
+          for c in after_reg),
+      str([(c["code"], c["name"], c["kind"]) for c in after_reg if c["code"] == "601398"]))
+
+_, bad_ccy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "CNY",
+    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
+}, expect=400)
+check("拿货币标的当买卖标的被拒（400）", bad_ccy is not None)
+
+_, bad_leg = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": holding_id, "instrument": "600519",
+    "amount": 100, "qty": 1, "price": 100, "date": "2026-09-14",
+}, expect=400)
+check("拿持仓科目当初资金腿被拒（400，持仓不可手工记账）", bad_leg is not None)
+
+# ---- 现金类变动的类型恒为 currency（收支 / 转账 / 兑换都不该带标的类型）----
+_, cash_tx = call("POST", "/api/transactions", {
+    "type": "expense", "accountId": "a_cmb", "amount": 12.5, "currency": "CNY",
+    "category": "exp_food_lunch", "date": "2026-09-14", "note": "现金类变动",
+}, expect=201)
+check("收入 / 支出这类现金变动的默认类型是 currency",
+      cash_tx.get("kind") == "currency", str(cash_tx.get("kind")))
+_, state_kinds = call("GET", "/api/state", expect=200)
+check("全量快照里也带着流水类型（前端徽标靠它渲染）",
+      bool(state_kinds["transactions"]) and all("kind" in t for t in state_kinds["transactions"]),
+      "有流水缺 kind 字段")
+_, tx_page_kind = call("GET", "/api/transactions?type=buy", expect=200)
+check("流水列表接口同样下发 kind",
+      all("kind" in t for t in tx_page_kind["items"]) and tx_page_kind["total"] >= 1,
+      str(tx_page_kind["items"][:1]))
 
 # 筛选买入/卖出类型
 _, buy_filter = call("GET", "/api/transactions?type=buy", expect=200)
@@ -650,17 +782,12 @@ section("7g. 成本口径 / 手续费资本化 / 投资损益（专治退化数�
 # **恰好都是 0**，一个都测不出来。这一段刻意换成
 # **买价 ≠ 卖价 + 当前价 ≠ 成交价 + 带手续费**，让每条断言在改造前都会失败。
 
-# ---- 新建标的（初始单价 100）与证券账户 ----
+# ---- 新建标的（初始单价 100）。不再建「证券账户」—— 承载数量与成本的持仓科目
+#      由后端按标的自动维护，它的 id 在买入之后从 /api/positions 取。
 _, cost_cur = call("POST", "/api/currencies", {
     "code": "000001", "name": "平安银行", "symbol": "平", "kind": "stock", "rate": 100.0,
 }, expect=201)
 check("成本测试标的创建成功", cost_cur["code"] == "000001")
-
-_, cost_acc = call("POST", "/api/accounts", {
-    "name": "成本测试持仓", "type": "debit", "currency": "000001",
-    "groupId": "g_savings", "initialBalance": 0, "icon": "📈",
-}, expect=201)
-cost_acc_id = cost_acc["id"]
 
 # ---- 基线：统计页汇兑损益、理财收益余额（后面都用相对值断言）----
 _, stats_base = call("GET", "/api/stats?period=all", expect=200)
@@ -672,7 +799,7 @@ invest0 = next((r["balance"] for r in tb_base["rows"] if r["accountId"] == "inc_
 # ---- 买入 10 股 @100，实付 1005（含 5 元手续费）----
 _, fund_pre = call("GET", "/api/accounts/a_cmb", expect=200)
 call("POST", "/api/transactions", {
-    "type": "buy", "accountId": "a_cmb", "toAccountId": cost_acc_id,
+    "type": "buy", "accountId": "a_cmb", "instrument": "000001",
     "amount": 1005.0, "qty": 10, "price": 100.0,
     "date": "2026-09-13", "note": "买入10股，含手续费5元",
 }, expect=201)
@@ -680,6 +807,11 @@ _, fund_post = call("GET", "/api/accounts/a_cmb", expect=200)
 check("带手续费买入：资金账户按**实付**扣减 1005",
       abs((fund_pre["balance"] - fund_post["balance"]) - 1005.0) < 0.01,
       f"{fund_pre['balance']} -> {fund_post['balance']}")
+
+# 持仓科目由后端维护，它的 id 从持仓读模型里取（后面的成本断言都挂在这个 id 上）
+_, pos_tmp = call("GET", "/api/positions", expect=200)
+cost_acc_id = next((r["accountId"] for r in pos_tmp["items"] if r["code"] == "000001"), "")
+check("买入后持仓读模型给出该标的的持仓科目 id", bool(cost_acc_id), str(cost_acc_id))
 
 # 手续费资本化：证券腿的成本必须是 1005（实付），而不是 数量 × 单价 = 1000
 _, tb_buy = call("GET", "/api/journal/trial-balance", expect=200)
@@ -708,7 +840,7 @@ check("改价后试算平衡表仍然借贷相等", tb_priced["balanced"] is Tru
 
 # ---- 卖出 5 股 @150（成本 502.50，已实现 247.50）----
 call("POST", "/api/transactions", {
-    "type": "sell", "accountId": cost_acc_id, "toAccountId": "a_cmb",
+    "type": "sell", "accountId": "a_cmb", "instrument": "000001",
     "amount": 750.0, "qty": 5, "price": 150.0,
     "date": "2026-09-13", "note": "卖出5股（成本502.50）",
 }, expect=201)
@@ -758,10 +890,40 @@ if pos_row:
     check("持仓均价 = 100.50（含手续费的加权成本）",
           abs(row["avgCost"] - 100.5) < 1e-6, str(row["avgCost"]))
 
+# ---- 编辑买卖流水：卖出那笔的 account_id 存的是**持仓科目**，必须能还原成资金腿 ----
+# 不还原就会被「请选择资金账户」挡下（400）；静默不挡则更糟 —— 会拿持仓科目当资金腿，
+# 余额与持仓一起错。所以这条路径必须有断言守着。
+_, sell_list = call("GET", "/api/transactions?type=sell", expect=200)
+sell_row = next((t for t in sell_list["items"] if t.get("instrument") == "000001"), None)
+check("按标的一眼能找到 000001 的卖出流水（instrument 已落库）", sell_row is not None,
+      str([(t.get("instrument"), t.get("type")) for t in sell_list["items"]]))
+if sell_row:
+    check("卖出流水的资金腿 = 收款方资金账户（不是持仓科目）",
+          sell_row["fundAccountId"] == "a_cmb", str(sell_row.get("fundAccountId")))
+    # 前端 PATCH 的形状：accountId 依旧是用户选的那个资金账户
+    _, edited = call("PATCH", f"/api/transactions/{sell_row['id']}", {
+        "type": "sell", "accountId": "a_cmb", "instrument": "000001",
+        "amount": 750.0, "qty": 5, "price": 150.0, "date": "2026-09-13",
+    }, expect=200)
+    check("编辑卖出流水成功（资金腿由标的重新解析）", edited.get("type") == "sell")
+    check("编辑后标的仍在", edited.get("instrument") == "000001", str(edited.get("instrument")))
+    check("编辑后资金腿仍指向资金账户",
+          edited.get("fundAccountId") == "a_cmb", str(edited.get("fundAccountId")))
+    _, tb_edit = call("GET", "/api/journal/trial-balance", expect=200)
+    tb_edit_row = [r for r in tb_edit["rows"] if r["accountId"] == cost_acc_id]
+    check("编辑卖出后剩余成本不变（原样回填 502.50）",
+          bool(tb_edit_row) and abs(tb_edit_row[0]["balance"] - 502.5) < 0.01, str(tb_edit_row))
+    check("编辑卖出后试算平衡仍成立", tb_edit["balanced"] is True, str(tb_edit["totals"]))
+    _, pos_edit = call("GET", "/api/positions", expect=200)
+    pos_edit_row = [r for r in pos_edit["items"] if r["code"] == "000001"]
+    check("编辑卖出后持仓数量仍是 5",
+          bool(pos_edit_row) and abs(pos_edit_row[0]["qty"] - 5) < 1e-9,
+          str(pos_edit_row[0]["qty"] if pos_edit_row else None))
+
 # ---- 超卖必须被拒（此前可以把余额卖成负数）----
 _, acc_pre_oversell = call("GET", f"/api/accounts/{cost_acc_id}", expect=200)
 oversell = call("POST", "/api/transactions", {
-    "type": "sell", "accountId": cost_acc_id, "toAccountId": "a_cmb",
+    "type": "sell", "accountId": "a_cmb", "instrument": "000001",
     "amount": 7500.0, "qty": 50, "price": 150.0,
     "date": "2026-09-13", "note": "超卖测试",
 }, expect=400)
@@ -796,6 +958,218 @@ _, state_unpriced = call("GET", "/api/state", expect=200)
 check("快照同样下发 unpricedInstruments",
       "000002" in state_unpriced.get("unpricedInstruments", []),
       str(state_unpriced.get("unpricedInstruments")))
+
+# ==================================================================
+section("7h. 长标的代码（SH.600519）与「无行情按成本价估值」")
+# ==================================================================
+# 代码曾经限死 8 个字符：`SH.600519`（交易所前缀 + 点号 + 6 位数字）这种最普通的
+# 写法会被 422 拒掉，报错还落在「字符太长」上，看起来像用户自己输错了。
+_, long_cur = call("POST", "/api/currencies", {
+    "code": "SH.600519", "name": "贵州茅台(沪)", "kind": "stock",
+}, expect=201)
+check("带点号的长标的代码可以创建", long_cur.get("code") == "SH.600519", str(long_cur))
+_, suffix_cur = call("POST", "/api/currencies", {
+    "code": "sh600519.ss", "name": "带交易所后缀", "kind": "stock",
+}, expect=201)
+check("小写代码自动归一化为大写",
+      suffix_cur.get("code") == "SH600519.SS", str(suffix_cur.get("code")))
+# 路径参数里带点号：PATCH / DELETE 的 {code} 必须能吃下 SH.600519
+call("PATCH", "/api/currencies/SH.600519", {"name": "贵州茅台"}, expect=200)
+_, cur_list_long = call("GET", "/api/currencies", expect=200)
+check("带点号的代码可走 URL 路径参数（改名确实落到同一条标的上）",
+      any(c["code"] == "SH.600519" and c["name"] == "贵州茅台" for c in cur_list_long),
+      str([(c["code"], c["name"]) for c in cur_list_long if "600519" in c["code"]]))
+# 放宽不等于放开：`/` 进不了 URL 路径，空格与超长同样是脏数据
+call("POST", "/api/currencies", {"code": "A/B", "kind": "stock"}, expect=422)
+call("POST", "/api/currencies", {"code": "X" * 25, "kind": "stock"}, expect=422)
+
+# ---- 买卖表单里手输这个长代码 ----
+_, long_buy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "SH.600519",
+    "qty": 100, "price": 10, "amount": 1000, "date": "2026-09-15",
+}, expect=201)
+check("手输长代码可买入并自动关联持仓",
+      long_buy.get("instrument") == "SH.600519", str(long_buy.get("instrument")))
+
+_, pos_long = call("GET", "/api/positions", expect=200)
+long_row = [r for r in pos_long["items"] if r["code"] == "SH.600519"]
+check("持仓页出现该长代码标的", len(long_row) == 1,
+      str([r["code"] for r in pos_long["items"]]))
+if long_row:
+    # ★ 核心口径：**数据库里没有价格时，市场价默认就是成本价**。
+    # 若退回「兜底单价 1」，这一行会是 price=1 / market=100 / unrealized=−900。
+    check("无行情时单价回落为持仓成本价 10",
+          abs(long_row[0]["price"] - 10.0) < 1e-9, str(long_row[0]["price"]))
+    check("无行情时市值 = 持仓成本（未实现损益 0）",
+          abs(long_row[0]["marketValue"] - long_row[0]["cost"]) < 0.01
+          and abs(long_row[0]["unrealized"]) < 0.01,
+          f"cost={long_row[0]['cost']} market={long_row[0]['marketValue']} "
+          f"unrealized={long_row[0]['unrealized']}")
+    check("无行情的标的仍标记 priced=false（界面据此提示「按成本价估算」）",
+          long_row[0]["priced"] is False, str(long_row[0]["priced"]))
+
+# ---- 补一条行情价：立刻改按行情估值 ----
+call("PUT", "/api/fx-rates/SH.600519/2026-09-15", {"rate": 12}, expect=200)
+_, pos_priced = call("GET", "/api/positions", expect=200)
+priced_row = [r for r in pos_priced["items"] if r["code"] == "SH.600519"]
+check("补行情价后按行情估值（100 × 12 = 1200）",
+      bool(priced_row) and abs(priced_row[0]["marketValue"] - 1200.0) < 0.01,
+      str(priced_row))
+check("补行情价后未实现损益 = 1200 − 1000",
+      bool(priced_row) and abs(priced_row[0]["unrealized"] - 200.0) < 0.01,
+      str(priced_row))
+check("补行情价后 priced 翻转为 true",
+      bool(priced_row) and priced_row[0]["priced"] is True, str(priced_row))
+check("补行情价后不再出现在 unpricedInstruments",
+      "SH.600519" not in pos_priced.get("unpricedInstruments", []),
+      str(pos_priced.get("unpricedInstruments")))
+
+# ---- 另一只无行情的标的：部分卖出后成本价要跟着剩余成本走 ----
+call("POST", "/api/currencies", {
+    "code": "SZ.000858", "name": "五粮液(深)", "kind": "stock",
+}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "SZ.000858",
+    "qty": 100, "price": 10, "amount": 1000, "date": "2026-09-15",
+}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "sell", "accountId": "a_cmb", "instrument": "SZ.000858",
+    "qty": 40, "price": 15, "amount": 600, "date": "2026-09-15",
+}, expect=201)
+_, pos_partial = call("GET", "/api/positions", expect=200)
+partial_row = [r for r in pos_partial["items"] if r["code"] == "SZ.000858"]
+check("部分卖出后剩余成本 = 1000 − 400 = 600",
+      bool(partial_row) and abs(partial_row[0]["cost"] - 600.0) < 0.01, str(partial_row))
+check("部分卖出后成本均价仍为 10（无行情兜底跟着剩余成本走）",
+      bool(partial_row) and abs(partial_row[0]["price"] - 10.0) < 1e-9, str(partial_row))
+check("部分卖出后市值 = 剩余成本（未实现损益仍为 0）",
+      bool(partial_row) and abs(partial_row[0]["marketValue"] - 600.0) < 0.01
+      and abs(partial_row[0]["unrealized"]) < 0.01,
+      f"market={partial_row[0]['marketValue'] if partial_row else None}")
+
+# ---- 净资产口径也要吃到成本价兜底（否则账户页有、净资产没有）----
+_, nw_long = call("GET", "/api/net-worth", expect=200)
+nw_rows = [a for a in nw_long["accounts"] if a["currency"] in ("SH.600519", "SZ.000858")]
+check("净资产明细里两只长代码持仓都按成本价口径出现",
+      len(nw_rows) == 2, str(nw_rows))
+check("净资产明细：SH.600519 = 100 股 × 行情 12 = 1200",
+      any(a["currency"] == "SH.600519" and abs(a["balance"] - 1200.0) < 0.01 for a in nw_rows),
+      str(nw_rows))
+check("净资产明细：SZ.000858 = 剩余 60 股 × 成本价 10 = 600",
+      any(a["currency"] == "SZ.000858" and abs(a["balance"] - 600.0) < 0.01 for a in nw_rows),
+      str(nw_rows))
+# 货币不走成本价兜底：它就是自己的价
+_, state_long = call("GET", "/api/state", expect=200)
+check("货币汇率不受成本价兜底影响（CNY 仍为 1）",
+      abs((state_long.get("rates") or {}).get("CNY", 0) - 1.0) < 1e-9,
+      str((state_long.get("rates") or {}).get("CNY")))
+check("快照的 rates 里长代码标的按成本价兜底（SZ.000858 = 10）",
+      abs((state_long.get("rates") or {}).get("SZ.000858", 0) - 10.0) < 1e-9,
+      str((state_long.get("rates") or {}).get("SZ.000858")))
+
+# ==================================================================
+section("7i. 改标的代码不留幽灵持仓（孤儿过滤）")
+# ==================================================================
+# 把一笔买入的标的代码改掉之后，原代码下面就没有流水了，但它的持仓科目还在
+# （科目由后端按代码自动建，改代码不会去动它）→ 持仓页永远留一行数量为 0 的
+# 「已清仓」。用户看到的是「我明明改掉了，它怎么还在」。
+# 代码要挑前面章节没用过的：§7f 已经拿 601398 当「工商银行」买过一轮，
+# 复用它会让数量累加、且它自己有流水（永远不算孤儿），断言全部落空。
+_, fix_buy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "603001",
+    "instrumentKind": "stock", "qty": 100, "price": 10, "amount": 1000,
+    "date": "2026-09-15",
+}, expect=201)
+_, pos_a = call("GET", "/api/positions", expect=200)
+check("买入后出现该标的的持仓",
+      any(r["code"] == "603001" and abs(r["qty"] - 100.0) < 1e-9 for r in pos_a["items"]),
+      str([r["code"] for r in pos_a["items"]]))
+
+# 改成另一个代码：原标的必须**整行消失**，而不是留一个数量为 0 的「已清仓」
+call("PATCH", f"/api/transactions/{fix_buy['id']}",
+     {"instrument": "603002", "instrumentKind": "stock"}, expect=200)
+_, pos_b = call("GET", "/api/positions", expect=200)
+codes_b = [r["code"] for r in pos_b["items"]]
+check("改代码后新标的承接持仓（603002 = 100 股）",
+      any(r["code"] == "603002" and abs(r["qty"] - 100.0) < 1e-9 for r in pos_b["items"]),
+      str(codes_b))
+check("★ 改代码后原标的整行消失，不留「已清仓」幽灵行",
+      "603001" not in codes_b, str(codes_b))
+
+# 再改回来：这一轮轮到 603002 变成孤儿
+call("PATCH", f"/api/transactions/{fix_buy['id']}",
+     {"instrument": "603001", "instrumentKind": "stock"}, expect=200)
+_, pos_c = call("GET", "/api/positions", expect=200)
+codes_c = [r["code"] for r in pos_c["items"]]
+check("改回原代码后持仓回到 603001",
+      any(r["code"] == "603001" and abs(r["qty"] - 100.0) < 1e-9 for r in pos_c["items"]),
+      str(codes_c))
+check("改回后中间代码 603002 整行消失",
+      "603002" not in codes_c, str(codes_c))
+
+# ★ 反例：**真·清仓必须保留** —— 它买过卖过，已实现损益是用户要看的信息，
+# 不能按「数量为 0」一刀切过滤掉。孤儿过滤的判据是「有没有流水」，不是「有没有数量」。
+call("POST", "/api/transactions", {
+    "type": "sell", "accountId": "a_cmb", "instrument": "603001",
+    "instrumentKind": "stock", "qty": 100, "price": 15, "amount": 1500,
+    "date": "2026-09-15",
+}, expect=201)
+_, pos_d = call("GET", "/api/positions", expect=200)
+closed = [r for r in pos_d["items"] if r["code"] == "603001"]
+check("真·清仓仍保留该行（数量为 0 但已实现损益要看）",
+      bool(closed) and abs(closed[0]["qty"]) < 1e-9,
+      str([(r["code"], r["qty"]) for r in pos_d["items"]]))
+check("真·清仓的已实现损益 = 1500 − 1000 = 500",
+      bool(closed) and abs(closed[0]["realized"] - 500.0) < 0.01, str(closed))
+
+# ==================================================================
+section("7j. 孤儿持仓科目不再挡住删除标的")
+# ==================================================================
+# 「改了流水代码之后删不掉旧标的」：持仓科目是后端按标的代码自动建的影子行，
+# 用户在任何界面上都看不见它；而它带着 currency = <标的代码>，于是被算成
+# 「还有东西在引用这只标的」。判据必须按「有没有流水」算，而不是「有没有科目」。
+# 代码同样要挑没被前面章节占用过的（§7i 已用 603001 / 603002）。
+_, del_buy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "603003",
+    "instrumentKind": "stock", "qty": 100, "price": 10, "amount": 1000,
+    "date": "2026-09-15",
+}, expect=201)
+del_tx = del_buy["id"]
+st_busy, _ = call("DELETE", "/api/currencies/603003", None)
+check("有流水在用：标的删除被拒", st_busy == 400, str(st_busy))
+call("POST", "/api/currencies", {"code": "603004", "name": "备用标的", "kind": "stock"},
+     expect=201)
+# 把唯一的流水挪到另一只标的 —— 这一步之后 603003 名下就什么都没有了
+call("PATCH", f"/api/transactions/{del_tx}", {"instrument": "603004"}, expect=200)
+_, del_old = call("DELETE", "/api/currencies/603003", expect=200)
+check("★ 流水挪走后旧标的可以删除（孤儿持仓科目不再算引用）",
+      del_old.get("deleted") is True, str(del_old))
+_, cur_after = call("GET", "/api/currencies", expect=200)
+check("删除后标的列表里不再有 603003",
+      not any(c["code"] == "603003" for c in cur_after),
+      str([c["code"] for c in cur_after]))
+# 反向：**现在还扛着流水**的标的必须删不掉（剔除科目的判据不能把防护一起剔掉）
+st_busy2, _ = call("DELETE", "/api/currencies/603004", None)
+check("★ 仍有流水在用的标的照样拒绝删除", st_busy2 == 400, str(st_busy2))
+# 流水进回收站仍然算引用 —— 它可能随时被恢复，删了科目会让恢复出来的分录悬空
+call("POST", "/api/transactions/batch-delete", {"ids": [del_tx]}, expect=200)
+st_trashed, _ = call("DELETE", "/api/currencies/603004", None)
+check("流水在回收站里：标的仍拒绝删除（可能被恢复）", st_trashed == 400, str(st_trashed))
+call("POST", "/api/transactions/batch-purge", {"ids": [del_tx]}, expect=200)
+_, del_purged = call("DELETE", "/api/currencies/603004", expect=200)
+check("清空回收站后可以删除", del_purged.get("deleted") is True, str(del_purged))
+# 删掉之后再买回来：科目按代码重新出现，不能留成一个看得见却建不出的怪状态
+_, re_buy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "603003",
+    "instrumentKind": "stock", "qty": 50, "price": 20, "amount": 1000,
+    "date": "2026-09-15",
+}, expect=201)
+check("删除后可以重新买入同一代码（持仓科目自动重建）",
+      re_buy.get("instrument") == "603003", str(re_buy.get("instrument")))
+_, pos_rebuy = call("GET", "/api/positions", expect=200)
+check("重建的持仓数量正确（50 股）",
+      any(r["code"] == "603003" and abs(r["qty"] - 50.0) < 1e-9 for r in pos_rebuy["items"]),
+      str([(r["code"], r["qty"]) for r in pos_rebuy["items"]]))
 
 # ==================================================================
 section("8. 业务校验（应被拒绝）")
@@ -1034,7 +1408,9 @@ _, closed_res = call("POST", "/api/closings", {"period": target, "note": "冒烟
 check("结账返回 closed=True 且 alreadyClosed=False（本次调用才封存的）",
       closed_res.get("closed") is True and closed_res.get("alreadyClosed") is False,
       f"closed={closed_res.get('closed')} alreadyClosed={closed_res.get('alreadyClosed')}")
-check("重复结账被拒", call("POST", "/api/closings", {"period": target})[0] == 400)
+_re_status, _re_body = call("POST", "/api/closings", {"period": target})
+check("重复结账被拒", _re_status == 400,
+      f"实际 HTTP {_re_status} / {str(_re_body)[:160]}")
 _, st_c2 = call("GET", "/api/state", expect=200)
 check("快照下发已结账期间", st_c2["closedPeriods"] == [target], str(st_c2["closedPeriods"]))
 check("counts.closings 计数", st_c2["counts"]["closings"] == 1, str(st_c2["counts"]["closings"]))
@@ -1148,7 +1524,17 @@ section("13. 导出 / 导入")
 _, exported = call("GET", "/api/state/export", expect=200)
 check("导出含格式标记", exported.get("format") == "ledger-json")
 exported_tx = len(exported.get("transactions", []))
+check("导出含标的类型目录（不导出的话，导入后股票 / 基金全退化成现金）",
+      isinstance(exported.get("instrumentKinds"), list)
+      and {"bond", "fund", "stock", "future"} <= {k["code"] for k in exported["instrumentKinds"]},
+      str(exported.get("instrumentKinds")))
 print(f"  导出 {len(exported.get('accounts', []))} 账户 / {exported_tx} 流水")
+
+# 造一个「导出之后才出现的类型」：整库覆盖导入时必须被清掉。
+# 不清的话它会残留下来 —— 上一份账本的自定义类型与刚导进来的币种对不上，
+# 而 `currencies.kind` 于是指向一个本不该存在的代码。
+call("POST", "/api/instrument-kinds", {"code": "stale", "name": "导出后才建的", "sort": 99},
+     expect=201)
 
 _, imported = call("POST", "/api/state/import", exported, expect=200)
 check("导入成功", imported.get("imported") is True)
@@ -1157,6 +1543,17 @@ check("导入后流水数量一致",
       len(after["transactions"]) == exported_tx,
       f"{len(after['transactions'])} vs {exported_tx}")
 check("导入后账户数量一致", len(after["accounts"]) == len(exported["accounts"]))
+_, after_kinds = call("GET", "/api/instrument-kinds", expect=200)
+check("导入后目录与备份一致（导出后才建的类型被清掉，而不是残留）",
+      "stale" not in {k["code"] for k in after_kinds},
+      str([k["code"] for k in after_kinds]))
+check("导入后四个预设类型仍在",
+      {"bond", "fund", "stock", "future"} <= {k["code"] for k in after_kinds},
+      str([k["code"] for k in after_kinds]))
+check("导入后流水的标的类型仍在（kind 不能被丢掉）",
+      all("kind" in t for t in after["transactions"])
+      and any(t.get("kind") == "stock" for t in after["transactions"]),
+      str(sorted({t.get("kind") for t in after["transactions"]})))
 print(f"  往返导入后：{len(after['accounts'])} 账户 / {len(after['transactions'])} 流水")
 
 # ==================================================================
@@ -1174,6 +1571,14 @@ _, empty = call("GET", "/api/state", expect=200)
 # 永远在的是 3 个系统科目（汇兑损益 / 期初权益 / 结转损益）
 check("清空后仅剩 3 个系统科目", len(empty["accounts"]) == 3, str(len(empty["accounts"])))
 check("清空后保留币种", len(empty["currencies"]) >= 8, str(len(empty["currencies"])))
+# 清空保留币种时**必须连 kind 一起保留**：漏了它，清空之后每一只股票 / 基金 / 期货
+# 都会悄悄变回「现金」—— 持仓不再按数量 × 单价估值，也不报错。
+check("清空后保留的标的仍带着自己的类型（kind 不能被抹成现金）",
+      {"stock", "fund", "future"} <= {c.get("kind") for c in empty["currencies"]},
+      str(sorted({(c["code"], c.get("kind")) for c in empty["currencies"]})))
+check("清空后保留标的类型目录（用户自定义的类型不该被降级回预设）",
+      {"bond", "fund", "stock", "future"} <= {k["code"] for k in empty.get("instrumentKinds", [])},
+      str(empty.get("instrumentKinds")))
 check("清空后保留分组（默认 4 个 + 测试新增的）",
       len(empty["groups"]) >= 4, str(len(empty["groups"])))
 check("清空后无流水", len(empty["transactions"]) == 0)
@@ -1297,7 +1702,10 @@ check("非法驱动切换被契约层挡下（422）", True)
 # ---------------- 清除账本数据 ----------------
 _, pre_purge = call("GET", "/api/state", expect=200)
 tx_before = len(pre_purge["transactions"])
-real_before = len([a for a in pre_purge["accounts"] if not a.get("isSystem")])
+# 预期账户数要按**含持仓科目**的那份快照算：清库会把持仓科目一并删掉，
+# 而 /api/state 是不下发持仓科目的（账户页只列资金账户）—— 拿它当基准会少算。
+_, pre_export = call("GET", "/api/state/export", expect=200)
+real_before = len([a for a in pre_export["accounts"] if not a.get("isSystem")])
 _, purged = call("POST", "/api/db/purge", {"confirm": True}, expect=200)
 check("清库成功", purged.get("purged") is True)
 removed = purged.get("removed") or {}
@@ -1321,6 +1729,15 @@ check("清库后已结账期间清空", post_purge["closedPeriods"] == [], str(p
 check("清库后基准币种仍在币种表里",
       any(c["code"] == post_purge["settings"]["baseCurrency"] for c in post_purge["currencies"]),
       str(post_purge["settings"]["baseCurrency"]))
+# 清库 = 回到出厂状态，标的类型目录要重建为**4 个预设**。残留一份自定义类型，
+# 会让接下来建回来的币种指向一个本不该存在的 kind（`security_kinds` 查不到 ⇒ 静默退化）。
+_, kinds_purged = call("GET", "/api/instrument-kinds", expect=200)
+check("清库后标的类型目录重建为 4 个预设",
+      sorted(k["code"] for k in kinds_purged) == ["bond", "fund", "future", "stock"],
+      str(sorted(k["code"] for k in kinds_purged)))
+check("清库后所有类型都没被引用（配套币种已清空）",
+      all(k["usageCount"] == 0 for k in kinds_purged),
+      str({k["code"]: k["usageCount"] for k in kinds_purged}))
 # 试算平衡仍要能算：说明基础目录没被清坏
 _, tb_purged = call("GET", "/api/journal/trial-balance", expect=200)
 check("清库后试算平衡仍可用", "totals" in tb_purged or "rows" in tb_purged, str(sorted(tb_purged)))

@@ -21,6 +21,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Collection, Iterable, Mapping, Sequence
 
+from .catalog import HOLDING_FLAG
 from .money import convert, from_micro, from_minor, from_qty_minor
 
 #: 交易类型常量
@@ -59,6 +60,21 @@ def account_sign_of(account) -> int:
 def is_worth_account(nature: str | None) -> bool:
     """是否计资产阶级 / 负债科目。"""
     return (nature or "") in WORTH_NATURES
+
+
+def is_holding_account(account) -> bool:
+    """是否**标的持仓科目**：后端按标的代码自动维护、承载数量与成本的那一个。
+
+    它是一条真实的会计科目（买入的借方腿就挂在它上面，见
+    ``domain/double_entry.build_journal``），但**不是用户账户** ——
+    用户在买入表单里只选「资金账户 + 标的类型 + 标的」。
+    因此净资产、试算平衡、持仓读模型都要**算上**它，
+    而账户页 / 账户下拉 / 侧栏计数 / 结构图必须**排除**它。
+
+    判据只看标记，不看币种：币种是证券代码的账户也可能是历史遗留的普通账户，
+    「是不是持仓」这个决定由 ``services.seed.adopt_holding_accounts`` 的回填盖戳。
+    """
+    return bool((getattr(account, "meta_data", None) or {}).get(HOLDING_FLAG))
 
 
 # ------------------------------------------------------------------

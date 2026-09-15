@@ -8,18 +8,35 @@ from __future__ import annotations
 import datetime as dt
 from typing import Iterator
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from ..db.engine import db
 from ..db.models import Setting
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
+from .session_commit import SESSION_KEY, finish_session
 
 
-def get_session() -> Iterator[Session]:
-    """请求级数据库会话，出栈时自动提交 / 回滚。"""
-    yield from db.dependency()
+def get_session(request: Request) -> Iterator[Session]:
+    """请求级数据库会话，出栈时自动提交 / 回滚。
+
+    ⚠️ **提交的真正时机不在本函数**：FastAPI 的 ``yield`` 依赖在响应发出**之后**
+    才收尾，那时提交就晚了一步（客户端可能已经拿着成功响应发起了下一个请求）。
+    真正的提交由 :class:`core.session_commit.SessionCommitMiddleware` 在响应体发出
+    之前完成；这里保留 commit / rollback 只是兜底（例如响应流被中断时）。
+    """
+    session = db.session()
+    request.scope[SESSION_KEY] = session
+    try:
+        yield session
+        finish_session(session, commit=True)
+    except Exception:
+        finish_session(session, commit=False)
+        raise
+    finally:
+        request.scope.pop(SESSION_KEY, None)
+        session.close()
 
 
 def get_repos(session: Session = Depends(get_session)) -> Repositories:

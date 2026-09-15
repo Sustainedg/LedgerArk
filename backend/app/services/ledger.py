@@ -19,11 +19,14 @@ from sqlalchemy import or_
 
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
-from ..domain.balances import compute_balances_minor, is_liability_nature
+from ..domain.balances import compute_balances_minor, is_holding_account, is_liability_nature
 from ..domain.catalog import (
+    CURRENCY_KIND,
     DEFAULT_CURRENCIES,
     DEFAULT_GROUPS,
     DEFAULT_TAGS,
+    HOLDING_FLAG,
+    ROOT_ASSET,
     nature_for_type,
 )
 from ..domain.double_entry import base_minor
@@ -40,10 +43,15 @@ from ..domain import reconciliation as recon_domain
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
-from . import balances as balances_service
 from . import closing as closing_service
 from . import fx as fx_service
-from .seed import _ensure_system_accounts, seed_demo_ledger, seed_reference_data
+from .seed import (
+    _ensure_system_accounts,
+    retire_orphan_holdings,
+    seed_demo_ledger,
+    seed_instrument_kinds,
+    seed_reference_data,
+)
 
 
 # ==================================================================
@@ -177,6 +185,14 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
 
 def delete_account(repos: Repositories, account_id: str) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
+    # 标的持仓科目由「标的 + 买卖流水」派生，删了它流水就会指向一个不存在的科目：
+    # 买入的数量腿凭空消失、卖出变成无源之水，而余额只是安静地少一块。
+    # 正确的清仓方式永远是删掉那几笔买卖流水（删完科目自然归零）。
+    if is_holding_account(account):
+        raise RepositoryError(
+            f"「{account.name}」是系统按标的自动维护的持仓科目，不能删除；"
+            f"如要清仓，请删除对应的买入 / 卖出流水", 400
+        )
     # 有子科目的不许删。账户删除会走 ON DELETE SET NULL 把子科目的父指针清掉，
     # 于是整棵子树会「散落成一批孤儿根科目」—— 它们各自独立、各自参与净资产
     # 汇总，账立刻就不平了，而用户只点了「删一个分类」。
@@ -309,6 +325,19 @@ def delete_party(repos: Repositories, party_id: str) -> dict:
 # ==================================================================
 # 币种
 # ==================================================================
+def _assert_known_kind(repos: Repositories, kind: str) -> str:
+    """标的类型必须是「现金」或 ``instrument_kinds`` 目录里的一个代码。
+
+    取代了契约层写死的 ``Literal["currency","stock","future","fund","wealth"]``：
+    类型现在可以在设置页增删改，写死的枚举会让「用户新建的类型」一选就 422，
+    而那种报错看起来像前端传错了参数，很难联想到是枚举该松绑了。
+    """
+    code = (kind or "").strip()
+    if code in _security_kinds(repos) or code == CURRENCY_KIND:
+        return code
+    raise RepositoryError(f"未知的标的类型：{kind}（可在设置 · 币种与汇率里新增）", 400)
+
+
 def create_currency(repos: Repositories, payload: dict) -> dict:
     code = (payload.get("code") or "").strip().upper()
     _require(code, "标的代码不能为空")
@@ -319,7 +348,7 @@ def create_currency(repos: Repositories, payload: dict) -> dict:
         "name": payload.get("name") or code,
         "symbol": payload.get("symbol") or code,
         "rate_micro": to_micro(payload.get("rate") or 1),
-        "kind": payload.get("kind") or "currency",
+        "kind": _assert_known_kind(repos, payload.get("kind") or CURRENCY_KIND),
     })
     _rebuild_journal(repos)
     return S.currency_out(row)
@@ -333,6 +362,11 @@ def update_currency(repos: Repositories, code: str, payload: dict) -> dict:
         if rate <= 0:
             raise RepositoryError("汇率必须大于 0")
         data["rate_micro"] = to_micro(rate)
+    if "kind" in data:
+        # 改类型会让这只标的「是不是证券」翻转：从现金改成股票 ⇒ 余额开始按
+        # 数量 × 单价估；反向改则持仓科目会被退回账户页并停止估值。
+        # 两种都会改变净资产，但都是用户显式要求的，因此放行 —— 只挡住未知类型。
+        data["kind"] = _assert_known_kind(repos, data["kind"])
     row = repos.currencies.update(row, data)
     _rebuild_journal(repos)
     return S.currency_out(row)
@@ -344,9 +378,60 @@ def delete_currency(repos: Repositories, code: str) -> dict:
     settings = repos.settings.get_singleton()
     if code == settings.base_currency:
         raise RepositoryError("不能删除基准币种")
+    # 先兜一次孤儿回收：改了流水的标的代码之后，旧标的按代码自动建的那条持仓科目
+    # 会变成空壳，而它没有机会被下一次写操作回收（用户此刻只有「删除」这一个动作）。
+    retire_orphan_holdings(repos)
     if code in repos.currencies.codes_in_use():
         raise RepositoryError("仍有账户或流水使用该币种，无法删除")
     repos.currencies.delete(row)
+    return {"code": code, "deleted": True}
+
+
+# ==================================================================
+# 标的类型（可自定义目录）
+# ==================================================================
+def create_instrument_kind(repos: Repositories, payload: dict) -> dict:
+    code = (payload.get("code") or "").strip().lower()
+    _require(code, "类型代码不能为空")
+    if code == CURRENCY_KIND:
+        raise RepositoryError(f"「{CURRENCY_KIND}」是保留类型（现金），不能新增")
+    if repos.instrument_kinds.exists(code):
+        raise RepositoryError(f"类型 {code} 已存在")
+    row = repos.instrument_kinds.create({
+        "code": code,
+        "name": (payload.get("name") or code).strip(),
+        "sort": int(payload.get("sort") or 0),
+    })
+    return S.instrument_kind_out(row)
+
+
+def update_instrument_kind(repos: Repositories, code: str, payload: dict) -> dict:
+    """改类型（**只允许改名称与排序**）。
+
+    ``code`` 不在可改字段里：它已经落到 ``currencies.kind`` 与 ``transactions.kind``
+    上，改掉会让引用它的标的瞬间失去类型（``security_kinds`` 里查不到 ⇒ 静默退化成
+    现金口径）。要换代码就删掉重建、再逐只标的改类型 —— 那是一个显式动作。
+    """
+    row = repos.instrument_kinds.get_or_404(code.strip().lower(), "标的类型")
+    data = {k: v for k, v in payload.items() if k in {"name", "sort"}}
+    if not data:
+        return S.instrument_kind_out(row)
+    if "name" in data:
+        data["name"] = (data["name"] or "").strip() or row.name
+    if "sort" in data:
+        data["sort"] = int(data["sort"] or 0)
+    row = repos.instrument_kinds.update(row, data)
+    # 类型只影响展示与下拉，不参与任何金额计算 —— 不重建分录（与币种改名同理）
+    return S.instrument_kind_out(row)
+
+
+def delete_instrument_kind(repos: Repositories, code: str) -> dict:
+    code = code.strip().lower()
+    row = repos.instrument_kinds.get_or_404(code, "标的类型")
+    used = repos.instrument_kinds.usage_counts().get(code, 0)
+    if used:
+        raise RepositoryError(f"仍有 {used} 只标的属于该类型，请先在设置里改掉它们的类型")
+    repos.instrument_kinds.delete(row)
     return {"code": code, "deleted": True}
 
 
@@ -363,17 +448,22 @@ def create_transaction(repos: Repositories, payload: dict) -> dict:
 
 def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
     tx = repos.transactions.get_or_404(tx_id, "交易")
+    # 买卖在库里是「资金腿 ↔ 持仓科目」两条腿，而 ``_prepare_transaction`` 只认
+    # **资金账户**。卖出那笔的 ``account_id`` 存的是持仓科目，直接回传会被
+    # 「请选择资金账户」挡下来 —— 所以这里先把资金腿还原出来再交出去。
+    is_trade = tx.type in {"buy", "sell"}
     merged: dict = {
         "date": tx.date,
         "type": tx.type,
-        "account_id": tx.account_id,
-        "to_account_id": tx.to_account_id,
+        "account_id": (S.fund_account_id(tx) or tx.account_id) if is_trade else tx.account_id,
+        "to_account_id": None if is_trade else tx.to_account_id,
         "amount": from_minor(tx.amount_minor),
         "to_amount": from_minor(tx.to_amount_minor) if tx.to_amount_minor else None,
         "currency": tx.currency,
         "rate": from_micro(tx.rate_micro),
         "qty": from_qty_minor(tx.qty_minor) if tx.qty_minor else None,
         "price": from_micro(tx.price_micro) if tx.price_micro else None,
+        "instrument": tx.instrument or "",
         "category": tx.category,
         "party_id": tx.party_id,
         "note": tx.note,
@@ -600,6 +690,113 @@ def _assert_position_enough(
         )
 
 
+def _security_kinds(repos: Repositories) -> frozenset[str]:
+    """可交易标的的类型代码集合（``instrument_kinds`` 表的全部内容）。
+
+    ``services.balances.security_kinds`` 是唯一判定出口；本函数只是延迟导入的
+    转发（``balances`` 与本模块存在相互引用，延迟导入最省心）。
+    """
+    from .balances import security_kinds
+
+    return security_kinds(repos)
+
+
+def resolve_instrument(repos: Repositories, code: str):
+    """按标的代码取标的（**只读**，不存在返回 ``None``）。"""
+    return repos.currencies.get((code or "").strip().upper())
+
+
+def register_instrument(
+    repos: Repositories,
+    code: str,
+    *,
+    kind: str,
+    name: str,
+    price_micro: int = 0,
+):
+    """**按需注册一个新标的** —— 用户在买卖表单里直接手输代码 + 名称时走这里。
+
+    为什么允许在这条路径上建标的：标的代码是**手输**的（用户可能拿着一只从没录过
+    的票直接记账），先逼他去设置页建一遍再回来重记，等于把一笔交易拆成两个动作，
+    中间失败就留下一只没有持仓的孤儿标的。这里一次事务内建完，失败了整笔回滚。
+
+    ``rate_micro`` 取本次成交单价：那只标的的「最新价」至少是个真实值，
+    而不是兜底的 1（兜底 1 会让持仓页把它标成「未配价」）。
+    已注册过的标的**一律不动** —— 改名 / 改类型都在设置页里显式做，
+    记账顺手改掉别人的名字是另一种静默。
+    """
+    normalized = (code or "").strip().upper()
+    _require(normalized, "请填写标的代码")
+    if kind not in _security_kinds(repos):
+        raise RepositoryError(
+            f"未知的标的类型：{kind}（可在设置 · 币种与汇率里新增）", 400
+        )
+    return repos.currencies.create({
+        "code": normalized,
+        "name": (name or "").strip() or normalized,
+        "symbol": normalized,
+        "rate_micro": int(price_micro or 1_000_000),
+        "kind": kind,
+    })
+
+
+def _resolve_instrument_account(repos: Repositories, code: str) -> Account:
+    """取（必要时建）某个标的的**持仓科目** —— 买卖另一条腿的归宿。
+
+    用户侧只谈「资金账户 + 标的类型 + 标的」，从不创建也不选择「证券账户」；
+    但复式记账的借方腿必须落到一个真实科目上（买入的是资产，不是费用），
+    所以这只科目由后端按标的代码自动维护，并用 ``meta_data.holding`` 打戳
+    —— 账户页 / 账户下拉 / 侧栏计数 / 统计结构图据此把它挡在外面
+    （``services.balances.exclude_holdings``），而净资产、试算平衡、
+    持仓读模型照常算上它。
+
+    三条约定，都是为了「同一只票不能裂成两处持仓」：
+
+    * **先找后建**：已存在同标的代码的账户就直接用 —— 老库里用户手建的
+      证券账户、以及导入备份带回来的行，都会在这里被就地认领并补上标记；
+    * **一码一科目**：因此持仓读模型按标的聚合时，同一只票永远只有一条；
+    * **名称跟随标的**：标的改名后顺手对齐，试算平衡表 / 凭证明细读的是它。
+    """
+    instrument = resolve_instrument(repos, code)
+    if instrument is None or instrument.kind not in _security_kinds(repos):
+        raise RepositoryError(
+            f"标的不存在或不是可交易标的：{code}（请先添加该标的，并选对类型）", 400
+        )
+
+    for acc in repos.accounts.list():
+        if acc.is_system or acc.currency != instrument.code:
+            continue
+        # 认领：补标记 + 对齐名称。**不重建分录** —— 这里只动展现属性，
+        # 金额一条都没变，重建纯属浪费（调用方随后会统一重建一次）。
+        meta = dict(acc.meta_data or {})
+        dirty = not meta.get(HOLDING_FLAG) or acc.name != instrument.name
+        if not meta.get(HOLDING_FLAG):
+            meta[HOLDING_FLAG] = True
+        acc.meta_data = meta
+        if acc.name != instrument.name:
+            acc.name = instrument.name
+        if dirty:
+            repos.session.flush()
+        return acc
+
+    account = repos.accounts.create({
+        # 名称与图标都跟随标的，试算平衡表里一眼能认出「这是哪只票的持仓」
+        "name": instrument.name,
+        "type": "invest",
+        "nature": "asset",
+        "currency": instrument.code,
+        "parent_id": ROOT_ASSET,
+        "sort": 0,
+        "meta_data": {HOLDING_FLAG: True},
+        "initial_balance_minor": 0,
+        "icon": "📈",
+        "note": "",
+        "archived": False,
+    })
+    repos.session.flush()
+    return account
+
+
 def _prepare_transaction(
     repos: Repositories,
     payload: dict,
@@ -620,16 +817,21 @@ def _prepare_transaction(
     account = repos.accounts.get(account_id)
     if account is None:
         raise RepositoryError(f"账户不存在：{account_id}", 404)
-    _ensure_funding_leg(repos, account, "账户")
+    if is_trade and is_holding_account(account):
+        raise RepositoryError(
+            f"请选择资金账户：{account.name} 是系统按标的自动维护的持仓科目，不能手工记账", 400
+        )
+    _ensure_funding_leg(repos, account, "资金账户" if is_trade else "账户")
 
     amount_minor = to_minor(payload.get("amount") or 0)
     if amount_minor <= 0:
         raise RepositoryError("金额必须大于 0")
 
-    # 转入账户（转账 / 换汇 / 证券买卖）
+    # 转入账户（仅转账 / 换汇）。**买卖没有「转入账户」**：
+    # 它的另一条腿是持仓科目，由标的代码解析（见下），因此这里不再收 to_account_id。
     to_account = None
     to_account_id = None
-    if tx_type in {"transfer", "exchange", "buy", "sell"}:
+    if tx_type in {"transfer", "exchange"}:
         to_account_id = payload.get("to_account_id")
         _require(to_account_id, "请选择转入账户")
         if to_account_id == account_id:
@@ -658,9 +860,11 @@ def _prepare_transaction(
     category = payload.get("category") or _default_category(repos, tx_type)
     category = _ensure_category_leg(repos, category, tx_type)
 
-    # 证券腿：买入 / 卖出的数量与单价，以及「资金腿 ↔ 证券腿」的方向校验。
+    # 买卖：数量 / 单价校验，并按「标的」摆正两条腿
     qty_minor = 0
     price_micro = 0
+    instrument = ""
+    instrument_kind = CURRENCY_KIND
     if is_trade:
         qty_minor = to_qty_minor(payload.get("qty") or 0)
         if qty_minor <= 0:
@@ -668,20 +872,33 @@ def _prepare_transaction(
         price_micro = to_micro(payload.get("price") or 0)
         if price_micro <= 0:
             raise RepositoryError("成交单价必须大于 0")
-        security_codes = balances_service.security_codes(repos)
+
+        # 标的代码是**手输**的：还没注册过就按用户填的类型 / 名称当场建一只
+        # （一次事务内建完，失败了整笔回滚，不会留下没有持仓的孤儿标的）。
+        row = resolve_instrument(repos, payload.get("instrument") or "")
+        if row is None:
+            row = register_instrument(
+                repos,
+                payload.get("instrument") or "",
+                kind=(payload.get("instrument_kind") or "").strip(),
+                name=payload.get("instrument_name") or "",
+                price_micro=price_micro,
+            )
+        # ``account_id`` 对买卖恒为**资金账户**（买入的付款方 / 卖出的收款方），
+        # 这也是前端表单上唯一那个账户选择框。
+        fund_account = account
+        holding = _resolve_instrument_account(repos, row.code)
+        instrument = holding.currency
+        instrument_kind = row.kind or CURRENCY_KIND
         if tx_type == "buy":
-            # 买入：转出 = 资金账户，转入 = 证券账户
-            if to_account is None or to_account.currency not in security_codes:
-                raise RepositoryError("买入的转入账户必须是证券标的账户")
-            if account.currency in security_codes:
-                raise RepositoryError("买入的转出账户必须是资金账户")
+            # 买入：转出（src）= 资金账户，转入（dst）= 持仓科目
+            account, to_account = fund_account, holding
         else:
-            # 卖出：转出 = 证券账户，转入 = 资金账户
-            if account.currency not in security_codes:
-                raise RepositoryError("卖出的转出账户必须是证券标的账户")
-            if to_account is not None and to_account.currency in security_codes:
-                raise RepositoryError("卖出的转入账户必须是资金账户")
-            _assert_position_enough(repos, account, qty_minor, exclude_tx_id)
+            # 卖出：转出（src）= 持仓科目，转入（dst）= 资金账户
+            account, to_account = holding, fund_account
+        account_id, to_account_id = account.id, to_account.id
+        if tx_type == "sell":
+            _assert_position_enough(repos, holding, qty_minor, exclude_tx_id)
 
     # 主币种：换汇以「转出币种」、买卖以「资金账户币种」为主币种，其余以账户币种为准
     if tx_type in {"buy", "sell"}:
@@ -729,6 +946,13 @@ def _prepare_transaction(
         "base_amount_minor": base_amount_minor,
         "qty_minor": qty_minor,
         "price_micro": price_micro,
+        # 买卖的**标的代码**。它必须落库：编辑 / 导出导入 / 成本回放都靠它把
+        # 「这一笔是哪只票」重新解析出来，丢了就只能回头猜那条持仓腿的币种。
+        "instrument": instrument,
+        # 这一笔动的**标的类型**。现金类变动（收支 / 转账 / 兑换）恒为 currency。
+        # 冗余在流水上而不是回查 currencies.kind：标的是**可以改类型**的，
+        # 流水该记住「当时那一笔是什么类型」，否则改一次标的类型就把历史归类一起改写。
+        "kind": instrument_kind,
         "category": category,
         "party_id": party_id,
         "note": payload.get("note") or "",
@@ -1199,18 +1423,23 @@ def reset_to_demo(repos: Repositories) -> dict:
 
 
 def clear_all(repos: Repositories) -> dict:
-    """清空全部业务数据，仅保留币种表与分组（与原前端一致）。"""
-    kept_currencies = [(c.code, c.name, c.symbol, c.rate_micro) for c in repos.currencies.list()]
+    """清空全部业务数据，仅保留币种表、分组与标的类型目录（与原前端一致）。"""
+    # ⚠️ `kind` 必须一起带上。漏了它，清空之后每一只股票 / 基金 / 期货都会
+    # 悄悄变回「现金」：持仓科目不再按「数量 × 单价」估值、买卖校验与持仓读模型
+    # 一起失效 —— 不报错，净资产凭空换了个算法。目录（`instrument_kinds`）也是
+    # 同一类参考数据，一起留着，否则用户自定义的类型会被降级回 4 个预设。
+    kept_currencies = [(c.code, c.name, c.symbol, c.rate_micro,
+                        c.kind or CURRENCY_KIND) for c in repos.currencies.list()]
     kept_groups = [(g.id, g.name, g.color, g.sort) for g in repos.groups.list()]
 
     _wipe_ledger(repos, keep_reference=True)
     repos.session.flush()
 
     # 恢复分组（账户已清空，重建同名分组）
-    for code, name, symbol, rate_micro in kept_currencies:
+    for code, name, symbol, rate_micro, kind in kept_currencies:
         if not repos.currencies.exists(code):
-            repos.currencies.create({"code": code, "name": name,
-                                     "symbol": symbol, "rate_micro": rate_micro})
+            repos.currencies.create({"code": code, "name": name, "symbol": symbol,
+                                     "rate_micro": rate_micro, "kind": kind})
     for group_id, name, color, sort in kept_groups:
         if not repos.groups.exists(group_id):
             repos.groups.create({"id": group_id, "name": name, "color": color, "sort": sort})
@@ -1292,7 +1521,7 @@ def purge_ledger(repos: Repositories) -> dict:
     }
 
 def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
-    """清空账本表。``keep_reference`` 为真时保留币种与分组。
+    """清空账本表。``keep_reference`` 为真时保留币种、分组与标的类型目录。
 
     已结账期间必须一并清掉：流水没了，期间记录却留着的话，
     用户会莫名其妙地被「该期间已结账」挡住 —— 而那些月份可能已经没有任何数据。
@@ -1310,6 +1539,11 @@ def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
         repos.tags.clear()
         repos.currencies.clear()
         repos.groups.clear()
+        # 标的类型目录属于**参考数据**：整库覆盖（purge / import）时要一起清掉，
+        # 否则上一份账本里用户自定义的类型会残留下来，与刚导进来的币种对不上
+        # —— `currencies.kind` 指向一个本不该存在的类型代码。清完由
+        # `seed_instrument_kinds`（purge）或导入载荷（import）重建。
+        repos.instrument_kinds.clear()
     else:
         repos.parties.clear()
         repos.tags.clear()
@@ -1334,6 +1568,21 @@ def import_state(repos: Repositories, payload: dict) -> dict:
 
     _wipe_ledger(repos)
 
+    # ---- 标的类型（**必须先于币种**：币种的 kind 要能在目录里查到）----
+    # 备份里带着的类型原样还原（含用户自定义的）；再补一份默认项兜底老备份
+    # （老备份没有 instrumentKinds 这一段）。不补默认项的话，老备份里的
+    # 「股票 / 基金」会因为目录里没有对应记录而**静默**退化成现金口径。
+    for item in payload.get("instrumentKinds") or []:
+        code = str(item.get("code") or "").strip().lower()
+        if not code or code == CURRENCY_KIND or repos.instrument_kinds.exists(code):
+            continue
+        repos.instrument_kinds.create({
+            "code": code,
+            "name": item.get("name") or code,
+            "sort": int(item.get("sort") or 0),
+        })
+    seed_instrument_kinds(repos)
+
     # ---- 币种 ----
     for cur in payload.get("currencies") or DEFAULT_CURRENCIES:
         code = str(cur.get("code") or "").strip().upper()
@@ -1344,6 +1593,9 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "name": cur.get("name") or code,
             "symbol": cur.get("symbol") or code,
             "rate_micro": to_micro(cur.get("rate") or 1),
+            # kind 必须一起还原：丢了它，备份里的股票 / 基金 / 期货会全部退化成
+            # 「货币」，于是持仓科目标记、买卖校验、持仓读模型一起失效 —— 静默的。
+            "kind": cur.get("kind") or CURRENCY_KIND,
         })
     for cur in DEFAULT_CURRENCIES:
         if not repos.currencies.exists(cur["code"]):
@@ -1472,10 +1724,40 @@ def import_state(repos: Repositories, payload: dict) -> dict:
         amount_minor = to_minor(tx.get("amount") or 0)
         base_amount_minor = base_minor(amount_minor, rate_micro)
 
+        # 买卖：标的与它的持仓科目都是**派生物**，按 instrument 重新解析一遍，
+        # 不信备份里那两条腿的 id。理由是备份可能来自「手工改过的 JSON」或旧版本，
+        # 一旦 accountId / toAccountId 指不到真实科目，就会被上面静默置 None ——
+        # 买入会悄无声息地丢掉数量腿，余额与持仓一起错。
+        tx_type = tx.get("type") or "expense"
+        instrument = (tx.get("instrument") or "").strip().upper()
+        if tx_type in {"buy", "sell"}:
+            fund_id = account_id if tx_type == "buy" else to_account_id
+            fund_acc = repos.accounts.get(fund_id) if fund_id else None
+            if fund_acc is None:
+                # 资金腿都找不到了，这笔买卖留着只会污染余额，直接跳过更安全
+                continue
+            if not instrument:
+                # 老备份没有 instrument：从证券腿账户的币种反推（旧模型下它存的就是标的）
+                sec_id = to_account_id if tx_type == "buy" else account_id
+                sec_acc = repos.accounts.get(sec_id) if sec_id else None
+                instrument = (sec_acc.currency if sec_acc else "") or ""
+            if not instrument:
+                continue
+            holding = _resolve_instrument_account(repos, instrument)
+            account_id = fund_acc.id if tx_type == "buy" else holding.id
+            to_account_id = holding.id if tx_type == "buy" else fund_acc.id
+
+        # 标的类型：备份里带着就原样还原（它是**当时那一笔**的快照，比现查标的表更准）；
+        # 老备份没这个字段，买卖从标的表反推、其余按现金。
+        row_kind = (tx.get("kind") or "").strip()
+        if not row_kind:
+            instrument_row = repos.currencies.get(instrument) if instrument else None
+            row_kind = (instrument_row.kind if instrument_row else "") or CURRENCY_KIND
+
         tx_rows.append({
             "id": tx.get("id") or new_id("t_"),
             "date": _to_date(tx.get("date"), strict=False) or dt.date.today(),
-            "type": tx.get("type") or "expense",
+            "type": tx_type,
             "account_id": account_id,
             "to_account_id": to_account_id,
             "amount_minor": amount_minor,
@@ -1483,7 +1765,11 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "currency": currency,
             "rate_micro": rate_micro,
             "base_amount_minor": base_amount_minor,
-            "category": tx.get("category") or _default_category(repos, tx.get("type") or "expense"),
+            "qty_minor": to_qty_minor(tx.get("qty") or 0),
+            "price_micro": to_micro(tx.get("price") or 0),
+            "instrument": instrument,
+            "kind": row_kind,
+            "category": tx.get("category") or _default_category(repos, tx_type),
             "party_id": party_id,
             "note": tx.get("note") or "",
             "installment_id": installment_id,

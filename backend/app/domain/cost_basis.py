@@ -231,3 +231,36 @@ def positions(transactions: Iterable, *, method: str = DEFAULT_METHOD) -> dict[s
         }
         for account_id, lots in books.items()
     }
+
+
+# ------------------------------------------------------------------
+# 成本价（无行情时的兜底市价）
+# ------------------------------------------------------------------
+#: 数量（×1e8）、金额（×1e2）、单价（×1e6）三档缩放的组合，
+#: 见下方函数的推导；与 ``domain.money`` 的常量同义，但本模块是纯函数层，
+#: 不额外依赖那个模块的整数原语。
+_PRICE_FROM_COST_FACTOR = 10 ** (8 + 6 - 2)  # = 1e12
+
+
+def avg_cost_price_micro(cost_minor: int, qty_minor: int) -> int:
+    """**持仓成本均价**（micro），与 ``currencies.rate_micro`` / ``fx_rates.rate_micro`` 同量纲。
+
+    算式 = ``剩余成本 ÷ 数量``，三档缩放一起推：
+
+    .. code-block:: text
+
+       单价      = (cost_minor / 100) / (qty_minor / 1e8)
+       单价×1e6  = cost_minor × 1e12 / qty_minor
+
+    这个函数的用途只有一个：**数据库里没有价格时，市场价默认就是成本价**
+    （``services.balances.valuation_price_map`` 是调用它的唯一出口）。
+    这样持仓页的未实现损益为 0、净资产不会凭空虚增虚减，
+    而不是拿兜底单价 1 把「1000 股」算成 1000 元还一声不吭。
+
+    数量为 0（已清仓）或成本为 0 时返回 **0**，由调用方决定怎么回退 ——
+    这里**刻意不返回 1e6**：那会被下游当成「这是一个真实价格」。
+    """
+    if qty_minor <= 0 or cost_minor <= 0:
+        return 0
+    price = Decimal(cost_minor) * _PRICE_FROM_COST_FACTOR / Decimal(qty_minor)
+    return int(price.quantize(Decimal("1"), rounding=ROUND_HALF_UP))

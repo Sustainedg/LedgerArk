@@ -96,7 +96,7 @@ class Setting(TimestampMixin, Base):
     __tablename__ = "settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    base_currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
     #: 结算汇率来源：mid（中间价），预留后续扩展（如 bank 牌价 / manual）
@@ -140,13 +140,46 @@ class Currency(Base):
     """
     __tablename__ = "currencies"
 
-    code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    #: 标的代码。列宽 **必须与 ``schemas/contracts.py`` 的 ``CurrencyCode``
+    #: （max_length=24）保持一致** —— 曾经是 8，于是 ``SH.600519`` 这类
+    #: 「交易所前缀 + 点号 + 数字」的代码存不进去。SQLite 不强制 VARCHAR 长度
+    #: （所以老库不用迁），PostgreSQL 会直接报 overflow，靠
+    #: ``db/engine.py::sync_schema`` 的列宽对齐补齐。
+    code: Mapped[str] = mapped_column(String(24), primary_key=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     symbol: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     #: 基准价（货币 = 汇率 / 证券 = 最新单价），缩放 1e6
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
-    #: 标的类别：currency(货币) | stock(股票) | fund(基金) | wealth(理财/债券)
+    #: 标的类型：``currency``（现金）或 ``instrument_kinds`` 表里的一个代码
+    #: （股票 / 基金 / 债券 / 期货 …，用户可在设置页增删改）。
+    #: 写死过一版 frozenset，加了期货就漏一处 —— 现在类型的唯一真相源是那张表。
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="currency")
+
+
+# ------------------------------------------------------------------
+# 标的类型（可自定义目录）
+# ------------------------------------------------------------------
+class InstrumentKind(Base):
+    """「标的类型」目录 —— 买入 / 卖出表单里那个「类型」下拉的选项来源。
+
+    主键是**人类可读的短代码**（``bond`` / ``fund`` / ``stock`` / ``future``），
+    不是 ``new_id()`` 生成的随机串：它要落到 ``currencies.kind`` 与
+    ``transactions.kind`` 上，用随机串两处都读不懂。
+
+    改 ``name`` 只影响展示（不会动任何已有数据）；**改 ``code`` 会让引用它的
+    标的失去类型**，所以 PATCH 不收 ``code`` —— 与 ``CurrencyPatch`` 同一约定。
+
+    ``currency``（现金）**不在这张表里**：资金账户认币种、汇率中间价、
+    收入 / 支出这类现金类流水都挂在它上面，它是结构性常量
+    （``catalog.CURRENCY_KIND``），不是用户可配置项。
+    """
+
+    __tablename__ = "instrument_kinds"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    name: Mapped[str] = mapped_column(String(24), nullable=False)
+    #: 下拉框里的呈现顺序
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 # ------------------------------------------------------------------
@@ -216,7 +249,7 @@ class Account(TimestampMixin, Base):
     )
     #: 同级排序（同 parent_id 内升序，缺省按 name 兜底）
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     group_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("account_groups.id", ondelete="SET NULL"), nullable=True
     )
@@ -276,7 +309,7 @@ class Transaction(TimestampMixin, Base):
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     #: 转入金额（最小单位），换汇 / 跨币种转账时用于记录目标币种金额
     to_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     #: 结算汇率（原币 → 本位币，微单位 ×1e6）
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
     #: 本位币金额（最小单位），落库时按结算汇率折算
@@ -285,6 +318,19 @@ class Transaction(TimestampMixin, Base):
     qty_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     #: 成交单价（元 / 份，本位币），缩放 1e6；货币流水恒为 0
     price_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: **标的类型**（「统一标的」的必然结果：一笔流水就是「动了某个类型的标的」）。
+    #: 现金类变动（收入 / 支出 / 转账 / 兑换）恒为 ``currency``（界面显示「现金」）；
+    #: 买入 / 卖出则记下那只标的的类型（股票 / 基金 / 债券 / 期货 …）。
+    #: 之所以冗余在流水上而不是每次回查 ``currencies.kind``：标的的类型可以被改，
+    #: 而流水应当记住**当时那一笔是什么类型**，否则改一次标的类型就会把历史流水的
+    #: 归类一起改写（导出 / 统计都会跟着变）。
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="currency")
+    #: **标的代码**（buy / sell 专用，其余类型恒为空串）。
+    #: 买入 / 卖出只记「买了哪个标的」，不记「哪个证券账户」——
+    #: 承载数量与成本的那个持仓科目由后端按本字段自动维护
+    #: （``services.ledger._resolve_instrument_account``），
+    #: 因此改标的类型 / 改名都不会让流水指向一个用户看不见、也改不动的账户。
+    instrument: Mapped[str] = mapped_column(String(24), nullable=False, default="")
     category: Mapped[str] = mapped_column(String(24), nullable=False, default="other")
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
@@ -345,7 +391,7 @@ class Installment(TimestampMixin, Base):
         String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
     total_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     periods: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     paid_periods: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     start_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
@@ -398,7 +444,7 @@ class JournalLine(Base):
     #: debit | credit
     direction: Mapped[str] = mapped_column(String(8), nullable=False, default="debit")
     #: 原币（该行的记账币种）
-    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     #: 原币金额（最小单位，恒为正数，方向由 direction 表达）
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     #: 折本位币金额（最小单位，带符号：借为正、贷为负，凭证内求和应≈0）
@@ -446,12 +492,14 @@ class FxRate(Base):
     """每日汇率中间价（1 单位外币 = rate 单位本位币，微单位 ×1e6）。
 
     作为「结算汇率」默认数据源；后续可通过接口批量导入每日中间价。
+    ``currency`` 在「统一标的」之后同样是**标的代码**：证券的日价也落这张表，
+    所以列宽跟 ``Currency.code`` 一样是 24（见那边的说明）。
     """
 
     __tablename__ = "fx_rates"
 
     id: Mapped[str] = StrId("fx_")
-    currency: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
 

@@ -34,6 +34,7 @@ let fxExpanded = false;
 let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
 let RECONS = null;  // GET /api/reconciliations  当前账户的对账记录（含所属周期）
 let INSTS = null;   // GET /api/installments     含还款计划的分期列表
+let POSITIONS = null; // GET /api/positions      按标的聚合的持仓表（持仓科目唯一的展示出口）
 let TRASH = null;   // GET /api/transactions/trash  回收站列表
 let CLOSINGS = null; // GET /api/closings         月末结账计划（每期损益 + 封存状态）
 /** GET /api/db/info —— 数据库设定总览（当前/待生效驱动、可切换项、连通性）。 */
@@ -135,6 +136,11 @@ const isLiability = a => !!(a && (a.nature
 const isSystemAcc = a => !!(a && a.isSystem);
 /** 计入净资产的两种性质：资产 / 负债（权益根科目同样不是资金账户）。 */
 const WORTH_NATURES = ['asset', 'liability'];
+/** **标的持仓科目**：后端按标的代码自动维护、承载数量与成本的那一个
+ *  （`meta_data.holding`，见后端 `services.ledger._resolve_instrument_account`）。
+ *  它不出现在 `/api/state` 的 accounts 里，前端本来看不到；这里留一道兜底，
+ *  免得某个接口（如 /api/accounts、导入后的中间态）漏出来时被当成用户账户。 */
+const isHoldingAcc = a => !!(a && (a.metaData || {}).holding);
 /** 资金账户 —— 侧栏「账户 N」、账户下拉、账户卡片页的统一口径。
  *
  *  「分类 = 账户」之后 DB.accounts 里混进了收入 / 支出两棵科目树和 5 个根科目，
@@ -144,10 +150,12 @@ const WORTH_NATURES = ['asset', 'liability'];
  *     算进来会让侧栏凭空多出好几个「账户」；
  *  ③ 排掉带 ``metaData.root`` 标记的根科目。**这一条不能靠 ② 兜住**：
  *     真实库里用户的账户是老数据、没有挂到树上，于是「资产 / 负债」两个根
- *     **没有子节点**，按 ② 反而是「叶子」——漏了这条侧栏就会多出两个假账户。 */
+ *     **没有子节点**，按 ② 反而是「叶子」——漏了这条侧栏就会多出两个假账户；
+ *  ④ 排掉**标的持仓科目**（``metaData.holding``）—— 买卖只谈标的，不谈证券账户，
+ *     这只科目是后端按标的自动维护的，不属于用户的资金账户。 */
 const isFundingAcc = a => !!(a && !a.isSystem
   && WORTH_NATURES.includes(a.nature) && !a.hasChildren
-  && !(a.metaData || {}).root);
+  && !(a.metaData || {}).root && !isHoldingAcc(a));
 
 /** 账户余额：后端算好随快照下发，前端只读取。 */
 const accountBalance = id => num((DB.balances || {})[id]);
@@ -174,6 +182,15 @@ function fmtSigned(amt, code) {
 }
 /** 带正负号的本位币金额：+¥1,200.00 / -¥46.40 */
 const fmtBaseSigned = amt => fmtSigned(amt, DB.settings.baseCurrency);
+
+/** 数量 / 单价这类可能带很多小数的数字：先按精度四舍五入，再去掉尾随的 0。
+ *  精度与后端一致 —— 数量是 ``qty_minor``（×1e8）、单价是 ``_micro``（×1e6）。 */
+const trimNum = (v, dp) => {
+  const f = Math.pow(10, dp);
+  return String(Math.round(num(v) * f) / f);
+};
+const fmtQty = q => trimNum(q, 8);
+const fmtPrice = v => trimNum(v, 6);
 
 /**
  * 已实现汇兑损益的展示片段。后端一律「正 = 收益、负 = 损失」，前端只负责上色与措辞。
@@ -219,6 +236,18 @@ async function reload() {
   await render();
 }
 
+/**
+ * 重取静态目录（`GET /api/meta`）。
+ *
+ * META 只在启动时拉一次 —— 对账户类型、成本结转方法这类「装好就不动」的目录
+ * 足够；但**标的类型是可增删改的目录**（设置页「标的类型」卡片），
+ * 改完不重取，记一笔表单的类型下拉和 `instrumentKindLabel` 就还是旧的一批。
+ * 重取失败时保持旧目录，不要因为一次刷新失败把整页表单打空。
+ */
+async function refreshMeta() {
+  try { META = await API.meta(); } catch { /* 保持旧目录 */ }
+}
+
 /* ============================================================
  * 五、渲染核心
  * ============================================================ */
@@ -227,6 +256,9 @@ let currentView = 'dashboard';
 const VIEWS = [
   { v: 'dashboard', lbl: '总览', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   { v: 'accounts', lbl: '账户', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
+  /* 持仓独立成页：买卖之后承载数量与成本的那些科目由后端按标的自动维护，
+     不进账户页也不进账户下拉 —— 持仓必须有自己的落点，否则买完就无处可看。 */
+  { v: 'positions', lbl: '持仓', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
   { v: 'tx', lbl: '流水', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
   { v: 'fx', lbl: '汇兑', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
   /* 「对账」不再是左侧一级菜单：对账天然属于**某一个账户**（账单周期、期初期末、
@@ -268,7 +300,8 @@ const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || 
  * 这里把「当前视图 + 视图内状态」编码进 location.hash：
  *
  *   #/dashboard                        总览
- *   #/accounts                         账户
+ *   #/accounts                         账户（只列资金账户）
+ *   #/positions                        持仓（按标的聚合，后端自动维护的持仓科目）
  *   #/tx?accountId=acc_xxx&page=2      流水（筛选条件跟着链接走）
  *   #/fx?period=year                   汇兑（周期段落）
  *   #/installments                     分期
@@ -497,6 +530,10 @@ async function render() {
       case 'accounts':
         renderAccounts(view);
         break;
+      case 'positions':
+        POSITIONS = await API.positions();
+        renderPositions(view);
+        break;
       case 'settings':
         await loadSettingsTabData();
         renderSettings(view);
@@ -553,13 +590,39 @@ function bindColorRow(scope, name, defaultColor) {
   return () => wrap.dataset.value || defaultColor;
 }
 
-/** 证券标的代码集合：kind 非 currency 的标的（stock/fund/wealth）。 */
-const securityCodes = () => new Set((DB.currencies || []).filter(c => c.kind && c.kind !== 'currency').map(c => c.code));
-/** 判断一个币种代码是否是证券标的。 */
-const isSecurityCurrency = code => securityCodes().has(code);
-/** 判断账户是否是证券账户（币种为证券标的）。 */
-const isSecurityAcc = a => !!(a && isSecurityCurrency(a.currency));
-
+/** 买入 / 卖出表单的那个「类型」下拉：**非现金标的**（债券 / 基金 / 股票 / 期货…）。
+ *  选项由后端下发（`META.securityKinds`，由 `instrument_kinds` 目录过滤掉现金得到）——
+ *  前端不再自己按 `kind !== 'currency'` 过滤一遍，加一种标的类型不会漏改这里。 */
+const optSecurityKinds = selected => (META.securityKinds || [])
+  .map(k => `<option value="${k.v}" ${k.v === selected ? 'selected' : ''}>${k.lbl}</option>`).join('');
+const securityKindLabel = v => ((META.securityKinds || []).find(k => k.v === v) || {}).lbl || v;
+/** 任意标的类型（**含现金**）的中文名。选项由后端 `META.instrumentKinds` 下发
+ *  （= 现金 + `instrument_kinds` 目录），因此设置页与流水页都不必再维护一张
+ *  「kind → 中文名」的平行映射 —— 那种映射加一种标的类型就会漏一处
+ *  （期货就是这么被漏掉的）。兜底值取「现金」而不是「货币」：现金是
+ *  `currency` 这个保留类型的显示名。 */
+const instrumentKindLabel = v => (
+  (META.instrumentKinds || []).find(k => k.v === v) || {}
+).lbl || v || '现金';
+/** 标的类型 → 徽标配色。**纯外观**：取值必须是 CSS 里真实存在的 badge 修饰类
+ *  （accent / info / fx / warn / liab / inc / exp），未知类型退回 `accent` 兜底色，
+ *  不会因为后端新增一种标的类型而渲染出一个没有样式的空徽标。
+ *  `instrument_kinds` 是用户可增删改的目录，所以这里**只能**是「常见项预设 +
+ *  通配兜底」，不能当成类型清单用。 */
+const KIND_BADGE = { currency: 'accent', stock: 'info', fund: 'fx', bond: 'warn', future: 'liab' };
+const kindBadge = v => KIND_BADGE[v] || 'accent';
+/** 「标的代码」输入框的候选项（`<datalist>` 的 option 串）：**只给建议，不限制输入**。
+ *  代码是手输的 —— 用户可能拿着一只从没录过的票直接记账，
+ *  所以这里用 datalist 而不是 select。value 只放代码本身，
+ *  名称由 `label` 显示（浏览器把 value 填进输入框，不会把 label 填进去）。 */
+const insCodeOptions = kind => (DB.currencies || [])
+  .filter(c => (c.kind || '') === kind)
+  .map(c => `<option value="${c.code}" label="${escapeHtml(c.name)}"></option>`)
+  .join('');
+/** 上面那串 option 的 `<datalist>` 外壳（首次渲染用；
+ *  换类型时就地重填 innerHTML 只需 `insCodeOptions`，不必再包一层）。 */
+const insCodeDatalist = (kind, listId) =>
+  `<datalist id="${listId}">${insCodeOptions(kind)}</datalist>`;
 function optAccounts(selectedId, opts = {}) {
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   const used = new Set();
@@ -585,45 +648,17 @@ function optAccounts(selectedId, opts = {}) {
   }
   return html;
 }
-/** 只列资金账户（币种为货币标的），用于买入/卖出的资金腿选择。 */
+/** 买卖表单的账户下拉：**只剩资金账户**了（见 isFundingAcc）。
+ *  保留这个具名封装而不是直接调 optAccounts，是为了让「买卖的账户腿 = 资金腿」
+ *  这件事在表单代码里有一处可读的落点。 */
 function optFundingAccounts(selectedId) {
-  return optAccountsFiltered(selectedId, a => !isSecurityAcc(a));
-}
-/** 只列证券账户（币种为证券标的），用于买入/卖出的证券腿选择。 */
-function optSecurityAccounts(selectedId) {
-  return optAccountsFiltered(selectedId, a => isSecurityAcc(a));
-}
-/** optAccounts 的筛选变体：在 isFundingAcc 基础上加额外条件。 */
-function optAccountsFiltered(selectedId, extraFilter) {
-  const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
-  const used = new Set();
-  let html = `<option value="">— 选择账户 —</option>`;
-  const pick = a => !a.archived && isFundingAcc(a) && extraFilter(a);
-  groups.forEach(g => {
-    const accs = DB.accounts.filter(a => a.groupId === g.id && pick(a));
-    if (!accs.length) return;
-    html += `<optgroup label="${escapeHtml(g.name)}">`;
-    accs.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
-      used.add(a.id);
-    });
-    html += `</optgroup>`;
-  });
-  const others = DB.accounts.filter(a => !used.has(a.id) && pick(a));
-  if (others.length) {
-    html += `<optgroup label="未分组">`;
-    others.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
-    });
-    html += `</optgroup>`;
-  }
-  return html;
+  return optAccounts(selectedId);
 }
 const optCurrencies = selected => DB.currencies.map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
-/** 只列货币标的（kind=currency 或无 kind 的老数据），用于资金账户的币种选择。 */
+/** 只列货币标的（kind=currency 或无 kind 的老数据），用于**资金账户的币种**选择。
+ *  「标的（币种/证券）」那个二合一的下拉已随「统一标的」取消：账户只装钱，
+ *  标的（股票 / 期货 / 基金 / 理财）一律在「记一笔 · 买入 / 卖出」里选。 */
 const optFiatCurrencies = selected => DB.currencies.filter(c => !c.kind || c.kind === 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
-/** 只列证券标的（kind=stock/fund/wealth），用于证券账户的币种选择。 */
-const optSecurityCurrencies = selected => DB.currencies.filter(c => c.kind && c.kind !== 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
 const optAccountTypes = selected => META.accountTypes.map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
 /** 单个分类 <option>：depth 缩进 + 父科目禁选（父只是聚合文件夹，
  *  挂流水上去会破坏「父 = 子树之和」这条上卷恒等式，净资产与统计会错且不报错）。 */
@@ -781,15 +816,22 @@ function txTitle(t) {
     return party ? party.name : `${t.currency} → ${to ? to.currency : '—'}`;
   }
   if (t.type === 'buy' || t.type === 'sell') {
-    const secAcc = t.type === 'buy' ? to : accById(t.accountId);
-    const secCode = secAcc ? secAcc.currency : '';
-    const secName = curByCode(secCode).name || secCode;
-    return party ? party.name : `${t.type === 'buy' ? '买入' : '卖出'} ${secName}`;
+    /* 标的是用户自己选的那个（`instrument`），不再是「另一条腿账户的币种」——
+       持仓科目已经不下发到前端了，后端也不再暴露它的 id。 */
+    const code = t.instrument || '';
+    const insName = code ? (curByCode(code).name || code) : '';
+    return party ? party.name : `${t.type === 'buy' ? '买入' : '卖出'}${insName ? ' ' + insName : ''}`;
   }
   return party ? party.name : catLabel;
 }
 
-/** 流水标题右侧的徽标：核对状态 + 交易类型 + 标签。 */
+/** 流水标题右侧的徽标：核对状态 + 交易类型 + **标的类型** + 标签。
+ *
+ *  `t.kind` 是**流水上冗余的标的类型快照**（买入/卖出记标的的类型，收入/支出/
+ *  转账/兑币这些现金类变动一律 `currency`）。它不在渲染时回查 `curByCode()`
+ *  ——那样改一次标的类型会把历史流水的归类一起改写。
+ *  中文名走 `instrumentKindLabel`（后端 `META.instrumentKinds` 下发），
+ *  因此用户在设置页新增一种类型，这里也能显示对。 */
 function txBadges(t) {
   const tags = (t.tagIds || []).map(id => tagById(id)).filter(Boolean);
   return `
@@ -798,19 +840,24 @@ function txBadges(t) {
     ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
     ${t.type === 'buy' ? '<span class="badge buy">买入</span>' : ''}
     ${t.type === 'sell' ? '<span class="badge sell">卖出</span>' : ''}
+    ${t.kind ? `<span class="badge ${kindBadge(t.kind)}">${escapeHtml(instrumentKindLabel(t.kind))}</span>` : ''}
     ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
     ${tags.slice(0, 3).map(tg => `<span class="chip"><span class="dot" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}`;
 }
 
-/** 流水行的副信息：日期 · 账户（→ 对方账户）· 备注。 */
+/** 流水行的副信息：日期 · 账户（→ 对方账户）· 备注。
+ *
+ *  买卖只显示**资金账户**（``fundAccountId``）：库里那两条腿的另一条是后端
+ *  按标的自动维护的持仓科目，它不在 ``DB.accounts`` 里 —— 拿 ``accountId``
+ *  去查会得到 undefined，界面上就会凭空出现一个「—」。 */
 function txMetaText(t) {
-  const acc = accById(t.accountId);
-  const to = accById(t.toAccountId);
   const isFx = t.type === 'exchange';
   const isTrade = t.type === 'buy' || t.type === 'sell';
+  const acc = accById(isTrade ? t.fundAccountId : t.accountId);
+  const to = accById(t.toAccountId);
   return `${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}`
-    + ((t.type === 'transfer' || isFx || isTrade) ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
-    + (isTrade && t.qty ? ` · ${t.qty} 份 @ ${t.price}` : '')
+    + ((t.type === 'transfer' || isFx) ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
+    + (isTrade ? ` · ${escapeHtml(t.instrument || '—')} ${escapeHtml(fmtQty(t.qty))} 份 @ ${escapeHtml(fmtPrice(t.price))}` : '')
     + (t.note ? ' · ' + escapeHtml(t.note) : '');
 }
 
@@ -823,8 +870,10 @@ function txAmountHTML(t) {
   const amt = num(t.amount);
   const sign = t.type === 'expense' ? '-' : t.type === 'income' ? '+' : '';
   const fxAmount = `${fmtMoney(amt, t.currency)} → ${fmtMoney(num(t.toAmount), to ? to.currency : '')}`;
+  /* 买卖的金额腿是资金账户的币种（``t.currency``），数量腿的单位是标的自身 ——
+     两者币种不同时数字不能相加，所以分开写：`数量 标的 · 金额`。 */
   const tradeAmount = isTrade
-    ? `${t.qty || ''} 份 · ${fmtMoney(amt, t.currency)}`
+    ? `${escapeHtml(fmtQty(t.qty))} ${escapeHtml(t.instrument || '')} · ${fmtMoney(amt, t.currency)}`
     : '';
 
   return `<div style="text-align:right">
@@ -1187,6 +1236,106 @@ function sysAccCardHTML(a, bal, t) {
       </div>
     </div>
     <div class="muted small" style="margin-top:10px;line-height:1.5">${escapeHtml(hint)}</div>
+  </div>`;
+}
+
+/* ============================================================
+ * 九·二、视图：持仓（全部数据来自 GET /api/positions）
+ * ------------------------------------------------------------
+ * 为什么独立成页：买入 / 卖出时用户只选「资金账户 + 标的」，承载数量与成本的
+ * 那条腿是**后端按标的自动维护的持仓科目**，它既不在账户页、也不在账户下拉里。
+ * 没有一个独立出口，用户买完就无处可看 —— 这个页面就是那个出口。
+ *
+ * 页面只做渲染：数量 / 成本 / 市值 / 未实现 / 已实现全部由后端算好。
+ * 「成本」与「市值」并列展示是刻意的：试算平衡表按成本口径、这里按当前价，
+ * 两者之差正是未实现损益，界面必须让它看得见。
+ * ============================================================ */
+const POS_KIND_FILTER = { kind: '' };
+
+function renderPositions(view) {
+  const p = POSITIONS || { items: [], totals: {} };
+  const items = p.items || [];
+  const totals = p.totals || {};
+  const kinds = Array.from(new Set(items.map(x => x.kind).filter(Boolean)));
+  const shown = POS_KIND_FILTER.kind ? items.filter(x => x.kind === POS_KIND_FILTER.kind) : items;
+  const unpriced = p.unpricedInstruments || [];
+
+  view.innerHTML = `
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">持仓按「标的」聚合，承载数量与成本的科目由系统自动维护，不出现在账户页。成本按「${escapeHtml(p.methodLabel || '移动加权平均')}」结转，可在设置页切换。</div>
+      <div class="row" style="gap:8px">
+        <div class="seg" id="pos-kind">
+          <button data-k="">全部</button>
+          ${kinds.map(k => `<button data-k="${escapeHtml(k)}">${escapeHtml(securityKindLabel(k))}</button>`).join('')}
+        </div>
+        <button class="btn" data-act="add-instrument">+ 新增标的</button>
+      </div>
+    </div>
+
+    <div class="grid grid-4" style="margin-bottom:14px">
+      <div class="kpi"><div class="label">持仓成本</div><div class="v">${fmtBase(num(totals.cost))}</div><div class="sub">${items.length} 只标的</div></div>
+      <div class="kpi"><div class="label">当前市值</div><div class="v">${fmtBase(num(totals.marketValue))}</div><div class="sub">数量 × 最新单价</div></div>
+      <div class="kpi ${num(totals.unrealized) >= 0 ? 'inc' : 'exp'}"><div class="label">未实现损益</div><div class="v">${fmtBaseSigned(num(totals.unrealized))}</div><div class="sub">市值 − 持仓成本</div></div>
+      <div class="kpi ${num(totals.realized) >= 0 ? 'inc' : 'exp'}"><div class="label">已实现损益</div><div class="v">${fmtBaseSigned(num(totals.realized))}</div><div class="sub">已卖出部分累计</div></div>
+    </div>
+
+    ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
+      以下标的还没有行情价，市值暂按<b>持仓成本价</b>估算（未实现损益因此为 0）。
+      到「设置 · 币种与汇率」填一个单价，就会改按行情估值：
+      ${unpriced.map(c => escapeHtml(c)).join('、')}
+    </div>` : ''}
+
+    ${shown.length
+      ? `<div class="grid grid-2">${shown.map(posCardHTML).join('')}</div>`
+      : `<div class="empty">${items.length ? '该类型下没有持仓' : '还没有持仓。到「记一笔 · 买入」里选一个资金账户和标的，持仓会自动出现在这里。'}</div>`}
+  `;
+
+  $$('#pos-kind button').forEach(b => {
+    b.classList.toggle('active', b.dataset.k === POS_KIND_FILTER.kind);
+    b.addEventListener('click', () => {
+      POS_KIND_FILTER.kind = b.dataset.k;
+      renderPositions(view);
+    });
+  });
+}
+
+/** 一只标的的持仓卡片：数量/均价/现价 + 成本/市值/浮动 + 已实现。 */
+function posCardHTML(x) {
+  const pnl = num(x.unrealized);
+  const real = num(x.realized);
+  const qty = num(x.qty);
+  const oversold = num(x.oversoldQty);
+  return `<div class="card">
+    <div class="between" style="margin-bottom:10px">
+      <div style="min-width:0">
+        <div style="font-weight:700;font-size:15px">${escapeHtml(x.name || x.code)}</div>
+        <div class="muted small">
+          ${escapeHtml(x.code)} · ${escapeHtml(securityKindLabel(x.kind))}
+          ${x.priced ? '' : '<span class="badge warn" style="margin-left:6px">按成本价估算</span>'}
+          ${qty <= 0 ? '<span class="badge" style="margin-left:6px">已清仓</span>' : ''}
+          ${oversold > 0 ? `<span class="badge exp" style="margin-left:6px">超卖 ${escapeHtml(fmtQty(oversold))}</span>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-3">
+      <div><div class="muted small">持仓数量</div><div style="font-weight:700">${escapeHtml(fmtQty(qty))}</div></div>
+      <div><div class="muted small">持仓均价</div><div style="font-weight:700">${escapeHtml(fmtPrice(x.avgCost))}</div></div>
+      <div><div class="muted small">${x.priced ? '最新单价' : '成本价（无行情）'}</div><div style="font-weight:700">${escapeHtml(fmtPrice(x.price))}</div></div>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="grid grid-3">
+      <div><div class="muted small">持仓成本</div><div style="font-weight:700">${fmtBase(num(x.cost))}</div></div>
+      <div><div class="muted small">当前市值</div><div style="font-weight:700">${fmtBase(num(x.marketValue))}</div></div>
+      <div><div class="muted small">未实现损益</div><div style="font-weight:700;color:${pnl >= 0 ? 'var(--inc)' : 'var(--exp)'}">${fmtBaseSigned(pnl)}</div></div>
+    </div>
+
+    <div class="between" style="margin-top:10px">
+      <span class="muted small">已实现损益（已卖出部分）</span>
+      <span style="font-weight:700;color:${real >= 0 ? 'var(--inc)' : 'var(--exp)'}">${fmtBaseSigned(real)}</span>
+    </div>
   </div>`;
 }
 
@@ -2220,7 +2369,6 @@ function mountSetAppearance(body) {
  * 标签：币种与汇率
  * ------------------------------------------------------------ */
 function mountSetCurrency(body) {
-  const kindLabel = k => ({ currency: '货币', stock: '股票', fund: '基金', wealth: '理财' }[k] || '货币');
   const methods = (META && META.costMethods) || [];
   const costMethod = DB.settings.costMethod || (META && META.defaultCostMethod) || 'wavg';
   body.innerHTML = `
@@ -2246,6 +2394,24 @@ function mountSetCurrency(body) {
       <div class="muted small" style="margin-top:6px">改动会重建全部会计分录，历史卖出的结转成本随之重算。</div>
     </div>
 
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h"><h3>标的类型</h3><button class="btn sm" data-act="add-kind">+ 添加类型</button></div>
+      <div class="muted small" style="margin-bottom:8px">「记一笔」买入 / 卖出时的类型下拉，以及新增标的时的可选类型，都来自这份目录。改名称或排序不会影响历史流水（流水里存的是类型代码）。</div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>代码</th><th>名称</th><th>排序</th><th>使用中标的</th><th></th></tr></thead>
+        <tbody>${(DB.instrumentKinds || []).slice().sort((a, b) => (a.sort - b.sort) || String(a.code).localeCompare(String(b.code))).map(k => {
+      const used = (DB.currencies || []).filter(c => c.kind === k.code).length;
+      return `<tr>
+          <td><strong>${escapeHtml(k.code)}</strong></td>
+          <td>${escapeHtml(k.name)}</td>
+          <td>${k.sort}</td>
+          <td>${used || '—'}</td>
+          <td><button class="iconbtn" data-act="edit-kind" data-code="${k.code}" title="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button> <button class="iconbtn" data-act="del-kind" data-code="${k.code}" ${used ? 'disabled title="还有标的在用这个类型，先改掉那些标的的类型"' : 'title="删除"'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>
+        </tr>`;
+    }).join('')}</tbody>
+      </table></div>
+    </div>
+
     <div class="card">
       <div class="card-h"><h3>标的与汇率管理</h3><button class="btn sm" data-act="add-instrument">+ 添加标的</button></div>
       <div class="muted small" style="margin-bottom:8px">货币标的的汇率相对基准币种；证券标的的「汇率」即单价（1 份 = N 元）。</div>
@@ -2255,7 +2421,7 @@ function mountSetCurrency(body) {
           <td><strong>${c.code}</strong></td>
           <td>${escapeHtml(c.name)}</td>
           <td>${c.symbol}</td>
-          <td><span class="badge ${c.kind === 'stock' ? 'buy' : c.kind === 'fund' ? 'sell' : c.kind === 'wealth' ? 'warn' : 'accent'}">${kindLabel(c.kind)}</span></td>
+          <td><span class="badge ${kindBadge(c.kind)}">${escapeHtml(instrumentKindLabel(c.kind))}</span></td>
           <td><input class="input num" type="number" step="0.0001" data-cur-rate="${c.code}" value="${c.rate}" ${c.code === DB.settings.baseCurrency ? 'disabled' : ''}></td>
           <td>${c.code === DB.settings.baseCurrency
       ? '<span class="badge accent">基准</span>'
@@ -2857,29 +3023,51 @@ function openTxForm(id, preset = {}) {
     data.toAccountId = fxPair.toAccountId;
   }
 
-  /* 买入/卖出新建时自动配资金+证券账户对 */
-  if (isTrade && !t) {
-    if (isBuy) {
-      data.accountId = preset.accountId || (DB.accounts.find(a => isFundingAcc(a) && !isSecurityAcc(a))?.id || '');
-      data.toAccountId = preset.toAccountId || (DB.accounts.find(a => isFundingAcc(a) && isSecurityAcc(a))?.id || '');
-    } else {
-      data.accountId = preset.accountId || (DB.accounts.find(a => isFundingAcc(a) && isSecurityAcc(a))?.id || '');
-      data.toAccountId = preset.toAccountId || (DB.accounts.find(a => isFundingAcc(a) && !isSecurityAcc(a))?.id || '');
-    }
+  /* 买入/卖出：账户腿只剩**资金账户**（买入的付款方 / 卖出的收款方）。
+     承载数量与成本的那条腿是「标的持仓科目」，由后端按标的代码自动维护 ——
+     前端既不知道它的 id，也不需要知道（`/api/state` 里根本不下发）。 */
+  if (isTrade) {
+    data.accountId = preset.accountId || t?.fundAccountId || data.accountId
+      || (DB.accounts.find(isFundingAcc)?.id || '');
+    data.toAccountId = '';
   }
 
-  /* 买入/卖出的数量和单价 */
-  const tradeQtyVal = !isTrade ? '' : (preset.qty ?? (t && t.qty ? String(t.qty) : ''));
-  const tradePriceVal = !isTrade ? '' : (preset.price ?? (t && t.price ? String(t.price) : ''));
+  /* 买入/卖出的**标的**：类型（股票 / 期货 / 基金 / 理财）+ 标的代码。
+     类型缺省沿用编辑中那笔流水的标的类型，再退回第一个可选类型。 */
+  const tradeKindVal = !isTrade ? '' : (
+    preset.kind
+    || (t && curByCode(t.instrument).kind)
+    || (META.securityKinds || [])[0]?.v || '');
+  const tradeInstrumentVal = !isTrade ? '' : (
+    preset.instrument ?? (t ? (t.instrument || '') : ''));
+  /* 标的名称：已注册的标的**自动带出**（并在表单里锁成只读 —— 注册表才是
+     名称的真相源，改名字该去设置页改，不该在某笔流水里顺手改掉）；
+     手输的新代码则是空的、需要用户填，保存时后端据此当场建那只标的。 */
+  const tradeInsName = tradeInstrumentVal ? (curByCode(tradeInstrumentVal).name || '') : '';
+  const tradeInsNameVal = !isTrade ? '' : (tradeInsName || preset.instrumentName || '');
+  /* 名称是否是「跟着注册表走」的（决定输入框只读与否）：代码已注册 ⇒ 只读 */
+  const tradeInsNameLocked = !!tradeInsName;
+
+  /* 买入/卖出的数量和单价。
+     用 `||` 而不是 `??`：切类型 / 新增标的带过来的快照里，空输入是数字 0，
+     若用 `??` 会把这个 0 当成「已填」，编辑中的数量就被抹成 0 了。 */
+  const tradeQtyVal = !isTrade ? '' : (preset.qty || (t && t.qty ? String(t.qty) : ''));
+  const tradePriceVal = !isTrade ? '' : (preset.price || (t && t.price ? String(t.price) : ''));
   /* 费用（手续费 / 佣金）：纯前端联动字段，不落库 —— 它通过「金额」体现：
        买入金额 = 数量 × 单价 + 费用（费用资本化进持仓成本，不进收支统计）
        卖出金额 = 数量 × 单价 − 费用（费用冲减处置收入，计入已实现损益）
-     编辑时从存量数据反推：费用 = 金额 − 数量 × 单价。 */
-  const tradeFeeVal = !isTrade ? '' : (preset.fee ?? (
+     编辑时从存量数据反推：费用 = |金额 − 数量 × 单价|，但**方向要按买卖各取一次** ——
+     卖出那笔的 金额 < 数量×单价，直接照搬买入的减法会反推出一个负数手续费。 */
+  const tradeFeeVal = !isTrade ? '' : (preset.fee || (
     t && num(t.amount) > 0 && num(t.qty) > 0 && num(t.price) > 0
-      ? String(round2(num(t.amount) - num(t.qty) * num(t.price)))
+      ? String(round2(
+          (isSell ? -1 : 1) * (num(t.amount) - num(t.qty) * num(t.price))
+        ))
       : ''
   ));
+  /* 买卖的金额：编辑时 data 来自流水，但「切类型 / 新增标的」带回来的快照
+     反映的是用户此刻填的内容，优先采用（0 视为未填，此时正好由联动重算）。 */
+  if (isTrade && preset.amount) data.amount = preset.amount;
 
   /* 「成交汇率」是转出→转入的交叉汇率，纯前端联动字段，不落库。
      编辑时不能用后端的 t.rate —— 那是「转出币种→本位币」的结算汇率，语义不同，
@@ -2920,12 +3108,26 @@ function openTxForm(id, preset = {}) {
         <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>
       </div>` : isTrade ? `
       <div class="grid grid-2">
-        <div class="field"><label>${isBuy ? '资金账户' : '证券账户'}</label><select class="select" id="tx-acc">${isBuy ? optFundingAccounts(data.accountId) : optSecurityAccounts(data.accountId)}</select></div>
-        <div class="field"><label>${isBuy ? '证券账户' : '资金账户'}</label><select class="select" id="tx-to"><option value="">— 选择${isBuy ? '证券' : '资金'}账户 —</option>${isBuy ? optSecurityAccounts(data.toAccountId) : optFundingAccounts(data.toAccountId)}</select></div>
+        <div class="field"><label>${isBuy ? '资金账户' : '资金账户'} <span class="muted small">${isBuy ? '（付款方）' : '（收款方）'}</span></label><select class="select" id="tx-acc">${optFundingAccounts(data.accountId)}</select></div>
+        <div class="field"><label>类型</label><select class="select" id="tx-kind">${optSecurityKinds(tradeKindVal)}</select></div>
+        <div class="field">
+          <label>标的代码 <span class="muted small">可直接输入新代码</span></label>
+          <div class="row" style="gap:8px">
+            <input class="input" id="tx-instrument" list="tx-ins-list" style="flex:1"
+                   value="${escapeHtml(tradeInstrumentVal)}" placeholder="如 600519 / SH.600519 / AAPL" autocomplete="off">
+            <button class="btn" type="button" id="tx-add-instrument" title="去设置里新增标的">+ 新增</button>
+          </div>
+          ${insCodeDatalist(tradeKindVal, 'tx-ins-list')}
+        </div>
+        <div class="field">
+          <label>标的名称 <span class="muted small" id="tx-ins-name-hint">${tradeInsNameLocked ? '（跟随标的，去设置里改）' : '（新标的需填写）'}</span></label>
+          <input class="input" id="tx-instrument-name" value="${escapeHtml(tradeInsNameVal)}"
+                 placeholder="如 贵州茅台" maxlength="32" ${tradeInsNameLocked ? 'readonly' : ''}>
+        </div>
         <div class="field"><label>${isBuy ? '买入数量' : '卖出数量'} <span class="muted small" id="tx-sec-cur"></span></label><input class="input num" type="number" step="0.00000001" id="tx-qty" value="${tradeQtyVal}" placeholder="0"></div>
         <div class="field"><label>成交单价</label><input class="input num" type="number" step="0.000001" id="tx-price" value="${tradePriceVal}" placeholder="0.00"></div>
-        <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>费用 <span class="muted small">${isBuy ? '手续费 · 计入持仓成本' : '手续费 · 冲减卖出收入'}</span></label><input class="input num" type="number" step="0.01" id="tx-fee" value="${tradeFeeVal}" placeholder="0.00"></div>
+        <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small">（含手续费）</span> <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field" style="grid-column:1/-1"><label>交易对象</label><select class="select" id="tx-party"><option value="">— 无 —</option>${optParties(data.partyId)}</select></div>
         <div class="field" style="grid-column:1/-1">
@@ -2974,6 +3176,16 @@ function openTxForm(id, preset = {}) {
         fxRate: $('#tx-rate') ? $('#tx-rate').value : null,
         qty: $('#tx-qty') ? num($('#tx-qty').value) : null,
         price: $('#tx-price') ? num($('#tx-price').value) : null,
+        /* 费用是纯前端联动字段（不落库），快照必须显式带上，
+           否则「新增标的」往返一趟就把用户填的手续费弄丢了 */
+        fee: $('#tx-fee') ? num($('#tx-fee').value) : null,
+        /* 买卖表单的标的（类型 + 代码）也要跟着走：
+           在「计一笔」里来回切类型时，用户刚选好的那只票不该被清空 */
+        kind: $('#tx-kind') ? $('#tx-kind').value : undefined,
+        instrument: $('#tx-instrument') ? $('#tx-instrument').value : undefined,
+        /* 名称尤其要带上：手输的新代码还没注册，名称此刻**只存在于这个输入框**，
+           不跟着走的话「切类型」或「+ 新增」往返一趟就要用户重填一遍 */
+        instrumentName: $('#tx-instrument-name') ? $('#tx-instrument-name').value : '',
         currency: $('#tx-cur') ? $('#tx-cur').value : (accById($('#tx-acc').value) || {}).currency,
         date: $('#tx-date').value || todayStr(),
         category: $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense'),
@@ -3135,22 +3347,76 @@ function openTxForm(id, preset = {}) {
       } else if (tradeMode) {
         /* 买入/卖出：金额 = 数量 × 单价 ± 费用，四项联动。
            金额**不再被强制**等于 数量 × 单价 —— 那个约束会让手续费无处安放，
-           只能另开一笔支出，从而把手续费算进「生活支出」的统计里（G7）。 */
+           只能另开一笔支出，从而把手续费算进「生活支出」的统计里（G7）。
+
+           账户腿只有**资金账户**（买入的付款方 / 卖出的收款方）。承载数量与成本的
+           那条腿是后端按标的自动维护的「持仓科目」，前端拿不到它的 id 也不需要，
+           所以「数量」的币种标签直接取**标的代码** —— 它才是数量的计价单位。 */
         const qtyEl = $('#tx-qty'), priceEl = $('#tx-price'), amtEl = $('#tx-amount');
         const feeEl = $('#tx-fee');
         const secCurEl = $('#tx-sec-cur'), fundCurEl = $('#tx-fund-cur');
+        const kindEl = $('#tx-kind'), insEl = $('#tx-instrument');
+        const insNameEl = $('#tx-instrument-name'), insHintEl = $('#tx-ins-name-hint');
+
+        /** 名称输入框跟随「代码是否已注册」在只读 / 可填之间切换。
+         *  已注册 ⇒ 名称由注册表说了算（只读），避免在流水里顺手改掉一只票的名字；
+         *  未注册 ⇒ 可填，保存时后端据此当场建档（`ledger.register_instrument`）。
+         *
+         *  ⚠️ 查表**必须用真注册表**，不能用 `curByCode()` —— 它查不到时会返回一个
+         *  `{ code, name: code }` 的兜底对象，`name` 非空 ⇒ 未注册被误判成已注册，
+         *  新标的的名称框会被锁成代码本身，用户再也填不进名称。
+         *  归一化同样必须与后端一致（`strip().upper()`），否则用户打了小写，
+         *  前端查不到、后端查得到，两侧对「这只标的注册了没有」判断相反。 */
+        function paintInstrumentName() {
+          if (!insNameEl) return;
+          const code = ((insEl && insEl.value) || '').trim().toUpperCase();
+          const row = code ? (DB.currencies || []).find(x => x.code === code) : null;
+          const registered = !!(row && row.name);
+          if (registered && insNameEl.value !== row.name) insNameEl.value = row.name;
+          insNameEl.readOnly = registered;
+          if (insHintEl) {
+            insHintEl.textContent = registered ? '（跟随标的，去设置里改）' : '（新标的需填写）';
+          }
+        }
 
         function paintTradeLabels() {
           const acc = accById(accSel.value);
-          const toAcc = accById(toSel.value);
-          if (type === 'buy') {
-            if (fundCurEl && acc) fundCurEl.textContent = acc.currency;
-            if (secCurEl && toAcc) secCurEl.textContent = toAcc.currency;
-          } else {
-            if (secCurEl && acc) secCurEl.textContent = acc.currency;
-            if (fundCurEl && toAcc) fundCurEl.textContent = toAcc.currency;
+          if (fundCurEl) fundCurEl.textContent = acc ? acc.currency : '';
+          if (secCurEl) {
+            secCurEl.textContent = ((insEl && insEl.value) || '').trim().toUpperCase();
           }
+          paintInstrumentName();
         }
+
+        /* 「类型」只决定「标的代码」的**候选项**：换类型就重建 datalist，
+           否则会留下一批与类型不符的建议项（选了会被后端按类型不符拒掉）。
+           已填的代码不清空 —— 用户可能正要改类型来纠正它。 */
+        if (kindEl) kindEl.addEventListener('change', () => {
+          const listEl = document.getElementById('tx-ins-list');
+          if (listEl) listEl.innerHTML = insCodeOptions(kindEl.value);
+          paintTradeLabels();
+        });
+        if (insEl) {
+          insEl.addEventListener('input', paintTradeLabels);
+          insEl.addEventListener('change', paintTradeLabels);
+        }
+
+        /* 「+ 新增标的」：弹窗只有一个挂载点，所以先快照本表单、关掉它，
+           再开「新增标的」；保存成功后带着新标的代码回到本表单。
+           reload() 之后 DB.currencies 才含有新标的，下拉因此能选中它。 */
+        const addInsBtn = $('#tx-add-instrument');
+        if (addInsBtn) addInsBtn.addEventListener('click', () => {
+          const keep = snapshot(type);
+          closeModal();
+          openInstrumentForm({ kind: keep.kind }, code => {
+            /* 类型以新标的自己的 kind 为准：用户可能在新标的表单里改了类型，
+               沿用旧的会让「标的」下拉里根本列不出这只新票。 */
+            const cur = DB.currencies.find(c => c.code === code);
+            openTxForm(t ? t.id : null, {
+              ...keep, kind: (cur && cur.kind) || keep.kind, instrument: code,
+            });
+          });
+        });
 
         let tradeLinking = false;
         function tradeLink(changed) {
@@ -3179,7 +3445,6 @@ function openTxForm(id, preset = {}) {
         amtEl.addEventListener('input', () => tradeLink('amount'));
         if (feeEl) feeEl.addEventListener('input', () => tradeLink('fee'));
         accSel.addEventListener('change', paintTradeLabels);
-        toSel.addEventListener('change', paintTradeLabels);
         paintTradeLabels();
       } else {
         if (accSel) accSel.addEventListener('change', () => {
@@ -3211,6 +3476,14 @@ function openTxForm(id, preset = {}) {
         } else if (tradeMode) {
           v.qty = num($('#tx-qty').value);
           v.price = num($('#tx-price').value);
+          /* 标的代码是**手输**的：后端据此解析（必要时新建）那条持仓腿。
+             代码统一大写，与后端 `resolve_instrument` 的归一化一致 ——
+             否则「600519」与「600519 」在本地查得到、到后端却是两只不同的标的。 */
+          v.instrument = ($('#tx-instrument').value || '').trim().toUpperCase();
+          /* 名称 / 类型：只在**这只标的还没注册过**时被后端采用（当场建档）。
+             已注册的标的一律以注册表为准 —— 那两个输入框在前端也已锁成只读。 */
+          v.instrumentKind = $('#tx-kind').value;
+          v.instrumentName = ($('#tx-instrument-name').value || '').trim();
         } else {
           v.currency = $('#tx-cur').value;
           v.category = $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense');
@@ -3228,8 +3501,13 @@ function openTxForm(id, preset = {}) {
           if (!(v.toAmount > 0)) return toast('请填写转入金额或成交汇率', 'error');
         }
         if (tradeMode) {
-          if (!v.toAccountId) return toast(`请选择${type === 'buy' ? '证券' : '资金'}账户`, 'error');
-          if (v.toAccountId === v.accountId) return toast('转入账户不能与转出账户相同', 'error');
+          if (!v.instrument) return toast('请填写标的代码', 'error');
+          /* 未注册的代码要连名称一起带上，后端才能当场建档 ——
+             没有名称的标的会在持仓页显示成一行代码，而且没有回头路可改。 */
+          if (!DB.currencies.some(x => x.code === v.instrument) && !v.instrumentName) {
+            return toast('这是新标的，请填写标的名称', 'error');
+          }
+          if (!v.instrumentKind) return toast('请选择标的类型', 'error');
           if (!(v.qty > 0)) return toast('请输入数量', 'error');
           if (!(v.price > 0)) return toast('请输入成交单价', 'error');
         }
@@ -3257,22 +3535,34 @@ function openTxForm(id, preset = {}) {
   });
 }
 
-/** 添加标的（货币或证券）的弹窗表单。 */
-function openInstrumentForm() {
+/** 新增标的（货币或证券）的弹窗表单。
+ *
+ *  :param preset: ``{ kind }`` —— 预选类型。从「记一笔 · 买入」的「+ 新增标的」
+ *      进来时带着用户已经选好的类型，省一次重复选择；不传就是列表里的第一项。
+ *  :param onSaved: 保存成功后的回调（收新标的代码）。买卖表单借它在加完标的后
+ *      原地回到自己身上并选中那只新票 —— 弹窗只有一个挂载点，只能这样接力。
+ */
+function openInstrumentForm(preset = {}, onSaved = null) {
+  /* 类型下拉来自后端（现金 + `instrument_kinds` 目录），**不在前端硬编码**：
+     类型是用户可以在设置页增删改的，写死一份就会「设置里新建的类型这里选不到」。
+     兜底只留一个现金，保证 META 还没加载时表单也不至于空着。 */
+  const kinds = (META.instrumentKinds && META.instrumentKinds.length)
+    ? META.instrumentKinds
+    : [{ v: 'currency', lbl: '现金' }];
+  const kindVal = preset.kind && kinds.some(k => k.v === preset.kind)
+    ? preset.kind
+    : kinds[0].v;
   openModal({
-    title: '添加标的',
+    title: '新增标的',
     body: `
       <div class="grid grid-2">
         <div class="field"><label>标的类型</label>
           <select class="select" id="ins-kind">
-            <option value="currency">货币</option>
-            <option value="stock">股票</option>
-            <option value="fund">基金</option>
-            <option value="wealth">理财</option>
+            ${kinds.map(k => `<option value="${k.v}" ${k.v === kindVal ? 'selected' : ''}>${k.lbl}</option>`).join('')}
           </select>
         </div>
-        <div class="field"><label>代码</label><input class="input" id="ins-code" placeholder="如 USD / 600519"></div>
-        <div class="field"><label>名称</label><input class="input" id="ins-name" placeholder="如 美元 / 贵州茅台"></div>
+        <div class="field"><label>标的代码 <span class="muted small">字母 / 数字 / . _ - :</span></label><input class="input" id="ins-code" value="${escapeHtml(preset.code || '')}" placeholder="手输，如 600519 / SH.600519 / USD"></div>
+        <div class="field"><label>标的名称</label><input class="input" id="ins-name" value="${escapeHtml(preset.name || '')}" placeholder="如 贵州茅台 / 美元"></div>
         <div class="field"><label>符号</label><input class="input" id="ins-symbol" placeholder="如 $ / 茅" maxlength="4"></div>
         <div class="field"><label>汇率/单价 (→${DB.settings.baseCurrency})</label><input class="input num" type="number" step="0.0001" id="ins-rate" value="1" placeholder="1.00"></div>
       </div>
@@ -3292,8 +3582,61 @@ function openInstrumentForm() {
         try {
           await API.createCurrency(v);
           closeModal();
-          await reload();
+          await reload();   // 先刷新：DB.currencies 有了它，标的下拉才选得中
           toast('已添加', 'success');
+          if (onSaved) onSaved(v.code);
+        } catch (err) { handleError(err); }
+      });
+    },
+  });
+}
+
+/**
+ * 标的类型的新增 / 编辑弹窗（设置页「标的类型」卡片）。
+ *
+ * `code` 是主键，**创建后不可改** —— 流水与标的都靠它归类，改了等于改写历史
+ * （后端 patch 接口也只收 name / sort）。因此编辑态把代码框禁用并说明原因。
+ */
+function openInstrumentKindForm(code) {
+  const list = DB.instrumentKinds || [];
+  const k = code ? list.find(x => x.code === code) : null;
+  const maxSort = list.reduce((m, x) => Math.max(m, num(x.sort)), 0);
+  const data = k ? { ...k } : { code: '', name: '', sort: maxSort + 1 };
+  openModal({
+    title: k ? '编辑标的类型' : '新增标的类型',
+    body: `
+      <div class="grid grid-2">
+        <div class="field"><label>代码${k ? '（不可改）' : ''}</label>
+          <input class="input" id="ik-code" value="${escapeHtml(data.code)}" ${k ? 'disabled' : ''} placeholder="小写英文，如 bond / crypto"></div>
+        <div class="field"><label>名称</label><input class="input" id="ik-name" value="${escapeHtml(data.name)}" placeholder="如 债券 / 数字货币"></div>
+        <div class="field"><label>排序</label><input class="input num" type="number" id="ik-sort" value="${data.sort}"></div>
+      </div>
+      <div class="muted small" style="margin-top:8px">
+        ${k ? '代码创建后不可修改：流水与标的都按它归类，改了等于改写历史。'
+      : '代码用「英文/数字/下划线」，会作为写入流水的类型值；名称只用于显示。'}
+      </div>
+    `,
+    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ik-save">保存</button>`,
+    onMount() {
+      $('#ik-save').addEventListener('click', async () => {
+        const name = $('#ik-name').value.trim();
+        const sort = num($('#ik-sort').value) || 1;
+        if (!name) return toast('请填写名称', 'error');
+        try {
+          if (k) {
+            await API.updateInstrumentKind(k.code, { name, sort });
+          } else {
+            const c = $('#ik-code').value.trim().toLowerCase();
+            if (!c) return toast('请填写代码', 'error');
+            if (!/^[a-z][a-z0-9_]{0,15}$/.test(c)) {
+              return toast('代码只能是小写字母开头、含小写字母/数字/下划线，最长 16 位', 'error');
+            }
+            await API.createInstrumentKind({ code: c, name, sort });
+          }
+          closeModal();
+          await refreshMeta();  // 类型目录在 META 里，不重取表单下拉还是旧的一批
+          await reload();
+          toast(k ? '已更新' : '已新增', 'success');
         } catch (err) { handleError(err); }
       });
     },
@@ -3851,6 +4194,20 @@ document.addEventListener('click', async e => {
     const code = act.dataset.code;
     if (!confirm(`删除币种 ${code}？`)) return;
     return guard(async () => { await API.deleteCurrency(code); await reload(); toast('已删除', 'success'); });
+  }
+  /* 标的类型是**用户可增删改**的目录：改完必须 refreshMeta()，
+     否则记一笔表单的类型下拉与流水徽标的中文名还停留在旧目录。 */
+  if (a === 'add-kind') return openInstrumentKindForm();
+  if (a === 'edit-kind') return openInstrumentKindForm(act.dataset.code);
+  if (a === 'del-kind') {
+    const code = act.dataset.code;
+    if (!confirm(`删除标的类型「${code}」？\n\n如果还有标的在用这个类型，后端会拒绝删除。`)) return;
+    return guard(async () => {
+      await API.deleteInstrumentKind(code);
+      await refreshMeta();
+      await reload();
+      toast('已删除', 'success');
+    });
   }
 
   /* ---------- 月末结账 ---------- */

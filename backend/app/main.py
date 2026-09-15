@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .core.config import settings
+from .core.session_commit import SessionCommitMiddleware
 from .db.engine import db
 from .repositories.base import RepositoryError
 from .routers import (
@@ -74,6 +75,11 @@ app = FastAPI(
 # ------------------------------------------------------------------
 # 中间件
 # ------------------------------------------------------------------
+# ⚠️ 顺序有意义：SessionCommitMiddleware 要**包在 CORS 之内**（更靠近应用），
+# 这样它看到的 send 就是真正发往客户端的那一层，提交时机才准确。
+# 它把「请求级会话的提交」从「响应发出之后」提前到「响应体发出之前」——
+# 详见 core/session_commit.py 的模块文档。
+app.add_middleware(SessionCommitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -101,8 +107,9 @@ for module in (meta, state, accounts, transactions,
                installments, reconciliations, fx_rates, journal, database, positions):
     app.include_router(module.router)
 
-# 基础目录：分组 / 标签 / 交易对象 / 币种（一个模块内多个子路由）
-for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties, taxonomy.currencies):
+# 基础目录：分组 / 标签 / 交易对象 / 币种 / 标的类型（一个模块内多个子路由）
+for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,
+                   taxonomy.currencies, taxonomy.instrument_kinds):
     app.include_router(sub_router)
 
 app.include_router(settings_stats.settings_router)
