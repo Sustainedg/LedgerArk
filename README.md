@@ -154,7 +154,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 │   │   ├── app.js          入口（124 行）
 │   │   ├── actions.js      动作表（64 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，80 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，87 项）
 ├── docs/                   设计文档与评估报告（索引见 docs/README.md）
 ├── legacy/                 旧版本，仅作对照
 ├── 前后端架构图.html        ★ 可视化架构图（新手友好）
@@ -189,7 +189,7 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 604 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：80 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：87 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。

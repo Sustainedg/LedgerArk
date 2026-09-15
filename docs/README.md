@@ -55,7 +55,7 @@
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | 这次拆分的可行性评估 + 落地状态 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**80 项断言**；
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**87 项断言**；
 自起临时后端 + 临时库 + 独立端口）。
 
 ### 页面路由（hash 子链接）

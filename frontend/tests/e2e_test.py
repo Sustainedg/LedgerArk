@@ -375,6 +375,47 @@ async def run(args) -> None:
             check("「记一笔」弹出表单", modal["len"] > 200, f"len={modal['len']}")
             check("弹窗过程无 JS 异常", not modal["errs"], str(modal["errs"][:2]))
 
+            # 下面这组专测「记一笔」弹窗的两个回归点：
+            #   ① 切页签只重建字段区，不关掉弹窗重开（重开会重放遮罩淡入 + 弹窗弹出动画，
+            #      体感就是整页闪一下）—— 判断办法是给弹窗打标记，切完标记还在 ⇒ 没被重建
+            #   ② 买入金额 = 数量 × 单价 + 费用，卖出金额 = 数量 × 单价 − 费用
+            await cdp.eval("document.querySelector('.modal').dataset.mark = 'keep'")
+            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=buy]').click()""")
+            await asyncio.sleep(0.6)
+            trade = json.loads(await cdp.eval("""JSON.stringify({
+                same: (document.querySelector('.modal') || {}).dataset.mark === 'keep',
+                active: (document.querySelector('#tx-type-tabs button[data-t=buy]') || {}).className,
+                has: !!document.querySelector('#tx-qty'),
+            })"""))
+            check("切到「买入」不重建弹窗（否则会整页闪烁）", trade["same"])
+            check("「买入」页签高亮", "active" in (trade["active"] or ""), trade["active"])
+            check("「买入」渲染出数量/单价字段", trade["has"])
+
+            async def fill(sel, val):
+                await cdp.eval(f"""(function(){{
+                    var el = document.querySelector('{sel}');
+                    el.value = '{val}';
+                    el.dispatchEvent(new Event('input', {{bubbles:true}}));
+                }})()""")
+                await asyncio.sleep(0.15)
+
+            await fill("#tx-qty", "100")
+            await fill("#tx-price", "12.5")
+            await fill("#tx-fee", "5")
+            buy_amt = await cdp.eval("document.querySelector('#tx-amount').value")
+            check("买入金额 = 数量 × 单价 + 费用", buy_amt == "1255", f"实际 {buy_amt}")
+
+            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=sell]').click()""")
+            await asyncio.sleep(0.6)
+            sell_amt = await cdp.eval("document.querySelector('#tx-amount').value")
+            check("切到「卖出」金额按 − 费用重算", sell_amt == "1245", f"实际 {sell_amt}")
+            check("切页签沿用已填的数量/单价/费用",
+                  await cdp.eval("document.querySelector('#tx-qty').value") == "100")
+            tx_errs = json.loads(await cdp.eval(
+                "JSON.stringify({errs: (window.__feErrs||[]).slice()})"))
+            check("买卖金额联动无 JS 异常", not tx_errs["errs"], str(tx_errs["errs"][:2]))
+            await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
+
             await cdp.eval("document.querySelector('#btn-theme').click()")
             await asyncio.sleep(0.6)
             theme = await cdp.eval(
