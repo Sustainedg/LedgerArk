@@ -7,7 +7,7 @@ from ..core.deps import get_repos, patch_payload
 from ..domain.cycles import cycle_of
 from ..repositories.repos import Repositories
 from ..schemas import ReconciliationCompleteIn, ReconciliationIn, ReconciliationPatch
-from ..services import ledger
+from ..modules.personal.services import ledger
 from ..services.serializers import reconciliation_out
 
 router = APIRouter(prefix="/api/reconciliations", tags=["reconciliations"])

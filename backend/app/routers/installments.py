@@ -7,7 +7,7 @@ from pydantic import Field
 from ..core.deps import get_repos, patch_payload
 from ..repositories.repos import Repositories
 from ..schemas import CamelModel, InstallmentIn, InstallmentPatch
-from ..services import ledger, state
+from ..modules.personal.services import ledger, state
 
 router = APIRouter(prefix="/api/installments", tags=["installments"])
 

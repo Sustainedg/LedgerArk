@@ -15,7 +15,7 @@ from ..repositories.repos import Repositories
 from ..schemas import AccountIn, AccountPatch
 from ..services import balances as balances_service
 from ..services import ledger
-from ..services import state as state_service
+from ..modules.personal.services import state as personal_state
 from ..services.serializers import account_out, tree_of
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -107,7 +107,7 @@ def recon_board(
     周期推算、余额、收支口径全部在后端算完，前端只负责画与勾选。
     """
     ref = dt.date.fromisoformat(on) if on else None
-    return state_service.build_recon_board(repos, account_id, ref)
+    return personal_state.build_recon_board(repos, account_id, ref)
 
 
 @router.post("", status_code=201, summary="新增账户")

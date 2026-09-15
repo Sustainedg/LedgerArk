@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from ..core.deps import get_repos, parse_date
 from ..repositories.repos import Repositories
 from ..services import journal as journal_service
-from ..services import state
+from ..modules.personal.services import state as personal_state
 from ..services.serializers import decimal_payload
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
@@ -42,7 +42,7 @@ def entries(
     limit: int = Query(200, ge=1, le=2000, description="最多返回多少张凭证"),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
-    start, end = state.resolve_period(period, parse_date(date_from), parse_date(date_to))
+    start, end = personal_state.resolve_period(period, parse_date(date_from), parse_date(date_to))
     payload = journal_service.entries(repos, date_from=start, date_to=end, limit=limit)
     payload["range"] = {
         "period": period,

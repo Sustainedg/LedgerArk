@@ -12,7 +12,8 @@ from ..repositories.repos import Repositories
 from ..schemas import PeriodClosingIn, SettingsPatch
 from ..services import closing as closing_service
 from ..services import balances as balances_service
-from ..services import ledger, state
+from ..services import ledger
+from ..modules.personal.services import state as personal_state
 
 settings_router = APIRouter(prefix="/api/settings", tags=["settings"])
 analytics_router = APIRouter(prefix="/api", tags=["analytics"])
@@ -42,7 +43,7 @@ def update_settings(payload: SettingsPatch,
 # ------------------------------------------------------------------
 @analytics_router.get("/dashboard", summary="总览页聚合")
 def dashboard(repos: Repositories = Depends(get_repos)) -> dict:
-    return state.build_dashboard(repos)
+    return personal_state.build_dashboard(repos)
 
 
 @analytics_router.get("/stats", summary="统计页聚合")
@@ -52,7 +53,7 @@ def stats(
     date_to: str | None = Query(None, alias="to"),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
-    return state.build_stats(
+    return personal_state.build_stats(
         repos,
         period=period,
         date_from=parse_date(date_from),
@@ -70,7 +71,7 @@ def fx_pnl_list(
     from ..services import fx_pnl as fx_pnl_service
     from ..services.serializers import decimal_payload
 
-    start, end = state.resolve_period(period, parse_date(date_from), parse_date(date_to))
+    start, end = personal_state.resolve_period(period, parse_date(date_from), parse_date(date_to))
     return decimal_payload({
         "range": {
             "period": period,
