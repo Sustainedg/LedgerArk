@@ -30,12 +30,7 @@ from ..domain.money import (
     to_micro,
     to_qty_minor,
 )
-from ..modules.personal.domain.catalog import (
-    DEFAULT_CURRENCIES,
-    DEFAULT_GROUPS,
-    DEFAULT_TAGS,
-    nature_for_type,
-)
+
 
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
@@ -48,7 +43,7 @@ from .seed import (
     seed_instrument_kinds,
     seed_reference_data,
 )
-from ..modules.personal.services.seed import seed_demo_ledger
+
 
 
 # ==================================================================
@@ -123,7 +118,7 @@ def create_account(repos: Repositories, payload: dict) -> dict:
     parent_id = _ensure_parent(repos, payload.get("parent_id"))
     # 子树同类别：子类目沿用父科目所属的那棵树。记账挂错树的后果不是报错，
     # 而是净资产口径直接错（判据就是 nature），所以这里必须强行对齐。
-    nature = _nature_for(repos, parent_id, nature_for_type(account_type))
+    nature = _nature_for(repos, parent_id, payload.get("nature") or "asset")
     account = repos.accounts.create({
         "name": payload["name"],
         "type": account_type,
@@ -161,8 +156,7 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         _guard_move(repos, account, target)
         data["parent_id"] = target
         data["nature"] = _nature_for(repos, target, data.get("nature") or account.nature)
-    if "type" in data:
-        data["nature"] = data.get("nature") or nature_for_type(data["type"])
+
     if "initial_balance" in data:
         data["initial_balance_minor"] = to_minor(data.pop("initial_balance"))
     if "sort" in data:
@@ -1002,6 +996,11 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
 # ==================================================================
 def reset_to_demo(repos: Repositories) -> dict:
     """清空账本并恢复示例数据（保留设置）。"""
+    from ..modules.personal.services.seed import (
+        seed_demo_ledger,
+        seed_personal_reference_data,
+    )
+
     setting = repos.settings.get_singleton()
     preserved = {
         "base_currency": setting.base_currency,
@@ -1015,6 +1014,7 @@ def reset_to_demo(repos: Repositories) -> dict:
     _wipe_ledger(repos)
     repos.settings.update(repos.settings.get_singleton(), preserved)
     seed_reference_data(repos)
+    seed_personal_reference_data(repos)
     seed_demo_ledger(repos)
     repos.session.flush()
     _rebuild_journal(repos)
@@ -1042,9 +1042,10 @@ def clear_all(repos: Repositories) -> dict:
     for group_id, name, color, sort in kept_groups:
         if not repos.groups.exists(group_id):
             repos.groups.create({"id": group_id, "name": name, "color": color, "sort": sort})
-    for tag in DEFAULT_TAGS:
-        if not repos.tags.exists(tag["id"]):
-            repos.tags.create(tag)
+
+    # 补齐默认标签（由个人模块负责）
+    from ..modules.personal.services.seed import seed_personal_defaults
+    seed_personal_defaults(repos)
 
     _ensure_system_accounts(repos)
     repos.session.flush()
@@ -1103,7 +1104,10 @@ def purge_ledger(repos: Repositories) -> dict:
     base_currency = repos.currencies.ensure(base) if base else None
     repos.session.flush()
 
-    seed_reference_data(repos)          # 默认币种 / 分组 / 标签 / 系统科目
+    seed_reference_data(repos)          # 核心基础目录（系统科目/根科目/标的类型）
+    # 补齐个人模块默认目录（币种/分组/标签/分类树）
+    from ..modules.personal.services.seed import seed_personal_reference_data
+    seed_personal_reference_data(repos)
     if base_currency is not None:
         base_currency.rate_micro = 1_000_000    # 基准币种汇率恒为 1
     repos.session.flush()
@@ -1183,7 +1187,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
     seed_instrument_kinds(repos)
 
     # ---- 币种 ----
-    for cur in payload.get("currencies") or DEFAULT_CURRENCIES:
+    for cur in payload.get("currencies") or []:
         code = str(cur.get("code") or "").strip().upper()
         if not code:
             continue
@@ -1196,15 +1200,9 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             # 「货币」，于是持仓科目标记、买卖校验、持仓读模型一起失效 —— 静默的。
             "kind": cur.get("kind") or CURRENCY_KIND,
         })
-    for cur in DEFAULT_CURRENCIES:
-        if not repos.currencies.exists(cur["code"]):
-            repos.currencies.create({
-                "code": cur["code"], "name": cur["name"],
-                "symbol": cur["symbol"], "rate_micro": to_micro(cur["rate"]),
-            })
 
     # ---- 分组 / 标签 / 对象 ----
-    for group in payload.get("groups") or DEFAULT_GROUPS:
+    for group in payload.get("groups") or []:
         gid = group.get("id")
         if not gid or repos.groups.exists(gid):
             continue
@@ -1215,7 +1213,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
         })
 
     valid_tag_ids = set()
-    for tag in payload.get("tags") or DEFAULT_TAGS:
+    for tag in payload.get("tags") or []:
         tid = tag.get("id")
         if not tid or repos.tags.exists(tid):
             continue
@@ -1224,9 +1222,13 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "color": tag.get("color") or "#737b95",
         })
         valid_tag_ids.add(tid)
-    for tag in DEFAULT_TAGS:
-        if repos.tags.exists(tag["id"]):
-            valid_tag_ids.add(tag["id"])
+
+    # 补齐默认目录数据（币种/分组/标签），由个人模块负责
+    from ..modules.personal.services.seed import seed_personal_defaults
+    seed_personal_defaults(repos)
+    # 所有库中存在的标签都是有效的（payload 带来的 + 默认补齐的）
+    for tag in repos.tags.list():
+        valid_tag_ids.add(tag.id)
 
     for party in payload.get("parties") or []:
         pid = party.get("id")
@@ -1254,7 +1256,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "id": aid,
             "name": acc.get("name") or aid,
             "type": acc_type,
-            "nature": nature_for_type(acc_type),
+            "nature": acc.get("nature") or "asset",
             "currency": (acc.get("currency") or "CNY").upper(),
             "group_id": group_id,
             "initial_balance_minor": to_minor(acc.get("initialBalance") or 0),

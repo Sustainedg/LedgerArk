@@ -23,7 +23,7 @@ from ..db.models import (
     Transaction,
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
-from ..modules.personal.domain.installments import summary
+
 from ..domain.money import from_micro, from_minor, from_qty_minor
 
 
@@ -259,23 +259,6 @@ def installment_out(row: Installment) -> dict:
     }
 
 
-def installment_detail_out(row: Installment) -> dict:
-    """分期计划 + 完整还款计划表 + 汇总。
-
-    列表（``GET /api/installments``）与详情（``GET /api/installments/{id}``）
-    共用这一个整形，避免「同一份数据在两个接口里长成两种形状」。
-    """
-    data = installment_out(row)
-    info = summary(row)
-    data["schedule"] = [
-        {**srow, "dueDate": srow["dueDate"].isoformat()} for srow in info["rows"]
-    ]
-    data["summary"] = {
-        key: (_num(value) if isinstance(value, Decimal) else value)
-        for key, value in info.items() if key != "rows"
-    }
-    return data
-
 
 def period_closing_out(row: PeriodClosing) -> dict:
     """已结账期间的原始记录。金额不在这里 —— 结转额由分录派生的计划算出
@@ -308,7 +291,7 @@ __all__ = [
     "currency_out",
     "decimal_payload",
     "group_out",
-    "installment_detail_out",
+
     "installment_out",
     "instrument_kind_out",
     "party_out",

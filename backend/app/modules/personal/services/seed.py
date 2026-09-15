@@ -106,6 +106,17 @@ def seed_personal_reference_data(repos: Repositories) -> None:
     根科目和系统科目由核心层 ``services.seed.seed_reference_data`` 负责，
     本函数只处理个人模块专属的目录数据。
     """
+    seed_personal_defaults(repos)
+    seed_personal_category_tree(repos)
+    repos.session.flush()
+
+
+def seed_personal_defaults(repos: Repositories) -> None:
+    """补齐个人模块的默认目录数据（币种/分组/标签），不含分类树。
+
+    供 ``import_state`` / ``clear_all`` 等核心层操作在补齐默认参考数据时调用，
+    避免核心层直接引用个人模块的常量。
+    """
     for cur in DEFAULT_CURRENCIES:
         if not repos.currencies.exists(cur["code"]):
             repos.currencies.create({
@@ -128,7 +139,6 @@ def seed_personal_reference_data(repos: Repositories) -> None:
         if not repos.tags.exists(tag["id"]):
             repos.tags.create({"id": tag["id"], "name": tag["name"], "color": tag["color"]})
 
-    seed_personal_category_tree(repos)
     repos.session.flush()
 
 

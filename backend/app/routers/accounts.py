@@ -15,6 +15,7 @@ from ..repositories.repos import Repositories
 from ..schemas import AccountIn, AccountPatch
 from ..services import balances as balances_service
 from ..services import ledger
+from ..modules.personal.domain.catalog import nature_for_type
 from ..modules.personal.services import state as personal_state
 from ..services.serializers import account_out, tree_of
 
@@ -112,13 +113,18 @@ def recon_board(
 
 @router.post("", status_code=201, summary="新增账户")
 def create_account(payload: AccountIn, repos: Repositories = Depends(get_repos)) -> dict:
-    return ledger.create_account(repos, payload.model_dump(by_alias=False))
+    data = payload.model_dump(by_alias=False)
+    data.setdefault("nature", nature_for_type(data.get("type")))
+    return ledger.create_account(repos, data)
 
 
 @router.patch("/{account_id}", summary="修改账户")
 def update_account(account_id: str, payload: AccountPatch,
                    repos: Repositories = Depends(get_repos)) -> dict:
-    return ledger.update_account(repos, account_id, patch_payload(payload))
+    data = patch_payload(payload)
+    if "type" in data and "nature" not in data:
+        data["nature"] = nature_for_type(data["type"])
+    return ledger.update_account(repos, account_id, data)
 
 
 @router.delete("/{account_id}", summary="删除账户（关联流水保留但解除关联）")

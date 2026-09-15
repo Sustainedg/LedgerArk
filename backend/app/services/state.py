@@ -2,8 +2,9 @@
 
 前端不再自己做任何业务计算：
     * ``build_state`` —— 首屏 / 每次变更后的全量快照
-    * ``build_transaction_page`` —— 流水列表（筛选 + 分页 + 汇总）
     * ``build_trash_page`` —— 回收站
+
+流水列表（含区间汇总）由个人模块 ``modules/personal/services/state.py`` 负责。
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import functools
 from decimal import Decimal
 from typing import Sequence
 
-from ..modules.personal.domain import analytics
 from ..domain.balances import (
     WORTH_NATURES,
     compute_net_worth,
@@ -223,57 +223,6 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
 
 # ------------------------------------------------------------------
 
-# 流水列表（筛选 + 分页 + 汇总）
-# ------------------------------------------------------------------
-@json_safe
-def build_transaction_page(
-    repos: Repositories,
-    *,
-    type: str | None = None,
-    account_id: str | None = None,
-    tag_ids: Sequence[str] | None = None,
-    party_id: str | None = None,
-    currency: str | None = None,
-    category: str | None = None,
-    keyword: str | None = None,
-    date_from: dt.date | None = None,
-    date_to: dt.date | None = None,
-    page: int = 0,
-    size: int = 50,
-) -> dict:
-    filters = repos.transactions.build_filters(
-        type=type, account_id=account_id, party_id=party_id, currency=currency,
-        category=category, keyword=keyword, date_from=date_from, date_to=date_to,
-        tag_ids=tag_ids,
-    )
-
-    total = repos.transactions.count(filters=filters)
-    size = max(1, min(size, 500))
-    pages = max(1, -(-total // size))
-    page = max(0, min(page, pages - 1))
-
-    rows = repos.transactions.query(filters=filters, limit=size, offset=page * size)
-    matched = repos.transactions.list(filters=filters)
-
-    # 筛选后的交易集合自带的汇兑损益 —— 不按日期区间重算，避免与筛选条件打架
-    fx_gain, fx_loss = fx_pnl.for_transactions(repos, matched)
-    # 投资损益同理：只统计筛选出来的那些卖出（成本仍从全量流水回放）
-    invest_gain, invest_loss = positions_service.realized_pnl(repos, matched)
-
-    return {
-        "items": _attach_fx(rows, fx_pnl.by_source(repos)),
-        "total": total,
-        "page": page,
-        "size": size,
-        "pages": pages,
-        "summary": analytics.summarize(
-            matched, rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss,
-            invest_gain=invest_gain, invest_loss=invest_loss,
-        ),
-    }
-
-
-# ------------------------------------------------------------------
 # 回收站（软删除的流水）
 # ------------------------------------------------------------------
 @json_safe

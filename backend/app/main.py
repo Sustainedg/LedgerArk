@@ -35,7 +35,19 @@ from .routers import (
     taxonomy,
     transactions,
 )
-from .services.seed import ensure_bootstrapped
+from .services.seed import (
+    seed_reference_data,
+    adopt_holding_accounts,
+    backfill_trade_instruments,
+    retire_orphan_holdings,
+)
+from .modules.personal.services.seed import (
+    seed_personal_reference_data,
+    seed_demo_ledger,
+    _has_real_ledger,
+)
+from .services import journaling
+from .repositories.repos import Repositories
 
 logging.basicConfig(
     level=logging.INFO,
@@ -43,6 +55,19 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger("ledger")
+
+
+def _bootstrap(session) -> None:
+    """启动时编排核心层和个人模块的初始化顺序。"""
+    repos = Repositories(session)
+    seed_reference_data(repos)
+    seed_personal_reference_data(repos)
+    adopt_holding_accounts(repos)
+    backfill_trade_instruments(repos)
+    if not _has_real_ledger(repos):
+        seed_demo_ledger(repos)
+    journaling.rebuild_journal(repos)
+    session.flush()
 
 
 @asynccontextmanager
@@ -53,7 +78,7 @@ async def lifespan(app: FastAPI):
     for ddl in db.sync_schema():
         log.info("已应用轻量迁移 | %s", ddl)
     with db.transaction() as session:
-        ensure_bootstrapped(session)
+        _bootstrap(session)
     log.info("后端已就绪 | %s", db.describe()["url"])
     yield
     db.engine.dispose()

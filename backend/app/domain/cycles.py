@@ -161,3 +161,29 @@ def cycle_progress(account, ref_date: dt.date | None = None) -> dict:
         "daysLeft": max(0, (cur.end - ref).days),
         "percent": round(elapsed / total * 100, 1),
     }
+
+# ------------------------------------------------------------------
+# 预设周期解析
+# ------------------------------------------------------------------
+def resolve_period(
+    period: str | None,
+    date_from: dt.date | None,
+    date_to: dt.date | None,
+    today: dt.date | None = None,
+) -> tuple[dt.date | None, dt.date | None]:
+    """按预设周期解析区间。
+
+    支持 month / 3m / year / custom / all 等预设值，
+    将其转换为具体的日期区间。custom / all 或已提供 date_from/date_to 时
+    直接返回原始值。
+    """
+    today = today or dt.date.today()
+    if date_from or date_to or period in ("custom", "all", None):
+        return date_from, date_to
+    if period == "month":
+        return today.replace(day=1), today
+    if period == "3m":
+        return make_date(today.year, today.month - 1 - 2, 1), today
+    if period == "year":
+        return today.replace(month=1, day=1), today
+    return date_from, date_to

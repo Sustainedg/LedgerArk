@@ -1,7 +1,7 @@
-"""个人记账模块的状态读取：对账面板、仪表盘、统计页、分期明细。
+"""个人记账模块的状态读取：对账面板、仪表盘、统计页、分期明细、流水列表。
 
-核心层的全量快照、流水列表、回收站等留在 services/state.py，
-本模块只处理个人消费场景特有的状态读取。
+核心层的全量快照、回收站等留在 services/state.py，
+本模块处理个人消费场景特有的状态读取（含流水列表的区间汇总）。
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Sequence
 
 from ....domain.balances import compute_net_worth, is_liability_nature
-from ....domain.cycles import cycle_of, next_cycle, previous_cycle
+from ....domain.cycles import cycle_of, next_cycle, previous_cycle, resolve_period
 from ....domain.money import from_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
@@ -20,7 +20,7 @@ from ....services import positions as positions_service
 from ....services import serializers as S
 from ..domain import analytics
 from ..domain import reconciliation as recon_domain
-from ..domain.installments import due_soon
+from ..domain.installments import due_soon, summary as installment_summary
 
 
 def _rate_map(repos: Repositories):
@@ -240,24 +240,6 @@ def _build_todos(repos: Repositories,
 # ------------------------------------------------------------------
 # 统计页
 # ------------------------------------------------------------------
-def resolve_period(
-    period: str | None,
-    date_from: dt.date | None,
-    date_to: dt.date | None,
-    today: dt.date | None = None,
-) -> tuple[dt.date | None, dt.date | None]:
-    """按预设周期解析区间。"""
-    today = today or dt.date.today()
-    if date_from or date_to or period in ("custom", "all", None):
-        return date_from, date_to
-    if period == "month":
-        return today.replace(day=1), today
-    if period == "3m":
-        return analytics.shift_month(today.replace(day=1), -2), today
-    if period == "year":
-        return today.replace(month=1, day=1), today
-    return date_from, date_to
-
 
 @_json_safe
 def build_stats(
@@ -326,9 +308,76 @@ def build_stats(
 
 
 # ------------------------------------------------------------------
+# 流水列表（筛选 + 分页 + 汇总）
+# ------------------------------------------------------------------
+@_json_safe
+def build_transaction_page(
+    repos: Repositories,
+    *,
+    type: str | None = None,
+    account_id: str | None = None,
+    tag_ids: Sequence[str] | None = None,
+    party_id: str | None = None,
+    currency: str | None = None,
+    category: str | None = None,
+    keyword: str | None = None,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    page: int = 0,
+    size: int = 50,
+) -> dict:
+    filters = repos.transactions.build_filters(
+        type=type, account_id=account_id, party_id=party_id, currency=currency,
+        category=category, keyword=keyword, date_from=date_from, date_to=date_to,
+        tag_ids=tag_ids,
+    )
+
+    total = repos.transactions.count(filters=filters)
+    size = max(1, min(size, 500))
+    pages = max(1, -(-total // size))
+    page = max(0, min(page, pages - 1))
+
+    rows = repos.transactions.query(filters=filters, limit=size, offset=page * size)
+    matched = repos.transactions.list(filters=filters)
+
+    fx_gain, fx_loss = fx_pnl.for_transactions(repos, matched)
+    invest_gain, invest_loss = positions_service.realized_pnl(repos, matched)
+
+    return {
+        "items": _attach_fx(rows, fx_pnl.by_source(repos)),
+        "total": total,
+        "page": page,
+        "size": size,
+        "pages": pages,
+        "summary": analytics.summarize(
+            matched, _rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss,
+            invest_gain=invest_gain, invest_loss=invest_loss,
+        ),
+    }
+
+
+# ------------------------------------------------------------------
 # 分期计划明细
 # ------------------------------------------------------------------
+def installment_detail_out(row) -> dict:
+    """分期计划 + 完整还款计划表 + 汇总。
+
+    列表（``GET /api/installments``）与详情（``GET /api/installments/{id}``）
+    共用这一个整形，避免「同一份数据在两个接口里长成两种形状」。
+    """
+    data = S.installment_out(row)
+    info = installment_summary(row)
+    data["schedule"] = [
+        {**srow, "dueDate": srow["dueDate"].isoformat()} for srow in info["rows"]
+    ]
+    data["summary"] = {
+        key: (float(value) if isinstance(value, Decimal) else value)
+        for key, value in info.items() if key != "rows"
+    }
+    return data
+
+
 @_json_safe
 def build_installment_detail(repos: Repositories, installment_id: str) -> dict:
     inst = repos.installments.get_or_404(installment_id, "分期计划")
-    return S.installment_detail_out(inst)
+    return installment_detail_out(inst)

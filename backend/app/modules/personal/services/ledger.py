@@ -20,6 +20,7 @@ from ....services import closing as closing_service
 from ....services import fx as fx_service
 from ..domain import reconciliation as recon_domain
 from ..domain.installments import summary
+from .state import installment_detail_out
 
 
 def _require(value, msg: str):
@@ -438,4 +439,4 @@ def _prepare_installment(repos: Repositories, payload: dict,
 
 def installment_with_summary(repos: Repositories, inst) -> dict:
     """分期计划 + 还款计划表 + 汇总。"""
-    return S.decimal_payload(S.installment_detail_out(inst))
+    return S.decimal_payload(installment_detail_out(inst))

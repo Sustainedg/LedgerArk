@@ -8,7 +8,6 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
-from sqlalchemy.orm import Session
 
 from ..domain.catalog import (
     CURRENCY_KIND,
@@ -230,33 +229,3 @@ def seed_reference_data(repos: Repositories) -> None:
     repos.settings.get_singleton()
     repos.session.flush()
 
-
-def ensure_bootstrapped(session: Session) -> None:
-    """启动时调用。
-
-    编排核心层和个人模块的初始化顺序：
-    1. 核心基础目录（标的类型/系统科目/根科目）
-    2. 个人模块目录数据（币种/分组/标签/分类树）
-    3. 持仓生命周期回填
-    4. 示例账本（仅首次）
-    5. 分录全量重建
-    """
-    from . import journaling
-    from ..modules.personal.services.seed import (
-        seed_personal_reference_data,
-        seed_demo_ledger,
-        _has_real_ledger,
-    )
-
-    repos = Repositories(session)
-    seed_reference_data(repos)
-    seed_personal_reference_data(repos)
-
-    adopt_holding_accounts(repos)
-    backfill_trade_instruments(repos)
-
-    if not _has_real_ledger(repos):
-        seed_demo_ledger(repos)
-
-    journaling.rebuild_journal(repos)
-    session.flush()

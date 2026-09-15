@@ -7,6 +7,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, Query
 
 from ..core.deps import get_repos, parse_date, patch_payload
+from ..domain.cycles import resolve_period
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..schemas import PeriodClosingIn, SettingsPatch
@@ -71,7 +72,7 @@ def fx_pnl_list(
     from ..services import fx_pnl as fx_pnl_service
     from ..services.serializers import decimal_payload
 
-    start, end = personal_state.resolve_period(period, parse_date(date_from), parse_date(date_to))
+    start, end = resolve_period(period, parse_date(date_from), parse_date(date_to))
     return decimal_payload({
         "range": {
             "period": period,

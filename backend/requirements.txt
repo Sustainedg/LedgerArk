@@ -17,3 +17,5 @@ pyyaml>=6.0
 # SQLite 由 Python 标准库自带，无需安装。
 # PostgreSQL 驱动，仅在 database.driver 设为 postgresql 时需要：
 psycopg[binary]>=3.2
+# ---- 架构约束 ----
+import-linter>=2.0

@@ -16,6 +16,7 @@ from ..schemas import (
     TransactionPurgeIn,
 )
 from ..services import ledger, state
+from ..modules.personal.services import state as personal_state
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -35,7 +36,7 @@ def list_transactions(
     size: int = Query(50, ge=1, le=500),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
-    return state.build_transaction_page(
+    return personal_state.build_transaction_page(
         repos,
         type=type,
         account_id=account_id,
