@@ -2,14 +2,14 @@
  * 设置 · 数据库（驱动切换只写配置，重启生效）
  * ============================================================ */
 import { API } from '../../core/api.js';
-import { $, escapeHtml, num } from '../../core/dom.js';
+import { escapeHtml, num } from '../../core/dom.js';
 import { fmtBytes } from '../../core/format.js';
 import { closeModal, openModal } from '../../core/modal.js';
 import { handleError, toast } from '../../core/notify.js';
-import { DB, DBINFO, reload } from '../../core/store.js';
-import { render } from '../../registry.js';
+import { requestRender } from '../../core/render-hook.js';
+import { reload } from '../../core/session.js';
+import { DB, DBINFO } from '../../core/store.js';
 import { sheetRow } from '../../views/settings/closing.js';
-import { loadSettingsTabData } from '../../views/settings/index.js';
 
 export const DB_LABEL = { sqlite: 'SQLite', postgresql: 'PostgreSQL' };
 
@@ -177,7 +177,7 @@ export function openDbSwitchDialog(option) {
         closeModal();
         try {
           const r = await API.dbSwitchDriver(option.id);
-          await render();
+          await requestRender();
           toast(r.changed
             ? `已写入配置：${dbLabel(r.configured)}。重启后端后生效`
             : `${dbLabel(r.configured)} 已经是当前配置，无需改动`, 'success');

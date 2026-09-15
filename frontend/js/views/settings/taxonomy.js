@@ -2,9 +2,10 @@
  * 设置 · 分类与标签
  * ============================================================ */
 import { API } from '../../core/api.js';
-import { $, $$, escapeHtml, num } from '../../core/dom.js';
+import { $$, escapeHtml, num } from '../../core/dom.js';
 import { handleError } from '../../core/notify.js';
-import { DB, isFundingAcc, reload } from '../../core/store.js';
+import { reload } from '../../core/session.js';
+import { DB, isFundingAcc } from '../../core/store.js';
 
 export function mountSetTaxonomy(body) {
   body.innerHTML = `

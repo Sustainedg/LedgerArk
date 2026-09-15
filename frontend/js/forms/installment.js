@@ -6,13 +6,8 @@ import { $, escapeHtml, num } from '../core/dom.js';
 import { todayStr } from '../core/format.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
-import {
-    DB,
-    INSTS,
-    accById,
-    isFundingAcc,
-    reload,
-  } from '../core/store.js';
+import { reload } from '../core/session.js';
+import { DB, INSTS, accById, isFundingAcc } from '../core/store.js';
 import {
     firstCategory,
     optAccounts,

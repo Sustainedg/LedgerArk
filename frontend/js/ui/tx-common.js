@@ -1,7 +1,7 @@
 /* ============================================================
  * 流水行的通用片段：标题、徽标、金额、一行 HTML。
  * ============================================================ */
-import { $, escapeHtml, num } from '../core/dom.js';
+import { escapeHtml, num } from '../core/dom.js';
 import {
     fmtBase,
     fmtDate,

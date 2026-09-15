@@ -21,6 +21,7 @@ import asyncio
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -247,6 +248,42 @@ VIEWS = [
 TABS = ["appearance", "currency", "taxonomy", "data", "database", "closing", "trash", "journal"]
 
 
+def static_checks() -> None:
+    """不启动浏览器的静态校验。
+
+    浏览器只能点到少数几个动作，剩下几十个 `data-act` 全靠这一条兜底：
+    模板里写出来的 action，动作表里必须有对应项，否则点了没反应且不报错。
+    """
+    section("0. 静态校验（动作表完整性）")
+    js = pathlib.Path(__file__).resolve().parents[1] / "js"
+
+    table = set(re.findall(r"^\s*'([a-z][a-z0-9-]*)': ",
+                           (js / "actions.js").read_text(encoding="utf-8"), re.M))
+    used: set[str] = set()
+    exempt: set[str] = set()   # 不走 click 委托：change 事件或 querySelector 单独绑定
+    for f in sorted(js.rglob("*.js")):
+        t = f.read_text(encoding="utf-8")
+        used |= set(re.findall(r"""['"]data-act['"]\s*:\s*['"]([a-z][a-z0-9-]*)['"]""", t))
+        # 只看 data-act 这个属性值的内部：
+        #   静态  data-act="tx-sel-clear"
+        #   动态  data-act="${isTx ? 'tx-sel-clear' : 'trash-sel-clear'}"
+        # 按整行扫会把同一行的 class="${x ? 'active' : ''}" 也误当成 action
+        for m in re.finditer(r"""data-act=\\?"(.*?)\\?""" + '"', t):
+            seg = m.group(1)
+            used |= set(re.findall(r"'([a-z][a-z0-9-]+)'", seg))
+            if re.fullmatch(r"[a-z][a-z0-9-]*", seg):
+                used.add(seg)
+        exempt |= set(re.findall(r"""\[data-act=\\?["']([a-z][a-z0-9-]+)""", t))
+        exempt |= set(re.findall(r"""dataset\.act\s*===\s*['"]([a-z][a-z0-9-]+)['"]""", t))
+
+    missing = sorted(used - exempt - table)
+    check(f"模板用到的 {len(used)} 个 data-act 都有处理函数", not missing,
+          "未实现：" + ", ".join(missing))
+
+    unused = sorted(table - used - exempt)
+    check(f"{len(table)} 个动作表项都有人使用", not unused, "未被引用：" + ", ".join(unused))
+
+
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))
     backend_proc = chrome_proc = None
@@ -346,9 +383,26 @@ async def run(args) -> None:
             theme = json.loads(theme)
             check("切换主题无 JS 异常", not theme["errs"], str(theme["errs"][:2]))
 
+            # 下面两条专测 `navTo` 的可选分支 —— 它们只在真实点击时才走得到，
+            # 直接改 hash 走的是 applyRoute，覆盖不到（setter 漏改就藏在这条路上）
+            await visit(cdp, base, "#/accounts", "账户")
+            await cdp.eval("window.__feErrs = [];")
+            await cdp.eval("""document.querySelector('[data-act="recon"]').click()""")
+            await asyncio.sleep(2.0)
+            r = json.loads(await cdp.eval(PROBE))
+            check("点账户卡片「对账」进入对账页", "对账" in r.get("title", ""), r.get("title", ""))
+            check("对账跳转无 JS 异常", not r.get("errs"), str(r.get("errs")[:2]))
+
+            await visit(cdp, base, "#/settings", "设置")
+            await cdp.eval("window.__feErrs = [];")
+            await cdp.eval("document.querySelectorAll('[data-set-tab]')[1].click()")
+            await asyncio.sleep(2.0)
+            r = json.loads(await cdp.eval(PROBE))
+            check("点标签切到另一个设置页", bool(r.get("crumb")), r.get("crumb", ""))
+            check("切标签无 JS 异常", not r.get("errs"), str(r.get("errs")[:2]))
+
             # 关掉弹窗，避免影响收尾
-            await cdp.eval("if (window.closeModal) closeModal(); "
-                           "document.querySelector('#modal-root').innerHTML='';")
+            await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
     finally:
         for proc in (chrome_proc, backend_proc):
             if proc:
@@ -373,6 +427,7 @@ def main() -> None:
         print(f"未找到 Chrome：{CHROME}")
         sys.exit(2)
 
+    static_checks()
     asyncio.run(run(args))
 
     print(f"\n{'=' * 62}")

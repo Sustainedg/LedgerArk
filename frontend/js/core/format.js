@@ -3,7 +3,7 @@
  *
  * 金额一律按最小单位（×100）进出，这里只负责显示。
  * ============================================================ */
-import { $, escapeHtml, num } from '../core/dom.js';
+import { escapeHtml, num } from '../core/dom.js';
 import { DB, curByCode } from '../core/store.js';
 
 export const fmtDate = d => {

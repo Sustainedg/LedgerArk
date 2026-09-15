@@ -5,7 +5,8 @@ import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
-import { DB, META, refreshMeta, reload } from '../core/store.js';
+import { refreshMeta, reload } from '../core/session.js';
+import { DB, META } from '../core/store.js';
 
 export function openInstrumentForm(preset = {}, onSaved = null) {
   /* 类型下拉来自后端（现金 + `instrument_kinds` 目录），**不在前端硬编码**：

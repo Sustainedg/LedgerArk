@@ -6,13 +6,13 @@ import { $, $$, escapeHtml, num } from '../core/dom.js';
 import { fmtBase, fxPnlTag, todayStr } from '../core/format.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
+import { reload } from '../core/session.js';
 import {
     DB,
     META,
     accById,
     curByCode,
     isFundingAcc,
-    reload,
   } from '../core/store.js';
 import { openInstrumentForm } from '../forms/instrument.js';
 import {

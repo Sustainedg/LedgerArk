@@ -5,20 +5,18 @@ import { API } from './core/api.js';
 import { $, escapeHtml, num } from './core/dom.js';
 import { compressImage } from './core/image.js';
 import { handleError, toast } from './core/notify.js';
+import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
-import {
-    DB,
-    ROUTE_HASH,
-    loadState,
-    reload,
-    setMETA,
-    setROUTE_HASH,
-  } from './core/store.js';
+import { loadState, reload } from './core/session.js';
+import { DB, ROUTE_HASH, setMETA, setROUTE_HASH } from './core/store.js';
 import { applyTheme } from './core/theme.js';
 import { openTxForm } from './forms/tx-form.js';
 import { render, renderShell } from './registry.js';
 /* 副作用导入：全站唯一的 click 委托挂在这里，没有别的模块引用它 */
 import './actions.js';
+
+/* 把真正的 render 注入底层：store / router 只认 requestRender() */
+setRenderer(render);
 
 /* ============================================================
  * 二十、顶栏与文件导入
@@ -111,7 +109,7 @@ export async function init() {
     window.addEventListener('hashchange', onRouteEvent);
 
     renderShell();
-    await render();
+    await requestRender();
   } catch (err) {
     $('#view').innerHTML = `
       <div class="empty">

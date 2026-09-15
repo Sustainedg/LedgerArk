@@ -1,7 +1,7 @@
 /* ============================================================
  * 视图：持仓（按标的聚合，持仓科目唯一的展示出口）。
  * ============================================================ */
-import { $, $$, escapeHtml, num } from '../core/dom.js';
+import { $$, escapeHtml, num } from '../core/dom.js';
 import { fmtBase, fmtBaseSigned, fmtPrice, fmtQty } from '../core/format.js';
 import { POSITIONS, POS_KIND_FILTER } from '../core/store.js';
 import { securityKindLabel } from '../ui/form-controls.js';

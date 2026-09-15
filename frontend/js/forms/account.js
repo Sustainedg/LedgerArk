@@ -1,12 +1,12 @@
 /* ============================================================
  * 模态表单：账户。
  * ============================================================ */
-import { init } from '../app.js';
 import { API } from '../core/api.js';
 import { $, debounce, escapeHtml, num } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
-import { DB, accById, isLiability, reload } from '../core/store.js';
+import { reload } from '../core/session.js';
+import { DB, accById, isLiability } from '../core/store.js';
 import { optAccountTypes, optCurrencies, optGroups } from '../ui/form-controls.js';
 
 export function openAccountForm(id) {

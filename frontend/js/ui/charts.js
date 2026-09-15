@@ -1,7 +1,7 @@
 /* ============================================================
  * 通用图表片段（数据均由后端聚合，这里只画）。
  * ============================================================ */
-import { $, escapeHtml, num } from '../core/dom.js';
+import { escapeHtml, num } from '../core/dom.js';
 import { fmtBase } from '../core/format.js';
 import { DB, META, curByCode } from '../core/store.js';
 

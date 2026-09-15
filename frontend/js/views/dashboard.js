@@ -1,7 +1,7 @@
 /* ============================================================
  * 视图：总览（数据来自 GET /api/dashboard）。
  * ============================================================ */
-import { $, escapeHtml } from '../core/dom.js';
+import { escapeHtml } from '../core/dom.js';
 import { fmtBase, fmtDate, fmtMD, fmtMoney } from '../core/format.js';
 import { DASH, DB, curByCode } from '../core/store.js';
 import { donutHTML, groupStructureHTML, monthlyBarsSVG } from '../ui/charts.js';

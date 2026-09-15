@@ -20,7 +20,7 @@
 | [category-account-unification-assessment.md](category-account-unification-assessment.md) | 「分类 = 账户」（5 类：收入/支出/资产/负债/权益）可行性评估 | **已落地**（`efc6e5a`） |
 | [instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md) | **标的模型体检报告**：现状盘点、9 条问题（G1~G9，含 3 条 P0 静默算错）、三阶段整改方向、动手前必须先定的 3 个语义决策、防回归断言清单 | **阶段 A+B 已落地**：G1/G2/G3/G4/G5/G6/G7/G9 已整改（成本口径 + 手续费资本化 + 损益入 `inc_invest` + 超卖校验 + 估值收口 + **持仓视图前端**），含非退化数据的冒烟 §7g；另完成「**去除证券账户**」（持仓科目后端自动维护，用户侧只有资金账户 + 标的）与「**标的类型目录化**」（类型改为可配置目录表 + CRUD 接口，G4 的证券判定再收一步到单一出口）。剩余 G8（行情源） |
 | [modular-architecture-feasibility.md](modular-architecture-feasibility.md) | 后端三层模块化拆分（core / modules / shared）可行性评估 | **后端 Phase 1 已落地**（`50a514f` + `7089738`）：`analytics`/`installments`/`reconciliation`/`catalog`(个人部分)/`seed`(个人部分) 已物理迁至 `modules/personal/`，10 处 import 已改指、无 shim 残留。Phase 2（服务层拆分）、Phase 3（扩展点简化 + import-linter）未开始 |
-| [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | **前端模块化可行性评估**：4595 行 `app.js` 的拆分方案 | **评估完成，未动工**。结论：按「层」拆（core/ui/views）**必要**；照搬后端建 `modules/personal/` **不必要**（动机错配——前端无可复用内核、无第二业务场景）。前置条件是先补前端冒烟测试（当前**零测试** vs 后端 604 断言） |
+| [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | **前端模块化可行性评估**：4575 行 `app.js` 的拆分方案 | **F0+F1+F2 已落地**：前端冒烟 **80 项 / 0 失败**（`frontend/tests/e2e_test.py`）；拆成 **38 个文件**，分层违规 0、依赖环 0，`app.js` → 126 行；动作表 64 项 + 视图注册表。**明确不做**：照搬后端建 `modules/personal/`（动机错配——前端无可复用内核、无第二业务场景）、引构建工具、CSS 拆分（收益仅定位） |
 
 ### 功能层文档（每层一个 README）
 
@@ -44,7 +44,19 @@
 
 ## 前端
 
-前端是**纯渲染层**（`frontend/index.html` + `css/style.css` + `js/api.js` + `js/app.js`），无构建步骤，由后端按 `server.serve_static` 同源托管。
+前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
+
+原来是一个 4575 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
+`actions.js` / `app.js`（38 个文件，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
+
+| 文档 | 内容 |
+| --- | --- |
+| [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
+| [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | 这次拆分的可行性评估 + 落地状态 |
+
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**80 项断言**；
+自起临时后端 + 临时库 + 独立端口）。
 
 ### 页面路由（hash 子链接）
 

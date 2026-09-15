@@ -5,12 +5,12 @@ import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { bindColorRow, closeModal, colorRow, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
+import { reload } from '../core/session.js';
 import {
     DB,
     META,
     groupById,
     partyById,
-    reload,
     tagById,
   } from '../core/store.js';
 

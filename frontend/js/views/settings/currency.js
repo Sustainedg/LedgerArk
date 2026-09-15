@@ -4,7 +4,8 @@
 import { API } from '../../core/api.js';
 import { $, $$, escapeHtml, num } from '../../core/dom.js';
 import { handleError, toast } from '../../core/notify.js';
-import { DB, META, reload } from '../../core/store.js';
+import { reload } from '../../core/session.js';
+import { DB, META } from '../../core/store.js';
 import { instrumentKindLabel, kindBadge, optFiatCurrencies } from '../../ui/form-controls.js';
 
 export function mountSetCurrency(body) {

@@ -1,23 +1,11 @@
 /* ============================================================
- * 设置页外壳：标签切换与各标签的数据预取。
+ * 设置页外壳：标签切换与骨架渲染。
  * ============================================================ */
-import { API } from '../../core/api.js';
+import { SETTINGS_TABS } from '../../core/catalog.js';
 import { $, num } from '../../core/dom.js';
 import { todayStr } from '../../core/format.js';
 import { tabHref } from '../../core/router.js';
-import {
-    CLOSINGS,
-    DB,
-    DBINFO,
-    JR_FILTER,
-    SET_TAB,
-    setCLOSINGS,
-    setDBINFO,
-    setJRPAGE,
-    setJRTRIAL,
-    setTRASH,
-  } from '../../core/store.js';
-import { SETTINGS_TABS, render } from '../../registry.js';
+import { CLOSINGS, DB, SET_TAB } from '../../core/store.js';
 import { renderJournal } from '../../views/journal.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
 import { mountSetClosing } from '../../views/settings/closing.js';
@@ -37,7 +25,7 @@ import { renderTrash } from '../../views/trash.js';
  * 「偶尔进去处理一下」的账务工具，常驻菜单只会稀释天天要点的入口。
  *
  * 取数：只有需要额外数据的标签（结账 / 回收站 / 凭证）才发请求，
- * 由 render() 在画骨架之前调 :func:`loadSettingsTabData`；本段只负责渲染。
+ * 由 requestRender() 在画骨架之前调 :func:`loadSettingsTabData`；本段只负责渲染。
  * ============================================================ */
 
 /** 标签上的计数徽标。0 / 空值不显示 —— 常驻红点会变成噪音。 */
@@ -53,28 +41,6 @@ export function settingsTabBadge(t) {
 }
 
 /** 设置页各标签的取数入口（缺数据的标签才会真发请求）。 */
-
-export async function loadSettingsTabData() {
-  if (SET_TAB === 'trash') {
-    setTRASH(await API.trash({}));
-  } else if (SET_TAB === 'journal') {
-    setJRPAGE(await API.journalEntries(JR_FILTER));
-    setJRTRIAL(await API.trialBalance({}));
-  } else if (SET_TAB === 'closing') {
-    setCLOSINGS(await API.closings());
-  } else if (SET_TAB === 'database') {
-    // 每次进标签都重取：用户可能在服务运行期间手改了 config.yaml，
-    // 「待生效驱动 / 需要重启」必须反映磁盘现状，不能吃缓存。
-    setDBINFO(await API.dbInfo());
-  }
-}
-
-/** 数据库设定：拿不到就现取一份（「数据管理」标签也要用它的 driver 字段）。 */
-
-export async function ensureDbInfo() {
-  if (!DBINFO) DBINFO = await API.dbInfo();
-  return DBINFO;
-}
 
 export function renderSettings(view) {
   view.innerHTML = `

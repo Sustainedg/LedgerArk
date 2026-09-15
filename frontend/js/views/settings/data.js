@@ -4,7 +4,7 @@
 import { $, escapeHtml } from '../../core/dom.js';
 import { DB } from '../../core/store.js';
 import { dbLabel } from '../../views/settings/database.js';
-import { ensureDbInfo } from '../../views/settings/index.js';
+import { ensureDbInfo } from '../../views/settings/load.js';
 
 export function mountSetData(body) {
   const c = DB.counts || {};

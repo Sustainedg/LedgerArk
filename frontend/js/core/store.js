@@ -5,11 +5,7 @@
  * 谁改了什么一眼可查。写入必须走 `setXxx()`：ESM 的 import 绑定是只读的，
  * 这层约束由语言本身保证，而不是靠约定。
  * ============================================================ */
-import { API } from '../core/api.js';
 import { num } from '../core/dom.js';
-import { applyAccent, applyTheme, applyWallpaper } from '../core/theme.js';
-import { render } from '../registry.js';
-import { instrumentKindLabel } from '../ui/form-controls.js';
 
 /* ============================================================
  * 个人记账工作台 · 前端应用
@@ -159,31 +155,6 @@ export const toBase = (amt, code) => {
   const rate = num((DB.rates || {})[code]);
   return num(amt) * (rate || num(curByCode(code).rate));
 };
-
-export async function loadState() {
-  setDB(await API.state());
-  applyTheme(); applyAccent(); applyWallpaper();
-}
-
-/** 写操作统一出口：请求 -> 重新拉快照 -> 重绘 */
-
-export async function reload() {
-  await loadState();
-  await render();
-}
-
-/**
- * 重取静态目录（`GET /api/meta`）。
- *
- * META 只在启动时拉一次 —— 对账户类型、成本结转方法这类「装好就不动」的目录
- * 足够；但**标的类型是可增删改的目录**（设置页「标的类型」卡片），
- * 改完不重取，记一笔表单的类型下拉和 `instrumentKindLabel` 就还是旧的一批。
- * 重取失败时保持旧目录，不要因为一次刷新失败把整页表单打空。
- */
-
-export async function refreshMeta() {
-  try { META = await API.meta(); } catch { /* 保持旧目录 */ }
-}
 
 /* ============================================================
  * 五、渲染核心

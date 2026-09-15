@@ -7,6 +7,7 @@ import { fmtDate, fmtMD, fmtMoney, fmtSigned } from '../core/format.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
 import { navTo } from '../core/router.js';
+import { reload } from '../core/session.js';
 import {
     DB,
     PAGE_IDS,
@@ -14,7 +15,6 @@ import {
     RECON_BOARD,
     RECON_SEL,
     accById,
-    reload,
   } from '../core/store.js';
 import { syncSelUi } from '../ui/selection.js';
 import { txRow } from '../ui/tx-common.js';
