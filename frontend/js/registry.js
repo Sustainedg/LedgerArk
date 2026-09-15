@@ -55,8 +55,10 @@ export function renderShell() {
   // 标题带上当前页面：收藏 / 多标签页时一眼分得清
   document.title = `${lbl} · 个人记账工作台`;
 
+  // 币种下拉只出现金类（排除证券标的），且只显示中文名（去掉符号与英文代码）
   $('#base-cur').innerHTML = DB.currencies
-    .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`)
+    .filter(c => !c.kind || c.kind === 'currency')
+    .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.name}</option>`)
     .join('');
 
   $('#foot-accounts').textContent = `账户 ${DB.counts.accounts}`;

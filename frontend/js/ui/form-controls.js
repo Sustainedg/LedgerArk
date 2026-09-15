@@ -85,7 +85,7 @@ export const optCurrencies = selected => DB.currencies.map(c => `<option value="
  *  「标的（币种/证券）」那个二合一的下拉已随「统一标的」取消：账户只装钱，
  *  标的（股票 / 期货 / 基金 / 理财）一律在「记一笔 · 买入 / 卖出」里选。 */
 
-export const optFiatCurrencies = selected => DB.currencies.filter(c => !c.kind || c.kind === 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.symbol} ${c.code} · ${c.name}</option>`).join('');
+export const optFiatCurrencies = selected => DB.currencies.filter(c => !c.kind || c.kind === 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.name}</option>`).join('');
 
 export const optAccountTypes = selected => META.accountTypes.map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
 /** 单个分类 <option>：depth 缩进 + 父科目禁选（父只是聚合文件夹，
