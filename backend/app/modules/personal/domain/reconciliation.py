@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Iterable, Sequence
 
-from .balances import BUY, EXCHANGE, EXPENSE, INCOME, SELL, TRANSFER
+from ....domain.balances import BUY, EXCHANGE, EXPENSE, INCOME, SELL, TRANSFER
 
 
 def touches_account(tx, account_id: str) -> bool:

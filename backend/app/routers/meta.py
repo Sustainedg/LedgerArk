@@ -15,7 +15,8 @@ from ..domain import catalog
 from ..domain.cost_basis import DEFAULT_METHOD, METHODS
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
-from ..domain.installments import INTERVAL_LABELS
+from ..modules.personal.domain import catalog as personal_catalog
+from ..modules.personal.domain.installments import INTERVAL_LABELS
 from ..repositories.repos import Repositories
 from ..services import fx as fx_service
 from ..services.state import STATE_VERSION
@@ -38,8 +39,8 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
     kinds = repos.instrument_kinds.list()
     return {
         "version": STATE_VERSION,
-        "accountTypes": catalog.ACCOUNT_TYPES,
-        "transactionTypes": catalog.TRANSACTION_TYPES,
+        "accountTypes": personal_catalog.ACCOUNT_TYPES,
+        "transactionTypes": personal_catalog.TRANSACTION_TYPES,
         #: 任意标的类型的下拉选项（**含现金**）：给「新增标的」表单用 ——
         #: 它既能建货币标的也能建证券标的，所以必须带 currency 这一项。
         "instrumentKinds": catalog.kind_options(kinds),
@@ -48,12 +49,12 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         #: 过滤 —— 那种平行实现，加一种标的类型就会漏一处。
         "securityKinds": catalog.security_kind_options(kinds),
         "categories": category_presets(repos.accounts.list()),
-        "tagColors": catalog.TAG_COLORS,
-        "accentPresets": catalog.ACCENT_PRESETS,
-        "wallpaperPresets": catalog.WALLPAPER_PRESETS,
-        "installmentIntervals": catalog.INSTALLMENT_INTERVALS,
+        "tagColors": personal_catalog.TAG_COLORS,
+        "accentPresets": personal_catalog.ACCENT_PRESETS,
+        "wallpaperPresets": personal_catalog.WALLPAPER_PRESETS,
+        "installmentIntervals": personal_catalog.INSTALLMENT_INTERVALS,
         "intervalLabels": INTERVAL_LABELS,
-        "reconciliationStatuses": catalog.RECON_STATUSES,
+        "reconciliationStatuses": personal_catalog.RECON_STATUSES,
         #: 持仓成本结转方法（注册表在 ``domain.cost_basis.METHODS``）——
         #: 前端设置页照它渲染下拉，因此新增一种方法只需改领域层一处
         "costMethods": [

@@ -20,17 +20,8 @@ from sqlalchemy import or_
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
 from ..domain.balances import compute_balances_minor, is_holding_account, is_liability_nature
-from ..domain.catalog import (
-    CURRENCY_KIND,
-    DEFAULT_CURRENCIES,
-    DEFAULT_GROUPS,
-    DEFAULT_TAGS,
-    HOLDING_FLAG,
-    ROOT_ASSET,
-    nature_for_type,
-)
+from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET
 from ..domain.double_entry import base_minor
-from ..domain.installments import summary
 from ..domain.money import (
     from_micro,
     from_minor,
@@ -39,7 +30,14 @@ from ..domain.money import (
     to_micro,
     to_qty_minor,
 )
-from ..domain import reconciliation as recon_domain
+from ..modules.personal.domain.catalog import (
+    DEFAULT_CURRENCIES,
+    DEFAULT_GROUPS,
+    DEFAULT_TAGS,
+    nature_for_type,
+)
+from ..modules.personal.domain.installments import summary
+from ..modules.personal.domain import reconciliation as recon_domain
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S

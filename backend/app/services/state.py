@@ -12,8 +12,8 @@ import functools
 from decimal import Decimal
 from typing import Sequence
 
-from ..domain import analytics
-from ..domain import reconciliation as recon_domain
+from ..modules.personal.domain import analytics
+from ..modules.personal.domain import reconciliation as recon_domain
 from ..domain.balances import (
     WORTH_NATURES,
     compute_balances_minor,
@@ -23,7 +23,7 @@ from ..domain.balances import (
 )
 from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_progress, cycle_range_label, next_cycle, previous_cycle
-from ..domain.installments import due_soon, schedule, summary
+from ..modules.personal.domain.installments import due_soon, schedule, summary
 from ..domain.money import from_micro, from_minor, round2
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories

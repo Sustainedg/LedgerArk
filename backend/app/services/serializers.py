@@ -23,7 +23,7 @@ from ..db.models import (
     Transaction,
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
-from ..domain.installments import summary
+from ..modules.personal.domain.installments import summary
 from ..domain.money import from_micro, from_minor, from_qty_minor
 
 

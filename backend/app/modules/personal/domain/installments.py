@@ -8,8 +8,8 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
-from .cycles import make_date
-from .money import from_micro, from_minor, round2, to_decimal
+from ....domain.cycles import make_date
+from ....domain.money import from_micro, from_minor, round2, to_decimal
 
 #: 分期间隔常量
 MONTHLY = "monthly"
@@ -27,8 +27,6 @@ def _add_periods(start: dt.date, periods: int, mode: str) -> dt.date:
     """从起始日推进 ``periods`` 期后的日期（与原 ``addPeriods`` 语义一致）。"""
     if mode == BIWEEKLY:
         return start + dt.timedelta(days=14 * periods)
-    # 月份推进统一走 cycles.make_date（0-based 月份 + 月末兜底），
-    # 不再自留一份同样的算术
     if mode == QUARTERLY:
         return make_date(start.year, start.month - 1 + 3 * periods, start.day)
     return make_date(start.year, start.month - 1 + periods, start.day)

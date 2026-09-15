@@ -11,24 +11,26 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from ..domain.catalog import (
-    CATEGORY_TREE,
     CURRENCY_KIND,
-    DEFAULT_ACCOUNTS,
-    DEFAULT_CURRENCIES,
-    DEFAULT_GROUPS,
     DEFAULT_INSTRUMENT_KINDS,
-    DEFAULT_PARTIES,
-    DEFAULT_TAGS,
     HOLDING_FLAG,
-    LEGACY_CATEGORY_IDS,
     ROOT_ACCOUNTS,
     ROOT_ASSET,
     SYSTEM_ACCOUNTS,
+)
+from ..modules.personal.domain.catalog import (
+    CATEGORY_TREE,
+    DEFAULT_ACCOUNTS,
+    DEFAULT_CURRENCIES,
+    DEFAULT_GROUPS,
+    DEFAULT_PARTIES,
+    DEFAULT_TAGS,
+    LEGACY_CATEGORY_IDS,
     nature_for_type,
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.double_entry import base_minor
-from ..domain.installments import fee_rate_from_percent
+from ..modules.personal.domain.installments import fee_rate_from_percent
 from ..domain.money import from_micro, from_minor, to_minor, to_micro
 from ..repositories.repos import Repositories
 
