@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>个人记账工作台 · 前后端架构图（新手友好版）</title>
+<style>
+  :root{
+    --bg:#f6f7fb; --panel:#ffffff; --ink:#1f2430; --muted:#66708a;
+    --line:#e6e9f2; --shadow:0 1px 3px rgba(20,30,60,.06),0 8px 24px rgba(20,30,60,.06);
+    --routers:#6366f1; --services:#0ea5e9; --domain:#14b8a6;
+    --repos:#f59e0b; --db:#8b5cf6; --core:#64748b; --schemas:#ec4899;
+    --warn:#dc2626; --ok:#0f9d6b;
+    /* 前端分层配色（冷色系，与后端暖色区分） */
+    --fe-app:#334155; --fe-reg:#6d28d9; --fe-views:#2563eb;
+    --fe-forms:#0891b2; --fe-ui:#0d9488;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    line-height:1.65;font-size:15px}
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  /* hero */
+  .hero{background:linear-gradient(135deg,#4338ca 0%,#0ea5e9 100%);color:#fff;
+    padding:54px 0 46px;border-bottom-left-radius:28px;border-bottom-right-radius:28px}
+  .hero h1{margin:0 0 8px;font-size:30px;letter-spacing:.5px}
+  .hero p{margin:0;opacity:.92;font-size:15px;max-width:780px}
+  .chips{margin-top:20px;display:flex;flex-wrap:wrap;gap:10px}
+  .chip{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);
+    padding:6px 13px;border-radius:999px;font-size:13px;backdrop-filter:blur(4px)}
+  /* nav */
+  nav.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  nav.top .wrap{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px}
+  nav.top a{font-size:13.5px;color:var(--muted);padding:6px 11px;border-radius:8px}
+  nav.top a:hover{background:var(--bg);color:var(--ink)}
+  /* sections */
+  section{padding:40px 0 8px}
+  h2{font-size:21px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .dot{width:10px;height:10px;border-radius:3px;background:var(--services)}
+  h3{font-size:15.5px;margin:24px 0 8px}
+  .lead{color:var(--muted);margin:0 0 22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    box-shadow:var(--shadow);padding:22px 24px;margin-bottom:18px}
+  /* 新手友好：人话框 */
+  .plain{background:#fffbeb;border-left:4px solid #f59e0b;border-radius:0 12px 12px 0;
+    padding:13px 18px;margin:14px 0;font-size:13.2px;color:#5c4a1f}
+  .plain b.lab{display:inline-block;background:#f59e0b;color:#fff;font-size:11px;
+    padding:1px 7px;border-radius:5px;margin-right:8px;vertical-align:1px;letter-spacing:.5px}
+  .plain.tip{background:#eff8ff;border-left-color:#0ea5e9;color:#1c4b66}
+  .plain.tip b.lab{background:#0ea5e9}
+  /* 角色比喻行 */
+  .role-row{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:18px 0}
+  .role-row .role{flex:1;min-width:128px;border:1px solid var(--line);border-radius:14px;
+    padding:14px 10px;background:var(--panel);text-align:center;box-shadow:var(--shadow)}
+  .role-row .role .em{font-size:24px;display:block;line-height:1.2}
+  .role-row .role b{display:block;font-size:13.5px;margin:7px 0 3px}
+  .role-row .role span{font-size:11.8px;color:var(--muted);display:block}
+  .role-row .con{display:flex;align-items:center;padding:0 3px;color:var(--muted);font-size:17px}
+  /* 目录树 */
+  .tree{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:16px 18px;
+    font-family:"SFMono-Regular",Consolas,monospace;font-size:12.3px;line-height:1.78;
+    overflow-x:auto;white-space:pre;margin:0;color:#334155}
+  /* overview grid */
+  .sys{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  .sys .box{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--panel)}
+  .sys .box h4{margin:0 0 6px;font-size:14px}
+  .sys .box .tag{font-size:11.5px;color:#fff;padding:2px 8px;border-radius:6px;display:inline-block;margin-bottom:8px}
+  .sys .box p{margin:0;font-size:13px;color:var(--muted)}
+  .arrow-down{text-align:center;color:var(--muted);font-size:12px;margin:2px 0;letter-spacing:2px}
+  /* layered stack */
+  .layer{border-radius:16px;padding:18px 20px;margin:0 0 0;color:#fff;position:relative}
+  .layer .lname{font-weight:700;font-size:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .layer .lresp{font-size:12.5px;opacity:.92;margin:3px 0 12px}
+  .mods{display:flex;flex-wrap:wrap;gap:8px}
+  .mod{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.34);
+    padding:5px 11px;border-radius:8px;font-size:12.5px;font-family:"SFMono-Regular",Consolas,monospace}
+  .layer.routers{background:var(--routers)}
+  .layer.services{background:var(--services)}
+  .layer.domain{background:var(--domain)}
+  .layer.repos{background:var(--repos)}
+  .layer.db{background:var(--db)}
+  .layer.core{background:var(--core)}
+  .layer.fe-app{background:var(--fe-app)}
+  .layer.fe-reg{background:var(--fe-reg)}
+  .layer.fe-views{background:var(--fe-views)}
+  .layer.fe-forms{background:var(--fe-forms)}
+  .layer.fe-ui{background:var(--fe-ui)}
+  .dep{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);
+    font-size:12px;padding:7px 0}
+  .dep .ln{height:1px;flex:1;background:var(--line);max-width:220px}
+  .side{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+  .side .box{border:1px dashed var(--line);border-radius:14px;padding:14px 16px}
+  .side .box h4{margin:0 0 6px;font-size:13.5px}
+  .side .box p{margin:0;font-size:12.5px;color:var(--muted)}
+  /* pipeline */
+  .pipe{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+  .pipe .step{flex:1;min-width:120px;border:1px solid var(--line);border-radius:12px;
+    padding:12px 12px;background:var(--panel);text-align:center;position:relative}
+  .pipe .step b{display:block;font-size:13.5px;margin-bottom:3px}
+  .pipe .step span{font-size:11.5px;color:var(--muted)}
+  .pipe .con{display:flex;align-items:center;color:var(--muted);font-size:18px;padding:0 2px}
+  .pipe .step.fe{border-color:#bfdbfe;background:#f5f9ff}
+  .pipe .step.be{border-color:#ddd6fe;background:#faf8ff}
+  /* subsystem grid */
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .sub{border:1px solid var(--line);border-radius:14px;padding:18px 20px;background:var(--panel);box-shadow:var(--shadow)}
+  .sub h4{margin:0 0 8px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .sub h4 .ic{width:9px;height:9px;border-radius:3px}
+  .sub p{margin:0 0 8px;font-size:13px;color:var(--muted)}
+  .sub ul{margin:0;padding-left:18px;font-size:12.8px;color:var(--ink)}
+  .sub ul li{margin:3px 0}
+  code{background:#f1f3f9;padding:1px 6px;border-radius:6px;font-size:12.5px;
+    font-family:"SFMono-Regular",Consolas,monospace;color:#39415a}
+  /* data model */
+  .sysacc{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .sysacc .a{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel)}
+  .sysacc .a .n{font-family:monospace;font-size:13px;font-weight:700}
+  .sysacc .a .d{font-size:11.5px;color:var(--muted);margin-top:3px}
+  table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+  table.tbl th,table.tbl td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  table.tbl th{background:#f1f3f9;font-weight:600;color:var(--muted)}
+  table.tbl td.k{white-space:nowrap;font-weight:600}
+  /* guardrails */
+  .guard{border-left:4px solid var(--warn);background:#fdf3f3;border-radius:0 12px 12px 0;
+    padding:14px 18px;margin-bottom:12px;font-size:13.2px}
+  .guard b{color:var(--warn)}
+  /* footer */
+  footer{padding:30px 0 50px;color:var(--muted);font-size:12.5px;text-align:center}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:6px 0 18px}
+  .legend .it{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)}
+  .legend .sw{width:14px;height:14px;border-radius:4px}
+  .num{font-variant-numeric:tabular-nums;font-weight:700}
+  @media(max-width:720px){.sys,.grid2,.side{grid-template-columns:1fr}.pipe .con{transform:rotate(90deg)}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>个人记账工作台 · 前后端架构图</h1>
+    <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
+    <div class="chips">
+      <span class="chip">前端 42 个 JS 模块 · 零构建</span>
+      <span class="chip">后端 56 接口路径 · 81 操作</span>
+      <span class="chip">FastAPI + SQLAlchemy 2.0</span>
+      <span class="chip">SQLite / PostgreSQL 可切换</span>
+      <span class="chip">两端都是单向分层依赖</span>
+      <span class="chip">复式记账 + 汇兑损益</span>
+    </div>
+  </div>
+</header>
+
+<nav class="top">
+  <div class="wrap">
+    <a href="#basics">① 三分钟看懂</a>
+    <a href="#overview">② 系统总览</a>
+    <a href="#frontend">③ 前端架构</a>
+    <a href="#backend">④ 后端架构</a>
+    <a href="#journey">⑤ 一次点击的旅程</a>
+    <a href="#subsystems">⑥ 关键子系统</a>
+    <a href="#model">⑦ 数据模型</a>
+    <a href="#deploy">⑧ 部署与入口</a>
+    <a href="#where">⑨ 我该改哪里</a>
+    <a href="#guard">⑩ 红线</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- 1 三分钟看懂 -->
+  <section id="basics">
+    <h2><span class="dot" style="background:var(--ok)"></span>① 三分钟看懂（零基础先读这里）</h2>
+    <p class="lead">如果你从没看过这个项目，读完这一节再往下看，后面的内容会好懂很多。</p>
+
+    <div class="card">
+      <h3>它到底是个什么东西？</h3>
+      <p style="margin:0 0 10px;font-size:13.5px">一个<strong>自己用的多币种记账本</strong>。你可以记收入支出、买卖股票基金、做分期付款、跟银行账单对账、看统计图表。它和Excel的区别是：它用<strong>复式记账</strong>（每笔钱记两遍，借与贷必须相等），所以账目天然自洽，不会出现「总额对不上但不知道哪里错」的情况。</p>
+
+      <div class="role-row">
+        <div class="role"><span class="em">🧑</span><b>你（用户）</b><span>在浏览器里点来点去的那个人</span></div>
+        <div class="con">→</div>
+        <div class="role"><span class="em">📋</span><b>前端 = 菜单 + 餐桌</b><span>你看到的页面。负责展示和点单，<strong>不做菜</strong></span></div>
+        <div class="con">→</div>
+        <div class="role"><span class="em">🛎️</span><b>API = 服务员</b><span>唯一的传话窗口：<code>/api/**</code></span></div>
+        <div class="con">→</div>
+        <div class="role"><span class="em">👨‍🍳</span><b>后端 = 厨房</b><span>真正做菜、算钱的地方，规则全在这</span></div>
+        <div class="con">→</div>
+        <div class="role"><span class="em">🧊</span><b>数据库 = 冷库</b><span>存放所有原材料和账本</span></div>
+      </div>
+
+      <div class="plain"><b class="lab">人话</b>为什么必须分前端和后端？因为<strong>算账的规则只能有一个地方说了算</strong>。如果浏览器和服务器都能算余额，两边算法稍不一样，你的账就永远对不上——而且这种错误很难发现。所以本项目的铁律是：<strong>前端只负责把后端算好的数字画出来</strong>，一个计算公式都不写。</div>
+
+      <div class="plain tip"><b class="lab">为什么</b>前端不存数据？没有 <code>localStorage</code>，所有数据都实时从后端接口取。换台电脑、换个浏览器打开，看到的账完全一样。</div>
+    </div>
+
+    <div class="card">
+      <h3>名词速查（小白词典）</h3>
+      <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">看到不认识的词回来查这里。</p>
+      <table class="tbl">
+        <thead><tr><th style="width:130px">名词</th><th>人话解释</th></tr></thead>
+        <tbody>
+          <tr><td class="k">前端</td><td>你在浏览器里看到的页面。本项目是纯静态文件，没有打包工具。</td></tr>
+          <tr><td class="k">后端</td><td>服务器上跑的 Python 程序，<strong>所有业务规则都在这里</strong>。</td></tr>
+          <tr><td class="k">API / 接口</td><td>前后端约定的「点单窗口」。前端只能从这里要数据、下指令，形如 <code>/api/transactions</code>。</td></tr>
+          <tr><td class="k">路由 Router</td><td>「前台接待」：把某个网址 + 动作（GET/POST）对应到某个处理函数。</td></tr>
+          <tr><td class="k">服务层 Service</td><td>业务规则所在地——「这笔账到底该怎么记」的答案全在这一层。</td></tr>
+          <tr><td class="k">纯函数 Domain</td><td>不碰数据库、不碰网络的纯计算。同样的输入必然得到同样的输出，所以最好测试。</td></tr>
+          <tr><td class="k">仓储 Repository</td><td>专门负责读写数据库的一层，别的层不直接写 SQL。</td></tr>
+          <tr><td class="k">ORM</td><td>用 Python 对象操作数据库表，不用手写 SQL（本项目用 SQLAlchemy 2.0）。</td></tr>
+          <tr><td class="k">方言 Dialect</td><td>屏蔽 SQLite 与 PostgreSQL 差异的适配层，切数据库只改一行配置。</td></tr>
+          <tr><td class="k">复式记账</td><td>每笔钱记两遍（借 + 贷），两边必须相等。这是整个系统的地基。</td></tr>
+          <tr><td class="k">分录 Journal</td><td>复式记账留下的一条条凭证，账户余额是由分录反推出来的，不是另存一个数字。</td></tr>
+          <tr><td class="k">软删除</td><td>删除时不真删，只打一个「已删除」标记，随时可恢复。</td></tr>
+          <tr><td class="k">ESM</td><td>浏览器原生模块系统（<code>import</code>/<code>export</code>）。本项目前端<strong>没有</strong> webpack/Vite，靠它直接分文件。</td></tr>
+          <tr><td class="k">注册表 Registry</td><td>一张集中清单。加功能时只在清单里加一行，不用去改散落各处的判断逻辑。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2 系统总览 -->
+  <section id="overview">
+    <h2><span class="dot" style="background:var(--services)"></span>② 系统总览</h2>
+    <p class="lead">三块拼图：浏览器消费静态前端；前端只渲染与交互；后端提供 <code>/api/**</code> 接口并独占全部业务逻辑；数据库通过方言门面可切换。</p>
+    <div class="sys">
+      <div class="box">
+        <span class="tag" style="background:var(--fe-views)">前端 · 42 模块</span>
+        <h4>浏览器（纯渲染）</h4>
+        <p><code>frontend/</code> 零构建、原生 ESM。8 个一级菜单（总览 / 账户 / 持仓 / 流水 / 汇兑 / 分期 / 统计 / 设置）+ 设置页 8 个标签。入口 <code>app.js</code> 仅 <span class="num">124</span> 行。</p>
+      </div>
+      <div class="box">
+        <span class="tag" style="background:var(--routers)">后端 · 56 路径</span>
+        <h4>后端 API（FastAPI）</h4>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">56</span> 个接口路径 / <span class="num">81</span> 个操作。CORS 放开，统一错误处理。</p>
+      </div>
+      <div class="box">
+        <span class="tag" style="background:var(--db)">存储 · 可切换</span>
+        <h4>数据库</h4>
+        <p>SQLite（默认，WAL）或 PostgreSQL。通过 <code>Database</code> 门面 + 方言后端屏蔽差异，切换仅改配置。</p>
+      </div>
+    </div>
+    <div class="plain tip"><b class="lab">怎么读后面的图</b>③④ 两节是「纵向切片」——分别把前端和后端各自切成几层，看每层负责什么；⑤ 是「横向切片」——一次点击从头到尾穿过所有层。先看③④建立地图，再看⑤把地图连起来。</div>
+  </section>
+
+  <!-- 3 前端架构 -->
+  <section id="frontend">
+    <h2><span class="dot" style="background:var(--fe-views)"></span>③ 前端架构</h2>
+    <p class="lead">一句话定位：<strong>前端只负责画，不负责算</strong>。余额、周期、统计全部由后端算好下发。</p>
+
+    <div class="card">
+      <h3>三条铁律</h3>
+      <table class="tbl">
+        <tbody>
+          <tr><td class="k">不写业务逻辑</td><td>金额计算、余额、周期、统计——全在后端算好，前端只管显示。</td></tr>
+          <tr><td class="k">不存数据</td><td>不出现 <code>localStorage</code>。数据的<strong>唯一</strong>出入口是 <code>js/core/api.js</code>。</td></tr>
+          <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
+        </tbody>
+      </table>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 4575 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 42 个模块，入口只剩 124 行。分层违规 0、依赖环 0。</div>
+    </div>
+
+    <div class="card">
+      <h3>目录结构（真实）</h3>
+      <pre class="tree">frontend/
+├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
+├── css/style.css         样式
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，80 项断言）
+└── js/  ← 42 个模块
+    ├── app.js            入口：启动、顶栏交互（124 行）
+    ├── actions.js        动作表：data-act → 处理函数（64 条）
+    ├── registry.js       视图注册表：取数 + 渲染
+    ├── core/             基础设施（不懂业务，12 个）
+    │   ├── api.js        ★ 唯一数据出入口
+    │   ├── store.js      ★ 运行期状态（22 个全局 + 7 个集合）
+    │   ├── session.js      会话加载：取数 → 应用主题 → 重绘
+    │   ├── catalog.js     视图目录（纯数据：菜单与标签）
+    │   ├── router.js      hash 路由 + 视图路由表
+    │   ├── render-hook.js  渲染钩子（打破循环依赖用）
+    │   └── dom / format / image / notify / modal / theme
+    ├── ui/               跨视图复用的展示片段（4 个）
+    ├── views/            一个视图一个文件（10 个 + settings/ 8 个）
+    └── forms/            弹窗表单（5 个）</pre>
+    </div>
+
+    <h3>分层与依赖方向</h3>
+    <div class="legend">
+      <div class="it"><span class="sw" style="background:var(--fe-app)"></span>app 入口</div>
+      <div class="it"><span class="sw" style="background:var(--fe-reg)"></span>registry / actions 调度</div>
+      <div class="it"><span class="sw" style="background:var(--fe-views)"></span>views 视图</div>
+      <div class="it"><span class="sw" style="background:var(--fe-forms)"></span>forms 表单</div>
+      <div class="it"><span class="sw" style="background:var(--fe-ui)"></span>ui 展示片段</div>
+      <div class="it"><span class="sw" style="background:var(--core)"></span>core 基础设施</div>
+    </div>
+
+    <div class="layer fe-app">
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 124 行</span></div>
+      <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer fe-reg">
+      <div class="lname">registry.js / actions.js <span style="font-weight:400;font-size:12px;opacity:.85">· 调度层 · 加功能只改这里</span></div>
+      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 64 条按钮动作表。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
+      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">64 条动作表</span></div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer fe-views">
+      <div class="lname">views/ <span style="font-weight:400;font-size:12px;opacity:.85">· 一个页面一个文件</span></div>
+      <div class="lresp">总览 / 账户 / 持仓 / 流水 / 汇兑 / 分期 / 对账 / 统计 / 回收站 / 分录，设置页再拆 8 个标签。</div>
+      <div class="mods"><span class="mod">dashboard</span><span class="mod">accounts</span><span class="mod">positions</span><span class="mod">tx</span><span class="mod">fx</span><span class="mod">stats</span><span class="mod">recon</span><span class="mod">settings/</span></div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer fe-forms">
+      <div class="lname">forms/ <span style="font-weight:400;font-size:12px;opacity:.85">· 弹窗表单</span></div>
+      <div class="lresp">记一笔、建账户、建标的、分期、分类维护——只管收集输入，提交交给 api.js。</div>
+      <div class="mods"><span class="mod">tx-form</span><span class="mod">account</span><span class="mod">instrument</span><span class="mod">installment</span><span class="mod">taxonomy</span></div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer fe-ui">
+      <div class="lname">ui/ <span style="font-weight:400;font-size:12px;opacity:.85">· 跨视图复用的展示片段</span></div>
+      <div class="lresp">图表、流水表格片段、表单控件、多选逻辑。被多个视图共用，所以下沉一层。</div>
+      <div class="mods"><span class="mod">charts</span><span class="mod">tx-common</span><span class="mod">form-controls</span><span class="mod">selection</span></div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer core">
+      <div class="lname">core/ <span style="font-weight:400;font-size:12px;opacity:.85">· 基础设施 · 最底层，谁都可以用它</span></div>
+      <div class="lresp">接口客户端、状态仓库、路由、格式化、弹窗、主题。<strong>它不许反向依赖 ui / views / registry</strong>——否则就成环了。</div>
+      <div class="mods"><span class="mod">api</span><span class="mod">store</span><span class="mod">session</span><span class="mod">catalog</span><span class="mod">router</span><span class="mod">render-hook</span><span class="mod">format</span><span class="mod">theme</span></div>
+    </div>
+
+    <div class="plain"><b class="lab">人话</b>「依赖方向」是什么意思？就是<strong>只能上层叫下层，下层不许叫上层</strong>。像公司汇报线：老板可以叫员工干活，员工不能反过来指挥老板。这样改 <code>core</code> 时你知道只影响上面，改 <code>views</code> 时你知道不会影响 <code>core</code>。如果两边互相调用（循环依赖），页面会在启动时直接白屏——本项目真的踩过这个坑。</div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>两个「注册表」：消灭「改一处漏一处」</h3>
+      <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">这是本次拆分最大的收益，也是新手最容易忽略的设计。</p>
+      <table class="tbl">
+        <thead><tr><th style="width:150px">注册表</th><th>它解决什么问题</th></tr></thead>
+        <tbody>
+          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 64 条的表决定点它执行什么。以前是 <strong>350 行的 if 判断链</strong>，加一个按钮要往链条中间插一段，而且两个页面注册同名动作也没人拦得住。现在：<strong>加一行</strong>。</td></tr>
+          <tr><td class="k">视图路由表<br><code>VIEW_ROUTES</code></td><td>网址的<strong>编码和解码写在同一个对象里</strong>。以前它们分处两条独立的 if 链，是手写的对称逻辑——漏掉一侧的表现是「刷新后筛选条件静默丢失」：不报错、不白屏，就是悄悄不对，极难排查。现在物理上无法只改一边。</td></tr>
+        </tbody>
+      </table>
+      <div class="plain tip"><b class="lab">为什么值得</b>「改一处漏一处」是这类项目最难查的 bug 来源，因为它<strong>不报错</strong>。把成对的东西物理上放在一起，是唯一可靠的预防手段。</div>
+    </div>
+
+    <div class="card">
+      <h3>状态管理：为什么必须写 <code>setXxx()</code></h3>
+      <p style="margin:0 0 8px;font-size:13.5px">22 个可变全局 + 7 个集合全部收在 <code>core/store.js</code>。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
+      <div class="plain"><b class="lab">原因</b>ESM（浏览器原生模块）的 <code>import</code> 绑定是<strong>只读</strong>的——别的模块拿到的是一扇只能看不能改的窗户。这不是我们定的规矩，是<strong>语言本身强制的</strong>。所以新增状态时，变量和 setter 必须成对出现。</div>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">⚠️ 踩过的坑：赋值<strong>不能</strong>写成 <code>if (x) FOO = 1;</code> 这种行内形式。批量替换会漏掉它，而 ESM 只在<strong>运行到那一行</strong>时才报错，静态检查抓不到——曾经有 4 处这样的漏网，全靠补了真实点击的测试才揪出来。</p>
+    </div>
+
+    <div class="card">
+      <h3>三个「破环专业户」</h3>
+      <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">这三个文件存在的主要理由，就是把绕成死结的依赖解开。</p>
+      <table class="tbl">
+        <tbody>
+          <tr><td class="k"><code>core/session.js</code></td><td>「取数据 → 应用主题 → 重绘」这三步的编排。如果塞进 <code>store</code>，store 就要同时依赖主题和渲染，两头成环。</td></tr>
+          <tr><td class="k"><code>core/catalog.js</code></td><td>菜单和标签的<strong>纯数据</strong>声明。放在最底层，让 router 和 registry 都能查它，而不用彼此依赖。</td></tr>
+          <tr><td class="k"><code>core/render-hook.js</code></td><td>底层需要触发重绘时调 <code>requestRender()</code>，真正的 render 由启动时注入。<strong>这是回调，不是事件总线</strong>——避免底层去 import 上层。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>加东西要改几处</h3>
+      <table class="tbl">
+        <thead><tr><th style="width:170px">要做的事</th><th>改哪里</th></tr></thead>
+        <tbody>
+          <tr><td class="k">加一个页面</td><td><code>core/catalog.js</code> 的 <code>VIEWS</code>（菜单）+ <code>registry.js</code> 的 <code>VIEW_RENDERERS</code>（取数/渲染）+ 新建 <code>views/xxx.js</code></td></tr>
+          <tr><td class="k">页面要带网址参数</td><td><code>core/router.js</code> 的 <code>VIEW_ROUTES</code> 加一项（编码和解码写在一起）</td></tr>
+          <tr><td class="k">加一个按钮动作</td><td><code>actions.js</code> 的表格里加一行</td></tr>
+          <tr><td class="k">加一个状态字段</td><td><code>core/store.js</code>（变量 + setter 成对）</td></tr>
+        </tbody>
+      </table>
+      <h3 style="margin-top:20px">怎么验证没改坏</h3>
+      <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、8 个设置标签、深链接刷新、关键交互，共 <span class="num">80</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 64 个按钮光靠浏览器点不完，全靠这条兜底。</p>
+    </div>
+  </section>
+
+  <!-- 4 后端架构 -->
+  <section id="backend">
+    <h2><span class="dot" style="background:var(--routers)"></span>④ 后端架构（分层）</h2>
+    <p class="lead">依赖自上而下：<b>routers → services → domain → repositories → db</b>；<code>core</code> 与 <code>schemas</code> 是横切基础，谁都能用。</p>
+    <div class="plain"><b class="lab">人话</b>一次请求像个包裹：先在<strong>前台（routers）</strong>登记检查，交给<strong>业务柜台（services）</strong>判断规则，需要算账时调用<strong>计算器（domain，纯函数）</strong>，然后由<strong>仓库管理员（repositories）</strong>存取，最后落到<strong>仓库（db）</strong>。包裹不回头抄近路。</div>
+    <div class="legend">
+      <div class="it"><span class="sw" style="background:var(--routers)"></span>routers 路由层</div>
+      <div class="it"><span class="sw" style="background:var(--services)"></span>services 业务层</div>
+      <div class="it"><span class="sw" style="background:var(--domain)"></span>domain 纯函数层</div>
+      <div class="it"><span class="sw" style="background:var(--repos)"></span>repositories 数据访问</div>
+      <div class="it"><span class="sw" style="background:var(--db)"></span>db 引擎/模型</div>
+      <div class="it"><span class="sw" style="background:var(--core)"></span>core 配置/依赖</div>
+      <div class="it"><span class="sw" style="background:var(--schemas)"></span>schemas 契约</div>
+    </div>
+
+    <div class="layer routers">
+      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 56 路径 / 81 操作</span></div>
+      <div class="lresp">「前台接待」：校验入参、组装响应，<strong>不含业务规则</strong>。字段统一 camelCase。</div>
+      <div class="mods">
+        <span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">positions</span><span class="mod">installments</span>
+        <span class="mod">reconciliations</span><span class="mod">fx_rates</span><span class="mod">journal</span>
+        <span class="mod">database</span><span class="mod">meta</span><span class="mod">state</span>
+        <span class="mod">taxonomy×5</span><span class="mod">settings_stats×3</span>
+      </div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer services">
+      <div class="lname">services/ <span style="font-weight:400;font-size:12px;opacity:.85">· 业务逻辑 · 规则都在这</span></div>
+      <div class="lresp">记账、余额、汇兑、结账、序列化、播种等全部领域逻辑所在。</div>
+      <div class="mods">
+        <span class="mod">ledger</span><span class="mod">balances</span><span class="mod">journaling</span>
+        <span class="mod">fx</span><span class="mod">journal</span><span class="mod">state</span>
+        <span class="mod">closing</span><span class="mod">fx_pnl</span><span class="mod">positions</span>
+        <span class="mod">serializers</span><span class="mod">seed</span><span class="mod">database</span>
+      </div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer domain">
+      <div class="lname">domain/ <span style="font-weight:400;font-size:12px;opacity:.85">· 纯函数 · 无副作用</span></div>
+      <div class="lresp">「计算器」：同样的输入必得同样输出，不碰数据库，所以最容易测试。<strong>严禁 import db / repositories</strong>。</div>
+      <div class="mods">
+        <span class="mod">double_entry</span><span class="mod">cost_basis</span><span class="mod">money</span>
+        <span class="mod">cycles</span><span class="mod">catalog</span><span class="mod">reconciliation</span>
+        <span class="mod">analytics</span><span class="mod">installments</span><span class="mod">closing</span><span class="mod">balances</span>
+      </div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer repos">
+      <div class="lname">repositories/ <span style="font-weight:400;font-size:12px;opacity:.85">· 数据访问</span></div>
+      <div class="lresp"><code>BaseRepository.scope()</code> 统一软删除过滤；具体仓库在 <code>repos.py</code>。</div>
+      <div class="mods"><span class="mod">base · scope()</span><span class="mod">repos</span></div>
+    </div>
+    <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
+
+    <div class="layer db">
+      <div class="lname">db/ <span style="font-weight:400;font-size:12px;opacity:.85">· 引擎 · 会话 · 方言 · 模型</span></div>
+      <div class="lresp"><code>Database</code> 门面向上提供 engine/session/事务；方言后端屏蔽 SQLite / PG 差异。</div>
+      <div class="mods"><span class="mod">engine</span><span class="mod">dialects</span><span class="mod">base · StrId</span><span class="mod">models</span></div>
+    </div>
+    <div class="dep"><span class="ln"></span>横切基础（被各层引用）<span class="ln"></span></div>
+
+    <div class="layer core">
+      <div class="lname">core/ <span style="font-weight:400;font-size:12px;opacity:.85">· 配置与依赖注入</span></div>
+      <div class="lresp"><code>config.py</code> 是配置唯一读写入口；<code>deps.py</code> 的 <code>parse_date</code> 是日期解析唯一出口。</div>
+      <div class="mods"><span class="mod">config · Settings</span><span class="mod">deps · parse_date</span></div>
+    </div>
+
+    <div class="side">
+      <div class="box">
+        <h4><span style="color:var(--schemas)">●</span> schemas/（横切契约）</h4>
+        <p><code>contracts.py</code> 用 <code>to_camel</code> 别名生成器把字段统一 camelCase；<code>DbDriver</code> 等枚举是接口与配置共享的契约，前端不另做字段映射。</p>
+      </div>
+      <div class="box">
+        <h4><span style="color:var(--core)">●</span> main.py（装配根）</h4>
+        <p><code>FastAPI</code> 应用入口：lifespan 内建表 + 轻量迁移 + 播种；<code>include_router</code> 装配所有路由；静态前端最后挂载，避免抢占 <code>/api</code>。</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>模块清单</h3>
+      <table class="tbl">
+        <thead><tr><th style="width:80px">层</th><th style="width:120px">目录</th><th>关键模块（职责）</th></tr></thead>
+        <tbody>
+          <tr><td class="k" style="color:var(--routers)">路由</td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水 · <b>positions 持仓读模型</b> · installments 分期 · reconciliations 对账 · fx_rates 汇率 · journal 分录 · database 数据库设置 · meta 元信息 · state 状态 · taxonomy（分组/标签/对象/币种/标的类型 5 个子路由） · settings_stats（设置/分析/结账 3 个）</td></tr>
+          <tr><td class="k" style="color:var(--services)">业务</td><td><code>services/</code></td><td>ledger 核心记账 · balances <b>余额唯一出口</b> · <b>positions 持仓聚合</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · serializers 金额转浮点 · seed 播种 · database 驱动管理</td></tr>
+          <tr><td class="k" style="color:var(--domain)">纯函数</td><td><code>domain/</code></td><td>double_entry 构建分录 · <b>cost_basis 成本结转（wavg/fifo）</b> · money 金额精度 · cycles 账期 · catalog · reconciliation 对账 · analytics 统计 · installments 分期 · closing 结账 · balances 余额计算</td></tr>
+          <tr><td class="k" style="color:var(--repos)">数据</td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库</td></tr>
+          <tr><td class="k" style="color:var(--db)">存储</td><td><code>db/</code></td><td>engine <code>Database</code> 门面/轻量迁移/探测 · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
+          <tr><td class="k" style="color:var(--core)">核心</td><td><code>core/</code></td><td>config <b>配置唯一入口</b> · deps <b>日期解析唯一出口</b></td></tr>
+          <tr><td class="k" style="color:var(--schemas)">契约</td><td><code>schemas/</code></td><td>contracts camelCase 字段别名 / <code>DbDriver</code> 等枚举</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 5 一次点击的旅程 -->
+  <section id="journey">
+    <h2><span class="dot" style="background:var(--repos)"></span>⑤ 一次点击的完整旅程（前后端联动）</h2>
+    <p class="lead">以「记一笔并保存」为例，看一个动作如何穿过所有层再回来。<span style="color:var(--fe-views)">蓝色</span>是前端，<span style="color:var(--routers)">紫色</span>是后端。</p>
+    <div class="card">
+      <div class="pipe">
+        <div class="step fe"><b>① 点按钮</b><span>data-act 命中动作表</span></div>
+        <div class="con">→</div>
+        <div class="step fe"><b>② 表单校验</b><span>只查必填与格式</span></div>
+        <div class="con">→</div>
+        <div class="step fe"><b>③ api.js</b><span>POST /api/transactions</span></div>
+        <div class="con">→</div>
+        <div class="step be"><b>④ Router</b><span>schema 校验入参</span></div>
+        <div class="con">→</div>
+        <div class="step be"><b>⑤ Service</b><span>ledger 业务规则</span></div>
+      </div>
+      <div class="arrow-down" style="margin:10px 0">↓</div>
+      <div class="pipe">
+        <div class="step be"><b>⑥ Domain</b><span>纯函数生成借贷分录</span></div>
+        <div class="con">→</div>
+        <div class="step be"><b>⑦ Repository</b><span>写入流水与分录行</span></div>
+        <div class="con">→</div>
+        <div class="step be"><b>⑧ DB 门面</b><span>事务 + 引擎</span></div>
+        <div class="con">→</div>
+        <div class="step be"><b>⑨ 重算余额</b><span>全量重建分录</span></div>
+        <div class="con">→</div>
+        <div class="step fe"><b>⑩ 回到前端</b><span>更新 store → 重绘</span></div>
+      </div>
+      <div class="plain tip" style="margin-top:16px"><b class="lab">注意</b>第 ⑨ 步<strong>不是</strong>只更新这一笔——写操作后会触发 <code>rebuild_journal</code> <strong>全量重算</strong>所有分录。听起来很浪费，但换来的是「余额永远由分录反推，不可能出现两边对不上」。这是复式记账的核心保证。</div>
+      <p style="font-size:12.8px;color:var(--muted);margin:12px 0 0">响应回流时：<code>serializers.decimal_payload</code> 把内部的精确 <code>Decimal</code> 转成 JSON 能表示的浮点数——<strong>只有出口这一处做转换</strong>，中间计算全程保持高精度。另外 <code>assert_period_open</code> 会在所有写路径拦截已封存的账期，防止往已结账的月份里塞数据。</p>
+    </div>
+  </section>
+
+  <!-- 6 关键子系统 -->
+  <section id="subsystems">
+    <h2><span class="dot" style="background:var(--ok)"></span>⑥ 关键子系统</h2>
+    <p class="lead">支撑多币种、复式记账、可切换数据库等核心能力的设计要点。这一节偏进阶，看不懂可以先跳过。</p>
+    <div class="grid2">
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--db)"></span>多币种复式记账</h4>
+        <p>每笔交易派生借贷分录，账户余额由分录反推。</p>
+        <ul>
+          <li>表 <code>journal_entries</code> / <code>journal_lines</code>；17 张表（14 个模型 + 3 张关联表），主键统一 <code>new_id(prefix)</code></li>
+          <li>系统科目<b>只剩 3 个</b>：<code>gl_fx</code> / <code>gl_equity</code> / <code>gl_closing</code>，不计入净资产（<code>gl_income</code> / <code>gl_expense</code> 已退役——收支两棵树自己就是汇总科目）</li>
+          <li><code>build_journal</code>（纯函数）→ <code>rebuild_journal</code>（全量重建）挂在所有写操作之后</li>
+          <li>期初入账：非零真实账户 <code>source_type="initial"</code>，对方科目是 <code>gl_equity</code></li>
+          <li>恒等式：<code>Δ净资产 = 收入 − 支出 + 汇兑损益</code></li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--domain)"></span>统一标的与持仓（没有「证券账户」）</h4>
+        <p>账户持有的不是钱，而是<b>标的的数量</b>；货币只是「价格为 1 的那种标的」。</p>
+        <ul>
+          <li>标的 <code>kind</code>：<code>currency</code> 或 <b><code>instrument_kinds</code> 表里的代码</b>（默认 bond / fund / stock / future，设置页可增删改）——写死的 <code>SECURITY_KINDS</code> 已退役</li>
+          <li>持仓科目余额是<b>数量</b> <code>qty_minor</code>（×1e8）；资金腿才是金额 <code>amount_minor</code></li>
+          <li>买卖只传「资金账户 + 标的」：持仓腿由 <code>ledger._resolve_instrument_account()</code> 按代码自动建</li>
+          <li>持仓科目不进账户列表/下拉（<code>exclude_holdings()</code>），只在持仓页露出；但<b>净资产与估值仍按全量账户算</b></li>
+          <li>成本结转 <code>domain/cost_basis.py</code>（<code>wavg</code> 默认 / <code>fifo</code>）；手续费资本化；已实现损益入 <code>inc_invest</code></li>
+          <li>⚠️ 成本回放顺序必须 <code>date → created_at → id</code>（同日 id 随机，否则卖出排在买入前 → 成本算成 0）</li>
+          <li><b>取价只有一个出口</b>：<code>balances.valuation_price_map()</code> —— 日价 → 建档价 → 持仓成本均价 → 1:1。<b>货币不走成本兜底</b></li>
+          <li>标的代码是最长 24 的自由文本（允许 <code>. _ - :</code>，<code>SH.600519</code> 可直接录）</li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--services)"></span>汇率唯一出口</h4>
+        <p><code>services/fx.py</code>：<code>fx_rates</code> 日表中间价。</p>
+        <ul>
+          <li>唯一出口 <code>mid_rate_micro()</code>：日价 → 建档价。<b>无日价时确实会回退建档价（设计如此）</b></li>
+          <li>红线：别在别处自己读建档价，也别拿必然没有日价的日期（<code>OPENING_DATE</code>）去查——那次回退<b>静默</b>，一退就「净资产一个数、汇兑损益另一个数」（已踩坑）</li>
+          <li>分录按交易日汇率冻结，净资产按当前中间价重估</li>
+          <li>外币差额 = 未实现重估，本位币分毫不差</li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--repos)"></span>软删除与 scope</h4>
+        <p>统一 <code>deleted_at</code>，靠 <code>BaseRepository.scope()</code> 过滤。</p>
+        <ul>
+          <li>裸 SQL 不吃 <code>scope()</code>：现存手写的 <code>usage_counts</code> 必须自己补 <code>deleted_at IS NULL</code></li>
+          <li><code>batch-purge</code> 才是真删（不可逆，须先断言指向临时库）</li>
+          <li>统计/净资产必须跳过系统科目</li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--db)"></span>多数据库方言</h4>
+        <p><code>dialects.py</code> 抽象后端，差异仅在引擎参数 + 连接期设置。</p>
+        <ul>
+          <li>切换只改 <code>config.yaml driver</code> 或 <code>LEDGER_DB_URL/DRIVER</code></li>
+          <li>轻量迁移 <code>LIGHT_COLUMNS/LIGHT_INDEXES</code> 幂等（<code>create_all</code> 不补列）</li>
+          <li><code>probe_target</code>：NullPool + 5s 超时 + 只 SELECT 1，连不上也返回 200</li>
+          <li>运行期切驱动只写配置，本进程不换库</li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--domain)"></span>月末结账</h4>
+        <p>封存期间 + 结转损益两步。</p>
+        <ul>
+          <li><code>assert_period_open()</code> 挂进所有写路径，拦截已封账期</li>
+          <li>结转损益写入 <code>gl_closing</code></li>
+          <li>反结账 = 删 <code>period_closings</code> 行</li>
+          <li>跳月结账会累加中间未结月份</li>
+          <li><code>fx_pnl</code> 必须 <code>exclude_source_type=CLOSING</code></li>
+        </ul>
+      </div>
+      <div class="sub">
+        <h4><span class="ic" style="background:var(--core)"></span>金额与精度</h4>
+        <p>避免浮点误差，最小单位整数存储。</p>
+        <ul>
+          <li>金额最小单位整数（<code>_minor × 100</code>）</li>
+          <li>汇率 <code>_micro</code>（×1e6）</li>
+          <li>计算用 <code>Decimal</code>，仅出参经 <code>serializers</code> 转浮点</li>
+          <li>主键 <code>new_id(prefix)</code> 统一 <code>StrId</code></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 数据模型 -->
+  <section id="model">
+    <h2><span class="dot" style="background:var(--schemas)"></span>⑦ 数据模型要点</h2>
+    <p class="lead">系统科目（净资产判据按 <code>nature</code>，不按 <code>is_system</code>）与核心表。</p>
+    <div class="card">
+      <h4 style="margin:0 0 12px;font-size:14px">系统科目（借贷中转站，不计入净资产）</h4>
+      <div class="sysacc">
+        <div class="a"><div class="n">gl_fx</div><div class="d">汇兑损益（<b>只认 exchange 来源</b>，买卖不生成）</div></div>
+        <div class="a"><div class="n">gl_equity</div><div class="d">期初权益 / 期初对方科目</div></div>
+        <div class="a"><div class="n">gl_closing</div><div class="d">月末结转损益</div></div>
+      </div>
+      <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted)">仅此 3 个。<code>gl_income</code> / <code>gl_expense</code> 已退役：收入/支出两棵树的根科目本身就承担汇总职责，再留这两个会把每笔收入记两遍——而且试算平衡照样平、<strong>不报错</strong>。</p>
+
+      <h4 style="margin:20px 0 12px;font-size:14px">核心表（共 17 张）</h4>
+      <table class="tbl">
+        <thead><tr><th style="width:190px">表</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td><code>accounts</code></td><td>真实账户 + <b>持仓科目</b> + 系统科目（用 <code>nature</code> 区分资产/负债/权益/收入/支出/fx）；持仓科目靠 <code>meta_data.holding</code> 识别</td></tr>
+          <tr><td><code>transactions</code></td><td>流水主表，含 <code>deleted_at</code> / <code>reconciled_at</code> 等轻量补列</td></tr>
+          <tr><td><code>journal_entries</code> / <code>journal_lines</code></td><td>复式记账的凭证与借贷行——<b>余额由它们反推</b></td></tr>
+          <tr><td><code>fx_rates</code></td><td>日表中间价（汇率与证券单价同表）；汇率的唯一出口</td></tr>
+          <tr><td><code>period_closings</code></td><td>月末结账封存记录</td></tr>
+          <tr><td><code>currencies</code> / <code>groups</code> / <code>tags</code> / <code>parties</code></td><td>标的 / 分组 / 标签 / 交易对象基础目录（<code>currencies</code> 表名未改，但语义已是「标的注册表」）</td></tr>
+          <tr><td><code>instrument_kinds</code></td><td><b>标的类型目录</b>（设置页可增删改），取代了写死的 <code>SECURITY_KINDS</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 8 部署与入口 -->
+  <section id="deploy">
+    <h2><span class="dot" style="background:var(--routers)"></span>⑧ 部署与入口</h2>
+    <div class="card">
+      <table class="tbl">
+        <tbody>
+          <tr><th style="width:130px">启动入口</th><td><code>backend/run.py</code>（uvicorn 拉起 <code>app/main.py</code> 的 <code>app</code>）</td></tr>
+          <tr><th>lifespan</th><td><code>create_all()</code> → <code>sync_schema()</code> 轻量迁移 → <code>ensure_bootstrapped()</code> 播种基础目录；关闭时释放引擎</td></tr>
+          <tr><th>前端托管</th><td><code>server.serve_static:true</code> 时挂载 <code>frontend</code> 目录，<b>放在最后</b>避免抢占 <code>/api</code>。前端是原生 ESM，必须经 HTTP 访问（<code>file://</code> 打开会因 CORS 失败）；分离部署时设 <code>window.LEDGER_API_BASE</code></td></tr>
+          <tr><th>配置优先级</th><td>代码默认值 → <code>backend/config.yaml</code> → 环境变量（<code>LEDGER_DB_URL/DRIVER/HOST/PORT/ECHO/CONFIG_PATH</code>）</td></tr>
+          <tr><th>端口</th><td>默认 8000，可 <code>LEDGER_PORT</code> / <code>config.yaml</code> 覆盖</td></tr>
+          <tr><th>CORS</th><td><code>allow_origins = settings.cors_origins</code>（默认 <code>*</code>），本地可分离部署前端</td></tr>
+          <tr><th>提交时机</th><td><b><code>SessionCommitMiddleware</code></b>：把提交从「响应发出之后」提前到「响应体发出之前」——否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据</td></tr>
+          <tr><th>配置回写</th><td><code>write_driver()</code> 外科式只改 <code>driver</code> 一行，原子写 + 回读校验；被环境变量接管时禁用切换</td></tr>
+        </tbody>
+      </table>
+      <div class="plain"><b class="lab">提醒</b>本地开发时如果设置了 <code>HTTP_PROXY</code> / <code>HTTPS_PROXY</code>，回环地址（127.0.0.1）也会被代理掉，表现为接口全部 502、像是后端没起来。跑测试时脚本已内建绕代理处理。</div>
+    </div>
+  </section>
+
+  <!-- 9 我该改哪里 -->
+  <section id="where">
+    <h2><span class="dot" style="background:var(--fe-reg)"></span>⑨ 我该改哪里（速查表）</h2>
+    <p class="lead">新手最常问的问题：我想改个东西，该打开哪个文件？</p>
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th style="width:220px">我想……</th><th>去这里</th></tr></thead>
+        <tbody>
+          <tr><td class="k">改页面上某个数字的算法</td><td><strong>后端</strong> <code>services/</code> 或 <code>domain/</code>。前端不算数，改前端没用。</td></tr>
+          <tr><td class="k">改某个页面的排版/文案</td><td><strong>前端</strong> <code>views/</code> 里对应的那个文件（一个页面一个文件）。</td></tr>
+          <tr><td class="k">加一个按钮</td><td>模板里写 <code>data-act="xxx"</code>，再去 <code>js/actions.js</code> 表格加一行。</td></tr>
+          <tr><td class="k">加一个侧边栏菜单/页面</td><td><code>js/core/catalog.js</code> 的 <code>VIEWS</code> + <code>registry.js</code> 的 <code>VIEW_RENDERERS</code> + 新建 <code>views/xxx.js</code>。</td></tr>
+          <tr><td class="k">加一个设置标签</td><td><code>js/core/catalog.js</code> 的 <code>SETTINGS_TABS</code> + 新建 <code>views/settings/xxx.js</code>。</td></tr>
+          <tr><td class="k">加一个接口</td><td><code>routers/</code> 加路由（记得 <code>main.py</code> 里 <code>include_router</code>），逻辑放 <code>services/</code>。</td></tr>
+          <tr><td class="k">加一个数据库字段</td><td><code>db/models.py</code> 加字段 + <code>engine.py</code> 的 <code>LIGHT_COLUMNS</code> 登记（轻量迁移，幂等）。</td></tr>
+          <tr><td class="k">加一个可配置选项</td><td><code>core/config.py</code>（配置唯一入口）+ <code>schemas/contracts.py</code>（契约）。</td></tr>
+          <tr><td class="k">改弹窗表单</td><td><strong>前端</strong> <code>forms/</code>。</td></tr>
+          <tr><td class="k">改颜色/主题/背景</td><td><strong>前端</strong> <code>core/theme.js</code> + <code>css/style.css</code>。</td></tr>
+        </tbody>
+      </table>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 4575 行文件拆成 42 个模块的前提。</div>
+    </div>
+  </section>
+
+  <!-- 10 架构强约束 -->
+  <section id="guard">
+    <h2><span class="dot" style="background:var(--warn)"></span>⑩ 架构强约束（红线）</h2>
+    <p class="lead">改动时务必遵守。下面每一条背后都是一次真实的线上问题或静默退化。</p>
+    <div class="guard"><b>金额</b>：最小单位整数存储；计算用 <code>Decimal</code>，出参经 <code>serializers.decimal_payload</code> 转浮点。误删该分支会让接口金额变成字符串。</div>
+    <div class="guard"><b>职责</b>：业务逻辑只在后端；前端只渲染 + 必填校验 + 格式化。接口字段 camelCase，前端不另做映射。</div>
+    <div class="guard"><b>前端依赖方向</b>：<code>app → registry/actions → views → forms → ui → core</code>。<strong>core 不许反向依赖 ui / views / registry</strong>——一旦成环，页面启动即白屏，且静态检查查不出来。</div>
+    <div class="guard"><b>前端状态</b>：可变状态收在 <code>core/store.js</code>，赋值必须走 <code>setXxx()</code>（ESM 绑定只读）。新增状态时 setter 要一并加，且别写成行内赋值。</div>
+    <div class="guard"><b>成对逻辑</b>：网址的编码与解码写在 <code>VIEW_ROUTES</code> 同一个对象里。分开放会「刷新后筛选静默丢失」，不报错、最难查。</div>
+    <div class="guard"><b>汇率</b>：唯一出口 = <code>services/fx.py</code>；别在别处自己读建档价，也别拿没有日价的日期去查——那次回退是静默的。</div>
+    <div class="guard"><b>软删除</b>：统一 <code>deleted_at</code> + <code>BaseRepository.scope()</code>；裸 SQL 不吃 scope；<code>batch-purge</code> 才真删且不可逆。</div>
+    <div class="guard"><b>余额</b>：唯一出口 = <code>services/balances.py</code>；净资产在其内部跳过系统科目。</div>
+    <div class="guard"><b>持仓口径</b>：没有「证券账户」——持仓腿由后端按标的代码自动维护，不进账户列表；但<b>净资产/估值/科目树仍按全量账户算</b>，漏了会凭空少一块且不报错。</div>
+    <div class="guard"><b>日期</b>：解析唯一出口 = <code>core.deps.parse_date</code>（非法抛 400）。</div>
+    <div class="guard"><b>多库</b>：切换只改配置，本进程不换库；新方言 = 继承 <code>DatabaseBackend</code> + 注册 <code>build_backend()</code>。</div>
+    <div class="guard"><b>列表接口</b>：裸查询参数必须 <code>Query(alias="xxxYyy")</code>；写成 <code>account_id</code> 会被 FastAPI 静默忽略，返回全量且不报错。</div>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  个人记账工作台 · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09 实测：后端 56 路径 / 81 操作，前端 42 个 JS 模块 / 入口 124 行）。<br>
+  前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db
+</footer>
+
+</body>
+</html>
