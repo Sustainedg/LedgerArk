@@ -218,7 +218,7 @@ def compute_net_worth(
     :param security_codes: 证券标的代码集合。命中时该账户余额是**数量**（qty_minor，×1e8）
         按「数量 × 单价」估值；未命中时余额是**金额**（amount_minor，×100）按汇率折算。
         两者最后都落到本位币金额再相加 —— 这正是「数量不与金额同维求和」的防线
-        （见 `docs/instrument-model-assessment.md` §四 P4）。
+        （见 `docs/标的与持仓模型.md` §四 P4）。
     """
     from .hierarchy import leaf_ids
 

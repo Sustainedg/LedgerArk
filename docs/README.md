@@ -8,19 +8,17 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [backend-architecture.md](backend-architecture.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、七条强约束、多数据库机制、新功能落地指引 |
+| [后端架构.md](后端架构.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、七条强约束、多数据库机制、新功能落地指引 |
 | [../backend/README.md](../backend/README.md) | 后端运行手册：启动、配置、测试、数据安全 |
 
+### 专题文档
 
-### 大改造评估报告（附落地状态，别只看标题就当「没做」）
-
-| 文档 | 内容 | 状态 |
-| --- | --- | --- |
-| [instrument-model-assessment.md](instrument-model-assessment.md) | 「统一标的 / 持仓」模型（货币 = 价格为 1 的标的）可行性评估 | **Phase 1 已落地**（`a428db9`）：标的 `kind`、数量 `qty_minor`、买入 / 卖出、净资产按「数量 × 单价」估值。**Phase 2 的成本与盈亏部分已落地**：`domain/cost_basis.py` 多方法成本结转、手续费资本化、已实现损益入 `inc_invest`、`GET /api/positions` + **前端持仓页 `#/positions`**。另完成「**标的类型目录化**」（写死的 `SECURITY_KINDS` 退役 → `instrument_kinds` 表，设置页可增删改）。剩余：Phase 3（行情源） |
-| [category-account-unification-assessment.md](category-account-unification-assessment.md) | 「分类 = 账户」（5 类：收入/支出/资产/负债/权益）可行性评估 | **已落地**（`efc6e5a`） |
-| [instrument-model-status-and-remediation.md](instrument-model-status-and-remediation.md) | **标的模型体检报告**：现状盘点、9 条问题（G1~G9，含 3 条 P0 静默算错）、三阶段整改方向、动手前必须先定的 3 个语义决策、防回归断言清单 | **阶段 A+B 已落地**：G1/G2/G3/G4/G5/G6/G7/G9 已整改（成本口径 + 手续费资本化 + 损益入 `inc_invest` + 超卖校验 + 估值收口 + **持仓视图前端**），含非退化数据的冒烟 §7g；另完成「**去除证券账户**」（持仓科目后端自动维护，用户侧只有资金账户 + 标的）与「**标的类型目录化**」（类型改为可配置目录表 + CRUD 接口，G4 的证券判定再收一步到单一出口）。剩余 G8（行情源） |
-| [modular-architecture-feasibility.md](modular-architecture-feasibility.md) | 后端三层模块化拆分（core / modules / shared）可行性评估 | **后端 Phase 1 已落地**（`50a514f` + `7089738`）：`analytics`/`installments`/`reconciliation`/`catalog`(个人部分)/`seed`(个人部分) 已物理迁至 `modules/personal/`，10 处 import 已改指、无 shim 残留。Phase 2（服务层拆分）、Phase 3（扩展点简化 + import-linter）未开始 |
-| [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | **前端模块化可行性评估**：4575 行 `app.js` 的拆分方案 | **F0+F1+F2 已落地**：前端冒烟 **80 项 / 0 失败**（`frontend/tests/e2e_test.py`）；拆成 **38 个文件**，分层违规 0、依赖环 0，`app.js` → 126 行；动作表 64 项 + 视图注册表。**明确不做**：照搬后端建 `modules/personal/`（动机错配——前端无可复用内核、无第二业务场景）、引构建工具、CSS 拆分（收益仅定位） |
+| 文档 | 内容 |
+| --- | --- |
+| [模块化架构.md](模块化架构.md) | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层）：核心层边界、个人模块边界、类型系统设计、依赖方向防护 |
+| [标的与持仓模型.md](标的与持仓模型.md) | 统一标的 / 持仓模型：货币 = 价格为 1 的标的，股票 / 基金 / 债券 / 期货统一管理，成本结转（FIFO/WAvg），持仓视图 |
+| [分类与账户统一模型.md](分类与账户统一模型.md) | 分类 = 账户（5 类科目：收入/支出/资产/负债/权益）：科目树、余额口径、复式记账、月末结账 |
+| [前端架构.md](前端架构.md) | 前端分层架构：core / ui / views / forms，视图注册表、动作注册表、状态收口 |
 
 ### 功能层文档（每层一个 README）
 
@@ -29,7 +27,7 @@
 | 组装根 `main.py` | [backend/app/README.md](../backend/app/README.md) |
 | ① 内核层 `core/` | [backend/app/core/README.md](../backend/app/core/README.md) |
 | ② 数据层 `db/` | [backend/app/db/README.md](../backend/app/db/README.md) |
-| ③ 仓储层 `repositories/` | [backend/app/repositories/README.md](../backend/app/repositories/README.md) |
+| ③ C仓储层 `repositories/` | [backend/app/repositories/README.md](../backend/app/repositories/README.md) |
 | ④ 领域层 `domain/` | [backend/app/domain/README.md](../backend/app/domain/README.md) |
 | ⑤ 服务层 `services/` | [backend/app/services/README.md](../backend/app/services/README.md) |
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
@@ -53,9 +51,9 @@
 | 文档 | 内容 |
 | --- | --- |
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
-| [frontend-modularization-assessment.md](frontend-modularization-assessment.md) | 这次拆分的可行性评估 + 落地状态 |
+| [前端架构.md](前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**87 项断言**；
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**80 项断言**；
 自起临时后端 + 临时库 + 独立端口）。
 
 ### 页面路由（hash 子链接）

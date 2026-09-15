@@ -91,6 +91,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌──────────────────────────────▼─────────────────────────────────┐
 │  后端  backend/     FastAPI                                      │
 │  routers → services → domain → repositories → db                 │
+│  modules/personal/ → services → domain（个人记账专属功能）        │
 │  ︙ 横切：core（配置）· schemas（契约）                           │
 │  ↓ 业务规则只在这里，前端一个公式都不写                           │
 └──────────────────────────────┬─────────────────────────────────┘
@@ -142,7 +143,8 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 │   │   ├── repositories/   数据访问 + 软删除过滤
 │   │   ├── db/             引擎 · 方言 · ORM 模型
 │   │   ├── core/           配置与依赖注入
-│   │   └── schemas/        接口契约（统一 camelCase）
+│   │   ├── schemas/        接口契约（统一 camelCase）
+│   │   └── modules/personal/  个人记账模块（分期/对账/统计/分类树）
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
@@ -214,11 +216,12 @@ python frontend/tests/e2e_test.py                        # 预期：87 项 / 0 �
 | 文档 | 内容 |
 | --- | --- |
 | **[`前后端架构图.html`](前后端架构图.html)** | 可视化架构图，**新手友好版**（含名词速查与「我该改哪里」） |
-| **[`docs/README.md`](docs/README.md)** | 文档总索引与状态看板 |
-| `docs/backend-architecture.md` | 后端架构总览 |
-| `docs/modular-architecture-feasibility.md` | 后端模块化可行性评估与施工图 |
-| `docs/frontend-modularization-assessment.md` | 前端模块化评估与落地记录 |
-| `docs/instrument-model-status-and-remediation.md` | 标的模型体检报告（G1~G9 问题与整改） |
+| **[`docs/README.md`](docs/README.md)** | 文档总索引 |
+| `docs/后端架构.md` | 后端架构总览 |
+| `docs/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
+| `docs/前端架构.md` | 前端分层架构 |
+| `docs/标的与持仓模型.md` | 统一标的 / 持仓模型 |
+| `docs/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
 

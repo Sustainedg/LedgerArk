@@ -2,7 +2,7 @@
 
 FastAPI + SQLAlchemy 2.0 的记账后端。同一套代码支持 **SQLite** 与 **PostgreSQL**，切换只改配置。
 
-> 想看"为什么这么分层、一次请求怎么走"，请读 [../docs/backend-architecture.md](../docs/backend-architecture.md)。
+> 想看"为什么这么分层、一次请求怎么走"，请读 [../docs/后端架构.md](../docs/后端架构.md)。
 > 本文件只讲**怎么跑起来**。
 
 ---

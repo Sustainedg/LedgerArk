@@ -15,10 +15,14 @@ app/
 ├── domain/            # ④ 领域层：纯业务算法（无 IO）
 ├── services/          # ⑤ 服务层：编排仓储与领域
 ├── schemas/           # ⑥ 契约层：请求体校验
-└── routers/           # ⑦ 接口层：HTTP 路由
+├── routers/           # ⑦ 接口层：HTTP 路由
+└── modules/           # 功能模块层
+    └── personal/      # 个人记账模块（分期、对账、统计、分类树）
+        ├── domain/    # 个人专属纯函数（analytics、installments、reconciliation、catalog）
+        └── services/  # 个人专属服务（ledger、state、seed）
 ```
 
-分层模型与依赖方向见 [../../docs/backend-architecture.md](../../docs/backend-architecture.md)。
+分层模型与依赖方向见 [../../docs/后端架构.md](../../docs/后端架构.md)。
 
 ---
 

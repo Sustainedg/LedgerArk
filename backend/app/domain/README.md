@@ -31,15 +31,17 @@
 | `money.py` | `MONEY_SCALE=100`、`RATE_SCALE=1_000_000`、**`QTY_SCALE=100_000_000`**、`to_decimal`（任意输入→`Decimal` 的收敛入口）、`to_minor`、`to_micro`、**`to_qty_minor` / `from_qty_minor`**、`from_minor`、`from_micro`、`convert`、`round2` | 金额 / 汇率 / **证券数量**的唯一换算出入口（数量固定 8 位小数，覆盖基金份额与加密币精度） |
 | `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、**`security_value`**（数量 × 单价 → 金额）、**`account_value`**（账户展示口径：证券折算成金额、货币**保持原币不折汇率**）、**`net_worth_value`**（净资产口径：在 `account_value` 之上再对货币腿折汇率）、**`is_holding_account`**（是不是「按标的自动维护的持仓科目」）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法）；`is_holding_account` 是「持仓科目」判据的**唯一出口** |
 | **`cost_basis.py`** | **`METHODS`**（方法注册表：**`wavg`** 移动加权平均 / **`fifo`** 先进先出）、`DEFAULT_METHOD`、`normalize_method`（非法值静默回退默认）、**`sell_costs`**（交易 id → 该笔卖出的结转成本）、**`positions`**（账户 → `{qtyMinor, costMinor, oversoldMinor}`）、**`avg_cost_price_micro`**（剩余成本 ÷ 数量 → 与 `rate_micro` 同量纲的**成本均价**，供「没有行情时按成本价估值」用） | **持仓成本结转**：决定卖出按什么成本价出账，进而决定已实现投资损益。**减法反推**（剩余成本 = 累计成本 − 累计已结转）保证清仓后归零，不会因浮点累积留下尾差 |
-| `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day` | 账单周期 + **月份算术的唯一出口**（`make_date`） |
-| `reconciliation.py` | `touches_account`、`cycle_rows`、`cycle_flows` | 账单周期对账：某账户在一个周期内的**逐笔清单**与**收支汇总**（账户币种、只算收入与支出） |
-| `installments.py` | `schedule`、`summary`、`due_soon`、`fee_rate_from_percent`、`INTERVAL_LABELS` | 分期计划 |
-| `analytics.py` | `summarize`、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`shift_month`、`base_amount`、`month_key`、`month_label` | 统计聚合（一律跳过系统科目；结构图与币种分布还额外排掉 **`is_holding_account` 的持仓科目** —— 持仓只在「持仓」页展示） |
-| `catalog.py` | `ACCOUNT_TYPES`、`TRANSACTION_TYPES`（含 `exchange`/`buy`/`sell`）、**`CURRENCY_KIND`**（`"currency"`，现金这个**保留类型**）、`CURRENCY_KIND_LABEL`（「现金」）、**`DEFAULT_INSTRUMENT_KINDS`**（标的类型目录的**种子默认值**：`bond`/`fund`/`stock`/`future`，只影响新建库）、**`kind_options(instrument_kinds)`** / **`security_kind_options(instrument_kinds)`**（把目录压成前端下拉要的 `{v,lbl}`，后者去掉现金，给「记一笔 · 买入」的类型下拉用）、**`HOLDING_FLAG`**（`"holding"`，持仓科目的标识）、**`ROOT_ASSET`**（持仓科目挂靠的资产根）、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、`LIABILITY_TYPES`、`nature_for_type` | 静态枚举与展示预设、分类树种子、系统科目定义 |
+| `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_progress`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day`、**`resolve_period`** | 账单周期 + **月份算术的唯一出口**（`make_date`）；`resolve_period` 从个人模块下沉到核心层 |
+| `catalog.py` | **`CURRENCY_KIND`**（`"currency"`，现金这个**保留类型**）、`CURRENCY_KIND_LABEL`（「现金」）、**`DEFAULT_INSTRUMENT_KINDS`**（标的类型目录的**种子默认值**：`bond`/`fund`/`stock`/`future`，只影响新建库）、**`kind_options(instrument_kinds)`** / **`security_kind_options(instrument_kinds)`**（把目录压成前端下拉要的 `{v,lbl}`，后者去掉现金，给「记一笔 · 买入」的类型下拉用）、**`HOLDING_FLAG`**（`"holding"`，持仓科目的标识）、**`ROOT_ASSET`**（持仓科目挂靠的资产根）、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、`LIABILITY_TYPES`、`nature_for_type` | 核心层静态目录常量：标的类型、持仓标记、根科目、系统科目。业务类型枚举（账户类型、交易类型、分类树等）已迁至 `modules/personal/domain/catalog.py` |
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`base_minor`、`balance_direction`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
 | `__init__.py` | — | 层说明 |
+
+> **已迁移到 `modules/personal/domain/` 的文件**：
+> - `installments.py` → `modules/personal/domain/installments.py`（分期计划，个人消费场景特有）
+> - `reconciliation.py` → `modules/personal/domain/reconciliation.py`（账单周期对账，个人消费场景特有）
+> - `analytics.py` → `modules/personal/domain/analytics.py`（统计聚合，个人消费分析维度）
 
 ---
 
@@ -285,10 +287,9 @@
 ## 依赖关系
 
 - **依赖**：仅标准库 + `decimal`，以及**同层内部**互相引用
-  （`analytics → balances, money`；`balances → catalog, money`；`installments → money`；
-  `double_entry → money, hierarchy, catalog`；`balances → hierarchy`；`analytics → hierarchy`；
-  `closing → hierarchy, catalog`；`cost_basis → money, catalog`）
-- **被依赖**：`services`、少数 `routers`（`meta` 取枚举与方法注册表，`accounts` 取周期）
+  （`balances → catalog, money`；`double_entry → money, hierarchy, catalog`；
+  `balances → hierarchy`；`closing → hierarchy, catalog`；`cost_basis → money, catalog`）
+- **被依赖**：`services`、少数 `routers`（`meta` 取枚举与方法注册表，`accounts` 取周期）、`modules/personal/`
 - **不变式**：**不得出现任何 `from ..db` / `from ..repositories` 导入**。
   一旦领域层开始读库，它就不再可单测了。
 
@@ -300,6 +301,6 @@
 | --- | --- |
 | 新增账户类型 / 交易分类 | `catalog.py` 加枚举（会自动通过 `GET /api/meta` 供前端渲染） |
 | 改金额精度或缩放 | `money.py` 的 `MONEY_SCALE` / `RATE_SCALE`（改动会波及全库，谨慎） |
-| 加一条统计维度 | `analytics.py` 加纯函数 → `services/state.py` 组织成接口返回 |
+| 加一条统计维度 | `modules/personal/domain/analytics.py` 加纯函数 → `modules/personal/services/state.py` 组织成接口返回 |
 | 调整余额符号规则 | `balances.py`（这是唯一权威实现，前端不再参与计算） |
 | 加一种成本结转方法 | `cost_basis.py` 的 `METHODS` 注册表加一项 → `schemas/contracts.py` 的 `CostMethod` 加字面量 → 前端设置页下拉自动跟着 `GET /api/meta` 长出来 |

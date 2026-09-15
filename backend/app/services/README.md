@@ -50,6 +50,15 @@
 | `database.py` | **数据库设定**：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了） |
 | `__init__.py` | — | 层说明 |
 
+> **已迁移到 `modules/personal/services/` 的文件**：
+> - `ledger.py` 的个人写操作部分 → `modules/personal/services/ledger.py`（分期 CRUD、对账标记、分期记账等）
+> - `state.py` 的个人读操作部分 → `modules/personal/services/state.py`（对账面板、仪表盘、统计页、分期明细、流水列表区间汇总）
+> - `seed.py` 的个人播种部分 → `modules/personal/services/seed.py`（示例流水、分期计划、对账记录、个人目录播种）
+>
+> 核心层 `services/` 保留通用写操作（账户/流水/币种 CRUD、分录重建、持仓读模型、汇率、结账等），
+> 个人模块 `modules/personal/services/` 承载个人消费场景特有的逻辑。两者依赖方向严格单向：
+> `modules/personal/services/ → core/services/`，反向依赖由 import-linter 锁死。
+
 ---
 
 ## 八个值得记住的设计点
@@ -303,7 +312,7 @@ def create_transaction(repos, payload):
 | 加一个写接口 | `ledger.py` 加函数 → `routers/` 加路由 → 契约层加 `*In` 模型 |
 | 加一个删除入口 | **必须复用 `repos.transactions.soft_delete()`**，与现有单笔 / 批量删除同口径（都进回收站）。写成硬删 `delete()` 会产生"删了就找不回"的暗坑——同一件事两个入口两种语义，用户换个入口删就丢了 |
 | 改某个接口的返回字段 | `serializers.py`（改完前端字段名要同步，见前端 `js/`） |
-| 加一个只读聚合 | `domain/analytics.py` 算 → `state.py` 组织 → 路由暴露 |
+| 加一个只读聚合 | `modules/personal/domain/analytics.py` 算 → `state.py` 或 `modules/personal/services/state.py` 组织 → 路由暴露 |
 | 改投资损益口径 | `domain/cost_basis.py`（结转成本）+ `domain/double_entry.py`（入账科目）+ `domain/closing.py`（结转）；**别动 `fx_pnl.py` 的 `gl_fx` 过滤** |
 | 加一种**标的类型** | **不用改服务层**：走 `*_instrument_kind` 写进目录表即可。唯一要记住的是「哪些类型算标的」只认 `balances.security_kinds()` 这一处 —— 别在别处再写一个 `kind in (...)` 集合 |
 | 改**取价 / 估值单价**口径 | `balances.valuation_price_map()`（唯一出口：日价 → 建档价 → 证券成本价 → 1:1）。别在路由或 `state` 里自己 `rates.get(code, 1_000_000)` —— 那正是「账户页 1500、净资产 800」的来源 |
