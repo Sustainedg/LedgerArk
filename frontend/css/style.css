@@ -548,15 +548,29 @@
   .scroll-x{overflow-x:auto;display:flex;gap:8px;padding-bottom:4px}
   .scroll-x::-webkit-scrollbar{height:6px}
 
-  /* 设置页标签条。标签变多后要能横向滚动；「配置」与「账务工具」两组之间用一道竖线隔开 */
-  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:14px;overflow-x:auto;scrollbar-width:thin}
+  /* 设置页标签条。标签变多后要能横向滚动；「配置」与「账务工具」两组之间用一道竖线隔开。
+     整条自带玻璃底（分段控件样式）：原先只是压在页面背景上的一排裸文字 + 一条下边框，
+     一旦开了壁纸，标签字就糊在图案里认不出来 —— 与 .card / .filter-bar 用同一套玻璃底。 */
+  .tabs{
+    display:flex;gap:4px;margin-bottom:14px;overflow-x:auto;scrollbar-width:thin;
+    padding:6px;border-radius:14px;
+    /* 卡片透明度最低可拉到 0.4，玻璃底那时已压不住壁纸；再叠一层同调底色，
+       把有效不透明度抬到 ~0.6 以上，标签文字才不至于跟着壁纸一起变浅。 */
+    background:
+      linear-gradient(rgba(var(--glass-rgb),.42),rgba(var(--glass-rgb),.42)),
+      var(--glass-bg);
+    backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    border:var(--glass-border);box-shadow:var(--shadow-sm);
+  }
   /* 同上：设置页标签也是真链接（#/settings/xxx） */
-  .tabs :is(button,a){padding:10px 16px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;font-weight:600;transition:var(--t1);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
-  .tabs :is(button,a):hover{color:var(--text-2)}
-  .tabs :is(button,a).active{color:var(--accent);border-bottom-color:var(--accent)}
-  .tabs :is(button,a) .badge{padding:1px 7px;font-size:10.5px;background:var(--panel-3)}
-  .tabs :is(button,a).active .badge{background:var(--accent-soft);color:var(--accent-strong)}
-  .tabs .tabs-sep{flex:0 0 1px;align-self:center;height:18px;background:var(--border-strong);margin:0 6px}
+  .tabs :is(button,a){padding:8px 14px;border:0;border-radius:10px;background:transparent;color:var(--text-2);cursor:pointer;font-weight:600;transition:var(--t1);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+  .tabs :is(button,a):hover{background:var(--panel-2);color:var(--text)}
+  /* 选中态沿用侧栏导航的观感（浅色底 + 强调色字）：不再只靠一条 2px 下划线,
+     在带壁纸的背景上「只有一条细线」几乎看不出哪个标签是当前页。 */
+  .tabs :is(button,a).active{background:var(--accent-soft);color:var(--accent-strong);font-weight:700}
+  .tabs :is(button,a) .badge{padding:1px 7px;font-size:10.5px;background:var(--panel-3);border:0}
+  .tabs :is(button,a).active .badge{background:var(--accent);color:#fff}
+  .tabs .tabs-sep{flex:0 0 1px;align-self:stretch;height:auto;background:var(--border-strong);margin:6px 4px}
 
   /* 结账单（月末结账的预览 / 回看）：左标题右数值，数值一律等宽数字对齐 */
   .sheet{display:grid;gap:0}
