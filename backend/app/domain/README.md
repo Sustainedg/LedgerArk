@@ -223,7 +223,7 @@
 
 折算汇率取**当前中间价**（与 `state.rate_map` 同一取值），理由和汇兑损益一样：期初权益
 必须与净资产同源。**不要**用 `OPENING_DATE` 去查汇率 —— 那天之前没有 `fx_rates` 行，
-会静默回退到 `Currency.rate`（汇率口径分叉的老坑）。
+会静默回退到 `currencies.rate_micro` 建档价（汇率口径分叉的老坑）。
 
 **余额方向（`balance_direction`）**：分录行的 `base_amount_minor` 是借贷原始符号（借正贷负），
 要乘上余额方向系数才是会计意义上的「科目余额」：

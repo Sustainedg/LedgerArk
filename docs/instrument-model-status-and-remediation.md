@@ -39,7 +39,7 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 
 ---
 
-## 整改进度（阶段 A + B1~B4 已完成，另含「去除证券账户」）
+## 整改进度（阶段 A + B 已落地，另追加一批收口；仍未做 = G8 行情源）
 
 本文写于整改前。以下条目**已落地并通过冒烟 §7g 的非退化断言**，逐条对照本文的问题编号：
 
@@ -61,10 +61,14 @@ Phase 1 把**骨架**搭起来了且能跑：标的能分类、数量有精度�
 | 新 | 🚨 **G4 那条的唯一出口再向前一步：取价也收口**。`services.balances.valuation_price_map()` = `fx_rates` 日价 → `currencies.rate_micro` 建档价 → **证券的持仓成本均价** → 1:1 兜底。**数据库里没有价格时，市场价默认就是成本价**（市值 = 持仓成本、未实现损益为 0），不再是静默的「单价 1」；`unpriced_security_codes()` 仍列出这些标的，界面提示「按成本价估算」 | `domain/cost_basis.avg_cost_price_micro` + `services/balances.cost_price_map` / `valuation_price_map` |
 | 新 | **标的类型目录化**：写死的 `INSTRUMENT_KINDS` / `SECURITY_KINDS` frozenset 退役，改为 `instrument_kinds` 表（设置页可增删改，预设 `bond`/`fund`/`stock`/`future`）；「哪些类型算标的」收口到 `balances.security_kinds()` 一处；老库遗留的 `wealth` 等类型由 `seed.seed_instrument_kinds()` 认领 | `GET/POST /api/instrument-kinds` + `PATCH/DELETE /api/instrument-kinds/{code}`、`ledger.*_instrument_kind`、`register_instrument`（手输标的首建建档） |
 | 新 | 🚨 **改标的代码不留幽灵持仓**：持仓页按「名下有没有流水」过滤持仓科目。改一笔买入的 `instrument` 后，原标的整行消失（此前会留一个 `qty=0` 的「已清仓」幽灵，用户以为自己清过仓）；**真·清仓因仍有卖单而保留**，已实现损益照常可见 | `services/positions.py::positions`（`traded_codes` 判据）+ 冒烟 §7i |
-
 | 新 | 🚨 **孤儿持仓科目不再挡住删除标的**（上一条的收口）：改掉流水的标的代码之后，旧代码下自动建的那条持仓科目会被 `seed.retire_orphan_holdings()` 回收（否则它带着 `currency = 旧代码`，让旧标的在「币种与汇率」页永远删不掉 —— 用户看到的是「我查过流水了，一条都没有」）；`repos.currencies.codes_in_use()` 与它同口径：**排除持仓科目 + 数 `transactions.instrument`（含回收站里的软删流水）**，所以「还在持仓的标的」照样删不掉 | `services/seed.retire_orphan_holdings`（挂在 `journaling.rebuild_journal` 末尾 + `delete_currency` 检查之前）+ `repositories/repos.py::codes_in_use` + 冒烟 §7j |
 
-**仍未做**：G8（行情源，阶段 C）。
+**仍未做**：只剩 G8（行情源）。
+
+> ⚠️ **「阶段 C」这个名字在两处撞车，别混为一谈**：本文 §4.4 的「阶段 C」专指
+> **行情与公司行为**，至今未做；而提交历史里的「阶段 C」（`8c43594`）指的是
+> **标的类型目录化 / 长标的代码 / 成本价兜底 / 持仓生命周期**那一批收口 ——
+> 它们不在本文最初的 A/B/C 计划里，是整改过程中追加的，对应上表标「新」的那几行。
 
 三个语义决策（整改前必须先定的那三条）的最终结论：**手续费全部资本化进持仓成本**、
 **试算平衡表走成本口径**、**成本方法支持多方法架构、默认移动加权平均**。

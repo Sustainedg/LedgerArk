@@ -317,14 +317,17 @@
           <li>持仓科目不进账户列表 / 下拉（<code>exclude_holdings()</code>），<b>只在 <code>GET /api/positions</code> 与持仓页露出</b></li>
           <li>成本结转 <code>domain/cost_basis.py</code>（<code>wavg</code> 默认 / <code>fifo</code>）；手续费资本化；已实现损益入 <code>inc_invest</code></li>
           <li>🚨 成本回放顺序必须 <code>date → created_at → id</code>（同日 id 随机，否则卖出排在买入前 → 成本算 0）</li>
+          <li><b>取价只有一个出口</b>：<code>balances.valuation_price_map()</code> —— <code>fx_rates</code> 日价 → <code>currencies.rate_micro</code> 建档价 → <b>证券的持仓成本均价</b> → 1:1。没配过价的证券市值 = 持仓成本、未实现损益为 0（<code>priced=false</code>），<b>货币不走这条兜底</b></li>
+          <li>标的代码是最长 24 的自由文本（允许 <code>. _ - :</code>，<code>SH.600519</code> 可直接录）：<code>contracts.CurrencyCode</code> + <code>models</code> 列宽 + <code>LIGHT_WIDTHS</code> 三处联动</li>
+          <li>🚨 改掉流水的标的代码后，旧代码下那条<b>孤儿持仓科目</b>由 <code>seed.retire_orphan_holdings()</code> 回收，否则它带着 <code>currency = 旧代码</code> 让旧标的永远删不掉</li>
         </ul>
       </div>
       <div class="sub">
-        <h4><span class="ic" style="background:var(--services)"></span>汇率唯一真相源</h4>
-        <p><code>fx_rates</code> 日表中间价（<code>services/fx.py</code>）。</p>
+        <h4><span class="ic" style="background:var(--services)"></span>汇率唯一出口（与取价链同源）</h4>
+        <p><code>services/fx.py</code>：<code>fx_rates</code> 日表中间价。</p>
         <ul>
-          <li>所有汇率取数只走 <code>fx_rates</code>，不回退 <code>Currency.rate</code></li>
-          <li>退回 <code>Currency.rate</code> 会静默口径分叉（已踩坑）</li>
+          <li>唯一出口 <code>mid_rate_micro()</code>：<code>fx_rates</code> 日价 → <code>currencies.rate_micro</code> 建档价。<b>无日价时确实会回退建档价（设计如此）</b></li>
+          <li>红线：别在别处自己读建档价，也别拿必然没有日价的日期（<code>OPENING_DATE</code>）去查 —— 那次回退<b>静默</b>，一退就「净资产一个数、汇兑损益另一个数」（已踩坑）</li>
           <li>分录按交易日汇率冻结，净资产按当前中间价重估</li>
           <li>外币差额 = 未实现重估，本位币分毫不差</li>
         </ul>
@@ -333,7 +336,7 @@
         <h4><span class="ic" style="background:var(--repos)"></span>软删除与 scope</h4>
         <p>统一 <code>deleted_at</code>，靠 <code>BaseRepository.scope()</code> 过滤。</p>
         <ul>
-          <li>裸 SQL 不吃 <code>scope()</code>：现存仅 Tag/Party/Account 3 处 usage_counts</li>
+          <li>裸 SQL 不吃 <code>scope()</code>：现存 4 处手写 <code>usage_counts</code>，其中 Tag/Party/Account 3 处必须自己补 <code>deleted_at IS NULL</code>（<code>InstrumentKindRepository</code> 数的是 <code>currencies</code>，那张表没有软删除）</li>
           <li><code>batch-purge</code> 才是真删（POST 不可逆，须先断言指向临时库）</li>
           <li>统计/净资产必须跳过系统科目</li>
         </ul>
@@ -384,16 +387,17 @@
         <div class="a"><div class="n">gl_closing</div><div class="d">月末结转损益</div></div>
       </div>
       <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted)">仅此 3 个。<code>gl_income</code> / <code>gl_expense</code> 已在「分类 = 账户」改造中退役：收入 / 支出两棵树的根科目（<code>root_income</code> / <code>root_expense</code>）本身就承担汇总职责，再留这两个会把每笔收入记两遍 —— 而且试算平衡照样平、不报错。</p>
-      <h4 style="margin:20px 0 12px;font-size:14px">核心表（部分，共 16 张）</h4>
+      <h4 style="margin:20px 0 12px;font-size:14px">核心表（部分，共 17 张 = 14 个模型 + 3 张关联表）</h4>
       <table class="tbl">
         <thead><tr><th>表</th><th>作用</th></tr></thead>
         <tbody>
           <tr><td><code>accounts</code></td><td>真实账户 + <b>持仓科目</b> + 系统科目（nature 区分资产/负债/权益/收入/支出/fx）；持仓科目靠 <code>meta_data.holding</code> 识别</td></tr>
           <tr><td><code>transactions</code></td><td>流水主表，含 <code>deleted_at</code>/<code>reconciled_at</code> 轻量补列</td></tr>
           <tr><td><code>journal_entries</code> / <code>journal_lines</code></td><td>复式记账分录与借贷行</td></tr>
-          <tr><td><code>fx_rates</code></td><td>日表中间价，汇率唯一真相源</td></tr>
+          <tr><td><code>fx_rates</code></td><td>日表中间价（汇率与证券单价同表）；汇率的唯一出口，无日价时回退 <code>currencies.rate_micro</code></td></tr>
           <tr><td><code>period_closings</code></td><td>月末结账封存记录</td></tr>
-          <tr><td><code>currencies / groups / tags / parties</code></td><td>币种 / 分组 / 标签 / 交易对象基础目录</td></tr>
+          <tr><td><code>currencies / groups / tags / parties</code></td><td>标的 / 分组 / 标签 / 交易对象基础目录（<code>currencies</code> 表名未改，但语义已是「标的注册表」：货币只是 <code>kind=currency</code> 的那种）</td></tr>
+          <tr><td><code>instrument_kinds</code></td><td><b>标的类型目录</b>（<code>code</code> 自然主键，设置页可增删改）：取代了写死的 <code>SECURITY_KINDS</code>；「哪些类型算标的」只认 <code>balances.security_kinds()</code></td></tr>
         </tbody>
       </table>
     </div>
@@ -424,7 +428,7 @@
     <p class="lead">改动时务必遵守，违背任一条都曾导致静默退化或数据口径分叉。</p>
     <div class="guard"><b>金额</b>：最小单位整数存储；计算用 <code>Decimal</code>，出参经 <code>serializers.decimal_payload</code> 转浮点。误删该分支会让 <code>/api/fx-pnl</code> 金额变字符串。</div>
     <div class="guard"><b>职责</b>：业务逻辑只在后端；前端只渲染 + 必填校验 + 格式化。接口字段 camelCase（<code>alias_generator=to_camel</code>），前端不另做映射。</div>
-    <div class="guard"><b>汇率</b>：唯一真相源 = <code>fx_rates</code> 日表中间价；退回 <code>Currency.rate</code> 会静默口径分叉。</div>
+    <div class="guard"><b>汇率</b>：唯一出口 = <code>services/fx.py</code> 的 <code>fx_rates</code> 日表中间价（无日价时回退 <code>currencies.rate_micro</code> 建档价）；别在别处自己读建档价，也别拿没有日价的日期去查 —— 那次回退静默。</div>
     <div class="guard"><b>软删除</b>：统一 <code>deleted_at</code> + <code>BaseRepository.scope()</code>；裸 SQL 不吃 scope；<code>batch-purge</code> 才真删且不可逆。</div>
     <div class="guard"><b>余额</b>：唯一出口 = <code>services/balances.py</code>（含 up_to 历史口径）；净资产在其内部跳过系统科目。</div>
     <div class="guard"><b>持仓口径</b>：没有「证券账户」—— 持仓腿由后端按标的代码自动维护（<code>meta_data.holding</code>），不进账户列表 / 下拉；但<b>净资产 / 估值 / 科目树仍按全量账户算</b>，漏了会凭空少一块且不报错。「哪些算账户」的唯一出口 = <code>balances.exclude_holdings()</code>。</div>

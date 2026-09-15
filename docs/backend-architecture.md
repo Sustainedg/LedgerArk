@@ -135,7 +135,7 @@ GET /api/state
 | 3 | **多值关系用关联表**，不存 JSON 数组 | 保证两种库下都能高效筛选 |
 | 4 | **业务逻辑只在后端**：余额、账单周期、分期计划、统计聚合 | 前端只做渲染 + 表单必填校验 + 展示格式化 |
 | 5 | **接口字段一律 camelCase**，前端不做字段映射 | 与迁移前 `app.js` 的数据结构保持一致 |
-| 6 | **汇率只有一个真相源：`fx_service` 的 `fx_rates` 日表中间价** | 净资产、复式分录、汇兑损益、统计、前端都必须走 `mid_rate_micro`/`rate_map`/`rate_for`。任何一处退回 `Currency.rate`，就会「净资产算一个数、汇兑损益算另一个数」，且**静默不报错** |
+| 6 | **汇率只有一个出口：`services/fx.py` 的 `fx_rates` 日表中间价** | 净资产、复式分录、汇兑损益、统计、前端都必须走 `mid_rate_micro()` / `rate_map()` / `rate_for()`。唯一出口内部的取价顺序是「`fx_rates` 日价 → `currencies.rate_micro` 建档价」——**日价缺失时确实会回退建档价，这是设计而非缺陷**。真正的红线是：别在别处自己读 `currencies.rate_micro`，也别拿一个必然没有日价的日期（如 `OPENING_DATE`）去查中间价；那次回退是**静默**的，一退就变成「净资产算一个数、汇兑损益算另一个数」 |
 | 7 | **删除一律软删除**：置 `deleted_at` 时间戳进回收站，**不 `DELETE` 行**；唯一例外是回收站的「彻底删除」（`batch-purge`） | 过滤靠 `BaseRepository.scope()` 钩子（`TransactionRepository` 默认只返回 `deleted_at IS NULL`），新增读取路径自动生效；但**在 `repositories` 里手写 SQL 时钩子不生效，必须自己补 `deleted_at IS NULL`**。漏了不报错，只是已删除的流水重新参与余额与统计 |
 
 ### 复式记账与汇兑损益（一个易踩的横切点）
