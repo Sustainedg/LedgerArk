@@ -26,12 +26,14 @@ import pathlib
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urljoin
 
 BACKEND = pathlib.Path(__file__).resolve().parents[2] / "backend"
 CONFIG_SRC = BACKEND / "config.yaml"
@@ -121,6 +123,35 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def http_get(url: str, binary: bool = False, timeout=20):
+    """取原始响应：`(状态码, 头部字典, 正文)`。
+
+    与 `http_json` 的区别是它不假设正文是 JSON —— PWA 那几条要断言的正是
+    **响应头**（manifest 的 MIME、sw.js 的缓存指令）和**二进制正文**（PNG 图标）。
+    """
+    try:
+        with _OPENER.open(url, timeout=timeout) as resp:
+            raw = resp.read()
+            return resp.status, {k.lower(): v for k, v in resp.headers.items()}, \
+                raw if binary else raw.decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:  # noqa: F821
+        raw = exc.read()
+        return exc.code, {}, raw if binary else raw.decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001
+        return None, {}, b"" if binary else str(exc)
+
+
+def png_size(raw: bytes):
+    """只从 PNG 文件头（IHDR）读宽高。
+
+    「声明 512 实际是 180」这种情况浏览器一句话都不说，只是把图标拉糊，
+    所以图片尺寸必须**实测**。为此装 Pillow 不划算，PNG 头是定长的。
+    """
+    if not isinstance(raw, bytes) or len(raw) < 24 or raw[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return struct.unpack(">II", raw[16:24])
 
 
 def make_config(tmp: pathlib.Path, port: int) -> pathlib.Path:
@@ -971,6 +1002,165 @@ async def run(args) -> None:
 
             # 关掉弹窗，避免影响收尾
             await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
+
+            # ---- 7. PWA：应用清单 / Service Worker / 离线自举 ----
+            # 「支持 PWA」这件事的失败方式全部是**静默**的：浏览器不报错，
+            # 只是不给装（桌面图标不出现、或者装上没名字、或者断网后一片白）。
+            # 所以这里逐条钉死它的前提条件，而不是「打开看一眼像是能装」。
+            section("7. PWA（清单 / Service Worker / 离线自举）")
+
+            st, hdrs, body = http_get(base + "/manifest.webmanifest")
+            check("应用清单可访问", st == 200, f"{st} {body[:120]}")
+            check("清单的 MIME 是 application/manifest+json（否则浏览器不把它当清单解析）",
+                  hdrs.get("content-type", "").split(";")[0].strip() == "application/manifest+json",
+                  str(hdrs.get("content-type")))
+            man = json.loads(body) if st == 200 and body.strip().startswith("{") else {}
+            check("清单声明了名称 / 短名 / standalone（缺一样装机体验就退回成书签）",
+                  bool(man.get("name")) and bool(man.get("short_name"))
+                  and man.get("display") == "standalone",
+                  str({k: man.get(k) for k in ("name", "short_name", "display")}))
+            check("start_url 与 scope 自洽（同一目录，相对清单解析）",
+                  str(man.get("start_url", "")).startswith("./") and man.get("scope") == "./",
+                  f"start_url={man.get('start_url')} scope={man.get('scope')}")
+
+            icons = man.get("icons") or []
+            declared = {i.get("sizes") for i in icons}
+            check("图标齐 192 与 512，且带一张 maskable（Android 按系统形状裁切）",
+                  {"192x192", "512x512"} <= declared
+                  and any("maskable" in (i.get("purpose") or "") for i in icons),
+                  str([(i.get("src"), i.get("sizes"), i.get("purpose")) for i in icons]))
+
+            bad_icon = []
+            for ic in icons:
+                want = ic.get("sizes", "")
+                st_i, hdr_i, raw = http_get(urljoin(base + "/", ic["src"]), binary=True)
+                got = png_size(raw)
+                ok = st_i == 200 and hdr_i.get("content-type") == "image/png" \
+                    and got is not None and f"{got[0]}x{got[1]}" == want
+                if not ok:
+                    bad_icon.append(f"{ic.get('src')} 声明 {want} 实际 {got} ({st_i})")
+            check(f"{len(icons)} 张图标都可取，且实际像素与清单声明一致", not bad_icon,
+                  "；".join(bad_icon))
+
+            st, hdrs, body = http_get(base + "/sw.js")
+            check("Service Worker 脚本可访问", st == 200, f"{st}")
+            check("sw.js 带 no-cache 与 Service-Worker-Allowed: /（否则改了 SW 用户拿不到新版）",
+                  "no-cache" in hdrs.get("cache-control", "")
+                  and hdrs.get("service-worker-allowed") == "/",
+                  f"cache-control={hdrs.get('cache-control')} "
+                  f"allowed={hdrs.get('service-worker-allowed')}")
+
+            # 页面侧：注册、激活、预缓存、接管，一次性问清楚
+            # ⚠️ 这里必须带超时：`navigator.serviceWorker.ready` 在安装失败时**永远不 resolve**
+            #    （安装被拒 ⇒ worker 变 redundant ⇒ 没有 active ⇒ ready 悬着），
+            #    而 CDP 的 evaluate 会一直等 —— 不带超时的话整个测试挂死在这里，
+            #    既不报错也不退出，比失败还难查。
+            PWA_PROBE = """(async () => {
+              const out = {supported: 'serviceWorker' in navigator, secure: window.isSecureContext};
+              if (!out.supported) return JSON.stringify(out);
+              const reg = await navigator.serviceWorker.ready;   // 等到它激活
+              out.state = reg.active ? reg.active.state : '';
+              out.scope = reg.scope;
+              const keys = await caches.keys();
+              out.shells = keys.filter(k => k.startsWith('ledgerark-shell-'));
+              if (out.shells.length) {
+                const c = await caches.open(out.shells[0]);
+                const want = ['/index.html', '/css/style.css', '/js/app.js',
+                              '/manifest.webmanifest', '/icons/icon-192.png'];
+                out.missing = [];
+                for (const u of want) {
+                  const r = await c.match(u);
+                  if (!r || r.status !== 200) out.missing.push(u);
+                }
+              }
+              return JSON.stringify(out);
+            })()"""
+            try:
+                pwa = json.loads(await asyncio.wait_for(cdp.eval(PWA_PROBE), timeout=40))
+            except asyncio.TimeoutError:
+                pwa = {}
+                FAIL.append("Service Worker 激活 | 40s 内没等到 ready（安装多半被拒了，"
+                            "去 DevTools → Application → Service Workers 看状态）")
+            # 注意取值：ServiceWorker.state 的**终态是 'activated'**，不是 'active'
+            # （'active' 只是 registration.active 这个槽位的名字，两者容易混）
+            check("Service Worker 已注册并激活（页面在安全上下文里）",
+                  pwa.get("supported") and pwa.get("secure")
+                  and pwa.get("state") in ("activating", "activated"),
+                  str(pwa))
+            check("作用域覆盖整站", pwa.get("scope", "").rstrip("/") == base, str(pwa.get("scope")))
+            check("离线外壳已预缓存（index / 样式 / 入口脚本 / 清单 / 图标）",
+                  not pwa.get("missing"), str(pwa.get("missing")))
+            check("只保留当前版本一个外壳缓存（旧版本装一次删一次）",
+                  len(pwa.get("shells") or []) == 1, str(pwa.get("shells")))
+
+            controller = False
+            for _ in range(20):
+                controller = bool(await cdp.eval("!!navigator.serviceWorker.controller"))
+                if controller:
+                    break
+                await asyncio.sleep(0.3)
+            check("Service Worker 已接管当前页面（claim 生效，不用重开标签页）", controller)
+
+            # ---- 7b. 断网：拔掉后端，看它还能不能站起来 ----
+            # 这是「离线外壳」唯一诚实的验法：模拟断网（CDP 的网络模拟）骗不过 SW，
+            # 因为 SW 自己发的请求不受页面那次模拟影响。**把后端真的杀掉**。
+            if args.base or backend_proc is None:
+                print("  （--base 模式不接管后端进程，跳过离线自举三条）")
+            else:
+                backend_proc.kill()
+                backend_proc.wait(timeout=15)
+                backend_proc = None            # 已经收尸，别让 finally 再 terminate 一次
+                await asyncio.sleep(0.8)
+                dead, _ = http_json("GET", base + "/api/health")
+                check("后端已停（不然下面的「离线」是假象）", dead is None, str(dead))
+
+                offline_api = {}
+                try:
+                    offline_api = json.loads(await asyncio.wait_for(cdp.eval("""(async () => {
+                      const r = await fetch('/api/meta');
+                      return JSON.stringify({status: r.status, body: (await r.text()).slice(0, 160)});
+                    })()"""), timeout=20))
+                except asyncio.TimeoutError:
+                    pass                                  # 落到下面那条断言去报错
+                check("离线时 /api 由 Service Worker 兜住：503 + 一句人话（而不是网络异常）",
+                      offline_api.get("status") == 503 and "离线" in offline_api.get("body", ""),
+                      str(offline_api) or "20s 内 fetch('/api/meta') 没有结果")
+
+                await cdp.cmd("Page.reload", {})       # 整文档重载：必须走 SW 的导航兜底
+                shell = {}
+                deadline = time.time() + 25
+                while time.time() < deadline:
+                    await asyncio.sleep(0.4)
+                    try:
+                        raw = await asyncio.wait_for(cdp.eval("""JSON.stringify((() => {
+                          const v = document.querySelector('#view');
+                          const logo = document.querySelector('.brand-logo');
+                          const empty = v ? v.querySelector(':scope > .empty') : null;
+                          const cs = logo ? getComputedStyle(logo) : null;
+                          return {
+                            title: document.title,
+                            brand: (document.querySelector('.brand-name') || {}).textContent || '',
+                            radius: cs ? cs.borderRadius : '',
+                            grad: cs ? cs.backgroundImage.includes('gradient') : false,
+                            empty: empty ? empty.textContent.trim().slice(0, 80) : '',
+                          };
+                        })())"""), timeout=10)
+                    except asyncio.TimeoutError:
+                        continue
+                    try:
+                        shell = json.loads(raw) if raw else {}
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if shell.get("empty"):
+                        break
+                check("后端全停，页面仍从缓存自举出外壳（index.html 来自 Service Worker）",
+                      shell.get("title") == "LedgerArk" and shell.get("brand") == "LedgerArk",
+                      str(shell)[:160])
+                check("样式表来自缓存（.brand-logo 的圆角与渐变真的生效了）",
+                      shell.get("radius") == "12px" and shell.get("grad"), str(shell)[:160])
+                check("JS 模块全部来自缓存（走到「无法连接后端服务」才说明 app.js 跑起来了）",
+                      "无法连接后端服务" in shell.get("empty", ""), str(shell)[:160])
+
     finally:
         for proc in (chrome_proc, backend_proc):
             if proc:

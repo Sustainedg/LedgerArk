@@ -1,0 +1,39 @@
+{
+  "id": "/",
+  "name": "LedgerArk · 多币种记账",
+  "short_name": "LedgerArk",
+  "description": "多币种 · 复式记账 · 自托管的个人财务系统。余额由分录反推，账目天然自洽。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#4f6ef7",
+  "background_color": "#f4f6fb",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "记一笔（流水）",
+      "short_name": "流水",
+      "url": "./#/tx",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "总览",
+      "short_name": "总览",
+      "url": "./#/dashboard",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "持仓",
+      "short_name": "持仓",
+      "url": "./#/positions",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

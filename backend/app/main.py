@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .core.config import settings
@@ -163,7 +164,42 @@ def api_root() -> dict:
 # ------------------------------------------------------------------
 # 静态前端（放在最后，避免抢占 /api 前缀）
 # ------------------------------------------------------------------
+# ⚠️ 下面两条 PWA 路由必须注册在 `app.mount("/")` **之前**：Starlette 按注册顺序
+# 匹配路由，挂在根上的 StaticFiles 会把后注册的路径一并吞掉。
+# 两者都 `include_in_schema=False` —— 它们不是接口，也不该让
+# `routers/README.md` 里那个「接口总览（路径 57 条 / 操作 82 个）」的实测值漂移。
 if settings.serve_static and settings.frontend_dir.exists():
+    # StaticFiles 认不出 .webmanifest（Python 的 mimetypes 表里没有这个后缀），
+    # 默认会发成 application/octet-stream —— 浏览器据此拒绝把它当应用清单解析，
+    # 表现为「图标能进桌面，但装不上 / 装完没有名字」。
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+    def _frontend_file(name: str, media_type: str, headers: dict | None = None):
+        path = settings.frontend_dir / name
+        if not path.exists():
+            raise HTTPException(status_code=404, detail=f"缺少前端资源：{name}")
+        return FileResponse(path, media_type=media_type, headers=headers or {})
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def pwa_manifest():
+        """Web App Manifest（「添加到主屏幕」用的那份声明）。"""
+        return _frontend_file("manifest.webmanifest", "application/manifest+json")
+
+    @app.get("/sw.js", include_in_schema=False)
+    def pwa_service_worker():
+        """Service Worker 脚本。
+
+        `Cache-Control: no-cache` —— 浏览器查更新时本来就会绕过 HTTP 缓存，
+        但中间有代理 / 反向缓存时不一定，显式声明更保险；
+        `Service-Worker-Allowed: /` —— 把作用域钉在根路径，别人挪动这个文件时
+        不会静默缩小作用域（脚本不在根下时，作用域会退到它所在目录）。
+        """
+        return _frontend_file(
+            "sw.js",
+            "text/javascript",
+            {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+        )
+
     app.mount(
         "/",
         StaticFiles(directory=str(settings.frontend_dir), html=True),

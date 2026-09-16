@@ -10,9 +10,12 @@
 
 ```
 index.html            骨架 + 一个 <script type="module">
+manifest.webmanifest  PWA 清单：「装到桌面」的声明（纯数据，无逻辑）
+sw.js                 Service Worker：离线缓存策略只写在这一个文件里
+icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 43 个模块
+js/                   共 44 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作表：`data-act` → 处理函数（69 条）
   registry.js         视图注册表：取数 + 渲染
@@ -23,6 +26,7 @@ js/                   共 43 个模块
     catalog.js        视图目录：一级菜单 / 设置标签（纯数据）
     router.js         hash 子链接路由（含视图路由表）
     render-hook.js    渲染钩子：打破「底层要触发重绘」的循环依赖
+    pwa.js            注册 Service Worker / 更新与离线提示（只接线，不发请求）
     dom.js format.js image.js notify.js modal.js theme.js
   ui/                 跨视图复用的展示片段
     charts.js tx-common.js form-controls.js selection.js
@@ -80,6 +84,21 @@ app → registry / actions → views → forms → ui → core
 | 视图要带 URL 参数 | `core/router.js` 的 `VIEW_ROUTES` 加一项 —— **encode 与 decode 写在同一个对象里** |
 | 加一个按钮动作 | `actions.js` 的表里加一行 |
 | 加一个状态字段 | `core/store.js`（变量 + setter） |
+| 改图标 | 改 `icons/*.svg` 后**必须重跑** `node icons/render-icons.cjs`（PNG 不会自己跟着变） |
+| 让某个文件离线可用 | `sw.js` 的 `SHELL`，并把 `VERSION` 加一 |
+
+## PWA 与离线
+
+装上之后是 standalone 窗口；**离线只能打开外壳，读不到数据**（`/api` 永远走网络）。
+三条容易写反的纪律：
+
+- 静态资源是**网络优先**（不是 stale-while-revalidate）：否则「改完代码刷新一次还是旧的」；
+- `/api/**` **永不进缓存**：账目宁可报错，也不能给一份说不清是哪天的快照；
+- 新增视图不用管缓存 —— 前端没有动态 `import()`，`registry.js` 全量静态引入，
+  一次在线访问就等于把整张模块图预热好了。
+
+细节（含图标怎么再生成、后端要配合的两个响应头、更新流程）见
+[docs/说明文档/PWA 与离线策略.md](../docs/说明文档/PWA%20与离线策略.md)。
 
 ## 记一笔弹窗（`forms/tx-form.js`）
 
@@ -111,9 +130,13 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 买卖金额自动算 / 切主题 / 点账户进对账 / 点设置标签）、**新增科目的性质 tab 动线**（五个
 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、换到「支出」后资金字段是否整块收起、
 标题是否跟着变成「新增分类」、保存后是否成为正式分类），外加一条**静态校验**——模板里用到的
-`data-act` 必须在动作表里有对应项（浏览器点不到全部 65 个动作，全靠这条兜底）。
+`data-act` 必须在动作表里有对应项（浏览器点不到全部 69 个动作，全靠这条兜底）。
 
-预期输出结尾：`通过 165 项 / 失败 0 项` → `全部通过 ✅`。
+最后一段是 **PWA**：清单与 `sw.js` 的响应头、图标的真实像素、Service Worker 激活与预缓存，
+以及**把后端进程杀掉之后页面还能不能从缓存自举**。⚠️ 那一段必须真的杀进程 ——
+用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
+
+预期输出结尾：`通过 183 项 / 失败 0 项` → `全部通过 ✅`。
 
 自起模式每轮换全新临时目录；回环请求一律绕代理（环境里的 `HTTP_PROXY` 会把 127.0.0.1 也代理掉）。
 
@@ -121,3 +144,7 @@ tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、换�
 
 `file://` 直接打开 `index.html` 会因 CORS 无法加载 ES Module —— 必须经后端托管
 （或其它 HTTP 静态服务）。部署时前后端分离的话，设 `window.LEDGER_API_BASE`。
+
+> 前后端分离部署时，`/api` 就不在前端同源下了：Service Worker 只管同源请求，
+> 那条「离线时返回 503 + 人话」的兜底不生效，会退回 `api.js` 自己的
+> 「无法连接后端服务」（提示措辞不同，功能一样）。离线外壳不受影响。

@@ -1,0 +1,27 @@
+<!-- LedgerArk 图标源文件（浏览器标签页 / PWA "any" 图标）。
+     只写 viewBox、不写 width/height：这样它既是可缩放的 favicon，
+     也是「按视口大小光栅化出 192/512 PNG」的渲染源（见 docs/说明文档/PWA 与离线策略.md）。
+     配色与 frontend/css/style.css 里 .brand-logo 用的那条渐变同源：#4f6ef7 → #7e51e8。
+
+     注意：XML 注释里不能出现连续两个减号（连 CSS 变量名都要写成 accent-grad 这样），
+     否则 Chrome 不报错、直接把整页换成解析错误提示 —— 光栅化出来的「图标」就是那张错误页。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f6ef7"/>
+      <stop offset="1" stop-color="#7e51e8"/>
+    </linearGradient>
+    <!-- 与 .brand-logo::after 同一套高光：光源在左上，避免整块死板的纯渐变 -->
+    <radialGradient id="gloss" cx="0.3" cy="0.2" r="0.72">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" fill="url(#brand)"/>
+  <rect width="512" height="512" rx="120" fill="url(#gloss)"/>
+  <rect x="3" y="3" width="506" height="506" rx="118" fill="none"
+        stroke="#ffffff" stroke-opacity="0.22" stroke-width="6"/>
+  <text x="256" y="256" text-anchor="middle" dominant-baseline="central"
+        font-family="'Microsoft YaHei','PingFang SC','Hiragino Sans GB','Noto Sans CJK SC',sans-serif"
+        font-size="258" font-weight="800" fill="#ffffff">记</text>
+</svg>

@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 43 模块 | SQLite ⇄ PostgreSQL | 后端 675 + 前端 165 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 44 模块 | SQLite ⇄ PostgreSQL | 后端 675 + 前端 183 断言 |
 
 <br>
 
@@ -125,6 +125,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 📊 | **统计分析** | 收支趋势、分类占比、净资产曲线 |
 | 🔒 | **月末结账** | 封存账期防止回溯修改，损益自动结转 |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
+| 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
 侧栏 **8 个一级菜单**（总览 / 账户 / 持仓 / 流水 / 汇兑 / 分期 / 统计 / 设置），设置页 **8 个标签**。
 
@@ -151,12 +152,15 @@ LedgerArk/
 │   └── tests/              接口级冒烟测试（675 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
+│   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
+│   ├── sw.js                Service Worker：离线外壳缓存策略
+│   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 43 个模块，按 core / ui / views / forms 分层
-│   │   ├── app.js          入口（124 行）
+│   ├── js/                 44 个模块，按 core / ui / views / forms 分层
+│   │   ├── app.js          入口（128 行）
 │   │   ├── actions.js      动作表（69 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，165 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，183 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
@@ -233,6 +237,7 @@ python frontend/tests/e2e_test.py                        # 预期：165 项 / 0 
 | `docs/说明文档/后端架构.md` | 后端架构总览 |
 | `docs/说明文档/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
 | `docs/说明文档/前端架构.md` | 前端分层架构 |
+| `docs/说明文档/PWA 与离线策略.md` | **PWA**：应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | `docs/说明文档/标的与持仓模型.md` | 统一标的 / 持仓模型 |
 | `docs/说明文档/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
 | `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读） |

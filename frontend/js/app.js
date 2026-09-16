@@ -5,6 +5,7 @@ import { API } from './core/api.js';
 import { $, escapeHtml, num } from './core/dom.js';
 import { compressImage } from './core/image.js';
 import { handleError, toast } from './core/notify.js';
+import { initPWA } from './core/pwa.js';
 import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
 import { loadState, reload } from './core/session.js';
@@ -93,6 +94,9 @@ document.addEventListener('DOMContentLoaded', () => {
  * ============================================================ */
 export async function init() {
   const footApi = $('#foot-api');
+  // 排在最前面：即使后端没起（离线冷启动），也希望 Service Worker 已经注册上，
+  // 否则「打开就是白屏 + 无法连接后端」时连缓存外壳都用不上
+  initPWA();
   try {
     setMETA(await API.meta());
     const info = await API.dbInfo().catch(() => null);

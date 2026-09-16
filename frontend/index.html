@@ -3,8 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- theme-color 会被 core/theme.js 的 applyAccent() 改成当前主题色，这里只是首屏兜底 -->
 <meta name="theme-color" content="#4f6ef7">
 <title>LedgerArk</title>
+
+<!-- PWA：装到桌面后以 standalone 打开；图标源文件与再生成方式见 icons/ 与 docs/说明文档/PWA 与离线策略.md -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LedgerArk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
