@@ -30,9 +30,9 @@
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "持仓",
-      "short_name": "持仓",
-      "url": "./#/positions",
+      "name": "投资",
+      "short_name": "投资",
+      "url": "./#/investment",
       "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

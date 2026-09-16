@@ -16,11 +16,15 @@ app/
 ├── services/          # ⑤ 服务层：编排仓储与领域
 ├── schemas/           # ⑥ 契约层：请求体校验
 ├── routers/           # ⑦ 接口层：HTTP 路由
-└── modules/           # ⑧ 功能模块层（个人记账场景专属，依赖单向指向核心层）
-    └── personal/      # 个人记账模块（分期、对账、统计、分类树）
-        ├── README.md  # 本层职责边界 / 文件清单 / 常见改动
-        ├── domain/    # 个人专属纯函数（analytics、installments、reconciliation、catalog）
-        └── services/  # 个人专属服务（ledger、state、seed）
+└── modules/           # ⑧ 功能模块层（场景专属，依赖单向指向核心层）
+    ├── personal/      # 个人记账模块（分期、对账、统计、分类树）
+    │   ├── README.md  # 本层职责边界 / 文件清单 / 常见改动
+    │   ├── domain/    # 个人专属纯函数（analytics、installments、reconciliation、catalog）
+    │   └── services/  # 个人专属服务（ledger、state、seed）
+    └── investment/    # 投资模块（**可关停**：`config.yaml` 的 `modules.investment`）
+        ├── README.md  # 范围判定 / 恒等式 / 四道闸关停演练
+        ├── domain/    # scope（范围派生）、returns（资金流分类 + 收益率）
+        └── services/  # state（投资读模型汇总）
 ```
 
 > **个人模块没有自己的 `routers/`。** 分期 / 对账 / 统计的路由都在核心 `app/routers/`
@@ -29,7 +33,12 @@ app/
 > 一个没有任何内容的包只会让人以为「这里本该有东西」。
 > 将来要真做「模块自带路由」，请连 `main.py` 的挂载方式一起改。
 >
-> 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md)。
+> 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md) 与
+> [modules/investment/README.md](modules/investment/README.md)。
+>
+> ⚠️ 两个功能模块之间**不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
+> 见 [模块化架构.md](../../docs/%E8%AF%B4%E6%98%8E%E6%96%87%E6%A1%A3/%E6%A8%A1%E5%9D%97%E5%8C%96%E6%9E%B6%E6%9E%84.md) §6.2）。
+> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块照常工作，反之亦然。
 
 分层模型与依赖方向见 [../../docs/说明文档/后端架构.md](../../docs/说明文档/后端架构.md)。
 

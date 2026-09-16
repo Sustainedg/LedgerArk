@@ -166,10 +166,23 @@ def truth_capability_fields() -> int:
 
 
 def truth_contract_packages() -> int:
-    """setup.cfg 里 contract 的 `source_modules` 包数。"""
+    """`core-no-modules` 契约 `source_modules` 里的**核心层包数**（文档里那个「6」）。
+
+    只数 `app.<一层>` 形式，并且**只扫这一条契约**。
+    `modules-no-cross` 契约的源码是 `app.modules.personal` 这种**两层包**，故意不计入 ——
+    「核心六层必须逐个列全」与「功能模块之间互不依赖」是两件事，混进同一个数里，
+    将来加一个功能模块就会让这个 6 无故漂移，而它跟文档里那句话毫无关系。
+    """
     src = read("backend/setup.cfg")
-    contracts = re.findall(r"source_modules =\n((?:    app\.\w+\n)+)", src)
-    return sum(len(re.findall(r"^    app\.\w+", block, re.M)) for block in contracts)
+    m = re.search(r"\[importlinter:contract:core-no-modules\](.*?)(?=\n\[|\Z)", src, re.S)
+    if not m:
+        raise ValueError("setup.cfg 里找不到 core-no-modules 契约（改名了？同步本函数与文档）")
+    # 只数 ``source_modules`` 那一段：同一节里还有 ``forbidden_modules = app.modules``，
+    # 把两者一起数会得到 7 —— 而文档那句「这 6 个包必须逐个列全」说的是源端。
+    block = re.search(r"source_modules =\n((?:    app\.\w+\n?)+)", m.group(1))
+    if not block:
+        raise ValueError("core-no-modules 契约里找不到 source_modules（格式变了？）")
+    return len(re.findall(r"^    app\.\w+$", block.group(1), re.M))
 
 
 def truth_app_js_lines() -> int:
@@ -207,32 +220,32 @@ def doc_single(rel: str, pattern: str, label: str):
 
 CHECKS = [
     # (标题, 期望值, 代码事实, 文档声明)
-    ("接口路径数", 57, None,
+    ("接口路径数", 58, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 82, None,
+    ("接口操作数", 83, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
-    ("后端冒烟断言数", 675, None,
+    ("后端冒烟断言数", 739, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
-    ("前端 e2e 断言数", 183, None,
+    ("前端 e2e 断言数", 207, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
 
-    ("前端 js 模块数（frontend）", 44, truth_js_modules,
+    ("前端 js 模块数（frontend）", 51, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 44, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 51, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 44, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 51, truth_js_modules,
      doc_single("docs/说明文档/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 69, truth_actions,
+    ("动作表条目数（根 README）", 72, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 69, truth_actions,
+    ("动作表条目数（frontend）", 72, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
-    ("store 可变全局数", 24, truth_store_globals,
+    ("store 可变全局数", 25, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "可变全局数")),
     ("store 可变容器数", 7, truth_store_containers,
      doc_single("frontend/README.md", r"个可变全局 \+ (\d+) 个可变容器", "可变容器数")),
-    ("store setter 数", 22, truth_store_setters,
+    ("store setter 数", 23, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter\*\*", "setter 数")),
 
     ("数据表数", 14, truth_tables,
@@ -242,7 +255,7 @@ CHECKS = [
     ("仓储数", 13, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"(\d+) 个具体仓储", "仓储数")),
 
-    ("get_singleton 调用点", 21, truth_get_singleton,
+    ("get_singleton 调用点", 22, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"全项目 \*\*(\d+) 处调用\*\*",
                 "get_singleton 调用点")),
     ("parse_date 调用点", 9, truth_parse_date,
@@ -260,22 +273,22 @@ CHECKS = [
     # ---- 根 README 与可视化架构图：同一批事实的第二、第三处抄写点 ----
     # 这两处以前完全没人管：根 README 一度同时写着 42 与 44 个模块，
     # 而 `前后端架构图.html` 抄了 12 处旧值且不在 `.md` 扫描范围内，所以烂得最久。
-    ("前端 js 模块数（根 README）", 44, truth_js_modules,
+    ("前端 js 模块数（根 README）", 51, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
     ("app.js 行数（根 README）", 128, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
-    ("接口路径数（根 README）", 57, None,
+    ("接口路径数（根 README）", 58, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
-    ("接口操作数（根 README）", 82, None,
+    ("接口操作数（根 README）", 83, None,
      doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
 
-    ("前端 js 模块数（架构图）", 44, truth_js_modules,
+    ("前端 js 模块数（架构图）", 51, truth_js_modules,
      doc_single("前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数")),
     ("app.js 行数（架构图）", 128, truth_app_js_lines,
      doc_single("前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数")),
-    ("接口路径数（架构图）", 57, None,
+    ("接口路径数（架构图）", 58, None,
      doc_single("前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数")),
-    ("接口操作数（架构图）", 82, None,
+    ("接口操作数（架构图）", 83, None,
      doc_single("前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数")),
 
     # ---- 分层 / 目录数 ----
@@ -285,13 +298,13 @@ CHECKS = [
      doc_single("docs/说明文档/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
-    ("store 可变全局数（前端架构）", 24, truth_store_globals,
+    ("store 可变全局数（前端架构）", 25, truth_store_globals,
      doc_single("docs/说明文档/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 7, truth_store_containers,
      doc_single("docs/说明文档/前端架构.md",
                 r"\d+ 个可变全局 \+ (\d+) 个可变容器", "前端架构可变容器")),
-    ("store 可变全局数（前端架构 · 状态收口）", 24, truth_store_globals,
+    ("store 可变全局数（前端架构 · 状态收口）", 25, truth_store_globals,
      doc_single("docs/说明文档/前端架构.md", r"(\d+) 个可变全局收在", "前端架构 store 收口")),
 
     # ---- 个人侧分类预设 ----
@@ -308,8 +321,11 @@ CHECKS = [
 # 逐个加正则是维护噩梦。**清一遍 + 禁止回流**比逐处断言更耐用。
 # ----------------------------------------------------------------------
 FORBIDDEN = [
-    ("前后端架构图.html", r"42 个 JS 模块|· 42 模块|拆成(?:了)? 42 个模块|← 42 个模块", "旧模块数 42"),
-    ("前后端架构图.html", r"56 接口路径|56 路径|81 操作", "旧接口计数 56 / 81"),
+    ("前后端架构图.html",
+     r"4[24] 个 JS 模块|· 4[24] 模块|拆成(?:了)? 4[24] 个模块|← 4[24] 个模块|└── js/  ← 4[24] 个模块",
+     "旧模块数 42 / 44"),
+    ("前后端架构图.html", r"56 接口路径|56 路径|81 操作|57 接口路径|57 路径|82 操作",
+     "旧接口计数 56/81 与 57/82"),
     ("前后端架构图.html", r"124 行", "旧 app.js 行数 124"),
     ("前后端架构图.html", r"126 项", "旧 e2e 断言数 126"),
     ("前后端架构图.html", r"6[45] 条", "旧动作表条数 64 / 65"),
@@ -317,12 +333,19 @@ FORBIDDEN = [
     ("前后端架构图.html", r"350 行", "旧 if 链行数 350"),
     ("前后端架构图.html", r"22 个(?:可变)?全局|8 个可变容器", "旧 store 全局数 22 + 容器 8"),
 
-    ("README.md", r"42 个模块|56 路径|81 操作|165 项|651 条", "旧计数"),
+    ("README.md",
+     r"4[24] 个?模块|56 路径|81 操作|57 路径|82 操作|165 项|651 条|675 项|726 项|69 条|183 项",
+     "旧计数"),
 
-    ("docs/说明文档/前端架构.md", r"22 个可变全局|754 行|350 行", "旧计数"),
+    ("docs/说明文档/前端架构.md", r"2[24] 个可变全局|754 行|350 行", "旧计数"),
     ("docs/说明文档/分类与账户统一模型.md", r"23 个分类预设", "旧分类预设数"),
     ("docs/说明文档/后端架构.md", r"七个是功能层|八个单元", "旧分层单元数"),
     ("docs/README.md", r"4575", "旧 legacy 行数 4575"),
+    ("docs/README.md", r"\|\s*`#/positions`\s*\|", "旧「持仓」页路由行（已改为 #/investment）"),
+
+    ("docs/说明文档/后端架构.md", r"持仓页|「持仓」页", "旧「持仓」页名（已改为投资页）"),
+
+    ("frontend/manifest.webmanifest", r"#/positions", "旧 PWA 快捷方式地址（已改为 #/investment）"),
 
     ("backend/app/README.md", r"分成 7 个目录", "旧目录数 7"),
 ]
@@ -354,8 +377,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 57, f"实测 {paths}，文档写 57")
-    check("OpenAPI 操作数", ops == 82, f"实测 {ops}，文档写 82")
+    check("OpenAPI 路径数", paths == 58, f"实测 {paths}，文档写 58")
+    check("OpenAPI 操作数", ops == 83, f"实测 {ops}，文档写 83")
 
 
 def check_forbidden() -> None:

@@ -64,6 +64,16 @@ _DEFAULTS: dict[str, Any] = {
         "cors_origins": ["*"],
         "serve_static": True,
     },
+    #: 功能模块开关。关掉某个模块 ⇒ 它的路由**根本不注册**（不是运行时返回 404），
+    #: 前端也不渲染入口、不注册视图。改这里**必须重启后端**
+    #: —— 与 ``database.driver`` 同一条规矩，因为路由装配发生在启动期。
+    #:
+    #: **缺省全开**：老配置文件里没有 ``modules`` 这一段时，模块照常启用。
+    #: 缺省写成 False 是最危险的一种写法 —— 老用户升级后模块凭空消失，
+    #: 而账本数据还在，只会以为程序坏了。
+    "modules": {
+        "investment": True,
+    },
 }
 
 
@@ -128,6 +138,15 @@ class Settings:
         port = _env_int("LEDGER_PORT")
         if port:
             merged["server"]["port"] = port
+
+        # 功能模块开关：``LEDGER_MODULES_INVESTMENT=false``。
+        # 存在的意义是「起一个关停态实例」不需要新的机制 —— 临时实例 / e2e 直接用
+        # 环境变量就能验证「模块关干净了没有」，不必去改配置文件。
+        modules_cfg = merged.setdefault("modules", {})
+        for name in {*_DEFAULTS["modules"], *modules_cfg}:
+            flag = _env_bool(f"LEDGER_MODULES_{name.upper()}")
+            if flag is not None:
+                modules_cfg[name] = flag
 
         return cls(
             raw=merged,
@@ -242,6 +261,16 @@ class Settings:
     def serve_static(self) -> bool:
         return bool(self.server.get("serve_static", True))
 
+    # ---------- 功能模块 ----------
+    def module_enabled(self, name: str) -> bool:
+        """功能模块是否启用（``config.yaml`` 的 ``modules`` 段）。
+
+        **缺省 True**：文件里没有 ``modules`` 段、或没有这个模块的键时，模块照常
+        启用 —— 见 ``_DEFAULTS`` 里的说明（缺省写成 False 会让老用户升级后
+        模块凭空消失，而账本数据还在，只会以为程序坏了）。
+        """
+        return bool((self.raw.get("modules") or {}).get(name, True))
+
     @property
     def frontend_dir(self) -> Path:
         return PROJECT_DIR / "frontend"
@@ -350,3 +379,16 @@ def write_driver(driver: str, path: Path | None = None) -> Path:
 
 
 settings = Settings.load()
+
+
+def modules_enabled(name: str) -> bool:
+    """``settings.module_enabled`` 的模块级快捷方式 —— 路由装配处读它。
+
+    ⚠️ 得到的值在**整个进程生命周期内不变**：路由装配发生在启动期
+    （``main.py`` 里那个静态元组），所以改 ``config.yaml`` 必须重启才生效，
+    与 ``database.driver`` 是同一条规矩。
+
+    关停一个模块要**四道闸同时落**（后端不注册路由 / 菜单不渲染 /
+    路由 ``guard`` 回退 / 设置标签不出现），这里只是其中的第一道。
+    """
+    return settings.module_enabled(name)

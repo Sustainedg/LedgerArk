@@ -7,9 +7,12 @@
 export const VIEWS = [
   { v: 'dashboard', lbl: '总览', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   { v: 'accounts', lbl: '账户', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
-  /* 持仓独立成页：买卖之后承载数量与成本的那些科目由后端按标的自动维护，
-     不进账户页也不进账户下拉 —— 持仓必须有自己的落点，否则买完就无处可看。 */
-  { v: 'positions', lbl: '持仓', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
+  /* 投资：**取代**原来的「持仓」页。差别不只是改名 —— 它按「设置里选中的分组」
+     圈定一个范围，只有范围内的账户与经由它们买入的标的才进来，并在这一个页面里
+     同时给出 现金 / 投资分析 / 收益率 / 已实现 / 待实现 五个视角。
+     ⚠️ 这是一个**可关停模块**：`meta.modules.investment` 为假时菜单不渲染、
+     路由由 `guard` 退回总览、设置标签也不出现（四道闸，缺一就是半关停）。 */
+  { v: 'investment', lbl: '投资', module: 'investment', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
   { v: 'tx', lbl: '流水', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
   { v: 'fx', lbl: '汇兑', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
   /* 「对账」不再是左侧一级菜单：对账天然属于**某一个账户**（账单周期、期初期末、
@@ -40,6 +43,9 @@ export const SETTINGS_TABS = [
   { t: 'appearance', lbl: '外观', grp: 'config' },
   { t: 'currency', lbl: '币种与汇率', grp: 'config' },
   { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
+  /* 投资范围：选哪些分组进投资模块。**模块关停时这个标签不出现** ——
+     关了还留一个改不了任何东西的标签，只会让人以为配置丢了。 */
+  { t: 'investment', lbl: '投资', grp: 'config', module: 'investment' },
   { t: 'data', lbl: '数据管理', grp: 'config' },
   { t: 'database', lbl: '数据库', grp: 'config' },
   { t: 'closing', lbl: '月末结账', grp: 'ledger' },
@@ -50,6 +56,29 @@ export const SETTINGS_TABS = [
 export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
 
 /* ------------------------------------------------------------
+ * 投资模块的 6 个子标签
+ * ------------------------------------------------------------
+ * 子标签走**子路径**（#/investment/returns），与设置标签同一套做法：
+ * 可收藏、可分享、刷新可复现（编解码写在 router.js 的 VIEW_ROUTES 里）。
+ *
+ * 顺序即界面顺序，也是「默认标签」= 第一项（持仓数据）。
+ * ------------------------------------------------------------ */
+export const INVESTMENT_TABS = [
+  { t: 'positions', lbl: '持仓数据' },
+  { t: 'cash', lbl: '现金' },
+  { t: 'analysis', lbl: '投资分析' },
+  { t: 'returns', lbl: '收益率统计' },
+  { t: 'realized', lbl: '已实现损益' },
+  /* 「待实现损益」= 还拿在手上、没卖掉的那部分浮动盈亏。措辞与「已实现」并列，
+     界面上仍会补一个「浮动」的副标注 —— 只写「待实现」用户会以为是「还没到账的钱」。 */
+  { t: 'unrealized', lbl: '待实现损益（浮动）' },
+];
+
+export const INVESTMENT_TAB_KEYS = INVESTMENT_TABS.map(x => x.t);
+
+export const investTabLabel = t => (INVESTMENT_TABS.find(x => x.t === t) || {}).lbl || '';
+
+/* ------------------------------------------------------------
  * 5.1 视图路由：每个视图一个「子链接」
  * ------------------------------------------------------------
  * 单页应用默认只有一个 URL —— 刷新必然回到初始视图，链接也没法分享。
@@ -57,7 +86,7 @@ export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).
  *
  *   #/dashboard                        总览
  *   #/accounts                         账户（只列资金账户）
- *   #/positions                        持仓（按标的聚合，后端自动维护的持仓科目）
+ *   #/investment/returns               投资（子标签走子路径；#/positions 是它的老地址，自动跳过来）
  *   #/tx?accountId=acc_xxx&page=2      流水（筛选条件跟着链接走）
  *   #/fx?period=year                   汇兑（周期段落）
  *   #/installments                     分期
@@ -83,5 +112,20 @@ export const pickOne = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
 export const PERIODS = ['month', '3m', 'year', 'all'];
 
 export const isView = v => VIEWS.some(x => x.v === v);
+
+/**
+ * 改名后留下的老路由别名 —— **收藏夹 / 聊天记录里的旧链接全靠它**。
+ *
+ * 少了这层映射，用户点开旧链接会掉到总览（`isView('positions')` 为假 ⇒ 默认视图），
+ * 表现为「收藏突然失效」，而代码里没有任何报错。
+ */
+export const VIEW_ALIASES = { positions: 'investment' };
+
+/** 把可能是旧名字的视图名归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
+export const canonicalView = v => (isView(v) ? v : (VIEW_ALIASES[v] || ''));
+
+/** 视图 / 设置标签若标注了 `module`，则只有该模块开启时才渲染。
+ *  判据函数放在 store.js（`moduleEnabled`）—— 本文件保持「纯数据、无依赖」。 */
+export const moduleOf = item => item.module || '';
 
 /** 流水页的「无筛选」基线。裸链接（#/tx）与「重置筛选」共用，避免两处漂移。 */

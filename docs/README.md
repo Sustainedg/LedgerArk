@@ -81,6 +81,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | 文档 | 内容 |
 | --- | --- |
 | [归档/文档审查报告.md](归档/文档审查报告.md) | 2026-09-16 的文档与代码一致性审查（实测基线、问题清单、可复现命令）。**一次性快照**：里面的路径与计数反映的是当时的目录结构 |
+| [归档/投资模块设计.md](归档/投资模块设计.md) | 2026-09-16「持仓 → 投资」改造的**设计稿**（范围判定 / 归属规则 `any` / 资金流分类表 / 恒等式 / 四道闸关停 / Q1–Q10 决策）。**已实施** ⇒ 它是一份**快照**，里面的计数（接口 57/82、js 44 等）是设计当时的值，别照抄；现行约定看 [`backend/app/modules/investment/README.md`](../backend/app/modules/investment/README.md) |
 | [归档/功能层文档审查报告.md](归档/功能层文档审查报告.md) | 2026-09-16 的**逐层**复查：9 个功能层 README 的职责边界 / 文件清单 / 符号归属 / 计数逐条实测对撞。**一次性快照**；**附录 D 是同日落地的修正记录**（改了哪些文件、`check_doc_counts` 怎么从 38 项扩到 76 项） |
 
 ---
@@ -96,7 +97,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（44 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（51 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -116,7 +117,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | --- | --- |
 | `#/dashboard` | 总览 |
 | `#/accounts` | 账户（**只列资金账户**；持仓科目不在其中） |
-| `#/positions` | 持仓（**按标的聚合的独立页**：数量 / 均价 / 现价 / 成本 / 市值 / 未实现 / 已实现；类型筛选是视图内软状态，不入链接） |
+| `#/investment/<子标签>` | 投资（**取代原「持仓」页**）：按设置里选中的分组圈定范围，六个子标签 = 持仓数据 / 现金 / 投资分析 / 收益率统计 / 已实现损益 / 待实现损益。`#/positions` 是它的旧地址，由 `VIEW_ALIASES` 归一过来；**模块可关停**，关停时退总览 |
 | `#/tx?type=&accountId=&tagIds=&partyId=&currency=&category=&q=&from=&to=&page=` | 流水（筛选与翻页随链接走） |
 | `#/fx?period=month\|3m\|year\|all` | 汇兑 |
 | `#/installments` | 分期 |

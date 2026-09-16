@@ -450,6 +450,13 @@ class SettingsPatch(PatchModel):
     settlement_rate_source: str | None = Field(default=None, max_length=16)
     #: 持仓成本结转方法；改动会触发分录重建（历史卖出的结转成本随之重算）
     cost_method: CostMethod | None = None
+    #: 纳入投资模块（``modules/investment``）的账户分组 id 列表。**三态**：
+    #: 不传该字段 = 不改；``[]`` = 明确配置为「什么都不纳入」；``[...]`` = 正常范围。
+    #: 服务端逐个校验 id 确实存在 —— 否则会存下一批指向已删分组的幽灵 id，
+    #: 表现是投资范围**静默变窄**（页面上只是「少了几只票」），无从排查。
+    investment_group_ids: list[str] | None = Field(default=None, max_length=64)
+    #: 是否把「未分组」的账户也算进投资范围（缺省 false，见 ``Setting`` 上的说明）
+    investment_include_ungrouped: bool | None = None
 
 
 # ==================================================================

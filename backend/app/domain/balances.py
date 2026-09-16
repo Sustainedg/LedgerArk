@@ -88,6 +88,53 @@ def is_wallet_account(account) -> bool:
     return bool((getattr(account, "meta_data", None) or {}).get(WALLET_FLAG))
 
 
+def is_funding_account(account, leaves: set[str] | None = None) -> bool:
+    """是否资金账户（侧栏「账户 N」的计数口径）。**四重排除，缺一不可**：
+
+    * 系统科目 —— 分录对手方，从来不是账户；
+    * 非资产 / 负债类 —— 收支科目是分类，不是账户；
+    * **根科目与中间层** —— 它们只是聚合文件夹。根科目尤其隐蔽：清库后它没有
+      子节点，按「叶子」判据会被当成真实账户数进去，于是侧栏凭空显示「账户 2」。
+      靠 ``meta_data.root`` 标记识别。
+    * **标的持仓科目** —— 后端按标的自动维护（``meta_data.holding``），
+      用户既不创建也不选择它；算进来会让「账户 N」跟着买过几只票一起涨。
+
+    :param leaves: 叶子科目 id 集合（``domain.hierarchy.leaf_ids``）。
+        传 ``None`` 表示不按叶子过滤。
+
+    **这是「算不算一个资金账户」的唯一判据。** 侧栏计数与投资模块的
+    「投资现金」都走它（后者只多套一层「分组落在范围内」）。两边共用同一个函数，
+    才不会出现「侧栏说 8 个账户、投资模块列了 9 个」而两边都不报错。
+    """
+    if account.is_system or (account.nature or "") not in WORTH_NATURES:
+        return False
+    if (account.meta_data or {}).get("root"):
+        return False
+    if is_holding_account(account):
+        return False
+    return leaves is None or account.id in leaves
+
+
+def fund_account_id(tx) -> str | None:
+    """买卖流水的**资金腿**账户 id（买入 = 转出方，卖出 = 转入方），其余类型为 ``None``。
+
+    为什么单给这一个字段：买卖在库里是「资金腿 ↔ 持仓科目」两条腿，哪一条落在
+    ``account_id`` 属于复式记账的实现细节（数量腿在 src 还是 dst），调用方不该去猜
+    —— 猜错的表现是「卖出流水显示成从某个看不见的科目收钱」。
+
+    **这是「某笔买卖经由哪个账户」的唯一判据。** 个人模块用它回答
+    「本账户买卖过哪些标的」（``_traded_holdings``），投资模块用它把持仓
+    派生归属到账户集合上（``modules/investment/domain/scope.py``）。
+    两边共用同一个函数，才不会出现「账户详情说你有茅台、投资页说没有」
+    这种**两边都不报错**的错。
+    """
+    if tx.type == BUY:
+        return tx.account_id
+    if tx.type == SELL:
+        return tx.to_account_id
+    return None
+
+
 # ------------------------------------------------------------------
 # 账户余额 -> 本位币金额（**唯一出口**）
 # ------------------------------------------------------------------

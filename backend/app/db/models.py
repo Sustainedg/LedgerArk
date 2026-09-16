@@ -105,6 +105,28 @@ class Setting(TimestampMixin, Base):
     #: 默认移动加权平均；改它必须重建分录，否则历史卖出的结转成本还停在旧方法上。
     cost_method: Mapped[str] = mapped_column(String(16), nullable=False, default="wavg")
 
+    #: 纳入投资模块（``modules/investment``）的**账户分组 id 列表**。三态语义：
+    #:
+    #:   ``None``  —— 从未配置过（老库 ``ADD COLUMN`` 后天然是 NULL）⇒ 前端走**引导态**；
+    #:   ``[]``    —— 明确配置为「什么都不纳入」⇒ 空范围，但**不是**引导态；
+    #:   ``[...]`` —— 正常范围。
+    #:
+    #: **None 与 [] 语义不同是刻意的**：把「未配置」当成「空范围」，存量用户升级后
+    #: 会看到一片空白且没有任何指引，只会以为模块坏了。可空正好让老库的 NULL
+    #: 自动落进引导态，**不需要回填脚本**。
+    #:
+    #: 另注：``reset_to_demo`` 的 ``preserved`` **刻意不含本列** —— 重置会清空分组，
+    #: 保留下来只会指向一批已不存在的分组（幽灵 id）。
+    investment_group_ids: Mapped[list | None] = mapped_column(
+        JSON, nullable=True, default=None
+    )
+    #: 是否把「未分组」的账户也算进投资范围。缺省 **False**：
+    #: 需求原文是「**只有分组中的账户**才会纳入」，未分组的不该自动进 ——
+    #: 否则用户一升级就发现投资页里混进了自己从没归过类的账户。
+    investment_include_ungrouped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+
     wallpaper_id: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     wallpaper_custom: Mapped[str | None] = mapped_column(Text, nullable=True)
     wallpaper_opacity: Mapped[float] = mapped_column(Float, nullable=False, default=0.78)
@@ -119,6 +141,9 @@ class Setting(TimestampMixin, Base):
             "accent": "indigo",
             "settlement_rate_source": "mid",
             "cost_method": "wavg",
+            # None = 从未配置过（不是「空范围」），前端据此走引导态
+            "investment_group_ids": None,
+            "investment_include_ungrouped": False,
             "wallpaper_id": "none",
             "wallpaper_custom": None,
             "wallpaper_opacity": 0.78,

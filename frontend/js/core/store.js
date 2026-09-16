@@ -60,7 +60,13 @@ export let RECONS = null;  // GET /api/reconciliations  当前账户的对账记
 
 export let INSTS = null;   // GET /api/installments     含还款计划的分期列表
 
-export let POSITIONS = null; // GET /api/positions      按标的聚合的持仓表（持仓科目唯一的展示出口）
+/** GET /api/investment —— **投资模块**读模型（范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现）。
+ *
+ *  与旧的 `POSITIONS`（`GET /api/positions`，全账本持仓）是两件事：
+ *  那一个是「所有持仓科目」的账务出口（账户详情页 / 试算平衡表仍在用），
+ *  这一份是**按分组圈定范围**之后的投资视角，数字来源相同但口径更窄。
+ *  本模块关停时这个接口会 404，前端靠 `guard` 退回总览，不会渲染它。 */
+export let INVESTMENT = null;
 
 export let TRASH = null;   // GET /api/transactions/trash  回收站列表
 
@@ -116,6 +122,18 @@ export const groupById = id => DB.groups.find(g => g.id === id);
 export const curByCode = c => DB.currencies.find(x => x.code === c) || { code: c, symbol: c, rate: 1, name: c };
 
 export const accountType = a => META.accountTypes.find(x => x.v === (a && a.type));
+
+/**
+ * 功能模块是否开启（后端 `GET /api/meta` 下发的 `modules` 段）。
+ *
+ * 缺省 **`true`** 是刻意的：老后端 / 缓存的旧 META 没有这个字段时，模块照常显示。
+ * 写成缺省 `false` 的后果是「一次接口字段缺失 ⇒ 整个功能凭空消失」，
+ * 而用户只会以为数据被删了。
+ *
+ * 关停要**四道闸同时落**（菜单 / 路由 guard / 设置标签 / 后端不注册路由），
+ * 这个函数只负责前两道中的「判据」，别在别处自己写 `META.modules?.x === true`。
+ */
+export const moduleEnabled = name => !!(META && META.modules ? META.modules[name] : true);
 /** 负债判据统一走后端下发的 `nature`：`Account.nature` 由 type 推导，是唯一真相源。
  *  老口径靠前端 `META.accountTypes.liab` 再推一遍，等于和后端的 LIABILITY_TYPES
  *  平行维护第二套映射；只有老数据缺 nature 时才退回 type 推导。 */
@@ -224,17 +242,25 @@ export let ROUTE_HASH = '';
 /** 写地址栏：push=true 新增一条历史（导航），false 原地改写（视图内状态）。 */
 
 /* ============================================================
- * 九·二、视图：持仓（全部数据来自 GET /api/positions）
+ * 九·二、视图：投资（全部数据来自 GET /api/investment）
  * ------------------------------------------------------------
- * 为什么独立成页：买入 / 卖出时用户只选「资金账户 + 标的」，承载数量与成本的
+ * 为什么必须有个落点：买入 / 卖出时用户只选「资金账户 + 标的」，承载数量与成本的
  * 那条腿是**后端按标的自动维护的持仓科目**，它既不在账户页、也不在账户下拉里。
- * 没有一个独立出口，用户买完就无处可看 —— 这个页面就是那个出口。
+ *
+ * 与旧「持仓」页的两处关键差别：
+ *   ① **有范围** —— 只有设置里选中的分组及其买入的标的进来（后端由流水派生归属）；
+ *   ② **有引导态** —— 一个分组都没选时 `configured=false`，渲染「去选分组」的引导卡片，
+ *      而不是一个空空如也、让人以为数据丢了的页面。
  *
  * 页面只做渲染：数量 / 成本 / 市值 / 未实现 / 已实现全部由后端算好。
  * 「成本」与「市值」并列展示是刻意的：试算平衡表按成本口径、这里按当前价，
  * 两者之差正是未实现损益，界面必须让它看得见。
  * ============================================================ */
-export const POS_KIND_FILTER = { kind: '' };
+export const INVEST_KIND_FILTER = { kind: '' };
+
+/** 投资页当前子标签（6 个之一，见 catalog.js 的 `INVESTMENT_TABS`）。 */
+
+export let INVEST_TAB = 'positions';
 
 /* ============================================================
  * 十、视图：流水（筛选与分页均由后端完成）
@@ -262,7 +288,8 @@ export function setRECON_BOARD(v) { RECON_BOARD = v; }
 export function setACCOUNT_OV(v) { ACCOUNT_OV = v; }
 export function setRECONS(v) { RECONS = v; }
 export function setINSTS(v) { INSTS = v; }
-export function setPOSITIONS(v) { POSITIONS = v; }
+export function setINVESTMENT(v) { INVESTMENT = v; }
+export function setINVEST_TAB(v) { INVEST_TAB = v; }
 export function setTRASH(v) { TRASH = v; }
 export function setCLOSINGS(v) { CLOSINGS = v; }
 export function setDBINFO(v) { DBINFO = v; }

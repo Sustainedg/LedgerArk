@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 
+from ..core.config import modules_enabled
 from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
@@ -39,6 +40,11 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
     kinds = repos.instrument_kinds.list()
     return {
         "version": STATE_VERSION,
+        #: 功能模块开关（``config.yaml`` 的 ``modules`` 段）。前端据此决定：
+        #: 菜单里渲不渲染「投资」、路由表里认不认 ``#/investment``、
+        #: 设置页出不出现「投资」标签。
+        #: 这是前端**唯一**的开关真相源 —— 前端不要自己去读配置或猜。
+        "modules": {"investment": modules_enabled("investment")},
         "accountTypes": personal_catalog.ACCOUNT_TYPES,
         #: 五大会计要素（资产 / 负债 / 权益 / 收入 / 支出）：「新增科目」弹窗
         #: 第一问的性质选择器读它。科目的第一层类型是**这几个**，不是

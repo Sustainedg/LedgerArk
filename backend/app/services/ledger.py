@@ -1354,6 +1354,22 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
         if "blur" in wp and wp["blur"] is not None:
             data["wallpaper_blur"] = int(wp["blur"])
 
+    if data.get("investment_group_ids") is not None:
+        # 逐个校验分组确实存在。**不校验的后果不是报错，而是静默变窄**：
+        # 设置里留下一条指向已删分组的 id，投资页只是「少了几只票」，
+        # 用户既看不出原因，页面上也没有任何提示。
+        # （``None`` 不校验：它表示「未配置」，是合法值。）
+        known = {g.id for g in repos.groups.list()}
+        unknown = [gid for gid in data["investment_group_ids"] if gid not in known]
+        if unknown:
+            raise RepositoryError(f"这些账户分组不存在：{'、'.join(unknown)}", 400)
+        # 去重保序：前端多勾一次不该让库里留下两条重复 id
+        seen: set[str] = set()
+        data["investment_group_ids"] = [
+            gid for gid in data["investment_group_ids"]
+            if not (gid in seen or seen.add(gid))
+        ]
+
     row = repos.settings.update(row, data)
     _rebuild_journal(repos)
     return S.settings_out(row)

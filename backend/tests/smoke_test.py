@@ -896,33 +896,33 @@ check("新标的的类型不在目录里被拒（400）", bad_kind is not None)
 
 # 手输一个全新代码 + 类型 + 名称 ⇒ 当场建档并成交
 _, new_ins_tx = call("POST", "/api/transactions", {
-    "type": "buy", "accountId": "a_cmb", "instrument": "601398", "instrumentKind": "stock",
+    "type": "buy", "accountId": "a_cmb", "instrument": "INVTEST2", "instrumentKind": "stock",
     "instrumentName": "工商银行", "amount": 520.0, "qty": 100, "price": 5.2,
     "date": "2026-09-14", "note": "手输新代码",
 }, expect=201)
 check("手输未注册代码 + 类型 + 名称 ⇒ 当场建档并成交",
-      new_ins_tx.get("instrument") == "601398" and new_ins_tx.get("kind") == "stock",
+      new_ins_tx.get("instrument") == "INVTEST2" and new_ins_tx.get("kind") == "stock",
       str({k: new_ins_tx.get(k) for k in ("instrument", "kind")}))
 _, new_ins_reg = call("GET", "/api/currencies", expect=200)
 check("新标的已进注册表（名称 / 类型按流水里填的落库）",
-      any(c["code"] == "601398" and c["name"] == "工商银行" and c["kind"] == "stock"
+      any(c["code"] == "INVTEST2" and c["name"] == "工商银行" and c["kind"] == "stock"
           for c in new_ins_reg),
-      str([(c["code"], c["name"], c["kind"]) for c in new_ins_reg if c["code"] == "601398"]))
+      str([(c["code"], c["name"], c["kind"]) for c in new_ins_reg if c["code"] == "INVTEST2"]))
 check("新标的的单价取本次成交价（不是兜底 1，否则持仓页会标成「未配价」）",
-      any(c["code"] == "601398" and abs(c["rate"] - 5.2) < 1e-6 for c in new_ins_reg),
-      str([(c["code"], c["rate"]) for c in new_ins_reg if c["code"] == "601398"]))
+      any(c["code"] == "INVTEST2" and abs(c["rate"] - 5.2) < 1e-6 for c in new_ins_reg),
+      str([(c["code"], c["rate"]) for c in new_ins_reg if c["code"] == "INVTEST2"]))
 
 # 已注册的标的一律以注册表为准：记账顺手改名 / 改类型是另一种静默
 call("POST", "/api/transactions", {
-    "type": "buy", "accountId": "a_cmb", "instrument": "601398", "instrumentKind": "fund",
+    "type": "buy", "accountId": "a_cmb", "instrument": "INVTEST2", "instrumentKind": "fund",
     "instrumentName": "顺手改个名字", "amount": 520.0, "qty": 100, "price": 5.2,
     "date": "2026-09-14",
 }, expect=201)
 _, after_reg = call("GET", "/api/currencies", expect=200)
 check("已注册的标的不会被记账顺手改名 / 改类型",
-      any(c["code"] == "601398" and c["name"] == "工商银行" and c["kind"] == "stock"
+      any(c["code"] == "INVTEST2" and c["name"] == "工商银行" and c["kind"] == "stock"
           for c in after_reg),
-      str([(c["code"], c["name"], c["kind"]) for c in after_reg if c["code"] == "601398"]))
+      str([(c["code"], c["name"], c["kind"]) for c in after_reg if c["code"] == "INVTEST2"]))
 
 _, bad_ccy = call("POST", "/api/transactions", {
     "type": "buy", "accountId": "a_cmb", "instrument": "CNY",
@@ -1652,6 +1652,209 @@ _, s4 = call("PATCH", "/api/settings", {"baseCurrency": "CNY"}, expect=200)
 check("基准币种切回", s4["baseCurrency"] == "CNY")
 check("设置含 settlementRateSource", "settlementRateSource" in s4)
 check("默认结算汇率来源为 mid", s4["settlementRateSource"] == "mid")
+
+# ==================================================================
+section("12c. 投资模块（范围 / 持仓派生归属 / 收益率恒等式）")
+# ==================================================================
+# 需求是「设置里选分组，只有分组中的账户才纳入投资」，但**持仓科目没有分组**
+# （后端按标的自动建、用户也没有创建/编辑/删除入口），所以归属只能**从流水派生**。
+# 下面每条断言都对准一种**静默错误** —— 它们不报错，只会让数字悄悄不对。
+
+# ⚠️ 本段用的测试标的代码必须**全局唯一**（这里取 INVSCOPE1 / INVSCOPE2）。
+# 踩过：早前随手用了 `INVTEST2`，而第 7 节已经注册过同名标的 —— 于是建码请求 400，
+# 但紧接着那笔「买入」因为标的**已存在**反而成功，两条「范围外 ⇒ 进排除清单」的
+# 断言就靠着第 7 节留下的陈旧持仓**假通过**了（全绿，却完全没测到本段想测的东西）。
+# 所以先钉一条：代码必须是全新的，否则后面全是假绿。
+_, _reg_pre = call("GET", "/api/currencies", expect=200)
+check("12c 的测试标的是全新代码（撞码会让本段断言假通过）",
+      not any(c["code"] in ("INVSCOPE1", "INVSCOPE2") for c in _reg_pre),
+      str([c["code"] for c in _reg_pre if c["code"] in ("INVSCOPE1", "INVSCOPE2")]))
+
+# ---- 未配置 ⇒ 引导态（不是 404、不是 500，也不是一个坏掉的空页面）----
+_, inv0 = call("GET", "/api/investment", expect=200)
+check("未配置分组：configured=false（前端走引导态）", inv0["configured"] is False)
+check("未配置分组：持仓为空数组（不是 None、不是 404）", inv0["positions"]["items"] == [])
+check("未配置分组：现金为空数组", inv0["cash"]["rows"] == [])
+check("未配置分组：排除清单给出的原因是 not_configured",
+      all(e["reason"] == "not_configured" for e in inv0["scope"]["excludedHoldings"]),
+      str(inv0["scope"]["excludedHoldings"][:3]))
+
+# ---- 两个分组 + 两个账户：只有一个进范围 ----
+_, g_in = call("POST", "/api/groups", {"name": "投资组", "color": "#101010"}, expect=201)
+_, g_out = call("POST", "/api/groups", {"name": "日常组", "color": "#202020"}, expect=201)
+_, acc_in = call("POST", "/api/accounts", {
+    "name": "投资卡", "type": "debit", "currency": "CNY",
+    "groupId": g_in["id"], "initialBalance": 0,
+}, expect=201)
+_, acc_out = call("POST", "/api/accounts", {
+    "name": "日常卡", "type": "debit", "currency": "CNY",
+    "groupId": g_out["id"], "initialBalance": 0,
+}, expect=201)
+in_id, out_id = acc_in["id"], acc_out["id"]
+
+# 两个账户各转 5000 进来（a_cmb 在两个新分组之外 ⇒ 对投资范围而言是「外部」）
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": "a_cmb", "toAccountId": in_id,
+    "amount": 5000, "currency": "CNY", "date": "2026-09-14", "note": "转入投资卡",
+}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": "a_cmb", "toAccountId": out_id,
+    "amount": 5000, "currency": "CNY", "date": "2026-09-14", "note": "转入日常卡",
+}, expect=201)
+
+call("PATCH", "/api/settings", {"investmentGroupIds": [g_in["id"]]}, expect=200)
+_, inv1 = call("GET", "/api/investment", expect=200)
+check("配置分组后 configured=true", inv1["configured"] is True)
+check("范围内的账户出现在现金行",
+      any(r["accountId"] == in_id for r in inv1["cash"]["rows"]),
+      str([r["accountId"] for r in inv1["cash"]["rows"]]))
+check("范围外的账户**不**出现（a_cmb 在 g_savings 之外的分组里）",
+      not any(r["accountId"] in (out_id, "a_cmb") for r in inv1["cash"]["rows"]),
+      str([r["accountId"] for r in inv1["cash"]["rows"]]))
+
+# ---- 投入口径：a_cmb 在范围外 ⇒ 转入 = 外部现金流 ----
+contributed1 = inv1["returns"]["contributed"]
+check("从范围外转入 ⇒ 计入 contributed（投入）",
+      abs(contributed1 - 5000) < 0.01, f"contributed={contributed1}")
+
+# 反过来：范围内 **→** 范围内 的划转是钱在自己口袋里挪位置，不是投入。
+# 计成投入会把分母凭空做大（同一笔钱投两次），收益率因此被稀释 —— 不报错，只是数字不对。
+_, acc_in2 = call("POST", "/api/accounts", {
+    "name": "投资卡2", "type": "debit", "currency": "CNY",
+    "groupId": g_in["id"], "initialBalance": 0,
+}, expect=201)
+in2_id = acc_in2["id"]
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": in_id, "toAccountId": in2_id,
+    "amount": 1000, "currency": "CNY", "date": "2026-09-14", "note": "投资卡互转",
+}, expect=201)
+_, inv1b = call("GET", "/api/investment", expect=200)
+check("⭐ 范围内账户互转 ⇒ **不**计入 contributed（同一笔钱不能投两次，否则收益率被稀释）",
+      abs(inv1b["returns"]["contributed"] - contributed1) < 0.01,
+      f"{contributed1} -> {inv1b['returns']['contributed']}")
+check("第二张投资卡也出现在现金行（同一个分组里的账户都在）",
+      any(r["accountId"] == in2_id for r in inv1b["cash"]["rows"]),
+      str([r["accountId"] for r in inv1b["cash"]["rows"]]))
+
+# ---- 持仓派生归属：用**范围内**账户买入 ----
+call("POST", "/api/currencies", {
+    "code": "INVSCOPE1", "name": "招商银行", "symbol": "招", "kind": "stock", "rate": 20.0,
+}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": in_id, "instrument": "INVSCOPE1",
+    "amount": 2000.0, "qty": 100, "price": 20.0,
+    "date": "2026-09-14", "note": "投资卡买入",
+}, expect=201)
+_, inv2 = call("GET", "/api/investment", expect=200)
+check("范围内账户买入 ⇒ 标的出现在投资持仓（由流水派生归属）",
+      any(r["code"] == "INVSCOPE1" for r in inv2["positions"]["items"]),
+      str([r["code"] for r in inv2["positions"]["items"]]))
+check("买入**不**计入 contributed（⭐ 钱一直在投资口袋里，计成投入会让收益率腰斩）",
+      abs(inv2["returns"]["contributed"] - contributed1) < 0.01,
+      f"{contributed1} -> {inv2['returns']['contributed']}")
+
+# ---- 范围外买入 ⇒ 不纳入，但必须能回答「我的票怎么不见了」----
+call("POST", "/api/currencies", {
+    "code": "INVSCOPE2", "name": "工商银行", "symbol": "工", "kind": "stock", "rate": 5.0,
+}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": out_id, "instrument": "INVSCOPE2",
+    "amount": 500.0, "qty": 100, "price": 5.0,
+    "date": "2026-09-14", "note": "日常卡买入",
+}, expect=201)
+_, inv3 = call("GET", "/api/investment", expect=200)
+check("范围外账户买入 ⇒ 标的**不**在投资持仓",
+      not any(r["code"] == "INVSCOPE2" for r in inv3["positions"]["items"]))
+check("但它出现在排除清单里并给出原因（否则用户无从排查）",
+      any(e["code"] == "INVSCOPE2" and e["reason"] == "out_of_scope"
+          for e in inv3["scope"]["excludedHoldings"]),
+      str(inv3["scope"]["excludedHoldings"]))
+
+# ---- 搭便车：同一只票在范围外补一手 ⇒ 整仓仍纳入，但必须**可见** ----
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": out_id, "instrument": "INVSCOPE1",
+    "amount": 1000.0, "qty": 50, "price": 20.0,
+    "date": "2026-09-14", "note": "日常卡补仓",
+}, expect=201)
+_, inv4 = call("GET", "/api/investment", expect=200)
+row4 = next((r for r in inv4["positions"]["items"] if r["code"] == "INVSCOPE1"), None)
+check("同一只票在范围外补仓 ⇒ 整仓仍纳入（any 规则：不让整只票凭空消失）",
+      row4 is not None and abs(row4["qty"] - 150) < 1e-9,
+      str(row4 and row4["qty"]))
+check("并披露「有几笔买入来自范围外」（搭便车可见，而不是静默）",
+      bool(row4) and row4["outOfScopeBuyCount"] == 1,
+      str(row4 and row4["outOfScopeBuyCount"]))
+check("披露的是那笔范围外买入的金额",
+      bool(row4) and abs(row4["outOfScopeBuyBase"] - 1000.0) < 0.01,
+      str(row4 and row4["outOfScopeBuyBase"]))
+
+# ---- ⭐ 恒等式：整个模块的正确性总闸 ----
+rec = inv4["returns"]["reconcile"]
+check("恒等式 profit == realized + unrealized + income − expense − gl_fx",
+      rec["balanced"] is True, str(rec))
+
+# ---- 持仓科目绝不能混进现金行（判定第 4 条）----
+holding_ids = {i["accountId"] for i in inv4["positions"]["items"]}
+cash_ids = {r["accountId"] for r in inv4["cash"]["rows"]}
+check("持仓科目不出现在现金行", not (holding_ids & cash_ids), str(holding_ids & cash_ids))
+
+# ---- 范围只是**视图**：取消分组不能改账本 ----
+_, dash_before = call("GET", "/api/dashboard", expect=200)
+net_before = dash_before["kpis"]["netWorth"]
+call("PATCH", "/api/settings", {"investmentGroupIds": []}, expect=200)
+_, inv5 = call("GET", "/api/investment", expect=200)
+check("空列表（[]）⇒ configured 仍为 true，与「未配置」区分开",
+      inv5["configured"] is True)
+check("取消全部分组 ⇒ 持仓与现金立即消失",
+      inv5["positions"]["items"] == [] and inv5["cash"]["rows"] == [])
+_, dash_after = call("GET", "/api/dashboard", expect=200)
+check("⭐ 范围变化**不改账本**：净资产总额一分钱不变",
+      abs(net_before - dash_after["kpis"]["netWorth"]) < 0.01,
+      f"{net_before} -> {dash_after['kpis']['netWorth']}")
+
+# ---- 幽灵分组 id 必须被拒（否则范围会**静默变窄**）----
+check("设置里塞不存在的分组 id 被拒（400）",
+      call("PATCH", "/api/settings", {"investmentGroupIds": ["g_nonexistent"]})[0] == 400)
+_, dup = call("PATCH", "/api/settings",
+              {"investmentGroupIds": [g_in["id"], g_in["id"]]}, expect=200)
+check("重复的分组 id 被去重", dup["investmentGroupIds"] == [g_in["id"]],
+      str(dup["investmentGroupIds"]))
+
+# ---- 显式传 null ⇒ 回到未配置（引导态），而不是「空范围」----
+_, back_none = call("PATCH", "/api/settings", {"investmentGroupIds": None}, expect=200)
+check("PATCH 后 investmentGroupIds 为 null", back_none["investmentGroupIds"] is None)
+check("显式 null ⇒ 回到引导态（configured=false）",
+      call("GET", "/api/investment", expect=200)[1]["configured"] is False)
+
+# 收尾：把范围恢复成投资组，后面的段落还会用到
+call("PATCH", "/api/settings", {"investmentGroupIds": [g_in["id"]]}, expect=200)
+
+# ---- 钱包归并：库里是 N 条币种科目，界面上是**一张卡** ----
+# 不归并的话「招行储蓄卡」会在现金表里出现两次（人民币一行、美元一行），
+# 用户看到的是同一个账户有两份钱，而两行还都叫同一个名字。
+# ⚠️ 这段必须在「范围恢复成投资组」**之后** —— 上面刚把它 patch 成 null（引导态），
+# 那时候范围为空，现金行当然是 0 行，测不出任何东西。
+_, w_before = call("GET", f"/api/accounts/{wallet_id}", expect=200)
+orig_group = w_before.get("groupId")
+call("PATCH", f"/api/accounts/{wallet_id}", {"groupId": g_in["id"]}, expect=200)
+_, inv_w = call("GET", "/api/investment", expect=200)
+wrows = [r for r in inv_w["cash"]["rows"] if r["accountId"] == wallet_id]
+check("钱包在现金表里**只占一行**（按母账户归并，不是一个币种一行）",
+      len(wrows) == 1, f"{len(wrows)} 行：{[r['name'] for r in wrows]}")
+check("那一行带 isWallet=true 与 memberIds（底下的币种科目）",
+      bool(wrows) and wrows[0]["isWallet"] is True and len(wrows[0]["memberIds"]) >= 1,
+      str(wrows and {k: wrows[0][k] for k in ("isWallet", "memberIds", "name")}))
+check("钱包底下的币种科目**不**各自再单独成行（否则同一张卡出现两次）",
+      bool(wrows) and not any(r["accountId"] in set(wrows[0]["memberIds"])
+                              for r in inv_w["cash"]["rows"] if r is not wrows[0]),
+      str([r["accountId"] for r in inv_w["cash"]["rows"]]))
+check("且持仓科目依然不混进现金行（钱包归并不能顺带把持仓腿带进来）",
+      not ({r["accountId"] for r in inv_w["positions"]["items"]}
+           & {r["accountId"] for r in inv_w["cash"]["rows"]}))
+call("PATCH", f"/api/accounts/{wallet_id}", {"groupId": orig_group}, expect=200)
+print(f"  投资范围 {len(inv4['scope']['accounts'])} 账户 / "
+      f"{len(inv4['positions']['items'])} 只持仓 / "
+      f"投入 {inv4['returns']['contributed']}")
 
 # ==================================================================
 section("12b. 月末结账（封存期间 + 结转损益）")

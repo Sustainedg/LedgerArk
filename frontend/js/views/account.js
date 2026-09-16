@@ -7,7 +7,7 @@
 import { escapeHtml, num } from '../core/dom.js';
 import { fmtAmount, fmtBase, fmtDate, fmtMD, fmtMoney, fmtPrice, fmtQty, fmtSigned } from '../core/format.js';
 import { navTo } from '../core/router.js';
-import { ACCOUNT_OV, accById, accountType, groupById } from '../core/store.js';
+import { ACCOUNT_OV, accById, accountType, groupById, moduleEnabled } from '../core/store.js';
 import { txRow } from '../ui/tx-common.js';
 import { SYS_ACC_HINT } from './accounts.js';
 
@@ -131,6 +131,11 @@ function compositionHTML(d, ctx) {
   const { moneyCls, liab, pct } = ctx;
   const base = d.baseCurrency;
   const groups = d.assetGroups || [];
+  /* 关停投资模块时投资页根本不存在，那句「去投资页看」就成了死链（点了落回总览）。
+     四道闸管的是菜单 / 路由 / 设置标签，这种**写在别处的入口**同样得跟着关。 */
+  const holdingHint = moduleEnabled('investment')
+    ? '成本与盈亏请去 <a href="#/investment" data-nav="investment">投资</a> 页看。'
+    : '成本与盈亏可按标的在「统计 · 凭证」里核对。';
 
   const shareCell = share => `
     <div class="share-cell">
@@ -200,7 +205,7 @@ function compositionHTML(d, ctx) {
           折 ${escapeHtml(base)} 才是它换成本位币后的值。</div>
         ${d.totals.holdingCount ? `<div>持仓的单价隐含以 ${escapeHtml(base)} 计价，「本币价值」与「折 ${escapeHtml(base)}」因此同值；
           而且这里只有<strong>数量与市值</strong>：成本按标的全账本结转，拆分到单个账户就是第二套算法 ——
-          成本与盈亏请去 <a href="#/positions" data-nav="positions">持仓</a> 页看。</div>` : ''}
+          ${holdingHint}</div>` : ''}
       </div>`
       : '<div class="empty" style="margin:16px">这个账户还没有余额，也没有买入过标的。</div>'}
   </div>`;

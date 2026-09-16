@@ -154,11 +154,15 @@ def png_size(raw: bytes):
     return struct.unpack(">II", raw[16:24])
 
 
-def make_config(tmp: pathlib.Path, port: int) -> pathlib.Path:
-    """复制一份 config.yaml，只改 sqlite 路径与端口。
+def make_config(tmp: pathlib.Path, port: int, modules_off: tuple = ()) -> pathlib.Path:
+    """复制一份 config.yaml，只改 sqlite 路径、端口与（可选）关停的模块。
 
     用 `LEDGER_CONFIG_PATH` 而不是 `LEDGER_DB_URL`：后者会「接管驱动选择」，
     让设置页的「切换数据库」被禁用 —— 而「数据库」标签正是要测的一个页面。
+
+    `modules_off` 用来起**关停态**实例：同一个代码库、同一份 config，
+    只把 `modules.<name>` 翻成 false。模块开关是**启动期**读取的，
+    所以必须另起一个后端进程，没法在页面里切。
     """
     raw = CONFIG_SRC.read_text(encoding="utf-8").splitlines()
     out = []
@@ -167,10 +171,20 @@ def make_config(tmp: pathlib.Path, port: int) -> pathlib.Path:
             out.append(f"    path: {tmp / 'ledger.db'}")
         elif line == "  port: 8000":
             out.append(f"  port: {port}")
+        elif line.startswith("  investment: true") and "investment" in modules_off:
+            out.append("  investment: false")
         else:
             out.append(line)
     cfg = tmp / "config.yaml"
     cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
+    if modules_off:
+        # 抄写错了会让「关停演练」变成一场空跑：这里自检一次，别等到断言时才发现问题
+        text = cfg.read_text(encoding="utf-8")
+        for name in modules_off:
+            # 缩进必须按 `modules:` 段的实际层级（2 空格）。写错的话替换**静默不生效** ——
+            # 于是「关停演练」会用一份开启态配置跑完，全部断言通过，却什么也没验到。
+            if f"  {name}: false" not in text:
+                raise SystemExit(f"关停配置没写进去：{name}（config.yaml 的 modules 段格式变了？）")
     return cfg
 
 
@@ -348,11 +362,16 @@ async def visit(cdp: Cdp, base: str, route: str, expect_title: str, timeout=25) 
 # 用例
 # ----------------------------------------------------------------------
 VIEWS = [
-    ("dashboard", "总览"), ("accounts", "账户"), ("positions", "持仓"),
+    ("dashboard", "总览"), ("accounts", "账户"), ("investment", "投资"),
     ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
     ("stats", "统计"), ("settings", "设置"),
 ]
-TABS = ["appearance", "currency", "taxonomy", "data", "database", "closing", "trash", "journal"]
+TABS = ["appearance", "currency", "taxonomy", "investment", "data", "database",
+        "closing", "trash", "journal"]
+
+#: 「投资」取代了原来的「持仓」页 —— 侧栏里**不再**有「持仓」这一项。
+#: 少了这条断言，某天有人把 VIEWS 改回 positions，八个视图的循环照样全绿。
+GONE_VIEWS = ["positions"]
 
 
 def static_checks() -> None:
@@ -438,6 +457,11 @@ async def run(args) -> None:
             check("侧栏渲染出 8 个一级菜单", first["nav"] == 8, f"实际 {first['nav']}")
             check("侧栏脚注账户数已回填", "账户 " in first["footAcc"] and "—" not in first["footAcc"],
                   first["footAcc"])
+            navs = json.loads(await cdp.eval(
+                "JSON.stringify(Array.from(document.querySelectorAll('#nav a')).map(a => a.dataset.nav))"))
+            check("侧栏出现「投资」（取代原「持仓」页）", "investment" in navs, str(navs))
+            check("侧栏**不再**有已被取代的旧视图",
+                  not [g for g in GONE_VIEWS if g in navs], str(navs))
 
             section("2. 八个一级视图")
             for route, label in VIEWS:
@@ -534,6 +558,58 @@ async def run(args) -> None:
             check("数量腿的副行写「数量 + 均价」（不是「原币 + 汇率」）",
                   any("数量 10 股" in s and "均价 1680" in s for s in trade.get("subs", [])),
                   str(trade.get("subs")))
+
+            # ------------------------------------------------------------------
+            # 投资模块：取代原「持仓」页。**可关停**是它的核心需求，
+            # 关停态单独在 §8 用另一个后端实例验证（开关是启动期读取的）。
+            # ------------------------------------------------------------------
+            section("3d. 投资模块（引导态 / 子标签路由 / 分组配置）")
+
+            # ① 未配置分组 ⇒ 引导态，而不是一个「看起来像数据丢了」的空页面
+            r = await visit(cdp, base, "#/investment", "投资")
+            check("#/investment 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
+            guided = json.loads(await cdp.eval(
+                "JSON.stringify({guide: !!document.querySelector('#invest-go-settings'), "
+                "tabs: document.querySelectorAll('#inv-tabs a').length})"))
+            check("未配置分组 ⇒ 显示引导卡片（不是空页面）", guided["guide"] is True, str(guided))
+            check("引导态下 6 个子标签照样渲染（先让用户看见全貌）", guided["tabs"] == 6, str(guided))
+
+            # ② 子标签走子路径：刷新可复现（编码 / 解码对称）
+            await visit(cdp, base, "#/investment/returns", "投资")
+            act = json.loads(await cdp.eval(
+                "JSON.stringify({t: (document.querySelector('#inv-tabs a.active') || {}).textContent || ''})"))
+            check("#/investment/returns 刷新后仍停在「收益率统计」", "收益率统计" in act["t"], act["t"])
+
+            # ③ 老收藏 / 聊天记录里的 #/positions 必须落到投资页，而不是掉回总览
+            r = await visit(cdp, base, "#/positions", "投资")
+            check("#/positions（老地址）落到投资页", "投资" in r.get("title", ""), r.get("title", ""))
+            h_now = await cdp.eval("location.hash")
+            check("#/positions 地址栏被改写为 #/investment", h_now.startswith("#/investment"), h_now)
+
+            # ④ 非法子标签退回默认的「持仓数据」，不能渲染出一个空面板
+            await visit(cdp, base, "#/investment/nonsense", "投资")
+            act = json.loads(await cdp.eval(
+                "JSON.stringify({t: (document.querySelector('#inv-tabs a.active') || {}).textContent || ''})"))
+            check("非法子标签 #/investment/nonsense 退回「持仓数据」", "持仓数据" in act["t"], act["t"])
+
+            # ⑤ 设置 · 投资：勾一个分组 → 写进设置 → 投资页离开引导态
+            await visit(cdp, base, "#/settings/investment", "设置")
+            clicked = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const cb = document.querySelector('#inv-groups input[type=checkbox]');
+              if (!cb) return { ok: false };
+              cb.click();
+              return { ok: true, id: cb.dataset.invGrp || '' };
+            })())"""))
+            check("设置 · 投资 渲染出分组勾选框", clicked.get("ok") is True, str(clicked))
+            await asyncio.sleep(1.5)
+            _, st_now = http_json("GET", base + "/api/settings")
+            picked = (st_now or {}).get("investmentGroupIds")
+            check("勾选分组 ⇒ 已写进设置（后端收口，前端不自己存）",
+                  isinstance(picked, list) and len(picked) >= 1, str(picked))
+            await visit(cdp, base, "#/investment", "投资")
+            after = json.loads(await cdp.eval(
+                "JSON.stringify({guide: !!document.querySelector('#invest-go-settings')})"))
+            check("配置后不再是引导态", after["guide"] is False, str(after))
 
             section("4. 深链（刷新可复现）")
             deep = [
@@ -1007,6 +1083,73 @@ async def run(args) -> None:
             # 「支持 PWA」这件事的失败方式全部是**静默**的：浏览器不报错，
             # 只是不给装（桌面图标不出现、或者装上没名字、或者断网后一片白）。
             # 所以这里逐条钉死它的前提条件，而不是「打开看一眼像是能装」。
+            # ------------------------------------------------------------------
+            # 投资模块**关停态**：另起一个后端，只把 config.yaml 的
+            # modules.investment 翻成 false。开关是**启动期**读取的，
+            # 所以没法在页面里切 —— 必须换进程（这也是「只有启动期开关」的代价）。
+            #
+            # 四道闸缺一不可：后端不注册路由 / 侧栏不渲染 / 路由 guard 回退 /
+            # 设置标签不出现。下面逐条验，任何一条漏了都会变成「关了但没关」。
+            # ------------------------------------------------------------------
+            section("6b. 投资模块关停态（四道闸）")
+            off_tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-off-"))
+            off_port = free_port()
+            off_cfg = make_config(off_tmp, off_port, modules_off=("investment",))
+            off_log = open(off_tmp / "backend.log", "w", encoding="utf-8")  # noqa: SIM115
+            off_proc = start_backend(off_cfg, off_log)
+            try:
+                if not wait_health(f"http://127.0.0.1:{off_port}", off_proc):
+                    check("关停态后端启动", False,
+                          (off_tmp / "backend.log").read_text(encoding="utf-8")[-500:])
+                else:
+                    off_base = f"http://127.0.0.1:{off_port}"
+                    http_json("POST", off_base + "/api/state/reset-demo")
+                    _, off_meta = http_json("GET", off_base + "/api/meta")
+                    check("闸①后端：/api/meta 报 modules.investment=false",
+                          ((off_meta or {}).get("modules") or {}).get("investment") is False,
+                          str((off_meta or {}).get("modules")))
+                    off_code, _ = http_json("GET", off_base + "/api/investment")
+                    check("闸①后端：GET /api/investment = **404**（不是 500，也不是空数据）",
+                          off_code == 404, f"实际 {off_code}")
+
+                    r = await visit(cdp, off_base, "#/dashboard", "总览")
+                    off_navs = json.loads(await cdp.eval(
+                        "JSON.stringify(Array.from(document.querySelectorAll('#nav a')).map(a => a.dataset.nav))"))
+                    check("闸②侧栏：关停态**没有**「投资」", "investment" not in off_navs, str(off_navs))
+
+                    await visit(cdp, off_base, "#/settings/appearance", "设置")
+                    off_tabs = json.loads(await cdp.eval(
+                        "JSON.stringify(Array.from(document.querySelectorAll('#set-tabs a')).map(a => a.dataset.setTab))"))
+                    check("闸④设置：关停态**没有**「投资」标签", "investment" not in off_tabs, str(off_tabs))
+
+                    # 闸③路由：老链接 / 手打地址都不能白屏，一律退总览并改写地址栏
+                    r = await visit(cdp, off_base, "#/investment/returns", "总览")
+                    check("闸③路由：#/investment/returns 落到总览（不白屏）",
+                          "总览" in r.get("title", ""), r.get("title", ""))
+                    h_off = await cdp.eval("location.hash")
+                    check("闸③路由：地址栏改写为 #/dashboard", h_off.startswith("#/dashboard"), h_off)
+                    r = await visit(cdp, off_base, "#/positions", "总览")
+                    check("闸③路由：#/positions（老收藏）同样落总览",
+                          "总览" in r.get("title", ""), r.get("title", ""))
+
+                    # 关停**不删数据、不清配置** —— 重新开启后设置应当原样还在
+                    _, st_off = http_json("GET", off_base + "/api/settings")
+                    check("关停不动配置：investmentGroupIds 字段仍可读（清了就变惩罚）",
+                          "investmentGroupIds" in (st_off or {}), str(list((st_off or {}).keys())[:12]))
+                    n_acc = len((http_json("GET", off_base + "/api/accounts")[1] or []))
+                    check("关停不删数据：账户照样在", n_acc > 0, f"{n_acc} 个账户")
+            finally:
+                off_proc.terminate()
+                try:
+                    off_proc.wait(timeout=15)
+                except Exception:  # noqa: BLE001
+                    off_proc.kill()
+                off_log.close()
+                # ⚠️ 必须把页面**导回主实例的 origin**：端口不同就是不同 origin，
+                # §7 的 Service Worker 会注册到关停态那个 origin 上，
+                # 「作用域覆盖整站」就会拿 off_base 的作用域去比 base 而失败。
+                await visit(cdp, base, "#/dashboard", "总览")
+
             section("7. PWA（清单 / Service Worker / 离线自举）")
 
             st, hdrs, body = http_get(base + "/manifest.webmanifest")

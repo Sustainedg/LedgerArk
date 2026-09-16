@@ -109,6 +109,12 @@ export const API = (() => {
        （见 `services.balances.exclude_holdings`），本接口是它们唯一的展示出口。 */
     positions: () => get('/api/positions'),
     fxPnl: (params) => get('/api/fx-pnl', params),
+    /* 投资模块读模型：范围（含被排除的持仓及原因）+ 持仓 / 现金 / 投资分析 /
+       收益率 / 已实现 / 待实现，一次取齐。
+       ⚠️ **这个接口会被关停**：`modules.investment=false` 时后端不注册路由，
+       这里会拿到 404（不是 500）。调用方（registry 的 `guard`）必须先判
+       `moduleEnabled('investment')`，别指望 catch 兜底 —— 404 是正常姿态，不是故障。 */
+    investment: () => get('/api/investment'),
 
     /* ---------- 分录（账务口径：试算平衡 / 凭证明细） ---------- */
     trialBalance: (params) => get('/api/journal/trial-balance', params),

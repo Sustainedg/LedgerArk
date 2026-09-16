@@ -32,6 +32,11 @@ import { openGroupForm, openPartyForm, openTagForm } from './forms/taxonomy.js';
 import { openTxForm } from './forms/tx-form.js';
 import { syncSelUi } from './ui/selection.js';
 import { openAccountDetail } from './views/account.js';
+import {
+    actInvestClearGroups,
+    actInvestSaveGroups,
+    actInvestUnsetGroups,
+  } from './views/investment/settings.js';
 import { openCompleteReconDialog, openFirstDiffBoard, openReconBoard } from './views/recon.js';
 import { openClosingSheet } from './views/settings/closing.js';
 import { dbLabel, openDbPurgeDialog, openDbSwitchDialog } from './views/settings/database.js';
@@ -264,6 +269,12 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     return guard(async () => { await API.deleteParty(id); await reload(); toast('已删除', 'success'); });
     },
     'add-instrument': async () => openInstrumentForm(),
+    /* 设置 · 投资：勾分组。三个按钮是**三种语义**，不能合并 ——
+       「清空」= 明确不纳入任何账户（`[]`），「回到未配置」= 从没设置过（`null`，
+       投资页因此走引导态）。合成一个按钮的话，用户永远说不清自己想要哪个。 */
+    'invest-save-groups': actInvestSaveGroups,
+    'invest-clear-groups': actInvestClearGroups,
+    'invest-unset-groups': actInvestUnsetGroups,
     'del-cur': async () => {
     const code = act.dataset.code;
     if (!confirm(`删除币种 ${code}？`)) return;

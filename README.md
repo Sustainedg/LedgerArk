@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 44 模块 | SQLite ⇄ PostgreSQL | 后端 675 + 前端 183 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 51 模块 | SQLite ⇄ PostgreSQL | 后端 739 + 前端 207 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 44 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 51 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -127,7 +127,10 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **8 个一级菜单**（总览 / 账户 / 持仓 / 流水 / 汇兑 / 分期 / 统计 / 设置），设置页 **8 个标签**。
+侧栏 **8 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 统计 / 设置），设置页 **9 个标签**。
+> 「投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
+> 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 已实现损益 / 待实现损益 六个子标签，
+> 并且**可关停**（`config.yaml` 的 `modules.investment`，四道闸同时落）。
 
 ---
 
@@ -138,7 +141,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 57 路径 / 82 操作
+│   │   ├── routers/        HTTP 边界        → 58 路径 / 83 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -149,18 +152,18 @@ LedgerArk/
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（675 断言）
+│   └── tests/              接口级冒烟测试（739 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 44 个模块，按 core / ui / views / forms 分层
+│   ├── js/                 51 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（128 行）
-│   │   ├── actions.js      动作表（69 条）
+│   │   ├── actions.js      动作表（72 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，183 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，207 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
@@ -196,10 +199,10 @@ LedgerArk/
 # 后端：对着真实服务发 HTTP 请求（务必用临时库！）
 cd backend
 LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
-python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 675 项 / 失败 0 项
+python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 739 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：183 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：207 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
@@ -210,7 +213,7 @@ python frontend/tests/e2e_test.py                        # 预期：183 项 / 0 
 > 前端测试不需要额外配置 —— Chrome 自动定位，探测失败时才需要设 `CHROME_PATH`。
 
 **已知未覆盖（重要！）**：冒烟测试**没有**覆盖流水的软删除 / 回收站 / 批量删除路径 ——
-改动删除相关代码时，675 条断言不会替你挡下回归。收口方案（新增
+改动删除相关代码时，739 条断言不会替你挡下回归。收口方案（新增
 `section("17. 批量删除与回收站")`）见 [backend/tests/README.md](backend/tests/README.md)。
 
 ---

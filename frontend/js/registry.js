@@ -17,12 +17,13 @@ import {
     STAT_FILTER,
     accById,
     currentView,
+    moduleEnabled,
     setACCOUNT_OV,
     setCurrentView,
     setDASH,
     setFXPAGE,
     setINSTS,
-    setPOSITIONS,
+    setINVESTMENT,
     setRECONS,
     setRECON_BOARD,
     setSTATS,
@@ -33,17 +34,28 @@ import { renderAccounts } from './views/accounts.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderFx } from './views/fx.js';
 import { renderInstallments } from './views/installments.js';
-import { renderPositions } from './views/positions.js';
+import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
 import { renderSettings } from './views/settings/index.js';
 import { loadSettingsTabData } from './views/settings/load.js';
 import { renderStats } from './views/stats.js';
 import { renderTx, txQuery } from './views/tx.js';
 
+/**
+ * 一级菜单里**可见**的视图。
+ *
+ * 两道过滤：
+ *   ① `hidden` —— 属于某个账户的子页面（对账 / 账户详情），只从账户卡片进入；
+ *   ② `module` —— 可关停的功能模块（投资）。**关了就不渲染**，
+ *      这是「四道闸」里的第二道；漏了它就是「菜单没了但地址栏还能进」的半关停。
+ */
+export const visibleViews = () =>
+  VIEWS.filter(v => !v.hidden && (!v.module || moduleEnabled(v.module)));
+
 export function renderShell() {
   // `hidden` 的视图（对账）不进导航：它只通过账户卡片进入，但仍需参与标题 / 面包屑的查表
   // 导航项是真链接（`<a href="#/xxx">`）：可中键开新标签、右键复制子链接
-  $('#nav').innerHTML = VIEWS.filter(v => !v.hidden).map(v => {
+  $('#nav').innerHTML = visibleViews().map(v => {
     const badge = navBadge(v.v);
     return `<a href="${viewHref(v.v)}" data-nav="${v.v}" class="${v.v === currentView ? 'active' : ''}">
       <svg viewBox="0 0 24 24" fill="currentColor">${v.svg}</svg>
@@ -97,9 +109,16 @@ export const VIEW_RENDERERS = {
   accounts: {
     render: renderAccounts,
   },
-  positions: {
-    load: async () => setPOSITIONS(await API.positions()),
-    render: renderPositions,
+  investment: {
+    /* 关停闸第三道：**路由进不来**。
+       模块关掉时后端根本不注册 `/api/investment`（404 不是 500），
+       所以必须在这里挡住取数，否则用户会看到「加载失败：404」——
+       那是把「按设计关停」渲染成了「服务出故障」。
+       老收藏 / 老链接（#/positions 已被别名归一到这里）同样走这条退路。 */
+    guard: () => moduleEnabled('investment'),
+    fallback: 'dashboard',
+    load: async () => setINVESTMENT(await API.investment()),
+    render: renderInvestment,
   },
   tx: {
     load: async () => setTXPAGE(await API.transactions(txQuery())),

@@ -22,8 +22,8 @@ from ..db.models import (
     Tag,
     Transaction,
 )
+from ..domain import balances as balances_domain
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
-
 from ..domain.money import from_micro, from_minor, from_qty_minor
 
 
@@ -80,6 +80,13 @@ def settings_out(row: Setting) -> dict:
         # 老库升级后这一列可能是 NULL（ALTER TABLE ADD COLUMN 不回填），
         # 兜底成默认值，免得前端下拉框显示空白
         "costMethod": row.cost_method or DEFAULT_COST_METHOD,
+        # 投资范围（modules/investment）。**None 与 [] 在这里必须原样区分**：
+        # 前端靠 None 走引导态（「你还没选分组」），靠 [] 显示空范围。
+        # 把它俩一起兜底成 [] 是最好犯的一处错 —— 存量用户升级后会看到一片空白
+        # 且没有任何指引，只会以为模块坏了。
+        "investmentGroupIds": row.investment_group_ids,
+        # 老库 ADD COLUMN 后这一列是 NULL，兜底成 False（与 Setting 的缺省一致）
+        "investmentIncludeUngrouped": bool(row.investment_include_ungrouped),
         "wallpaper": {
             "id": row.wallpaper_id,
             "custom": row.wallpaper_custom,
@@ -175,17 +182,14 @@ def party_out(row: Party) -> dict:
 # 交易流水
 # ------------------------------------------------------------------
 def fund_account_id(row: Transaction) -> str | None:
-    """买卖流水的**资金腿**账户 id（买入 = 转出方，卖出 = 转入方），其余类型为 ``None``。
+    """买卖流水的**资金腿**账户 id —— **实现在** :func:`domain.balances.fund_account_id`。
 
-    为什么要单独给这一个字段：买卖在库里是「资金腿 ↔ 持仓科目」两条腿，
-    哪一条是 ``account_id`` 属于复式记账的实现细节（数量腿在 src 还是 dst），
-    渲染层不该去猜 —— 猜错的表现是「卖出流水显示成从某个看不见的科目收钱」。
+    实现搬到领域层，是因为投资模块的「持仓归属」要用**同一条**判据
+    （``modules/investment/domain/scope.py`` 由流水派生「这只票算不算在投资范围里」），
+    而模块层的领域层只允许依赖 ``app.domain``。
+    这里保留同名转发，调用点一处都不改 —— 唯一出口仍然只有这一个名字。
     """
-    if row.type == "buy":
-        return row.account_id
-    if row.type == "sell":
-        return row.to_account_id
-    return None
+    return balances_domain.fund_account_id(row)
 
 
 def transaction_out(row: Transaction) -> dict:

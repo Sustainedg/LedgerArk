@@ -13,11 +13,7 @@ import functools
 from decimal import Decimal
 from typing import Sequence
 
-from ..domain.balances import (
-    WORTH_NATURES,
-    compute_net_worth,
-    is_holding_account,
-)
+from ..domain.balances import compute_net_worth, is_funding_account
 from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_range_label
 from ..domain.money import from_micro
@@ -63,23 +59,14 @@ def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
 
 
 def _is_funding(account, leaves: set[str] | None = None) -> bool:
-    """是否资金账户（侧栏「账户 N」的计数口径）。四重排除，缺一不可：
+    """是否资金账户 —— **实现在** :func:`domain.balances.is_funding_account`。
 
-    * 系统科目 —— 分录对手方，从来不是账户；
-    * 非资产 / 负债类 —— 收支科目是分类，不是账户；
-    * **根科目与中间层** —— 它们只是聚合文件夹。根科目尤其隐蔽：
-      清库后它没有子节点，按「叶子」判据会被当成真实账户数进去，
-      于是侧栏凭空显示「账户 2」。靠 ``meta_data.root`` 标记识别。
-    * **标的持仓科目** —— 后端按标的自动维护（``meta_data.holding``），
-      用户既不创建也不选择它；算进来会让「账户 N」跟着买过几只票一起涨。
+    判定下沉到领域层，是因为投资模块（``modules/investment``）要用**同一条**判据
+    算「投资现金」，而模块的领域层只允许依赖 ``app.domain``（不许反向 import
+    services）。这里保留同名转发，纯为「调用点一处都不改」——
+    做法与 ``positions.cost_method`` → ``balances.cost_method`` 一致。
     """
-    if account.is_system or (account.nature or "") not in WORTH_NATURES:
-        return False
-    if (account.meta_data or {}).get("root"):
-        return False
-    if is_holding_account(account):
-        return False
-    return leaves is None or account.id in leaves
+    return is_funding_account(account, leaves)
 
 
 def _is_category(account) -> bool:

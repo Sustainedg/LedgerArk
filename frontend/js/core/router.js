@@ -3,12 +3,19 @@
  *
  * 换页 pushState、视图内软状态 replaceState —— 收口在这里，别在别处直接改 location.hash。
  * ============================================================ */
-import { PERIODS, SETTINGS_TABS, isView, pickOne } from '../core/catalog.js';
+import {
+    INVESTMENT_TAB_KEYS,
+    PERIODS,
+    SETTINGS_TABS,
+    canonicalView,
+    pickOne,
+} from '../core/catalog.js';
 import { handleError } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import {
     ACCOUNT_CTX,
     FX_FILTER,
+    INVEST_TAB,
     JR_FILTER,
     RECON_CTX,
     RECON_SEL,
@@ -19,6 +26,7 @@ import {
     currentView,
     setACCOUNT_CTX,
     setCurrentView,
+    setINVEST_TAB,
     setRECON_CTX,
     setROUTE_HASH,
     setSET_TAB,
@@ -104,6 +112,14 @@ export const VIEW_ROUTES = {
       f.page = Math.max(0, parseInt(q.get('page') || '0', 10) || 0);
     },
   },
+  /* 投资：6 个子标签走子路径（#/investment/returns）。
+     encode / decode 同写一处，与其余带参视图同一套规矩。 */
+  investment: {
+    encode: ({ seg }) => { seg.push(INVEST_TAB); },
+    decode: ({ seg }) => {
+      setINVEST_TAB(pickOne(seg[1], INVESTMENT_TAB_KEYS, 'positions'));
+    },
+  },
   stats: {
     encode: ({ q }) => q.set('period', STAT_FILTER.period),
     decode: ({ q }) => { STAT_FILTER.period = pickOne(q.get('period'), PERIODS, '3m'); },
@@ -131,8 +147,8 @@ export function applyRoute(hash) {
   const seg = pathPart.split('/').filter(Boolean);
   const q = new URLSearchParams(queryPart || '');
 
-  // 空地址 / 未知视图 → 总览
-  setCurrentView(isView(seg[0]) ? seg[0] : 'dashboard');
+  // 空地址 / 未知视图 → 总览；**旧视图名经别名归一**（#/positions ⇒ #/investment）
+  setCurrentView(canonicalView(seg[0]) || 'dashboard');
   VIEW_ROUTES[currentView]?.decode?.({ q, seg });
 
   return routeHash();
@@ -175,6 +191,7 @@ export async function onRouteEvent() {
 export async function navTo(view, opts = {}) {
   setCurrentView(view);
   if (opts.tab) setSET_TAB(opts.tab);
+  if (opts.investTab) setINVEST_TAB(opts.investTab);
   if (opts.recon) {
     setRECON_CTX({ accountId: '', on: '', ...opts.recon });
     RECON_SEL.clear();
@@ -194,3 +211,8 @@ export async function reroute() { syncRoute(true); await requestRender(); }
 export const viewHref = v => (v === currentView ? routeHash() : '#/' + v);
 
 export const tabHref = t => (currentView === 'settings' && t === SET_TAB ? routeHash() : '#/settings/' + t);
+
+/** 投资子标签的 href —— 同样是真链接（可中键、可复制）。 */
+
+export const investTabHref = t =>
+  (currentView === 'investment' && t === INVEST_TAB ? routeHash() : '#/investment/' + t);

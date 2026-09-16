@@ -89,8 +89,18 @@ def realized_pnl(
     return gain, loss
 
 
-def positions(repos: Repositories) -> dict:
+def positions(repos: Repositories, *, instrument_codes: set[str] | None = None) -> dict:
     """按标的汇总的持仓表（含未实现与已实现损益）。
+
+    :param instrument_codes: 只看这些标的代码（``None`` = 全部）。**这是一个与业务
+        无关的纯过滤入参** —— 核心层并不认识「投资范围」这个概念，它只是把
+        「看哪几只标的」开放出来，具体给哪些代码由调用方决定
+        （目前只有投资模块用：它把「分组 → 资金账户集合 → 持仓归属」派生出的
+        标的清单传进来）。
+        过滤落在**标的**这一层（``acc.currency``），所以 ``totals`` 与
+        ``unpricedInstruments`` 都跟着变成子集口径 —— 后者尤其重要：不过滤的话
+        投资页会提示「某只范围外的标的没配行情」，用户按那个代码翻遍投资页
+        也找不到它。
 
     数据源是**标的持仓科目**：一个标的恰好一个（由
     ``ledger._resolve_instrument_account`` 按标的代码自动维护），所以这里的
@@ -148,6 +158,11 @@ def positions(repos: Repositories) -> dict:
         if acc.currency not in codes or acc.is_system:
             continue
         if acc.id not in leaves or (acc.nature or "") not in WORTH_NATURES:
+            continue
+        # 范围过滤（``None`` = 全部）。放在「是不是一条持仓」判定**之后**：
+        # 先确认它是持仓科目，再问「在不在范围内」，顺序反过来会把范围外的
+        # 普通账户也卷进来算一遍。
+        if instrument_codes is not None and acc.currency not in instrument_codes:
             continue
 
         held = book.get(acc.id, {})
@@ -209,5 +224,10 @@ def positions(repos: Repositories) -> dict:
             "unrealized": sum((row["unrealized"] for row in items), ZERO),
             "realized": sum((row["realized"] for row in items), ZERO),
         },
-        "unpricedInstruments": sorted(unpriced),
+        #: 「没手工配过价、市值按成本价兜底」的标的 —— 跟着范围一起过滤，
+        #: 否则投资页会提示一只它自己列不出来的标的（用户无从排查）。
+        "unpricedInstruments": sorted(
+            c for c in unpriced
+            if instrument_codes is None or c in instrument_codes
+        ),
     }

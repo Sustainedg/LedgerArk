@@ -36,6 +36,7 @@
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
 | `database.py` | `router` | `/api/db` · database（**设置 · 数据库**：切换驱动 / 试连 / 清除账本数据） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
+| `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -43,13 +44,16 @@
 
 ---
 
-## 接口总览（路径 57 条 / 操作 82 个）
+## 接口总览（路径 58 条 / 操作 83 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-16，实测 57 / 82**（早先的 54 / 77 → 56 / 81 是随 `/api/instrument-kinds`
-> 的 4 个操作一起长的；上一轮标题已经写成 57 / 82 而这一行还挂着 56 / 81 ——
+> **最近复核：2026-09-16，实测 58 / 83**（54 / 77 → 56 / 81 随 `/api/instrument-kinds` 的 4 个操作长；
+> 57 / 82 → 58 / 83 是投资模块的 `GET /api/investment` 一条路径一个操作。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
+>
+> ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时 `/api/investment` 不注册，
+> 实测会得到 57 / 82。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 >
 > ⚠️ **这个数只能实测**，不要从别处推算 —— 这里曾长期挂着错值（288 / 276 / 470 / 501 都出现过）。
 > 临时库起服务跑一遍 + `curl /openapi.json` 是最省事的复核方式。
@@ -196,6 +200,17 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/positions` | 按标的聚合的持仓读模型：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价）。**没配过价的标的市值按持仓成本价兜底**（未实现损益为 0），同时在 `unpricedInstruments` 里列出，供界面提示「按成本价估算」。数字全由 `services/positions.py` 算好，前端只渲染。**没有流水的持仓科目不返回**（改了标的代码后原标的整行消失，不留「已清仓」幽灵） |
+
+### investment · 投资（只读，可关停）
+
+> 与 `positions` 的区别：`positions` 是**全账本**的持仓读模型（账户详情页 / 试算平衡表用）；
+> `investment` 是**按设置里选中的分组圈定范围**之后的投资视角，多了现金行、投入产出、
+> 收益率与已实现 / 待实现损益。两者共用同一批底层函数（`services/positions.py` 只多收一个
+> `instrument_codes` 过滤器），所以**不会出现两套数字**。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/investment` | 一次取齐 6 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 路由根本不注册，见 `core/config.py` 的 `modules_enabled()` |
 
 ### closings · 月末结账
 

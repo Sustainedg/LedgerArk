@@ -15,7 +15,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import BigInteger, DateTime, Engine, Integer, JSON, String, create_engine, inspect
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Engine,
+    Integer,
+    JSON,
+    String,
+    create_engine,
+    inspect,
+)
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..core.config import Settings, settings as default_settings
@@ -56,6 +66,13 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "kind", String(16)),
     # —— 持仓成本：结转方法（老库回填 wavg，见 seed.seed_reference_data）——
     ("settings", "cost_method", String(16)),
+    # —— 投资模块（modules/investment）的范围配置 ——
+    # 纳入投资范围的账户分组 id 列表。**可空是刻意的**：老库 ADD COLUMN 后为 NULL，
+    # 而 NULL（从未配置 ⇒ 引导态）与 []（明确不纳入）语义不同，不能回填成一个值。
+    ("settings", "investment_group_ids", JSON()),
+    # 是否把未分组账户也算进投资范围。声明为**可空**（老库 ADD COLUMN 只会给 NULL，
+    # 给不了 NOT NULL DEFAULT false），读取与序列化两处都用 ``bool(...)`` 兜底成 False。
+    ("settings", "investment_include_ungrouped", Boolean()),
     # 标的类型的「数量单位」（股 / 份 / 张 / 手…）：只影响凭证摘要与分录副行的措辞。
     # 老库补列后为空串 —— 由 ``seed.seed_instrument_kinds`` 按默认目录回填
     # （光有 ADD COLUMN 没有回填路径，四个内置类型的摘要就会一直写「买入 1000 贵州茅台」）。

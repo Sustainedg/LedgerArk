@@ -5,7 +5,8 @@ import { SETTINGS_TABS } from '../../core/catalog.js';
 import { $, num } from '../../core/dom.js';
 import { todayStr } from '../../core/format.js';
 import { tabHref } from '../../core/router.js';
-import { CLOSINGS, DB, SET_TAB } from '../../core/store.js';
+import { CLOSINGS, DB, SET_TAB, moduleEnabled } from '../../core/store.js';
+import { mountSetInvestment } from '../../views/investment/settings.js';
 import { renderJournal } from '../../views/journal.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
 import { mountSetClosing } from '../../views/settings/closing.js';
@@ -28,6 +29,15 @@ import { renderTrash } from '../../views/trash.js';
  * 由 requestRender() 在画骨架之前调 :func:`loadSettingsTabData`；本段只负责渲染。
  * ============================================================ */
 
+/**
+ * 当前**可见**的设置标签。
+ *
+ * 关停的模块，其标签**一个都不渲染** —— 这是「四道闸」里的第四道。
+ * 少了它，用户还能进「投资」标签改一堆配置，改完回头发现投资页根本不存在，
+ * 会以为配置没保存上。
+ */
+export const visibleTabs = () => SETTINGS_TABS.filter(x => !x.module || moduleEnabled(x.module));
+
 /** 标签上的计数徽标。0 / 空值不显示 —— 常驻红点会变成噪音。 */
 export function settingsTabBadge(t) {
   if (t === 'trash') return num((DB.counts || {}).trashed);
@@ -45,8 +55,8 @@ export function settingsTabBadge(t) {
 export function renderSettings(view) {
   view.innerHTML = `
     <div class="tabs" id="set-tabs">
-      ${SETTINGS_TABS.map((x, i) => {
-    const prev = SETTINGS_TABS[i - 1];
+      ${visibleTabs().map((x, i, all) => {
+    const prev = all[i - 1];
     const sep = prev && prev.grp !== x.grp ? '<span class="tabs-sep"></span>' : '';
     const badge = settingsTabBadge(x.t);
     // 标签页也是真链接：每个设置标签一个子链接（#/settings/xxx）
@@ -66,6 +76,7 @@ export function mountSettingsTab() {
     case 'appearance': return mountSetAppearance(body);
     case 'currency': return mountSetCurrency(body);
     case 'taxonomy': return mountSetTaxonomy(body);
+    case 'investment': return mountSetInvestment(body);
     case 'data': return mountSetData(body);
     case 'database': return mountSetDatabase(body);
     case 'closing': return mountSetClosing(body);

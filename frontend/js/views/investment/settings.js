@@ -1,0 +1,120 @@
+/* ============================================================
+ * 设置 · 投资 —— 选择纳入投资模块的**分组**。
+ *
+ * 只干一件事：勾分组。其余（哪些账户、哪些标的进来）全部由后端派生，
+ * 这里不去预判，也不复制一份「我认为会在范围内的账户」—— 那会变成第二个真相源。
+ *
+ * 三条容易做错的：
+ *   ① 「一个分组都没勾」与「从没设置过」是**两件事**（`[]` vs `null`）。
+ *      前者是「我真的不纳入任何账户」，后者走引导态。所以清空勾选要写 `[]`，
+ *      而「回到未配置」要显式写 `null`（界面上给一个按钮，不藏在清空操作里）。
+ *   ② 分组被删掉之后，它的 id 会留在设置里变成**幽灵 id**。后端会照原样保存
+ *      并在 `scope.staleGroupIds` 里披露，这里也把它显示出来 —— 静默丢弃配置
+ *      会让用户以为自己没勾上。
+ *   ③ 勾完必须 `reload()`：投资页的数字来自 `/api/investment` 的快照，
+ *      不重载的话标签切回去还是旧的。
+ * ============================================================ */
+import { API } from '../../core/api.js';
+import { $, $$, escapeHtml } from '../../core/dom.js';
+import { handleError } from '../../core/notify.js';
+import { reload } from '../../core/session.js';
+import { DB } from '../../core/store.js';
+
+/** 每个分组下有多少个资金账户 —— 让用户知道勾下去会带进来什么。 */
+function groupAccountCount(groupId) {
+  return (DB.accounts || []).filter(a => a.groupId === groupId && !a.isSystem
+    && ['asset', 'liability'].includes(a.nature) && !a.hasChildren
+    && !(a.metaData || {}).root && !(a.metaData || {}).holding).length;
+}
+
+export async function mountSetInvestment(body) {
+  const groups = DB.groups || [];
+  const picked = (DB.settings || {}).investmentGroupIds;
+  const configured = Array.isArray(picked);
+  const ids = configured ? picked : [];
+  const stale = ids.filter(id => !groups.some(g => g.id === id));
+
+  body.innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-weight:700;margin-bottom:6px">投资范围</div>
+      <div class="muted small" style="margin-bottom:12px">
+        投资页只统计<b>勾选分组下的资金账户</b>，以及经由这些账户买入的标的。
+        持仓科目本身没有分组（后端按标的自动维护），所以归属由<b>买入时的资金账户</b>决定：
+        一只票只要有一笔买入来自范围内的账户，整仓就纳入。
+      </div>
+
+      ${groups.length ? `<div id="inv-groups">
+        ${groups.map(g => {
+    const on = ids.includes(g.id);
+    const n = groupAccountCount(g.id);
+    return `<label class="row" style="gap:8px;padding:8px 0;border-bottom:1px solid var(--line)">
+            <input type="checkbox" data-inv-grp="${escapeHtml(g.id)}" ${on ? 'checked' : ''}>
+            <span style="width:10px;height:10px;border-radius:3px;background:${escapeHtml(g.color || '#888')}"></span>
+            <span style="flex:1">${escapeHtml(g.name)}</span>
+            <span class="muted small">${n} 个资金账户</span>
+          </label>`;
+  }).join('')}
+      </div>` : `<div class="empty">还没有分组。先到「账户」页给账户分个组，再回来勾选。</div>`}
+
+      <div class="row" style="gap:8px;margin-top:14px">
+        <button class="btn" data-act="invest-save-groups" ${groups.length ? '' : 'disabled'}>保存</button>
+        <button class="btn" data-act="invest-clear-groups" ${configured ? '' : 'disabled'}>清空（不纳入任何账户）</button>
+        <button class="btn" data-act="invest-unset-groups" ${configured ? '' : 'disabled'}>回到「未配置」</button>
+        ${configured ? '<a class="btn" href="#/investment" style="margin-left:auto">去投资页看看 →</a>' : ''}
+      </div>
+    </div>
+
+    ${stale.length ? `<div class="notice warn" style="margin-bottom:14px">
+      设置里留着 ${stale.length} 个<b>已经删掉的分组 id</b>（${stale.map(escapeHtml).join('、')}）。
+      它们不会让范围变宽，保存后会被清掉。
+    </div>` : ''}
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px">当前状态</div>
+      <div class="muted small">
+        ${configured
+          ? `已配置：${ids.length ? `勾选 ${ids.length} 个分组` : '不纳入任何账户（空范围）'}。`
+          : '<b>尚未配置</b> —— 投资页会显示引导卡片，而不是一个空页面。'}
+      </div>
+    </div>
+  `;
+
+  $$('#inv-groups input[type=checkbox]', body).forEach(cb => {
+    cb.addEventListener('change', () => save(collect(body), body));
+  });
+}
+
+function collect(body) {
+  return $$('#inv-groups input[type=checkbox]', body)
+    .filter(cb => cb.checked)
+    .map(cb => cb.dataset.invGrp);
+}
+
+async function save(ids) {
+  try {
+    await API.updateSettings({ investmentGroupIds: ids });
+    await reload();
+  } catch (err) {
+    handleError(err);
+  }
+}
+
+/** 三个按钮的动作（在 actions.js 里登记）。 */
+
+export async function actInvestSaveGroups() {
+  const body = $('#set-body');
+  await save(collect(body || document));
+}
+
+export async function actInvestClearGroups() {
+  await save([]);
+}
+
+export async function actInvestUnsetGroups() {
+  try {
+    await API.updateSettings({ investmentGroupIds: null });
+    await reload();
+  } catch (err) {
+    handleError(err);
+  }
+}

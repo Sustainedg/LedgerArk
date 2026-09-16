@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .core.config import settings
+from .core.config import modules_enabled, settings
 from .core.session_commit import SessionCommitMiddleware
 from .db.engine import db
 from .repositories.base import RepositoryError
@@ -27,6 +27,7 @@ from .routers import (
     database,
     fx_rates,
     installments,
+    investment,
     journal,
     meta,
     positions,
@@ -140,6 +141,17 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 for module in (meta, state, accounts, transactions,
                installments, reconciliations, fx_rates, journal, database, positions):
     app.include_router(module.router)
+
+# 功能模块（**可关停**）。开关在 ``config.yaml`` 的 ``modules`` 段，改后必须重启。
+#
+# 关停 ⇒ 路由**根本不注册**，而不是运行时返回 404 —— 这样 OpenAPI 里也不会出现它，
+# 「说关了、其实还在」会立刻在接口计数上暴露。
+#
+# ⚠️ 代价是**接口计数有了「开关态依赖」**：关停态比开启态少一条（58→57 / 83→82）。
+#    所以 ``tests/check_doc_counts.py`` 的接口断言**固定按开启态跑**，
+#    关着模块跑它必然红 —— 那是环境问题，不是代码问题。
+if modules_enabled("investment"):
+    app.include_router(investment.router)
 
 # 基础目录：分组 / 标签 / 交易对象 / 币种 / 标的类型（一个模块内多个子路由）
 for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,
