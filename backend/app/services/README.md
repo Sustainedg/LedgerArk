@@ -22,6 +22,10 @@
 - **买卖的「另一条腿」由标的代码解析**：`ledger._resolve_instrument_account()` 按标的取 / 建
   那个**持仓科目**（`meta_data.holding`）。用户侧只选「资金账户 + 标的类型 + 标的」，
   没有「证券账户」这个概念；手工建出来的同币种老账户会被它**认领并补标记**
+- **「名称跟随标的」有两个触发点，缺一不可**：交易时由 `_resolve_instrument_account`
+  顺手对齐；**改名时**由 `ledger._sync_holding_name()`（挂在 `update_currency` 上）主动推。
+  凭证摘要是「买入 1000 股 贵州茅台」这种把名称嵌进字符串的文本，少了改名那个触发点，
+  「只改名、不再交易」的标的历史凭证会一直挂着旧名
 - 组织读接口的聚合结果（快照 / 总览 / 统计）
 - 把 ORM 对象交给 `serializers` 转成前端既有结构
 
@@ -36,16 +40,16 @@
 
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
-| `ledger.py` | **写**：所有变更操作的唯一入口 | `create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、**`*_instrument_kind`**（标的类型目录 CRUD；有标的在用则拒绝删）、`*_transaction`（含 `exchange` 换汇 / `buy` / `sell`；买卖只收「资金账户 + `instrument`」）、**`register_instrument`**（手输的标的首建即建档，与流水同一事务）、**`_assert_known_kind`**（类型必须落在 `instrument_kinds` 目录里，否则 400）、**`_resolve_instrument_account`**（按标的取 / 建持仓科目）、**`_assert_position_enough`**、`*_installment`（分期 CRUD）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`complete_reconciliation`（账单周期对账：逐笔核对标记 + 本期对账记录，幂等）、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`（`with_holdings=True`）、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_to_date`、`_rebuild_journal` |
+| `ledger.py` | **写**：所有变更操作的唯一入口 | **`create_wallet`**（一个真实世界账户 = 母账户 + 每个币种一个叶子；返回 `{wallet, children}`）、**`wallet_out`**（钱包读模型）、**`sync_wallet_currencies`**（按最终币种集合做差量：缺的建、多的删，有流水 / 期初的拒绝删）、**`delete_wallet`**（整户一起删）、**`_rename_wallet_children`**（改母名 → 重拼「母名 · 币种」）、**`_ensure_wallet_currency`**（只认 `kind='currency'`，别把标的当币种）、**`_wallet_busy_reason`**（区分「有 N 笔流水」与「还留着期初」），`create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、**`*_instrument_kind`**（标的类型目录 CRUD；有标的在用则拒绝删；改 `unit` 会重建分录 —— 它被写进凭证摘要）、`*_transaction`（含 `exchange` 换汇 / `buy` / `sell`；买卖只收「资金账户 + `instrument`」）、**`register_instrument`**（手输的标的首建即建档，与流水同一事务）、**`_assert_known_kind`**（类型必须落在 `instrument_kinds` 目录里，否则 400）、**`_resolve_instrument_account`**（按标的取 / 建持仓科目）、**`_sync_holding_name`**（改标的**名称**时把新名推给持仓科目并重建 —— 摘要「买入 1000 股 贵州茅台」把名称嵌进了字符串，只靠「交易时对齐」会漏掉「改完名不再交易」的标的）、**`_assert_position_enough`**、`*_installment`（分期 CRUD）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`complete_reconciliation`（账单周期对账：逐笔核对标记 + 本期对账记录，幂等）、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`（`with_holdings=True`）、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_to_date`、`_rebuild_journal` |
 | `state.py` | **读**：状态快照与聚合 | `build_state(repos, *, with_holdings=False)`（下发 `rates` 权威汇率表；`accounts` 键默认**排除持仓科目**，其余键一律按全量账户算）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`_is_funding`、`STATE_VERSION` |
 | `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`/`parentId`/`depth`/`hasChildren`/`metaData`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/**`fundAccountId`**/**`instrument`**/**`kind`**（标的类型冗余快照，徽标用）/`reconciledAt`）、**`fund_account_id`**（买卖流水的资金腿 —— 渲染层不该去猜数量腿在 src 还是 dst）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`（含 `kind`）、**`instrument_kind_out`**（标的类型目录项，含 `usageCount`）、**`tree_of`**（一次性算出全表 `{id: (depth, hasChildren)}`，供前端渲染科目树 / 缩进下拉）、`settings_out`（含 `settlementRateSource`）、`installment_detail_out`（分期明细，列表与详情共用）、`decimal_payload` |
-| `seed.py` | 首次启动引导 + **幂等修补** | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts`、`seed_account_tree`、**`seed_instrument_kinds`**（播种标的类型目录 + **认领**老库里 `wealth` 这类历史遗留类型代码，只补目录、不删数据）、`retire_legacy_accounts`、**`adopt_holding_accounts`**（把老库 / 导入里手工建的证券账户认领成持仓科目：补 `meta_data.holding` + 挂到 `ROOT_ASSET`）、**`backfill_trade_instruments`**（老买卖流水补 `instrument`，从持仓腿账户的币种反推）、**`retire_orphan_holdings`**（回收没有流水支撑的持仓科目 —— 改了流水的标的代码之后，旧代码的科目会变成删不掉标的的空壳；详见下文「幂等修补」） |
+| `seed.py` | 首次启动引导 + **幂等修补** | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts`、`seed_account_tree`、**`seed_instrument_kinds`**（播种标的类型目录 + **认领**老库里 `wealth` 这类历史遗留类型代码，只补目录、不删数据）、`retire_legacy_accounts`、**`adopt_holding_accounts`**（把老库 / 导入里手工建的证券账户认领成持仓科目：补 `meta_data.holding` + 挂到 `ROOT_ASSET`）、**`backfill_trade_instruments`**（老买卖流水补 `instrument`，从持仓腿账户的币种反推）、**`retire_orphan_holdings`**（回收没有流水支撑的持仓科目 —— 改了流水的标的代码之后，旧代码的科目会变成删不掉标的的空壳；详见下文「幂等修补」）、**`upgrade_accounts_to_wallets`**（老账户升层成「母账户 + 币种」两层，不动一行流水） |
 | `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、**`mid_rate_map`（⚠️ 已降级为 `balances.valuation_price_map` 的内部实现 —— 它不认识「证券没有行情」，直接拿它估值会让证券掉到 1:1 兜底，别绕过唯一出口）**、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
-| `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for` 与 **`sell_costs`**（按 `settings.cost_method` 现算），向 `closing_entries` 注入同一份映射 —— 两边必须同源，否则试算平衡与结账单对不上；**末尾顺带跑 `seed.retire_orphan_holdings`**：此刻「哪只标的还有仓位」是最新事实，正好回收孤儿持仓科目） |
+| `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`、**`sell_costs`**（按 `settings.cost_method` 现算）与 **`kind_units`**（标的类型目录的 `unit`，只给自动摘要用），向 `closing_entries` 注入同一份成本映射 —— 两边必须同源，否则试算平衡与结账单对不上；**末尾顺带跑 `seed.retire_orphan_holdings`**：此刻「哪只标的还有仓位」是最新事实，正好回收孤儿持仓科目） |
 | `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`）。三处判据**统一为只取 `exchange` 来源**的交易 —— 否则 `totals` 会把买卖差额也算进来，而 `detail` 只列兑币，两边对不上 |
 | `balances.py` | **算余额与估值的唯一出口**（收口了曾散在 4 个模块 8 处的重复实现） | `account_balances`（真实账户交易法 + 系统科目分录法，支持 `up_to`）、`balance_of`（单账户）、`net_worth` / `net_worth_detail`（净资产，跳过系统科目）、**`security_kinds`**（「哪些类型算可交易标的」= `instrument_kinds` 表里的全部代码 —— 取代了写死的 frozenset）、**`security_codes`**（哪些标的是证券 —— 判定「余额是数量还是金额」的唯一判据，由 `security_kinds` 推出，收口了曾散在 7 处的同一判断）、**`account_value` / `account_values`**（账户展示口径：证券按「数量 × 单价」折算成金额、货币保持原币）、**`exclude_holdings`**（把持仓科目从「账户」口径里摘掉 —— 账户列表 / 账户下拉 / 侧栏计数都读它）、**`unpriced_security_codes`**（没手工配过价的证券标的，供前端提示）、**`valuation_price_map`**（**估值单价的唯一出口**：`fx_rates` 日价 → `currencies.rate_micro` 建档价 → **证券的持仓成本均价** → 1:1 兜底；「账户页 / 净资产 / 持仓页」三处口径都读它）、**`cost_price_map`**（标的代码 → 持仓成本均价，走 `domain.cost_basis`，与持仓页「持仓均价」同源）、**`cost_method`**（读 `settings.cost_method` 并归一化 —— 此前只定义在 `positions.py`，估值也要用，故上移到这里，`positions.cost_method` 保留为转发别名） |
 | **`positions.py`** | **持仓读模型 —— 持仓科目唯一的展示出口**（`/api/positions` 与统计页投资损益的数据源） | `positions`（按标的聚合：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价 —— 否 = 市值按**成本价**兜底，界面提示「按成本价估算」））、`cost_method`（转发 `balances.cost_method`）、`sell_costs`（喂给 `double_entry` 与 `closing`）、`realized_pnl`（区间已实现损益，返回 `(gain, loss)` 两个正数）。**市价一列走 `balances.valuation_price_map`**，不自己取价。**「孤儿过滤」也在这里**：`positions()` 只保留**名下有流水**的持仓科目 —— 把某笔买入的 `instrument` 改成另一个代码后，原标的会整行消失（不留 `qty=0` 的「已清仓」幽灵），而真·清仓（`qty=0` 但有已实现损益）因为仍有买卖流水所以保留。**判据是「有没有流水」，不是「数量是不是 0」** |
-| `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`nontransaction_balances_minor`（只要**不参与交易法**的科目：`is_system`，或 `nature ∈ JOURNAL_ONLY_NATURES` 的收入 / 支出 / 权益 / 汇兑科目）、`trial_balance`、`entries` |
+| `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`nontransaction_balances_minor`（只要**不参与交易法**的科目：`is_system`，或 `nature ∈ JOURNAL_ONLY_NATURES` 的收入 / 支出 / 权益 / 汇兑科目）、`trial_balance`、`entries`、**`voucher_numbers`**（凭证号：按会计期间分组、期内「日期 → **单据创建时间** → 单据 id」升序编号，形如 `记-202608-0001`；前缀按来源分「字」，期初建账不带期间段。**派生不落库** —— 分录全量重建，而排序键取自**单据**（不是每次重建都换的凭证 id）所以是确定的）、**`_trade_leg_labels`**（买卖凭证两条腿的科目名：「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；判据是「这张凭证里有没有持仓科目」，不是交易类型） |
 | `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
 | `database.py` | **数据库设定**：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了） |
 | `__init__.py` | — | 层说明 |
@@ -100,6 +104,19 @@
 * `backfill_trade_instruments()` —— 老买卖流水没有 `instrument`。缺了它，
   「编辑卖出」会因为解析不出标而 400、导出再导入会**静默丢掉整笔买卖**。
   回填值从持仓腿账户的币种反推（旧模型下它存的就是标的代码）。
+* `adopt_orphan_accounts()` —— 把游离的科目收回到它所属那棵树的根下。
+  老版本的「新增账户」表单不上报 `parent_id`，于是每个资金账户都是一棵**与
+  `root_asset` 平级的新根**：不在任何汇总之下，却照样按叶子口径参与净资产，
+  「资产根的余额 = 各资产之和」这条恒等式因此静默失效。只写 `parent_id`，无损且幂等。
+  （现在的写入路径已经不放任游离根了：`ledger.create_account` 在没有显式父指针时
+  直接挂到 `root_id_for(nature)`，这一条只负责存量。）
+* `upgrade_accounts_to_wallets()` —— 把历史「一个币种一行、直接挂在树上」的资金
+  账户升级成**两层钱包**：给每个叶子级的资金账户建一个同名母账户，把旧行挂过去并
+  改名为「原名 · 币种名」，**一行流水都不动**（母账户期初恒为 0）。
+  这是「给一张卡加第二个币种」的前提 —— 少了这层壳，加币种就等于把已有流水的
+  科目改成父节点，会被 `_guard_no_postings` 拦死。幂等（判据是旧行的父亲已经不是
+  原来那位），挂点两处：`main._bootstrap`（排在示例账本播种之后，新库同样铺两层）
+  与 `ledger.reset_to_demo()`（否则重置出来的账本比首次启动那份矮一层）。
 * `retire_orphan_holdings()` —— 回收**没有流水支撑的持仓科目**（硬删）。
   持仓科目是后端按标的代码自动建的影子行，用户根本看不见它；一旦流水的标的被改成
   另一个代码（「600519 录错了」），旧代码的科目就变成既不显示、也没余额、却仍带着

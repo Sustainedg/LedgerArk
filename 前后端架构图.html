@@ -213,6 +213,8 @@
           <tr><td class="k">方言 Dialect</td><td>屏蔽 SQLite 与 PostgreSQL 差异的适配层，切数据库只改一行配置。</td></tr>
           <tr><td class="k">复式记账</td><td>每笔钱记两遍（借 + 贷），两边必须相等。这是整个系统的地基。</td></tr>
           <tr><td class="k">分录 Journal</td><td>复式记账留下的一条条凭证，账户余额是由分录反推出来的，不是另存一个数字。</td></tr>
+          <tr><td class="k">凭证号</td><td>按会计期间给凭证编的号（<code>记-202608-0001</code>）。<strong>不进数据库</strong>——读的时候按「日期 → 单据创建时间 → 单据 id」现算，因为分录每次写操作都会全量重建，排序键只能取自单据本身（落在凭证 id 上会让同一天的凭证每次重建都互换号）。</td></tr>
+          <tr><td class="k">凭证摘要</td><td>凭证「这笔是什么事」。用户填了备注用备注，<strong>没填就自动生成</strong>（<code>买入 1000 股 贵州茅台</code> / <code>转账 A → B</code>）——会计上摘要不能为空。数量单位（股/份/张/手）跟着标的类型目录走。</td></tr>
           <tr><td class="k">软删除</td><td>删除时不真删，只打一个「已删除」标记，随时可恢复。</td></tr>
           <tr><td class="k">ESM</td><td>浏览器原生模块系统（<code>import</code>/<code>export</code>）。本项目前端<strong>没有</strong> webpack/Vite，靠它直接分文件。</td></tr>
           <tr><td class="k">注册表 Registry</td><td>一张集中清单。加功能时只在清单里加一行，不用去改散落各处的判断逻辑。</td></tr>
@@ -267,7 +269,7 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，87 项断言）
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，126 项断言）
 └── js/  ← 42 个模块
     ├── app.js            入口：启动、顶栏交互（124 行）
     ├── actions.js        动作表：data-act → 处理函数（64 条）
@@ -382,7 +384,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、8 个设置标签、深链接刷新、关键交互，共 <span class="num">80</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 64 个按钮光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、8 个设置标签、深链接刷新、关键交互，共 <span class="num">126</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 64 个按钮光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 

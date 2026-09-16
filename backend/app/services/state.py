@@ -142,6 +142,9 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
     values = balances_service.account_values(all_accounts, balances_minor, rates, sec_codes)
     #: 科目树的层级信息（depth / hasChildren），前端下拉据此缩进
     tree_info = S.tree_of(all_accounts)
+    #: 每个科目被多少笔流水用到（资金腿 + 分类腿）：前端「新增科目」弹窗据此
+    #: 把「已有流水、不能再挂子科目」的科目置灰，判据只有后端这一处
+    usage_counts = repos.accounts.posting_counts()
     #: 资金账户的叶子集合：侧栏计数与取数口径都只认叶子
     funding_leaves = leaf_ids(all_accounts)
     # 兑币产生的已实现汇兑损益逐笔附在交易上，供流水行渲染
@@ -160,7 +163,8 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
         "currencies": [S.currency_out(c) for c in repos.currencies.list()],
         "groups": [S.group_out(g) for g in repos.groups.list()],
         "accounts": [
-            S.account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree_info)
+            S.account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree_info,
+                          usage=usage_counts)
             for a in accounts
         ],
         "tags": [S.tag_out(t) for t in repos.tags.list()],

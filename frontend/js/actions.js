@@ -7,6 +7,7 @@ import { API } from './core/api.js';
 import { $, num } from './core/dom.js';
 import { fmtMoney, todayStr } from './core/format.js';
 import { handleError, toast } from './core/notify.js';
+import { requestRender } from './core/render-hook.js';
 import { navTo, reroute } from './core/router.js';
 import { refreshMeta, reload } from './core/session.js';
 import {
@@ -21,6 +22,7 @@ import {
     TXPAGE,
     TX_FILTER,
     TX_SEL,
+    pickWalletCurrency,
   } from './core/store.js';
 import { applyAccent, applyTheme } from './core/theme.js';
 import { openAccountForm } from './forms/account.js';
@@ -74,6 +76,11 @@ function buildActions(act, id, a, guard, wallpaperPatch) {
   return {
     'new-account': async () => openAccountForm(),
     'edit-account': async () => openAccountForm(id),
+    /* 卡内切币种：只记下「这张卡当前看哪个币种」并重渲染，不碰后端 */
+    'wallet-cur': async () => {
+      pickWalletCurrency(id, act.dataset.cur);
+      requestRender();
+    },
     'del-account': async () => {
     if (!confirm('确定删除该账户？关联交易将一并被解除关联。')) return;
     return guard(async () => { await API.deleteAccount(id); await reload(); toast('已删除', 'success'); });

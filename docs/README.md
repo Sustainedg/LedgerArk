@@ -53,8 +53,7 @@
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [前端架构.md](前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**80 项断言**；
-自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**126 项断言**；自起临时后端 + 临时库 + 独立端口）。
 
 ### 页面路由（hash 子链接）
 

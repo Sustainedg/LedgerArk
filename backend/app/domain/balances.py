@@ -21,7 +21,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Collection, Iterable, Mapping, Sequence
 
-from .catalog import HOLDING_FLAG
+from .catalog import HOLDING_FLAG, WALLET_FLAG
 from .money import convert, from_micro, from_minor, from_qty_minor
 
 #: 交易类型常量
@@ -75,6 +75,17 @@ def is_holding_account(account) -> bool:
     「是不是持仓」这个决定由 ``services.seed.adopt_holding_accounts`` 的回填盖戳。
     """
     return bool((getattr(account, "meta_data", None) or {}).get(HOLDING_FLAG))
+
+
+def is_wallet_account(account) -> bool:
+    """是否**钱包母账户**：「一个真实世界账户」在界面上的那一层壳。
+
+    壳自己不装钱（流水只挂在它的币种子账户上），它的存在是为了让「招行有
+    人民币 + 美元」在底层是两个分立科目、在界面上是一张卡。
+    判据同样只看标记 —— 是不是钱包由创建时的写法决定
+    （``services.ledger.create_wallet`` / ``services.seed.upgrade_accounts_to_wallets``）。
+    """
+    return bool((getattr(account, "meta_data", None) or {}).get(WALLET_FLAG))
 
 
 # ------------------------------------------------------------------

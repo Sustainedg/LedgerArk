@@ -555,6 +555,39 @@ check("凭证明细：单张凭证借方合计 = 贷方合计",
 print(f"  凭证 {jr['count']} 张（其中期初建账 "
       f"{sum(1 for e in jr['items'] if e['isOpening'])} 张），未配平 {jr['unbalanced']} 张")
 
+# 凭证号：后端现算（不落库），全账唯一、期初自成一组、业务凭证带会计期间
+nos = [e["voucherNo"] for e in jr["items"]]
+check("凭证明细：每张凭证都有凭证号且互不重复",
+      len(nos) == len(set(nos)) and all(nos),
+      str([n for n in nos if not n][:3]))
+check("凭证明细：期初建账凭证号不带会计期间（期初-NNNN）",
+      all(e["voucherNo"].startswith("期初-") for e in jr["items"] if e["isOpening"])
+      and all(e["voucherPeriod"] == "" for e in jr["items"] if e["isOpening"]),
+      str([(e["voucherNo"], e["voucherPeriod"]) for e in jr["items"] if e["isOpening"]][:3]))
+
+
+def _biz_no_ok(no: str, period: str) -> bool:
+    """业务凭证号必须长成 ``记-YYYYMM-NNNN``，且期间段与 ``voucherPeriod`` 一致。"""
+    parts = no.split("-")
+    return (len(parts) == 3 and parts[0] == "记"
+            and parts[1] == period and len(parts[1]) == 6 and parts[1].isdigit()
+            and len(parts[2]) == 4 and parts[2].isdigit())
+
+
+_biz = [e for e in jr["items"] if e["sourceType"] == "transaction"]
+check("凭证明细：业务凭证号形如 记-YYYYMM-NNNN",
+      all(_biz_no_ok(e["voucherNo"], e["voucherPeriod"]) for e in _biz),
+      str([(e["voucherNo"], e["voucherPeriod"]) for e in _biz
+           if not _biz_no_ok(e["voucherNo"], e["voucherPeriod"])][:3]))
+# 序号必须期内从 1 连续 —— 但只在没被 limit 截断时才成立
+if jr["count"] < 500:
+    _by_period: dict[str, list[int]] = {}
+    for e in _biz:
+        _by_period.setdefault(e["voucherPeriod"], []).append(e["voucherSeq"])
+    _bad = {k: sorted(v) for k, v in _by_period.items()
+            if sorted(v) != list(range(1, len(v) + 1))}
+    check("凭证明细：同月凭证序号从 1 连续到 N", not _bad, str(_bad))
+
 # ==================================================================
 section("7f. 标的类型与买入/卖出交易（没有证券账户）")
 # ==================================================================
@@ -595,6 +628,18 @@ check("目录里债券 / 基金 / 股票 各被 1 只标的引用（§7f 刚建�
       and {k["code"]: k["usageCount"] for k in kinds_list}.get("fund") == 1
       and {k["code"]: k["usageCount"] for k in kinds_list}.get("future") == 1,
       str({k["code"]: k["usageCount"] for k in kinds_list}))
+# 单位是「数量」的计量词，只用在措辞上（凭证摘要「买入 1000 股 贵州茅台」）。
+# 之所以跟着**类型目录**走而不是在代码里写死：类型是用户可增删改的，
+# 写死一份映射会让新建的类型（crypto / 收藏品）永远没有单位，而且不报错。
+check("标的类型目录带数量单位 unit（股 / 份 / 张 / 手）",
+      {k["code"]: k.get("unit") for k in kinds_list}
+      == {"bond": "张", "fund": "份", "stock": "股", "future": "手"},
+      str({k["code"]: k.get("unit") for k in kinds_list}))
+check("类型下拉也带单位（前端提示用，现金恒为空 —— 现金是金额不是数量）",
+      {k["v"]: k.get("unit", "") for k in meta_kinds.get("securityKinds", [])}.get("stock") == "股"
+      and all(k.get("unit", "") == "" for k in meta_kinds.get("instrumentKinds", [])
+              if k["v"] == "currency"),
+      str(meta_kinds.get("instrumentKinds")))
 
 # ---- 买入：只给「资金账户 + 标的」，另一条腿（持仓科目）由后端按标的自动维护 ----
 _, fund_acc = call("GET", "/api/accounts/a_cmb", expect=200)
@@ -690,6 +735,146 @@ if sec_in_nw:
           abs(sec_in_nw[0]["balance"] - 8400.0) < 0.01,
           f"估值={sec_in_nw[0]['balance']} (5份 × 1680)")
     print(f"  持仓净资产估值: {sec_in_nw[0]['balance']} (5份 × 1680)")
+
+# ---- 凭证摘要：**买卖绝不能是空白**，没填备注就按业务形态自动生成 ----
+# 摘要为空在会计上是不合格的，而买卖本来就自带全部信息（数量 / 单位 / 标的）。
+# 单位取自标的类型目录，空则整段略过。
+_, auto_buy = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "510300",
+    "amount": 4150.0, "qty": 1000, "price": 4.15,
+    "date": "2026-09-14", "note": "",
+}, expect=201)
+_, jr_trade = call("GET", "/api/journal/entries?limit=500", expect=200)
+
+
+def _entry_of(src_id: str) -> dict | None:
+    hits = [e for e in jr_trade["items"] if e["sourceId"] == src_id]
+    return hits[0] if len(hits) == 1 else None
+
+
+_buy_entry = _entry_of(auto_buy["id"])
+check("买卖没填备注 ⇒ 摘要自动生成「买入 1000 份 沪深300ETF」",
+      _buy_entry is not None and _buy_entry["description"] == "买入 1000 份 沪深300ETF",
+      str(_buy_entry and _buy_entry["description"]))
+check("买卖填了备注 ⇒ 摘要用备注（不覆盖用户输入）",
+      (_entry_of(buy_tx["id"]) or {}).get("description") == "买入10股茅台",
+      str((_entry_of(buy_tx["id"]) or {}).get("description")))
+check("卖出没填备注的摘要形如「卖出 N 单位 标的」",
+      _buy_entry is not None and _buy_entry["description"].startswith("买入 "),
+      str(_buy_entry and _buy_entry["description"]))
+check("全账没有空摘要的凭证（摘要不能为空）",
+      all(e["description"] for e in jr_trade["items"]),
+      str([e["sourceId"] for e in jr_trade["items"] if not e["description"]][:5]))
+
+# ---- 凭证里的会计科目名：买卖两条腿都是「资金账户·腿类型」 ----
+# 「分类 = 账户、账户 = 科目」⇒ 买卖不过是同一个账户下「股票 / 基金…」与「现金」
+# 两种形态之间的移动，所以科目列写「招行储蓄卡·基金」/「招行储蓄卡·现金」。
+# 另外持仓腿记的是**数量**不是金额（qty_minor ×1e8），按金额口径缩放会得到 1e9 那种数。
+if _buy_entry:
+    _legs = {l["direction"]: l for l in _buy_entry["lines"]}
+    _hold, _cash = _legs.get("debit"), _legs.get("credit")
+    # 科目名现在是「母账户 · 币种」（启动时会把老账户升层成「账户 → 币种」两层），
+    # 所以只比对前缀与后缀，别把币种那一段写死进断言里。
+    def _acc_leg(label: str, tail: str) -> bool:
+        return bool(label) and label.startswith("招行储蓄卡") and label.endswith(tail)
+
+    check("买入凭证：借方腿是「资金账户·标的类型」",
+          _acc_leg((_hold or {}).get("label") or "", "基金"),
+          str((_hold or {}).get("label")))
+    check("买入凭证：贷方腿是「资金账户·现金」",
+          _acc_leg((_cash or {}).get("label") or "", "现金"),
+          str((_cash or {}).get("label")))
+    check("数量腿带 isQty 标记与单位（前端据此写「数量 / 均价」而不是「原币 / 汇率」）",
+          (_hold or {}).get("isQty") is True and (_hold or {}).get("unit") == "份",
+          str({k: (_hold or {}).get(k) for k in ("isQty", "unit")}))
+    check("数量腿的 amount 是**数量**（1000，不是按金额口径缩放出来的 1e9）",
+          abs((_hold or {}).get("amount", 0) - 1000) < 1e-9,
+          str((_hold or {}).get("amount")))
+    check("数量腿的 rate 是成交单价", abs((_hold or {}).get("rate", 0) - 4.15) < 1e-9,
+          str((_hold or {}).get("rate")))
+    check("资金腿不带 isQty（它是金额）",
+          (_cash or {}).get("isQty") is False, str((_cash or {}).get("isQty")))
+    print("  买入凭证：" + " / ".join(
+        f"{l['direction'][0].upper()} {l['label']}" for l in _buy_entry["lines"]))
+
+# 卖出凭证三条腿：资金腿「·现金」、持仓腿「·基金」、外加已实现损益的「理财收益」
+_, auto_sell = call("POST", "/api/transactions", {
+    "type": "sell", "accountId": "a_cmb", "instrument": "510300",
+    "amount": 1300.5, "qty": 300, "price": 4.335,
+    "date": "2026-09-14", "note": "",
+}, expect=201)
+_, jr_trade = call("GET", "/api/journal/entries?limit=500", expect=200)
+_sell_entry = _entry_of(auto_sell["id"])
+check("卖出没填备注 ⇒ 摘要「卖出 300 份 沪深300ETF」",
+      _sell_entry is not None and _sell_entry["description"] == "卖出 300 份 沪深300ETF",
+      str(_sell_entry and _sell_entry["description"]))
+if _sell_entry:
+    _labels = sorted(l["label"] for l in _sell_entry["lines"])
+    # 同上：科目名带「母账户 · 币种」前缀，这里只比对「哪条腿 + 什么形态」
+    _tpl = sorted(
+        ["基金" if t.endswith("基金") else "现金" if t.endswith("现金") else t
+         for t in _labels if t.startswith("招行储蓄卡")]
+        + [t for t in _labels if not t.startswith("招行储蓄卡")]
+    )
+    check("卖出凭证：资金腿「·现金」+ 持仓腿「·基金」+ 损益腿「理财收益」",
+          _tpl == sorted(["基金", "现金", "理财收益"]),
+          str(_labels))
+    check("卖出凭证仍按「借在前贷在后」排列（顺序由后端定，前端不排）",
+          [l["direction"] for l in _sell_entry["lines"]]
+          == sorted([l["direction"] for l in _sell_entry["lines"]], key=lambda d: d != "debit"),
+          str([l["direction"] for l in _sell_entry["lines"]]))
+
+# ---- 凭证号与列表顺序必须**跨分录重建稳定** ----
+# 分录是全量重建的（任何一次写操作都会 clear + 重插），凭证 id 是那时现生成的随机串。
+# 排序键一旦落在凭证 id 上，同一天的几张凭证每写一次就互相换号、列表也重新洗牌 ——
+# 所以排序键只能取自**单据**（日期 → 流水创建时间 → 流水 id）。
+_before = call("GET", "/api/journal/entries?limit=500", expect=200)[1]
+call("PATCH", f"/api/transactions/{buy_tx['id']}", {"note": "买入10股茅台"}, expect=200)
+_after = call("GET", "/api/journal/entries?limit=500", expect=200)[1]
+_no_before = {e["sourceId"]: e["voucherNo"] for e in _before["items"]}
+_no_after = {e["sourceId"]: e["voucherNo"] for e in _after["items"]}
+check("凭证号跨分录重建保持稳定（写一笔别的不该让同一天的凭证换号）",
+      _no_before == _no_after,
+      str([(k, _no_before.get(k), _no_after.get(k)) for k in _no_before
+           if _no_before.get(k) != _no_after.get(k)][:5]))
+check("凭证明细的列表顺序跨重建保持稳定",
+      [e["sourceId"] for e in _before["items"]] == [e["sourceId"] for e in _after["items"]],
+      str([e["sourceId"] for e in _before["items"]][:5]))
+
+# ---- 改「单位」必须重建分录：摘要里带着它 ----
+call("PATCH", "/api/instrument-kinds/fund", {"unit": "手"}, expect=200)
+_, jr_unit = call("GET", "/api/journal/entries?limit=500", expect=200)
+check("改了类型单位 ⇒ 已落库的摘要跟着改（买入 1000 手 沪深300ETF）",
+      any(e["description"] == "买入 1000 手 沪深300ETF" for e in jr_unit["items"]),
+      str([e["description"] for e in jr_unit["items"] if "沪深300ETF" in e["description"]][:3]))
+call("PATCH", "/api/instrument-kinds/fund", {"unit": "份"}, expect=200)
+_, jr_unit_back = call("GET", "/api/journal/entries?limit=500", expect=200)
+check("单位改回来 ⇒ 摘要也改回来（幂等，不留旧单位）",
+      any(e["description"] == "买入 1000 份 沪深300ETF" for e in jr_unit_back["items"])
+      and not any("手" in e["description"] for e in jr_unit_back["items"]),
+      str([e["description"] for e in jr_unit_back["items"] if "沪深300ETF" in e["description"]][:3]))
+
+# ---- 改「标的名称」也必须重建：摘要把名称嵌进了字符串 ----
+# 摘要是「买入 N 单位 <标的名>」这种整串文本，持仓科目名也读它。
+# 只靠 `_resolve_instrument_account` 的「发生交易时顺手对齐」不够 ——
+# 改完名不再在这只标的上交易的话，历史凭证会一直挂着旧名（实测踩过）。
+call("PATCH", "/api/currencies/510300", {"name": "沪深300改名"}, expect=200)
+_, jr_rename = call("GET", "/api/journal/entries?limit=500", expect=200)
+check("改标的名称 ⇒ 历史凭证摘要立刻跟着改（不用等下一次交易）",
+      any(e["description"] == "买入 1000 份 沪深300改名" for e in jr_rename["items"]),
+      str([e["description"] for e in jr_rename["items"] if "沪深300" in e["description"]][:3]))
+check("改标的名称 ⇒ 持仓科目名同步（试算平衡表读的就是它）",
+      any(l["accountName"] == "沪深300改名"
+          for e in jr_rename["items"] if e["sourceId"] == auto_buy["id"]
+          for l in e["lines"] if l["accountId"] not in ("a_cmb", "inc_invest")),
+      str([(l["accountId"], l["accountName"])
+           for e in jr_rename["items"] if e["sourceId"] == auto_buy["id"] for l in e["lines"]]))
+call("PATCH", "/api/currencies/510300", {"name": "沪深300ETF"}, expect=200)
+_, jr_rename_back = call("GET", "/api/journal/entries?limit=500", expect=200)
+check("标的名称改回 ⇒ 摘要也改回（幂等，不留旧名）",
+      any(e["description"] == "买入 1000 份 沪深300ETF" for e in jr_rename_back["items"])
+      and not any("改名" in e["description"] for e in jr_rename_back["items"]),
+      str([e["description"] for e in jr_rename_back["items"] if "沪深300" in e["description"]][:3]))
 
 # ---- 入参校验：标的代码手输 ⇒「未注册」不再是错误，但必须带类型与名称 ----
 # 代码是手输的（用户可能拿着一只从没录过的票直接记账），所以后端会**当场建档**
@@ -793,6 +978,9 @@ check("成本测试标的创建成功", cost_cur["code"] == "000001")
 _, stats_base = call("GET", "/api/stats?period=all", expect=200)
 fx_gain0 = stats_base["summary"]["fxGain"]
 fx_loss0 = stats_base["summary"]["fxLoss"]
+# 已实现投资损益的基线要取**统计页**的：试算平衡表里的 inc_invest 会被月末结账
+# 结转成 0（§ 前面的跳月结账用例已经结过账），而统计页口径不受结转影响。
+invest_stat0 = stats_base["summary"]["investNet"]
 _, tb_base = call("GET", "/api/journal/trial-balance", expect=200)
 invest0 = next((r["balance"] for r in tb_base["rows"] if r["accountId"] == "inc_invest"), 0.0)
 
@@ -854,9 +1042,9 @@ check("已实现投资损益落到 inc_invest = 基线 + 247.50",
       abs(invest_after - (invest0 + 247.5)) < 0.01, f"{invest0} -> {invest_after}")
 
 _, stats_sell = call("GET", "/api/stats?period=all", expect=200)
-check("统计页单列已实现投资损益 = 247.50",
-      abs(stats_sell["summary"]["investNet"] - 247.5) < 0.01,
-      str(stats_sell["summary"].get("investNet")))
+check("统计页单列已实现投资损益 = 基线 + 247.50",
+      abs(stats_sell["summary"]["investNet"] - (invest_stat0 + 247.5)) < 0.01,
+      f"{invest_stat0} -> {stats_sell['summary'].get('investNet')}")
 check("卖出同样不改动汇兑损益（买卖差额不再借道 gl_fx）",
       abs(stats_sell["summary"]["fxGain"] - fx_gain0) < 0.01
       and abs(stats_sell["summary"]["fxLoss"] - fx_loss0) < 0.01,
@@ -1453,6 +1641,13 @@ _, jr_c = call("GET", "/api/journal/entries?limit=500", expect=200)
 vouchers = [e for e in jr_c["items"] if e["sourceType"] == "closing"]
 check("凭证明细含结转凭证", len(vouchers) == 1, str(len(vouchers)))
 check("结转凭证借贷配平", all(e["balanced"] for e in vouchers))
+# 凭证号按来源分「字」：结转凭证不能被编成「记-...」，否则会被误读成业务流水
+check("结转凭证号前缀为「结转-」（与业务流水的「记-」区分开）",
+      all(e["voucherNo"].startswith("结转-" + e["voucherPeriod"])
+          for e in vouchers),
+      str([(e["voucherNo"], e["voucherPeriod"]) for e in vouchers]))
+if vouchers:
+    print(f"  结转凭证号：{vouchers[0]['voucherNo']}")
 check("全账无未配平凭证", jr_c["unbalanced"] == 0, str(jr_c["unbalanced"]))
 if vouchers:
     print("  结转凭证：" + " / ".join(

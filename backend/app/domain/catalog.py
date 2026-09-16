@@ -11,30 +11,61 @@ CURRENCY_KIND = "currency"
 CURRENCY_KIND_LABEL = "现金"
 
 #: 「标的类型」目录的种子默认值（首次启动播种到 ``instrument_kinds`` 表）。
+#: ``unit`` 是这类标的**数量的计量单位**（只影响措辞：凭证摘要「买入 1000 **股** 贵州茅台」、
+#: 分录副行「1000 股 · 均价 1500」）。它必须跟着类型走而不是在代码里写死 ——
+#: 类型是本项目里**用户可增删改**的目录（``instrument_kinds`` 表），
+#: 写死一份 ``{"stock": "股"}`` 会让用户新建的类型（crypto / 收藏品）永远没有单位，
+#: 而且不报错。空串 = 不提单位，摘要写成「买入 1000 贵州茅台」。
 DEFAULT_INSTRUMENT_KINDS: list[dict] = [
-    {"code": "bond", "name": "债券", "sort": 1},
-    {"code": "fund", "name": "基金", "sort": 2},
-    {"code": "stock", "name": "股票", "sort": 3},
-    {"code": "future", "name": "期货", "sort": 4},
+    {"code": "bond", "name": "债券", "sort": 1, "unit": "张"},
+    {"code": "fund", "name": "基金", "sort": 2, "unit": "份"},
+    {"code": "stock", "name": "股票", "sort": 3, "unit": "股"},
+    {"code": "future", "name": "期货", "sort": 4, "unit": "手"},
 ]
 
 
 def kind_options(instrument_kinds) -> list[dict]:
-    """把「现金 + 标的类型目录」压成前端下拉要的 ``{v, lbl}`` 列表。"""
+    """把「现金 + 标的类型目录」压成前端下拉要的 ``{v, lbl}`` 列表。
+
+    现金不带 ``unit``：现金类流水记的是金额，没有「一个现金」这种说法。
+    """
     return [{"v": CURRENCY_KIND, "lbl": CURRENCY_KIND_LABEL}] + [
-        {"v": k.code, "lbl": k.name} for k in instrument_kinds
+        {"v": k.code, "lbl": k.name, "unit": getattr(k, "unit", "") or ""}
+        for k in instrument_kinds
     ]
 
 
 def security_kind_options(instrument_kinds) -> list[dict]:
     """只取可交易标的的类型选项（买入 / 卖出表单那个「类型」下拉）。"""
-    return [{"v": k.code, "lbl": k.name} for k in instrument_kinds]
+    return [
+        {"v": k.code, "lbl": k.name, "unit": getattr(k, "unit", "") or ""}
+        for k in instrument_kinds
+    ]
 
 #: 「标的持仓科目」的 ``Account.meta_data`` 标记键。
 HOLDING_FLAG = "holding"
 
+#: 「钱包母账户」的 ``Account.meta_data`` 标记键。
+#: 一个真实世界的账户（招行卡）可以有好几个币种，而**复式记账里一个币种就是
+#: 一个科目**（跨币种不能直接相加，必须经汇率折算）。所以这里用一个不装钱的
+#: 母账户做聚合节点，每个币种挂一个叶子。
+WALLET_FLAG = "wallet"
+
 #: 已实现投资损益的承接科目（收入树的叶子「理财收益」）。
 INVEST_PNL_ACCOUNT = "inc_invest"
+
+#: 五大会计要素（``Account.nature``）。**前端「新增科目」的性质选择器读它**，
+#: 不再在前端硬编码一份中文名 —— 那种平行映射加一个要素就要改五处，迟早漏一处。
+#: 顺序即选择器里的顺序（会计恒等式的书写顺序：资产 = 负债 + 权益 + 收入 − 支出）。
+#: 只有这五个值允许出现在用户输入里；``fx`` 是 ``gl_fx`` 这个系统科目专用的，
+#: 它连自己的树都没有（不存在 ``root_fx``），放进来只会让人建出一个孤魂野鬼。
+NATURES: list[dict] = [
+    {"v": "asset", "lbl": "资产", "clr": "#3a8fe0", "desc": "现金 · 存款 · 投资"},
+    {"v": "liability", "lbl": "负债", "clr": "#e04a4a", "desc": "信用卡 · 贷款"},
+    {"v": "equity", "lbl": "权益", "clr": "#a259e6", "desc": "所有者投入与留存"},
+    {"v": "income", "lbl": "收入", "clr": "#1bb99a", "desc": "工资 · 理财收益"},
+    {"v": "expense", "lbl": "支出", "clr": "#d98520", "desc": "餐饮 · 交通 · 居住"},
+]
 
 #: 五个根科目（科目树的顶层，parent_id 为 NULL）。
 ROOT_ACCOUNTS: list[dict] = [
@@ -49,6 +80,18 @@ ROOT_ACCOUNTS: list[dict] = [
 ROOT_INCOME = "root_income"
 ROOT_EXPENSE = "root_expense"
 ROOT_ASSET = "root_asset"
+
+
+def root_id_for(nature: str | None) -> str | None:
+    """该性质的根科目 id；未知性质（如系统科目专用的 ``fx``）返回 ``None``。
+
+    「性质 → 树」的映射只此一处（数据源是 :data:`ROOT_ACCOUNTS`），
+    新建科目要落到哪棵树上、游离账户该挂回哪里，都来问它。
+    """
+    for item in ROOT_ACCOUNTS:
+        if item["nature"] == nature:
+            return item["id"]
+    return None
 
 #: 系统科目（复式记账的分录专属科目），随启动自动补齐。
 SYSTEM_ACCOUNTS: list[dict] = [

@@ -56,13 +56,19 @@ def currency_out(row: Currency) -> dict:
 
 
 def instrument_kind_out(row) -> dict:
-    """「标的类型」目录的一行（``code`` / ``name`` / ``sort``）。
+    """「标的类型」目录的一行（``code`` / ``name`` / ``unit`` / ``sort``）。
 
-    只回这三个字段：``code`` 是给 ``Currency.kind`` 与 ``Transaction.kind`` 用的值，
-    ``name`` 是界面上显示的中文名，``sort`` 决定下拉顺序。**不下发 usageCount** ——
+    ``code`` 是给 ``Currency.kind`` 与 ``Transaction.kind`` 用的值，
+    ``name`` 是界面上显示的中文名，``unit`` 是这类标的的数量单位（股 / 份 / 张 / 手，
+    只影响凭证摘要与分录副行的措辞），``sort`` 决定下拉顺序。**不下发 usageCount** ——
     那是设置页列表要的展示数据，由路由层按需拼（与标签 / 交易对象同一写法）。
     """
-    return {"code": row.code, "name": row.name, "sort": int(row.sort or 0)}
+    return {
+        "code": row.code,
+        "name": row.name,
+        "unit": getattr(row, "unit", "") or "",
+        "sort": int(row.sort or 0),
+    }
 
 
 def settings_out(row: Setting) -> dict:
@@ -112,12 +118,15 @@ def tree_of(accounts: Sequence) -> dict[str, tuple[int, bool]]:
 
 
 def account_out(row: Account, *, balance: Decimal | None = None,
-                tree: Mapping[str, tuple[int, bool]] | None = None) -> dict:
+                tree: Mapping[str, tuple[int, bool]] | None = None,
+                usage: Mapping[str, int] | None = None) -> dict:
     """科目 / 账户出口。
 
     ``parentId`` / ``sort`` / ``metaData`` 是科目树新带的三个键。
     ``depth`` / ``hasChildren`` 需要全表信息，由 :func:`tree_of` 算好后传入；
     不传就省略这两个键（前端据此退化成不缩进的平铺列表，不会崩）。
+    ``usageCount`` 同理：由 :meth:`AccountRepository.posting_counts` 一次算好后
+    传入，不传就省略（只是前端没法提前把「已有流水、不能再挂子科目」的父科目置灰）。
     """
     data = {
         "id": row.id,
@@ -142,6 +151,8 @@ def account_out(row: Account, *, balance: Decimal | None = None,
     }
     if tree and row.id in tree:
         data["depth"], data["hasChildren"] = tree[row.id]
+    if usage is not None:
+        data["usageCount"] = int(usage.get(row.id, 0))
     if balance is not None:
         data["balance"] = _num(balance)
     return data

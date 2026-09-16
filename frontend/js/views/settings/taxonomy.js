@@ -5,7 +5,7 @@ import { API } from '../../core/api.js';
 import { $$, escapeHtml, num } from '../../core/dom.js';
 import { handleError } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
-import { DB, isFundingAcc } from '../../core/store.js';
+import { DB, isAccountRow } from '../../core/store.js';
 
 export function mountSetTaxonomy(body) {
   body.innerHTML = `
@@ -40,7 +40,8 @@ export function mountSetTaxonomy(body) {
       <div class="table-wrap"><table class="table">
         <thead><tr><th>顺序</th><th>颜色</th><th>名称</th><th>账户数</th><th></th></tr></thead>
         <tbody>${DB.groups.slice().sort((a, b) => a.sort - b.sort).map(g => {
-    const cnt = DB.accounts.filter(a => a.groupId === g.id && isFundingAcc(a)).length;
+    // 「账户数」按整户算：多币种账户在账上是 N 条科目，但用户认它是一个账户
+    const cnt = DB.accounts.filter(a => a.groupId === g.id && isAccountRow(a)).length;
     return `<tr>
             <td><input class="input num" type="number" data-grp-sort="${g.id}" value="${g.sort}" style="width:60px"></td>
             <td><input type="color" value="${g.color}" data-grp-color="${g.id}" style="width:34px;height:24px;border:0;background:transparent"></td>

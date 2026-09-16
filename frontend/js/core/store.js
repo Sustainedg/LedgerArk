@@ -142,6 +142,67 @@ export const isFundingAcc = a => !!(a && !a.isSystem
   && WORTH_NATURES.includes(a.nature) && !a.hasChildren
   && !(a.metaData || {}).root && !isHoldingAcc(a));
 
+/* ============================================================
+ * 四之二、钱包：一个真实世界账户 = 母账户 + 每个币种一个叶子
+ *
+ * 「招行同时有人民币和美元」在复式记账里只能是**两个科目**（不同币种没法直接
+ * 相加，必须过汇率），但用户在心里认它是一个账户。于是中间插一层不装钱的
+ * 母账户做聚合：底层分立、界面聚合。判据只看后端打的标记，与持仓科目同款。
+ * ============================================================ */
+export const isWalletAcc = a => !!(a && (a.metaData || {}).wallet);
+
+/** 某个母账户下的币种科目（叶子）。 */
+
+export const walletChildrenOf = walletId =>
+  DB.accounts.filter(a => a.parentId === walletId && !isWalletAcc(a));
+
+/** 这个 id 背后真正该被当作「一个账户」的那层壳（传叶子也能回来它的母）。 */
+
+export const walletOf = id => {
+  const a = accById(id);
+  if (!a) return null;
+  if (isWalletAcc(a)) return a;
+  const parent = a.parentId ? accById(a.parentId) : null;
+  return isWalletAcc(parent) ? parent : null;
+};
+
+/** 整户合计（折本位币）：各币种**各自折算后再相加**，不能先加原币。 */
+
+export const walletTotal = walletId =>
+  walletChildrenOf(walletId).reduce((s, c) => s + toBase(accountBalance(c.id), c.currency), 0);
+
+/** 卡片行的合计：钱包走整户合计，散落的单账户走它自己的余额。 */
+
+export const rowBaseTotal = a => isWalletAcc(a) ? walletTotal(a.id) : toBase(accountBalance(a.id), a.currency);
+
+/** 每张卡当前正在看的那个币种（纯展示状态，刷新后回到默认币种）。 */
+
+export const walletPick = new Map();
+
+export function pickWalletCurrency(walletId, code) {
+  walletPick.set(walletId, code);
+  return { walletId, code };
+}
+
+/** 某个钱包当前选中的币种科目；没选过就默认第一个（基准币通常排在前面）。 */
+
+export const pickedWalletChild = w => {
+  const kids = walletChildrenOf(w.id);
+  if (!kids.length) return null;
+  const code = walletPick.get(w.id);
+  return kids.find(k => k.currency === code) || kids[0];
+};
+
+/** **账户页 / 分组统计里的一「行」** = 一个钱包，或一个还没升层的老账户。
+
+ *  判据收在这里是因为「不能重复计数」这件事很要命：多币种账户已经是 N 条科目，
+ *  侧栏 / 分组若按叶子数就会把一张卡数成四五个账户。
+ *  */
+
+export const isAccountRow = a => !!a && !a.isSystem
+  && WORTH_NATURES.includes(a.nature) && !isHoldingAcc(a) && !(a.metaData || {}).root
+  && (isWalletAcc(a) || !walletOf(a.id));
+
 /** 账户余额：后端算好随快照下发，前端只读取。 */
 
 export const accountBalance = id => num((DB.balances || {})[id]);

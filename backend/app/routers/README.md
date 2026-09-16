@@ -161,7 +161,7 @@
 | --- | --- | --- |
 | GET | `/api/instrument-kinds` | 标的类型目录，按 `sort` 升序，每项附 `usageCount`（有多少只标的正在用它） |
 | POST | `/api/instrument-kinds` | 新增（201）。`code` 是**人类可读的主键**（`bond`/`fund`/…，`^[a-z][a-z0-9_]{0,15}$`），重复 400；保留代码 `currency` 不可新增 |
-| PATCH | `/api/instrument-kinds/{code}` | 只改 `name` / `sort`。**不收 `code`** —— 改代码会让引用它的标的失去类型（与 `CurrencyPatch` 同一约定） |
+| PATCH | `/api/instrument-kinds/{code}` | 只改 `name` / `unit` / `sort`。**不收 `code`** —— 改代码会让引用它的标的失去类型（与 `CurrencyPatch` 同一约定）。`unit`（数量单位，股 / 份 / 张 / 手）是唯一**会被写进凭证摘要**的字段，改它会让后端重建一次分录 |
 | DELETE | `/api/instrument-kinds/{code}` | 删除。**仍有标的在用则 400**（`usageCount > 0`），不存在 404 |
 
 > 这张表是「标的类型」的**唯一真相源**：`/api/meta` 每次现读它，`currencies.kind` 与
@@ -223,7 +223,15 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/journal/trial-balance?asOf=` | 试算平衡表：逐科目借方 / 贷方合计 + 余额 + 合计行 + `balanced`。**截至某日**（`asOf` 缺省为全部）。可直接当账务健康检查 |
-| GET | `/api/journal/entries?period=&limit=` | 凭证明细（日期倒序）：每张凭证的分录行 + 借贷是否配平 + 全表 `unbalanced` 计数。期初建账凭证的 `sourceType` 为 `initial` |
+| GET | `/api/journal/entries?period=&limit=` | 凭证明细（日期倒序）：每张凭证的分录行 + 借贷是否配平 + **`voucherNo` 凭证号** + 全表 `unbalanced` 计数。期初建账凭证的 `sourceType` 为 `initial`。分录行里 `label` 是**凭证要显示的科目名**（买卖凭证由后端合成成「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；其余就是科目本名），`isQty` 标出**数量腿**（买卖的持仓那一条）—— 它的 `amount` 是**数量**（`qty_minor` 口径）、`rate` 是成交单价、`unit` 是数量单位 |
+
+> **凭证号**（`voucherNo` / `voucherSeq` / `voucherPeriod`）由
+> `services/journal.voucher_numbers()` **现算、不落库**：按会计期间（月）分组，
+> 期内按「日期 → 凭证 id」升序编号，形如 `记-202608-0001`。
+> 前缀按来源分「字」——业务流水 `记`、月末结转 `结转`、对账 `对账`；
+> 期初建账（日期是 `OPENING_DATE` 哨兵）不属于任何会计期间，单独成组且不带期间段，
+> 即 `期初-0001`。编号扫**全表**而非当前筛选页，否则同一张凭证在「本月」与
+> 「全部」下会拿到两个号。
 
 > 与 `settings_stats` 的分工：那边是**业务口径**（收支统计、汇兑损益），
 > 这里是**账务口径**（借贷是否配平、科目余额）。两者数据同源（都读分录），

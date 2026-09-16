@@ -12,15 +12,15 @@
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
 from sqlalchemy import or_
 
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
-from ..domain.balances import compute_balances_minor, is_holding_account, is_liability_nature
-from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET
+from ..domain.balances import compute_balances_minor, is_holding_account, is_liability_nature, is_wallet_account
+from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET, WALLET_FLAG, root_id_for
 from ..domain.double_entry import base_minor
 from ..domain.money import (
     from_micro,
@@ -42,6 +42,7 @@ from .seed import (
     retire_orphan_holdings,
     seed_instrument_kinds,
     seed_reference_data,
+    upgrade_accounts_to_wallets,
 )
 
 
@@ -73,18 +74,22 @@ def _guard_no_postings(repos: Repositories, parent) -> None:
     与其在每一处汇总里为「父节点自身的 Water 分子」打补丁，不如在写入前
     把这个状态拦掉：挂子节点前先把已有流水挪走。
     """
-    used = repos.accounts.usage_counts().get(parent.id, 0)
-    # 收支科目不是任何一笔流水的 account_id，只能通过 category 字段使用
-    as_category = repos.transactions.count(filters=[Transaction.category == parent.id])
-    if used or as_category:
+    used = repos.accounts.posting_counts().get(parent.id, 0)
+    if used:
         raise RepositoryError(
-            f"「{parent.name}」已有 {used + as_category} 笔流水，不能再添加子科目"
+            f"「{parent.name}」已有 {used} 笔流水，不能再添加子科目"
             f"（先把这些流水迁到它的子科目下）", 400
         )
 
 
-def _guard_move(repos: Repositories, account, target: str | None) -> None:
-    """移动子树的合法性：不能成环，也不能把整棵子树挪到异类树上。"""
+def _guard_move(repos: Repositories, account, target: str | None,
+                nature: str | None = None) -> None:
+    """移动子树的合法性：不能成环，也不能把整棵子树挪到异类树上。
+
+    :param nature: 本次**打算改成**的性质。改性质与改父指针常常是同一个动作
+        （储蓄卡改信用卡 = 资产树换到负债树），此时判「异类树」要拿新性质去比，
+        仍拿 ``account.nature`` 这个旧值会把**唯一合法的换树路径**也一起拦掉。
+    """
     from ..domain.hierarchy import children_map, cycle_error, same_class_error
 
     accounts = repos.accounts.list()
@@ -95,9 +100,26 @@ def _guard_move(repos: Repositories, account, target: str | None) -> None:
 
     index = {a.id: a for a in accounts}
     target_nature = index[target].nature if target else None
-    reason = same_class_error(account.nature, target_nature)
+    reason = same_class_error(nature or account.nature, target_nature)
     if reason:
         raise RepositoryError(f"{reason}（移动会带走整棵子树）", 400)
+
+
+def _guard_nature_change(repos: Repositories, account) -> None:
+    """改科目的财务元类别：带子树的科目不许改。
+
+    性质是「这棵树是什么」的判据，子树内必须一致 —— 允许一个还有子科目的
+    父节点改性质，等于让子树里混进两种性质，净资产与统计当场失去答案。
+    """
+    from ..domain.hierarchy import children_map
+
+    children = children_map(repos.accounts.list())
+    kids = children.get(account.id) or []
+    if kids:
+        raise RepositoryError(
+            f"「{account.name}」下还有 {len(kids)} 个子科目，不能改它的科目性质"
+            f"（同一棵树内性质必须一致；请先移走子科目）", 400
+        )
 
 
 def _nature_for(repos: Repositories, parent_id: str | None,
@@ -119,6 +141,12 @@ def create_account(repos: Repositories, payload: dict) -> dict:
     # 子树同类别：子类目沿用父科目所属的那棵树。记账挂错树的后果不是报错，
     # 而是净资产口径直接错（判据就是 nature），所以这里必须强行对齐。
     nature = _nature_for(repos, parent_id, payload.get("nature") or "asset")
+    if parent_id is None:
+        # 没有显式父科目 → 落回该性质的根科目下。**绝不让 parent_id 留空**：
+        # 空父指针意味着「新建了一棵游离的新根」，它不在任何汇总之下，
+        # 却照样按叶子口径参与净资产 —— 「资产根 = 各资产之和」这条恒等式
+        # 因此静默失效（不报错，只是数字对不上）。
+        parent_id = _ensure_parent(repos, root_id_for(nature))
     account = repos.accounts.create({
         "name": payload["name"],
         "type": account_type,
@@ -136,12 +164,272 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         "cycle_end_day": _clamp(payload.get("cycle_end_day"), 1, 31, 31),
     })
     _rebuild_journal(repos)
-    return S.account_out(account, tree=S.tree_of(repos.accounts.list()))
+    accounts = repos.accounts.list()
+    return S.account_out(account, tree=S.tree_of(accounts),
+                         usage=repos.accounts.posting_counts())
+
+
+# ==================================================================
+# 钱包：一个真实世界账户 = 一个母账户 + 每个币种一个叶子
+# ==================================================================
+#: ``Account.name`` 的列宽。「母名 · 币种名」拼过头会被 PostgreSQL 拒收，
+#: 而 SQLite 不校验 —— 两边行为不一致的坑一律在写入前堵掉。
+WALLET_NAME_LIMIT = 64
+
+
+def _currency_labels(repos: Repositories) -> dict:
+    """币种代码 → 中文名（缺省退回代码）。子账户的名字由它拼出来。"""
+    return {c.code: (c.name or c.code) for c in repos.currencies.list()}
+
+
+def _child_name_of(wallet_name: str, code: str, labels: Mapping) -> str:
+    return f"{wallet_name} · {labels.get(code, code)}"[:WALLET_NAME_LIMIT]
+
+
+def _clean_codes(codes) -> list[str]:
+    """去重、去空、统一大写。差别只在于写法 Bacteria 币种会多开一个子账户。"""
+    out: list[str] = []
+    for code in codes or []:
+        value = str(code).strip().upper()
+        if value and value not in out:
+            out.append(value)
+    return out
+
+
+def _initials_of(payload: Mapping, codes: Sequence[str]) -> dict[str, Decimal]:
+    """按币种的期初。**没有按币种给时退回收敛的单一期初**（挂在第一个币种上）。
+
+    这是兼容而非妥协：单币种客户端照旧发 ``initialBalance``，多币种客户端发
+    ``initialBalances``，两条路都落到同一处最小单位换算上。
+    """
+    raw = payload.get("initial_balances") or {}
+    out: dict[str, Decimal] = {}
+    for code, value in raw.items():
+        out[str(code).strip().upper()] = Decimal(str(value or 0))
+    if not out and payload.get("initial_balance") is not None and codes:
+        out[codes[0]] = Decimal(str(payload["initial_balance"] or 0))
+    return out
+
+
+def _ensure_wallet_currency(repos: Repositories, code: str) -> None:
+    """这个币种能不能拿来**开账户**。
+
+    🚨 标的（股票 / 基金）和现金住在同一张 ``currencies`` 表里，区别只在
+    ``kind``。拿标的代码当币种会得到一个「余额单位不明」的资金科目：它的
+    「汇率」其实是行情价，估值的取价链完全不同，净资产会算错且不报错。
+    """
+    _ensure_currency(repos, code)
+    row = repos.currencies.get(code)
+    kind = (getattr(row, "kind", None) or CURRENCY_KIND)
+    if kind != CURRENCY_KIND:
+        raise RepositoryError(
+            f"「{code}」是标的而不是币种，不能用来建立账户的子科目"
+            f"（要用它记账请走买卖/持仓那条路）", 400
+        )
+
+
+def _wallet_nature(account_type: str) -> str:
+    """钱包的财务元类别由业务子类型推导（信用卡 ⇒ 负债），判据与单账户同源。"""
+    from ..modules.personal.domain.catalog import nature_for_type
+
+    return nature_for_type(account_type)
+
+
+def _add_currency_child(repos: Repositories, wallet, code: str,
+                        initial: Decimal | None, labels: Mapping, sort: int):
+    """给钱包加一个币种 = 加一个叶子科目，其余属性从母账户继承。
+
+    一个账户持有两种货币，在复式记账里就是两个科目 —— 余额没法直接相加，
+    中间必须过汇率。
+    """
+    return repos.accounts.create({
+        "name": _child_name_of(wallet.name, code, labels),
+        "type": wallet.type,
+        # 同一棵树内性质必须一致：子科目的类别由父科目说了算
+        "nature": wallet.nature,
+        "currency": code,
+        "group_id": wallet.group_id,
+        "parent_id": wallet.id,
+        "sort": int(sort),
+        "meta_data": {},
+        "initial_balance_minor": to_minor(initial or 0),
+        "icon": wallet.icon,
+        "note": "",
+        "archived": bool(wallet.archived),
+        "cycle_start_day": wallet.cycle_start_day,
+        "cycle_end_day": wallet.cycle_end_day,
+    })
+
+
+def create_wallet(repos: Repositories, payload: dict) -> dict:
+    """**新增一个（可能多币种的）资金账户** = 母账户 + 每个币种一个叶子。
+
+    ``currencies`` 留空时退回「只看 ``currency``」—— 老客户端就是这么发的；
+    但母账户照样建。多这一层壳的收益是：**以后给这张卡加币种不需要任何结构
+    改造**（少这一层就会被下一条规则卡死）。
+    「有流水的科目不能再变成父科目」这条铁律上（见 :func:`_guard_no_postings`）。
+    """
+    name = (payload.get("name") or "").strip()
+    _require(name, "账户名不能为空")
+    account_type = payload.get("type") or "debit"
+    labels = _currency_labels(repos)
+
+    codes = _clean_codes(payload.get("currencies")) or _clean_codes([payload.get("currency")])
+    for code in codes:
+        _ensure_wallet_currency(repos, code)
+    _ensure_group(repos, payload.get("group_id"))
+
+    nature = payload.get("nature") or _wallet_nature(account_type)
+    # 钱包一律挂在它所属性质的根科目下——「挂到哪棵树」由性质决定，
+    # 让用户再选一次父科目等于让他回答一个后端已经知道答案的问题。
+    parent_id = _ensure_parent(repos, root_id_for(nature))
+    meta = dict(payload.get("meta_data") or {})
+    meta[WALLET_FLAG] = True
+    initials = _initials_of(payload, codes)
+
+    wallet = repos.accounts.create({
+        "name": name[:WALLET_NAME_LIMIT],
+        "type": account_type,
+        "nature": nature,
+        "currency": codes[0],
+        "group_id": payload.get("group_id"),
+        # 母账户不装钱：它的余额永远是子树之和，自身期初恒为 0
+        "initial_balance_minor": 0,
+        "parent_id": parent_id,
+        "sort": int(payload.get("sort") or 0),
+        "meta_data": meta,
+        "icon": payload.get("icon") or "",
+        "note": payload.get("note") or "",
+        "archived": bool(payload.get("archived")),
+        "cycle_start_day": _clamp(payload.get("cycle_start_day"), 1, 28, 1),
+        "cycle_end_day": _clamp(payload.get("cycle_end_day"), 1, 31, 31),
+    })
+    for index, code in enumerate(codes):
+        _add_currency_child(repos, wallet, code, initials.get(code), labels, index)
+
+    _rebuild_journal(repos)
+    return wallet_out(repos, wallet)
+
+
+def wallet_out(repos: Repositories, wallet) -> dict:
+    """钱包读模型：母账户 + 它的币种子账户（省得前端自己把树重新拼一遍）。"""
+    accounts = repos.accounts.list()
+    tree = S.tree_of(accounts)
+    usage = repos.accounts.posting_counts()
+    kids = sorted((a for a in accounts if a.parent_id == wallet.id),
+                  key=lambda a: (int(a.sort or 0), a.name))
+    return {
+        "wallet": S.account_out(wallet, tree=tree, usage=usage),
+        "children": [
+            S.account_out(k, balance=from_minor(_balance_of(repos, k.id)),
+                          tree=tree, usage=usage)
+            for k in kids
+        ],
+    }
+
+
+def sync_wallet_currencies(repos: Repositories, wallet, codes,
+                           initials: Mapping[str, Decimal] | None = None) -> list[str]:
+    """把钱包的币种集合对齐到 ``codes``（**差量**：缺的建、多的删）。
+
+    删一个币种就是删掉那条科目 —— 它名下的流水会一起失去归属，所以凡是有
+    流水或期初的子账户一律**明确拒绝**（400），把「数据会丢」这个事实摆到用户
+    面前，而不是静默替他决定。
+    """
+    codes = _clean_codes(codes)
+    if not codes:
+        raise RepositoryError("一个账户至少要保留一个币种", 400)
+    for code in codes:
+        _ensure_wallet_currency(repos, code)
+
+    labels = _currency_labels(repos)
+    kids = {a.currency: a for a in repos.accounts.list() if a.parent_id == wallet.id}
+    usage = repos.accounts.posting_counts()
+
+    for code, kid in kids.items():
+        if code in codes:
+            continue
+        used = usage.get(kid.id, 0)
+        why = _wallet_busy_reason(used, int(kid.initial_balance_minor or 0))
+        if why:
+            raise RepositoryError(
+                f"「{kid.name}」{why}，不能移除 {code} 币种"
+                f"（请先把流水或期初处理掉）", 400
+            )
+        repos.accounts.delete(kid)
+
+    top = max([int(a.sort or 0) for a in kids.values()] or [0])
+    for index, code in enumerate(codes):
+        kid = kids.get(code)
+        if kid is None:
+            _add_currency_child(repos, wallet, code, (initials or {}).get(code),
+                                labels, top + index + 1)
+        elif initials and code in initials:
+            repos.accounts.update(kid, {
+                "initial_balance_minor": to_minor(initials[code])
+            })
+    return codes
+
+
+def _wallet_busy_reason(used: int, initial_minor: int) -> str:
+    """这个币种科目为什么还不够干净（可以用来拒绝删 / 移除）。空串 = 干净。
+
+    「有流水」和「只有期初」是两回事，提示必须分别说清楚 —— 用户看到
+    「已有 0 笔流水，不能删除」只会以为系统坏了。
+    """
+    if used:
+        return f"已有 {used} 笔流水"
+    if initial_minor:
+        return f"还留着 {from_minor(initial_minor)} 的期初余额"
+    return ""
+
+
+def _rename_wallet_children(repos: Repositories, wallet, labels: Mapping) -> None:
+    """母账户改名 = 所有币种科目改名。名字是由「母名 + 币种」拼出来的，
+    只要一处拼就必须一处改，否则下拉里会出现「新行 · 人民币 / 招商银行 · 美元」
+    这种半新半旧的列表。"""
+    for kid in repos.accounts.list():
+        if kid.parent_id != wallet.id:
+            continue
+        repos.accounts.update(kid, {"name": _child_name_of(wallet.name, kid.currency, labels)})
+
+
+def delete_wallet(repos: Repositories, wallet) -> dict:
+    """删钱包 = 母账户连同所有币种科目一起删；任一只剩加减都不许删。"""
+    usage = repos.accounts.posting_counts()
+    kids = [a for a in repos.accounts.list() if a.parent_id == wallet.id]
+    for kid in kids:
+        why = _wallet_busy_reason(usage.get(kid.id, 0), int(kid.initial_balance_minor or 0))
+        if why:
+            raise RepositoryError(
+                f"「{wallet.name}」的 {kid.currency} 科目{why}，不能删除"
+                f"（先把它挪走或改用「归档」把它移出总览）", 400
+            )
+    for kid in kids:
+        repos.accounts.delete(kid)
+    repos.accounts.delete(wallet)
+    _rebuild_journal(repos)
+    return {"deleted": wallet.id, "children": len(kids)}
 
 
 def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
     data = dict(payload)
+    wallet = is_wallet_account(account)
+    #: 钱包专属的两项先摘出来：币种集合（差量）与按币种的期初，
+    #: 它们都不落在母账户自己的列上。
+    codes = data.pop("currencies", None)
+    initials = data.pop("initial_balances", None)
+    kids = ([a for a in repos.accounts.list() if a.parent_id == account.id]
+            if wallet else [])
+
+    if wallet and "initial_balance" in data:
+        # 母账户自身期初恒为 0，这里收到的期初必须落到某个币种科目上：
+        # 单币种客户端照旧发 ``initialBalance``，默认给它的第一个币种。
+        if initials is None and kids:
+            initials = {kids[0].currency: data.pop("initial_balance")}
+        else:
+            data.pop("initial_balance")
 
     if "currency" in data:
         _ensure_currency(repos, data["currency"])
@@ -149,11 +437,24 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         _ensure_group(repos, data["group_id"])
     if "name" in data:
         _require(data["name"], "账户名不能为空")
+    if "nature" in data and data["nature"] != account.nature:
+        if wallet:
+            # 「储蓄卡改信用卡」对钱包而言是**整户迁徙**：母账户与它所有币种
+            # 科目的性质一起变、父指针落到新树的根上。普通科目在这里会被
+            # ``_guard_nature_change`` 拦住（子树换不了性质），钱包不怕 ——
+            # 它的子树本来就是自己的币种，整棵一起换不存在混性质的问题。
+            data["parent_id"] = root_id_for(data["nature"])
+        else:
+            # 改性质 = 换一棵树：顺带把父指针指向新性质的根科目。
+            # 少了这一步，「储蓄卡改信用卡」会停在「性质变成 liability、
+            # 却仍挂在 root_asset 下」这个自相矛盾的状态上。
+            _guard_nature_change(repos, account)
+            data["parent_id"] = root_id_for(data["nature"]) or data.get("parent_id")
     if "parent_id" in data:
         # 移动子树：环检测必须在写之前做，成环后整棵树再也走不到根，
         # 而报错会晚到「某次余额上卷死循环」时才出现。
         target = _ensure_parent(repos, data["parent_id"])
-        _guard_move(repos, account, target)
+        _guard_move(repos, account, target, nature=data.get("nature"))
         data["parent_id"] = target
         data["nature"] = _nature_for(repos, target, data.get("nature") or account.nature)
 
@@ -169,9 +470,27 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         data["archived"] = bool(data["archived"])
 
     account = repos.accounts.update(account, data)
+
+    if wallet:
+        # 母账户只是个壳：这些「整户共享」的属性必须顺着落给每个币种科目，
+        # 否则会出现「在列表里归了档、下拉里还选得到」这种半生效状态。
+        shared = {k: v for k, v in data.items()
+                  if k in ("group_id", "icon", "archived", "nature",
+                           "cycle_start_day", "cycle_end_day")}
+        if shared:
+            for kid in kids:
+                repos.accounts.update(kid, shared)
+        if "name" in data:
+            _rename_wallet_children(repos, account, _currency_labels(repos))
+        if codes is not None:
+            sync_wallet_currencies(repos, account, codes, initials)
+        _rebuild_journal(repos)
+        return wallet_out(repos, account)
+
     _rebuild_journal(repos)
+    accounts = repos.accounts.list()
     return S.account_out(account, balance=_balance_of(repos, account.id),
-                         tree=S.tree_of(repos.accounts.list()))
+                         tree=S.tree_of(accounts), usage=repos.accounts.posting_counts())
 
 
 def delete_account(repos: Repositories, account_id: str) -> dict:
@@ -184,6 +503,10 @@ def delete_account(repos: Repositories, account_id: str) -> dict:
             f"「{account.name}」是系统按标的自动维护的持仓科目，不能删除；"
             f"如要清仓，请删除对应的买入 / 卖出流水", 400
         )
+    # 钱包是「一个账户」在界面上的那一层壳，删它 = 删掉整户（母 + 所有币种科目），
+    # 而不是把一堆币种科目散落成孤儿 — 后者会让净资产凭空少一块。
+    if is_wallet_account(account):
+        return delete_wallet(repos, account)
     # 有子科目的不许删。账户删除会走 ON DELETE SET NULL 把子科目的父指针清掉，
     # 于是整棵子树会「散落成一批孤儿根科目」—— 它们各自独立、各自参与净资产
     # 汇总，账立刻就不平了，而用户只点了「删一个分类」。
@@ -214,6 +537,12 @@ def delete_account(repos: Repositories, account_id: str) -> dict:
 def toggle_account_archive(repos: Repositories, account_id: str) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
     account.archived = not account.archived
+    if is_wallet_account(account):
+        # 归档要整户生效：只改母账户的话，账户页按母出卡会把它藏起来，
+        # 可那些币种科目仍在下拉里选得到 —— 「看不见的账户还在记流水」。
+        for kid in repos.accounts.list():
+            if kid.parent_id == account.id:
+                kid.archived = account.archived
     repos.session.flush()
     return S.account_out(account, balance=_balance_of(repos, account.id),
                          tree=S.tree_of(repos.accounts.list()))
@@ -359,6 +688,12 @@ def update_currency(repos: Repositories, code: str, payload: dict) -> dict:
         # 两种都会改变净资产，但都是用户显式要求的，因此放行 —— 只挡住未知类型。
         data["kind"] = _assert_known_kind(repos, data["kind"])
     row = repos.currencies.update(row, data)
+    # 标的改名要**立刻**推给持仓科目：凭证摘要把名称嵌进了字符串
+    # （`entry_summary` → 「买入 1000 股 贵州茅台」），科目名也读它。
+    # 只靠 `_resolve_instrument_account` 的「交易时顺手对齐」不够 ——
+    # 改完名不再交易的话，历史凭证会一直挂着旧名。
+    if "name" in data:
+        _sync_holding_name(repos, row.code, row.name)
     _rebuild_journal(repos)
     return S.currency_out(row)
 
@@ -391,28 +726,39 @@ def create_instrument_kind(repos: Repositories, payload: dict) -> dict:
     row = repos.instrument_kinds.create({
         "code": code,
         "name": (payload.get("name") or code).strip(),
+        "unit": (payload.get("unit") or "").strip(),
         "sort": int(payload.get("sort") or 0),
     })
     return S.instrument_kind_out(row)
 
 
 def update_instrument_kind(repos: Repositories, code: str, payload: dict) -> dict:
-    """改类型（**只允许改名称与排序**）。
+    """改类型（**只允许改名称、单位与排序**）。
 
     ``code`` 不在可改字段里：它已经落到 ``currencies.kind`` 与 ``transactions.kind``
     上，改掉会让引用它的标的瞬间失去类型（``security_kinds`` 里查不到 ⇒ 静默退化成
     现金口径）。要换代码就删掉重建、再逐只标的改类型 —— 那是一个显式动作。
+
+    ``unit``（数量单位）是唯一一个会被**写进凭证摘要**的字段
+    （「买入 1000 **股** 贵州茅台」），所以它变了必须重建分录，
+    否则已落库的 ``journal_entries.description`` 会停在旧单位上。
+    ``name`` / ``sort`` 只影响展示与下拉，不重建。
     """
     row = repos.instrument_kinds.get_or_404(code.strip().lower(), "标的类型")
-    data = {k: v for k, v in payload.items() if k in {"name", "sort"}}
+    data = {k: v for k, v in payload.items() if k in {"name", "unit", "sort"}}
     if not data:
         return S.instrument_kind_out(row)
     if "name" in data:
         data["name"] = (data["name"] or "").strip() or row.name
+    if "unit" in data:
+        data["unit"] = (data["unit"] or "").strip()
     if "sort" in data:
         data["sort"] = int(data["sort"] or 0)
+    unit_changed = "unit" in data and data["unit"] != (row.unit or "")
     row = repos.instrument_kinds.update(row, data)
-    # 类型只影响展示与下拉，不参与任何金额计算 —— 不重建分录（与币种改名同理）
+    if unit_changed:
+        # 摘要里带着单位，必须重算已落库的那一份（与改成本结转方法同一理由）
+        _rebuild_journal(repos)
     return S.instrument_kind_out(row)
 
 
@@ -731,6 +1077,25 @@ def register_instrument(
     })
 
 
+def _sync_holding_name(repos: Repositories, code: str, name: str) -> None:
+    """把标的改名推给它的持仓科目（由 `update_currency` 在改名后调用）。
+
+    与 `_resolve_instrument_account` 的「名称跟随标的」是同一件事的两个触发点：
+    那个在**发生交易时**顺手对齐，这个在**改名时**主动对齐。少了这个触发点，
+    改名后不在这只标的上再交易的话，历史凭证的摘要与科目名会一直显示旧名。
+    只动展现属性，金额一条都没变，调用方随后统一重建一次。
+    """
+    dirty = False
+    for acc in repos.accounts.list():
+        if acc.is_system or acc.currency != code or not is_holding_account(acc):
+            continue
+        if acc.name != name:
+            acc.name = name
+            dirty = True
+    if dirty:
+        repos.session.flush()
+
+
 def _resolve_instrument_account(repos: Repositories, code: str) -> Account:
     """取（必要时建）某个标的的**持仓科目** —— 买卖另一条腿的归宿。
 
@@ -747,6 +1112,9 @@ def _resolve_instrument_account(repos: Repositories, code: str) -> Account:
       证券账户、以及导入备份带回来的行，都会在这里被就地认领并补上标记；
     * **一码一科目**：因此持仓读模型按标的聚合时，同一只票永远只有一条；
     * **名称跟随标的**：标的改名后顺手对齐，试算平衡表 / 凭证明细读的是它。
+      这里是**交易时**的触发点；改名本身的触发点在 `_sync_holding_name`
+      （由 `update_currency` 调用）—— 两个都要有，缺前者会漏掉存量科目的认领，
+      缺后者会让「只改名不再交易」的标的永远挂着旧名。
     """
     instrument = resolve_instrument(repos, code)
     if instrument is None or instrument.kind not in _security_kinds(repos):
@@ -1016,6 +1384,9 @@ def reset_to_demo(repos: Repositories) -> dict:
     seed_reference_data(repos)
     seed_personal_reference_data(repos)
     seed_demo_ledger(repos)
+    # 与启动序列同口径：demo 播完还要走一遍「账户 → 币种」升层，
+    # 否则重置出来的账本比首次启动的那份少一整层母账户（界面上就直接多了 N 张卡）。
+    upgrade_accounts_to_wallets(repos)
     repos.session.flush()
     _rebuild_journal(repos)
     return {"reset": True}

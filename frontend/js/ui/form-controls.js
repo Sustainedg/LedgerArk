@@ -88,6 +88,68 @@ export const optCurrencies = selected => DB.currencies.map(c => `<option value="
 export const optFiatCurrencies = selected => DB.currencies.filter(c => !c.kind || c.kind === 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.name}</option>`).join('');
 
 export const optAccountTypes = selected => META.accountTypes.map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
+/** **科目性质** —— 「新增科目」弹窗的第一问。数据源是后端 ``META.natures``
+ *  （五大会计要素），前端不自己维护第二份中文名。
+ *  🚨 别把它和下面那个 ``optAccountTypes`` 搞混：那是**第三层**的业务子类型
+ *  （储蓄卡 / 信用卡 …），只对资产 / 负债叶子有意义；``nature`` 才是决定
+ *  这科目属于哪棵树、净资产怎么算的那一层。 */
+
+export const natureLabel = v => ((META.natures || []).find(n => n.v === v) || {}).lbl || v || '—';
+
+export const optAccountTypesFor = (nature, selected) => META.accountTypes
+  .filter(t => (nature === 'liability') === !!t.liab)
+  .map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
+/** 按科目性质过滤后的业务子类型。**负债树只给负债类**（信用卡 / 贷款），
+ *  资产树只给资产类 —— 「资产 + 信用卡」这种自相矛盾的组合从源头就选不出来，
+ *  不需要等后端去纠正。 */
+
+export function descendantIds(id) {
+  const kids = DB.accounts.filter(a => a.parentId === id).map(a => a.id);
+  const out = [];
+  kids.forEach(k => { out.push(k); out.push(...descendantIds(k)); });
+  return out;
+}
+/** 某科目的全部后代（自身不包括）。把自己或后代选成父科目 = 成环，
+ *  后端 `_guard_move` 会拦，但拦得住错误拦不住困惑 —— 不如选项里就不给。 */
+
+export function accountSubtree(nature) {
+  const pool = DB.accounts.filter(a => a.nature === nature && !a.isSystem);
+  const kids = new Map();
+  pool.forEach(a => {
+    const key = pool.some(p => p.id === a.parentId) ? a.parentId : '';
+    if (!kids.has(key)) kids.set(key, []);
+    kids.get(key).push(a);
+  });
+  kids.forEach(list => list.sort((x, y) => (x.sort - y.sort)
+    || String(x.name).localeCompare(String(y.name))));
+  const rows = [];
+  const walk = (pid, depth, seen) => (kids.get(pid) || []).forEach(a => {
+    if (seen.has(a.id)) return;                 // 环：出现过就不再往下走
+    seen.add(a.id);
+    rows.push({ id: a.id, name: a.name, depth, usageCount: a.usageCount || 0, archived: a.archived });
+    walk(a.id, depth + 1, seen);
+  });
+  walk('', 0, new Set());
+  return rows;
+}
+/** 某一棵树的**深度优先扁平行**（含 depth / usageCount），供树形下拉渲染。
+ *  父指针指向本树之外（历史脏数据）的节点一律上提为根，避免它们悄悄从树上消失。 */
+
+export function optNatureTree(nature, selectedId, opts = {}) {
+  const skip = opts.skipIds || [];
+  const keep = opts.keepIds || [];
+  return accountSubtree(nature)
+    .filter(a => !skip.includes(a.id) && (!a.archived || keep.includes(a.id)))
+    .map(a => {
+      const pad = a.depth ? '　'.repeat(a.depth) + '└ ' : '';
+      const used = a.usageCount ? ' · 已有流水，不能再挂子' : '';
+      return `<option value="${a.id}"${a.id === selectedId ? ' selected' : ''}${a.usageCount ? ' disabled' : ''}>${pad}${escapeHtml(a.name)}${used}</option>`;
+    }).join('');
+}
+/** **某一棵树**的父科目下拉（三层动线里的第二层：先在第一层选了「性质 / 哪棵树」，
+ *  再在这里选挂到这棵树的哪一节下）。顶层那一项就是该性质的根科目本身。
+ *  🚨 有流水的科目置灰：往它下面挂子科目会让它的历史流水从叶子口径里凭空消失
+ *  （后端 `_guard_no_postings` 同样会拦），判据是后端下发的 `usageCount`。 */
 /** 单个分类 <option>：depth 缩进 + 父科目禁选（父只是聚合文件夹，
  *  挂流水上去会破坏「父 = 子树之和」这条上卷恒等式，净资产与统计会错且不报错）。 */
 

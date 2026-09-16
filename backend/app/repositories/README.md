@@ -51,7 +51,7 @@
 | `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 + 按账户 / 按 ID / 按分期取（`by_account()`、`by_ids()`、`by_installment()`）；`build_filters(…)`（把接口筛选参数翻译成 SQL 条件，**列表与详情共用**）、`query(filters=/limit=/offset=)`（流水页与回收站页的分页查询）；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行） |
 | `ReconciliationRepository` | `reconciliations` | |
 | `InstallmentRepository` | `installments` | 继承 `TaggedRepository` |
-| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细） |
+| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session |
@@ -100,7 +100,12 @@ class BaseRepository(Generic[ModelT]):
 2. **本文件里手写的 `select()` 不吃这个钩子**，必须自己补 `deleted_at IS NULL`：
    `TagRepository.usage_counts()`、`PartyRepository.usage_counts()`、
    `AccountRepository.usage_counts()`（转出腿与转入腿各统计一次后相加，
-   即「与该账户有关的流水条数」）共 3 处。**新增裸 SQL 时务必自查**。
+   即「与该账户有关的流水条数」）、`AccountRepository.posting_counts()`
+   （在前者之上再补**分类腿** `transactions.category`）共 4 处。**新增裸 SQL 时务必自查**。
+   ⚠️ 分类腿是最容易漏的一腿：收支科目从来不是任何一笔流水的 `account_id`，
+   漏了它「餐饮」会被判成没被用过，于是允许往它下面挂子科目 —— 挂完之后
+   它名下几十笔流水就从**叶子口径**里凭空消失了（`ledger._guard_no_postings`
+   与前端「新增科目」弹窗的父科目下拉都读这个数）。
    （`InstrumentKindRepository.usage_counts()` 也是手写聚合，但它数的是 `currencies` ——
    那张表没有软删除，所以不需要补条件。）
    ⚠️ 同样的问题也出现在**路由层**：`routers/accounts.py` 曾经手写过一份

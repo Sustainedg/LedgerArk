@@ -32,10 +32,13 @@ def _with_balances(repos: Repositories) -> list[dict]:
     rates = balances_service.valuation_price_map(repos, accounts=accounts)
     values = balances_service.account_values(accounts, balances, rates, codes)
     tree = tree_of(accounts)
+    # 「这个科目被多少笔流水用过」：前端据此把不能挂子科目的父科目置灰，
+    # 免得用户填完一整张表单才撞上 400。判据收在仓储层，前端不自己数流水。
+    usage = repos.accounts.posting_counts()
     # 账户列表 = 用户自己的账户。**标的持仓科目**（后端按标的自动维护的那些）
     # 不在这里出现：用户既创建不了也选不中，露出来只会和持仓页重复一遍。
     return [
-        account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree)
+        account_out(a, balance=values.get(a.id, Decimal("0")), tree=tree, usage=usage)
         for a in balances_service.exclude_holdings(accounts)
     ]
 
@@ -111,19 +114,34 @@ def recon_board(
     return personal_state.build_recon_board(repos, account_id, ref)
 
 
-@router.post("", status_code=201, summary="新增账户")
+@router.post("", status_code=201, summary="新增科目（账户 / 分类共用一张表）")
 def create_account(payload: AccountIn, repos: Repositories = Depends(get_repos)) -> dict:
     data = payload.model_dump(by_alias=False)
-    data.setdefault("nature", nature_for_type(data.get("type")))
+    # 带币种集合 = 「新增一个（可能多币种的）资金账户」：服务端会建母账户 +
+    # 每个币种一个叶子，返回钱包读模型；这是账户页唯一使用的姿势。
+    if data.get("currencies"):
+        if data.get("nature") is None:
+            data["nature"] = nature_for_type(data.get("type"))
+        return ledger.create_wallet(repos, data)
+    # nature 的三条来源，优先级从高到低：父科目 > 显式指定 > 业务子类型推导。
+    # 前两条在 services.ledger 里落地（子承父性质是硬约束），这里只补最后那条兜底 ——
+    # 它同时也是「credit ⇒ liability」这种信用卡语义的唯一落点。
+    if data.get("nature") is None and not data.get("parent_id"):
+        data["nature"] = nature_for_type(data.get("type"))
     return ledger.create_account(repos, data)
 
 
-@router.patch("/{account_id}", summary="修改账户")
+@router.patch("/{account_id}", summary="修改科目")
 def update_account(account_id: str, payload: AccountPatch,
                    repos: Repositories = Depends(get_repos)) -> dict:
     data = patch_payload(payload)
+    # 🚨 只在「资金类科目」上让 type 反推 nature。收支科目的 type 是 "none"，
+    # 若一并走推导，改一次分类名就会把它的 nature 改成 asset —— 一个支出分类
+    # 当场变成资产科目，净资产与统计静默错位且不报错。
     if "type" in data and "nature" not in data:
-        data["nature"] = nature_for_type(data["type"])
+        current = repos.accounts.get(account_id)
+        if current is not None and current.nature in ("asset", "liability"):
+            data["nature"] = nature_for_type(data["type"])
     return ledger.update_account(repos, account_id, data)
 
 

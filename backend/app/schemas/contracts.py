@@ -43,6 +43,12 @@ def _empty_to_none(value: Any) -> Any:
 #: 可空关联 ID：``''`` / ``null`` 都视为「无」
 OptionalId = Annotated[str | None, BeforeValidator(_empty_to_none)]
 
+#: 科目性质（五大会计要素，``Account.nature``）。取值必须与
+#: ``domain.catalog.NATURES`` 对齐 —— 那是前端「性质选择器」的数据源，
+#: 这里负责拦住用户没走界面直接打接口时传进来的野值。
+#: ``fx`` 不给用户输入：它只属于系统科目 ``gl_fx``，且没有对应的根科目。
+AccountNature = Literal["asset", "liability", "equity", "income", "expense"]
+
 TxType = Literal["expense", "income", "transfer", "exchange", "buy", "sell"]
 #: 标的类型代码（现金 ``currency`` / 债券 / 基金 / 股票 / 期货 …）。
 #: **刻意不再是 ``Literal``**：类型由 ``instrument_kinds`` 目录决定，而那张表
@@ -82,9 +88,14 @@ class AccountIn(CamelModel):
     type: str = Field(default="debit", max_length=16)
     currency: CurrencyCode = "CNY"
     group_id: OptionalId = None
-    #: 科目树的父指针。省略 = 新建根科目；**资金账户建议显式挂在某棵资产 /
-    #: 负债子树下**，只有叶子才能记流水（见 Account.nature 的树约定）
+    #: 科目树的父指针。**它是「这个科目属于哪棵树」的真相源** —— 子科目的
+    #: ``nature`` 由父科目决定（同一棵树内性质必须一致），省略则由下面
+    #: ``nature`` 或业务子类型推导，并自动挂到该性质对应的根科目下。
     parent_id: OptionalId = None
+    #: 【维度一】财务元类别。**省略时的优先级**：父科目 > 业务子类型推导 >
+    #: ``asset``。省略 ``parent_id`` 时给一个显式值才有意义（否则子科目会被
+    #: 父科目的性质覆盖）—— 新建「收入 / 支出 / 权益」科目就靠它。
+    nature: AccountNature | None = None
     sort: int = Field(default=0, ge=0, le=9999)
     meta_data: dict = Field(default_factory=dict)
     initial_balance: Decimal = Decimal("0")
@@ -93,6 +104,15 @@ class AccountIn(CamelModel):
     archived: bool = False
     cycle_start_day: int = Field(default=1, ge=1, le=28)
     cycle_end_day: int = Field(default=31, ge=1, le=31)
+    #: **握手的第二种姿势：一次开一个多币种账户**（此时本表单描述的是「母账户」）。
+    #: 非空即进入钱包模式 —— 服务端会建一个不装钱的母账户，再为每个币种建一个
+    #: 叶子子账户；底层是 N 个分立科目，界面上聚合成一张卡。
+    #: 空列表 = 单科目模式（``currency`` 生效），这是收支科目与历史客户端的写法。
+    currencies: list[CurrencyCode] = Field(default_factory=list)
+    #: 按币种的期初 / 初始欠款，键是币种代码。钱包模式下取代 ``initial_balance``：
+    #: 「招行的人民币里一开始有 5000、美元里一开始有 200」是两笔互不相等的期初，
+    #: 压成一个数字必然丢一半信息。
+    initial_balances: dict[str, Decimal] = Field(default_factory=dict)
 
 
 class AccountPatch(PatchModel):
@@ -102,6 +122,8 @@ class AccountPatch(PatchModel):
     group_id: OptionalId = None
     #: 改父指针等于「移动整棵子树」，服务端会顺带校验环与类别一致性
     parent_id: OptionalId = None
+    #: 改性质会带走整棵子树的口径，服务端只允许在**没有子科目**时改
+    nature: AccountNature | None = None
     sort: int | None = Field(default=None, ge=0, le=9999)
     meta_data: dict | None = None
     initial_balance: Decimal | None = None
@@ -110,6 +132,12 @@ class AccountPatch(PatchModel):
     archived: bool | None = None
     cycle_start_day: int | None = Field(default=None, ge=1, le=28)
     cycle_end_day: int | None = Field(default=None, ge=1, le=31)
+    #: 钱包模式下这是**最终的币种集合**（服务端据此做差量：缺的建、多的删）。
+    #: 删币种会把那个科目的流水一并摘掉，所以「已经有流水或期初」的子账户会被
+    #: 明确拒绝（400），而不是静默丢数据；不传 = 不动币种。
+    currencies: list[CurrencyCode] | None = None
+    #: 按币种的期初，语义同 :attr:`AccountIn.initial_balances`；未出现的币种不改。
+    initial_balances: dict[str, Decimal] | None = None
 
 
 # ==================================================================
@@ -182,18 +210,24 @@ class InstrumentKindIn(CamelModel):
 
     code: InstrumentKindCode
     name: str = Field(min_length=1, max_length=24)
+    #: 这类标的的**数量单位**（股 / 份 / 张 / 手…）：只影响措辞，
+    #: 凭证摘要写「买入 1000 股 贵州茅台」、分录副行写「1000 股 · 均价 1500」。
+    #: 留空 = 不提单位（摘要退化成「买入 1000 贵州茅台」）。
+    unit: str = Field(default="", max_length=8)
     #: 下拉顺序；可为负（seed 认领的历史遗留类型排在前面）
     sort: int = Field(default=0, ge=-9999, le=9999)
 
 
 class InstrumentKindPatch(PatchModel):
-    """改类型：**只允许改名称与顺序**。
+    """改类型：**只允许改名称、单位与顺序**。
 
     ``code`` 不在可改字段里 —— 它已经落到 ``currencies.kind`` /
     ``transactions.kind`` 上，改掉会让引用它的标的瞬间失去类型。
+    ``unit`` 是唯一一个会被写进凭证摘要的字段，改它会让后端重建一次分录。
     """
 
     name: str | None = Field(default=None, min_length=1, max_length=24)
+    unit: str | None = Field(default=None, max_length=8)
     sort: int | None = Field(default=None, ge=-9999, le=9999)
 
 

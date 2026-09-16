@@ -60,7 +60,7 @@
 
 | 资源 | 新增 | 修改（PATCH） |
 | --- | --- | --- |
-| 账户 | `AccountIn` | `AccountPatch` |
+| 账户 | `AccountIn`（含 `parentId` 科目树父指针、**可选 `nature` 五大会计要素**、**可选 `currencies` + `initialBalances`（多币种钱包，见下）**） | `AccountPatch`（同上；`nature` 缺省不动，改了会连带改挂到新性质的根科目下；`currencies` 表示**最终的币种集合**，服务端做差量） |
 | 分组 | `GroupIn` | `GroupPatch` |
 | 标签 | `TagIn` | `TagPatch` |
 | 交易对象 | `PartyIn` | `PartyPatch` |
@@ -75,6 +75,22 @@
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |
 | 数据库设定 | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |
 | 账本导入 | `StateImportIn` | — |
+
+### 账户契约的两种姿势
+
+同一个 `AccountIn` 有两种写法，**带不带 `currencies` 决定走哪条路**：
+
+* **单科目**（收支分类、老客户端）：写 `currency` + `initialBalance` +
+  `parentId`/`nature`，建出来就是一条科目；
+* **钱包（多币种资金账户）**：写 `currencies: ["CNY", "USD"]` +
+  `initialBalances: {"CNY": 5000, "USD": 200}`，服务端建一个不装钱的母账户，
+  再为每个币种建一个叶子子账户 —— 底层 N 条科目、界面上聚合成一张卡。
+  详见 `docs/分类与账户统一模型.md` 第九章。
+
+`initialBalances` 的键是币种代码（服务端统一大写），未出现的币种表示期初为 0；
+**不传 `initialBalances` 但传了 `initialBalance`** 时，后者归属到第一个币种。
+`AccountPatch.currencies` 是**最终的币种集合**（差量在服务端算），删掉一个有流水
+或期初的币种会被明确拒绝（400），而不是静默丢数据。
 
 > `DbDriver = Literal["sqlite", "postgresql"]` 是驱动名的**唯一合法集合**：
 > 传 `mysql` 会在契约层就被挡成 422，不必让服务层再去写一遍白名单校验。

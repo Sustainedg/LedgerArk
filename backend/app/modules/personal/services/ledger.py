@@ -40,8 +40,22 @@ def _default_category(repos: Repositories, tx_type: str) -> str:
     accounts = repos.accounts.list()
     children = children_map(accounts)
     root = ROOT_EXPENSE if tx_type == "expense" else ROOT_INCOME
-    leaves = [a for a in accounts if a.id in leaf_ids(children, root)]
-    for acc in sorted(leaves, key=lambda a: a.sort or 0):
+    leaves = leaf_ids(accounts)
+    # 只在这棵树里找：先从根往下把整棵子树摊平，再筛叶子。
+    # 直接拿 leaf_ids(children, root) 是错的 —— leaf_ids 只收一个「账户列表」参数，
+    # 多传一个位置参数会当场 TypeError，整条「对账调整」链路 500。
+    picked: list = []
+    stack, seen = [root], set()
+    while stack:
+        node_id = stack.pop()
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        for kid in children.get(node_id) or []:
+            stack.append(kid.id)
+            if kid.id in leaves:
+                picked.append(kid)
+    for acc in sorted(picked, key=lambda a: a.sort or 0):
         if acc.name in ("其他", "其它"):
             return acc.id
     return root

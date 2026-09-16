@@ -16,6 +16,7 @@ from ..domain.catalog import (
     ROOT_ACCOUNTS,
     ROOT_ASSET,
     SYSTEM_ACCOUNTS,
+    WALLET_FLAG,
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.money import to_micro
@@ -65,11 +66,20 @@ def _ensure_system_accounts(repos: Repositories) -> None:
 
 def seed_instrument_kinds(repos: Repositories) -> None:
     """播种「标的类型」目录，并认领历史遗留的类型代码（幂等）。"""
+    units = {item["code"]: item.get("unit", "") for item in DEFAULT_INSTRUMENT_KINDS}
     for item in DEFAULT_INSTRUMENT_KINDS:
         if not repos.instrument_kinds.exists(item["code"]):
             repos.instrument_kinds.create({
-                "code": item["code"], "name": item["name"], "sort": item["sort"],
+                "code": item["code"], "name": item["name"],
+                "sort": item["sort"], "unit": item.get("unit", ""),
             })
+
+    # 「数量单位」是后加的列：``ADD COLUMN`` 不带默认值，老库那四行补出来是 **NULL**。
+    # 这正好与「用户手动把单位清空」分得开（那写进去的是空串），因此回填**只认 NULL** ——
+    # 认空串的话，每次启动都会把用户清掉的单位又塞回去。
+    for kind in repos.instrument_kinds.list():
+        if kind.unit is None:
+            repos.instrument_kinds.update(kind, {"unit": units.get(kind.code, "")})
 
     known = {k.code for k in repos.instrument_kinds.list()} | {CURRENCY_KIND}
     orphans = sorted({
@@ -77,7 +87,9 @@ def seed_instrument_kinds(repos: Repositories) -> None:
         if (c.kind or "").strip() and (c.kind or "").strip() not in known
     })
     for offset, code in enumerate(orphans):
-        repos.instrument_kinds.create({"code": code, "name": code, "sort": -100 + offset})
+        repos.instrument_kinds.create({
+            "code": code, "name": code, "sort": -100 + offset, "unit": "",
+        })
 
     repos.session.flush()
 
@@ -134,6 +146,98 @@ def adopt_holding_accounts(repos: Repositories) -> int:
     if touched:
         repos.session.flush()
     return touched
+
+
+def adopt_orphan_accounts(repos: Repositories) -> int:
+    """把游离的科目收回到它所属性质的根科目下，返回收养的行数（幂等）。
+
+    历史数据里的资金账户大多是 ``parent_id = NULL`` 建出来的 —— 那时
+    「新增账户」表单压根不上报父指针。它们是与 ``root_asset`` 平级的
+    **第二棵根**：不在任何汇总之下，却照样按叶子口径参与净资产，
+    于是「资产根的余额 = 各资产之和」这条恒等式静默失效（不报错，只是对不上）。
+
+    收养只写 ``parent_id``，不碰 nature / 余额 / 分录，因此幂等且无损；
+    ``nature`` 不在五大要素里的科目（如系统科目专用的 ``fx``）没有对应的树，
+    原样放过。
+    """
+    root_ids = {item["id"] for item in ROOT_ACCOUNTS}
+    root_of = {item["nature"]: item["id"] for item in ROOT_ACCOUNTS}
+    moved = 0
+    for acc in repos.accounts.list():
+        if acc.is_system or acc.parent_id or acc.id in root_ids:
+            continue                                  # 系统科目 / 已有父 / 根自己
+        target = root_of.get(acc.nature)
+        if not target or target == acc.id:
+            continue
+        acc.parent_id = target
+        moved += 1
+    if moved:
+        repos.session.flush()
+    return moved
+
+
+def upgrade_accounts_to_wallets(repos: Repositories) -> int:
+    """把历史「平铺」的资金账户升级成**两层钱包**（幂等），返回本次改建的户数。
+
+    改造前的世界里「一个币种就是一行账户」且直接挂在根科目下 —— 那时新增账户
+    的表单既不上报父指针，也没有多币种的概念，于是「招行同时有人民币和美元」
+    只能建成两个互不相识的账户，界面上也看不出它们是一家人。
+
+    这里给它们补一层共同的母账户，**流水一行都不动**：只改旧行的 ``parent_id``
+    与 ``name``，母账户自身期初恒为 0。正因为不碰流水，这个动作是幂等且无损的；
+    幂等判据是「旧行的父已经不再是根科目」—— 跑第二遍时自然匹配不到任何行。
+
+    反过来如果把母账户省掉，改让那条已经有流水的旧账户直接当父科目，就会撞上
+    ``ledger._guard_no_postings`` 那条铁律（有流水的科目不能再长子科目）。
+    """
+    from ..domain.balances import is_holding_account, is_wallet_account
+    from ..domain.catalog import root_id_for
+
+    accounts = repos.accounts.list()
+    index = {a.id: a for a in accounts}
+    #: 没有任何子节点的 = 叶子。demo 账本里的一级资金账户并不直接挂在根科目下
+    #: （中间还隔着「流动资产」「外币账户」这类老式文件夹），所以判据不能用
+    #: 「父是不是根科目」，而要用「自己是不是没 coatings 子节点的资金叶子」。
+    has_kids = {a.parent_id for a in accounts if a.parent_id}
+    labels = {c.code: (c.name or c.code) for c in repos.currencies.list()}
+
+    upgraded = 0
+    for acc in accounts:
+        # 只动「叶子级的资金账户」：收支分类、系统科目、持仓科目、
+        # 已经有子节点的文件夹、以及已经收纳到钱包下的行都不在此列。
+        if acc.is_system or acc.nature not in ("asset", "liability"):
+            continue
+        if is_holding_account(acc) or is_wallet_account(acc):
+            continue
+        if acc.id in has_kids:
+            continue
+        parent = index.get(acc.parent_id or "")
+        if parent is not None and is_wallet_account(parent):
+            continue
+        origin_name = acc.name
+        wallet = repos.accounts.create({
+            "name": origin_name[:64],
+            "type": acc.type,
+            "nature": acc.nature,
+            "currency": acc.currency,
+            "group_id": acc.group_id,
+            # 挂回它原来所在的那一节下面：母账户只是替身，不改它在这棵树里的位置
+            "parent_id": acc.parent_id or root_id_for(acc.nature),
+            "sort": int(acc.sort or 0),
+            "meta_data": {WALLET_FLAG: True},
+            "initial_balance_minor": 0,
+            "icon": acc.icon,
+            "note": acc.note,
+            "archived": bool(acc.archived),
+            "cycle_start_day": acc.cycle_start_day,
+            "cycle_end_day": acc.cycle_end_day,
+        })
+        acc.parent_id = wallet.id
+        acc.name = f"{origin_name} · {labels.get(acc.currency, acc.currency)}"[:64]
+        upgraded += 1
+    if upgraded:
+        repos.session.flush()
+    return upgraded
 
 
 def retire_orphan_holdings(repos: Repositories) -> int:

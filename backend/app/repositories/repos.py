@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Sequence
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 
 from ..domain.catalog import HOLDING_FLAG
 from ..db.models import (
@@ -216,6 +216,32 @@ class AccountRepository(BaseRepository):
             for acc_id, cnt in rows:
                 if acc_id:
                     counts[acc_id] = counts.get(acc_id, 0) + int(cnt)
+        return counts
+
+    def posting_counts(self) -> dict[str, int]:
+        """每个科目**被多少笔流水用到**：资金腿（转出 / 转入）+ 分类腿（``category``）。
+
+        与 :meth:`usage_counts` 只差分类腿，但那一腿恰恰是最容易漏、漏了最致命的：
+        收支科目从来不是任何一笔流水的 ``account_id``，只能通过
+        ``transactions.category`` 被引用。少算它，「餐饮」会被判成「没被用过」
+        从而允许往它下面挂子科目 —— 而它名下其实挂着几十笔流水，
+        挂完之后这些流水就从叶子口径里**凭空消失**了。
+
+        「能不能往这个科目下挂子科目」的判据只有这一个出口（``ledger`` 的
+        ``_guard_no_postings`` 与前端「新增科目」弹窗的父科目下拉都读它）。
+        """
+        counts = self.usage_counts()
+        rows = self.session.execute(
+            select(Transaction.category, func.count())
+            .where(
+                Transaction.category.is_not(None),
+                Transaction.deleted_at.is_(None),
+            )
+            .group_by(Transaction.category)
+        ).all()
+        for acc_id, cnt in rows:
+            if acc_id:
+                counts[acc_id] = counts.get(acc_id, 0) + int(cnt)
         return counts
 
     def unassign_group(self, group_id: str) -> int:
@@ -514,6 +540,17 @@ class InstallmentRepository(TaggedRepository):
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
 # ------------------------------------------------------------------
+#: 凭证排序用的「单据时间」= 对应流水的 ``created_at``；没有对应流水的
+#: （期初 / 结转 / 对账）取哨兵值，排在当天最后。
+#:
+#: 🚨 **凭证的排序键绝不能落在 ``journal_entries.id`` 上。** 分录是全量重建的
+#: （``clear_lines`` 删表后重插），``new_id`` 的随机段在前 ⇒ 每次重建同一天几张凭证
+#: 的相对顺序都会随机颠倒 —— 表现是「改一笔流水之后，9 月 10 号那两张凭证的
+#: 凭证号互换、列表也重新洗牌」。这与 ``domain/cost_basis._order_key`` 是同一条纪律：
+#: 顺序必须取自**不随重建而变**的单据字段（``date → created_at → id``）。
+_SOURCE_CREATED_AT = func.coalesce(Transaction.created_at, dt.datetime(9999, 12, 31))
+
+
 class JournalRepository(BaseRepository):
     model = JournalEntry
     default_order = "date"
@@ -576,6 +613,28 @@ class JournalRepository(BaseRepository):
                 stmt = stmt.where(JournalEntry.date <= date_to)
         return [tuple(row) for row in self.session.execute(stmt)]
 
+    def ordered_heads(self) -> list[tuple[str, dt.date, str]]:
+        """全部凭证头的 ``(id, date, source_type)``，按「日期 → 单据创建时间 → 单据 id」**升序**。
+
+        供凭证号编号使用。这里**扫全表而不是只扫当前页**：凭证号必须由凭证在
+        全账中的位置决定，否则同一张凭证在「本月」和「全部」两个区间会拿到
+        两个不同的号。只取 3 个列，全表扫描的代价可以忽略。
+
+        排序键取自 :data:`_SOURCE_CREATED_AT`（要 join 回流水才拿得到），
+        **不能落在凭证 id 上** —— 那是每次重建都会变的随机串。
+        """
+        stmt = (
+            select(JournalEntry.id, JournalEntry.date, JournalEntry.source_type)
+            .select_from(JournalEntry)
+            .outerjoin(Transaction, Transaction.id == JournalEntry.source_id)
+            .order_by(
+                JournalEntry.date.asc(),
+                _SOURCE_CREATED_AT.asc(),
+                JournalEntry.source_id.asc(),
+            )
+        )
+        return [tuple(row) for row in self.session.execute(stmt)]
+
     def entries_with_lines(
         self,
         *,
@@ -589,19 +648,31 @@ class JournalRepository(BaseRepository):
         ``line_row``  = ``(account_id, direction, currency, amount_minor,
         base_amount_minor, rate_micro, category)``。
         先取凭证 id 再取行，避免 join + limit 把同一张凭证截断。
+
+        两种顺序都由**单据字段**决定，理由见 :data:`_SOURCE_CREATED_AT`：
+        同一天的凭证按单据创建时间倒序、凭证内的行按「借在前贷在后、同向按科目」，
+        否则每重建一次分录，列表就重新洗一次牌。
         """
-        stmt = select(
-            JournalEntry.id,
-            JournalEntry.date,
-            JournalEntry.source_type,
-            JournalEntry.source_id,
-            JournalEntry.description,
+        stmt = (
+            select(
+                JournalEntry.id,
+                JournalEntry.date,
+                JournalEntry.source_type,
+                JournalEntry.source_id,
+                JournalEntry.description,
+            )
+            .select_from(JournalEntry)
+            .outerjoin(Transaction, Transaction.id == JournalEntry.source_id)
         )
         if date_from is not None:
             stmt = stmt.where(JournalEntry.date >= date_from)
         if date_to is not None:
             stmt = stmt.where(JournalEntry.date <= date_to)
-        stmt = stmt.order_by(JournalEntry.date.desc(), JournalEntry.id.desc())
+        stmt = stmt.order_by(
+            JournalEntry.date.desc(),
+            _SOURCE_CREATED_AT.desc(),
+            JournalEntry.source_id.desc(),
+        )
         if limit:
             stmt = stmt.limit(limit)
 
@@ -622,7 +693,11 @@ class JournalRepository(BaseRepository):
                 JournalLine.category,
             )
             .where(JournalLine.entry_id.in_(ids))
-            .order_by(JournalLine.entry_id.asc(), JournalLine.id.asc())
+            .order_by(
+                JournalLine.entry_id.asc(),
+                case((JournalLine.direction == "debit", 0), else_=1),
+                JournalLine.account_id.asc(),
+            )
         )
         grouped: dict[str, list[tuple]] = {}
         for row in self.session.execute(line_stmt):

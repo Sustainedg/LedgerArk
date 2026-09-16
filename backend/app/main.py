@@ -38,8 +38,10 @@ from .routers import (
 from .services.seed import (
     seed_reference_data,
     adopt_holding_accounts,
+    adopt_orphan_accounts,
     backfill_trade_instruments,
     retire_orphan_holdings,
+    upgrade_accounts_to_wallets,
 )
 from .modules.personal.services.seed import (
     seed_personal_reference_data,
@@ -63,9 +65,15 @@ def _bootstrap(session) -> None:
     seed_reference_data(repos)
     seed_personal_reference_data(repos)
     adopt_holding_accounts(repos)
+    # 挂在持仓之后：先把 `_resolve_instrument_account` 那套约定落实清楚，
+    # 再统一收编游离科目（两者都会写 parent_id，顺序反了会互相覆盖）
+    adopt_orphan_accounts(repos)
     backfill_trade_instruments(repos)
     if not _has_real_ledger(repos):
         seed_demo_ledger(repos)
+    # 排在示例账本之后：新库走完这套 demo 播种，空库同样可以把「账户 → 币种」
+    # 两层结构铺出来，不必为 demo 单独维护一份钱包种子。
+    upgrade_accounts_to_wallets(repos)
     journaling.rebuild_journal(repos)
     session.flush()
 

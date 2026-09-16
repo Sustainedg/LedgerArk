@@ -40,6 +40,10 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
     return {
         "version": STATE_VERSION,
         "accountTypes": personal_catalog.ACCOUNT_TYPES,
+        #: 五大会计要素（资产 / 负债 / 权益 / 收入 / 支出）：「新增科目」弹窗
+        #: 第一问的性质选择器读它。科目的第一层类型是**这几个**，不是
+        #: 「储蓄卡 / 现金」—— 后者是第三层的业务子类型，只对资金叶子有意义。
+        "natures": catalog.NATURES,
         "transactionTypes": personal_catalog.TRANSACTION_TYPES,
         #: 任意标的类型的下拉选项（**含现金**）：给「新增标的」表单用 ——
         #: 它既能建货币标的也能建证券标的，所以必须带 currency 这一项。

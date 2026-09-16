@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 42 模块 | SQLite ⇄ PostgreSQL | 后端 604 + 前端 80 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 42 模块 | SQLite ⇄ PostgreSQL | 后端 646 + 前端 126 断言 |
 
 <br>
 
@@ -148,7 +148,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（604 断言）
+│   └── tests/              接口级冒烟测试（646 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── css/
@@ -156,7 +156,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 │   │   ├── app.js          入口（124 行）
 │   │   ├── actions.js      动作表（64 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，87 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，126 项）
 ├── docs/                   设计文档与评估报告（索引见 docs/README.md）
 ├── legacy/                 旧版本，仅作对照
 ├── 前后端架构图.html        ★ 可视化架构图（新手友好）
@@ -188,10 +188,10 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 # 后端：对着真实服务发 HTTP 请求（务必用临时库！）
 cd backend
 LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
-python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 604 项 / 失败 0 项
+python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 646 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：87 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：126 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
