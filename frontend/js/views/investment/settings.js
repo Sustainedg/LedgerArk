@@ -41,6 +41,8 @@ export async function mountSetInvestment(body) {
     { v: 'twr', lbl: '时间加权（TWR）', desc: 'Modified Dietz 近似，剔除大额出入金时点的影响' },
   ];
 
+  const gainColor = (DB.settings || {}).gainColor || 'green';
+
   body.innerHTML = `
     <div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">收益率计算方式</div>
@@ -52,6 +54,21 @@ export async function mountSetInvestment(body) {
       </select>
       <div class="muted small" style="margin-top:8px">
         ${escapeHtml((returnMethods.find(m => m.v === returnMethod) || {}).desc || '')}
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-weight:700;margin-bottom:10px">涨跌颜色</div>
+      <div class="muted small" style="margin-bottom:12px">
+        投资页的盈亏颜色习惯：绿涨红跌为西方惯例，红涨绿跌为中国/亚洲市场惯例。
+      </div>
+      <div class="row" style="gap:8px">
+        <button class="btn ${gainColor !== 'red' ? 'primary' : ''}" data-act="set-gain-color" data-v="green">
+          <span style="color:var(--inc)">▲</span> 绿涨 <span style="color:var(--exp)">▼</span> 红跌
+        </button>
+        <button class="btn ${gainColor === 'red' ? 'primary' : ''}" data-act="set-gain-color" data-v="red">
+          <span style="color:var(--exp)">▲</span> 红涨 <span style="color:var(--inc)">▼</span> 绿跌
+        </button>
       </div>
     </div>
 

@@ -40,21 +40,7 @@ export function mountSetAppearance(body) {
       <div class="sep"></div>
 
       <div class="field">
-        <label>涨跌颜色</label>
-        <div class="row" style="gap:8px">
-          <button class="btn ${DB.settings.gainColor !== 'red' ? 'primary' : ''}" data-act="set-gain-color" data-v="green">
-            <span style="color:var(--inc)">▲</span> 绿涨 <span style="color:var(--exp)">▼</span> 红跌
-          </button>
-          <button class="btn ${DB.settings.gainColor === 'red' ? 'primary' : ''}" data-act="set-gain-color" data-v="red">
-            <span style="color:var(--exp)">▲</span> 红涨 <span style="color:var(--inc)">▼</span> 绿跌
-          </button>
-        </div>
-        <div class="muted small" style="margin-top:6px">投资页的盈亏颜色习惯：绿涨红跌为西方惯例，红涨绿跌为中国/亚洲市场惯例</div>
-      </div>
 
-      <div class="sep"></div>
-
-      <div class="field">
         <label>背景壁纸</label>
         <div class="wp-grid" id="wp-grid">
           ${presets.map(p => `
