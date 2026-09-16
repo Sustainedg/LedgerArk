@@ -84,7 +84,7 @@ function guidanceHTML(d) {
     </div>` : ''}
 
     ${excluded.length ? `<div class="card" style="max-width:640px;margin:0 auto">
-      <div style="font-weight:700;margin-bottom:8px">账本里已经有 ${excluded.length} 只标的</div>
+      <div style="font-weight:700;margin-bottom:10px">账本里已经有 ${excluded.length} 只标的</div>
       <div class="muted small" style="margin-bottom:10px">
         选好分组后，其中经由这些账户买入的会进投资页；其余的仍留在账户页与试算平衡表里，不会丢。
       </div>

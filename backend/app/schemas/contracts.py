@@ -64,6 +64,7 @@ Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
 Theme = Literal["light", "dark"]
+GainColor = Literal["green", "red"]
 #: 可切换的数据库驱动。加新库时先扩这里，再补 db/dialects 的后端实现。
 DbDriver = Literal["sqlite", "postgresql"]
 
@@ -460,6 +461,8 @@ class SettingsPatch(PatchModel):
     investment_group_ids: list[str] | None = Field(default=None, max_length=64)
     #: 是否把「未分组」的账户也算进投资范围（缺省 false，见 ``Setting`` 上的说明）
     investment_include_ungrouped: bool | None = None
+    #: 涨跌颜色方案：``green`` = 绿涨红跌（默认），``red`` = 红涨绿跌（中国/亚洲惯例）
+    gain_color: GainColor | None = None
 
 
 # ==================================================================

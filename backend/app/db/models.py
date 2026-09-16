@@ -134,6 +134,8 @@ class Setting(TimestampMixin, Base):
     wallpaper_custom: Mapped[str | None] = mapped_column(Text, nullable=True)
     wallpaper_opacity: Mapped[float] = mapped_column(Float, nullable=False, default=0.78)
     wallpaper_blur: Mapped[int] = mapped_column(Integer, nullable=False, default=16)
+    #: 涨跌颜色方案：``green`` = 绿涨红跌（西方惯例，默认），``red`` = 红涨绿跌（中国/亚洲惯例）
+    gain_color: Mapped[str] = mapped_column(String(8), nullable=False, default="green")
 
     @classmethod
     def defaults(cls) -> dict:
@@ -152,6 +154,7 @@ class Setting(TimestampMixin, Base):
             "wallpaper_custom": None,
             "wallpaper_opacity": 0.78,
             "wallpaper_blur": 16,
+            "gain_color": "green",
         }
 
 

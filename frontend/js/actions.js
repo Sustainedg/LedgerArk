@@ -24,7 +24,7 @@ import {
     TX_SEL,
     accById,
   } from './core/store.js';
-import { applyAccent, applyTheme } from './core/theme.js';
+import { applyAccent, applyGainColor, applyTheme } from './core/theme.js';
 import { openAccountForm } from './forms/account.js';
 import { openInstForm } from './forms/installment.js';
 import { openInstrumentForm, openInstrumentKindForm } from './forms/instrument.js';
@@ -393,6 +393,15 @@ await navTo('settings', { tab: 'closing' }); return;
       applyAccent();
       await reload();
       toast('主题色已更新', 'success');
+    });
+    },
+    'set-gain-color': async () => {
+    return guard(async () => {
+      const r = await API.updateSettings({ gainColor: act.dataset.v });
+      DB.settings.gainColor = r.gainColor;
+      applyGainColor();
+      await reload();
+      toast('涨跌颜色已切换', 'success');
     });
     },
     'set-wallpaper': async () => {

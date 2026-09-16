@@ -37,11 +37,17 @@ export function renderInvestReturns(body) {
   const rateSuffix = isXirr ? '%（年化）' : '%';
 
   body.innerHTML = `
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">
+        投入 / 撤出只看<b>跨过范围边界</b>的钱；范围内部的买入、账户互转不计入。
+        当前口径：<b>${isXirr ? '内部收益率（IRR）' : isTwr ? '时间加权（TWR）' : '累计口径（净值法）'}</b>
+      </div>
+    </div>
     <div class="grid grid-4" style="margin-bottom:14px">
       <div class="kpi"><div class="label">累计投入</div><div class="v">${fmtBase(num(r.contributed))}</div><div class="sub">跨过范围边界转入</div></div>
       <div class="kpi"><div class="label">累计撤出</div><div class="v">${fmtBase(num(r.withdrawn))}</div><div class="sub">转出到范围外</div></div>
       <div class="kpi"><div class="label">期末资产</div><div class="v">${fmtBase(num(r.vEnd))}</div><div class="sub">现金 + 持仓市值</div></div>
-      <div class="kpi ${num(r.profit) >= 0 ? 'inc' : 'exp'}">
+      <div class="kpi ${num(r.profit) >= 0 ? 'gain' : 'loss'}">
         <div class="label">累计收益</div>
         <div class="v">${fmtBaseSigned(num(r.profit))}</div>
         <div class="sub">${rate === null || rate === undefined
@@ -51,7 +57,7 @@ export function renderInvestReturns(body) {
     </div>
 
     <div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:8px">净值走势</div>
+      <div style="font-weight:700;margin-bottom:10px">净值走势</div>
       ${netWorthChart(r.series)}
       <div class="muted small" style="margin-top:6px">
         按「现金流日期 + 每月月末 + 今天」回放估值；无行情录入的证券按成本价估算。
@@ -66,7 +72,7 @@ export function renderInvestReturns(body) {
 
     ${isXirr || isTwr ? '' : `
     <div class="card">
-      <div class="between" style="margin-bottom:8px">
+      <div class="between" style="margin-bottom:10px">
         <div style="font-weight:700">恒等式对账</div>
         <span class="badge ${balanced ? '' : 'exp'}">${balanced ? '已平' : '有差异'}</span>
       </div>
@@ -132,7 +138,7 @@ function netWorthChart(series) {
       : '')
     .join('');
 
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:220px" role="img" aria-label="净值走势">
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;max-width:720px;height:auto;display:block" role="img" aria-label="净值走势">
     ${yax}
     <polygon points="${area}" fill="var(--accent-soft)" opacity="0.55"/>
     <polyline points="${linePt}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
@@ -154,7 +160,7 @@ function fmtCompact(v) {
 function renderCumulativeExplanation(r, rate) {
   return `
     <div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:8px">收益率怎么算出来的</div>
+      <div style="font-weight:700;margin-bottom:10px">收益率怎么算出来的</div>
       <div class="muted small">
         收益 = 期末资产 + 累计撤出 − 累计投入 = ${fmtBase(num(r.vEnd))} + ${fmtBase(num(r.withdrawn))} − ${fmtBase(num(r.contributed))}
         = <b>${fmtBaseSigned(num(r.profit))}</b>
@@ -173,7 +179,7 @@ function renderCumulativeExplanation(r, rate) {
 function renderXirrExplanation(r, rate, rateLabel, rateSuffix) {
   return `
     <div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:8px">收益率怎么算出来的</div>
+      <div style="font-weight:700;margin-bottom:10px">收益率怎么算出来的</div>
       <div class="muted small">
         ${rateLabel}通过<b>内部收益率（IRR）</b>方法计算：把每笔外部现金流（投入/撤出）和期末资产
         组成 <code>(日期, 金额)</code> 序列，求解使净现值（NPV）为零的年化折现率 r：
@@ -203,7 +209,7 @@ function renderXirrExplanation(r, rate, rateLabel, rateSuffix) {
 function renderTwrExplanation(r, rate, rateLabel, rateSuffix) {
   return `
     <div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:8px">收益率怎么算出来的</div>
+      <div style="font-weight:700;margin-bottom:10px">收益率怎么算出来的</div>
       <div class="muted small">
         ${rateLabel}通过<b>时间加权（TWR）</b>方法计算 —— Modified Dietz 近似公式：
       </div>

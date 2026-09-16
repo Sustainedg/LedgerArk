@@ -18,16 +18,21 @@ export function renderInvestRealized(body) {
   const total = num((b.totals || {}).amount);
 
   body.innerHTML = `
-    <div class="muted small" style="margin-bottom:14px">
-      已经卖出的部分累计盈亏。卖出收入减去那批的持仓成本；成本按设置里的方法结转。
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">
+        已经卖出的部分累计盈亏。卖出收入减去那批的持仓成本；成本按设置里的方法结转。
+      </div>
     </div>
 
-    <div class="grid grid-3" style="margin-bottom:14px">
-      <div class="kpi ${total >= 0 ? 'inc' : 'exp'}"><div class="label">已实现合计</div><div class="v">${fmtBaseSigned(total)}</div><div class="sub">${items.length} 只标的</div></div>
+    <div class="grid grid-4" style="margin-bottom:14px">
+      <div class="kpi ${total >= 0 ? 'gain' : 'loss'}"><div class="label">已实现合计</div><div class="v">${fmtBaseSigned(total)}</div><div class="sub">${items.length} 只标的</div></div>
       <div class="kpi"><div class="label">卖出笔数</div><div class="v">${lots.length}</div><div class="sub">逐笔明细见下</div></div>
-      <div class="kpi"><div class="label">盈利 / 亏损标的</div>
-        <div class="v">${items.filter(i => num(i.amount) > 0).length} / ${items.filter(i => num(i.amount) < 0).length}</div>
-        <div class="sub">按标的聚合</div></div>
+      <div class="kpi"><div class="label">盈利标的</div>
+        <div class="v" style="color:var(--gain)">${items.filter(i => num(i.amount) > 0).length}</div>
+        <div class="sub">已落袋为安</div></div>
+      <div class="kpi"><div class="label">亏损标的</div>
+        <div class="v" style="color:var(--loss)">${items.filter(i => num(i.amount) < 0).length}</div>
+        <div class="sub">卖出后亏损</div></div>
     </div>
 
     <div class="card" style="margin-bottom:14px">
@@ -37,7 +42,7 @@ export function renderInvestRealized(body) {
         </tr></thead><tbody>
         ${items.map(i => `<tr>
           <td>${escapeHtml(i.name || i.code)} <span class="muted small">${escapeHtml(i.code)}</span></td>
-          <td class="right" style="color:${num(i.amount) >= 0 ? 'var(--inc)' : 'var(--exp)'};font-weight:700">
+          <td class="right" style="color:${num(i.amount) >= 0 ? 'var(--gain)' : 'var(--loss)'};font-weight:700">
             ${fmtBaseSigned(num(i.amount))}</td>
         </tr>`).join('')}
       </tbody></table>` : '<div class="muted small">还没有卖出的标的</div>'}
@@ -55,7 +60,7 @@ export function renderInvestRealized(body) {
           <td class="right">${escapeHtml(fmtQty(l.qty))}</td>
           <td class="right">${fmtBase(num(l.proceeds))}</td>
           <td class="right">${fmtBase(num(l.cost))}</td>
-          <td class="right" style="color:${num(l.pnl) >= 0 ? 'var(--inc)' : 'var(--exp)'};font-weight:700">
+          <td class="right" style="color:${num(l.pnl) >= 0 ? 'var(--gain)' : 'var(--loss)'};font-weight:700">
             ${fmtBaseSigned(num(l.pnl))}</td>
         </tr>`).join('')}
       </tbody></table>` : '<div class="muted small">范围内还没有卖出记录</div>'}

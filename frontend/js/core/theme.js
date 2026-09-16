@@ -22,6 +22,11 @@ export function applyAccent() {
     m.setAttribute('content', p.c1);
   }
 }
+
+export function applyGainColor() {
+  const mode = DB.settings.gainColor || 'green';
+  document.documentElement.setAttribute('data-gain-color', mode);
+}
 /* 壁纸明暗采样缓存：dataUrl -> 'dark' | 'light'
    pending 用于防止拖动透明度滑块时对同一张图重复采样 */
 

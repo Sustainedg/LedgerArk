@@ -74,6 +74,8 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     # 是否把未分组账户也算进投资范围。声明为**可空**（老库 ADD COLUMN 只会给 NULL，
     # 给不了 NOT NULL DEFAULT false），读取与序列化两处都用 ``bool(...)`` 兜底成 False。
     ("settings", "investment_include_ungrouped", Boolean()),
+    # 涨跌颜色方案：green（绿涨红跌，默认） / red（红涨绿跌）
+    ("settings", "gain_color", String(8)),
     # 标的类型的「数量单位」（股 / 份 / 张 / 手…）：只影响凭证摘要与分录副行的措辞。
     # 老库补列后为空串 —— 由 ``seed.seed_instrument_kinds`` 按默认目录回填
     # （光有 ADD COLUMN 没有回填路径，四个内置类型的摘要就会一直写「买入 1000 贵州茅台」）。

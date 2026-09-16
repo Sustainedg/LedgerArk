@@ -94,6 +94,7 @@ def settings_out(row: Setting) -> dict:
             "opacity": row.wallpaper_opacity,
             "blur": row.wallpaper_blur,
         },
+        "gainColor": row.gain_color or "green",
     }
 
 

@@ -37,8 +37,8 @@ export function renderInvestPositions(body) {
     <div class="grid grid-4" style="margin-bottom:14px">
       <div class="kpi"><div class="label">持仓成本</div><div class="v">${fmtBase(num(totals.cost))}</div><div class="sub">${items.length} 只标的</div></div>
       <div class="kpi"><div class="label">当前市值</div><div class="v">${fmtBase(num(totals.marketValue))}</div><div class="sub">数量 × 最新单价</div></div>
-      <div class="kpi ${num(totals.unrealized) >= 0 ? 'inc' : 'exp'}"><div class="label">未实现损益</div><div class="v">${fmtBaseSigned(num(totals.unrealized))}</div><div class="sub">市值 − 持仓成本</div></div>
-      <div class="kpi ${num(totals.realized) >= 0 ? 'inc' : 'exp'}"><div class="label">已实现损益</div><div class="v">${fmtBaseSigned(num(totals.realized))}</div><div class="sub">已卖出部分累计</div></div>
+      <div class="kpi ${num(totals.unrealized) >= 0 ? 'gain' : 'loss'}"><div class="label">未实现损益</div><div class="v">${fmtBaseSigned(num(totals.unrealized))}</div><div class="sub">市值 − 持仓成本</div></div>
+      <div class="kpi ${num(totals.realized) >= 0 ? 'gain' : 'loss'}"><div class="label">已实现损益</div><div class="v">${fmtBaseSigned(num(totals.realized))}</div><div class="sub">已卖出部分累计</div></div>
     </div>
 
     ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
@@ -80,23 +80,23 @@ function cardHTML(x) {
       </div>
     </div>
 
-    <div class="grid grid-3">
-      <div><div class="muted small">持仓数量</div><div style="font-weight:700">${escapeHtml(fmtQty(qty))}</div></div>
-      <div><div class="muted small">持仓均价</div><div style="font-weight:700">${escapeHtml(fmtPrice(x.avgCost))}</div></div>
-      <div><div class="muted small">${x.priced ? '最新单价' : '成本价（无行情）'}</div><div style="font-weight:700">${escapeHtml(fmtPrice(x.price))}</div></div>
+    <div class="grid grid-3" style="gap:10px">
+      <div><div class="muted small">持仓数量</div><div style="font-weight:700;font-size:15px">${escapeHtml(fmtQty(qty))}</div></div>
+      <div><div class="muted small">持仓均价</div><div style="font-weight:700;font-size:15px">${escapeHtml(fmtPrice(x.avgCost))}</div></div>
+      <div><div class="muted small">${x.priced ? '最新单价' : '成本价（无行情）'}</div><div style="font-weight:700;font-size:15px">${escapeHtml(fmtPrice(x.price))}</div></div>
     </div>
 
     <div class="sep"></div>
 
-    <div class="grid grid-3">
-      <div><div class="muted small">持仓成本</div><div style="font-weight:700">${fmtBase(num(x.cost))}</div></div>
-      <div><div class="muted small">当前市值</div><div style="font-weight:700">${fmtBase(num(x.marketValue))}</div></div>
-      <div><div class="muted small">未实现损益</div><div style="font-weight:700;color:${pnl >= 0 ? 'var(--inc)' : 'var(--exp)'}">${fmtBaseSigned(pnl)}</div></div>
+    <div class="grid grid-3" style="gap:10px">
+      <div><div class="muted small">持仓成本</div><div style="font-weight:700;font-size:15px">${fmtBase(num(x.cost))}</div></div>
+      <div><div class="muted small">当前市值</div><div style="font-weight:700;font-size:15px">${fmtBase(num(x.marketValue))}</div></div>
+      <div><div class="muted small">未实现损益</div><div style="font-weight:700;font-size:15px;color:${pnl >= 0 ? 'var(--gain)' : 'var(--loss)'}">${fmtBaseSigned(pnl)}</div></div>
     </div>
 
-    <div class="between" style="margin-top:10px">
+    <div class="between" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">
       <span class="muted small">已实现损益（已卖出部分）</span>
-      <span style="font-weight:700;color:${real >= 0 ? 'var(--inc)' : 'var(--exp)'}">${fmtBaseSigned(real)}</span>
+      <span style="font-weight:700;color:${real >= 0 ? 'var(--gain)' : 'var(--loss)'}">${fmtBaseSigned(real)}</span>
     </div>
 
     ${hitch > 0 ? `<div class="notice" style="margin-top:10px">

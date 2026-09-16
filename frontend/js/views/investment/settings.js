@@ -43,7 +43,7 @@ export async function mountSetInvestment(body) {
 
   body.innerHTML = `
     <div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:6px">收益率计算方式</div>
+      <div style="font-weight:700;margin-bottom:10px">收益率计算方式</div>
       <div class="muted small" style="margin-bottom:12px">
         选择投资页「收益率统计」标签的计算口径。切换不影响账本数据，只改变收益率的展示方式。
       </div>
@@ -56,7 +56,7 @@ export async function mountSetInvestment(body) {
     </div>
 
     <div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:6px">投资范围</div>
+      <div style="font-weight:700;margin-bottom:10px">投资范围</div>
       <div class="muted small" style="margin-bottom:12px">
         投资页只统计<b>勾选分组下的资金账户</b>，以及经由这些账户买入的标的。
         持仓科目本身没有分组（后端按标的自动维护），所以归属由<b>买入时的资金账户</b>决定：
@@ -90,7 +90,7 @@ export async function mountSetInvestment(body) {
     </div>` : ''}
 
     <div class="card">
-      <div style="font-weight:700;margin-bottom:6px">当前状态</div>
+      <div style="font-weight:700;margin-bottom:10px">当前状态</div>
       <div class="muted small">
         ${configured
           ? `已配置：${ids.length ? `勾选 ${ids.length} 个分组` : '不纳入任何账户（空范围）'}。`

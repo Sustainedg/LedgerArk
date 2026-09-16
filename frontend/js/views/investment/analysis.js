@@ -22,10 +22,16 @@ export function renderInvestAnalysis(body) {
   const total = num(a.totalBase);
 
   body.innerHTML = `
-    <div class="grid grid-3" style="margin-bottom:14px">
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">
+        资产构成、持仓集中度与现金币种分布 —— 归组口径与账户详情页<b>同一函数</b>，不会分叉。
+      </div>
+    </div>
+    <div class="grid grid-4" style="margin-bottom:14px">
       <div class="kpi"><div class="label">投资总资产</div><div class="v">${fmtBase(total)}</div><div class="sub">现金 + 持仓市值</div></div>
       <div class="kpi"><div class="label">现金</div><div class="v">${fmtBase(num(a.cashBase))}</div><div class="sub">${total ? pct(num(a.cashBase) / total) : '—'}</div></div>
       <div class="kpi"><div class="label">持仓市值</div><div class="v">${fmtBase(num(a.holdingsBase))}</div><div class="sub">${total ? pct(num(a.holdingsBase) / total) : '—'}</div></div>
+      <div class="kpi"><div class="label">标的种类</div><div class="v">${groups.length}</div><div class="sub">${conc.length} 只持仓</div></div>
     </div>
 
     <div class="card" style="margin-bottom:14px">

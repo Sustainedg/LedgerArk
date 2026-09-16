@@ -20,14 +20,19 @@ export function renderInvestUnrealized(body) {
   const unpriced = b.unpricedInstruments || [];
 
   body.innerHTML = `
-    <div class="muted small" style="margin-bottom:14px">
-      还没卖出的部分，按当前单价估算 —— <b>浮动</b>盈亏，卖了才会变成已实现。
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">
+        还没卖出的部分，按当前单价估算 —— <b>浮动</b>盈亏，卖了才会变成已实现。
+      </div>
     </div>
 
-    <div class="grid grid-3" style="margin-bottom:14px">
+    <div class="grid grid-4" style="margin-bottom:14px">
       <div class="kpi"><div class="label">持仓成本</div><div class="v">${fmtBase(num(t.cost))}</div><div class="sub">剩余未卖部分</div></div>
       <div class="kpi"><div class="label">当前市值</div><div class="v">${fmtBase(num(t.marketValue))}</div><div class="sub">数量 × 最新单价</div></div>
-      <div class="kpi ${num(t.unrealized) >= 0 ? 'inc' : 'exp'}"><div class="label">待实现损益</div><div class="v">${fmtBaseSigned(num(t.unrealized))}</div><div class="sub">市值 − 成本</div></div>
+      <div class="kpi ${num(t.unrealized) >= 0 ? 'gain' : 'loss'}"><div class="label">待实现损益</div><div class="v">${fmtBaseSigned(num(t.unrealized))}</div><div class="sub">市值 − 成本</div></div>
+      <div class="kpi"><div class="label">浮动率</div>
+        <div class="v" style="color:${num(t.unrealized) >= 0 ? 'var(--gain)' : 'var(--loss)'}">${num(t.cost) > 0 ? (num(t.unrealized) / num(t.cost) * 100).toFixed(2) + '%' : '—'}</div>
+        <div class="sub">待实现 / 持仓成本</div></div>
     </div>
 
     ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
@@ -50,7 +55,7 @@ export function renderInvestUnrealized(body) {
         <td class="right">${escapeHtml(fmtPrice(i.price))}</td>
         <td class="right">${fmtBase(num(i.cost))}</td>
         <td class="right">${fmtBase(num(i.marketValue))}</td>
-        <td class="right" style="color:${num(i.unrealized) >= 0 ? 'var(--inc)' : 'var(--exp)'};font-weight:700">
+        <td class="right" style="color:${num(i.unrealized) >= 0 ? 'var(--gain)' : 'var(--loss)'};font-weight:700">
           ${fmtBaseSigned(num(i.unrealized))}</td>
       </tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">投资范围内还没有持仓</div>'}

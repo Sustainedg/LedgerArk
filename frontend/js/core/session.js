@@ -7,11 +7,11 @@
 import { API } from '../core/api.js';
 import { requestRender } from '../core/render-hook.js';
 import { setDB, setMETA } from '../core/store.js';
-import { applyAccent, applyTheme, applyWallpaper } from '../core/theme.js';
+import { applyAccent, applyGainColor, applyTheme, applyWallpaper } from '../core/theme.js';
 
 export async function loadState() {
   setDB(await API.state());
-  applyTheme(); applyAccent(); applyWallpaper();
+  applyTheme(); applyAccent(); applyGainColor(); applyWallpaper();
 }
 
 /** 写操作统一出口：请求 -> 重新拉快照 -> 重绘 */

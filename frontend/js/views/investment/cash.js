@@ -20,21 +20,26 @@ export function renderInvestCash(body) {
   const totals = c.totals || {};
 
   body.innerHTML = `
-    <div class="muted small" style="margin-bottom:14px">
-      投资范围内可以动用的现金（含负债账户的负数）。钱包按<b>整户</b>显示一行 ——
-      底下的币种科目不单独成行，否则同一张卡会出现两次。
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">
+        投资范围内可以动用的现金（含负债账户的负数）。钱包按<b>整户</b>显示一行 ——
+        底下的币种科目不单独成行，否则同一张卡会出现两次。
+      </div>
     </div>
 
-    <div class="grid grid-3" style="margin-bottom:14px">
+    <div class="grid grid-4" style="margin-bottom:14px">
       <div class="kpi"><div class="label">现金合计（折本位）</div><div class="v">${fmtBase(num(totals.base))}</div><div class="sub">${rows.length} 个账户</div></div>
       <div class="kpi"><div class="label">币种数</div><div class="v">${num(totals.currencyCount)}</div><div class="sub">${byCur.length ? '见下方按币种表' : '暂无'}</div></div>
       <div class="kpi"><div class="label">钱包 / 单账户</div>
         <div class="v">${rows.filter(r => r.isWallet).length} / ${rows.filter(r => !r.isWallet).length}</div>
         <div class="sub">钱包按整户归并</div></div>
+      <div class="kpi"><div class="label">最大币种</div>
+        <div class="v">${byCur.length ? escapeHtml(byCur[0].name || byCur[0].currency) : '—'}</div>
+        <div class="sub">${byCur.length ? fmtBase(num(byCur[0].base)) : '暂无'}</div></div>
     </div>
 
     ${byCur.length ? `<div class="card" style="margin-bottom:14px">
-      <div style="font-weight:700;margin-bottom:8px">按币种</div>
+      <div style="font-weight:700;margin-bottom:10px">按币种</div>
       <table class="tbl"><thead><tr>
         <th>币种</th><th class="right">原币合计</th><th class="right">折本位</th>
       </tr></thead><tbody>
@@ -64,7 +69,7 @@ function rowHTML(r) {
         </div>
       </div>
       <div style="text-align:right">
-        <div style="font-weight:700;color:${base < 0 ? 'var(--exp)' : 'inherit'}">${fmtBase(base)}</div>
+        <div style="font-weight:700;color:${base < 0 ? 'var(--loss)' : 'inherit'}">${fmtBase(base)}</div>
         <div class="muted small">折本位合计</div>
       </div>
     </div>
