@@ -16,11 +16,20 @@ app/
 ├── services/          # ⑤ 服务层：编排仓储与领域
 ├── schemas/           # ⑥ 契约层：请求体校验
 ├── routers/           # ⑦ 接口层：HTTP 路由
-└── modules/           # 功能模块层
+└── modules/           # ⑧ 功能模块层（个人记账场景专属，依赖单向指向核心层）
     └── personal/      # 个人记账模块（分期、对账、统计、分类树）
+        ├── README.md  # 本层职责边界 / 文件清单 / 常见改动
         ├── domain/    # 个人专属纯函数（analytics、installments、reconciliation、catalog）
         └── services/  # 个人专属服务（ledger、state、seed）
 ```
+
+> **个人模块没有自己的 `routers/`。** 分期 / 对账 / 统计的路由都在核心 `app/routers/`
+> （`installments.py` / `reconciliations.py` / `settings_stats.py`），由本文件统一挂载。
+> 这里曾存在一个只含 0 字节 `__init__.py` 的空 `modules/personal/routers/`，已删除 ——
+> 一个没有任何内容的包只会让人以为「这里本该有东西」。
+> 将来要真做「模块自带路由」，请连 `main.py` 的挂载方式一起改。
+>
+> 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md)。
 
 分层模型与依赖方向见 [../../docs/后端架构.md](../../docs/后端架构.md)。
 

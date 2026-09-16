@@ -1393,7 +1393,12 @@ def reset_to_demo(repos: Repositories) -> dict:
 
 
 def clear_all(repos: Repositories) -> dict:
-    """清空全部业务数据，仅保留币种表、分组与标的类型目录（与原前端一致）。"""
+    """清空全部业务数据，仅保留币种表、分组与标的类型目录（与原前端一致）。
+
+    「清空」清的是**用户数据**（账户 / 流水 / 分期 / 对账 / 标签 / 对象）；
+    五个根科目与收支分类树是**骨架**，清完当场重建 —— 它们不属于「可清」的范畴，
+    少重建一步，运行中的应用下一次「新增账户」就会撞上「父科目不存在」。
+    """
     # ⚠️ `kind` 必须一起带上。漏了它，清空之后每一只股票 / 基金 / 期货都会
     # 悄悄变回「现金」：持仓科目不再按「数量 × 单价」估值、买卖校验与持仓读模型
     # 一起失效 —— 不报错，净资产凭空换了个算法。目录（`instrument_kinds`）也是
@@ -1415,10 +1420,19 @@ def clear_all(repos: Repositories) -> dict:
             repos.groups.create({"id": group_id, "name": name, "color": color, "sort": sort})
 
     # 补齐默认标签（由个人模块负责）
-    from ..modules.personal.services.seed import seed_personal_defaults
+    from ..modules.personal.services.seed import (
+        seed_personal_category_tree,
+        seed_personal_defaults,
+    )
     seed_personal_defaults(repos)
 
-    _ensure_system_accounts(repos)
+    # 🚨 清空连**科目树骨架**（五个根科目 + 收支分类树）一起清掉，所以必须**当场**
+    # 重建，不能等下次启动：清完之后应用还在跑，用户随手点「新增账户」，父指针落回
+    # `root_id_for(nature)` 那一步就会 400 ——「父科目不存在：root_asset」。
+    # 这与 purge 是同一口径（那边注释写的「清完立刻重建基础目录」就是这个意思）。
+    seed_reference_data(repos)          # 标的类型 / 系统科目 / 五个根科目
+    seed_personal_category_tree(repos)  # 23 个收支分类预设（挂在那两棵树上）
+
     repos.session.flush()
     _rebuild_journal(repos)
     return {"cleared": True, "kept": {

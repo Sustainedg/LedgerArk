@@ -94,7 +94,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="个人记账工作台 · API",
+    title="LedgerArk · API",
     description=(
         "多币种记账 / 分期付款 / 对账 / 统计分析的后端服务。\n\n"
         "底层数据库支持 SQLite 与 PostgreSQL：可在「设置 · 数据库」里切换"
@@ -153,7 +153,7 @@ app.include_router(settings_stats.closing_router)
 @app.get("/api", include_in_schema=False)
 def api_root() -> dict:
     return {
-        "name": "个人记账工作台 API",
+        "name": "LedgerArk API",
         "version": "2.0.0",
         "docs": "/docs",
         "database": db.describe(),

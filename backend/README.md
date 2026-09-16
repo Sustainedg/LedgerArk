@@ -1,4 +1,4 @@
-# 个人记账工作台 · 后端
+# LedgerArk · 后端
 
 FastAPI + SQLAlchemy 2.0 的记账后端。同一套代码支持 **SQLite** 与 **PostgreSQL**，切换只改配置。
 
@@ -83,18 +83,21 @@ backend/
 ├── requirements.txt       # 依赖清单
 ├── app/                   # 应用包（见 app/README.md）
 │   ├── main.py            # 组装根：中间件 / 错误处理 / 路由装配 / 静态托管
-│   ├── core/              # 内核层：配置 + 依赖注入
-│   ├── db/                # 数据层：方言 + 引擎 + ORM 模型
-│   ├── repositories/      # 仓储层：统一数据访问
-│   ├── domain/            # 领域层：纯业务算法（无 IO）
-│   ├── services/          # 服务层：编排仓储与领域
-│   ├── schemas/           # 契约层：请求体校验
-│   └── routers/           # 接口层：HTTP 路由
+│   ├── core/              # ① 内核层：配置 + 依赖注入
+│   ├── db/                # ② 数据层：方言 + 引擎 + ORM 模型
+│   ├── repositories/      # ③ 仓储层：统一数据访问
+│   ├── domain/            # ④ 领域层：纯业务算法（无 IO）
+│   ├── services/          # ⑤ 服务层：编排仓储与领域
+│   ├── schemas/           # ⑥ 契约层：请求体校验
+│   ├── routers/           # ⑦ 接口层：HTTP 路由
+│   └── modules/personal/  # ⑧ 功能模块层：个人记账场景专属（分期 / 对账 / 统计）
+├── setup.cfg              # import-linter 依赖方向契约（核心层不得 import modules）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（646 项断言）
+    └── smoke_test.py      # 接口冒烟测试（651 项断言）
 ```
 
-每个目录都有独立 README，说明该层职责与改动指引。
+每个目录都有独立 README，说明该层职责与改动指引（含 `app/modules/personal/README.md` ——
+功能模块层虽然不在核心分层序列里，同样是「加东西改哪里」的入口）。
 
 ---
 
@@ -112,13 +115,23 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878
 ```
 
+> ⚠️ **Windows 下 `////tmp/...` 会直接报 `sqlite3.OperationalError: unable to open database file`**
+> —— `/tmp` 在这个平台上不存在。换成本机临时目录即可（注意是**三个**斜杠 + 绝对路径）：
+>
+> ```powershell
+> $env:LEDGER_DB_URL="sqlite+pysqlite:///C:/Users/<you>/AppData/Local/Temp/ledger_smoke.db"
+> python run.py --port 8878
+> ```
+>
+> 本文其它命令同理：凡是出现 `/tmp/...` 的地方，Windows 都换成 `C:/Users/<you>/AppData/Local/Temp/...`。
+
 > ⚠️ 用 `LEDGER_DB_URL` 起的实例会被判定为「环境变量接管」，此时冒烟测试里的
 > **切换驱动**用例会自动跳过（它需要能改配置文件）。想让这段也真跑，就改用
 > **临时配置文件**：复制一份 `config.yaml` 到 `/tmp/`（把 `sqlite.path` 指向临时库），
 > `LEDGER_CONFIG_PATH=/tmp/xxx/config.yaml python run.py --port 8896`。
 > 测试只在 `configPath` 含 `tmp` 时才会真的改写这个文件，**真实 `config.yaml` 不会被动到**。
 
-预期输出：`通过 646 项 / 失败 0 项`。
+预期输出：`通过 651 项 / 失败 0 项`。
 
 详情见 [tests/README.md](tests/README.md)。
 

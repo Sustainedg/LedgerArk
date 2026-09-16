@@ -53,7 +53,7 @@ export function renderShell() {
   $('#page-title').textContent = lbl;
   $('#crumb').textContent = '工作台 / ' + lbl + (currentView === 'settings' ? ' / ' + settingsTabLabel(SET_TAB) : '');
   // 标题带上当前页面：收藏 / 多标签页时一眼分得清
-  document.title = `${lbl} · 个人记账工作台`;
+  document.title = `${lbl} · LedgerArk`;
 
   // 币种下拉只出现金类（排除证券标的），且只显示中文名（去掉符号与英文代码）
   $('#base-cur').innerHTML = DB.currencies

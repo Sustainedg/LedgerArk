@@ -22,7 +22,7 @@ from app.core.config import settings  # noqa: E402
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="个人记账工作台后端")
+    parser = argparse.ArgumentParser(description="LedgerArk 后端")
     parser.add_argument("--host", default=None, help="监听地址（默认取 config.yaml）")
     parser.add_argument("--port", type=int, default=None, help="监听端口")
     parser.add_argument("--reload", action="store_true", help="开启热重载")
@@ -33,7 +33,7 @@ def main() -> None:
     port = args.port or int(settings.server.get("port", 8000))
 
     print("=" * 62)
-    print("  个人记账工作台 · 后端服务")
+    print("  LedgerArk · 后端服务")
     print("-" * 62)
     print(f"  数据库驱动 : {settings.driver}")
     print(f"  连接串     : {settings.build_db_url()}")

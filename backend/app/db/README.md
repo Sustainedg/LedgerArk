@@ -66,14 +66,16 @@
 > 语句构造与分片逻辑也就一起删了。`DialectCapabilities` 里的 `supports_upsert` /
 > `max_bind_params` 作为**预留能力位**保留 —— 将来要加批量写入，从这里重新开始。
 
-`DialectCapabilities` 描述当前库的能力，供上层做降级决策：
+`DialectCapabilities` 描述当前库的能力，供上层做降级决策（**6 个字段，与 `dialects.py` 一一对应**）：
 
-| 字段 | SQLite | PostgreSQL |
-| --- | --- | --- |
-| `supports_upsert` | ✅ | ✅ |
-| `supports_returning` | ✅（≥3.35） | ✅ |
-| `supports_schema` | ❌ | ✅ |
-| `max_bind_params` | 999（保守取值） | 32000 |
+| 字段 | SQLite | PostgreSQL | 用途 |
+| --- | --- | --- | --- |
+| `supports_json` | ✅ | ✅ | JSON 列读写（两边都给 `True`） |
+| `supports_returning` | ✅（≥3.35） | ✅ | `INSERT … RETURNING` |
+| `supports_upsert` | ✅ | ✅ | **预留能力位**：`ON CONFLICT` 语句构造 |
+| `supports_schema` | ❌ | ✅ | 是否支持 `search_path` / 多 schema |
+| `supports_alter_column_type` | ❌ | ✅ | 就地 `ALTER COLUMN … TYPE …`（放宽列宽的唯一通道，见下表第 3 行） |
+| `max_bind_params` | 999（保守取值） | 32000 | **预留能力位**：单条 INSERT 的绑定参数上限，批量写入分片用 |
 
 SQLite 连接期设置：`PRAGMA foreign_keys=ON`、`PRAGMA busy_timeout=30000`、WAL。
 

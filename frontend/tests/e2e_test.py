@@ -13,6 +13,8 @@
 约定（与 backend/tests/smoke_test.py 一致）：
     - 自起模式每轮换**全新**临时目录，复用目录会让计数断言假失败
     - 回环请求一律绕代理（环境里的 HTTP_PROXY 会把 127.0.0.1 也代理掉）
+    - Chrome 按「`CHROME_PATH` 环境变量 → 平台常见路径」定位；自动探测失败时用
+      `CHROME_PATH` 指定，别改这个脚本里的路径
 """
 from __future__ import annotations
 
@@ -32,8 +34,56 @@ import urllib.error
 import urllib.request
 
 BACKEND = pathlib.Path(__file__).resolve().parents[2] / "backend"
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 CONFIG_SRC = BACKEND / "config.yaml"
+
+CHROME_ENV = "CHROME_PATH"
+
+
+def _find_chrome() -> str:
+    """定位 Chrome：`CHROME_PATH` 环境变量优先，其次按平台探测常见安装位置。
+
+    这里**不要写死单个平台路径** —— 写死 macOS 路径的版本在 Windows 上会直接
+    以「未找到 Chrome」退出（0 项断言），从外观上看和「测试通过」很难区分。
+    """
+    env = os.environ.get(CHROME_ENV, "").strip()
+    if env:
+        return env
+
+    candidates: list[pathlib.Path | str] = []
+    if sys.platform == "darwin":
+        candidates = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        ]
+    elif os.name == "nt":
+        roots = [
+            os.environ.get("PROGRAMFILES"),
+            os.environ.get("PROGRAMFILES(X86)"),
+            os.environ.get("LOCALAPPDATA"),
+        ]
+        for root in roots:
+            if not root:
+                continue
+            candidates += [
+                pathlib.Path(root) / "Google/Chrome/Application/chrome.exe",
+                pathlib.Path(root) / "Chromium/Application/chrome.exe",
+            ]
+    else:
+        for name in ("google-chrome", "google-chrome-stable", "chromium",
+                     "chromium-browser", "chrome"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(found)
+
+    for cand in candidates:
+        path = pathlib.Path(str(cand)).expanduser()
+        if path.exists():
+            return str(path)
+    return str(candidates[0]) if candidates else ""
+
+
+CHROME = _find_chrome()
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -118,24 +168,50 @@ def wait_health(base: str, proc: subprocess.Popen, timeout=90) -> bool:
 
 
 def start_chrome(tmp: pathlib.Path, port: int):
+    """拉起无头 Chrome 并等它的 CDP 端点就绪。
+
+    返回 `(proc, port|None)`。**stderr 不丢进 DEVNULL 而是落到临时文件** ——
+    Chrome 起不来时（headless 抢不到资源、user-data-dir 被锁、版本不兼容……）
+    真实原因只在它的 stderr 里，只报一句「Chrome 启动」等于让人去猜。
+    """
     args = [
         CHROME, "--headless=new", f"--remote-debugging-port={port}",
         f"--user-data-dir={tmp / 'chrome'}", "--no-first-run",
         "--no-default-browser-check", "--disable-gpu", "--no-sandbox",
         "--disable-dev-shm-usage", "--window-size=1440,900", "about:blank",
     ]
-    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    deadline = time.time() + 30
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            return proc, None
-        try:
-            with _OPENER.open(f"http://127.0.0.1:{port}/json/version", timeout=3) as r:
-                if r.status == 200:
-                    return proc, port
-        except Exception:  # noqa: BLE001
-            time.sleep(0.4)
-    return proc, None
+    err_path = tmp / "chrome.stderr.log"
+    with open(err_path, "wb") as err_file:
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=err_file)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            exited = proc.poll()
+
+            # ⚠️ 只有**非 0 退出**才算起不来。Windows 上 Chrome 的启动器进程会
+            # 以 0 立刻退出、把真正的浏览器留在后台跑 —— 早先这里写成
+            # 「只要 poll() 不是 None 就判失败」，于是「启动器退出」与「CDP 就绪」
+            # 谁先发生决定了这一轮过不过，表现为**随机失败**（本机实测 4 次里挂 2 次，
+            # 且失败信息里一行 stderr 都没有）。
+            if exited not in (None, 0):
+                return proc, None, _chrome_err(err_path, f"Chrome 退出码 {exited}")
+
+            try:
+                with _OPENER.open(f"http://127.0.0.1:{port}/json/version", timeout=3) as r:
+                    if r.status == 200:
+                        return proc, port, ""
+            except Exception:  # noqa: BLE001
+                time.sleep(0.4)
+
+    return proc, None, _chrome_err(
+        err_path, "30s 内未就绪 —— 偶发资源竞争，重跑一次通常就好")
+
+
+def _chrome_err(err_path: pathlib.Path, head: str) -> str:
+    try:
+        tail = err_path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        tail = ""
+    return f"{head}\n{tail}" if tail else f"{head}（Chrome 无 stderr 输出）"
 
 
 # ----------------------------------------------------------------------
@@ -309,9 +385,9 @@ async def run(args) -> None:
         acc_id = (funding[0]["id"] if funding else (accounts or [{}])[0].get("id", ""))
 
         cdp_port = free_port()
-        chrome_proc, ok = start_chrome(tmp, cdp_port)
+        chrome_proc, ok, chrome_err = start_chrome(tmp, cdp_port)
         if not ok:
-            FAIL.append("Chrome 启动")
+            FAIL.append(f"Chrome 启动 | {chrome_err or '无 stderr 输出'}")
             return
         ws = await page_ws(cdp_port)
         if ws is None:
@@ -324,10 +400,9 @@ async def run(args) -> None:
             await cdp.cmd("Runtime.enable")
             await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK})
             await cdp.cmd("Page.navigate", {"url": base + "/"})
-            await asyncio.sleep(1.5)
 
             section("1. 首屏")
-            first = json.loads(await cdp.eval(PROBE))
+            first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
             check("侧栏渲染出 8 个一级菜单", first["nav"] == 8, f"实际 {first['nav']}")
             check("侧栏脚注账户数已回填", "账户 " in first["footAcc"] and "—" not in first["footAcc"],
@@ -550,6 +625,35 @@ async def run(args) -> None:
             check("资金账户显示「账户类型」", form["typeShown"])
             check("打开表单无 JS 异常", not form["errs"], str(form["errs"][:2]))
 
+            # 五个性质 tab 是弹窗的「第一问」：换 tab 就是换树，字段跟着换形态
+            await cdp.eval("""document.querySelector('#ac-natures .pill[data-nature="liability"]').click()""")
+            await asyncio.sleep(0.4)
+            liab = json.loads(await cdp.eval("""JSON.stringify({
+                active: (document.querySelector('#ac-natures .pill.active') || {}).dataset.nature,
+                types: Array.from(document.querySelectorAll('#ac-type option')).map(o => o.textContent),
+                initLbl: (document.querySelector('#ac-init-lbl') || {}).textContent || '',
+                curShown: document.querySelector('#ac-cur-wrap').style.display !== 'none',
+                errs: (window.__feErrs||[]).slice(),
+            })"""))
+            check("点「负债」tab 就把树换到负债树", liab["active"] == "liability", str(liab))
+            check("负债树只给负债类账户类型（信用卡 / 贷款）",
+                  "信用卡" in liab["types"] and "储蓄卡" not in liab["types"], str(liab["types"]))
+            check("负债树把期初措辞改成「初始欠款」",
+                  liab["initLbl"].startswith("初始欠款"), liab["initLbl"])
+            check("负债同样是资金账户形态（币种区照常）", liab["curShown"], str(liab))
+            check("换 tab 无 JS 异常", not liab["errs"], str(liab["errs"][:2]))
+
+            await cdp.eval("""document.querySelector('#ac-natures .pill[data-nature="asset"]').click()""")
+            await asyncio.sleep(0.4)
+            back_asset = json.loads(await cdp.eval("""JSON.stringify({
+                active: (document.querySelector('#ac-natures .pill.active') || {}).dataset.nature,
+                types: Array.from(document.querySelectorAll('#ac-type option')).map(o => o.textContent),
+            })"""))
+            check("点回「资产」tab 又回到资产树", back_asset["active"] == "asset", str(back_asset))
+            check("资产树不给负债类账户类型",
+                  "储蓄卡" in back_asset["types"] and "信用卡" not in back_asset["types"],
+                  str(back_asset["types"]))
+
             # 多选一个币种 → 期初应当**变成两行**（一个币种一笔期初）
             second = [c for c in form["chips"] if c != "CNY"][0]
             await cdp.eval(
@@ -647,20 +751,29 @@ async def run(args) -> None:
                 check("点第二个币种就把卡片切过去了", bool(after.get("active")), str(after))
                 check("切币种无 JS 异常", not after.get("errs"), str(after.get("errs")[:2]))
 
-            # 同一张表单还要能建收支分类（性质由调用方指定，界面上不挂选择项）
+            # 同一张表单还要能建收支分类 —— 性质由弹窗里的五个 tab 决定
             await cdp.eval("""(function(){
                 document.querySelector('#modal-root').innerHTML='';
                 import('/js/forms/account.js').then(m => m.openAccountForm(null, {nature:'expense'}));
             })()""")
             await asyncio.sleep(1.2)
             cat = json.loads(await cdp.eval("""JSON.stringify({
-                title: (document.querySelector('#modal-root .modal-title') || {}).textContent || '',
-                hasCur: !!document.querySelector('#ac-cur-chips'),
-                natures: Array.from(document.querySelectorAll('#ac-natures .pill')).map(p => p.textContent),
+                title: (document.querySelector('#modal-root .modal-h h3') || {}).textContent || '',
+                natures: Array.from(document.querySelectorAll('#ac-natures .pill')).map(p => p.textContent.trim()),
+                active: ((document.querySelector('#ac-natures .pill.active') || {}).textContent || '').trim(),
+                curShown: document.querySelector('#ac-cur-wrap').style.display !== 'none',
+                initShown: document.querySelector('#ac-init-wrap').style.display !== 'none',
+                typeShown: document.querySelector('#ac-type-wrap').style.display !== 'none',
+                cycleShown: document.querySelector('#ac-cycle-wrap').style.display !== 'none',
                 errs: (window.__feErrs||[]).slice(),
             })"""))
-            check("分类形态不出现币种区", not cat["hasCur"], str(cat))
-            check("分类形态只留收支两棵树", cat["natures"] == ["收入", "支出"], str(cat["natures"]))
+            check("弹窗带齐五大性质 tab（资产 / 负债 / 权益 / 收入 / 支出）",
+                  cat["natures"] == ["资产", "负债", "权益", "收入", "支出"], str(cat["natures"]))
+            check("按调用方给的性质预选中 tab", cat["active"] == "支出", str(cat["active"]))
+            check("分类形态标题是「新增分类」", cat["title"] == "新增分类", cat["title"])
+            check("分类形态收起全部资金字段（币种 / 期初 / 类型 / 账单周期）",
+                  not (cat["curShown"] or cat["initShown"] or cat["typeShown"] or cat["cycleShown"]),
+                  str(cat))
             check("切换表单形态无 JS 异常", not cat["errs"], str(cat["errs"][:2]))
             await cdp.eval("""(function(){
                 var n = document.querySelector('#ac-name');
@@ -690,14 +803,41 @@ async def run(args) -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+async def wait_boot(cdp, timeout: float = 20.0, interval: float = 0.25) -> dict:
+    """等首屏真正渲染完再断言，返回最后一次探测结果。
+
+    ⚠️ **不要用固定的 `asyncio.sleep(n)` 代替它。** 原来这里是 `sleep(1.5)`：
+    机器一忙（连跑多轮、后台还有别的任务、冷启动第一次拉快照），1.5 秒就不够，
+    表现为**随机**的「侧栏渲染出 8 个一级菜单 | 实际 0」「侧栏脚注账户数已回填 | 账户 —」
+    —— 断言没错，只是采样早于渲染，却会被读成「前端坏了」。
+    这里改成轮询到「侧栏 / 脚注账户数 / 视图内容」三样都就位；
+    出现 JS 异常则立即返回，让「首屏无 JS 异常」那条尽快报出来，不必白等。
+    """
+    deadline = time.time() + timeout
+    snap: dict = {}
+    while time.time() < deadline:
+        snap = json.loads(await cdp.eval(PROBE))
+        if snap.get("errs"):
+            return snap
+        if snap.get("nav") == 8 and "—" not in snap.get("footAcc", "") and snap.get("len", 0) > 80:
+            return snap
+        await asyncio.sleep(interval)
+    return snap
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="个人记账工作台 · 前端渲染冒烟")
+    ap = argparse.ArgumentParser(description="LedgerArk · 前端渲染冒烟")
     ap.add_argument("--base", default="", help="已运行的服务地址；留空则自起临时后端")
     ap.add_argument("--keep", action="store_true", help="保留临时目录")
     args = ap.parse_args()
 
-    if not args.base and not pathlib.Path(CHROME).exists():
-        print(f"未找到 Chrome：{CHROME}")
+    if not (CHROME and pathlib.Path(CHROME).exists()):
+        print(f"未找到 Chrome：{CHROME or '(未探测到)'}")
+        print(f"请安装 Chrome，或用环境变量指定可执行文件：")
+        print(f'  macOS/Linux  {CHROME_ENV}="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" '
+              f"python frontend/tests/e2e_test.py")
+        print(f'  Windows      set {CHROME_ENV}=C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe '
+              f"&& python frontend/tests/e2e_test.py")
         sys.exit(2)
 
     static_checks()

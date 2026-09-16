@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>个人记账工作台 · 前后端架构图（新手友好版）</title>
+<title>LedgerArk · 前后端架构图（新手友好版）</title>
 <style>
   :root{
     --bg:#f6f7fb; --panel:#ffffff; --ink:#1f2430; --muted:#66708a;
@@ -140,7 +140,7 @@
 
 <header class="hero">
   <div class="wrap">
-    <h1>个人记账工作台 · 前后端架构图</h1>
+    <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
       <span class="chip">前端 42 个 JS 模块 · 零构建</span>
@@ -272,11 +272,11 @@
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，126 项断言）
 └── js/  ← 42 个模块
     ├── app.js            入口：启动、顶栏交互（124 行）
-    ├── actions.js        动作表：data-act → 处理函数（64 条）
+    ├── actions.js        动作表：data-act → 处理函数（65 条）
     ├── registry.js       视图注册表：取数 + 渲染
     ├── core/             基础设施（不懂业务，12 个）
     │   ├── api.js        ★ 唯一数据出入口
-    │   ├── store.js      ★ 运行期状态（22 个全局 + 7 个集合）
+    │   ├── store.js      ★ 运行期状态（22 个全局 + 8 个可变容器）
     │   ├── session.js      会话加载：取数 → 应用主题 → 重绘
     │   ├── catalog.js     视图目录（纯数据：菜单与标签）
     │   ├── router.js      hash 路由 + 视图路由表
@@ -354,7 +354,7 @@
 
     <div class="card">
       <h3>状态管理：为什么必须写 <code>setXxx()</code></h3>
-      <p style="margin:0 0 8px;font-size:13.5px">22 个可变全局 + 7 个集合全部收在 <code>core/store.js</code>。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
+      <p style="margin:0 0 8px;font-size:13.5px">22 个可变全局 + 8 个可变容器全部收在 <code>core/store.js</code>。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
       <div class="plain"><b class="lab">原因</b>ESM（浏览器原生模块）的 <code>import</code> 绑定是<strong>只读</strong>的——别的模块拿到的是一扇只能看不能改的窗户。这不是我们定的规矩，是<strong>语言本身强制的</strong>。所以新增状态时，变量和 setter 必须成对出现。</div>
       <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">⚠️ 踩过的坑：赋值<strong>不能</strong>写成 <code>if (x) FOO = 1;</code> 这种行内形式。批量替换会漏掉它，而 ESM 只在<strong>运行到那一行</strong>时才报错，静态检查抓不到——曾经有 4 处这样的漏网，全靠补了真实点击的测试才揪出来。</p>
     </div>
@@ -696,7 +696,7 @@
 </main>
 
 <footer class="wrap">
-  个人记账工作台 · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09 实测：后端 56 路径 / 81 操作，前端 42 个 JS 模块 / 入口 124 行）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09 实测：后端 56 路径 / 81 操作，前端 42 个 JS 模块 / 入口 124 行）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db
 </footer>
 

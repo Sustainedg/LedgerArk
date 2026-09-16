@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧮 个人记账工作台
+# 🧮 LedgerArk
 
 **多币种 · 复式记账 · 自托管的个人财务系统**
 
@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 42 模块 | SQLite ⇄ PostgreSQL | 后端 646 + 前端 126 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 42 模块 | SQLite ⇄ PostgreSQL | 后端 651 + 前端 135 断言 |
 
 <br>
 
@@ -133,7 +133,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ## 📁 目录结构
 
 ```
-个人记账工作台/
+LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
@@ -148,13 +148,13 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（646 断言）
+│   └── tests/              接口级冒烟测试（651 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── css/
 │   ├── js/                 42 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（124 行）
-│   │   ├── actions.js      动作表（64 条）
+│   │   ├── actions.js      动作表（65 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，126 项）
 ├── docs/                   设计文档与评估报告（索引见 docs/README.md）
@@ -188,13 +188,22 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 # 后端：对着真实服务发 HTTP 请求（务必用临时库！）
 cd backend
 LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
-python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 646 项 / 失败 0 项
+python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 651 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
 python frontend/tests/e2e_test.py                        # 预期：126 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
+
+> 🪟 **Windows 注意**：`////tmp/...` 在本机不存在，会直接
+> `unable to open database file`。改用
+> `LEDGER_DB_URL="sqlite+pysqlite:///C:/Users/<you>/AppData/Local/Temp/ledger_smoke.db"`。
+> 前端测试不需要额外配置 —— Chrome 自动定位，探测失败时才需要设 `CHROME_PATH`。
+
+**已知未覆盖（重要！）**：冒烟测试**没有**覆盖流水的软删除 / 回收站 / 批量删除路径 ——
+改动删除相关代码时，651 条断言不会替你挡下回归。收口方案（新增
+`section("17. 批量删除与回收站")`）见 [backend/tests/README.md](backend/tests/README.md)。
 
 ---
 

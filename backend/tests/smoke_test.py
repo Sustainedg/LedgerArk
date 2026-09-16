@@ -1762,9 +1762,27 @@ check("清空前确有封存期间",
 _, cleared = call("POST", "/api/state/clear", expect=200)
 check("清空成功", cleared.get("cleared") is True)
 _, empty = call("GET", "/api/state", expect=200)
-# 科目树骨架（根 + 分类）属于账本数据，清空会一并清掉，下次启动重新补齐；
-# 永远在的是 3 个系统科目（汇兑损益 / 期初权益 / 结转损益）
-check("清空后仅剩 3 个系统科目", len(empty["accounts"]) == 3, str(len(empty["accounts"])))
+# 清空会清掉**用户数据**，但科目树骨架（五个根科目 + 分类树）必须**当场重建** ——
+# 清完之后应用还在跑，等到下次启动才补，会让「新增账户」立刻撞上
+# 「父科目不存在：root_asset」（父指针要落回根科目，而根科目已经没了）。
+# 真正该断言的是「一个真实资金账户都不剩」—— 用 counts.accounts（只数资金类叶子）
+# 而不是裸数 nature，与 §13 清库那一段同口径。
+check("清空后资金账户归零", empty["counts"]["accounts"] == 0,
+      str(empty["counts"]["accounts"]))
+check("清空后五个根科目当场重建（否则新增账户会撞上「父科目不存在」）",
+      {"root_asset", "root_liability", "root_equity", "root_income", "root_expense"}
+      <= {a["id"] for a in empty["accounts"]},
+      str(sorted(a["id"] for a in empty["accounts"])[:12]))
+check("清空后支出分类树重建（分类科目的父指针有落脚点）",
+      any(a["id"] == "exp_food_lunch" for a in empty["accounts"]),
+      str(sorted(a["id"] for a in empty["accounts"] if a["id"].startswith("exp_"))[:8]))
+check("清空后仅剩 3 个系统科目（被清的只有用户自己的账户）",
+      len([a for a in empty["accounts"] if a.get("isSystem")]) == 3,
+      str(len([a for a in empty["accounts"] if a.get("isSystem")])))
+check("清空后立刻能新建账户（骨架在，父指针落得下去）",
+      call("POST", "/api/accounts",
+           {"name": "清空后新账户", "currencies": ["CNY"], "nature": "asset"},
+           expect=201)[0] == 201)
 check("清空后保留币种", len(empty["currencies"]) >= 8, str(len(empty["currencies"])))
 # 清空保留币种时**必须连 kind 一起保留**：漏了它，清空之后每一只股票 / 基金 / 期货
 # 都会悄悄变回「现金」—— 持仓不再按数量 × 单价估值，也不报错。

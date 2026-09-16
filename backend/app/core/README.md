@@ -70,7 +70,9 @@
 | `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
 
 > ⚠️ `parse_date` 之前在 `routers/transactions.py`、`routers/journal.py`、
-> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（10 处调用）。
+> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**9 处调用**：
+> `transactions` 2 / `journal` 3 / `settings_stats` 4；另有 3 处 import ——
+> 用 `grep -c` 直接数会把这 3 行算进去、得到 10，别被它带走）。
 > **例外**：`services/ledger.py::_to_date(value, strict=False)` 只服务
 > `import_state` 的脏日期（宽松解析），不要拿它做接口入参校验。
 

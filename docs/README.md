@@ -1,6 +1,6 @@
 # 文档中心
 
-个人记账工作台的文档索引。**架构总览看 `docs/`，功能层细节看该层目录下的 `README.md`。**
+LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层目录下的 `README.md`。**
 
 ---
 
@@ -8,7 +8,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [后端架构.md](后端架构.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、七条强约束、多数据库机制、新功能落地指引 |
+| [后端架构.md](后端架构.md) | **后端架构总览**：分层模型、依赖方向、一次请求的调用链、八条强约束、多数据库机制、新功能落地指引 |
 | [../backend/README.md](../backend/README.md) | 后端运行手册：启动、配置、测试、数据安全 |
 
 ### 专题文档
@@ -27,12 +27,31 @@
 | 组装根 `main.py` | [backend/app/README.md](../backend/app/README.md) |
 | ① 内核层 `core/` | [backend/app/core/README.md](../backend/app/core/README.md) |
 | ② 数据层 `db/` | [backend/app/db/README.md](../backend/app/db/README.md) |
-| ③ C仓储层 `repositories/` | [backend/app/repositories/README.md](../backend/app/repositories/README.md) |
+| ③ 仓储层 `repositories/` | [backend/app/repositories/README.md](../backend/app/repositories/README.md) |
 | ④ 领域层 `domain/` | [backend/app/domain/README.md](../backend/app/domain/README.md) |
 | ⑤ 服务层 `services/` | [backend/app/services/README.md](../backend/app/services/README.md) |
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
+| ⑧ 功能模块层 `modules/personal/` | [backend/app/modules/personal/README.md](../backend/app/modules/personal/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
+
+> ⑧ 是**唯一不在核心分层序列里**的一层：它只承载「个人消费记账」才有语义的东西
+> （分期 / 对账 / 统计 / 个人目录），依赖方向严格单向 `modules/personal/ → core`，
+> 由 `backend/setup.cfg` 的 import-linter 契约锁死。
+
+### 规划 / 评估类文档（**尚未实施**，落地前请先回读）
+
+下面几篇是设计稿 / 规划稿 / 可行性评估，**当前代码里没有对应实现**。
+它们与「已实施文档」分开放，是为了避免照着它们去找不存在的代码：
+
+| 文档 | 状态 | 内容 |
+| --- | --- | --- |
+| [分期功能重构设计.md](分期功能重构设计.md) | 设计稿 · **未实施** | 分期引入 `kind`（摊销 / 折旧语义）的重构方案。实测 `Installment` 模型**没有** `kind` 列 |
+| [用户管理与多账本架构设计.md](用户管理与多账本架构设计.md) | 规划稿 · **未实施** | 用户体系与多账本。当前是**单用户无鉴权**，数据库里没有 `users` / `ledger` 表 |
+| [登录与导航架构分析.md](登录与导航架构分析.md) | 分析稿 | 登录与导航的架构分析，为上一项的前置调研 |
+| [beancount-import-feasibility.md](beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本即本目录的 [ledger.bean](ledger.bean) |
+| [文档审查报告.md](文档审查报告.md) | 审查记录 | 文档与代码的一致性审查（含实测基线、问题清单、可复现命令）。**是一次性的快照，不是长期约定** |
+
 
 ### 接口文档
 
@@ -45,7 +64,7 @@
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 4575 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（38 个文件，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（42 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -53,7 +72,7 @@
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [前端架构.md](前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**126 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**135 项断言**；自起临时后端 + 临时库 + 独立端口）。
 
 ### 页面路由（hash 子链接）
 
@@ -83,10 +102,28 @@
 ## 工程结构
 
 ```
-个人记账工作台/
+LedgerArk/
 ├── backend/     后端（FastAPI + SQLAlchemy，见上表）
 ├── frontend/    前端（纯静态渲染层，无业务计算）
 ├── legacy/      改造前的静态版 index.html / app.js，仅作对照，不参与运行
 ├── data/        SQLite 数据库文件（永不入库）
 └── docs/        本目录
 ```
+
+### `legacy/` 什么时候可以删
+
+它是**拆分前的单体前端快照**（一个 `index.html` + 一个 4575 行 `app.js`），
+唯一用途是「加功能时回头看一眼老实现是怎么写的」。**没有任何代码 import 它，
+删掉不影响运行。**
+
+满足下面**全部**条件时即可整目录删除：
+
+1. 拆分后的 `frontend/js/views/*` 与 `registry.js` 已覆盖 `legacy/app.js` 里的**每一个**
+   视图与动作表项（判据：`frontend/tests/e2e_test.py` 的静态校验能通过的 `data-act`
+   项数 ≥ legacy 里 `[data-act]` 的去重项数）；
+2. 连续两次功能性改动中，都没有再打开 `legacy/app.js` 做对照；
+3. `docs/*.md` 里不再有任何指向 `legacy/` 的说明需要保留。
+
+> 反过来说：**只要还有「这块当初是怎么做的？」这类问题要靠它回答，就先留着。**
+> 它占的空间可以忽略，误删之后的重建成本却不低。
+
