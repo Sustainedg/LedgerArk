@@ -36,14 +36,15 @@ export function mountSetCurrency(body) {
 
     <div class="card" style="margin-bottom:14px">
       <div class="card-h"><h3>标的类型</h3><button class="btn sm" data-act="add-kind">+ 添加类型</button></div>
-      <div class="muted small" style="margin-bottom:8px">「记一笔」买入 / 卖出时的类型下拉，以及新增标的时的可选类型，都来自这份目录。改名称或排序不会影响历史流水（流水里存的是类型代码）。</div>
+      <div class="muted small" style="margin-bottom:8px">「记一笔」买入 / 卖出时的类型下拉，以及新增标的时的可选类型，都来自这份目录。改名称或排序不会影响历史流水（流水里存的是类型代码）。<b>单位</b>只用在措辞上：凭证摘要写「买入 1000 股 贵州茅台」、分录副行写「1000 股 · 均价 1500」，留空就不提单位。</div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th>代码</th><th>名称</th><th>排序</th><th>使用中标的</th><th></th></tr></thead>
+        <thead><tr><th>代码</th><th>名称</th><th>单位</th><th>排序</th><th>使用中标的</th><th></th></tr></thead>
         <tbody>${(DB.instrumentKinds || []).slice().sort((a, b) => (a.sort - b.sort) || String(a.code).localeCompare(String(b.code))).map(k => {
       const used = (DB.currencies || []).filter(c => c.kind === k.code).length;
       return `<tr>
           <td><strong>${escapeHtml(k.code)}</strong></td>
           <td>${escapeHtml(k.name)}</td>
+          <td>${k.unit ? escapeHtml(k.unit) : '<span class="muted">—</span>'}</td>
           <td>${k.sort}</td>
           <td>${used || '—'}</td>
           <td><button class="iconbtn" data-act="edit-kind" data-code="${k.code}" title="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button> <button class="iconbtn" data-act="del-kind" data-code="${k.code}" ${used ? 'disabled title="还有标的在用这个类型，先改掉那些标的的类型"' : 'title="删除"'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>

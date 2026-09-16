@@ -27,9 +27,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from ..domain.balances import JOURNAL_ONLY_NATURES
-from ..domain.double_entry import INITIAL, balance_direction
-from ..domain.money import from_micro, from_minor
+from ..domain.balances import (
+    JOURNAL_ONLY_NATURES,
+    is_holding_account,
+    is_worth_account,
+)
+from ..domain.catalog import CURRENCY_KIND, CURRENCY_KIND_LABEL
+from ..domain.double_entry import CLOSING, INITIAL, balance_direction
+from ..domain.money import from_micro, from_minor, from_qty_minor
 from ..repositories.repos import Repositories
 
 ZERO = 0
@@ -151,8 +156,107 @@ def trial_balance(repos: Repositories, *, as_of: dt.date | None = None) -> dict:
 
 
 # ------------------------------------------------------------------
+# 凭证号
+# ------------------------------------------------------------------
+#: 凭证号前缀（会计实务里的「字」）：按来源区分，一眼看出这张是哪来的
+VOUCHER_PREFIX = {INITIAL: "期初", CLOSING: "结转", "reconcile": "对账"}
+DEFAULT_VOUCHER_PREFIX = "记"
+#: 凭证号里序号的位数，不足补 0（记-202608-0001）
+VOUCHER_SEQ_WIDTH = 4
+
+
+def voucher_numbers(repos: Repositories) -> dict[str, dict]:
+    """全账凭证号：按会计期间（月）分组，期内按「日期 → 单据创建时间 → 单据 id」升序编号。
+
+    凭证号**不落库**，每次读取时现算。原因：分录是全量重建的（``rebuild_journal``
+    先清空再写回），持久化一个自增列每次重建都得重排一遍；而排序键本身是确定的 ——
+    只要账没变，算出来的号就不会变。
+
+    🚨 **排序键是「单据」的字段，不是凭证 id**（见 ``repos._SOURCE_CREATED_AT``）：
+    凭证 id 是重建时现生成的随机串，拿它排序会让同一天几张凭证的号每次写操作后互换。
+
+    期初建账凭证的日期是 ``OPENING_DATE`` 哨兵（1970-01-01），它不属于任何会计
+    期间，因此单独成组：前缀「期初」且不带期间段，避免显示成「记-197001-0001」。
+
+    :return: ``{凭证 id: {"no", "seq", "period", "prefix"}}``；``period`` 形如 ``202608``
+    """
+    numbers: dict[str, dict] = {}
+    counters: dict[tuple[str, str], int] = {}
+
+    for entry_id, date, source_type in repos.journal.ordered_heads():
+        prefix = VOUCHER_PREFIX.get(source_type, DEFAULT_VOUCHER_PREFIX)
+        period = "" if source_type == INITIAL else f"{date.year:04d}{date.month:02d}"
+        key = (prefix, period)
+        seq = counters.get(key, 0) + 1
+        counters[key] = seq
+
+        tail = str(seq).zfill(VOUCHER_SEQ_WIDTH)
+        numbers[entry_id] = {
+            "no": f"{prefix}-{period}-{tail}" if period else f"{prefix}-{tail}",
+            "seq": seq,
+            "period": period,
+            "prefix": prefix,
+        }
+    return numbers
+
+
+# ------------------------------------------------------------------
 # 凭证明细
 # ------------------------------------------------------------------
+def _trade_leg_labels(
+    line_rows: list,
+    source_type: str,
+    by_id: dict,
+    code_kinds: dict,
+    kind_labels: dict,
+) -> dict[int, dict]:
+    """买卖凭证两条腿的**显示名**（其余凭证返回空 dict，调用方退回科目本名）。
+
+    项目里「分类 = 账户、账户 = 科目」，买卖不过是同一个账户下「股票 / 基金…」
+    与「现金」两种形态之间的移动，所以科目列写成 ``现金钱包·股票`` /
+    ``现金钱包·现金`` —— **两条腿的账户名都是用户选的那个资金账户**
+    （买入的付款方 / 卖出的收款方），区分它们的是**腿类型**：
+    持仓腿取那只标的的类型名（来自 ``instrument_kinds`` 目录），资金腿恒为「现金」。
+
+    判据不是「交易类型是不是 buy / sell」，而是「这张凭证里有没有持仓科目」：
+    持仓科目由后端按标的自动维护（``meta_data.holding``），用户看不见也选不到，
+    它一出现就说明这是买卖 —— 这样连导入 / 历史遗留凭证也不会被误判。
+    """
+    if source_type != "transaction":
+        return {}
+
+    holding = {i for i, row in enumerate(line_rows) if is_holding_account(by_id.get(row[0]))}
+    if not holding:
+        return {}
+
+    # 资金腿 = 这笔买卖实际收付的那个账户。**不能简单地取「另一条腿」**：
+    # 卖出凭证还有一条「理财收益」（income 性质），得按资金账户口径筛出来。
+    fund = next(
+        (i for i, row in enumerate(line_rows)
+         if i not in holding
+         and is_worth_account(getattr(by_id.get(row[0]), "nature", None))),
+        None,
+    )
+    fund_name = ""
+    if fund is not None:
+        fund_name = getattr(by_id.get(line_rows[fund][0]), "name", "") or ""
+
+    out: dict[int, dict] = {}
+    for index, row in enumerate(line_rows):
+        if index in holding:
+            # 行的 ``currency`` 就是标的代码，据此问出腿类型
+            kind = code_kinds.get(row[2], CURRENCY_KIND)
+            suffix = kind_labels.get(kind) or kind
+            out[index] = {
+                "holding": True,
+                "label": f"{fund_name}·{suffix}" if fund_name and suffix else "",
+            }
+        elif index == fund:
+            name = getattr(by_id.get(row[0]), "name", "") or ""
+            out[index] = {"label": f"{name}·{CURRENCY_KIND_LABEL}" if name else ""}
+    return out
+
+
 def entries(
     repos: Repositories,
     *,
@@ -160,12 +264,29 @@ def entries(
     date_to: dt.date | None = None,
     limit: int = 200,
 ) -> dict:
-    """凭证明细（按日期倒序），每张凭证带「借贷是否配平」。
+    """凭证明细（按日期倒序），每张凭证带「借贷是否配平」与凭证号。
 
     期初建账凭证的 ``sourceId`` 形如 ``initial:<账户id>``，``sourceType`` 为 ``initial``；
     业务流水的 ``sourceType`` 为 ``transaction``，``sourceId`` 即 ``transactions.id``。
+
+    **买卖凭证的科目名在读取时合成**（见 :func:`_trade_leg_labels`）：
+    它的两条腿分别是「持仓科目」和「资金账户」，而用户的模型里
+    「分类就是账户、账户就是科目」—— 买卖不过是同一个账户下
+    「股票」与「现金」两种形态之间的移动，因此显示成
+    ``借 现金钱包·股票 / 贷 现金钱包·现金``。
     """
-    names = {a.id: a.name for a in repos.accounts.list()}
+    accounts = repos.accounts.list()
+    names = {a.id: a.name for a in accounts}
+    by_id = {a.id: a for a in accounts}
+    kinds = repos.instrument_kinds.list()
+    #: 腿类型的中文名：现金是**保留类型**（不在目录表里，见 catalog.CURRENCY_KIND）
+    kind_labels = {k.code: k.name for k in kinds}
+    kind_labels[CURRENCY_KIND] = CURRENCY_KIND_LABEL
+    kind_units = {k.code: (k.unit or "") for k in kinds}
+    #: 标的代码 → 类型。持仓科目的 ``currency`` 就是标的代码（见 ledger 的
+    #: ``_resolve_instrument_account``），所以从这里能问出「这条腿是什么类型」。
+    code_kinds = {c.code: (c.kind or CURRENCY_KIND) for c in repos.currencies.list()}
+    numbers = voucher_numbers(repos)
     items: list[dict] = []
     unbalanced = 0
 
@@ -173,13 +294,14 @@ def entries(
         date_from=date_from, date_to=date_to, limit=limit
     ):
         entry_id, date, source_type, source_id, description = head
+        legs = _trade_leg_labels(line_rows, source_type, by_id, code_kinds, kind_labels)
         lines: list[dict] = []
         signed_total = 0
         debit_minor = 0
         credit_minor = 0
 
-        for (account_id, direction, currency, amount_minor,
-             base_amount_minor, rate_micro, category) in line_rows:
+        for index, (account_id, direction, currency, amount_minor,
+                    base_amount_minor, rate_micro, category) in enumerate(line_rows):
             base = int(base_amount_minor or 0)
             signed_total += base
             # 在最小单位上累加，避免「先转元、再转一次元」的重复换算
@@ -187,12 +309,23 @@ def entries(
                 debit_minor += base
             else:
                 credit_minor -= base
+            leg = legs.get(index) or {}
+            account_name = names.get(account_id, account_id)
+            # 持仓腿记的是**数量**（qty_minor，×1e8）与成交单价，不是金额：
+            # 一律按 from_minor（×1e2）换算会得到 1000000000.00 这种数字。
+            is_qty = bool(leg.get("holding"))
             lines.append({
                 "accountId": account_id,
-                "accountName": names.get(account_id, account_id),
+                "accountName": account_name,
+                #: 凭证「会计科目」列要显示的名字：买卖腿是「资金账户·腿类型」，
+                #: 其余就是科目本名。**只由后端合成** —— 前端拿不到腿类型目录。
+                "label": leg.get("label") or account_name,
                 "direction": direction,
                 "currency": currency,
-                "amount": from_minor(amount_minor),
+                "amount": from_qty_minor(amount_minor) if is_qty else from_minor(amount_minor),
+                #: 数量腿专用：amount 是数量、rate 是单价，单位来自标的类型目录
+                "isQty": is_qty,
+                "unit": kind_units.get(code_kinds.get(currency, ""), "") if is_qty else "",
                 "baseAmount": from_minor(abs(base)),
                 #: 借正贷负，便于前端直接求和校验
                 "baseSigned": from_minor(base),
@@ -203,8 +336,13 @@ def entries(
         balanced = signed_total == 0
         if not balanced:
             unbalanced += 1
+        voucher = numbers.get(entry_id) or {}
         items.append({
             "id": entry_id,
+            #: 凭证号由 :func:`voucher_numbers` 现算（不落库）；取不到就留空由前端兜底
+            "voucherNo": voucher.get("no", ""),
+            "voucherSeq": voucher.get("seq", 0),
+            "voucherPeriod": voucher.get("period", ""),
             "date": date,
             "sourceType": source_type,
             "sourceId": source_id,

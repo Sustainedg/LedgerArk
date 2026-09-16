@@ -1,12 +1,16 @@
 /* ============================================================
  * 视图：凭证（试算平衡 + 分录明细）。
+ * ------------------------------------------------------------
+ * 凭证明细按**会计凭证**的版式渲染：抬头是「凭证号 / 来源 / 日期 / 摘要」，
+ * 下面是「会计科目 × 借方 × 贷方」的分录表，末尾一行合计 —— 借贷两栏
+ * 一行只落一边，与纸质记账凭证的画法一致。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, $$, escapeHtml, num } from '../core/dom.js';
-import { fmtBase, fmtBaseSigned } from '../core/format.js';
+import { fmtBase, fmtBaseSigned, fmtPrice, fmtQty } from '../core/format.js';
 import { handleError } from '../core/notify.js';
 import { syncRoute } from '../core/router.js';
-import { JRPAGE, JRTRIAL, JR_FILTER, setJRPAGE } from '../core/store.js';
+import { DB, JRPAGE, JRTRIAL, JR_FILTER, setJRPAGE } from '../core/store.js';
 
 /* ============================================================
  * 十五、视图：凭证（试算平衡 + 分录明细）
@@ -50,35 +54,73 @@ export function entrySourceLabel(e) {
   return '流水';
 }
 
-export function voucherHTML(e) {
-  const lines = (e.lines || []).map(l => `
-    <div class="muted small" style="display:flex;gap:8px;font-variant-numeric:tabular-nums">
-      <span style="min-width:26px">${l.direction === 'debit' ? '借' : '贷'}</span>
-      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(l.accountName)}</span>
-      <span style="min-width:96px;text-align:right">${escapeHtml(l.currency)} ${num(l.amount).toFixed(2)}</span>
-      <span style="min-width:100px;text-align:right">${fmtBaseSigned(l.baseSigned)}</span>
-    </div>`).join('');
+/**
+ * 分录行：一行只落借方或贷方其中一栏，另一栏留空 —— 会计凭证的通行画法。
+ *
+ * 科目名取后端下发的 `label`：买卖凭证的两条腿是「资金账户·腿类型」
+ * （`现金钱包·股票` / `现金钱包·现金`），其余就是科目本名。
+ * 副行分两种，都由后端标好：**数量腿**（买卖的持仓那一条）写「数量 + 单价」，
+ * 外币行写「原币 + 汇率」；本位币普通行没有副行。
+ */
+
+export function voucherLineHTML(l) {
+  const isDr = l.direction === 'debit';
+  const base = Math.abs(num(l.baseSigned));
+  const foreign = DB.settings && l.currency && l.currency !== DB.settings.baseCurrency;
+  const sub = l.isQty
+    ? `${escapeHtml(l.currency)} · 数量 ${escapeHtml(fmtQty(l.amount))}`
+      + `${l.unit ? ' ' + escapeHtml(l.unit) : ''} · 均价 ${fmtPrice(l.rate)}`
+    : (foreign
+      ? `原币 ${escapeHtml(l.currency)} ${num(l.amount).toFixed(2)} · 汇率 ${fmtPrice(l.rate)}`
+      : '');
   return `
-    <div class="row2">
-      <div class="meta">
-        <strong style="font-size:13.5px">${escapeHtml(e.description || '(无摘要)')}</strong>
-        <span class="badge${e.sourceType === 'closing' ? ' accent' : ''}" style="margin-left:6px">${entrySourceLabel(e)}</span>
-        <div class="muted small">${e.date}</div>
-        <div style="margin-top:6px;display:grid;gap:3px">${lines}</div>
+    <tr>
+      <td>
+        <div class="vch-acc">${escapeHtml(l.label || l.accountName)}</div>
+        ${sub ? `<div class="vch-sub">${sub}</div>` : ''}
+      </td>
+      <td class="vch-num${isDr ? ' dr' : ''}">${isDr ? fmtBase(base) : ''}</td>
+      <td class="vch-num${isDr ? '' : ' cr'}">${isDr ? '' : fmtBase(base)}</td>
+    </tr>`;
+}
+
+export function voucherHTML(e) {
+  const rows = (e.lines || []).map(voucherLineHTML).join('');
+  return `
+    <article class="voucher${e.balanced ? '' : ' unbalanced'}">
+      <div class="voucher-h">
+        <span class="voucher-no">${escapeHtml(e.voucherNo || '—')}</span>
+        <span class="badge${e.sourceType === 'closing' ? ' accent' : ''}">${entrySourceLabel(e)}</span>
+        <span class="muted small">共 ${(e.lines || []).length} 行</span>
+        <span class="voucher-date">${e.isOpening ? '期初' : escapeHtml(e.date)}</span>
       </div>
-      <div style="min-width:124px;text-align:right;font-variant-numeric:tabular-nums">
-        <div class="muted small">借 ${fmtBase(e.debit)}</div>
-        <div class="muted small">贷 ${fmtBase(e.credit)}</div>
-        <div>${e.balanced ? '' : '<span class="fx-pnl loss">未配平</span>'}</div>
+      <div class="voucher-desc">摘要：${escapeHtml(e.description || '(无摘要)')}</div>
+      <div class="voucher-t-wrap">
+        <table class="voucher-t">
+          <thead>
+            <tr><th>会计科目</th><th class="vch-num">借方金额</th><th class="vch-num">贷方金额</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+          <tfoot>
+            <tr>
+              <td>合计</td>
+              <td class="vch-num">${fmtBase(e.debit)}</td>
+              <td class="vch-num">${fmtBase(e.credit)}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
-    </div>`;
+      <div class="voucher-f">
+        ${e.balanced ? '<span class="fx-pnl gain">借贷平衡</span>' : '<span class="fx-pnl loss">未配平 · 借贷不等</span>'}
+      </div>
+    </article>`;
 }
 
 export function journalListHTML(page) {
   const items = (page && page.items) || [];
   return items.length
     ? items.map(voucherHTML).join('')
-    : '<div class="row2"><div class="meta muted">该区间没有凭证</div></div>';
+    : '<div class="empty">该区间没有凭证</div>';
 }
 
 export function journalCountHTML(page) {
@@ -126,7 +168,7 @@ export function renderJournal(view) {
         <h3>凭证明细</h3>
         <span class="muted small" id="jr-range">${journalCountHTML(JRPAGE)}</span>
       </div>
-      <div class="list-card" id="jr-list">${journalListHTML(JRPAGE)}</div>
+      <div class="voucher-list" id="jr-list">${journalListHTML(JRPAGE)}</div>
     </div>
   `;
   $$('#jr-period button').forEach(b => b.addEventListener('click', async () => {

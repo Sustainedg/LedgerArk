@@ -178,6 +178,10 @@ class InstrumentKind(Base):
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(24), nullable=False)
+    #: **数量单位**（股 / 份 / 张 / 手…），只影响措辞：凭证摘要「买入 1000 股 贵州茅台」、
+    #: 分录副行「1000 股 · 均价 1500」。空串 = 不提单位。之所以放在类型上而不是写死在
+    #: 代码里：类型是用户可增删改的目录，写死一份映射会让新建类型永远没有单位。
+    unit: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     #: 下拉框里的呈现顺序
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 

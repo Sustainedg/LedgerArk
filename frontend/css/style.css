@@ -694,3 +694,61 @@
     word-break:break-all;background:var(--panel-3);
     padding:1px 5px;border-radius:var(--radius-xs);color:var(--text-2);
   }
+
+  /* ============================================================
+     * 设置 · 凭证
+     * ------------------------------------------------------------
+     * 凭证明细按**会计凭证**的版式渲染：抬头「凭证号 / 来源 / 日期 / 摘要」，
+     * 中间是「会计科目 × 借方 × 贷方」的分录表，末尾合计 + 平衡校验。
+     * 借贷两栏用等宽数字右对齐，位数不同的金额才能上下对得齐。
+     * ============================================================ */
+  .voucher-list{display:flex;flex-direction:column;gap:14px}
+  .voucher{
+    border:var(--glass-border);border-radius:14px;
+    background:var(--glass-bg);
+    backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    box-shadow:var(--shadow-sm);overflow:hidden;transition:var(--t1);
+  }
+  .voucher:hover{box-shadow:var(--shadow)}
+  /* 未配平的凭证整张描红 —— 这是账务异常，不该只在角落里放一行小字 */
+  .voucher.unbalanced{border-color:var(--exp)}
+
+  .voucher-h{
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+    padding:10px 14px;border-bottom:1px dashed var(--border);
+    background:var(--panel-2);
+  }
+  .voucher-no{
+    font-family:var(--font-num);font-size:12px;font-weight:700;letter-spacing:.3px;
+    color:var(--accent-strong);background:var(--accent-soft);
+    padding:3px 9px;border-radius:8px;white-space:nowrap;
+  }
+  .voucher-date{
+    margin-left:auto;font-family:var(--font-num);font-size:12px;
+    color:var(--muted);white-space:nowrap;
+  }
+  .voucher-desc{padding:9px 14px 0;font-size:13px;color:var(--text-2)}
+
+  .voucher-t-wrap{overflow-x:auto;padding:6px 14px 0}
+  .voucher-t{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+  .voucher-t th,.voucher-t td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--border)}
+  .voucher-t th{font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}
+  .voucher-t tbody tr:hover{background:var(--panel-2)}
+  .voucher-t .vch-acc{font-weight:600;color:var(--text)}
+  .voucher-t .vch-sub{font-size:11px;color:var(--muted);margin-top:1px;font-variant-numeric:tabular-nums}
+  .voucher-t .vch-num{
+    text-align:right;font-variant-numeric:tabular-nums;font-family:var(--font-num);
+    white-space:nowrap;width:140px;
+    /* 借贷两栏各压一条竖线：会计凭证的表身是有格子的，只靠留白看不出分栏 */
+    border-left:1px solid var(--border);
+  }
+  .voucher-t tfoot td{
+    border-bottom:0;border-top:1px solid var(--border-strong);
+    font-weight:700;font-size:12.5px;
+  }
+  .voucher-t tfoot .vch-num{color:var(--text)}
+
+  .voucher-f{
+    display:flex;align-items:center;gap:8px;
+    padding:8px 14px 11px;font-size:12px;
+  }

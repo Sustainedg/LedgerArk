@@ -31,6 +31,10 @@ def rebuild_journal(repos: Repositories) -> None:
     )
     sell_costs = cost_basis_service.sell_costs(transactions, method=method)
 
+    # 摘要里的数量单位（「买入 1000 **股** 贵州茅台」）来自标的类型目录，
+    # 同样是注入进来的 IO —— 类型是用户可增删改的，代码里不许写死一份映射。
+    kind_units = {k.code: (k.unit or "") for k in repos.instrument_kinds.list()}
+
     entries = build_journal(
         accounts, transactions,
         base_currency=base_currency,
@@ -44,6 +48,7 @@ def rebuild_journal(repos: Repositories) -> None:
             sell_costs=sell_costs,
         ),
         sell_costs=sell_costs,
+        kind_units=kind_units,
     )
 
     repos.journal.clear_lines()

@@ -56,6 +56,10 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "kind", String(16)),
     # —— 持仓成本：结转方法（老库回填 wavg，见 seed.seed_reference_data）——
     ("settings", "cost_method", String(16)),
+    # 标的类型的「数量单位」（股 / 份 / 张 / 手…）：只影响凭证摘要与分录副行的措辞。
+    # 老库补列后为空串 —— 由 ``seed.seed_instrument_kinds`` 按默认目录回填
+    # （光有 ADD COLUMN 没有回填路径，四个内置类型的摘要就会一直写「买入 1000 贵州茅台」）。
+    ("instrument_kinds", "unit", String(8)),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——

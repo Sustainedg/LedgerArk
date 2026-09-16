@@ -68,7 +68,7 @@ export function openInstrumentKindForm(code) {
   const list = DB.instrumentKinds || [];
   const k = code ? list.find(x => x.code === code) : null;
   const maxSort = list.reduce((m, x) => Math.max(m, num(x.sort)), 0);
-  const data = k ? { ...k } : { code: '', name: '', sort: maxSort + 1 };
+  const data = k ? { ...k } : { code: '', name: '', unit: '', sort: maxSort + 1 };
   openModal({
     title: k ? '编辑标的类型' : '新增标的类型',
     body: `
@@ -76,29 +76,32 @@ export function openInstrumentKindForm(code) {
         <div class="field"><label>代码${k ? '（不可改）' : ''}</label>
           <input class="input" id="ik-code" value="${escapeHtml(data.code)}" ${k ? 'disabled' : ''} placeholder="小写英文，如 bond / crypto"></div>
         <div class="field"><label>名称</label><input class="input" id="ik-name" value="${escapeHtml(data.name)}" placeholder="如 债券 / 数字货币"></div>
+        <div class="field"><label>单位</label><input class="input" id="ik-unit" value="${escapeHtml(data.unit || '')}" maxlength="4" placeholder="股 / 份 / 张 / 手"></div>
         <div class="field"><label>排序</label><input class="input num" type="number" id="ik-sort" value="${data.sort}"></div>
       </div>
       <div class="muted small" style="margin-top:8px">
         ${k ? '代码创建后不可修改：流水与标的都按它归类，改了等于改写历史。'
       : '代码用「英文/数字/下划线」，会作为写入流水的类型值；名称只用于显示。'}
+        单位只影响措辞（凭证摘要「买入 1000 股 贵州茅台」），留空就不提单位。
       </div>
     `,
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ik-save">保存</button>`,
     onMount() {
       $('#ik-save').addEventListener('click', async () => {
         const name = $('#ik-name').value.trim();
+        const unit = $('#ik-unit').value.trim();
         const sort = num($('#ik-sort').value) || 1;
         if (!name) return toast('请填写名称', 'error');
         try {
           if (k) {
-            await API.updateInstrumentKind(k.code, { name, sort });
+            await API.updateInstrumentKind(k.code, { name, unit, sort });
           } else {
             const c = $('#ik-code').value.trim().toLowerCase();
             if (!c) return toast('请填写代码', 'error');
             if (!/^[a-z][a-z0-9_]{0,15}$/.test(c)) {
               return toast('代码只能是小写字母开头、含小写字母/数字/下划线，最长 16 位', 'error');
             }
-            await API.createInstrumentKind({ code: c, name, sort });
+            await API.createInstrumentKind({ code: c, name, unit, sort });
           }
           closeModal();
           await refreshMeta();  // 类型目录在 META 里，不重取表单下拉还是旧的一批

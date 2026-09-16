@@ -69,6 +69,12 @@
   否则结账后科目余额不归零（不报错，只是试算平衡表里永远挂着余额）；
 * 因此结转额只能用 ``transactions.base_amount_minor``（交易日冻结汇率），
   不能用统计页那套「按当前中间价重估」的口径。
+
+摘要
+----
+每张凭证的 ``description`` 由 :func:`entry_summary` 生成：**备注优先，没填就按业务
+形态自动填**（``买入 1000 股 贵州茅台`` / ``转账 A → B`` / 收支退回分类名）。
+凭证摘要为空在会计上是不合格的，而买卖这种结构化业务本来就自带全部信息。
 """
 from __future__ import annotations
 
@@ -112,6 +118,78 @@ CLOSING_PREFIX = "closing:"
 
 #: 借方余额为正的科目性质；其余（负债 / 权益 / 收入 / 汇兑损益）贷方余额为正
 DEBIT_BALANCE_NATURES = frozenset({"asset", "expense"})
+
+
+# ------------------------------------------------------------------
+# 凭证摘要
+# ------------------------------------------------------------------
+#: 各业务类型在自动摘要里的动作词。
+SUMMARY_VERBS = {
+    "buy": "买入",
+    "sell": "卖出",
+    "transfer": "转账",
+    "exchange": "换汇",
+}
+
+
+def quantity_text(qty_minor: int) -> str:
+    """微数量 → 摘要里的裸数字：去掉 8 位小数补齐的尾零（``1000.00000000`` → ``1000``）。
+
+    摘要**不写千分位** —— 中文行文里「买入 1000 股」比「买入 1,000 股」自然；
+    金额列的等宽数字照旧带千分位，两者不冲突。
+    """
+    text = format(from_qty_minor(qty_minor), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def entry_summary(
+    tx_type: str,
+    *,
+    note: str = "",
+    qty_minor: int = 0,
+    unit: str = "",
+    instrument: str = "",
+    account: str = "",
+    to_account: str = "",
+    category: str = "",
+) -> str:
+    """一张凭证的摘要：**填了备注就用备注**，没填就按业务形态自动生成。
+
+    这是「摘要不能为空」的**唯一出口**，``build_journal`` 拿它填
+    ``journal_entries.description``。四类业务各有各的自然措辞：
+
+    * 买入 / 卖出 —— ``买入 1000 股 贵州茅台``：数量 + 单位 + 标的名称。
+      单位来自**标的类型目录**（``instrument_kinds.unit``），空则整段略过，
+      退化成 ``买入 1000 贵州茅台``；数量为 0 时连数量也略过。
+    * 转账 / 换汇 —— ``转账 招行储蓄卡 → 支付宝余额``。
+    * 收入 / 支出 —— 退回**分类科目名**（``餐饮``）。「分类 = 账户」之后它就是
+      会计意义上的摘要科目，总比一片空白强；想写「和谁吃了什么」得自己填备注。
+
+    除 ``note`` / ``qty_minor`` 外，入参都是**给人看的科目名**
+    （不是 id）—— 取名是调用方的事，本模块保持零 IO。
+    """
+    note = (note or "").strip()
+    if note:
+        return note
+
+    if tx_type in ("buy", "sell"):
+        parts = [SUMMARY_VERBS[tx_type]]
+        if qty_minor:
+            parts.append(quantity_text(qty_minor))
+        if unit:
+            parts.append(unit)
+        parts.append(instrument)
+        return " ".join(p for p in parts if p)
+
+    if tx_type in ("transfer", "exchange"):
+        verb = SUMMARY_VERBS[tx_type]
+        if account and to_account:
+            return f"{verb} {account} → {to_account}"
+        return " ".join(p for p in (verb, account or to_account) if p)
+
+    return category
 
 
 def base_minor(amount_minor: int, rate_micro: int) -> int:
@@ -272,6 +350,7 @@ def build_journal(
     rate_for: Callable[[str, dt.date | None], int],
     closing_entries: Sequence[dict] | None = None,
     sell_costs: Mapping[str, int] | None = None,
+    kind_units: Mapping[str, str] | None = None,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -286,12 +365,20 @@ def build_journal(
     :param sell_costs: 交易 id -> 该笔卖出的**结转成本**（本位币最小单位），
         由 ``domain/cost_basis`` 算出后注入。缺省（``None`` 或缺某个 id）时退回
         「按本次卖出价结转」，即 Phase 1 的旧口径 —— 损益恒为 0，只为兼容旧调用方。
+    :param kind_units: ``标的类型代码 -> 数量单位``（股 / 份 / 张 / 手…），
+        只有自动摘要用得到（数字要跟着单位才读得懂）。同样由调用方注入。
     :return: 每项 ``{"source_type", "source_id", "date", "description", "lines": [...]}``；
              每行 ``{"account_id", "direction", "currency", "amount_minor",
                      "base_amount_minor"(有符号), "rate_micro", "category"}``。
              首个凭证可能是期初建账（``source_type="initial"``，日期为 :data:`OPENING_DATE`）
     """
     account_map = {a.id: a for a in accounts}
+    kind_units = kind_units or {}
+
+    def account_name(account_id: str | None) -> str:
+        acc = account_map.get(account_id) if account_id else None
+        return getattr(acc, "name", "") or ""
+
     ordered = sorted(transactions, key=lambda t: (t.date, t.id))
     # 期初建账必须排在流水之前：日期是哨兵值，任何「截至某日」的查询都不会漏掉它
     entries: list[dict] = _opening_entries(accounts, base_currency, rate_for)
@@ -312,6 +399,8 @@ def build_journal(
         rate_micro = int(tx.rate_micro or 1_000_000)
 
         lines: list[dict] = []
+        # 收支凭证的对方科目（自动摘要要拿它的名字，见循环末尾）
+        pnl_id = ""
 
         def add_line(account_id, direction, currency, amount_minor,
                      base_signed, rate_micro, category=None):
@@ -323,6 +412,7 @@ def build_journal(
             income_account = pnl_account_id(
                 tx, account_map, "income", FALLBACK_INCOME
             )
+            pnl_id = income_account
             add_line(tx.account_id, DEBIT, currency, amount,
                      _signed(base_amount, DEBIT), rate_micro, tx.category)
             add_line(income_account, CREDIT, base_currency, base_amount,
@@ -333,6 +423,7 @@ def build_journal(
             expense_account = pnl_account_id(
                 tx, account_map, "expense", FALLBACK_EXPENSE
             )
+            pnl_id = expense_account
             add_line(expense_account, DEBIT, base_currency, base_amount,
                      _signed(base_amount, DEBIT), 1_000_000, tx.category)
             add_line(tx.account_id, CREDIT, currency, amount,
@@ -415,11 +506,30 @@ def build_journal(
         else:
             continue
 
+        # 摘要：**备注优先**，没填就按业务形态自动生成（见 :func:`entry_summary`）。
+        # 买卖的标的名称取**持仓科目的名字** —— 它跟着标的走（见 ledger 的
+        # ``_resolve_instrument_account``），所以这里不用再回查标的注册表。
+        if tx_type == "buy":
+            instrument_name = account_name(tx.to_account_id)
+        elif tx_type == "sell":
+            instrument_name = account_name(tx.account_id)
+        else:
+            instrument_name = ""
+
         entries.append({
             "source_type": "transaction",
             "source_id": tx.id,
             "date": tx.date,
-            "description": tx.note or "",
+            "description": entry_summary(
+                tx_type,
+                note=tx.note or "",
+                qty_minor=int(tx.qty_minor or 0),
+                unit=kind_units.get(tx.kind or "", ""),
+                instrument=instrument_name,
+                account=account_name(tx.account_id),
+                to_account=account_name(tx.to_account_id),
+                category=account_name(pnl_id),
+            ),
             "lines": lines,
         })
 
