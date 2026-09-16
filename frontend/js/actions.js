@@ -122,6 +122,18 @@ function buildActions(act, id, a, guard, wallpaperPatch) {
     });
     },
     'acc-detail': async () => openAccountDetail(id),
+    /* 账户详情页「资产构成」按类型折叠：组头行可点，切换该类明细行的显隐。
+       纯本地 UI 交互 —— 不调接口、不重渲染，只翻 DOM（明细行都带 data-asset-item
+       标了所属分组，组头行 data-id 即分组下标）。 */
+    'toggle-asset-group': async () => {
+      const gi = act.dataset.id;
+      const items = document.querySelectorAll(`[data-asset-item="${gi}"]`);
+      if (!items.length) return;
+      const chev = act.querySelector('.chev');
+      const willFold = items[0].style.display !== 'none';
+      items.forEach(r => { r.style.display = willFold ? 'none' : ''; });
+      if (chev) chev.textContent = willFold ? '▸' : '▾';
+    },
     /* 账户详情页 → 流水页（按该**科目**筛选）。账户页只给叶子，钱包母账户自己不装钱，
        拿它的 id 去筛永远是 0 笔 —— 所以详情页里每个币种那一行各带自己的科目 id。 */
     'acc-tx': async () => {

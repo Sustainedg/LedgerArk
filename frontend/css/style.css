@@ -452,16 +452,27 @@
 
   /* ---------- 账户详情页的构成 / 账单表 ---------- */
   .asset-table th{white-space:nowrap}
+  /* 数字列右对齐：表头已经 inline 右对齐，明细单元格也照做，数值才与标题对齐。 */
+  .asset-table .num{text-align:right}
   .asset-table tfoot td{border-top:2px solid var(--border-strong);border-bottom:0;font-size:13px}
   .asset-table .num.inc{color:var(--inc)}
   .asset-table .num.exp{color:var(--exp)}
   /* 归组行：一个资产类型一行（类型名 + 项数 + 该类的折本位小计与占比）。
-     底色比表头再深一档 + 上边框，把它与它下面的明细行切开；明细行保持透明。 */
+     底色比表头再深一档 + 上边框，把它与它下面的明细行切开；明细行保持透明。
+     整行可点：折叠 / 展开这一类资产的明细行。 */
+  .asset-table tr.grp-row{
+    cursor:pointer;user-select:none;-webkit-user-select:none;
+  }
+  .asset-table tr.grp-row:hover td{background:var(--panel-2)}
   .asset-table tr.grp-row td{
     background:var(--panel-3);border-top:1px solid var(--border-strong);
     padding-top:8px;padding-bottom:8px;font-size:12.5px;letter-spacing:.2px;
   }
   .asset-table tr.grp-row td:first-child{padding-left:16px}
+  .asset-table tr.grp-row .chev{
+    display:inline-block;width:15px;color:var(--muted);font-size:11px;
+
+  }
   .share-cell{display:flex;align-items:center;gap:8px;min-width:96px}
   .share-track{flex:1;height:6px;border-radius:3px;background:var(--panel-3);border:1px solid var(--border);overflow:hidden}
   .share-track > span{display:block;height:100%;background:var(--accent-grad);border-radius:3px}

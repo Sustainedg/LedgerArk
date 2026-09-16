@@ -143,7 +143,7 @@ function compositionHTML(d, ctx) {
       <span class="muted small">${pct(share)}</span>
     </div>`;
 
-  const rowHTML = item => {
+  const rowHTML = (item, gi) => {
     const isCash = item.kind === 'cash';
     const name = `${escapeHtml(item.name)} <span class="muted small">${escapeHtml(item.code)}</span>`
       + (item.isBase ? ' <span class="muted small">基准币</span>' : '');
@@ -155,7 +155,7 @@ function compositionHTML(d, ctx) {
     /* 价格：货币恒为 1（它就是「价格为 1 的标的」）；标的单价隐含以本位币计价。 */
     const priceCol = escapeHtml(isCash ? '1' : fmtPrice(item.price));
     const valueCol = fmtMoney(isCash ? item.amount : item.value, isCash ? item.code : base);
-    return `<tr>
+    return `<tr data-asset-item="${gi}">
       <td><strong>${name}</strong></td>
       <td>${kindBadge}</td>
       <td class="num">${qtyCol}</td>
@@ -166,16 +166,16 @@ function compositionHTML(d, ctx) {
     </tr>`;
   };
 
-  const groupHTML = g => {
+  const groupHTML = (g, gi) => {
     const items = g.items || [];
     /* 现金组数「几个币种」，标的组数「几只标的」—— 量词取自明细行自己的 kind，
        不在前端另建一张「类型 → 量词」的映射表（加一种标的类型就会漏一处）。 */
     const noun = (items[0] || {}).kind === 'cash' ? `${g.count} 个币种` : `${g.count} 只标的`;
-    return `<tr class="grp-row">
-      <td colspan="5"><strong>${escapeHtml(g.label)}</strong> <span class="muted small">${noun}</span></td>
+    return `<tr class="grp-row" data-act="toggle-asset-group" data-id="${gi}">
+      <td colspan="5"><span class="chev">▾</span><strong>${escapeHtml(g.label)}</strong> <span class="muted small">${noun}</span></td>
       <td class="num"><strong>${fmtBase(g.base)}</strong></td>
       <td>${shareCell(g.share)}</td>
-    </tr>${items.map(rowHTML).join('')}`;
+    </tr>${items.map(item => rowHTML(item, gi)).join('')}`;
   };
 
   return `<div class="card" style="padding:0">
@@ -192,7 +192,7 @@ function compositionHTML(d, ctx) {
             <th style="text-align:right">本币价值</th>
             <th style="text-align:right">折 ${escapeHtml(base)}</th><th>占比</th>
           </tr></thead>
-          <tbody>${groups.map(groupHTML).join('')}</tbody>
+          <tbody>${groups.map((g, i) => groupHTML(g, i)).join('')}</tbody>
           <tfoot><tr>
             <td colspan="5"><strong>${liab ? '欠款合计' : '资产合计'}</strong></td>
             <td style="text-align:right"><strong class="${moneyCls}">${fmtBase(d.totals.totalBase)}</strong></td>
