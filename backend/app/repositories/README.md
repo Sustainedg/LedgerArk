@@ -57,12 +57,16 @@
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那一行**也算进去（得到 21）。真实调用点是 **20 处**：
+> **本文档自身那两行**也算进去（得到 23）。真实调用点是 **21 处** ——
+> 只数 `.py` 才准：`grep -rn "get_singleton()" app/ --include=*.py | wc -l`。分布：
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
 > `journaling` 1 / `state` 1）、`app/routers/` 2（`taxonomy` / `settings_stats`）、
-> `app/modules/personal/services/seed.py` 1。
-> 这个数字以前挂在 16，正是「按旧值加上这次新增」而不是重新数出来的 ——
-> **改这里的计数请重新 `grep` 一遍**。
+> `app/modules/personal/services/` 2（`seed` 1 / **`state` 1**）。
+>
+> 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
+> 20 那一版的明细写「`services` 17 + `routers` 2 + `modules/personal/services/seed` 1」，
+> 恰好漏掉 `modules/personal/services/state.py` 那一处，总数、明细与它推荐的复核命令
+> 三者互不闭合。**改这里的计数请重新 `grep` 一遍，别按旧值加增量。**
 
 > `lines_by_account()` / `lines_with_account()` 返回的 `base_amount_minor` 带符号（**借正贷负**）。
 > 要变成「科目余额」还得乘上 `domain.double_entry.balance_direction(nature)` —— 仓储层不替你做这个判断。

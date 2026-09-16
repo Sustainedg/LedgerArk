@@ -47,7 +47,9 @@
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-15，实测 56 / 81**（上一版是 54 / 77，新增了 `/api/instrument-kinds` 的 4 个操作）。
+> **最近复核：2026-09-16，实测 57 / 82**（早先的 54 / 77 → 56 / 81 是随 `/api/instrument-kinds`
+> 的 4 个操作一起长的；上一轮标题已经写成 57 / 82 而这一行还挂着 56 / 81 ——
+> **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这个数只能实测**，不要从别处推算 —— 这里曾长期挂着错值（288 / 276 / 470 / 501 都出现过）。
 > 临时库起服务跑一遍 + `curl /openapi.json` 是最省事的复核方式。

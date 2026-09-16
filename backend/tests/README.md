@@ -23,7 +23,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 56/81，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 57/82，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 

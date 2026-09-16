@@ -41,7 +41,7 @@
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
 | `ledger.py` | **写**：所有变更操作的唯一入口 | **`create_wallet`**（一个真实世界账户 = 母账户 + 每个币种一个叶子；返回 `{wallet, children}`）、**`wallet_out`**（钱包读模型）、**`sync_wallet_currencies`**（按最终币种集合做差量：缺的建、多的删，有流水 / 期初的拒绝删）、**`delete_wallet`**（整户一起删）、**`_rename_wallet_children`**（改母名 → 重拼「母名 · 币种」）、**`_ensure_wallet_currency`**（只认 `kind='currency'`，别把标的当币种）、**`_wallet_busy_reason`**（区分「有 N 笔流水」与「还留着期初」），`create/update/delete_account`、`toggle_account_archive`、`*_group`、`*_tag`、`*_party`、`*_currency`、**`*_instrument_kind`**（标的类型目录 CRUD；有标的在用则拒绝删；改 `unit` 会重建分录 —— 它被写进凭证摘要）、`*_transaction`（含 `exchange` 换汇 / `buy` / `sell`；买卖只收「资金账户 + `instrument`」）、**`register_instrument`**（手输的标的首建即建档，与流水同一事务）、**`_assert_known_kind`**（类型必须落在 `instrument_kinds` 目录里，否则 400）、**`_resolve_instrument_account`**（按标的取 / 建持仓科目）、**`_sync_holding_name`**（改标的**名称**时把新名推给持仓科目并重建 —— 摘要「买入 1000 股 贵州茅台」把名称嵌进了字符串，只靠「交易时对齐」会漏掉「改完名不再交易」的标的）、**`_assert_position_enough`**、`*_installment`（分期 CRUD）、`batch_delete_transactions` / `restore_transactions` / `purge_transactions`（回收站）、`*_reconciliation`、`complete_reconciliation`（账单周期对账：逐笔核对标记 + 本期对账记录，幂等）、`adjust_reconciliation`、`pay_installment_period`、`settle_installment`、`toggle_installment_status`、`update_settings`、`reset_to_demo`、`clear_all`、`purge_ledger`、`_wipe_ledger`、`export_state`（`with_holdings=True`）、`import_state`、`installment_with_summary`、`_prepare_transaction`、`_to_date`、`_rebuild_journal` |
-| `state.py` | **读**：状态快照与聚合 | `build_state(repos, *, with_holdings=False)`（下发 `rates` 权威汇率表；`accounts` 键默认**排除持仓科目**，其余键一律按全量账户算）、`build_dashboard`、`build_stats`（含 `fx` 块）、`build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_trash_page`（唯一允许读已删除流水的路径）、`build_installment_detail`、`resolve_period`、`rate_map`（优先中间价）、`_is_funding`、`STATE_VERSION` |
+| `state.py` | **读**：状态快照与聚合 | `build_state(repos, *, with_holdings=False)`（下发 `rates` 权威汇率表；`accounts` 键默认**排除持仓科目**，其余键一律按全量账户算）、`build_trash_page`（唯一允许读已删除流水的路径）、`rate_map`（优先中间价）、`_balances`、`_is_funding`、`_is_category`、`_attach_fx`、`json_safe`、`STATE_VERSION` |
 | `serializers.py` | 出参整形 | `account_out`（含 `nature`/`isSystem`/`parentId`/`depth`/`hasChildren`/`metaData`）、`transaction_out`（含 `toAmount`/`rate`/`baseAmount`/**`fundAccountId`**/**`instrument`**/**`kind`**（标的类型冗余快照，徽标用）/`reconciledAt`）、**`fund_account_id`**（买卖流水的资金腿 —— 渲染层不该去猜数量腿在 src 还是 dst）、`trash_transaction_out`、`installment_out`、`reconciliation_out`、`period_closing_out`、`group_out`、`tag_out`、`party_out`、`currency_out`（含 `kind`）、**`instrument_kind_out`**（标的类型目录项，含 `usageCount`）、**`tree_of`**（一次性算出全表 `{id: (depth, hasChildren)}`，供前端渲染科目树 / 缩进下拉）、`settings_out`（含 `settlementRateSource`）、`installment_detail_out`（分期明细，列表与详情共用）、`decimal_payload` |
 | `seed.py` | 首次启动引导 + **幂等修补** | `ensure_bootstrapped`、`seed_reference_data`、`seed_demo_ledger`、`_ensure_system_accounts`、`seed_account_tree`、**`seed_instrument_kinds`**（播种标的类型目录 + **认领**老库里 `wealth` 这类历史遗留类型代码，只补目录、不删数据）、`retire_legacy_accounts`、**`adopt_holding_accounts`**（把老库 / 导入里手工建的证券账户认领成持仓科目：补 `meta_data.holding` + 挂到 `ROOT_ASSET`）、**`backfill_trade_instruments`**（老买卖流水补 `instrument`，从持仓腿账户的币种反推）、**`retire_orphan_holdings`**（回收没有流水支撑的持仓科目 —— 改了流水的标的代码之后，旧代码的科目会变成删不掉标的的空壳；详见下文「幂等修补」）、**`upgrade_accounts_to_wallets`**（老账户升层成「母账户 + 币种」两层，不动一行流水） |
 | `fx.py` | 汇率中间价、结算汇率解析、兑币折算预览 | `mid_rate_micro`、`base_rate_micro`、`resolve_settlement_rate`、**`mid_rate_map`（⚠️ 已降级为 `balances.valuation_price_map` 的内部实现 —— 它不认识「证券没有行情」，直接拿它估值会让证券掉到 1:1 兜底，别绕过唯一出口）**、`rate_for`（回调工厂，供 `double_entry` 注入）、`cross_rate_micro`、`preview_exchange`（返回 `toBaseAmount`/`fxGain`）、`MID_SOURCE` |
@@ -56,7 +56,12 @@
 
 > **已迁移到 `modules/personal/services/` 的文件**：
 > - `ledger.py` 的个人写操作部分 → `modules/personal/services/ledger.py`（分期 CRUD、对账标记、分期记账等）
-> - `state.py` 的个人读操作部分 → `modules/personal/services/state.py`（对账面板、仪表盘、统计页、分期明细、流水列表区间汇总）
+> - `state.py` 的个人读操作部分 → `modules/personal/services/state.py`（**具体是**：
+>   `build_recon_board`、`build_account_overview`、`build_asset_groups`、`asset_type_of`、
+>   `build_dashboard`、`build_stats`、`build_transaction_page`、`build_installment_detail`、
+>   `installment_detail_out` —— 上面那张表一度把它们列成核心 `state.py` 的关键符号，
+>   照着引用会直接 `AttributeError`）。另注：`resolve_period` 在 `domain/cycles.py`，
+>   **两个 `state.py` 里都没有**。
 > - `seed.py` 的个人播种部分 → `modules/personal/services/seed.py`（示例流水、分期计划、对账记录、个人目录播种）
 >
 > 核心层 `services/` 保留通用写操作（账户/流水/币种 CRUD、分录重建、持仓读模型、汇率、结账等），

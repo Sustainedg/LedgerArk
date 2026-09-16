@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 42 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 44 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -138,7 +138,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 56 路径 / 81 操作
+│   │   ├── routers/        HTTP 边界        → 57 路径 / 82 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -199,7 +199,7 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 675 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：165 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：183 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
@@ -210,7 +210,7 @@ python frontend/tests/e2e_test.py                        # 预期：165 项 / 0 
 > 前端测试不需要额外配置 —— Chrome 自动定位，探测失败时才需要设 `CHROME_PATH`。
 
 **已知未覆盖（重要！）**：冒烟测试**没有**覆盖流水的软删除 / 回收站 / 批量删除路径 ——
-改动删除相关代码时，651 条断言不会替你挡下回归。收口方案（新增
+改动删除相关代码时，675 条断言不会替你挡下回归。收口方案（新增
 `section("17. 批量删除与回收站")`）见 [backend/tests/README.md](backend/tests/README.md)。
 
 ---

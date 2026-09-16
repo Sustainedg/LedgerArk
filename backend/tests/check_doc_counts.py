@@ -20,11 +20,15 @@
 退出码：0 = 全对；1 = 有漂移。
 
 参与断言的文档（`docs/` 按状态分了三层，只有「说明文档」这层受约束）：
+    - `README.md`（根，门面）、`前后端架构图.html`（可视化架构图 —— 它抄了同一批数字，
+      所以必须一起钉；此前它一直没人管，正因为**不在 `.md` 扫描范围里**）
     - `docs/README.md`（总索引）
-    - `docs/说明文档/{前端架构,分类与账户统一模型,模块化架构}.md`
+    - `docs/说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构}.md`
+    - `frontend/README.md`、`backend/tests/README.md`、`backend/app/README.md`
+    - `backend/app/{core, db, repositories, routers}/README.md`
     `docs/待开发/**`（未实施的设计稿）与 `docs/归档/**`（一次性快照）**故意不参与** ——
     它们不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
-    ⚠️ 搬运/重命名文档时，必须同步本文件 `CHECKS` 里的路径与 `docs/README.md` 的索引。
+    ⚠️ 搬运 / 重命名文档时，必须同步本文件的 `CHECKS` 与 `FORBIDDEN` 路径，以及 `docs/README.md` 的索引。
 """
 from __future__ import annotations
 
@@ -168,6 +172,26 @@ def truth_contract_packages() -> int:
     return sum(len(re.findall(r"^    app\.\w+", block, re.M)) for block in contracts)
 
 
+def truth_app_js_lines() -> int:
+    """前端入口 `app.js` 的行数。"""
+    return len(read("frontend/js/app.js").splitlines())
+
+
+def truth_app_dirs() -> int:
+    """`backend/app/` 下的**功能层目录**数（`main.py` 是组装根，不计；`__pycache__` 不算）。"""
+    return len([p for p in (ROOT / "backend/app").iterdir()
+                if p.is_dir() and not p.name.startswith("__")])
+
+
+def truth_category_presets() -> int:
+    """个人侧分类预设条目数（`CATEGORY_TREE` 里的 `id` 个数）。"""
+    src = read("backend/app/modules/personal/domain/catalog.py")
+    m = re.search(r"^CATEGORY_TREE[^=]*=\s*\[(.*?)^\]", src, re.S | re.M)
+    if not m:
+        raise ValueError("catalog.py 里找不到 CATEGORY_TREE")
+    return len(re.findall(r"[\"']id[\"']\s*:", m.group(1)))
+
+
 # ----------------------------------------------------------------------
 # 文档声明（正则必须恰好抠出**一个**数字，否则视为写法变了、需要人来核对）
 # ----------------------------------------------------------------------
@@ -232,6 +256,75 @@ CHECKS = [
 
     ("import-linter 包数", 6, truth_contract_packages,
      doc_single("docs/说明文档/模块化架构.md", r"这 (\d+) 个包必须", "契约包数")),
+
+    # ---- 根 README 与可视化架构图：同一批事实的第二、第三处抄写点 ----
+    # 这两处以前完全没人管：根 README 一度同时写着 42 与 44 个模块，
+    # 而 `前后端架构图.html` 抄了 12 处旧值且不在 `.md` 扫描范围内，所以烂得最久。
+    ("前端 js 模块数（根 README）", 44, truth_js_modules,
+     doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
+    ("app.js 行数（根 README）", 128, truth_app_js_lines,
+     doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
+    ("接口路径数（根 README）", 57, None,
+     doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
+    ("接口操作数（根 README）", 82, None,
+     doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
+
+    ("前端 js 模块数（架构图）", 44, truth_js_modules,
+     doc_single("前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数")),
+    ("app.js 行数（架构图）", 128, truth_app_js_lines,
+     doc_single("前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数")),
+    ("接口路径数（架构图）", 57, None,
+     doc_single("前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数")),
+    ("接口操作数（架构图）", 82, None,
+     doc_single("前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数")),
+
+    # ---- 分层 / 目录数 ----
+    ("app/ 功能层目录数", 8, truth_app_dirs,
+     doc_single("backend/app/README.md", r"分成 (\d+) 个目录", "app 目录数")),
+    ("功能层数（后端架构）", 8, truth_app_dirs,
+     doc_single("docs/说明文档/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
+
+    # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
+    ("store 可变全局数（前端架构）", 24, truth_store_globals,
+     doc_single("docs/说明文档/前端架构.md",
+                r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
+    ("store 可变容器数（前端架构）", 7, truth_store_containers,
+     doc_single("docs/说明文档/前端架构.md",
+                r"\d+ 个可变全局 \+ (\d+) 个可变容器", "前端架构可变容器")),
+    ("store 可变全局数（前端架构 · 状态收口）", 24, truth_store_globals,
+     doc_single("docs/说明文档/前端架构.md", r"(\d+) 个可变全局收在", "前端架构 store 收口")),
+
+    # ---- 个人侧分类预设 ----
+    ("分类预设数", 25, truth_category_presets,
+     doc_single("docs/说明文档/分类与账户统一模型.md", r"(\d+) 个分类预设", "分类预设数")),
+]
+
+# ----------------------------------------------------------------------
+# 旧值残留：这些数字**曾经写错过、已经改对**。它们再冒出来，说明有人照着旧文档抄了一遍。
+# 只做「零命中」断言 —— 不关心它落在哪一句，出现即错。
+#
+# 为什么要有这一条：上面那些 `doc_single` 只钉住「一处权威写法」，
+# 而 `前后端架构图.html` 这类文件把同一个事实抄了十几遍，
+# 逐个加正则是维护噩梦。**清一遍 + 禁止回流**比逐处断言更耐用。
+# ----------------------------------------------------------------------
+FORBIDDEN = [
+    ("前后端架构图.html", r"42 个 JS 模块|· 42 模块|拆成(?:了)? 42 个模块|← 42 个模块", "旧模块数 42"),
+    ("前后端架构图.html", r"56 接口路径|56 路径|81 操作", "旧接口计数 56 / 81"),
+    ("前后端架构图.html", r"124 行", "旧 app.js 行数 124"),
+    ("前后端架构图.html", r"126 项", "旧 e2e 断言数 126"),
+    ("前后端架构图.html", r"6[45] 条", "旧动作表条数 64 / 65"),
+    ("前后端架构图.html", r"4575", "旧 legacy 行数 4575"),
+    ("前后端架构图.html", r"350 行", "旧 if 链行数 350"),
+    ("前后端架构图.html", r"22 个(?:可变)?全局|8 个可变容器", "旧 store 全局数 22 + 容器 8"),
+
+    ("README.md", r"42 个模块|56 路径|81 操作|165 项|651 条", "旧计数"),
+
+    ("docs/说明文档/前端架构.md", r"22 个可变全局|754 行|350 行", "旧计数"),
+    ("docs/说明文档/分类与账户统一模型.md", r"23 个分类预设", "旧分类预设数"),
+    ("docs/说明文档/后端架构.md", r"七个是功能层|八个单元", "旧分层单元数"),
+    ("docs/README.md", r"4575", "旧 legacy 行数 4575"),
+
+    ("backend/app/README.md", r"分成 7 个目录", "旧目录数 7"),
 ]
 
 
@@ -265,6 +358,18 @@ def check_openapi() -> None:
     check("OpenAPI 操作数", ops == 82, f"实测 {ops}，文档写 82")
 
 
+def check_forbidden() -> None:
+    """旧值回流检查：`FORBIDDEN` 里的正则必须**零命中**。"""
+    for rel, pattern, label in FORBIDDEN:
+        try:
+            hits = re.findall(pattern, read(rel))
+        except FileNotFoundError:
+            check(f"旧值残留 · {label}", False, f"{rel} 不存在（文档被搬走了？同步 FORBIDDEN）")
+            continue
+        check(f"旧值残留 · {label}（{rel}）", not hits,
+              f"命中 {len(hits)} 处：{hits[:5]}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="文档计数断言")
     ap.add_argument("--no-api", action="store_true", help="跳过 OpenAPI（需要 fastapi 依赖）")
@@ -285,6 +390,8 @@ def main() -> None:
         else:
             check(f"{title} · 文档", declared == expected,
                   f"文档写 {declared}，期望 {expected}")
+
+    check_forbidden()
 
     if not args.no_api:
         check_openapi()

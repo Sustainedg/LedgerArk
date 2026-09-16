@@ -81,6 +81,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | 文档 | 内容 |
 | --- | --- |
 | [归档/文档审查报告.md](归档/文档审查报告.md) | 2026-09-16 的文档与代码一致性审查（实测基线、问题清单、可复现命令）。**一次性快照**：里面的路径与计数反映的是当时的目录结构 |
+| [归档/功能层文档审查报告.md](归档/功能层文档审查报告.md) | 2026-09-16 的**逐层**复查：9 个功能层 README 的职责边界 / 文件清单 / 符号归属 / 计数逐条实测对撞。**一次性快照**；**附录 D 是同日落地的修正记录**（改了哪些文件、`check_doc_counts` 怎么从 38 项扩到 76 项） |
 
 ---
 
@@ -94,7 +95,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
-原来是一个 4575 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
+原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
 `actions.js` / `app.js`（44 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
@@ -152,13 +153,23 @@ LedgerArk/
 1. **搬文件要顺手改三处**：本索引、根 `README.md` 的文档表、以及所有指向它的相对链接
    （`backend/**/README.md`、代码注释里的 `docs/xxx.md`）。
 2. **文档里写死的数字不是自述，是被断言的对象** —— 改完跑
-   `python backend/tests/check_doc_counts.py`，它会把「文档声明」和「代码事实」两端对上。
-   `待开发/` 与 `归档/` 里的文档**不参与**该断言（它们是快照 / 规划，不承诺与代码一致），
-   参与断言的只有：本索引、`说明文档/{前端架构,分类与账户统一模型,模块化架构}.md`。
+   `python backend/tests/check_doc_counts.py`，它把「文档声明」和「代码事实」两端对上，
+   并且**禁止旧值回流**（脚本里的 `FORBIDDEN`：已经改对过的数再出现就报错）。
+   `待开发/` 与 `归档/` 里的文档**不参与**该断言（它们是快照 / 规划，不承诺与代码一致）。
+   参与断言的是**下面这 14 份**（本句一定对齐脚本的 docstring，改一处要改两处）：
+
+   | # | 文档 | 为什么也要钉 |
+   | --- | --- | --- |
+   | 1 | 根 [`README.md`](../README.md) | 门面文档，曾同时写着 42 与 44 个模块 |
+   | 2 | [`前后端架构图.html`](../前后端架构图.html) | **它是同一批数字的第三处抄写点**，此前因不在 `.md` 扫描范围内而烂得最久 |
+   | 3 | 本索引 | 模块数、e2e 断言数 |
+   | 4–7 | `说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构}.md` | 计数 + 契约包数 + 分类预设数 |
+   | 8–10 | [`frontend/README.md`](../frontend/README.md)、[`backend/tests/README.md`](../backend/tests/README.md)、[`backend/app/README.md`](../backend/app/README.md) | 模块/动作表/store 计数、冒烟断言数、目录数 |
+   | 11–14 | `backend/app/{core, db, repositories, routers}/README.md` | `parse_date` / 表数 / 仓储数 / 接口路径与操作数 |
 
 ### `legacy/` 什么时候可以删
 
-它是**拆分前的单体前端快照**（一个 `index.html` + 一个 4575 行 `app.js`），
+它是**拆分前的单体前端快照**（一个 `index.html` + 一个 2598 行 `app.js`），
 唯一用途是「加功能时回头看一眼老实现是怎么写的」。**没有任何代码 import 它，
 删掉不影响运行。**
 
