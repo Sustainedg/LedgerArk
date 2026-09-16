@@ -88,7 +88,7 @@
 | GET | `/api/accounts/{id}` | 详情（含周期与使用统计；持仓科目也可按 id 取） |
 | GET | `/api/accounts/{id}/statement` | 指定日期的账面余额与账单周期 |
 | GET | `/api/accounts/{id}/recon-board` | **账户对账页**数据源（`on` 锚点日期，缺省今天）：周期 + 收支汇总 + 期初 / 期末余额 + 逐笔清单 + 本期对账记录 |
-| GET | `/api/accounts/{id}/overview` | **账户详情页**数据源（一次取齐整户画像）：余额构成（逐币种现金 + 经由本账户买入的持仓）+ 本期账单（逐币种）+ 最近流水 + 对账记录。钱包按**整户**取数 —— 传母账户 id 会得到它全部币种科目的合计 |
+| GET | `/api/accounts/{id}/overview` | **账户详情页**数据源（一次取齐整户画像）：资产构成（按**资产类型**归组的 `assetGroups` —— 现金一类、每种标的类型一类，每类带小计与占比；明细行的 `cash` / `holdings` 同时保留）+ 本期账单（逐币种）+ 最近流水 + 对账记录。钱包按**整户**取数 —— 传母账户 id 会得到它全部币种科目的合计 |
 | POST | `/api/accounts` | 新增（201） |
 | PATCH | `/api/accounts/{id}` | 修改 |
 | DELETE | `/api/accounts/{id}` | 删除（关联流水保留但解除关联）；**持仓科目 400** |

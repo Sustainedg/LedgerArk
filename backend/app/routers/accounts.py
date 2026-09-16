@@ -114,7 +114,7 @@ def recon_board(
     return personal_state.build_recon_board(repos, account_id, ref)
 
 
-@router.get("/{account_id}/overview", summary="账户详情页数据源（余额构成 + 本期账单 + 最近流水 + 对账记录）")
+@router.get("/{account_id}/overview", summary="账户详情页数据源（资产构成 + 本期账单 + 最近流水 + 对账记录）")
 def account_overview(
     account_id: str,
     repos: Repositories = Depends(get_repos),
@@ -124,6 +124,10 @@ def account_overview(
     与 ``/recon-board`` 的分工：那边只服务**对账这一个动作**（逐笔勾选 + 留结论），
     这边服务**看一眼就懂**（这个账户里有多少钱、什么币种、有没有股票、最近花了什么）。
     两者共用 ``recon_domain.cycle_*`` 与 ``balances_service``，不各自算一套。
+
+    资产构成按**资产类型**归组下发（``assetGroups``）：现金一类、每种标的类型一类，
+    每类带自己的小计与占比。「基准币」不是一种类型而是币种在折本位时的角色，
+    所以本位币那一行仍归「现金」。
     """
     return personal_state.build_account_overview(repos, account_id)
 

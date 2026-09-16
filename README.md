@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 43 模块 | SQLite ⇄ PostgreSQL | 后端 672 + 前端 165 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 43 模块 | SQLite ⇄ PostgreSQL | 后端 675 + 前端 165 断言 |
 
 <br>
 
@@ -148,7 +148,7 @@ LedgerArk/
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（651 断言）
+│   └── tests/              接口级冒烟测试（675 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── css/
@@ -192,7 +192,7 @@ LedgerArk/
 # 后端：对着真实服务发 HTTP 请求（务必用临时库！）
 cd backend
 LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
-python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 651 项 / 失败 0 项
+python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 675 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
 python frontend/tests/e2e_test.py                        # 预期：165 项 / 0 失败

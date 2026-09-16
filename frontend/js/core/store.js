@@ -54,7 +54,7 @@ export let fxExpanded = false;
 
 export let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
 
-export let ACCOUNT_OV = null;  // GET /api/accounts/{id}/overview    账户详情页（余额构成 + 本期账单 + 最近流水 + 对账记录）
+export let ACCOUNT_OV = null;  // GET /api/accounts/{id}/overview    账户详情页（资产构成 + 本期账单 + 最近流水 + 对账记录）
 
 export let RECONS = null;  // GET /api/reconciliations  当前账户的对账记录（含所属周期）
 

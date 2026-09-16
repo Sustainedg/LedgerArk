@@ -39,6 +39,15 @@ export function fmtMoney(amt, code, showSign) {
 
 export const fmtBase = (amt, opts = {}) => fmtMoney(amt, DB.settings.baseCurrency, opts.sign);
 
+/** **不带货币符号**的金额数字（账户详情页「数量」列用它）：``12,345.67``。
+ *
+ *  千分位与两位小数与 :func:`fmtMoney` 同一口径，只是不拼符号 —— 现金那一行的「数量」
+ *  就是它的**原币金额**（货币是「价格为 1 的标的」），符号已经由同行的「本币价值」给出。
+ *  负数保留减号：余额透支 / 负债科目要看得出来。
+ */
+export const fmtAmount = (amt, dp = 2) =>
+  num(amt).toLocaleString('zh-CN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+
 export function fmtSigned(amt, code) {
   const c = curByCode(code);
   const sign = amt > 0 ? '+' : (amt < 0 ? '-' : '');

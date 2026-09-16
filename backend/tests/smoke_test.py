@@ -1559,14 +1559,29 @@ check("账户详情用例的买入已建（下面几条持仓断言靠它）", o
 _, ov = call("GET", "/api/accounts/a_cmb/overview", expect=200)
 check("概览字段齐全",
       {"account", "scope", "isWallet", "isLiability", "isSystem", "canReconcile",
-       "baseCurrency", "totals", "cash", "holdings", "assets", "cycle",
+       "baseCurrency", "totals", "cash", "holdings", "assetGroups", "cycle",
        "recentTransactions", "reconciliations"} <= set(ov or {}),
       str(sorted(ov or {}))[:220])
 tot = ov["totals"]
 check("折本位合计 = 现金 + 持仓",
       round(tot["cashBase"] + tot["holdingsBase"], 2) == round(tot["totalBase"], 2),
       f'{tot["cashBase"]} + {tot["holdingsBase"]} = {tot["totalBase"]}')
-check("资产构成 = 现金行 + 持仓行", len(ov["assets"]) == len(ov["cash"]) + len(ov["holdings"]))
+check("资产构成按资产类型归组（现金一类 + 每种标的类型一类）",
+      sum(g["count"] for g in ov["assetGroups"]) == len(ov["cash"]) + len(ov["holdings"])
+      and sum(len(g["items"]) for g in ov["assetGroups"]) == len(ov["cash"]) + len(ov["holdings"])
+      and len({g["key"] for g in ov["assetGroups"]}) == len(ov["assetGroups"]),
+      str([(g["key"], g["count"]) for g in ov["assetGroups"]]))
+check("每组的小计 = 组内各行之和（组小计与合计同源）",
+      all(round(g["base"], 2) == round(sum(r["base"] for r in g["items"]), 2)
+          for g in ov["assetGroups"]),
+      str([(g["key"], g["base"], sum(r["base"] for r in g["items"])) for g in ov["assetGroups"]]))
+check("各组小计相加 = 资产合计（归组没有丢行 / 重复计）",
+      round(sum(g["base"] for g in ov["assetGroups"]), 2) == round(tot["totalBase"], 2),
+      f'{sum(g["base"] for g in ov["assetGroups"])} vs {tot["totalBase"]}')
+check("现金行的类型恒为「现金」—— 本位币不是一种资产类型",
+      all(r["typeKey"] == "currency" and r["typeLabel"] == "现金" for r in ov["cash"])
+      and any(r["isBase"] for r in ov["cash"]),
+      str([(r["code"], r["isBase"], r["typeKey"]) for r in ov["cash"]]))
 check("现金行逐币种给出原币金额与折本位",
       all({"kind", "accountId", "code", "amount", "base"} <= set(r) for r in ov["cash"]),
       str(ov["cash"])[:200])

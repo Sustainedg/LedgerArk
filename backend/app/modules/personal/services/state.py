@@ -17,6 +17,7 @@ from ....domain.balances import (
     is_liability_nature,
     is_wallet_account,
 )
+from ....domain.catalog import CURRENCY_KIND, CURRENCY_KIND_LABEL
 from ....domain.cycles import cycle_of, next_cycle, previous_cycle, resolve_period
 from ....domain.money import from_micro, from_minor, from_qty_minor
 from ....repositories.base import RepositoryError
@@ -209,6 +210,70 @@ def _traded_holdings(repos: Repositories, txs: Sequence, scope_ids: frozenset[st
     return out
 
 
+def asset_type_of(row: dict, kind_label: dict[str, str]) -> tuple[str, str]:
+    """一行资产明细属于哪一类 —— ``(typeKey, 中文名)``。
+
+    **现金优先于一切**：货币就是「价格为 1 的标的」，它的类型就是「现金」。
+    「基准币」**不是一种资产类型**，而是币种在折本位时的**角色**，所以本位币那一行
+    （本位币是 CNY 时的 CNY 科目）依然归在「现金」里，不能另立一类 ——
+    否则同一个币种会因为「换了本位币设置」而在构成表里凭空换一个类型，
+    而用户手里那笔钱的性质一点没变。
+
+    ``typeKey`` 取值与 ``META.instrumentKinds`` 同源（``currency`` / ``stock`` /
+    ``fund`` / ``bond`` / …），所以前端不必再维护一张「类型 → 中文名」的平行映射。
+    """
+    if row["kind"] == "cash":
+        return CURRENCY_KIND, CURRENCY_KIND_LABEL
+    code = (row.get("instrumentKind") or "").strip()
+    if code:
+        return code, kind_label.get(code) or code
+    return "other", "其他"
+
+
+def build_asset_groups(cash_rows: list[dict], holding_rows: list[dict],
+                       denom: Decimal, kind_label: dict[str, str]) -> list[dict]:
+    """把资产构成的明细行按**资产类型**归组，并顺手给行盖上 ``typeKey`` / ``typeLabel``。
+
+    为什么要归组：一张卡里同时有现金和好几种标的时，平铺一列读不出
+    「股票占多少、现金占多少」，用户只能自己心算 —— 归组之后每一类都有自己的
+    小计与占比，而且**与合计同源**（组小计 = 组内各行之和、占比以同一个分母算），
+    所以「各组小计相加 = 资产合计」这条恒等式在页面上成立。
+
+    组序与组内行序都按**折本位金额从大到小**：这张表回答的是「什么占比多少」，
+    最大的那一块应当在第一行。
+
+    ``denom`` 传的是合计的绝对值（沿用调用方算 ``share`` 的那个分母），
+    不在这里重算一遍 —— 两处各算一次，迟早一边改一边忘。
+    """
+    for row in (*cash_rows, *holding_rows):
+        row["typeKey"], row["typeLabel"] = asset_type_of(row, kind_label)
+
+    grouped: dict[str, dict] = {}
+    for row in (*cash_rows, *holding_rows):
+        group = grouped.get(row["typeKey"])
+        if group is None:
+            group = {
+                "key": row["typeKey"],
+                "label": row["typeLabel"],
+                "items": [],
+                "base": Decimal("0"),
+                "share": Decimal("0"),
+                "count": 0,
+            }
+            grouped[row["typeKey"]] = group
+        group["items"].append(row)
+
+    out: list[dict] = []
+    for group in grouped.values():
+        group["items"].sort(key=lambda r: -abs(r["base"]))
+        group["base"] = sum((r["base"] for r in group["items"]), Decimal("0"))
+        group["share"] = (abs(group["base"]) / denom) if denom > 0 else Decimal("0")
+        group["count"] = len(group["items"])
+        out.append(group)
+    out.sort(key=lambda g: (-abs(g["base"]), g["key"]))
+    return out
+
+
 @_json_safe
 def build_account_overview(repos: Repositories, account_id: str,
                            *, recent_limit: int = 20) -> dict:
@@ -217,8 +282,9 @@ def build_account_overview(repos: Repositories, account_id: str,
     页面要回答四件事，所以这里有四块：
 
     ================  ==========================================================
-    余额构成          **整户**各币种的现金余额 + 经由本账户买入的持仓市值，
-                      两项都折本位币并给出占比 —— 「这个账户里到底有什么」
+    资产构成          **整户**各币种的现金余额 + 经由本账户买入的持仓市值，
+                      按**资产类型**归组（现金一类、每种标的类型一类），
+                      每类给出小计与占比 —— 「这个账户里到底有什么、各占多少」
     本期账单          按币种逐条给出期初 / 收入 / 支出 / 转账净额 / 期末，
                       逐笔口径与对账页**同源**（``recon_domain.cycle_*``）
     最近流水          整户最近 N 笔（含兑币的已实现汇兑损益）
@@ -286,6 +352,13 @@ def build_account_overview(repos: Repositories, account_id: str,
     denom = abs(total_base)
     for row in (*cash_rows, *holding_rows):
         row["share"] = (abs(row["base"]) / denom) if denom > 0 else Decimal("0")
+
+    # ---- 按资产类型归组（现金 / 股票 / 基金 / 债券 …）----
+    # 「基准币」不是类型而是角色，所以本位币那行仍归「现金」，见 asset_type_of。
+    asset_groups = build_asset_groups(
+        cash_rows, holding_rows, denom,
+        {k.code: k.name for k in repos.instrument_kinds.list()},
+    )
 
     # ---- 本期账单（逐币种；口径与对账页同源）----
     today = dt.date.today()
@@ -357,7 +430,9 @@ def build_account_overview(repos: Repositories, account_id: str,
         },
         "cash": cash_rows,
         "holdings": holding_rows,
-        "assets": [*cash_rows, *holding_rows],
+        #: 扁平明细仍在 ``cash`` / ``holdings`` 里；``assetGroups`` 只是**同一批行**
+        #: 按资产类型的归组视图（含各组小计与占比），组内元素就是上面那些行对象。
+        "assetGroups": asset_groups,
         "cycle": {
             **cycle.to_dict(),
             "rows": cycle_rows,

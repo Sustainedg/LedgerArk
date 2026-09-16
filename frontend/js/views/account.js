@@ -5,10 +5,9 @@
  * 页面只回答一个问题：**这个账户里到底有什么**。
  * ============================================================ */
 import { escapeHtml, num } from '../core/dom.js';
-import { fmtBase, fmtDate, fmtMD, fmtMoney, fmtPrice, fmtQty, fmtSigned } from '../core/format.js';
+import { fmtAmount, fmtBase, fmtDate, fmtMD, fmtMoney, fmtPrice, fmtQty, fmtSigned } from '../core/format.js';
 import { navTo } from '../core/router.js';
 import { ACCOUNT_OV, accById, accountType, groupById } from '../core/store.js';
-import { securityKindLabel } from '../ui/form-controls.js';
 import { txRow } from '../ui/tx-common.js';
 import { SYS_ACC_HINT } from './accounts.js';
 
@@ -16,11 +15,12 @@ import { SYS_ACC_HINT } from './accounts.js';
  * 十四、视图：账户详情
  * ------------------------------------------------------------
  * 一页四块，各回答一个具体问题：
- *   ① 余额构成   —— 里面有什么（逐币种现金 + 经由本账户买入的持仓）
+ *   ① 资产构成   —— 里面有什么（逐币种现金 + 经由本账户买入的持仓，**按资产类型归组**）
  *   ② 本期账单   —— 这段时间花了多少（口径与对账页同源，逐币种不混币）
  *   ③ 最近流水   —— 最近动了什么
  *   ④ 对账记录   —— 上次对账结论对不对得上
- * 数据一次取齐（`GET /api/accounts/{id}/overview`），页面不做任何业务计算。
+ * 数据一次取齐（`GET /api/accounts/{id}/overview`），页面不做任何业务计算 ——
+ * 连「每一类资产占多少」都是后端算好放进 `assetGroups` 的。
  * ============================================================ */
 export function renderAccountDetail(view) {
   const d = ACCOUNT_OV;
@@ -111,64 +111,98 @@ export function renderAccountDetail(view) {
   `;
 }
 
-/** ① 余额构成：逐币种现金 + 经由本账户买入的持仓，折本位并给出占比。 */
+/** ① 资产构成：明细按**资产类型**归组（后端 `assetGroups`），组头给这一类的小计与占比。
+ *
+ *  四列（数量 / 价格 / 本币价值 / 折本位）其实是**同一套算法**：`数量 × 价格 = 本币价值`，
+ *  再折本位。差别只在「价格」是什么：
+ *
+ *  * **现金** —— 货币就是「价格为 1 的标的」，所以数量 = 原币金额、价格恒为 1、
+ *    本币价值 = 原币金额（带该币种符号），折本位才是它换成本位币后的值；
+ *  * **持仓** —— 数量是股 / 份数，价格是单价，而单价**隐含以本位币计价**，
+ *    所以本币价值与折本位同值。这不是重复显示，是这个模型的事实（见 `domain/balances`）。
+ *
+ *  「类型」列恒按**资产类型**给：本位币（CNY 是本位币时的 CNY 那行）依然是「现金」——
+ *  「基准币」是币种在折本位时的**角色**，不是一种资产类型；把它当成类型，
+ *  同一个币种会因为改了本位币设置就在这张表里换一个身份，而钱的性质一点没变。
+ *  基准币只作为「项目」列里一个弱化标记保留。
+ */
 
 function compositionHTML(d, ctx) {
   const { moneyCls, liab, pct } = ctx;
   const base = d.baseCurrency;
-  const rows = d.assets.map(item => {
+  const groups = d.assetGroups || [];
+
+  const shareCell = share => `
+    <div class="share-cell">
+      <div class="share-track"><span style="width:${Math.max(2, num(share) * 100).toFixed(1)}%"></span></div>
+      <span class="muted small">${pct(share)}</span>
+    </div>`;
+
+  const rowHTML = item => {
     const isCash = item.kind === 'cash';
-    const name = isCash
-      ? item.name
-      : `${item.name} <span class="muted small">${escapeHtml(item.code)}</span>`;
+    const name = `${escapeHtml(item.name)} <span class="muted small">${escapeHtml(item.code)}</span>`
+      + (item.isBase ? ' <span class="muted small">基准币</span>' : '');
     const kindBadge = isCash
-      ? (item.isBase
-        ? `<span class="badge accent">基准币</span>`
-        : `<span class="badge">现金</span>`)
-      : `<span class="badge buy">${escapeHtml(securityKindLabel(item.instrumentKind))}</span>`;
-    const qtyCol = isCash
-      ? `<span class="muted small">${escapeHtml(item.code)}</span>`
-      : `${escapeHtml(fmtQty(item.qty))} <span class="muted small">@ ${escapeHtml(fmtPrice(item.price))}</span>`;
+      ? `<span class="badge">${escapeHtml(item.typeLabel || '现金')}</span>`
+      : `<span class="badge buy">${escapeHtml(item.typeLabel || item.instrumentKind || '标的')}</span>`;
+    /* 数量只给数字、不拼符号：符号由「本币价值」那一列承担。 */
+    const qtyCol = isCash ? escapeHtml(fmtAmount(item.amount)) : escapeHtml(fmtQty(item.qty));
+    /* 价格：货币恒为 1（它就是「价格为 1 的标的」）；标的单价隐含以本位币计价。 */
+    const priceCol = escapeHtml(isCash ? '1' : fmtPrice(item.price));
+    const valueCol = fmtMoney(isCash ? item.amount : item.value, isCash ? item.code : base);
     return `<tr>
       <td><strong>${name}</strong></td>
       <td>${kindBadge}</td>
       <td class="num">${qtyCol}</td>
-      <td class="num">${fmtMoney(item.kind === 'cash' ? item.amount : item.value, isCash ? item.code : base)}</td>
+      <td class="num muted">${priceCol}</td>
+      <td class="num">${valueCol}</td>
       <td class="num">${fmtBase(item.base)}</td>
-      <td>
-        <div class="share-cell">
-          <div class="share-track"><span style="width:${Math.max(2, num(item.share) * 100).toFixed(1)}%"></span></div>
-          <span class="muted small">${pct(item.share)}</span>
-        </div>
-      </td>
+      <td>${shareCell(item.share)}</td>
     </tr>`;
-  }).join('');
+  };
+
+  const groupHTML = g => {
+    const items = g.items || [];
+    /* 现金组数「几个币种」，标的组数「几只标的」—— 量词取自明细行自己的 kind，
+       不在前端另建一张「类型 → 量词」的映射表（加一种标的类型就会漏一处）。 */
+    const noun = (items[0] || {}).kind === 'cash' ? `${g.count} 个币种` : `${g.count} 只标的`;
+    return `<tr class="grp-row">
+      <td colspan="5"><strong>${escapeHtml(g.label)}</strong> <span class="muted small">${noun}</span></td>
+      <td class="num"><strong>${fmtBase(g.base)}</strong></td>
+      <td>${shareCell(g.share)}</td>
+    </tr>${items.map(rowHTML).join('')}`;
+  };
 
   return `<div class="card" style="padding:0">
     <div class="card-h" style="padding:14px 16px 10px">
       <h3>${liab ? '欠款构成' : '资产构成'}</h3>
-      <span class="muted small right">现金按原币金额 · 持仓按「数量 × 单价」折 ${escapeHtml(base)}</span>
+      <span class="muted small right">按资产类型归组 · 数量 × 价格 = 本币价值，折 ${escapeHtml(base)}</span>
     </div>
-    ${d.assets.length ? `
+    ${groups.length ? `
       <div class="table-wrap" style="border:0;border-radius:0;background:transparent">
         <table class="table asset-table">
           <thead><tr>
-            <th>项目</th><th>类型</th><th style="text-align:right">数量 / 币种</th>
-            <th style="text-align:right">金额</th><th style="text-align:right">折 ${escapeHtml(base)}</th><th>占比</th>
+            <th>项目</th><th>类型</th>
+            <th style="text-align:right">数量</th><th style="text-align:right">价格</th>
+            <th style="text-align:right">本币价值</th>
+            <th style="text-align:right">折 ${escapeHtml(base)}</th><th>占比</th>
           </tr></thead>
-          <tbody>${rows}</tbody>
+          <tbody>${groups.map(groupHTML).join('')}</tbody>
           <tfoot><tr>
-            <td colspan="4"><strong>${liab ? '欠款合计' : '资产合计'}</strong></td>
+            <td colspan="5"><strong>${liab ? '欠款合计' : '资产合计'}</strong></td>
             <td style="text-align:right"><strong class="${moneyCls}">${fmtBase(d.totals.totalBase)}</strong></td>
             <td class="muted small">现金 ${pct(d.totals.totalBase ? num(d.totals.cashBase) / num(d.totals.totalBase) : 0)}</td>
           </tr></tfoot>
         </table>
+      </div>
+      <div class="muted small" style="padding:10px 16px 14px;display:grid;gap:5px">
+        <div>现金的「价格」恒为 1 —— 货币就是「价格为 1 的标的」，所以数量 = 本币价值（原币金额），
+          折 ${escapeHtml(base)} 才是它换成本位币后的值。</div>
+        ${d.totals.holdingCount ? `<div>持仓的单价隐含以 ${escapeHtml(base)} 计价，「本币价值」与「折 ${escapeHtml(base)}」因此同值；
+          而且这里只有<strong>数量与市值</strong>：成本按标的全账本结转，拆分到单个账户就是第二套算法 ——
+          成本与盈亏请去 <a href="#/positions" data-nav="positions">持仓</a> 页看。</div>` : ''}
       </div>`
       : '<div class="empty" style="margin:16px">这个账户还没有余额，也没有买入过标的。</div>'}
-    ${d.totals.holdingCount ? `<div class="muted small" style="padding:10px 16px 14px">
-        持仓只有<strong>数量与市值</strong>：成本按标的全账本结转，拆分到单个账户就是第二套算法 ——
-        成本与盈亏请去<a href="#/positions" data-nav="positions">持仓</a>页看。
-      </div>` : ''}
   </div>`;
 }
 
