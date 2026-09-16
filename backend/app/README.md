@@ -50,7 +50,7 @@ app/
 
 | 段落 | 内容 |
 | --- | --- |
-| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `ensure_bootstrapped()`，关闭时释放连接池 |
+| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `_bootstrap(session)`（**启动播种的唯一编排点**：先核心层 `seed_reference_data`，再个人模块 `seed_personal_reference_data`），关闭时释放连接池 |
 | 中间件 | **`SessionCommitMiddleware`（内层）+ CORS（外层）**。前者把请求级会话的提交从「响应发出之后」提前到「响应体发出之前」，否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据（详见 `core/README.md`） |
 | 错误处理 | `RepositoryError` → JSON（用异常自带的 `status_code`，仓储/服务层的 400/404 直接透出） |
 | 路由装配 | 逐个 `include_router`，最后挂载 `frontend/` 静态资源 |

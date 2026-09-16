@@ -23,11 +23,13 @@
     - `README.md`（根，门面）、`前后端架构图.html`（可视化架构图 —— 它抄了同一批数字，
       所以必须一起钉；此前它一直没人管，正因为**不在 `.md` 扫描范围里**）
     - `docs/README.md`（总索引）
-    - `docs/说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构}.md`
+    - `docs/说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构, PWA 与离线策略}.md`
     - `frontend/README.md`、`backend/tests/README.md`、`backend/app/README.md`
     - `backend/app/{core, db, repositories, routers}/README.md`
-    `docs/待开发/**`（未实施的设计稿）与 `docs/归档/**`（一次性快照）**故意不参与** ——
+    `docs/待开发/**`（未实施的设计稿）与 `docs/归档/**`（一次性快照）**故意不参与 CHECKS** ——
     它们不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
+    但 **`FORBIDDEN` 对它们同样生效**：规划稿里「当前值」那一列抄的是活事实、引用的函数名
+    也得真实存在。那不是「钉住规划」，只是把已知错值清出去。
     ⚠️ 搬运 / 重命名文档时，必须同步本文件的 `CHECKS` 与 `FORBIDDEN` 路径，以及 `docs/README.md` 的索引。
 """
 from __future__ import annotations
@@ -99,6 +101,27 @@ def truth_store_containers() -> int:
                       src, re.M)
     readonly = {"WORTH_NATURES"}
     return len([h for h in hits if h not in readonly])
+
+
+def truth_catalog_list(name: str, key: str) -> int:
+    """数 `frontend/js/core/catalog.js` 里某个表（`VIEWS` / `SETTINGS_TABS`）的条目数。
+
+    数的是「值域里带 `{ v:` / `{ t:` 的行」，注释块与 `hidden` 标记都不影响 ——
+    但**含 `hidden: true` 的视图照样计入**（它是 `VIEWS` 的成员，只是不进侧栏）。
+    """
+    src = read("frontend/js/core/catalog.js")
+    m = re.search(rf"^export const {name} = \[(.*?)^\];", src, re.S | re.M)
+    if not m:
+        raise ValueError(f"catalog.js 里找不到 {name}（改名了？同步本函数与文档）")
+    return len(re.findall(rf"\{{\s*{key}:", m.group(1)))
+
+
+def truth_views() -> int:
+    return truth_catalog_list("VIEWS", "v")
+
+
+def truth_settings_tabs() -> int:
+    return truth_catalog_list("SETTINGS_TABS", "t")
 
 
 def truth_tables() -> int:
@@ -236,9 +259,9 @@ CHECKS = [
     ("前端 js 模块数（docs 架构）", 51, truth_js_modules,
      doc_single("docs/说明文档/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 72, truth_actions,
+    ("动作表条目数（根 README）", 73, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 72, truth_actions,
+    ("动作表条目数（frontend）", 73, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
     ("store 可变全局数", 25, truth_store_globals,
@@ -310,6 +333,81 @@ CHECKS = [
     # ---- 个人侧分类预设 ----
     ("分类预设数", 25, truth_category_presets,
      doc_single("docs/说明文档/分类与账户统一模型.md", r"(\d+) 个分类预设", "分类预设数")),
+
+    # ==================================================================
+    # 以下一组是 2026-09-16 晚复查补上的。
+    # 此前 `check_doc_counts` 79/79 全绿，却仍有 12 处计数过期 ——
+    # 根因就是「视图数 / 设置标签数 / 动作表在架构图里的抄写点 / store 可变全局在架构图里的写法」
+    # 全都不在断言范围里。凡是**同一事实有多个抄写点**的，这里都要逐个钉住。
+    # ==================================================================
+
+    # ---- 视图数（VIEWS）----
+    ("视图数（PWA 文档）", 10, truth_views,
+     doc_single("docs/说明文档/PWA 与离线策略.md",
+                r"把 (\d+) 个视图全静态引入", "PWA 视图数")),
+    ("视图数（架构图）", 10, truth_views,
+     doc_single("前后端架构图.html",
+                r"一个视图一个文件（(\d+) 个", "架构图视图数")),
+
+    # ---- 设置页标签数（SETTINGS_TABS；4 处抄写点）----
+    ("设置页标签数（frontend）", 9, truth_settings_tabs,
+     doc_single("frontend/README.md",
+                r"个一级视图、(\d+) 个设置标签", "frontend 标签数")),
+    ("设置页标签数（前端架构）", 9, truth_settings_tabs,
+     doc_single("docs/说明文档/前端架构.md",
+                r"\+ (\d+) 个设置标签", "前端架构标签数")),
+    ("设置页标签数（后端架构）", 9, truth_settings_tabs,
+     doc_single("docs/说明文档/后端架构.md",
+                r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
+    ("设置页标签数（架构图）", 9, truth_settings_tabs,
+     doc_single("前后端架构图.html",
+                r"个页面、(\d+) 个设置标签", "架构图标签数")),
+
+    # ---- 动作表条数：架构图里抄了 5 遍，逐个钉 ----
+    ("动作表条数（架构图 · 目录树）", 73, truth_actions,
+     doc_single("前后端架构图.html",
+                r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
+    ("动作表条数（架构图 · 层级说明）", 73, truth_actions,
+     doc_single("前后端架构图.html",
+                r"actions 是 (\d+) 条按钮动作表", "架构图动作表 2")),
+    ("动作表条数（架构图 · 模块卡）", 73, truth_actions,
+     doc_single("前后端架构图.html",
+                r'<span class="mod">(\d+) 条动作表</span>', "架构图动作表 3")),
+    ("动作表条数（架构图 · 表格）", 73, truth_actions,
+     doc_single("前后端架构图.html",
+                r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
+    ("动作表条数（架构图 · e2e 段）", 73, truth_actions,
+     doc_single("前后端架构图.html",
+                r"因为 (\d+) 个按钮光靠浏览器点不完", "架构图动作表 5")),
+    ("动作表条数（前端架构）", 73, truth_actions,
+     doc_single("docs/说明文档/前端架构.md",
+                r"动作注册表：(\d+) 条动作", "前端架构动作表")),
+    ("动作表条数（frontend 兜底句）", 73, truth_actions,
+     doc_single("frontend/README.md",
+                r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
+
+    # ---- store 可变全局：架构图里的两个抄写点 ----
+    ("store 可变全局数（架构图 · 目录树）", 25, truth_store_globals,
+     doc_single("前后端架构图.html",
+                r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
+    ("store 可变全局数（架构图 · 状态卡）", 25, truth_store_globals,
+     doc_single("前后端架构图.html",
+                r"(\d+) 个可变全局 \+ 7 个可变容器全部收在", "架构图全局 2")),
+
+    # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有三个抄写点 ----
+    ("前端 e2e 断言数（docs 索引）", 207, None,
+     doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
+    ("前端 e2e 断言数（前端架构）", 207, None,
+     doc_single("docs/说明文档/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
+    ("前端 e2e 断言数（架构图 · 目录树）", 207, None,
+     doc_single("前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数 1")),
+    ("前端 e2e 断言数（架构图 · PWA 段）", 207, None,
+     doc_single("前后端架构图.html",
+                r'共 <span class="num">(\d+)</span> 项断言', "架构图 e2e 数 2")),
+
+    # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
+    ("前端 js 模块数（前端架构 · find 结果）", 51, truth_js_modules,
+     doc_single("docs/说明文档/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 ]
 
 # ----------------------------------------------------------------------
@@ -328,7 +426,7 @@ FORBIDDEN = [
      "旧接口计数 56/81 与 57/82"),
     ("前后端架构图.html", r"124 行", "旧 app.js 行数 124"),
     ("前后端架构图.html", r"126 项", "旧 e2e 断言数 126"),
-    ("前后端架构图.html", r"6[45] 条", "旧动作表条数 64 / 65"),
+    ("前后端架构图.html", r"6[45] 条|72 条", "旧动作表条数 64 / 65 / 72"),
     ("前后端架构图.html", r"4575", "旧 legacy 行数 4575"),
     ("前后端架构图.html", r"350 行", "旧 if 链行数 350"),
     ("前后端架构图.html", r"22 个(?:可变)?全局|8 个可变容器", "旧 store 全局数 22 + 容器 8"),
@@ -348,6 +446,50 @@ FORBIDDEN = [
     ("frontend/manifest.webmanifest", r"#/positions", "旧 PWA 快捷方式地址（已改为 #/investment）"),
 
     ("backend/app/README.md", r"分成 7 个目录", "旧目录数 7"),
+
+    # ------------------------------------------------------------------
+    # 2026-09-16 晚复查补上的一组。
+    # 上一批 FORBIDDEN 只禁了「架构图里的旧值」，结果 `183 项断言` / `69 条` / `24 个可变全局` /
+    # `44 个模块` / `11 个视图` / `8 个设置标签` / `57-82` 全部从缝里溜过去 ——
+    # 四个文件仍写着旧值而脚本全绿。**禁止回流要按「事实」禁，不能按「文件」禁。**
+    # ------------------------------------------------------------------
+    ("前后端架构图.html", r"18\d 项断言|18\d 项", "旧 e2e 断言数 183"),
+    ("docs/README.md", r"183 项", "旧 e2e 断言数 183"),
+    ("docs/说明文档/前端架构.md", r"183 项", "旧 e2e 断言数 183"),
+    ("backend/tests/README.md", r"前端 183|183、", "旧 e2e 断言数 183"),
+    ("docs/待开发/自定义报表与AI助手可行性评估.md", r"\| 前端 e2e 断言数 \| 183",
+     "旧 e2e 断言数 183（待开发层的「当前值」列抄的是活事实，同样不许留死值）"),
+    ("docs/待开发/登录与导航架构分析.md", r"ensure_bootstrapped",
+     "失效符号 ensure_bootstrapped（真名 main.py::_bootstrap）"),
+
+    ("frontend/README.md", r"8 个设置标签|69 个动作", "旧设置标签数 8 / 旧动作表 69"),
+    ("docs/说明文档/前端架构.md", r"8 个设置标签|= 44", "旧设置标签数 8 / 旧模块数 44"),
+    ("docs/说明文档/后端架构.md", r"声明（现 8 个", "旧设置标签数 8"),
+    ("前后端架构图.html",
+     r"8 个设置标签|24 个可变全局|11 个 \+|69 条|69 个",
+     "旧设置标签 8 / 旧全局数 24 / 旧视图数 11 / 旧动作表 69"),
+
+    ("docs/说明文档/PWA 与离线策略.md", r"44 个模块|11 个视图|57 条|82 个",
+     "旧模块数 44 / 旧视图数 11 / 旧接口计数 57-82"),
+    ("backend/tests/README.md", r"57/82", "旧接口计数 57/82"),
+    ("frontend/js/core/store.js", r"22 个可变全局|8 个可变容器", "旧 store 计数 22 + 8"),
+
+    # ------------------------------------------------------------------
+    # 「文档里写了、代码里根本没有」的符号：真名见右侧说明，一次都不许再出现。
+    # 这类比计数漂移更毒 —— 计数错了只是数字难看，符号错了会让改代码的人**照着不存在的函数找**。
+    # ------------------------------------------------------------------
+    ("backend/app/README.md", r"ensure_bootstrapped",
+     "失效符号 ensure_bootstrapped（真名 main.py::_bootstrap）"),
+    ("backend/app/services/README.md", r"ensure_bootstrapped",
+     "失效符号 ensure_bootstrapped（真名 main.py::_bootstrap）"),
+    ("backend/app/services/README.md", r"seed_account_tree",
+     "失效符号 seed_account_tree（服务层是 seed_root_accounts / 个人模块是 seed_personal_category_tree）"),
+    ("docs/说明文档/后端架构.md", r"ensure_bootstrapped",
+     "失效符号 ensure_bootstrapped（真名 main.py::_bootstrap）"),
+    ("docs/说明文档/分类与账户统一模型.md", r"seed_account_tree",
+     "失效符号 seed_account_tree（真名 seed_personal_category_tree）"),
+    ("前后端架构图.html", r"ensure_bootstrapped|seed_account_tree",
+     "失效符号 ensure_bootstrapped / seed_account_tree"),
 ]
 
 

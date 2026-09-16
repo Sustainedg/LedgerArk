@@ -17,7 +17,7 @@ css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
 js/                   共 51 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作表：`data-act` → 处理函数（72 条）
+  actions.js          动作表：`data-act` → 处理函数（73 条）
   registry.js         视图注册表：取数 + 渲染
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -61,8 +61,12 @@ app → registry / actions → views → forms → ui → core
 
 | 改动方式 | 要不要 setter | 例子 |
 | --- | --- | --- |
-| **整体重新赋值**（换掉整个绑定） | ✅ 必须走 `setXxx()` | `setDB(payload)`、`setTX_FILTER({...})` |
+| **整体重新赋值**（换掉整个绑定） | ✅ 必须走 `setXxx()` | `setDB(payload)`、`setTXPAGE(payload)`、`setCurrentView('accounts')` |
 | **就地改属性**（对象 / 数组内部） | ❌ 不需要，也不受影响 | `JR_FILTER.period = 'month'`、`TX_FILTER.page = 1`、`TX_SEL.add(id)` |
+
+⚠️ 表里两个**不存在的 setter** 别去找：`setTX_FILTER` / `setJR_FILTER` 都没有 ——
+`TX_FILTER` 是 `export const` 容器（在 `core/router.js` 里用 `Object.assign` 就地改），
+`JR_FILTER` 是 `export let` 但只被 `.period = …` 就地改。下图同理。
 
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
@@ -73,7 +77,8 @@ app → registry / actions → views → forms → ui → core
 补了不会错，但会让人误以为这两个是历史遗漏。
 
 > ⚠️ 反过来说：**不要给这类对象用「先整体替换、再就地改」的混合写法。**
-> 一旦某处开始 `setJR_FILTER({...})`、另一处又只改属性，两边的修改会互相覆盖，
+> 一旦某处开始写个 `setJR_FILTER({...})`（这类 setter 现在**并不存在**，此处只是举例）、
+> 另一处又只改属性，两边的修改会互相覆盖，
 > 且没有报错。要么全走 setter，要么全就地改 —— 现状是后者，保持一致。
 
 ## 加东西改几处
@@ -126,11 +131,11 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：8 个一级视图、8 个设置标签、深链刷新、关键交互（记一笔弹窗 + 切页签不重开 +
+覆盖：8 个一级视图、9 个设置标签、深链刷新、关键交互（记一笔弹窗 + 切页签不重开 +
 买卖金额自动算 / 切主题 / 点账户进对账 / 点设置标签）、**新增科目的性质 tab 动线**（五个
 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、换到「支出」后资金字段是否整块收起、
 标题是否跟着变成「新增分类」、保存后是否成为正式分类），外加一条**静态校验**——模板里用到的
-`data-act` 必须在动作表里有对应项（浏览器点不到全部 69 个动作，全靠这条兜底）。
+`data-act` 必须在动作表里有对应项（浏览器点不到全部 73 个动作，全靠这条兜底）。
 
 最后一段是 **PWA**：清单与 `sw.js` 的响应头、图标的真实像素、Service Worker 激活与预缓存，
 以及**把后端进程杀掉之后页面还能不能从缓存自举**。⚠️ 那一段必须真的杀进程 ——

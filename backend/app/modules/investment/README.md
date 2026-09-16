@@ -28,11 +28,11 @@
 
 ## 文件清单
 
-| 文件 | 职责 |
-| --- | --- |
-| `domain/scope.py` | **范围解析**（整个模块唯一的技术难点）。分组 ⇒ 资金账户叶子集 `S`；再由**买入流水的资金腿**派生持仓集合 `H`；输出被排除的持仓**及其原因** |
-| `domain/returns.py` | 资金流分类表（投入 / 撤出 / 内部划转 / 收益 / 费用 / 汇兑）+ 收益率 + `reconcile` 恒等式 |
-| `services/state.py` | `build_investment(repos)`：把上述两块与核心出口拼成 6 块 JSON |
+| 文件 | 关键符号 | 职责 |
+| --- | --- | --- |
+| `domain/scope.py` | **`Scope`**（范围解析结果，`@dataclass`：`configured` / `group_ids` / `account_ids`（= 集合 **S**）/ `holding_codes`（= 集合 **H**）/ `accounts` / `excluded_holdings` / `stale_group_ids` / `out_of_scope_buys`）、**`resolve_scope(*, accounts, groups, setting, transactions, leaves=None)`** | **范围解析**（整个模块唯一的技术难点）。分组 ⇒ 资金账户叶子集 `S`；再由**买入流水的资金腿**派生持仓集合 `H`；输出被排除的持仓**及其原因** |
+| `domain/returns.py` | **`classify_flows(transactions, account_ids, holding_ids)`** —— ⚠️ `S` 与 `H` **必须分开传**，合并成一个 `In` 就分不出「范围内的钱买范围内的票」（内部转换）与「范围外的钱买范围内的票」（外部流入），收益率会凭空变高；**`summarize_returns(contributed, withdrawn, v_end, realized, unrealized, income, expense, gl_fx)`**（累计收益率 + 恒等式自校验）、`reconcile` | 资金流分类表（投入 / 撤出 / 内部划转 / 收益 / 费用 / 汇兑）+ 收益率 + `reconcile` 恒等式 |
+| `services/state.py` | `build_investment(repos)` | 把上述两块与核心出口拼成 6 块 JSON |
 
 ### 为什么持仓归属要「由流水派生」
 

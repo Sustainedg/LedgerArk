@@ -269,21 +269,21 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，183 项断言）
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，207 项断言）
 └── js/  ← 51 个模块
     ├── app.js            入口：启动、顶栏交互（128 行）
-    ├── actions.js        动作表：data-act → 处理函数（69 条）
+    ├── actions.js        动作表：data-act → 处理函数（73 条）
     ├── registry.js       视图注册表：取数 + 渲染
     ├── core/             基础设施（不懂业务，13 个）
     │   ├── api.js        ★ 唯一数据出入口
-    │   ├── store.js      ★ 运行期状态（24 个可变全局 + 7 个可变容器）
+    │   ├── store.js      ★ 运行期状态（25 个可变全局 + 7 个可变容器）
     │   ├── session.js      会话加载：取数 → 应用主题 → 重绘
     │   ├── catalog.js     视图目录（纯数据：菜单与标签）
     │   ├── router.js      hash 路由 + 视图路由表
     │   ├── render-hook.js  渲染钩子（打破循环依赖用）
     │   └── dom / format / image / notify / modal / theme
     ├── ui/               跨视图复用的展示片段（4 个）
-    ├── views/            一个视图一个文件（11 个 + settings/ 8 个）
+    ├── views/            一个视图一个文件（10 个 + settings/ 8 个）
     └── forms/            弹窗表单（5 个）</pre>
     </div>
 
@@ -305,8 +305,8 @@
 
     <div class="layer fe-reg">
       <div class="lname">registry.js / actions.js <span style="font-weight:400;font-size:12px;opacity:.85">· 调度层 · 加功能只改这里</span></div>
-      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 69 条按钮动作表。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
-      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">69 条动作表</span></div>
+      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 73 条按钮动作表。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
+      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">73 条动作表</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
 
@@ -345,7 +345,7 @@
       <table class="tbl">
         <thead><tr><th style="width:150px">注册表</th><th>它解决什么问题</th></tr></thead>
         <tbody>
-          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 69 条的表决定点它执行什么。以前是 <strong>40 个分支的 if 判断链</strong>，加一个按钮要往链条中间插一段，而且两个页面注册同名动作也没人拦得住。现在：<strong>加一行</strong>。</td></tr>
+          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 73 条的表决定点它执行什么。以前是 <strong>40 个分支的 if 判断链</strong>，加一个按钮要往链条中间插一段，而且两个页面注册同名动作也没人拦得住。现在：<strong>加一行</strong>。</td></tr>
           <tr><td class="k">视图路由表<br><code>VIEW_ROUTES</code></td><td>网址的<strong>编码和解码写在同一个对象里</strong>。以前它们分处两条独立的 if 链，是手写的对称逻辑——漏掉一侧的表现是「刷新后筛选条件静默丢失」：不报错、不白屏，就是悄悄不对，极难排查。现在物理上无法只改一边。</td></tr>
         </tbody>
       </table>
@@ -354,7 +354,7 @@
 
     <div class="card">
       <h3>状态管理：为什么必须写 <code>setXxx()</code></h3>
-      <p style="margin:0 0 8px;font-size:13.5px">24 个可变全局 + 7 个可变容器全部收在 <code>core/store.js</code>。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
+      <p style="margin:0 0 8px;font-size:13.5px">25 个可变全局 + 7 个可变容器全部收在 <code>core/store.js</code>。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
       <div class="plain"><b class="lab">原因</b>ESM（浏览器原生模块）的 <code>import</code> 绑定是<strong>只读</strong>的——别的模块拿到的是一扇只能看不能改的窗户。这不是我们定的规矩，是<strong>语言本身强制的</strong>。所以新增状态时，变量和 setter 必须成对出现。</div>
       <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">⚠️ 踩过的坑：赋值<strong>不能</strong>写成 <code>if (x) FOO = 1;</code> 这种行内形式。批量替换会漏掉它，而 ESM 只在<strong>运行到那一行</strong>时才报错，静态检查抓不到——曾经有 4 处这样的漏网，全靠补了真实点击的测试才揪出来。</p>
     </div>
@@ -384,7 +384,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、8 个设置标签、深链接刷新、关键交互，共 <span class="num">183</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 69 个按钮光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、9 个设置标签、深链接刷新、关键交互，共 <span class="num">207</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 73 个按钮光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -638,7 +638,7 @@
       <table class="tbl">
         <tbody>
           <tr><th style="width:130px">启动入口</th><td><code>backend/run.py</code>（uvicorn 拉起 <code>app/main.py</code> 的 <code>app</code>）</td></tr>
-          <tr><th>lifespan</th><td><code>create_all()</code> → <code>sync_schema()</code> 轻量迁移 → <code>ensure_bootstrapped()</code> 播种基础目录；关闭时释放引擎</td></tr>
+          <tr><th>lifespan</th><td><code>create_all()</code> → <code>sync_schema()</code> 轻量迁移 → <code>_bootstrap(session)</code> 播种基础目录；关闭时释放引擎</td></tr>
           <tr><th>前端托管</th><td><code>server.serve_static:true</code> 时挂载 <code>frontend</code> 目录，<b>放在最后</b>避免抢占 <code>/api</code>。前端是原生 ESM，必须经 HTTP 访问（<code>file://</code> 打开会因 CORS 失败）；分离部署时设 <code>window.LEDGER_API_BASE</code></td></tr>
           <tr><th>配置优先级</th><td>代码默认值 → <code>backend/config.yaml</code> → 环境变量（<code>LEDGER_DB_URL/DRIVER/HOST/PORT/ECHO/CONFIG_PATH</code>）</td></tr>
           <tr><th>端口</th><td>默认 8000，可 <code>LEDGER_PORT</code> / <code>config.yaml</code> 覆盖</td></tr>
