@@ -31,7 +31,7 @@ app/
 >
 > 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md)。
 
-分层模型与依赖方向见 [../../docs/后端架构.md](../../docs/后端架构.md)。
+分层模型与依赖方向见 [../../docs/说明文档/后端架构.md](../../docs/说明文档/后端架构.md)。
 
 ---
 

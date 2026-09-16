@@ -156,8 +156,12 @@ LedgerArk/
 │   │   ├── app.js          入口（124 行）
 │   │   ├── actions.js      动作表（65 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，126 项）
-├── docs/                   设计文档与评估报告（索引见 docs/README.md）
+│   └── tests/              渲染冒烟测试（无头浏览器，135 项）
+├── docs/                   文档中心（索引见 docs/README.md）
+│   ├── README.md           总索引
+│   ├── 说明文档/            已实施：架构 / 模型说明
+│   ├── 待开发/              未实施：设计稿 / 规划稿 / 评估
+│   └── 归档/                一次性过程记录
 ├── legacy/                 旧版本，仅作对照
 ├── 前后端架构图.html        ★ 可视化架构图（新手友好）
 └── data/                   数据库文件（不入库）
@@ -191,7 +195,7 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 651 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：126 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：135 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
@@ -225,12 +229,13 @@ python frontend/tests/e2e_test.py                        # 预期：126 项 / 0 
 | 文档 | 内容 |
 | --- | --- |
 | **[`前后端架构图.html`](前后端架构图.html)** | 可视化架构图，**新手友好版**（含名词速查与「我该改哪里」） |
-| **[`docs/README.md`](docs/README.md)** | 文档总索引 |
-| `docs/后端架构.md` | 后端架构总览 |
-| `docs/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
-| `docs/前端架构.md` | 前端分层架构 |
-| `docs/标的与持仓模型.md` | 统一标的 / 持仓模型 |
-| `docs/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
+| **[`docs/README.md`](docs/README.md)** | 文档总索引（doc 分类见下） |
+| `docs/说明文档/后端架构.md` | 后端架构总览 |
+| `docs/说明文档/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
+| `docs/说明文档/前端架构.md` | 前端分层架构 |
+| `docs/说明文档/标的与持仓模型.md` | 统一标的 / 持仓模型 |
+| `docs/说明文档/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
+| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
 

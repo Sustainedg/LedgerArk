@@ -158,5 +158,5 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 | 加一张表 | `models.py` 定义模型 → 仓储层加 Repository。**新表不用删库**：启动时 `create_all()` 会建缺失的表。近期先例：`instrument_kinds`（标的类型目录，纯新表 → 只需 `create_all`）；而它配套的 `currencies.kind` / `transactions.kind` 两个**列**走的是 `LIGHT_COLUMNS`，两条路径不要混 |
 | 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列仍需手工或重建库。**有语义默认值的新列必须配回填路径**：`ADD COLUMN` 不带默认值 ⇒ 老库补出来是 `NULL`（先例：`instrument_kinds.unit`，由 `seed.seed_instrument_kinds` 只认 `NULL` 回填 —— 认空串会把用户手动清掉的单位又塞回去） |
 | **放宽已有列的宽度** | `models.py` 改列宽 → 登记到 **`LIGHT_WIDTHS`**（启动时按需 `ALTER TABLE … ALTER COLUMN … TYPE …`）。这是第三种迁移，前两种都管不到「已存在列的宽度」：`create_all()` 整表跳过、`LIGHT_COLUMNS` 只 `ADD COLUMN`。先例：标的代码 `VARCHAR(8)` → `VARCHAR(24)`（支持 `SH.600519`）。**只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
-| 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/后端架构.md` 场景 E） |
+| 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/说明文档/后端架构.md` 场景 E） |
 | 打开 SQL 日志 | `config.yaml` 里 `database.echo: true`，或 `LEDGER_DB_ECHO=1` |

@@ -18,6 +18,13 @@
     python tests/check_doc_counts.py --no-api   # 跳过 OpenAPI（未装依赖时也能查静态计数）
 
 退出码：0 = 全对；1 = 有漂移。
+
+参与断言的文档（`docs/` 按状态分了三层，只有「说明文档」这层受约束）：
+    - `docs/README.md`（总索引）
+    - `docs/说明文档/{前端架构,分类与账户统一模型,模块化架构}.md`
+    `docs/待开发/**`（未实施的设计稿）与 `docs/归档/**`（一次性快照）**故意不参与** ——
+    它们不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
+    ⚠️ 搬运/重命名文档时，必须同步本文件 `CHECKS` 里的路径与 `docs/README.md` 的索引。
 """
 from __future__ import annotations
 
@@ -190,7 +197,7 @@ CHECKS = [
     ("前端 js 模块数（docs 索引）", 42, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
     ("前端 js 模块数（docs 架构）", 42, truth_js_modules,
-     doc_single("docs/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
+     doc_single("docs/说明文档/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 65, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
@@ -219,12 +226,12 @@ CHECKS = [
                 "parse_date 调用点")),
 
     ("根科目数", 5, truth_root_accounts,
-     doc_single("docs/分类与账户统一模型.md", r"根科目（(\d+) 个）", "根科目数")),
+     doc_single("docs/说明文档/分类与账户统一模型.md", r"根科目（(\d+) 个）", "根科目数")),
     ("系统科目数", 3, truth_system_accounts,
-     doc_single("docs/分类与账户统一模型.md", r"系统科目（(\d+) 个）", "系统科目数")),
+     doc_single("docs/说明文档/分类与账户统一模型.md", r"系统科目（(\d+) 个）", "系统科目数")),
 
     ("import-linter 包数", 6, truth_contract_packages,
-     doc_single("docs/模块化架构.md", r"这 (\d+) 个包必须", "契约包数")),
+     doc_single("docs/说明文档/模块化架构.md", r"这 (\d+) 个包必须", "契约包数")),
 ]
 
 

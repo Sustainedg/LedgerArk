@@ -5,7 +5,7 @@
 >
 > 核心层（`app/{core,db,domain,repositories,services,schemas}`）**不认识**这个包，
 > 依赖方向严格单向：`modules/personal/ → core`。反向依赖由 import-linter 锁死，
-> 见 [模块化架构.md §六](../../../docs/模块化架构.md)。
+> 见 [模块化架构.md §六](../../../../docs/说明文档/模块化架构.md)。
 
 ---
 
@@ -58,7 +58,7 @@ modules/personal/services/  →  core/{services,repositories,domain,db,core}
 **禁止**：
 
 - ❌ 核心层 import `modules`（`core / db / domain / repositories / services / schemas` 六层全被
-  [setup.cfg](../../setup.cfg) 锁死；核心层对个人模块只有 `services/ledger.py` 的 5 处**函数体内延迟导入**，
+  [setup.cfg](../../../setup.cfg) 锁死；核心层对个人模块只有 `services/ledger.py` 的 5 处**函数体内延迟导入**，
   已显式豁免）
 - ❌ `modules` import `routers`（和核心层一样，路由是边界，不属于任何业务层）
 - ❌ 在本模块里直接 `session.execute()` 写 SQL（走仓储层）

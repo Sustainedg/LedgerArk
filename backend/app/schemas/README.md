@@ -85,7 +85,7 @@
 * **钱包（多币种资金账户）**：写 `currencies: ["CNY", "USD"]` +
   `initialBalances: {"CNY": 5000, "USD": 200}`，服务端建一个不装钱的母账户，
   再为每个币种建一个叶子子账户 —— 底层 N 条科目、界面上聚合成一张卡。
-  详见 `docs/分类与账户统一模型.md` 第九章。
+  详见 `docs/说明文档/分类与账户统一模型.md` 第九章。
 
 `initialBalances` 的键是币种代码（服务端统一大写），未出现的币种表示期初为 0；
 **不传 `initialBalances` 但传了 `initialBalance`** 时，后者归属到第一个币种。

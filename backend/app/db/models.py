@@ -136,7 +136,7 @@ class Currency(Base):
     股票 / 基金 / 理财是 ``kind`` 取 ``stock`` / ``fund`` / ``wealth`` 的标的。
     ``rate_micro`` 在货币里是汇率（1 外币 = N 本位币），在证券里**就是单价**
     （1 股 / 份 = N 元）——两者在数据结构上本就是同一个东西，见
-    ``docs/标的与持仓模型.md``。
+    ``docs/说明文档/标的与持仓模型.md``。
     """
     __tablename__ = "currencies"
 
