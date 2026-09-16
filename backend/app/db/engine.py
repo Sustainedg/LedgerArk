@@ -66,6 +66,7 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "kind", String(16)),
     # —— 持仓成本：结转方法（老库回填 wavg，见 seed.seed_reference_data）——
     ("settings", "cost_method", String(16)),
+    ("settings", "return_method", String(16)),
     # —— 投资模块（modules/investment）的范围配置 ——
     # 纳入投资范围的账户分组 id 列表。**可空是刻意的**：老库 ADD COLUMN 后为 NULL，
     # 而 NULL（从未配置 ⇒ 引导态）与 []（明确不纳入）语义不同，不能回填成一个值。

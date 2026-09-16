@@ -80,6 +80,7 @@ def settings_out(row: Setting) -> dict:
         # 老库升级后这一列可能是 NULL（ALTER TABLE ADD COLUMN 不回填），
         # 兜底成默认值，免得前端下拉框显示空白
         "costMethod": row.cost_method or DEFAULT_COST_METHOD,
+        "returnMethod": row.return_method or "cumulative",
         # 投资范围（modules/investment）。**None 与 [] 在这里必须原样区分**：
         # 前端靠 None 走引导态（「你还没选分组」），靠 [] 显示空范围。
         # 把它俩一起兜底成 [] 是最好犯的一处错 —— 存量用户升级后会看到一片空白

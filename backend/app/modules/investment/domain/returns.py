@@ -61,6 +61,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 from decimal import Decimal
 
 from ....domain.balances import BUY, EXCHANGE, EXPENSE, INCOME, SELL, TRANSFER
@@ -75,6 +76,22 @@ RECONCILE_TOLERANCE = Decimal("0.01")
 #: 计入收益率口径的「外部现金流」交易类型。``buy`` / ``sell`` **刻意不在**其中
 #: （它们是 ``S`` 与 ``H`` 之间的内部转换，见模块 docstring）。
 EXTERNAL_FLOW_TYPES = frozenset({TRANSFER, EXCHANGE})
+
+#: 收益率计算方法注册表。与 ``domain.cost_basis.METHODS`` 同构：
+#: 新增一种方法只需写一个分支并登记，其余代码（设置下拉、序列化）不必改动。
+RETURN_METHODS: dict[str, dict] = {
+    "cumulative": {"lbl": "累计口径（净值法）", "desc": "总收益 ÷ 总投入，不考虑资金进出时点"},
+    "xirr": {"lbl": "内部收益率（IRR）", "desc": "考虑资金进出时点的年化收益率"},
+    "twr": {"lbl": "时间加权（TWR）", "desc": "Modified Dietz 近似，剔除大额出入金时点的影响"},
+}
+
+DEFAULT_RETURN_METHOD = "cumulative"
+
+
+def normalize_return_method(value) -> str:
+    """把任意输入收敛成合法方法名；不认识的一律回退默认值。"""
+    name = str(value or "").strip().lower()
+    return name if name in RETURN_METHODS else DEFAULT_RETURN_METHOD
 
 
 def classify_flows(
@@ -159,23 +176,37 @@ def summarize_returns(
     income: Decimal,
     expense: Decimal,
     gl_fx: Decimal,
+    return_method: str = "cumulative",
+    cashflows: list[tuple[dt.date, Decimal]] | None = None,
+    end_date: dt.date | None = None,
+    series: list[dict] | None = None,
 ) -> dict:
-    """累计口径的收益率 + 恒等式自校验。
+    """收益率统计 —— 按设置中的 ``return_method`` 选择计算口径。
 
     :param v_end: 期末资产 = 范围内现金（折本位） + 范围内持仓市值。
-        必须走 ``balances.account_value`` 这个唯一出口 —— 自己拿「数量 × 单价」
-        再折一次汇率，会把 700 乘成 2450（证券单价**隐含以本位币计价**）。
     :param realized: 已实现损益（走 ``positions.realized_pnl``，不在这里重算）
     :param unrealized: 未实现损益（= 持仓市值 − 剩余成本）
     :param gl_fx: 范围内的**已实现**汇兑损益
+    :param return_method: ``cumulative``（累计口径）/ ``xirr``（内部收益率）/
+        ``twr``（时间加权 Modified Dietz 近似）
+    :param cashflows: ``(日期, 金额)`` 序列（**不含期末**），`xirr` / `twr` 需要；
+        投入为负、取出为正
+    :param end_date: 统计截止日（缺省取现金流最后一天）
+    :param series: 净值曲线的采样点（``[{date, value}, ...]``），透传前端渲染图表
 
     ``returnRate`` 在 ``contributed <= 0`` 时为 ``None`` —— 一分钱没投入时
     「收益率」没有定义，返回 0 会被读成「不赚不赔」。
     """
     profit = v_end + withdrawn - contributed
-    #: ``contributed > 0`` 才有分母。注意分母是**净投入**（转入 − 转出取绝对值
-    #: 会掩盖「先取出再投入」的时序，那是 Phase 2 的 XIRR 要解决的问题）。
-    rate = (profit / contributed) if contributed > 0 else None
+
+    method = normalize_return_method(return_method)
+
+    if method == "xirr" and cashflows:
+        rate = xirr(cashflows, v_end=v_end, end_date=end_date)
+    elif method == "twr" and cashflows:
+        rate = twr(cashflows, v_end=v_end, end_date=end_date)
+    else:
+        rate = (profit / contributed) if contributed > 0 else None
 
     right = realized + unrealized + income - expense - gl_fx
     gap = profit - right
@@ -186,6 +217,8 @@ def summarize_returns(
         "vEnd": v_end,
         "profit": profit,
         "returnRate": rate,
+        "returnMethod": method,
+        "series": series or [],
         **reconcile(profit, right, gap=gap),
     }
 
@@ -207,3 +240,166 @@ def reconcile(left: Decimal, right: Decimal, *, gap: Decimal | None = None) -> d
             "balanced": abs(gap) <= RECONCILE_TOLERANCE,
         }
     }
+
+# ------------------------------------------------------------------
+# XIRR —— 资金加权收益率（考虑现金流时点）
+# ------------------------------------------------------------------
+def build_cashflows(
+    transactions,
+    account_ids: frozenset[str] | set[str],
+    holding_ids: frozenset[str] | set[str],
+) -> list[tuple[dt.date, Decimal]]:
+    """构建收益率的 ``(日期, 金额)`` 序列（**不含期末**）。
+
+    约定：投入为负（钱从口袋出去）、取出为正（钱回到口袋）。
+
+    与 :func:`classify_flows` 共用同一张资金流分类表，但逐笔保留日期
+    （而不是只累加总额）。同一天多笔现金流按日期合并、金额累加。
+    """
+    by_date: dict[dt.date, Decimal] = {}
+
+    in_ids = set(account_ids) | set(holding_ids)
+
+    for tx in transactions:
+        amount = from_minor(int(tx.base_amount_minor or 0))
+        if amount == ZERO:
+            continue
+        tx_date = tx.date
+        if tx_date is None:
+            continue
+
+        signed: Decimal | None = None
+
+        if tx.type in EXTERNAL_FLOW_TYPES:
+            src_in = tx.account_id in account_ids
+            dst_in = tx.to_account_id in account_ids
+            if src_in == dst_in:
+                continue
+            signed = -amount if dst_in else amount
+
+        elif tx.type == BUY:
+            if tx.account_id in account_ids:
+                continue
+            if tx.to_account_id in holding_ids:
+                signed = -amount
+
+        elif tx.type == SELL:
+            if tx.to_account_id in account_ids:
+                continue
+            if tx.account_id in holding_ids:
+                signed = amount
+
+        if signed is not None and signed != ZERO:
+            by_date[tx_date] = by_date.get(tx_date, ZERO) + signed
+
+    return sorted(by_date.items(), key=lambda x: x[0])
+
+
+def xirr(
+    cashflows: list[tuple[dt.date, Decimal]],
+    *,
+    v_end: Decimal = ZERO,
+    end_date: dt.date | None = None,
+) -> Decimal | None:
+    """求解 XIRR（年化内部收益率）。
+
+    :param cashflows: ``[(日期, 金额), ...]``，投入为负、取出为正（**不含期末**）。
+    :param v_end: 期末资产（>0 且 ``end_date`` 给定时补在序列末尾，视为今天的正现金流）。
+    :param end_date: 期末估值日；**必须给出**才能把 ``v_end`` 折现进 NPV ——
+        否则期末会被塞在最后一条现金流当天，days=0 不折现，NPV 恒为正、求解必然发散。
+    :return: 年化收益率（如 ``0.05`` = 5%），无解时 ``None``。
+
+    算法：二分法。``r ∈ [-0.9999, 10]``，迭代 200 次足够收敛。
+    无解条件：现金流全同号（全正或全负），NPV 不可能为零。
+    """
+    if len(cashflows) < 1:
+        return None
+
+    full = list(cashflows)
+    if v_end > 0 and end_date is not None:
+        full.append((end_date, v_end))
+
+    if len(full) < 2:
+        return None
+
+    has_positive = any(amt > 0 for _, amt in full)
+    has_negative = any(amt < 0 for _, amt in full)
+    if not (has_positive and has_negative):
+        return None
+
+    t0 = full[0][0]
+
+    def npv(rate: Decimal) -> Decimal:
+        total = ZERO
+        for date, amount in full:
+            days = (date - t0).days
+            if days == 0:
+                total += amount
+            else:
+                total += amount / ((Decimal(1) + rate) ** (Decimal(days) / Decimal(365)))
+        return total
+
+    r_lo = Decimal("-0.9999")
+    r_hi = Decimal("100.0")
+
+    for _ in range(200):
+        r_mid = (r_lo + r_hi) / Decimal(2)
+        val = npv(r_mid)
+        if abs(val) < Decimal("0.000001"):
+            return r_mid
+        if val > 0:
+            r_lo = r_mid
+        else:
+            r_hi = r_mid
+
+    #: 迭代 200 次仍未收敛到 0 ⇒ NPV 在整个可行域内同号。可能是收益率超出
+    #: 搜索区间（``[-0.9999, 100]``），也可能是「只投不取且亏损」这类数学上无解。
+    #: 两者都返回 ``None`` —— 显示「—」比捏造一个边界值（-99.99% / 1000%）
+    #: 诚实得多，那个数字会像「真实结果」一样被用户信以为真。
+    r_guess = (r_lo + r_hi) / Decimal(2)
+    if abs(npv(r_guess)) > Decimal("1"):
+        return None
+    return r_guess
+
+
+def twr(
+    cashflows: list[tuple[dt.date, Decimal]],
+    *,
+    v_end: Decimal,
+    end_date: dt.date | None = None,
+) -> Decimal | None:
+    """时间加权收益率（Modified Dietz 近似）。
+
+    :param cashflows: ``[(日期, 金额), ...]``，投入为负、取出为正（**不含期末**）。
+    :param v_end: 期末资产。
+    :param end_date: 截止日（缺省取现金流最后一天）。
+
+    公式（投资视角现金流，投入为负 / 取出为正）：
+
+    .. code-block:: text
+
+        R = (V_end + Σc_i) / Σ(−w_i · c_i)        w_i = (end − t_i) / (end − t_0)
+
+    分子 = 累计收益；分母 = 按「距期末天数占比」加权的净投入 ——
+    早期投入权重高、近期投入权重低，从而剔除「恰好在上涨前补一笔大额」的时点扰动。
+    这是严格 TWR 的务实近似：严格 TWR 需要每个现金流时点的组合市值快照，
+    当前账本没有历史估值序列，Modified Dietz 只需要现金流日期与期末市值。
+    """
+    if not cashflows:
+        return None
+    end = end_date or cashflows[-1][0]
+    t0 = cashflows[0][0]
+    span = max((end - t0).days, 1)
+
+    weighted = ZERO   # Σ(−w_i · c_i)：加权净投入（分母）
+    net = ZERO        # Σ c_i：净取出（负 = 净投入）
+    for date, amount in cashflows:
+        if date >= end:
+            continue
+        w = Decimal((end - date).days) / Decimal(span)
+        weighted += -w * amount
+        net += amount
+
+    if weighted <= 0:
+        return None
+    return (v_end + net) / weighted

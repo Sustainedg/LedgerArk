@@ -104,6 +104,9 @@ class Setting(TimestampMixin, Base):
     #: 持仓成本结转方法（``domain.cost_basis.METHODS`` 的键）。
     #: 默认移动加权平均；改它必须重建分录，否则历史卖出的结转成本还停在旧方法上。
     cost_method: Mapped[str] = mapped_column(String(16), nullable=False, default="wavg")
+    #: 收益率计算方法（``modules/investment/domain/returns.RETURN_METHODS`` 的键）。
+    #: 默认累计口径（净值法），可选 IRR 等。与 ``cost_method`` 同一模式。
+    return_method: Mapped[str] = mapped_column(String(16), nullable=False, default="cumulative")
 
     #: 纳入投资模块（``modules/investment``）的**账户分组 id 列表**。三态语义：
     #:
@@ -141,6 +144,7 @@ class Setting(TimestampMixin, Base):
             "accent": "indigo",
             "settlement_rate_source": "mid",
             "cost_method": "wavg",
+            "return_method": "cumulative",
             # None = 从未配置过（不是「空范围」），前端据此走引导态
             "investment_group_ids": None,
             "investment_include_ungrouped": False,

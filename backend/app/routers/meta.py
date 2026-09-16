@@ -14,6 +14,7 @@ from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
 from ..domain.cost_basis import DEFAULT_METHOD, METHODS
+from ..modules.investment.domain.returns import DEFAULT_RETURN_METHOD, RETURN_METHODS
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
 from ..modules.personal.domain import catalog as personal_catalog
@@ -72,6 +73,11 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
             for key, meta in METHODS.items()
         ],
         "defaultCostMethod": DEFAULT_METHOD,
+        "returnMethods": [
+            {"v": key, "lbl": meta["lbl"], "desc": meta["desc"]}
+            for key, meta in RETURN_METHODS.items()
+        ],
+        "defaultReturnMethod": DEFAULT_RETURN_METHOD,
         "currencies": [
             {"code": c.code, "name": c.name, "symbol": c.symbol, "kind": c.kind}
             for c in repos.currencies.list()

@@ -59,6 +59,7 @@ TxType = Literal["expense", "income", "transfer", "exchange", "buy", "sell"]
 InstrumentKindCode = Annotated[str, Field(min_length=1, max_length=16)]
 #: 持仓成本结转方法（须与 ``domain.cost_basis.METHODS`` 的键一致）
 CostMethod = Literal["wavg", "fifo"]
+ReturnMethod = Literal["cumulative", "xirr", "twr"]
 Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
@@ -450,6 +451,8 @@ class SettingsPatch(PatchModel):
     settlement_rate_source: str | None = Field(default=None, max_length=16)
     #: 持仓成本结转方法；改动会触发分录重建（历史卖出的结转成本随之重算）
     cost_method: CostMethod | None = None
+    #: 收益率计算方法；切换不影响账本数据，只影响投资页收益率统计的展示口径
+    return_method: ReturnMethod | None = None
     #: 纳入投资模块（``modules/investment``）的账户分组 id 列表。**三态**：
     #: 不传该字段 = 不改；``[]`` = 明确配置为「什么都不纳入」；``[...]`` = 正常范围。
     #: 服务端逐个校验 id 确实存在 —— 否则会存下一批指向已删分组的幽灵 id，

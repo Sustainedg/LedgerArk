@@ -18,7 +18,7 @@ import { API } from '../../core/api.js';
 import { $, $$, escapeHtml } from '../../core/dom.js';
 import { handleError } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
-import { DB } from '../../core/store.js';
+import { DB, META } from '../../core/store.js';
 
 /** 每个分组下有多少个资金账户 —— 让用户知道勾下去会带进来什么。 */
 function groupAccountCount(groupId) {
@@ -34,7 +34,27 @@ export async function mountSetInvestment(body) {
   const ids = configured ? picked : [];
   const stale = ids.filter(id => !groups.some(g => g.id === id));
 
+  const returnMethod = (DB.settings || {}).returnMethod || 'cumulative';
+  const returnMethods = (META && META.returnMethods) || [
+    { v: 'cumulative', lbl: '累计口径（净值法）', desc: '总收益 ÷ 总投入，不考虑资金进出时点' },
+    { v: 'xirr', lbl: '内部收益率（IRR）', desc: '考虑资金进出时点的年化收益率' },
+    { v: 'twr', lbl: '时间加权（TWR）', desc: 'Modified Dietz 近似，剔除大额出入金时点的影响' },
+  ];
+
   body.innerHTML = `
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-weight:700;margin-bottom:6px">收益率计算方式</div>
+      <div class="muted small" style="margin-bottom:12px">
+        选择投资页「收益率统计」标签的计算口径。切换不影响账本数据，只改变收益率的展示方式。
+      </div>
+      <select class="select" data-return-method>
+        ${returnMethods.map(m => `<option value="${escapeHtml(m.v)}" ${m.v === returnMethod ? 'selected' : ''}>${escapeHtml(m.lbl)}</option>`).join('')}
+      </select>
+      <div class="muted small" style="margin-top:8px">
+        ${escapeHtml((returnMethods.find(m => m.v === returnMethod) || {}).desc || '')}
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:6px">投资范围</div>
       <div class="muted small" style="margin-bottom:12px">
@@ -82,6 +102,11 @@ export async function mountSetInvestment(body) {
   $$('#inv-groups input[type=checkbox]', body).forEach(cb => {
     cb.addEventListener('change', () => save(collect(body), body));
   });
+
+  const methodSelect = $('select[data-return-method]', body);
+  if (methodSelect) {
+    methodSelect.addEventListener('change', () => saveReturnMethod(methodSelect.value));
+  }
 }
 
 function collect(body) {
@@ -93,6 +118,15 @@ function collect(body) {
 async function save(ids) {
   try {
     await API.updateSettings({ investmentGroupIds: ids });
+    await reload();
+  } catch (err) {
+    handleError(err);
+  }
+}
+
+async function saveReturnMethod(method) {
+  try {
+    await API.updateSettings({ returnMethod: method });
     await reload();
   } catch (err) {
     handleError(err);

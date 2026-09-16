@@ -27,15 +27,16 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
-from ....domain.balances import is_holding_account, net_worth_value
+from ....domain.balances import is_holding_account, net_worth_value, security_value
 from ....domain.hierarchy import leaf_ids
 from ....domain.money import from_minor, from_qty_minor
 from ....repositories.repos import Repositories
 from ....services import balances as balances_service
+from ....services import fx as fx_service
 from ....services import fx_pnl
 from ....services import positions as positions_service
 from ....services.asset_mix import build_asset_groups
-from ..domain.returns import classify_flows, summarize_returns
+from ..domain.returns import classify_flows, summarize_returns, build_cashflows, normalize_return_method
 from ..domain.scope import resolve_scope
 
 ZERO = Decimal("0")
@@ -235,6 +236,7 @@ def build_investment(repos: Repositories) -> dict:
         if tx is not None and (tx.account_id in in_ids or tx.to_account_id in in_ids):
             gl_fx += amount
 
+    cashflows = build_cashflows(txs, scope.account_ids, holding_ids)
     returns = summarize_returns(
         contributed=flows["contributed"],
         withdrawn=flows["withdrawn"],
@@ -245,6 +247,20 @@ def build_investment(repos: Repositories) -> dict:
         income=flows["income"],
         expense=flows["expense"],
         gl_fx=gl_fx,
+        return_method=normalize_return_method(setting.return_method),
+        cashflows=cashflows,
+        end_date=dt.date.today(),
+        #: 净值曲线采样点（供收益率统计页的图表）
+        series=build_value_series(
+            repos=repos,
+            accounts=accounts,
+            txs=txs,
+            scope=scope,
+            holding_ids=holding_ids,
+            cashflows=cashflows,
+            base_currency=base_currency,
+            end_date=dt.date.today(),
+        ),
     )
 
     # ---- 已实现损益：按标的聚合 + 逐笔卖出明细 ----
@@ -345,3 +361,114 @@ def build_investment(repos: Repositories) -> dict:
             "unpricedInstruments": pos["unpricedInstruments"],
         },
     }
+
+# ------------------------------------------------------------------
+# 净值曲线采样（收益率统计页图表的数据源）
+# ------------------------------------------------------------------
+#: 净值曲线最多采样多少个点（再多会压扁 X 轴、让曲线失去可读性）
+_SERIES_MAX_POINTS = 120
+
+
+def _sample_dates(
+    cashflows: list[tuple[dt.date, Decimal]],
+    end_date: dt.date,
+) -> list[dt.date]:
+    """采样日期 = 现金流发生日 ∪ 每月月末 ∪ 今天，升序去重，超上限均匀抽稀。"""
+    days = {d for d, _ in cashflows}
+    if days:
+        start = min(days)
+        cursor = start.replace(day=1)
+        while cursor <= end_date:
+            if cursor.month == 12:
+                month_end = cursor.replace(year=cursor.year + 1, month=1) - dt.timedelta(days=1)
+            else:
+                month_end = cursor.replace(month=cursor.month + 1) - dt.timedelta(days=1)
+            if start <= month_end <= end_date:
+                days.add(month_end)
+            cursor = month_end + dt.timedelta(days=1)
+    days.add(end_date)
+    ordered = sorted(days)
+
+    if len(ordered) > _SERIES_MAX_POINTS:
+        step = len(ordered) / _SERIES_MAX_POINTS
+        ordered = [ordered[int(i * step)] for i in range(_SERIES_MAX_POINTS)]
+        if ordered[-1] != end_date:
+            ordered[-1] = end_date
+    return ordered
+
+
+def _portfolio_value_at(
+    repos: Repositories,
+    accounts: list,
+    txs: list,
+    account_ids: frozenset[str],
+    holding_ids: frozenset[str],
+    codes: frozenset[str],
+    day: dt.date,
+) -> Decimal:
+    """截至某日的投资组合价值（本位币）= 范围内现金 + 范围内持仓市值。
+
+    现金按「当日/最近中间价」折本位；持仓按「当日/最近单价 × 数量」估值，
+    缺失行情的证券回退持仓成本均价 —— 与 ``valuation_price_map`` 同一条取价链。
+    """
+    cut = [t for t in txs if t.date <= day]
+    _, balances = balances_service.account_balances(
+        repos, up_to=day, accounts=accounts, transactions=cut
+    )
+
+    rates = {c.code: fx_service.mid_rate_micro(repos, c.code, day)
+             for c in repos.currencies.list()}
+    for code, price in balances_service.cost_price_map(
+        repos, accounts=accounts, transactions=cut
+    ).items():
+        if int(rates.get(code, 0)) == balances_service.DEFAULT_RATE_MICRO:
+            rates[code] = price
+
+    account_by_id = {a.id: a for a in accounts}
+    total = ZERO
+    for acc_id in account_ids:
+        acc = account_by_id.get(acc_id)
+        if acc is None:
+            continue
+        total += net_worth_value(
+            acc.currency, int(balances.get(acc_id, 0)),
+            rates.get(acc.currency, balances_service.DEFAULT_RATE_MICRO),
+            codes,
+        )
+    for acc_id in holding_ids:
+        acc = account_by_id.get(acc_id)
+        if acc is None:
+            continue
+        total += security_value(
+            int(balances.get(acc_id, 0)),
+            rates.get(acc.currency, balances_service.DEFAULT_RATE_MICRO),
+        )
+    return total
+
+
+def build_value_series(
+    *,
+    repos: Repositories,
+    accounts: list,
+    txs: list,
+    scope,
+    holding_ids: frozenset[str],
+    cashflows: list[tuple[dt.date, Decimal]],
+    base_currency: str,
+    end_date: dt.date,
+) -> list[dict]:
+    """投资组合历史净值采样点：``[{date, value}, ...]``（值已折本位币）。
+
+    采样日 = 外部现金流发生日 ∪ 每月月末 ∪ 今天。每个采样日按
+    :func:`_portfolio_value_at` 回放估值 —— 与当前时点的口径一致
+    （现金中间价折算 + 持仓按单价估值、缺行情用成本均价兜底）。
+    """
+    codes = balances_service.security_codes(repos)
+    return [
+        {"date": day.isoformat(),
+         "value": float(_portfolio_value_at(
+             repos, accounts, txs,
+             scope.account_ids, holding_ids, codes, day,
+         ))}
+        for day in _sample_dates(cashflows, end_date)
+    ]
