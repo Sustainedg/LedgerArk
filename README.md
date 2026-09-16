@@ -161,7 +161,7 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 51 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（128 行）
-│   │   ├── actions.js      动作表（72 条）
+│   │   ├── actions.js      动作表（73 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，207 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
