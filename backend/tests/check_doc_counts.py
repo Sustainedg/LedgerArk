@@ -183,32 +183,32 @@ def doc_single(rel: str, pattern: str, label: str):
 
 CHECKS = [
     # (标题, 期望值, 代码事实, 文档声明)
-    ("接口路径数", 56, None,
+    ("接口路径数", 57, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 81, None,
+    ("接口操作数", 82, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
-    ("后端冒烟断言数", 651, None,
+    ("后端冒烟断言数", 672, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
-    ("前端 e2e 断言数", 135, None,
+    ("前端 e2e 断言数", 165, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
 
-    ("前端 js 模块数（frontend）", 42, truth_js_modules,
+    ("前端 js 模块数（frontend）", 43, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 42, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 43, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 42, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 43, truth_js_modules,
      doc_single("docs/说明文档/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 65, truth_actions,
+    ("动作表条目数（根 README）", 69, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 65, truth_actions,
+    ("动作表条目数（frontend）", 69, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
-    ("store 可变全局数", 22, truth_store_globals,
+    ("store 可变全局数", 24, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "可变全局数")),
-    ("store 可变容器数", 8, truth_store_containers,
+    ("store 可变容器数", 7, truth_store_containers,
      doc_single("frontend/README.md", r"个可变全局 \+ (\d+) 个可变容器", "可变容器数")),
-    ("store setter 数", 20, truth_store_setters,
+    ("store setter 数", 22, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter\*\*", "setter 数")),
 
     ("数据表数", 14, truth_tables,
@@ -218,7 +218,7 @@ CHECKS = [
     ("仓储数", 13, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"(\d+) 个具体仓储", "仓储数")),
 
-    ("get_singleton 调用点", 20, truth_get_singleton,
+    ("get_singleton 调用点", 21, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"全项目 \*\*(\d+) 处调用\*\*",
                 "get_singleton 调用点")),
     ("parse_date 调用点", 9, truth_parse_date,
@@ -261,8 +261,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 56, f"实测 {paths}，文档写 56")
-    check("OpenAPI 操作数", ops == 81, f"实测 {ops}，文档写 81")
+    check("OpenAPI 路径数", paths == 57, f"实测 {paths}，文档写 57")
+    check("OpenAPI 操作数", ops == 82, f"实测 {ops}，文档写 82")
 
 
 def main() -> None:

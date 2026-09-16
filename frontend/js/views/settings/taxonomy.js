@@ -6,6 +6,31 @@ import { $$, escapeHtml, num } from '../../core/dom.js';
 import { handleError } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
 import { DB, isAccountRow } from '../../core/store.js';
+import { accountSubtree } from '../../ui/form-controls.js';
+
+/* 一张「分类树」卡片：收入或支出某一棵，按 depth 缩进成树形，每个节点带
+   加子分类 / 编辑 / 删除。根科目本身不渲染（它是这棵树的树干，由卡片标题代表）。 */
+function catTreeCard(nature, title, fallbackIcon) {
+  const nodes = accountSubtree(nature).filter(n => n.depth >= 1);
+  const rows = nodes.length ? nodes.map(n => `
+    <div class="cat-node" style="padding-left:${10 + (n.depth - 1) * 18}px">
+      <span class="cat-ic">${escapeHtml(n.icon || fallbackIcon)}</span>
+      <span class="cat-name">${escapeHtml(n.name)}</span>
+      ${n.usageCount ? `<span class="badge muted">${n.usageCount} 笔</span>` : ''}
+      <span class="cat-acts">
+        <button class="iconbtn" data-act="add-cat-child" data-id="${n.id}" title="加子分类">＋</button>
+        <button class="iconbtn" data-act="edit-cat" data-id="${n.id}" title="编辑">✎</button>
+        <button class="iconbtn" data-act="del-cat" data-id="${n.id}" title="删除">🗑</button>
+      </span>
+    </div>`).join('')
+    : '<div class="muted small" style="padding:10px 12px">还没有分类，点上方「+ 添加顶层」新建第一个。</div>';
+  return `
+    <div class="card">
+      <div class="card-h"><h3>${title}分类</h3>
+        <button class="btn sm" data-act="add-cat" data-nature="${nature}">+ 添加顶层</button></div>
+      <div class="cat-tree">${rows}</div>
+    </div>`;
+}
 
 export function mountSetTaxonomy(body) {
   body.innerHTML = `
@@ -50,7 +75,12 @@ export function mountSetTaxonomy(body) {
             <td><button class="iconbtn" data-act="edit-group" data-id="${g.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button> <button class="iconbtn" data-act="del-group" data-id="${g.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>
           </tr>`;
   }).join('')}</tbody>
-      </table></div>
+        </table></div>
+    </div>
+
+    <div class="grid grid-2" style="margin-top:14px">
+      ${catTreeCard('income', '收入', '💰')}
+      ${catTreeCard('expense', '支出', '🧾')}
     </div>
   `;
 

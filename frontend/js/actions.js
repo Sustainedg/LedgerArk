@@ -22,7 +22,7 @@ import {
     TXPAGE,
     TX_FILTER,
     TX_SEL,
-    pickWalletCurrency,
+    accById,
   } from './core/store.js';
 import { applyAccent, applyTheme } from './core/theme.js';
 import { openAccountForm } from './forms/account.js';
@@ -31,6 +31,7 @@ import { openInstrumentForm, openInstrumentKindForm } from './forms/instrument.j
 import { openGroupForm, openPartyForm, openTagForm } from './forms/taxonomy.js';
 import { openTxForm } from './forms/tx-form.js';
 import { syncSelUi } from './ui/selection.js';
+import { openAccountDetail } from './views/account.js';
 import { openCompleteReconDialog, openFirstDiffBoard, openReconBoard } from './views/recon.js';
 import { openClosingSheet } from './views/settings/closing.js';
 import { dbLabel, openDbPurgeDialog, openDbSwitchDialog } from './views/settings/database.js';
@@ -51,6 +52,11 @@ import { txFilterBody } from './views/tx.js';
  * 每次点击重建这张表只是几百个闭包，代价可以忽略；换来的是 handler 里
  * 能直接闭包捕获 id / guard / wallpaperPatch，不必给每个 handler 传参。
  * ============================================================ */
+/* 某性质的根科目 id：分类树的「添加顶层」要挂到它下面。根科目由后端标记
+   metaData.root，前端据此定位，不硬编码五个根 id。 */
+const rootIdOfNature = nature =>
+  (DB.accounts.find(a => a.nature === nature && (a.metaData || {}).root) || {}).id || '';
+
 function buildActions(act, id, a, guard, wallpaperPatch) {
   const _h1 = async () => {
     const ids = a === 'trash-restore' ? [id] : [...TRASH_SEL];
@@ -74,12 +80,30 @@ function buildActions(act, id, a, guard, wallpaperPatch) {
     });
   };
   return {
-    'new-account': async () => openAccountForm(),
+    'new-account': async () => openAccountForm(null, { restrictTo: ['asset', 'liability', 'equity'] }),
     'edit-account': async () => openAccountForm(id),
-    /* 卡内切币种：只记下「这张卡当前看哪个币种」并重渲染，不碰后端 */
-    'wallet-cur': async () => {
-      pickWalletCurrency(id, act.dataset.cur);
-      requestRender();
+    /* ---------- 设置·分类与标签：收入 / 支出 树形管理 ---------- */
+    /* 收入 / 支出是「分类」不是「账户」，故在账户弹窗里不出现，全部收口到设置页的
+       树形管理。父节点在此打开的表单里已锁死性质，避免把一个支出子分类误改成资产。 */
+    'add-cat': async () => {
+      const nature = act.dataset.nature;            // 'income' | 'expense'
+      openAccountForm(null, { nature, parentId: rootIdOfNature(nature), restrictTo: [nature] });
+    },
+    'add-cat-child': async () => {
+      const node = accById(id);                     // 当前节点 = 父
+      if (!node) return;
+      openAccountForm(null, { nature: node.nature, parentId: id, restrictTo: [node.nature] });
+    },
+    'edit-cat': async () => {
+      const node = accById(id);
+      if (!node) return;
+      openAccountForm(id, { restrictTo: [node.nature] });
+    },
+    'del-cat': async () => {
+      const node = accById(id);
+      if (!node) return;
+      if (!confirm(`确定删除分类「${node.name}」？\n若它下面还有子分类，需先处理子分类（后端会拒绝删除带子项的科目）。`)) return;
+      return guard(async () => { await API.deleteAccount(id); await reload(); toast('已删除', 'success'); });
     },
     'del-account': async () => {
     if (!confirm('确定删除该账户？关联交易将一并被解除关联。')) return;
@@ -92,7 +116,10 @@ function buildActions(act, id, a, guard, wallpaperPatch) {
       toast(r.archived ? '已归档' : '已取消归档', 'success');
     });
     },
-    'acc-detail': async () => {
+    'acc-detail': async () => openAccountDetail(id),
+    /* 账户详情页 → 流水页（按该**科目**筛选）。账户页只给叶子，钱包母账户自己不装钱，
+       拿它的 id 去筛永远是 0 笔 —— 所以详情页里每个币种那一行各带自己的科目 id。 */
+    'acc-tx': async () => {
     TX_FILTER.accountId = id;
     TX_FILTER.page = 0;
     await navTo('tx');   // 连同筛选条件一起落到 #/tx?accountId=xxx，可直接分享
@@ -388,6 +415,17 @@ document.addEventListener('click', async e => {
     if (!plain) return;
     e.preventDefault();
     await navTo('settings', { tab: tab.dataset.setTab });
+    return;
+  }
+
+  // 整张账户卡可点进详情页。判据里的 `!closest('[data-act]')` 不能省：
+  // 卡内按钮（记一笔 / 对账 / 编辑…）都带 `data-act`，点它们只该走下面那条分支，
+  // 否则「点编辑」会同时打开编辑弹窗与详情页。
+  const card = e.target.closest('[data-acc-open]');
+  if (card && !e.target.closest('[data-act]')) {
+    if (!plain) return;
+    e.preventDefault();
+    await navTo('account', { account: { accountId: card.dataset.accOpen } });
     return;
   }
 

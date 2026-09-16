@@ -43,7 +43,7 @@
 
 ---
 
-## 接口总览（路径 56 条 / 操作 81 个）
+## 接口总览（路径 57 条 / 操作 82 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
@@ -88,6 +88,7 @@
 | GET | `/api/accounts/{id}` | 详情（含周期与使用统计；持仓科目也可按 id 取） |
 | GET | `/api/accounts/{id}/statement` | 指定日期的账面余额与账单周期 |
 | GET | `/api/accounts/{id}/recon-board` | **账户对账页**数据源（`on` 锚点日期，缺省今天）：周期 + 收支汇总 + 期初 / 期末余额 + 逐笔清单 + 本期对账记录 |
+| GET | `/api/accounts/{id}/overview` | **账户详情页**数据源（一次取齐整户画像）：余额构成（逐币种现金 + 经由本账户买入的持仓）+ 本期账单（逐币种）+ 最近流水 + 对账记录。钱包按**整户**取数 —— 传母账户 id 会得到它全部币种科目的合计 |
 | POST | `/api/accounts` | 新增（201） |
 | PATCH | `/api/accounts/{id}` | 修改 |
 | DELETE | `/api/accounts/{id}` | 删除（关联流水保留但解除关联）；**持仓科目 400** |

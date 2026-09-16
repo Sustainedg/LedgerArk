@@ -613,11 +613,14 @@ async def run(args) -> None:
                 initRows: Array.from(document.querySelectorAll('#ac-init-rows [data-init]')).map(i => i.dataset.init),
                 hasNewCur: !!document.querySelector('#nc-save'),
                 typeShown: document.querySelector('#ac-type-wrap').style.display !== 'none',
+                natures: Array.from(document.querySelectorAll('#ac-natures .pill')).map(p => p.textContent.trim()),
                 errs: (window.__feErrs||[]).slice(),
             })"""))
             check("「新增账户」弹出表单", form["open"])
             check("父科目下拉已经不存在（资产/负债账户的结构是固定的两层）",
                   not form["hasParent"])
+            check("账户弹窗只暴露资产/负债/权益三棵账户树（收入/支出已移入设置）",
+                  form["natures"] == ["资产", "负债", "权益"], str(form["natures"]))
             check("币种列出全量可选（可多选）", len(form["chips"]) >= 3, str(form["chips"]))
             check("默认选中基准币", form["active"] == ["CNY"], str(form["active"]))
             check("期初按币种分行", form["initRows"] == ["CNY"], str(form["initRows"]))
@@ -706,86 +709,265 @@ async def run(args) -> None:
                       str({k["currency"]: k["initialBalance"] for k in kids}))
                 check("母账户自身期初恒为 0", e2e_wallet["initialBalance"] == 0, e2e_wallet["initialBalance"])
 
-            # 列表层：一个账户一张卡，卡内切币种
+            # ---- 6b. 账户卡片：同一套骨架 + 整卡可点 ----
+            # 卡片不再「一种账户一种排法」：钱包 / 单币种 / 系统科目共用
+            # 「抬头 → 金额区 → 状态行 → 动作行」四段骨架，多币种只在金额区里
+            # 多长出几行币种明细。骨架一致才谈得上「横向比较」，也才是「协调」的定义。
             await visit(cdp, base, "#/accounts", "账户")
             await cdp.eval("window.__feErrs = [];")
             await asyncio.sleep(0.8)
-            card = json.loads(await cdp.eval("""(function(){
-                var card = Array.from(document.querySelectorAll('.acc-card'))
-                    .find(c => c.getAttribute('data-wallet'));
-                if (!card) return JSON.stringify({found:false});
-                var pills = Array.from(card.querySelectorAll('[data-act="wallet-cur"]'));
+            shape = json.loads(await cdp.eval("""(function(){
+                var all = Array.from(document.querySelectorAll('.acc-grid .acc-card'));
+                var nonsys = all.filter(c => !c.classList.contains('is-sys'));
+                var sys = all.filter(c => c.classList.contains('is-sys'));
+                var four = c => !!(c.querySelector(':scope > .acc-head')
+                    && c.querySelector(':scope > .acc-money')
+                    && c.querySelector(':scope > .acc-meta')
+                    && c.querySelector(':scope > .acc-foot'));
                 return JSON.stringify({
-                    found: true,
-                    name: card.querySelector('.name').textContent,
-                    pills: pills.map(p => p.dataset.cur),
-                    active: (card.querySelector('[data-act="wallet-cur"].active') || {}).dataset,
-                    total: card.querySelectorAll('.bal')[1].textContent,
+                    n: all.length,
+                    nonsys: nonsys.length,
+                    fourSeg: nonsys.filter(four).length,
+                    withTotal: nonsys.filter(c => c.querySelector('[data-acc-total]')).length,
+                    openable: nonsys.filter(c => c.hasAttribute('data-acc-open')).length,
+                    sysOpenable: sys.filter(c => c.hasAttribute('data-acc-open')).length,
+                    sysReadOnly: sys.length > 0 && sys.every(c => c.querySelector('.acc-foot.muted')),
+                    sysNoMeta: sys.every(c => !c.querySelector(':scope > .acc-meta')),
+                    oldPills: document.querySelectorAll('[data-act="wallet-cur"]').length,
+                    overflow: all.filter(c => c.scrollWidth > c.clientWidth + 1).length,
                     errs: (window.__feErrs||[]).slice(),
                 });
             })()"""))
-            check("账户页按钱包出卡", card["found"])
-            check("卡上有币种切换条", len(card.get("pills", [])) >= 1, str(card.get("pills")))
-            check("卡上给出整户折本位合计", bool(card.get("total")), str(card.get("total")))
+            check("账户页渲染出账户卡片", shape["n"] > 0, str(shape))
+            check("非系统卡都是同一套四段骨架", shape["fourSeg"] == shape["nonsys"], str(shape))
+            check("每张非系统卡都有一个主金额", shape["withTotal"] == shape["nonsys"], str(shape))
+            check("非系统卡整卡可点（data-acc-open）", shape["openable"] == shape["nonsys"], str(shape))
+            check("系统科目卡不可点（没有可看的详情）", shape["sysOpenable"] == 0, str(shape))
+            check("系统科目卡的动作行是只读说明", shape["sysReadOnly"], str(shape))
+            check("卡上不再有「币种切换条」（改为一次列全币种）", shape["oldPills"] == 0, str(shape))
+            check("卡片内容不横向溢出", shape["overflow"] == 0, str(shape))
+            check("账户卡片渲染无 JS 异常", not shape["errs"], str(shape["errs"][:2]))
 
-            multi = json.loads(await cdp.eval("""(function(){
-                var card = Array.from(document.querySelectorAll('.acc-card'))
-                    .find(c => c.querySelectorAll('[data-act="wallet-cur"]').length > 1);
-                return JSON.stringify(card ? {id: card.getAttribute('data-wallet'), found:true} : {found:false});
+            # 「协调」是可以断言的：同一行的卡必须等高。
+            # 卡内高度由内容决定（多币种多几行），**行与行之间可以不齐**，
+            # 但同一行参差不齐就是排版事故 —— 靠 grid 的 align-items:stretch 兜住。
+            rows = json.loads(await cdp.eval("""(function(){
+                var out = [];
+                document.querySelectorAll('.acc-grid').forEach(function(g){
+                    var byTop = {};
+                    Array.from(g.children).forEach(function(c){
+                        var r = c.getBoundingClientRect();
+                        var k = Math.round(r.top);
+                        (byTop[k] = byTop[k] || []).push(Math.round(r.height));
+                    });
+                    Object.keys(byTop).forEach(function(k){
+                        var hs = byTop[k];
+                        if (hs.length > 1) out.push({hs: hs, ok: new Set(hs).size === 1});
+                    });
+                });
+                return JSON.stringify({rows: out.length, ragged: out.filter(r => !r.ok)});
             })()"""))
-            check("多币种账户确实有一张卡带多个币种", multi["found"])
-            if multi["found"]:
-                await cdp.eval(f"""(function(){{
-                    var card = document.querySelector('.acc-card[data-wallet="{multi['id']}"]');
-                    var pills = card.querySelectorAll('[data-act="wallet-cur"]');
-                    pills[pills.length - 1].click();
-                }})()""")
-                await asyncio.sleep(0.8)
-                after = json.loads(await cdp.eval(f"""(function(){{
-                    var card = document.querySelector('.acc-card[data-wallet="{multi['id']}"]');
-                    return JSON.stringify({{
-                        active: (card.querySelector('[data-act="wallet-cur"].active') || {{}}).dataset.cur,
-                        errs: (window.__feErrs||[]).slice(),
-                    }});
-                }})()"""))
-                check("点第二个币种就把卡片切过去了", bool(after.get("active")), str(after))
-                check("切币种无 JS 异常", not after.get("errs"), str(after.get("errs")[:2]))
+            check(f"同一行卡片等高（{rows['rows']} 行）", not rows["ragged"], str(rows["ragged"][:3]))
 
-            # 同一张表单还要能建收支分类 —— 性质由弹窗里的五个 tab 决定
+            wallet_card = json.loads(await cdp.eval("""(function(){
+                var c = Array.from(document.querySelectorAll('.acc-card[data-wallet]'))
+                    .find(x => x.querySelectorAll('.acc-legs .leg').length > 1);
+                if (!c) return JSON.stringify({found:false});
+                return JSON.stringify({
+                    found: true,
+                    id: c.getAttribute('data-wallet'),
+                    name: c.querySelector('.name').textContent,
+                    legs: Array.from(c.querySelectorAll('.acc-legs .leg .leg-cur')).map(e => e.textContent),
+                    total: (c.querySelector('[data-acc-total]') || {}).textContent || '',
+                });
+            })()"""))
+            check("多币种账户一张卡一次列全币种", wallet_card["found"], str(wallet_card))
+            check("卡上给出整户折本位合计", bool(wallet_card.get("total")), str(wallet_card))
+
+            # 给测试钱包补一笔流水：详情页「本期账单 / 最近流水」里的「查看 →」入口
+            # 只在某币种有流水时才渲染，空钱包点进去看不到去流水页的入口是正常现象，
+            # 这里补一笔好让那条「给出去流水页的入口」断言真的能验到。
+            _, acc_rows2 = http_json("GET", f"{base}/api/accounts")
+            wallet2 = next((w for w in acc_rows2
+                            if (w.get("metaData") or {}).get("wallet") and w["name"] == "E2E双币账户"), None)
+            cny_leaf = None
+            if wallet2:
+                leaves = [a for a in acc_rows2
+                          if a.get("parentId") == wallet2["id"] and a.get("currency") == "CNY"]
+                cny_leaf = leaves[0]["id"] if leaves else None
+            if cny_leaf:
+                st, body = http_json("POST", f"{base}/api/transactions", body={
+                    "date": "2026-09-10", "type": "expense", "accountId": cny_leaf,
+                    "amount": 50, "currency": "CNY", "category": "exp_other",
+                })
+                check("为测试钱包补一笔流水（让详情页出现去流水页的入口）", st == 201, f"{st} {body}")
+                await asyncio.sleep(1.0)
+                await cdp.eval("window.__feErrs = [];")
+
+            # ---- 6c. 点卡片 → 该账户的完整页面 ----
+            # 卡片是「入口」，详情页才是「答案」：资产构成 / 本期账单 / 最近流水 / 对账记录。
+            if wallet_card.get("found"):
+                await cdp.eval(f"""document.querySelector(
+                    '.acc-card[data-acc-open="{wallet_card['id']}"]').click()""")
+                await asyncio.sleep(2.2)
+                detail = json.loads(await cdp.eval("""(function(){
+                    var h3 = Array.from(document.querySelectorAll('h3')).map(x => x.textContent.trim());
+                    var t = document.body.innerText;
+                    return JSON.stringify({
+                        hash: location.hash,
+                        title: document.title,
+                        h3: h3,
+                        kpis: document.querySelectorAll('.grid-4 .kpi').length,
+                        rows: document.querySelectorAll('.asset-table tbody tr').length,
+                        legs: document.querySelectorAll('.asset-table tbody tr').length,
+                        hasCycleLink: !!document.querySelector('[data-act="acc-tx"]'),
+                        errs: (window.__feErrs||[]).slice(),
+                    });
+                })()"""))
+                want = f"#/account/{wallet_card['id']}"
+                check("点卡片进入该账户的详情页", detail["hash"] == want, f"{detail['hash']} ≠ {want}")
+                check("详情页标题是「账户详情」", "账户详情" in detail.get("title", ""), detail.get("title"))
+                check("详情页有四个 KPI 卡", detail["kpis"] == 4, str(detail["kpis"]))
+                check("详情页列出「资产构成」",
+                      any(x in detail.get("h3", []) for x in ("资产构成", "欠款构成")), str(detail["h3"]))
+                check("详情页列出「本期账单」",
+                      any("本期账单" in x for x in detail.get("h3", [])), str(detail["h3"]))
+                check("详情页列出「最近流水」", "最近流水" in detail.get("h3", []), str(detail["h3"]))
+                check("资产构成逐币种列出现金",
+                      detail["rows"] >= len(wallet_card.get("legs", [])) >= 2,
+                      f"rows={detail['rows']} legs={wallet_card.get('legs')}")
+                check("详情页渲染无 JS 异常", not detail["errs"], str(detail["errs"][:2]))
+
+                # 深链可复现：直接刷详情页（不经过点击）也要能出同一页
+                again = await visit(cdp, base, f"#/account/{wallet_card['id']}", "账户详情")
+                check("详情页深链可复现（刷新不丢）", "账户详情" in again.get("title", ""), again.get("title"))
+                check("详情页深链无 JS 异常", not again.get("errs"), str(again.get("errs", [])[:2]))
+
+                # 「本期账单」每行的「查看 →」只在**该币种本期真有流水**时才出现 ——
+                # 刚建的空账户上没有它是正常的，所以这一条必须挑一个真有流水的账户来验，
+                # 否则断言的是「空账户有没有按钮」，那就成了假测试。
+                _, live_raw = http_json("GET", base + "/api/transactions?limit=50")
+                live_tx = (live_raw.get("items") if isinstance(live_raw, dict) else live_raw) or []
+                live_acc = next((t.get("accountId") for t in live_tx
+                                 if t.get("type") in ("expense", "income") and t.get("accountId")), None)
+                check("演示数据里有带流水的账户（下面两条靠它）", bool(live_acc), str(live_tx[:1])[:160])
+                if live_acc:
+                    await visit(cdp, base, f"#/account/{live_acc}", "账户详情")
+                    link = json.loads(await cdp.eval("""JSON.stringify({
+                        n: document.querySelectorAll('[data-act="acc-tx"]').length,
+                        id: ((document.querySelector('[data-act="acc-tx"]') || {}).dataset || {}).id || '',
+                        errs: (window.__feErrs||[]).slice(),
+                    })"""))
+                    check("有流水的账户，本期账单给出去流水页的入口",
+                          link["n"] >= 1 and link["id"] == live_acc, f"{live_acc} {link}")
+                    await cdp.eval("""document.querySelector('[data-act="acc-tx"]').click()""")
+                    await asyncio.sleep(2.0)
+                    jumped = json.loads(await cdp.eval(PROBE))
+                    check("点「查看 →」跳到流水页", "流水" in jumped.get("title", ""), jumped.get("title"))
+                    check("流水跳转无 JS 异常", not jumped.get("errs"), str(jumped.get("errs", [])[:2]))
+
+            # 账户弹窗只应暴露「资金账户」三棵树（资产/负债/权益），
+            # 收入/支出已整棵挪到「设置·分类与标签」，不应出现在这里。
+            await visit(cdp, base, "#/accounts", "账户")
+            await cdp.eval("window.__feErrs = [];")
             await cdp.eval("""(function(){
                 document.querySelector('#modal-root').innerHTML='';
-                import('/js/forms/account.js').then(m => m.openAccountForm(null, {nature:'expense'}));
+                document.querySelector('[data-act="new-account"]').click();
             })()""")
             await asyncio.sleep(1.2)
-            cat = json.loads(await cdp.eval("""JSON.stringify({
+            popup = json.loads(await cdp.eval("""JSON.stringify({
                 title: (document.querySelector('#modal-root .modal-h h3') || {}).textContent || '',
                 natures: Array.from(document.querySelectorAll('#ac-natures .pill')).map(p => p.textContent.trim()),
-                active: ((document.querySelector('#ac-natures .pill.active') || {}).textContent || '').trim(),
                 curShown: document.querySelector('#ac-cur-wrap').style.display !== 'none',
                 initShown: document.querySelector('#ac-init-wrap').style.display !== 'none',
-                typeShown: document.querySelector('#ac-type-wrap').style.display !== 'none',
-                cycleShown: document.querySelector('#ac-cycle-wrap').style.display !== 'none',
                 errs: (window.__feErrs||[]).slice(),
             })"""))
-            check("弹窗带齐五大性质 tab（资产 / 负债 / 权益 / 收入 / 支出）",
-                  cat["natures"] == ["资产", "负债", "权益", "收入", "支出"], str(cat["natures"]))
-            check("按调用方给的性质预选中 tab", cat["active"] == "支出", str(cat["active"]))
-            check("分类形态标题是「新增分类」", cat["title"] == "新增分类", cat["title"])
-            check("分类形态收起全部资金字段（币种 / 期初 / 类型 / 账单周期）",
-                  not (cat["curShown"] or cat["initShown"] or cat["typeShown"] or cat["cycleShown"]),
-                  str(cat))
-            check("切换表单形态无 JS 异常", not cat["errs"], str(cat["errs"][:2]))
+            check("账户弹窗只暴露资产/负债/权益三棵账户树（收入/支出已移入设置）",
+                  popup["natures"] == ["资产", "负债", "权益"], str(popup["natures"]))
+            check("账户弹窗不含「收入」tab", "收入" not in popup["natures"], str(popup["natures"]))
+            check("账户弹窗不含「支出」tab", "支出" not in popup["natures"], str(popup["natures"]))
+            check("账户弹窗标题是「新增账户」", popup["title"] == "新增账户", popup["title"])
+            check("账户弹窗默认展开资金字段（币种 / 期初）",
+                  popup["curShown"] and popup["initShown"], str(popup))
+            errsP = json.loads(await cdp.eval("JSON.stringify({errs:(window.__feErrs||[]).slice()})"))
+            check("打开账户弹窗无 JS 异常", not errsP["errs"], str(errsP["errs"][:2]))
+            await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
+
+            # 设置·分类与标签：收入/支出 树形管理（增 / 嵌套 / 删）
+            section("6a. 设置页分类树（收入/支出）")
+            await visit(cdp, base, "#/settings/taxonomy", "分类与标签")
+            await cdp.eval("window.__feErrs = [];")
+            await asyncio.sleep(1.0)
+            tree0 = json.loads(await cdp.eval("""JSON.stringify({
+                trees: document.querySelectorAll('.cat-tree').length,
+                expAdd: !!document.querySelector('[data-act="add-cat"][data-nature="expense"]'),
+                incAdd: !!document.querySelector('[data-act="add-cat"][data-nature="income"]'),
+                errs: (window.__feErrs||[]).slice(),
+            })"""))
+            check("分类与标签页出现两张分类树（收入/支出各一）", tree0["trees"] == 2, str(tree0["trees"]))
+            check("支出树有「添加顶层」入口", tree0["expAdd"])
+            check("收入树有「添加顶层」入口", tree0["incAdd"])
+            check("进入分类树无 JS 异常", not tree0["errs"], str(tree0["errs"][:2]))
+
+            # 在支出树加一个顶层分类
+            await cdp.eval("""(function(){
+                document.querySelector('#modal-root').innerHTML='';
+                document.querySelector('[data-act="add-cat"][data-nature="expense"]').click();
+            })()""")
+            await asyncio.sleep(1.0)
             await cdp.eval("""(function(){
                 var n = document.querySelector('#ac-name');
-                n.value = 'E2E外卖'; n.dispatchEvent(new Event('input', {bubbles:true}));
+                n.value = 'E2E树_父'; n.dispatchEvent(new Event('input', {bubbles:true}));
                 document.querySelector('#ac-save').click();
             })()""")
-            await asyncio.sleep(2.5)
-            _, meta2 = http_json("GET", f"{base}/api/meta")
-            names2 = [c["lbl"] for c in meta2["categories"]["expense"]]
-            check("保存后成为支出树的正式分类", "E2E外卖" in names2, str(names2[:8]))
-            errs2 = json.loads(await cdp.eval("JSON.stringify({errs:(window.__feErrs||[]).slice()})"))
-            check("保存全流程无 JS 异常", not errs2["errs"], str(errs2["errs"][:2]))
+            await asyncio.sleep(2.2)
+            _, meta_a = http_json("GET", f"{base}/api/meta")
+            names_a = [c["lbl"] for c in meta_a["categories"]["expense"]]
+            check("顶层支出分类已建进支出树", "E2E树_父" in names_a, str(names_a[:8]))
+
+            # 在它下面加一个子分类（验证嵌套）
+            await cdp.eval("""(function(){
+                document.querySelector('#modal-root').innerHTML='';
+                var btn = Array.from(document.querySelectorAll('[data-act="add-cat-child"]'))
+                  .find(b => (b.closest('.cat-node')||{}).textContent.includes('E2E树_父'));
+                if (btn) btn.click();
+            })()""")
+            await asyncio.sleep(1.0)
+            await cdp.eval("""(function(){
+                var n = document.querySelector('#ac-name');
+                n.value = 'E2E树_子'; n.dispatchEvent(new Event('input', {bubbles:true}));
+                document.querySelector('#ac-save').click();
+            })()""")
+            await asyncio.sleep(2.2)
+            _, meta_b = http_json("GET", f"{base}/api/meta")
+            names_b = [c["lbl"] for c in meta_b["categories"]["expense"]]
+            check("子分类也挂进支出树（支持嵌套）", "E2E树_子" in names_b, str(names_b[:8]))
+
+            # 删子分类（无子项，应成功）。e2e 用的是裸 CDP，没有对话框自动处理，
+            # 这里在点击前把 window.confirm 改成直接返回 true，避免页面卡在原生确认框。
+            await cdp.eval("""(function(){
+                window.confirm = () => true;
+                var node = Array.from(document.querySelectorAll('.cat-node'))
+                  .find(n => n.textContent.includes('E2E树_子'));
+                if (node) node.querySelector('[data-act="del-cat"]').click();
+            })()""")
+            await asyncio.sleep(2.2)
+            _, meta_c = http_json("GET", f"{base}/api/meta")
+            names_c = [c["lbl"] for c in meta_c["categories"]["expense"]]
+            check("删除子分类后它从树上消失", "E2E树_子" not in names_c, str(names_c[:8]))
+            check("父分类仍在（未被误删）", "E2E树_父" in names_c, str(names_c[:8]))
+
+            # 删父分类（此时已无子项，应成功）
+            await cdp.eval("""(function(){
+                window.confirm = () => true;
+                var node = Array.from(document.querySelectorAll('.cat-node'))
+                  .find(n => n.textContent.includes('E2E树_父'));
+                if (node) node.querySelector('[data-act="del-cat"]').click();
+            })()""")
+            await asyncio.sleep(2.2)
+            _, meta_d = http_json("GET", f"{base}/api/meta")
+            names_d = [c["lbl"] for c in meta_d["categories"]["expense"]]
+            check("删除父分类后整棵子树清空", not any(x.startswith("E2E") for x in names_d), str(names_d[:8]))
 
             # 关掉弹窗，避免影响收尾
             await cdp.eval("document.querySelector('#modal-root').innerHTML='';")

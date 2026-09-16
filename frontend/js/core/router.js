@@ -7,6 +7,7 @@ import { PERIODS, SETTINGS_TABS, isView, pickOne } from '../core/catalog.js';
 import { handleError } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import {
+    ACCOUNT_CTX,
     FX_FILTER,
     JR_FILTER,
     RECON_CTX,
@@ -16,11 +17,12 @@ import {
     STAT_FILTER,
     TX_FILTER,
     currentView,
+    setACCOUNT_CTX,
     setCurrentView,
     setRECON_CTX,
     setROUTE_HASH,
     setSET_TAB,
-  } from '../core/store.js';
+} from '../core/store.js';
 
 
 export function resetTxFilter() {
@@ -61,6 +63,16 @@ export const VIEW_ROUTES = {
     },
     decode: ({ q, seg }) => {
       setRECON_CTX({ accountId: decodeURIComponent(seg[1] || ''), on: q.get('on') || '' });
+    },
+  },
+  /* 账户详情：整卡可点进去的那一页。**没有查询参数** —— 详情页上不做筛选，
+     要看某一段流水由流水页（#/tx?accountId=…）承担，两个页面各司其职。 */
+  account: {
+    encode: ({ seg }) => {
+      if (ACCOUNT_CTX.accountId) seg.push(encodeURIComponent(ACCOUNT_CTX.accountId));
+    },
+    decode: ({ seg }) => {
+      setACCOUNT_CTX({ accountId: decodeURIComponent(seg[1] || '') });
     },
   },
   tx: {
@@ -167,6 +179,7 @@ export async function navTo(view, opts = {}) {
     setRECON_CTX({ accountId: '', on: '', ...opts.recon });
     RECON_SEL.clear();
   }
+  if (opts.account) setACCOUNT_CTX({ accountId: '', ...opts.account });
   syncRoute(!!opts.replace);
   await requestRender();
 }

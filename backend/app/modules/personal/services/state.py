@@ -9,9 +9,16 @@ import datetime as dt
 from decimal import Decimal
 from typing import Sequence
 
-from ....domain.balances import compute_net_worth, is_liability_nature
+from ....domain.balances import (
+    BUY,
+    SELL,
+    compute_net_worth,
+    is_holding_account,
+    is_liability_nature,
+    is_wallet_account,
+)
 from ....domain.cycles import cycle_of, next_cycle, previous_cycle, resolve_period
-from ....domain.money import from_minor
+from ....domain.money import from_micro, from_minor, from_qty_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import balances as balances_service
@@ -102,6 +109,262 @@ def build_recon_board(repos: Repositories, account_id: str,
         },
         "items": _attach_fx(rows, fx_pnl.by_source(repos)),
         "reconciliation": S.reconciliation_out(current) if current else None,
+    }
+
+
+# ------------------------------------------------------------------
+# 账户详情页（一个账户的完整画像）
+# ------------------------------------------------------------------
+def account_scope(accounts: Sequence, account) -> list:
+    """这个「账户」在账面上覆盖的**一整套科目**。
+
+    多币种钱包在库里是 N 条科目、在界面上是**一个账户**，所以详情页的余额构成、
+    流水、账单周期都必须按整户取数 —— 只认母账户那条不装钱的壳，页面会白得像
+    新账户（余额 0、零笔流水），而这正是「卡上明明有钱」时最难解释的一种错。
+
+    非钱包（老账户 / 系统科目）就是它自己。
+    """
+    if is_wallet_account(account):
+        kids = [a for a in accounts if a.parent_id == account.id]
+        if kids:
+            return sorted(kids, key=lambda a: (int(a.sort or 0), a.currency))
+    return [account]
+
+
+def _scope_ids(scope: Sequence) -> frozenset[str]:
+    return frozenset(a.id for a in scope)
+
+
+def _traded_holdings(repos: Repositories, txs: Sequence, scope_ids: frozenset[str],
+                     accounts: Sequence, balances_minor, rates, codes) -> list[dict]:
+    """**经由本账户买卖**、且当前仍有数量的标的。
+
+    为什么按「资金腿」归集：持仓科目是**按标的**建的一条腿（一只票全账本只有一个），
+    它天然不属于任何单一资金账户，所以「这个账户里有没有股票」只能从流水反推 ——
+    买入的付款方 / 卖出的收款方就是这只标的与本账户之间那根真实的线
+    （``serializers.fund_account_id`` 是这条口径的唯一出口，别自己去猜
+    ``account_id`` 是资金腿还是数量腿）。
+
+    流水**只用来回答「哪些标的」**。数量与市值一律回到持仓科目上去取
+    （``账户余额`` → ``balances_service.account_value``，与持仓页同一出口）：
+    拿流水里的 ``qty`` 自己累加是第二套数量算法，一旦卖空补单 / 改过流水，
+    详情页就会与持仓页显示不同的股数，而且两边都不报错。
+
+    ``base`` 与 ``value`` 恒等：**证券单价隐含以本位币计价**（``domain.balances``
+    已注明），所以 ``数量 × 单价`` 出来就已经是本位币金额，**不能再乘一次汇率** ——
+    拿标的代码去查 ``rates`` 拿到的是「单价」不是「汇率」，乘进去就是 12000 → 144000。
+
+    只给**数量与市值**，不给成本与损益：成本按标的全账本结转（``domain.cost_basis``），
+    把它按账户切开就是第二套算法 —— 完整口径请去持仓页。
+    """
+    traded: dict[str, dict] = {}
+    for tx in txs:
+        if tx.type not in (BUY, SELL):
+            continue
+        if S.fund_account_id(tx) not in scope_ids:
+            continue
+        code = (tx.instrument or "").strip().upper()
+        if not code:
+            continue
+        row = traded.setdefault(code, {"lastDate": None, "count": 0})
+        row["count"] += 1
+        if tx.date and (row["lastDate"] is None or tx.date > row["lastDate"]):
+            row["lastDate"] = tx.date
+
+    #: 标的代码 → 承载它的持仓科目（按标的全账本唯一）
+    holding_acc = {
+        (a.currency or "").strip().upper(): a
+        for a in accounts if is_holding_account(a)
+    }
+    instruments = {c.code: c for c in repos.currencies.list()}
+    out: list[dict] = []
+    for code, row in traded.items():
+        acc = holding_acc.get(code)
+        if acc is None:
+            continue
+        qty_minor = int(balances_minor.get(acc.id, 0))
+        # 只列「现在还持有」的。已清仓的标的不进详情页的余额构成 ——
+        # 这一栏回答的是「这个账户里现在有什么」，历史盈亏归持仓页。
+        if qty_minor <= 0:
+            continue
+        meta = instruments.get(code)
+        out.append({
+            "code": code,
+            #: 承载这只持仓的科目 id，留作排查用（前端渲染不需要）
+            "accountId": acc.id,
+            "name": (meta.name if meta else code),
+            "symbol": (getattr(meta, "symbol", "") or "") if meta else "",
+            #: 标的类型代码（stock / fund / bond …）。**不叫 ``kind``** ——
+            #: 那一刻钟 ``assets`` 里的 ``kind`` 要用来区分「现金 / 持仓」这一层，
+            #: 两者同名会在拼装时静默互相覆盖。
+            "instrumentKind": (meta.kind if meta else ""),
+            "qty": from_qty_minor(qty_minor),
+            "price": from_micro(rates.get(code, balances_service.DEFAULT_RATE_MICRO)),
+            # 市值走唯一出口（数量 × 单价），已是本位币口径
+            "value": balances_service.account_value(acc, qty_minor, rates, codes),
+            "tradeCount": row["count"],
+            "lastTradeDate": row["lastDate"],
+        })
+    out.sort(key=lambda r: (-r["value"], r["code"]))
+    return out
+
+
+@_json_safe
+def build_account_overview(repos: Repositories, account_id: str,
+                           *, recent_limit: int = 20) -> dict:
+    """**账户详情页**的数据源：一个账户的完整画像，一次取齐。
+
+    页面要回答四件事，所以这里有四块：
+
+    ================  ==========================================================
+    余额构成          **整户**各币种的现金余额 + 经由本账户买入的持仓市值，
+                      两项都折本位币并给出占比 —— 「这个账户里到底有什么」
+    本期账单          按币种逐条给出期初 / 收入 / 支出 / 转账净额 / 期末，
+                      逐笔口径与对账页**同源**（``recon_domain.cycle_*``）
+    最近流水          整户最近 N 笔（含兑币的已实现汇兑损益）
+    对账记录          整户的历史对账（含所属周期），差异一眼可见
+    ================  ==========================================================
+
+    **币种分列而不是先折再合并**：「招行有人民币 + 港币」这件事，只有在各币种自己的
+    币种口径下才读得懂；把原币先折成本位币再相加，用户就再也对不上自己的银行账单。
+    折本位只在**合计**那一行出现（与账户卡片上那个「全币种折 CNY」同一个口径）。
+    """
+    accounts = repos.accounts.list()
+    account = repos.accounts.get_or_404(account_id, "账户")
+    scope = account_scope(accounts, account)
+    scope_ids = _scope_ids(scope)
+
+    txs = repos.transactions.list()
+    _, balances_minor = balances_service.account_balances(
+        repos, accounts=accounts, transactions=txs
+    )
+    rates = balances_service.valuation_price_map(repos, accounts=accounts, transactions=txs)
+    codes = balances_service.security_codes(repos)
+    base_currency = repos.settings.get_singleton().base_currency
+    currency_meta = {c.code: c for c in repos.currencies.list()}
+    is_liability = is_liability_nature(account.nature)
+
+    def to_base(amount: Decimal, code: str) -> Decimal:
+        """原币金额 → 本位币。汇率取估值唯一出口（与本位币相同则恒为 1）。"""
+        if code == base_currency:
+            return amount
+        return amount * from_micro(rates.get(code, balances_service.DEFAULT_RATE_MICRO))
+
+    # ---- 现金腿（整户，逐币种）----
+    cash_rows: list[dict] = []
+    for leaf in scope:
+        amount = balances_service.account_value(
+            leaf, balances_minor.get(leaf.id, 0), rates, codes
+        )
+        meta = currency_meta.get(leaf.currency)
+        cash_rows.append({
+            "kind": "cash",
+            "accountId": leaf.id,
+            "code": leaf.currency,
+            "name": (meta.name if meta else leaf.currency),
+            "symbol": (meta.symbol if meta else leaf.currency),
+            "amount": amount,
+            "base": to_base(amount, leaf.currency),
+            "isBase": leaf.currency == base_currency,
+        })
+
+    # ---- 持仓腿（经由本账户买入的标的）----
+    held = [] if account.is_system else _traded_holdings(
+        repos, txs, scope_ids, accounts, balances_minor, rates, codes
+    )
+    holding_rows = [{
+        "kind": "holding",
+        **h,
+        #: 证券单价隐含以本位币计价，``value`` 已经是本位币金额 ——
+        #: 这里**不折汇率**（拿标的代码查 ``rates`` 得到的是单价，不是汇率）。
+        "base": h["value"],
+    } for h in held]
+
+    cash_base = sum((r["base"] for r in cash_rows), Decimal("0"))
+    holdings_base = sum((r["base"] for r in holding_rows), Decimal("0"))
+    total_base = cash_base + holdings_base
+    denom = abs(total_base)
+    for row in (*cash_rows, *holding_rows):
+        row["share"] = (abs(row["base"]) / denom) if denom > 0 else Decimal("0")
+
+    # ---- 本期账单（逐币种；口径与对账页同源）----
+    today = dt.date.today()
+    cycle = cycle_of(account, today)
+    cycle_rows: list[dict] = []
+    for leaf in scope:
+        rows = recon_domain.cycle_rows(leaf, txs, cycle.start, cycle.end)
+        flows = recon_domain.cycle_flows(leaf, rows)
+        opening = balances_service.balance_of(
+            repos, leaf.id, up_to=cycle.start - dt.timedelta(days=1), transactions=txs
+        )
+        closing = balances_service.balance_of(
+            repos, leaf.id, up_to=cycle.end, transactions=txs
+        )
+        cycle_rows.append({
+            #: 这一行对应的**科目 id**（钱包就是某个币种科目）。流水页的账户筛选
+            #: 是逐科目（叶子）口径的，所以「看这个币种的流水」需要一个真实的科目 id，
+            #: 不能拿钱包母账户的 id 去筛 —— 母账户自己不装钱，筛出来永远是 0 笔。
+            "accountId": leaf.id,
+            "currency": leaf.currency,
+            "isBase": leaf.currency == base_currency,
+            "opening": from_minor(opening),
+            "closing": from_minor(closing),
+            "closingBase": to_base(from_minor(closing), leaf.currency),
+            "income": from_minor(flows["income_minor"]),
+            "expense": from_minor(flows["expense_minor"]),
+            "transferNet": from_minor(flows["transfer_net_minor"]),
+            "count": flows["count"],
+            "incomeCount": flows["income_count"],
+            "expenseCount": flows["expense_count"],
+            "reconciledCount": sum(1 for t in rows if t.reconciled_at is not None),
+        })
+    cycle_total = {
+        "openingBase": sum(
+            (to_base(r["opening"], r["currency"]) for r in cycle_rows), Decimal("0")
+        ),
+        "closingBase": sum((r["closingBase"] for r in cycle_rows), Decimal("0")),
+        "count": sum(r["count"] for r in cycle_rows),
+        "reconciledCount": sum(r["reconciledCount"] for r in cycle_rows),
+    }
+
+    # ---- 最近流水（整户，去重后按日期倒序）----
+    touched = [t for t in txs if t.account_id in scope_ids or t.to_account_id in scope_ids]
+    touched.sort(key=lambda t: (t.date, t.id), reverse=True)
+    recent = touched[:recent_limit]
+
+    # ---- 对账记录（整户）----
+    recon_rows = sorted(
+        (r for r in repos.reconciliations.list() if r.account_id in scope_ids),
+        key=lambda r: (r.date or dt.date.min, r.id), reverse=True,
+    )[:6]
+
+    return {
+        "account": S.account_out(account, balance=total_base),
+        "scope": [S.account_out(a) for a in scope],
+        "isWallet": is_wallet_account(account),
+        "isLiability": is_liability,
+        "isSystem": bool(account.is_system),
+        # 系统科目是分录对手方，没有银行 / 平台账单可对（与 recon-board 同一条判据）
+        "canReconcile": not account.is_system,
+        "baseCurrency": base_currency,
+        "totals": {
+            "totalBase": total_base,
+            "cashBase": cash_base,
+            "holdingsBase": holdings_base,
+            "currencyCount": len(cash_rows),
+            "holdingCount": len(holding_rows),
+            "transactionCount": len(touched),
+        },
+        "cash": cash_rows,
+        "holdings": holding_rows,
+        "assets": [*cash_rows, *holding_rows],
+        "cycle": {
+            **cycle.to_dict(),
+            "rows": cycle_rows,
+            "total": cycle_total,
+        },
+        "recentTransactions": _attach_fx(recent, fx_pnl.by_source(repos)),
+        "reconciliations": [S.reconciliation_out(r) for r in recon_rows],
     }
 
 

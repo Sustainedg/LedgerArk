@@ -94,7 +94,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 4575 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（42 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（43 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -102,7 +102,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [说明文档/前端架构.md](说明文档/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**135 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**165 项断言**；自起临时后端 + 临时库 + 独立端口）。
 
 ### 页面路由（hash 子链接）
 

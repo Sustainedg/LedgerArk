@@ -114,6 +114,20 @@ def recon_board(
     return personal_state.build_recon_board(repos, account_id, ref)
 
 
+@router.get("/{account_id}/overview", summary="账户详情页数据源（余额构成 + 本期账单 + 最近流水 + 对账记录）")
+def account_overview(
+    account_id: str,
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """**账户详情页**的一次性数据源：一个账户的完整画像。
+
+    与 ``/recon-board`` 的分工：那边只服务**对账这一个动作**（逐笔勾选 + 留结论），
+    这边服务**看一眼就懂**（这个账户里有多少钱、什么币种、有没有股票、最近花了什么）。
+    两者共用 ``recon_domain.cycle_*`` 与 ``balances_service``，不各自算一套。
+    """
+    return personal_state.build_account_overview(repos, account_id)
+
+
 @router.post("", status_code=201, summary="新增科目（账户 / 分类共用一张表）")
 def create_account(payload: AccountIn, repos: Repositories = Depends(get_repos)) -> dict:
     data = payload.model_dump(by_alias=False)

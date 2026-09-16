@@ -11,11 +11,13 @@ import { syncRoute, viewHref } from './core/router.js';
 import {
     DB,
     FX_FILTER,
+    ACCOUNT_CTX,
     RECON_CTX,
     SET_TAB,
     STAT_FILTER,
     accById,
     currentView,
+    setACCOUNT_OV,
     setCurrentView,
     setDASH,
     setFXPAGE,
@@ -25,7 +27,8 @@ import {
     setRECON_BOARD,
     setSTATS,
     setTXPAGE,
-  } from './core/store.js';
+} from './core/store.js';
+import { renderAccountDetail } from './views/account.js';
 import { renderAccounts } from './views/accounts.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderFx } from './views/fx.js';
@@ -115,6 +118,13 @@ export const VIEW_RENDERERS = {
       setRECONS(await API.reconciliations({ accountId: RECON_CTX.accountId }));
     },
     render: renderReconBoard,
+  },
+  account: {
+    // 同上：链接里的账户没了（或地址栏被手改成乱码）→ 退回账户页并改写地址
+    guard: () => !!(ACCOUNT_CTX.accountId && accById(ACCOUNT_CTX.accountId)),
+    fallback: 'accounts',
+    load: async () => setACCOUNT_OV(await API.accountOverview(ACCOUNT_CTX.accountId)),
+    render: renderAccountDetail,
   },
   installments: {
     load: async () => setINSTS(await API.installments()),

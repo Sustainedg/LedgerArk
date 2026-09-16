@@ -120,6 +120,9 @@ export const API = (() => {
     /* 账户对账页数据源：某账单周期的收支汇总 + 逐笔流水 + 核对状态。
        传 `on` 锚点日期看指定周期，不传就是「本期」（周期推算全在后端）。 */
     reconBoard: (id, params) => get(`/api/accounts/${id}/recon-board`, params),
+    /* 账户详情页数据源：整户的余额构成（逐币种现金 + 经由本账户买入的持仓）、
+       本期账单、最近流水、对账记录 —— 一次取齐，页面只负责画。 */
+    accountOverview: (id) => get(`/api/accounts/${id}/overview`),
     createAccount: (body) => post('/api/accounts', body),
     updateAccount: (id, body) => patch(`/api/accounts/${id}`, body),
     deleteAccount: (id) => del(`/api/accounts/${id}`),

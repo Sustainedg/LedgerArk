@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 42 模块 | SQLite ⇄ PostgreSQL | 后端 651 + 前端 135 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 43 模块 | SQLite ⇄ PostgreSQL | 后端 672 + 前端 165 断言 |
 
 <br>
 
@@ -152,11 +152,11 @@ LedgerArk/
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── css/
-│   ├── js/                 42 个模块，按 core / ui / views / forms 分层
+│   ├── js/                 43 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（124 行）
-│   │   ├── actions.js      动作表（65 条）
+│   │   ├── actions.js      动作表（69 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，135 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，165 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
@@ -195,7 +195,7 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 651 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：135 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：165 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。

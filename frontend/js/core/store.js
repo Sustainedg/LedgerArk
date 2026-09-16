@@ -54,6 +54,8 @@ export let fxExpanded = false;
 
 export let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
 
+export let ACCOUNT_OV = null;  // GET /api/accounts/{id}/overview    账户详情页（余额构成 + 本期账单 + 最近流水 + 对账记录）
+
 export let RECONS = null;  // GET /api/reconciliations  当前账户的对账记录（含所属周期）
 
 export let INSTS = null;   // GET /api/installments     含还款计划的分期列表
@@ -86,6 +88,14 @@ export const PAGE_IDS = { tx: [], trash: [], recon: [] };
  */
 
 export let RECON_CTX = { accountId: '', on: '' };
+
+/**
+ * 账户详情页的上下文：看哪个账户。与 :data:`RECON_CTX` 同款（都属于「某账户的子页面」），
+ * 但**不合并**：对账页有自己的锚点日期，详情页没有 —— 挤进一个对象只会让两个页面
+ * 互相写对方的字段。
+ */
+
+export let ACCOUNT_CTX = { accountId: '' };
 
 /** 设置页当前标签。设置里每块互不相干的功能各占一个标签，
  *  免得为了改一个汇率把整页从头滚到尾。 */
@@ -176,23 +186,9 @@ export const walletTotal = walletId =>
 
 export const rowBaseTotal = a => isWalletAcc(a) ? walletTotal(a.id) : toBase(accountBalance(a.id), a.currency);
 
-/** 每张卡当前正在看的那个币种（纯展示状态，刷新后回到默认币种）。 */
-
-export const walletPick = new Map();
-
-export function pickWalletCurrency(walletId, code) {
-  walletPick.set(walletId, code);
-  return { walletId, code };
-}
-
-/** 某个钱包当前选中的币种科目；没选过就默认第一个（基准币通常排在前面）。 */
-
-export const pickedWalletChild = w => {
-  const kids = walletChildrenOf(w.id);
-  if (!kids.length) return null;
-  const code = walletPick.get(w.id);
-  return kids.find(k => k.currency === code) || kids[0];
-};
+/** 卡片上**不再**有「当前看哪个币种」这个状态：多币种账户本来就只有两三个币种，
+ *  一张卡一次把所有币种各列一行，比「左侧药丸切换、其余藏起来」更好读。
+ *  随之删掉的是 `walletPick` / `pickWalletCurrency` / `pickedWalletChild`。 */
 
 /** **账户页 / 分组统计里的一「行」** = 一个钱包，或一个还没升层的老账户。
 
@@ -263,6 +259,7 @@ export function setJRPAGE(v) { JRPAGE = v; }
 export function setJRTRIAL(v) { JRTRIAL = v; }
 export function setFxExpanded(v) { fxExpanded = v; }
 export function setRECON_BOARD(v) { RECON_BOARD = v; }
+export function setACCOUNT_OV(v) { ACCOUNT_OV = v; }
 export function setRECONS(v) { RECONS = v; }
 export function setINSTS(v) { INSTS = v; }
 export function setPOSITIONS(v) { POSITIONS = v; }
@@ -270,6 +267,7 @@ export function setTRASH(v) { TRASH = v; }
 export function setCLOSINGS(v) { CLOSINGS = v; }
 export function setDBINFO(v) { DBINFO = v; }
 export function setRECON_CTX(v) { RECON_CTX = v; }
+export function setACCOUNT_CTX(v) { ACCOUNT_CTX = v; }
 export function setSET_TAB(v) { SET_TAB = v; }
 export function setCurrentView(v) { currentView = v; }
 export function setROUTE_HASH(v) { ROUTE_HASH = v; }

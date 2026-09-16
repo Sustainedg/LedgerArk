@@ -80,7 +80,13 @@ export function openAccountForm(id, preset = {}) {
   /* 性质是这张表单的**第一问**：调用方（新建分类那条动线）可以指定，
      否则沿用被编辑对象自己的性质，再否则默认落地在资产树。 */
   const wanted = preset.nature || (target && target.nature) || 'asset';
+  /* 调用方可以收口弹窗能选的性质（如账户页只放 资产/负债/权益，把收入/支出
+     让给「设置·分类与标签」里的树形管理）。restrictTo 为空表示不限制。 */
+  const allowedNatures = (preset.restrictTo && preset.restrictTo.length)
+    ? (META.natures || []).filter(n => preset.restrictTo.includes(n.v)).map(n => n.v)
+    : null;
   let curNature = (META.natures || []).some(n => n.v === wanted) ? wanted : 'asset';
+  if (allowedNatures && !allowedNatures.includes(curNature)) curNature = allowedNatures[0] || 'asset';
   if (editingShell && !isFundingNature(curNature)) curNature = 'asset';
 
   /** 已经有币种子科目的户只能在资产 / 负债之间搬：整户塞进收支树，会让那些
@@ -101,15 +107,22 @@ export function openAccountForm(id, preset = {}) {
     icon: '', note: '', archived: false, cycleStartDay: 1, cycleEndDay: 31, sort: 0,
   };
 
+  /* 真正要渲染的性质 tab：被 restrictTo 收口时只留那几个；单一性质时整行隐藏
+     （例如设置页的「加子分类」弹窗，性质早已由上下文定死，再给一个 tab 纯属干扰）。 */
+  const naturesToShow = allowedNatures
+    ? (META.natures || []).filter(n => allowedNatures.includes(n.v))
+    : (META.natures || []);
+
   openModal({
     title: a ? (isFundingNature(curNature) ? '编辑账户' : '编辑分类')
       : (isFundingNature(curNature) ? '新增账户' : '新增分类'),
     large: true,
     body: `
+      ${naturesToShow.length > 1 ? `
       <div class="field" style="margin-bottom:12px">
         <label>科目性质 —— 决定这个科目挂在哪棵树上</label>
         <div class="pill-row" id="ac-natures">
-          ${(META.natures || []).map(n => {
+          ${naturesToShow.map(n => {
             const meta = natureMeta(n.v);
             const locked = lockedNature(n.v);
             const tip = `${meta.lbl}：${meta.desc || ''}${locked ? '（该账户已有币种子科目，不能再改成分类）' : ''}`;
@@ -117,7 +130,7 @@ export function openAccountForm(id, preset = {}) {
             return `<span class="pill ${n.v === curNature ? 'active' : ''}" data-nature="${n.v}" title="${escapeHtml(tip)}"${locked ? ' style="opacity:.45;cursor:not-allowed"' : ''}>${dot}${escapeHtml(meta.lbl)}</span>`;
           }).join('')}
         </div>
-      </div>
+      </div>` : ''}
 
       <div class="grid grid-2">
         <div class="field"><label id="ac-name-lbl">账户名称</label>
@@ -285,7 +298,8 @@ export function openAccountForm(id, preset = {}) {
 
       /* 第一问：点 tab 换树。选中的那一颗既是「挂哪棵树」，也是保存时上报的 nature
          —— 不靠「类型反推性质」那条兜底路径（它只认识资金类科目）。 */
-      $('#ac-natures').addEventListener('click', e => {
+      const natsRow = $('#ac-natures');
+      if (natsRow) natsRow.addEventListener('click', e => {
         const pill = e.target.closest('.pill');
         if (!pill) return;
         const v = pill.dataset.nature;

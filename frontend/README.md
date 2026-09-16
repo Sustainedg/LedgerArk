@@ -12,9 +12,9 @@
 index.html            骨架 + 一个 <script type="module">
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 42 个模块
+js/                   共 43 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作表：`data-act` → 处理函数（65 条）
+  actions.js          动作表：`data-act` → 处理函数（69 条）
   registry.js         视图注册表：取数 + 渲染
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -47,7 +47,7 @@ app → registry / actions → views → forms → ui → core
 
 ## 状态
 
-**22 个可变全局 + 8 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**24 个可变全局 + 7 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -63,7 +63,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 22 个可变全局只有 **20 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
+实测 24 个可变全局只有 **22 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。
@@ -113,7 +113,7 @@ tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、换�
 标题是否跟着变成「新增分类」、保存后是否成为正式分类），外加一条**静态校验**——模板里用到的
 `data-act` 必须在动作表里有对应项（浏览器点不到全部 65 个动作，全靠这条兜底）。
 
-预期输出结尾：`通过 135 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：`通过 165 项 / 失败 0 项` → `全部通过 ✅`。
 
 自起模式每轮换全新临时目录；回环请求一律绕代理（环境里的 `HTTP_PROXY` 会把 127.0.0.1 也代理掉）。
 

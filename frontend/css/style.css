@@ -345,36 +345,119 @@
   .iconbtn:active{transform:translateY(0)}
   .iconbtn svg{width:14px;height:14px}
 
+  /* ---------- 账户卡片 ----------
+     一张卡 = 一个真实账户（多币种在库里是 N 条科目，界面上是一张卡）。
+     卡内骨架固定四段：抬头 / 金额 / 状态 / 动作。**固定骨架是「协调」的来源** ——
+     几张卡并排时，同一类信息落在同一行，横向比较不用重新找位置；
+     动作行 `margin-top:auto` 顶到底，内容长短不一（多一个差异徽标、
+     少一行对账结论）的卡片底部按钮仍然对齐。 */
+  .acc-grid{
+    display:grid;gap:14px;
+    grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
+    padding:8px 0 16px;align-items:stretch;
+  }
+  @media (max-width:700px){.acc-grid{grid-template-columns:1fr}}
+
   .acc-card{
     background:var(--glass-bg);
     backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
     border:var(--glass-border);
     border-radius:var(--radius);
-    padding:16px;
-    display:flex;flex-direction:column;gap:12px;
+    padding:14px 16px;
+    display:flex;flex-direction:column;gap:10px;
     box-shadow:var(--shadow-sm);
     transition:var(--t1);
     position:relative;overflow:hidden;
   }
+  /* 左侧竖条标记卡片的**性质**：资产用强调色、负债用紫色、系统科目用灰。
+     原先这条竖条只在 hover 时出现，等于什么信息都没承载。 */
   .acc-card::before{
     content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
-    background:var(--accent-grad);opacity:0;transition:var(--t1);
+    background:linear-gradient(180deg,var(--accent),var(--accent-2));
   }
-  .acc-card:hover{transform:translateY(-2px);box-shadow:var(--shadow);border-color:var(--border-strong)}
-  .acc-card:hover::before{opacity:1}
-  .acc-card .head{display:flex;align-items:center;gap:11px}
+  .acc-card.is-liab::before{background:linear-gradient(180deg,var(--liab),var(--accent-2))}
+  .acc-card.is-sys::before{background:var(--border-strong)}
+  /* 整卡可点（进详情页）：只有能点的卡给手型与抬升，系统科目卡片保持静态 */
+  .acc-card[data-acc-open]{cursor:pointer}
+  .acc-card[data-acc-open]:hover{transform:translateY(-2px);box-shadow:var(--shadow);border-color:var(--border-strong)}
+  .acc-card[data-acc-open]:focus-visible{border-color:var(--accent)}
+  .acc-card.is-sys .acc-money .v{font-size:19px}
+
+  .acc-head{display:flex;align-items:flex-start;gap:11px}
   .acc-ico{
-    width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
-    font-weight:700;color:#fff;font-size:16px;flex:0 0 auto;
+    width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+    font-weight:700;color:#fff;font-size:15px;flex:0 0 auto;
     box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 12px -4px rgba(0,0,0,.25);
   }
-  .acc-card .name{font-weight:700;font-size:14.5px}
-  .acc-card .sub{font-size:12px;color:var(--muted)}
-  .acc-card .bal{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.4px;line-height:1.15}
+  .acc-id{min-width:0;flex:1}
+  .acc-card .name{font-weight:700;font-size:14.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .acc-card .sub{font-size:12px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* 卡内操作（编辑 / 归档 / 删除）**默认隐形**，hover 或键盘聚焦才出现：
+     它们不是每天要点的东西，常驻只会跟「账户名」抢注意力。
+     触屏没有 hover，用 `@media (hover:none)` 常驻显示，免得点不到。 */
+  .acc-tools{display:flex;gap:4px;flex:0 0 auto;opacity:0;transition:var(--t1)}
+  .acc-card:hover .acc-tools,.acc-tools:focus-within{opacity:1}
+  @media (hover:none){.acc-tools{opacity:1}}
+  .acc-tools .iconbtn{width:26px;height:26px;border-color:transparent;background:transparent}
+  .acc-tools .iconbtn:hover{background:var(--panel-3);border-color:var(--border)}
+  .acc-tools .iconbtn svg{width:13px;height:13px}
+
+  .acc-money{display:flex;flex-direction:column;gap:4px}
+  .acc-total{display:flex;flex-direction:column;gap:1px}
+  .acc-total .k{font-size:11.5px;color:var(--muted);font-weight:600}
+  .acc-card .bal{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.4px;line-height:1.2}
   .acc-card .bal.liab{color:var(--liab)}
   .acc-card .bal.neg{color:var(--exp)}
-  .acc-card .meta{font-size:11.5px;color:var(--muted)}
-  .acc-card .actions{display:flex;gap:6px;flex-wrap:wrap}
+  /* 多币种账户的逐币种行：币种码占固定宽度，金额因此纵向对齐成一列 */
+  .acc-legs{display:flex;flex-direction:column;gap:3px;margin-top:2px}
+  .acc-legs .leg{display:flex;align-items:baseline;gap:8px;font-size:12.5px}
+  .acc-legs .leg-cur{flex:0 0 44px;color:var(--muted);font-weight:600;font-size:11.5px}
+  .acc-legs .leg-amt{font-variant-numeric:tabular-nums;font-weight:600}
+  .acc-legs .leg-amt.neg{color:var(--exp)}
+
+  .acc-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .acc-foot{
+    display:flex;gap:6px;flex-wrap:wrap;align-items:center;
+    margin-top:auto;padding-top:10px;border-top:1px dashed var(--border);
+  }
+  .acc-foot .btn.ghost{margin-left:auto;color:var(--accent)}
+
+  /* ---------- 账户页头部：总资产 / 总负债 / 净资产 ---------- */
+  .acc-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+  @media (max-width:700px){.acc-strip{grid-template-columns:1fr}}
+  .acc-strip-item{
+    display:flex;flex-direction:column;gap:2px;padding:12px 16px;
+    border-radius:var(--radius);background:var(--glass-bg);
+    backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    border:var(--glass-border);box-shadow:var(--shadow-sm);
+  }
+  .acc-strip-item .k{font-size:12px;color:var(--muted);font-weight:600}
+  .acc-strip-item .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+  .acc-strip-item .v.liab{color:var(--liab)}
+  .acc-strip-item .v.grad{background:var(--accent-grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+
+  /* ---------- 汇率条 ----------
+     等宽格子取代原先那排会横向滚动的徽标：币种一多，滚动的徽标没有边界，
+     而且「币种码 / 符号 / 汇率」三样挤在一个胶囊里读不出层级。 */
+  .rate-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:8px}
+  .rate-cell{padding:7px 10px;border-radius:10px;background:var(--panel-2);border:1px solid var(--border)}
+  .rate-cell.is-base{border-color:var(--accent);background:var(--accent-soft)}
+  .rate-code{display:flex;align-items:center;gap:5px;font-size:12.5px}
+  .rate-code .badge{padding:1px 6px;font-size:10px}
+  .rate-val{font-size:11.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+
+  /* 分组表头右侧的「合计 + 金额」：原先只有一个裸金额飘在行尾，
+     看不出是「这一组的合计」还是「整页的合计」。 */
+  .group-sum{display:inline-flex;align-items:baseline;gap:6px}
+
+  /* ---------- 账户详情页的构成 / 账单表 ---------- */
+  .asset-table th{white-space:nowrap}
+  .asset-table tfoot td{border-top:2px solid var(--border-strong);border-bottom:0;font-size:13px}
+  .asset-table .num.inc{color:var(--inc)}
+  .asset-table .num.exp{color:var(--exp)}
+  .share-cell{display:flex;align-items:center;gap:8px;min-width:96px}
+  .share-track{flex:1;height:6px;border-radius:3px;background:var(--panel-3);border:1px solid var(--border);overflow:hidden}
+  .share-track > span{display:block;height:100%;background:var(--accent-grad);border-radius:3px}
 
   .group-detail > summary{display:flex;align-items:center;gap:10px;padding:10px 6px;margin:8px 0 6px;cursor:pointer;border-radius:10px;transition:var(--t1);list-style:none}
   .group-detail > summary:hover{background:var(--panel-2)}
@@ -752,3 +835,21 @@
     display:flex;align-items:center;gap:8px;
     padding:8px 14px 11px;font-size:12px;
   }
+
+/* ---------- 设置·分类与标签：收入/支出 树形管理 ---------- */
+.cat-tree{
+  display:flex;flex-direction:column;gap:2px;
+  max-height:440px;overflow:auto;padding:2px;
+}
+.cat-node{
+  display:flex;align-items:center;gap:8px;
+  padding:6px 8px;border-radius:8px;transition:background .12s;
+}
+.cat-node:hover{background:var(--panel-2)}
+.cat-ic{width:20px;text-align:center;flex:none;font-size:14px}
+.cat-name{flex:1;min-width:0;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-acts{display:flex;gap:2px;opacity:0;transition:opacity .12s;flex:none}
+.cat-node:hover .cat-acts{opacity:1}
+.cat-acts .iconbtn{padding:3px 5px;font-size:12px}
+/* 触屏没有 hover：常驻显示操作，免得点不到 */
+@media (hover:none){.cat-acts{opacity:1}}

@@ -1540,6 +1540,90 @@ check("起止日倒置被拒（契约层 422）", call("POST", "/api/reconciliat
 })[0] == 422)
 
 # ==================================================================
+section("11c. 账户详情页（余额构成 / 本期账单 / 最近流水 / 对账）")
+# ==================================================================
+# 这一页要一次回答「这个账户里到底有什么」，所以四块都得有；真正容易静默错的是
+# **口径**，两条都曾经真的错过：
+#   ① 钱包只取母账户那条科目 —— 母账户自己不装钱，页面白得像新账户；
+#   ② 持仓折本位又乘了一次单价 —— 拿标的代码去 rates 里查，查到的是**单价**
+#      不是汇率，于是 200 股 @ 3.5 的 700 变成 2450，哪都不报错，净资产凭空翻倍。
+_, ov_tx = call("POST", "/api/transactions", {
+    "type": "buy", "accountId": "a_cmb", "instrument": "OV.TEST",
+    "instrumentKind": "stock", "instrumentName": "概览用例标的",
+    "amount": 700.0, "qty": 200, "price": 3.5,
+    "date": "2026-07-15", "note": "账户详情页用例",
+}, expect=201)
+check("账户详情用例的买入已建（下面几条持仓断言靠它）", ov_tx.get("instrument") == "OV.TEST",
+      str(ov_tx)[:160])
+
+_, ov = call("GET", "/api/accounts/a_cmb/overview", expect=200)
+check("概览字段齐全",
+      {"account", "scope", "isWallet", "isLiability", "isSystem", "canReconcile",
+       "baseCurrency", "totals", "cash", "holdings", "assets", "cycle",
+       "recentTransactions", "reconciliations"} <= set(ov or {}),
+      str(sorted(ov or {}))[:220])
+tot = ov["totals"]
+check("折本位合计 = 现金 + 持仓",
+      round(tot["cashBase"] + tot["holdingsBase"], 2) == round(tot["totalBase"], 2),
+      f'{tot["cashBase"]} + {tot["holdingsBase"]} = {tot["totalBase"]}')
+check("资产构成 = 现金行 + 持仓行", len(ov["assets"]) == len(ov["cash"]) + len(ov["holdings"]))
+check("现金行逐币种给出原币金额与折本位",
+      all({"kind", "accountId", "code", "amount", "base"} <= set(r) for r in ov["cash"]),
+      str(ov["cash"])[:200])
+
+ov_hold = next((h for h in ov["holdings"] if h["code"] == "OV.TEST"), None)
+check("经由本账户买入的标的出现在持仓腿（数量 / 单价齐全）",
+      ov_hold is not None and float(ov_hold["qty"]) == 200.0 and float(ov_hold["price"]) == 3.5,
+      str(ov_hold))
+# 700 才是对的；2450 = 700 × 3.5 就是「重复乘一次单价」后的样子
+check("持仓折本位 = 数量 × 单价（没有再乘一次单价）",
+      all(round(float(h["base"]), 2) == round(float(h["value"]), 2)
+          == round(float(h["qty"]) * float(h["price"]), 2) for h in ov["holdings"]),
+      str([(h["code"], h["qty"], h["price"], h["value"], h["base"]) for h in ov["holdings"]]))
+_, pos_all = call("GET", "/api/positions", expect=200)
+pos_by_code = {p["code"]: p for p in pos_all["items"]}
+check("持仓的数量与市值与持仓页是同一个数（同一出口，不各算一套）",
+      all(p is not None and float(p["qty"]) == float(h["qty"])
+          and abs(float(p["marketValue"]) - float(h["base"])) < 0.01
+          for h in ov["holdings"] for p in [pos_by_code.get(h["code"])]),
+      str([(h["code"], h["qty"], h["base"], (pos_by_code.get(h["code"]) or {}).get("marketValue"))
+           for h in ov["holdings"]]))
+
+ov_rows = ov["cycle"]["rows"]
+check("本期账单逐币种给出（钱包有几种币就有几行）", len(ov_rows) == len(ov["scope"]) > 0,
+      f'{len(ov_rows)} 行 vs scope {len(ov["scope"])}')
+check("账单逐币种：期末 = 期初 + 收入 − 支出 + 转账净额",
+      all(round(float(r["opening"]) + float(r["income"]) - float(r["expense"])
+                + float(r["transferNet"]), 2) == round(float(r["closing"]), 2) for r in ov_rows),
+      str([(r["currency"], r["opening"], r["income"], r["expense"], r["transferNet"], r["closing"])
+           for r in ov_rows]))
+check("账单合计行的期末折本位 = 各行期末折本位之和",
+      round(sum(float(r["closingBase"]) for r in ov_rows), 2)
+      == round(float(ov["cycle"]["total"]["closingBase"]), 2),
+      f'{sum(float(r["closingBase"]) for r in ov_rows)} vs {ov["cycle"]["total"]["closingBase"]}')
+
+# 整户口径：a_cmb 是「招行储蓄卡」钱包下的一条币种科目，取母账户必须等于整户合计
+_, accs_ov = call("GET", "/api/accounts", expect=200)
+cmb = next(a for a in accs_ov if a["id"] == "a_cmb")
+wallet_id = cmb.get("parentId")
+_, ov_w = call("GET", f"/api/accounts/{wallet_id}/overview", expect=200)
+check("钱包母账户的概览 = 整户合计（母账户自己不装钱，不能只取它那条壳）",
+      ov_w["isWallet"] is True and cmb["id"] in [a["id"] for a in ov_w["scope"]]
+      and round(ov_w["totals"]["totalBase"], 2) == round(tot["totalBase"], 2),
+      f'wallet {wallet_id} scope={[a["id"] for a in ov_w["scope"]]} '
+      f'{ov_w["totals"]["totalBase"]} vs {tot["totalBase"]}')
+
+check("系统科目不给对账入口（分录对手方，没有账单可对）",
+      call("GET", "/api/accounts/gl_equity/overview", expect=200)[1]["canReconcile"] is False)
+check("不存在的账户返回 404", call("GET", "/api/accounts/a_nope/overview")[0] == 404)
+check("最近流水按日期倒序（新的在前）",
+      [t["date"] for t in ov["recentTransactions"]]
+      == sorted((t["date"] for t in ov["recentTransactions"]), reverse=True),
+      str([t["date"] for t in ov["recentTransactions"]])[:160])
+print(f"  合计 {tot['totalBase']} = 现金 {tot['cashBase']} + 持仓 {tot['holdingsBase']} · "
+      f"{tot['currencyCount']} 个币种 / {tot['holdingCount']} 只标的 / {tot['transactionCount']} 笔")
+
+# ==================================================================
 section("12. 设置")
 # ==================================================================
 _, s1 = call("PATCH", "/api/settings", {"theme": "dark", "accent": "forest"}, expect=200)
