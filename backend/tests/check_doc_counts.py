@@ -249,7 +249,7 @@ CHECKS = [
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
     ("后端冒烟断言数", 799, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
-    ("前端 e2e 断言数", 218, None,
+    ("前端 e2e 断言数", 227, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
 
     ("前端 js 模块数（frontend）", 52, truth_js_modules,
@@ -298,7 +298,7 @@ CHECKS = [
     # 而 `前后端架构图.html` 抄了 12 处旧值且不在 `.md` 扫描范围内，所以烂得最久。
     ("前端 js 模块数（根 README）", 52, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 128, truth_app_js_lines,
+    ("app.js 行数（根 README）", 123, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
     ("接口路径数（根 README）", 59, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
@@ -307,7 +307,7 @@ CHECKS = [
 
     ("前端 js 模块数（架构图）", 52, truth_js_modules,
      doc_single("前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数")),
-    ("app.js 行数（架构图）", 128, truth_app_js_lines,
+    ("app.js 行数（架构图）", 123, truth_app_js_lines,
      doc_single("前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数")),
     ("接口路径数（架构图）", 59, None,
      doc_single("前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数")),
@@ -395,13 +395,13 @@ CHECKS = [
                 r"(\d+) 个可变全局 \+ 7 个可变容器全部收在", "架构图全局 2")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有三个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 218, None,
+    ("前端 e2e 断言数（docs 索引）", 227, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 218, None,
+    ("前端 e2e 断言数（前端架构）", 227, None,
      doc_single("docs/说明文档/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
-    ("前端 e2e 断言数（架构图 · 目录树）", 218, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 227, None,
      doc_single("前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数 1")),
-    ("前端 e2e 断言数（架构图 · PWA 段）", 218, None,
+    ("前端 e2e 断言数（架构图 · PWA 段）", 227, None,
      doc_single("前后端架构图.html",
                 r'共 <span class="num">(\d+)</span> 项断言', "架构图 e2e 数 2")),
 
@@ -414,7 +414,7 @@ CHECKS = [
      doc_single("README.md", r"通过 (\d+) 项 / 失败 0 项", "根 README 冒烟数")),
     ("后端冒烟断言数（后端架构）", 799, None,
      doc_single("docs/说明文档/后端架构.md", r"接口冒烟测试（(\d+) 项断言）", "后端架构冒烟数")),
-    ("前端 e2e 断言数（根 README）", 218, None,
+    ("前端 e2e 断言数（根 README）", 227, None,
      doc_single("README.md", r"（无头浏览器，(\d+) 项）", "根 README e2e 数")),
     ("前端 js 模块数（PWA 与离线）", 52, truth_js_modules,
      doc_single("docs/说明文档/PWA 与离线策略.md", r"不列全 (\d+) 个模块", "PWA 模块数")),
@@ -532,6 +532,18 @@ FORBIDDEN = [
      "失效符号 seed_account_tree（真名 seed_personal_category_tree）"),
     ("前后端架构图.html", r"ensure_bootstrapped|seed_account_tree",
      "失效符号 ensure_bootstrapped / seed_account_tree"),
+
+    # ---- 侧栏改版（2026-09-17）：设置下沉到底部 + 菜单可拖动排序 ----
+    # app.js 行数 128 → 123（去掉侧栏底部那几行的回填）。**按事实禁，不按文件禁** ——
+    # 这个数字散在根 README / 架构图 / 前端架构三份文档里，逐个正断言只是补了「一处」。
+    ("README.md", r"app\.js\s+入口（128 行）", "旧 app.js 行数 128"),
+    ("前后端架构图.html", r"128 行", "旧 app.js 行数 128"),
+    ("docs/说明文档/前端架构.md", r"共 128 行", "旧 app.js 行数 128"),
+    # 已经移除的侧栏底部信息：锚点 / 样式类 / 文案都不许再回来
+    ("frontend/index.html", r"sidebar-foot|foot-accounts|foot-api|数据存储", "旧侧栏底部信息"),
+    ("frontend/js/registry.js", r"foot-accounts|foot-tx", "旧侧栏底部回填代码"),
+    ("README.md", r"侧栏 \*\*8 个一级菜单", "旧侧栏菜单数 8（已拆成 7 + 底部设置）"),
+    ("docs/说明文档/后端架构.md", r"前端有 8 个一级菜单", "旧侧栏菜单数 8"),
 ]
 
 

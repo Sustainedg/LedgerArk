@@ -137,6 +137,19 @@ class Setting(TimestampMixin, Base):
     #: 涨跌颜色方案：``green`` = 绿涨红跌（西方惯例，默认），``red`` = 红涨绿跌（中国/亚洲惯例）
     gain_color: Mapped[str] = mapped_column(String(8), nullable=False, default="green")
 
+    #: 左侧一级菜单的**自定义顺序**（视图 id 列表，如 ``["accounts", "dashboard", …]``）。
+    #:
+    #: 可空是刻意的，与 ``investment_group_ids`` 同一个模式：
+    #:
+    #:   ``None`` —— 从未排过（老库 ``ADD COLUMN`` 后天然是 NULL，也**不需要回填**）
+    #:               ⇒ 前端按 ``VIEWS`` 的声明顺序渲染，新视图自动出现在原位；
+    #:   ``[...]`` —— 用户拖过的顺序。
+    #:
+    #: 存的是**前端视图 id**，后端不认识它们（也不该认识）—— 因此这里只做去重与夹取，
+    #: 不做合法性校验；真正的归一是渲染时做的（未知项丢弃、缺失项补到末尾），
+    #: 这样以后加 / 删视图不必同时改后端。
+    nav_order: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+
     @classmethod
     def defaults(cls) -> dict:
         return {
@@ -155,6 +168,8 @@ class Setting(TimestampMixin, Base):
             "wallpaper_opacity": 0.78,
             "wallpaper_blur": 16,
             "gain_color": "green",
+            # None = 从未排过（不是「空顺序」），前端据此按 VIEWS 声明顺序渲染
+            "nav_order": None,
         }
 
 

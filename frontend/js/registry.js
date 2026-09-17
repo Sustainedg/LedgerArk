@@ -52,17 +52,63 @@ import { renderTx, txQuery } from './views/tx.js';
 export const visibleViews = () =>
   VIEWS.filter(v => !v.hidden && (!v.module || moduleEnabled(v.module)));
 
+/**
+ * 把可见视图分成「主菜单」与「底部」两组（底部目前只有设置）。
+ *
+ * 分组只认声明里的 `bottom: true`，**不认视图名** —— 以后往底部再放一项
+ * （例如「帮助」），在 `VIEWS` 里标一下即可，这里与拖动逻辑都不用改。
+ */
+export const mainViews = () => visibleViews().filter(v => !v.bottom);
+
+export const bottomViews = () => visibleViews().filter(v => v.bottom);
+
+/**
+ * 主菜单的渲染顺序 = **用户自定义顺序 ⊕ 声明顺序**。
+ *
+ * `DB.settings.navOrder` 为 NULL（老库升级后 / 从未拖过）或空数组 → 直接用声明顺序。
+ * 有值时：**拖过的按其中顺序排在前面，没出现过的按声明顺序补在后面**。
+ *
+ * 「补在后面」不是可有可无的细节：光按 `navOrder` 渲染的话，用户第一次拖动之后，
+ * 以后每加一个视图都得回来手动加入，否则它**静默不出现在菜单里** ——
+ * 那属于「视图不见了」这类最难查的问题。反向不必处理：用户删过的视图 id
+ * 在 `visibleViews()` 里找不到对应项，自然落空（`navOrder` 里那一条也就失效了）。
+ */
+export function orderedMainViews() {
+  const list = mainViews();
+  const saved = DB && DB.settings ? DB.settings.navOrder : null;
+  if (!Array.isArray(saved) || !saved.length) return list;
+  const seen = new Set();
+  const head = [];
+  for (const v of saved) {
+    if (seen.has(v)) continue;                    // 库里若残留重复 id，只认第一条
+    seen.add(v);
+    const hit = list.find(x => x.v === v);
+    if (hit) head.push(hit);
+  }
+  return [...head, ...list.filter(x => !seen.has(x.v))];
+}
+
+/** 菜单项 HTML。主菜单额外带 `draggable`（底部那组不进排序，见 catalog.js 的说明）。 */
+function navItem(v) {
+  const badge = navBadge(v.v);
+  /* 菜单项是真链接（`<a href="#/xxx">`）：可中键开新标签、右键复制子链接。
+     拖动**不接管点击** —— 原生 DnD 里「按下后移动」才算拖动，
+     纯点击依旧走事件委托里的正常导航，不必自己做「位移阈值」。 */
+  const drag = v.bottom ? '' : 'draggable="true" title="按住拖动可调整菜单顺序"';
+  return `<a href="${viewHref(v.v)}" data-nav="${v.v}" ${drag}
+    class="${v.v === currentView ? 'active' : ''}">
+    <svg viewBox="0 0 24 24" fill="currentColor">${v.svg}</svg>
+    <span>${v.lbl}</span>
+    ${badge ? `<span class="badge">${badge}</span>` : ''}
+  </a>`;
+}
+
 export function renderShell() {
-  // `hidden` 的视图（对账）不进导航：它只通过账户卡片进入，但仍需参与标题 / 面包屑的查表
-  // 导航项是真链接（`<a href="#/xxx">`）：可中键开新标签、右键复制子链接
-  $('#nav').innerHTML = visibleViews().map(v => {
-    const badge = navBadge(v.v);
-    return `<a href="${viewHref(v.v)}" data-nav="${v.v}" class="${v.v === currentView ? 'active' : ''}">
-      <svg viewBox="0 0 24 24" fill="currentColor">${v.svg}</svg>
-      <span>${v.lbl}</span>
-      ${badge ? `<span class="badge">${badge}</span>` : ''}
-    </a>`;
-  }).join('');
+  // `hidden` 的视图（对账 / 账户详情）不进导航：它俩只从账户卡片进入，
+  // 但仍需参与标题 / 面包屑的查表，所以只是不渲染、不是从 `VIEWS` 里拿掉。
+  $('#nav').innerHTML = orderedMainViews().map(navItem).join('');
+  $('#nav-bottom').innerHTML = bottomViews().map(navItem).join('');
+  bindNavDrag();
 
   const lbl = VIEWS.find(v => v.v === currentView)?.lbl || '';
   $('#page-title').textContent = lbl;
@@ -75,9 +121,76 @@ export function renderShell() {
     .filter(c => !c.kind || c.kind === 'currency')
     .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.name}</option>`)
     .join('');
+}
 
-  $('#foot-accounts').textContent = `账户 ${DB.counts.accounts}`;
-  $('#foot-tx').textContent = `流水 ${DB.counts.transactions}`;
+/* ------------------------------------------------------------
+ * 主菜单拖动排序
+ * ------------------------------------------------------------
+ * 用原生 HTML5 拖放而不是 pointer 事件：菜单项是 `<a href>`，
+ * 原生 `draggable` 与链接默认行为（中键新标签 / 右键复制）不冲突，
+ * 也不用手写「位移超过 N 像素才算拖动、否则算点击」那一套。
+ *
+ * 拖动过程中**直接改写 DOM 顺序**（实时预览插入结果），松手时才把最终顺序写回后端。
+ * 插入位置的视觉反馈就是「那一项真的挪过去了」，因此不需要额外的占位线。
+ * ------------------------------------------------------------ */
+
+/** 给当前渲染出来的主菜单挂上拖动处理。**每次重绘后都要重新挂**（innerHTML 会丢掉监听器）。 */
+function bindNavDrag() {
+  const nav = $('#nav');
+  if (!nav) return;
+  let dragging = null;
+
+  const items = nav.querySelectorAll('a[data-nav]');
+  items.forEach(a => {
+    a.addEventListener('dragstart', e => {
+      dragging = a;
+      a.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      // Firefox 必须 setData，否则根本进不了拖动状态（Chrome 不设也行）
+      e.dataTransfer.setData('text/plain', a.dataset.nav);
+    });
+
+    a.addEventListener('dragover', e => {
+      // 不 preventDefault 就既看不到「可放置」光标，也不会触发 drop ——
+      // 而且**拖链接**的默认动作是导航：不放行就等于把「拖了一下」变成「跳转」。
+      e.preventDefault();
+      if (!dragging || dragging === a) return;
+      const r = a.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      a.parentNode.insertBefore(dragging, after ? a.nextSibling : a);
+    });
+
+    a.addEventListener('drop', e => e.preventDefault());
+
+    a.addEventListener('dragend', () => {
+      a.classList.remove('dragging');
+      dragging = null;
+      saveNavOrder();
+    });
+  });
+}
+
+/**
+ * 把**当前 DOM 顺序**（= 用户眼睛看到的顺序）存回后端。
+ *
+ * 先就地改 `DB.settings.navOrder` 再发请求：本地立即一致，之后任何一次重绘
+ * 都是新顺序，不必等接口返回（否则重绘会把菜单弹回旧顺序，看着像没拖动成功）。
+ * 请求失败**不回滚**：把刚拖好的菜单当着脸弹回去比「这次没存上」更让人困惑，
+ * 所以只弹一条错误提示，用户在下次刷新时看到的是服务端那份（没存上）的顺序。
+ */
+async function saveNavOrder() {
+  const nav = $('#nav');
+  if (!nav || !DB || !DB.settings) return;
+  const ids = [...nav.querySelectorAll('a[data-nav]')].map(a => a.dataset.nav);
+  const cur = DB.settings.navOrder;
+  // 顺序没变就不打网络：拖动后原地放回是最常见的一次「空拖动」
+  if (Array.isArray(cur) && cur.length === ids.length && cur.every((v, i) => v === ids[i])) return;
+  DB.settings.navOrder = ids;
+  try {
+    await API.updateSettings({ navOrder: ids });
+  } catch (err) {
+    handleError(err);
+  }
 }
 
 export function navBadge(v) {

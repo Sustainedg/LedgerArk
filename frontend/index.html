@@ -29,13 +29,10 @@
         <div class="brand-sub">多币种 · 分期 · 对账</div>
       </div>
     </div>
+    <!-- 主菜单：顺序可拖动自定义（存在后端 settings.navOrder，拖动逻辑见 registry.js） -->
     <nav class="nav" id="nav"></nav>
-    <div class="sidebar-foot">
-      <div class="row"><span>数据存储</span><span class="muted" id="foot-store">服务端</span></div>
-      <div class="row"><span id="foot-accounts">账户 —</span></div>
-      <div class="row"><span id="foot-tx">流水 —</span></div>
-      <div class="row"><span id="foot-api" class="muted">—</span></div>
-    </div>
+    <!-- 底部独立一组：设置与日常菜单分开，靠 .nav-bottom 的 margin-top:auto 贴住侧栏底部 -->
+    <nav class="nav nav-bottom" id="nav-bottom"></nav>
   </aside>
   <div class="main">
     <header class="topbar">

@@ -1370,6 +1370,20 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
             if not (gid in seen or seen.add(gid))
         ]
 
+    if data.get("nav_order") is not None:
+        # 左侧菜单顺序：**只去重 + 夹取，不校验视图 id 是否合法**。
+        # 视图是前端的概念（`frontend/js/core/catalog.js` 的 `VIEWS`），后端跟着校验
+        # 就得在前端每加一个视图时同步改一次；而渲染时本来就要归一
+        # （未知项丢弃、缺失项补末尾），非法 id 最坏只是被丢掉，不会画坏界面。
+        seen_nav: set[str] = set()
+        cleaned: list[str] = []
+        for vid in data["nav_order"]:
+            vid = str(vid or "").strip()[:24]
+            if vid and vid not in seen_nav:
+                seen_nav.add(vid)
+                cleaned.append(vid)
+        data["nav_order"] = cleaned[:32]
+
     row = repos.settings.update(row, data)
     _rebuild_journal(repos)
     return S.settings_out(row)
@@ -1811,6 +1825,11 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             patch["theme"] = raw_settings["theme"]
         if raw_settings.get("accent"):
             patch["accent"] = raw_settings["accent"]
+        # 菜单顺序是「用户偏好」那一类，跟着主题 / 壁纸一起回灌 ——
+        # 导出的 JSON 里本来就有它（`settings_out` 会下发），不读回来就是**静默丢弃**
+        # 一项用户在导出前刚拖过的设置。
+        if isinstance(raw_settings.get("navOrder"), list):
+            patch["nav_order"] = raw_settings["navOrder"]
         wp = raw_settings.get("wallpaper")
         if isinstance(wp, dict):
             patch["wallpaper"] = {

@@ -385,7 +385,7 @@ assert_ok(abs(pivot["meta"]["total"] - stats["summary"]["expense"]) < 0.01,
 | 仓储数 | 13 | **14**（新增 `DashboardRepository`） | `backend/app/repositories/README.md` + 脚本 |
 | 接口路径 / 操作数 | 56 / 81 | +3~5 / +5~8（pivot、query、dashboards CRUD、ai） | `backend/app/routers/README.md` + 脚本（**只能实测，不要推算**） |
 | 后端冒烟断言数 | 651 | 增加新 section | `backend/tests/README.md` + 脚本 |
-| 前端 e2e 断言数 | 218 | 增加卡片相关断言 | `frontend/README.md` + 脚本 |
+| 前端 e2e 断言数 | 227 | 增加卡片相关断言 | `frontend/README.md` + 脚本 |
 | 前端 js 模块数 | 42 | 42 + 新增文件 | **三处**：`frontend/README.md`、`docs/README.md`、`docs/说明文档/前端架构.md` + 脚本 |
 | 动作表条目数 | 65 | +卡片动作 7 条左右 | 根 `README.md`、`frontend/README.md` + 脚本 |
 | store 可变全局 / 容器 / setter | 22 / 8 / 20 | 布局状态 +1 全局、+1 容器、+1 setter | `frontend/README.md` + 脚本 |

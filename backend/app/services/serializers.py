@@ -95,6 +95,10 @@ def settings_out(row: Setting) -> dict:
             "blur": row.wallpaper_blur,
         },
         "gainColor": row.gain_color or "green",
+        # 左侧菜单自定义顺序。**None 与 [] 都原样下发**：None = 从未排过（前端按声明顺序），
+        # [] = 用户显式清过（同样落回默认顺序）—— 两者前端行为一致，但别在后端把 None 改成 []，
+        # 那会抹掉「从来没排过」这个事实，以后想区分「默认 vs 用户排过」就没有依据了。
+        "navOrder": row.nav_order,
     }
 
 

@@ -93,17 +93,12 @@ document.addEventListener('DOMContentLoaded', () => {
  * 二十一、启动
  * ============================================================ */
 export async function init() {
-  const footApi = $('#foot-api');
   // 排在最前面：即使后端没起（离线冷启动），也希望 Service Worker 已经注册上，
   // 否则「打开就是白屏 + 无法连接后端」时连缓存外壳都用不上
   initPWA();
   try {
     setMETA(await API.meta());
-    const info = await API.dbInfo().catch(() => null);
-
     await loadState();
-    if (footApi) footApi.textContent = `API · ${info ? info.driver : '已连接'}`;
-    $('#foot-store').textContent = `服务端 ${info ? info.driver : ''}`.trim();
 
     // 地址栏是真相源：先按 hash 建状态，再把空 / 非法 / 简写地址规范化
     // （#/settings → #/settings/appearance，空地址 → #/dashboard），然后才挂监听。

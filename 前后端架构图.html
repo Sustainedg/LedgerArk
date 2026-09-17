@@ -231,7 +231,7 @@
       <div class="box">
         <span class="tag" style="background:var(--fe-views)">前端 · 52 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。8 个一级菜单（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 统计 / 设置）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">128</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。7 个一级菜单（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 统计）+ 底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">123</span> 行。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--routers)">后端 · 59 路径</span>
@@ -261,7 +261,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 52 个模块，入口只剩 128 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 52 个模块，入口只剩 123 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -269,11 +269,11 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，218 项断言）
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，227 项断言）
 └── js/  ← 52 个模块
-    ├── app.js            入口：启动、顶栏交互（128 行）
+    ├── app.js            入口：启动、顶栏交互（123 行）
     ├── actions.js        动作表：data-act → 处理函数（74 条）
-    ├── registry.js       视图注册表：取数 + 渲染
+    ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，13 个）
     │   ├── api.js        ★ 唯一数据出入口
     │   ├── store.js      ★ 运行期状态（26 个可变全局 + 7 个可变容器）
@@ -298,7 +298,7 @@
     </div>
 
     <div class="layer fe-app">
-      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 128 行</span></div>
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 123 行</span></div>
       <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -384,7 +384,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、9 个设置标签、深链接刷新、关键交互，共 <span class="num">218</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 74 个按钮光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、9 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">227</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 74 个按钮光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -662,7 +662,8 @@
           <tr><td class="k">改页面上某个数字的算法</td><td><strong>后端</strong> <code>services/</code> 或 <code>domain/</code>。前端不算数，改前端没用。</td></tr>
           <tr><td class="k">改某个页面的排版/文案</td><td><strong>前端</strong> <code>views/</code> 里对应的那个文件（一个页面一个文件）。</td></tr>
           <tr><td class="k">加一个按钮</td><td>模板里写 <code>data-act="xxx"</code>，再去 <code>js/actions.js</code> 表格加一行。</td></tr>
-          <tr><td class="k">加一个侧边栏菜单/页面</td><td><code>js/core/catalog.js</code> 的 <code>VIEWS</code> + <code>registry.js</code> 的 <code>VIEW_RENDERERS</code> + 新建 <code>views/xxx.js</code>。</td></tr>
+          <tr><td class="k">加一个侧边栏菜单/页面</td><td><code>js/core/catalog.js</code> 的 <code>VIEWS</code> + <code>registry.js</code> 的 <code>VIEW_RENDERERS</code> + 新建 <code>views/xxx.js</code>。要沉到底部那一组就加 <code>bottom: true</code>。</td></tr>
+          <tr><td class="k">改侧边栏菜单顺序</td><td>用户拖动即改（顺序存 <code>settings.navOrder</code>）；改默认顺序动 <code>VIEWS</code> 的声明次序。</td></tr>
           <tr><td class="k">加一个设置标签</td><td><code>js/core/catalog.js</code> 的 <code>SETTINGS_TABS</code> + 新建 <code>views/settings/xxx.js</code>。</td></tr>
           <tr><td class="k">加一个接口</td><td><code>routers/</code> 加路由（记得 <code>main.py</code> 里 <code>include_router</code>），逻辑放 <code>services/</code>。</td></tr>
           <tr><td class="k">加一个数据库字段</td><td><code>db/models.py</code> 加字段 + <code>engine.py</code> 的 <code>LIGHT_COLUMNS</code> 登记（轻量迁移，幂等）。</td></tr>
@@ -696,7 +697,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09-17 实测：后端 59 路径 / 84 操作，前端 52 个 JS 模块 / 入口 128 行）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09-17 实测：后端 59 路径 / 84 操作，前端 52 个 JS 模块 / 入口 123 行）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db
 </footer>
 

@@ -285,12 +285,16 @@ PROBE = """
     title: document.title,
     crumb: crumb ? crumb.textContent : '',
     nav: document.querySelectorAll('#nav a').length,
+    navBottom: document.querySelectorAll('#nav-bottom a').length,
+    navBottomLbl: (document.querySelector('#nav-bottom a span') || {}).textContent || '',
+    /* 侧栏底部的「数据存储 / 身份 / 账户 N / 流水 N / API · …」几行已移除。
+       这里数的是那几个旧锚点：回归时一眼能看出它们是不是又冒出来了。 */
+    footLeft: document.querySelectorAll('.sidebar-foot, #foot-accounts, #foot-api').length,
     len: v ? v.innerHTML.length : 0,
     text: v ? v.textContent.trim().replace(/\\s+/g, ' ').slice(0, 240) : '',
     /* 错误态是整块 `.empty`（「未实现」/「加载失败：…」）。
        不能拿 text 做子串匹配 —— 正常页面里到处是「未实现损益」「未实现浮盈」。 */
     empty: empty ? empty.textContent.trim().slice(0, 160) : '',
-    footAcc: (document.querySelector('#foot-accounts') || {}).textContent || '',
   });
 })()
 """
@@ -343,6 +347,25 @@ async def visit(cdp: Cdp, base: str, route: str, expect_title: str, timeout=25) 
     """跳到某个 hash 路由，等到渲染稳定后返回探针结果。"""
     await cdp.eval("window.__feErrs = [];")
     await cdp.cmd("Page.navigate", {"url": base + "/" + route})
+    return await _wait_render(cdp, expect_title, timeout)
+
+
+async def hard_reload(cdp: Cdp, expect_title: str = "", timeout=25) -> dict:
+    """**真·整页刷新**（`Page.reload`），等到渲染稳定后返回探针结果。
+
+    为什么不能用 `visit()` 顶替：它走 `Page.navigate`，而**目标 URL 与当前 URL
+    只差一个 hash 时，Chromium 做的是同文档导航** —— 页面不重载，内存里的 `DB`
+    也不会重取。想验证「顺序真的存在后端」就必须让前端重新拉一次 `/api/state`，
+    否则断言看到的是浏览器内存里那份（乐观更新过的）值，**会假绿**。
+    e2e 里凡是「刷新后还在 / 重开还有」这类断言，都用这个而不是 `visit`。
+    """
+    await cdp.eval("window.__feErrs = [];")
+    await cdp.cmd("Page.reload", {"ignoreCache": True})
+    return await _wait_render(cdp, expect_title, timeout)
+
+
+async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25) -> dict:
+    """轮询到「视图有内容且不在『加载中』」为止（标题命中则提前结束）。"""
     deadline = time.time() + timeout
     last = {}
     while time.time() < deadline:
@@ -454,14 +477,50 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("侧栏渲染出 8 个一级菜单", first["nav"] == 8, f"实际 {first['nav']}")
-            check("侧栏脚注账户数已回填", "账户 " in first["footAcc"] and "—" not in first["footAcc"],
-                  first["footAcc"])
-            navs = json.loads(await cdp.eval(
-                "JSON.stringify(Array.from(document.querySelectorAll('#nav a')).map(a => a.dataset.nav))"))
+            check("主菜单渲染出 7 项（设置已移出主菜单）", first["nav"] == 7, f"实际 {first['nav']}")
+            check("底部独立一组里只有「设置」",
+                  first["navBottom"] == 1 and first["navBottomLbl"] == "设置",
+                  f"{first['navBottom']} 项 / 「{first['navBottomLbl']}」")
+            check("侧栏底部信息已移除（数据存储 / 账户 N / 流水 N / API · …）",
+                  first["footLeft"] == 0, f"实际还剩 {first['footLeft']} 个旧锚点")
+            navs = await nav_ids(cdp)
             check("侧栏出现「投资」（取代原「持仓」页）", "investment" in navs, str(navs))
             check("侧栏**不再**有已被取代的旧视图",
                   not [g for g in GONE_VIEWS if g in navs], str(navs))
+            check("「设置」不在主菜单里（已下沉到底部）", "settings" not in navs, str(navs))
+
+            section("1b. 主菜单拖动自定义排序")
+            default_order = navs[:]
+            check("未拖过时按声明顺序渲染",
+                  default_order == ["dashboard", "accounts", "investment", "tx", "fx",
+                                    "installments", "stats"], str(default_order))
+            dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
+            check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
+            after = await nav_ids(cdp)
+            check("拖动「统计」到「总览」之前：DOM 顺序当场变化",
+                  after == ["stats"] + [v for v in default_order if v != "stats"], str(after))
+            saved = wait_nav_saved(base)
+            check("拖动结果已落库（settings.navOrder）", saved == after, f"库中 {saved}")
+
+            # 必须真整页刷新：同 hash 的 `visit()` 是同文档导航，页面不会重取快照，
+            # 那样断言到的只是「刚才乐观更新过的内存值」，等于没验证落库。
+            await hard_reload(cdp, "总览")
+            again = await nav_ids(cdp)
+            check("整页刷新后仍是拖过的顺序（顺序来自后端，不是内存）",
+                  again == after, str(again))
+
+            # 只写了部分 id：新视图 / 没排过的那些必须**补在后面**，不能整项消失 ——
+            # 「排过一次菜单，以后加视图就不显示了」正是这条要挡住的回归。
+            http_json("PATCH", base + "/api/settings", {"navOrder": ["stats", "tx"]})
+            await hard_reload(cdp, "总览")
+            partial = await nav_ids(cdp)
+            check("navOrder 只含部分 id：全部视图照旧渲染，未排过的按声明顺序补在后",
+                  partial == ["stats", "tx"] + [v for v in default_order
+                                                if v not in ("stats", "tx")], str(partial))
+            http_json("PATCH", base + "/api/settings", {"navOrder": []})
+            await hard_reload(cdp, "总览")
+            cleared = await nav_ids(cdp)
+            check("清空 navOrder → 回到声明顺序", cleared == default_order, str(cleared))
 
             section("2. 八个一级视图")
             for route, label in VIEWS:
@@ -1420,14 +1479,64 @@ async def run(args) -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+#: 拖动排序：用原生 DragEvent 手工合成一次「把 src 拖到 tgt 上半 ⇒ 插到 tgt 之前」。
+#:
+#: 为什么不走 CDP 的 `Input.dispatchDragEvent`：那条路子要先 `Input.setInterceptDrags`，
+#: 而且合成的仍是真实指针事件，落点靠坐标算 —— 菜单项高度随主题 / 字号变化，
+#: 算错了就变成「拖到了但位置不对」的假失败。直接派发 DragEvent 断的是**我们自己的处理逻辑**，
+#: 与「浏览器能不能识别拖动」无关（那是浏览器的事，不必在这里验）。
+DRAG_JS = """
+(() => {
+  const nav = document.querySelector('#nav');
+  const src = nav.querySelector('a[data-nav="%s"]');
+  const tgt = nav.querySelector('a[data-nav="%s"]');
+  if (!src || !tgt) return 'missing';
+  const dt = new DataTransfer();
+  const r = tgt.getBoundingClientRect();
+  const at = {clientY: r.top + 2, clientX: r.left + 20};   // 落在 tgt 上半 ⇒ 插到它前面
+  src.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: dt}));
+  tgt.dispatchEvent(new DragEvent('dragover', Object.assign({bubbles: true, cancelable: true,
+                                                             dataTransfer: dt}, at)));
+  tgt.dispatchEvent(new DragEvent('drop', Object.assign({bubbles: true, cancelable: true,
+                                                         dataTransfer: dt}, at)));
+  src.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: dt}));
+  return 'ok';
+})()
+"""
+
+
+async def nav_ids(cdp, sel: str = "#nav") -> list:
+    """当前渲染出来的菜单项顺序（`data-nav`）。"""
+    return json.loads(await cdp.eval(
+        f"JSON.stringify(Array.from(document.querySelectorAll('{sel} a'))"
+        ".map(a => a.dataset.nav))"))
+
+
+def wait_nav_saved(base: str, timeout: float = 10.0):
+    """等拖动产生的 PATCH 落库。
+
+    `dragend` 里发的是**异步**请求（不 await 拖动本身），所以拖完立刻读
+    `/api/state` 大概率还是旧的 —— 那不是「没存上」，是断言跑在了请求前面。
+    """
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        _, st = http_json("GET", base + "/api/state")
+        last = ((st or {}).get("settings") or {}).get("navOrder")
+        if last:
+            return last
+        time.sleep(0.2)
+    return last
+
+
 async def wait_boot(cdp, timeout: float = 20.0, interval: float = 0.25) -> dict:
     """等首屏真正渲染完再断言，返回最后一次探测结果。
 
     ⚠️ **不要用固定的 `asyncio.sleep(n)` 代替它。** 原来这里是 `sleep(1.5)`：
     机器一忙（连跑多轮、后台还有别的任务、冷启动第一次拉快照），1.5 秒就不够，
-    表现为**随机**的「侧栏渲染出 8 个一级菜单 | 实际 0」「侧栏脚注账户数已回填 | 账户 —」
+    表现为**随机**的「侧栏渲染出 7 个一级菜单 | 实际 0」「侧栏底部信息已移除 | 实际 4」
     —— 断言没错，只是采样早于渲染，却会被读成「前端坏了」。
-    这里改成轮询到「侧栏 / 脚注账户数 / 视图内容」三样都就位；
+    这里改成轮询到「主菜单 / 底部那组 / 视图内容」三样都就位；
     出现 JS 异常则立即返回，让「首屏无 JS 异常」那条尽快报出来，不必白等。
     """
     deadline = time.time() + timeout
@@ -1436,7 +1545,8 @@ async def wait_boot(cdp, timeout: float = 20.0, interval: float = 0.25) -> dict:
         snap = json.loads(await cdp.eval(PROBE))
         if snap.get("errs"):
             return snap
-        if snap.get("nav") == 8 and "—" not in snap.get("footAcc", "") and snap.get("len", 0) > 80:
+        if (snap.get("nav") == 7 and snap.get("navBottom") == 1
+                and snap.get("len", 0) > 80):
             return snap
         await asyncio.sleep(interval)
     return snap
