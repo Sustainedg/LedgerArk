@@ -22,7 +22,8 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `config.py` | `Settings`、`settings`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、`write_driver()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 driver 行** |
+| `config.py` | `Settings`、`settings`、`MODULES`、`module_ids()`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、`write_driver()`、`write_module()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 `database.driver` 与 `modules.<name>`** + 可关停模块的**唯一清单** |
+| `modules_runtime.py` | `ModuleRuntime`、`module_runtime` | **可关停模块的运行期开关**：把模块路由从运行期路由表里热摘掉 / 装回（设置页「模块管理」标签的执行者，见下） |
 | `deps.py` | `get_session`、`get_repos`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** |
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `__init__.py` | — | 层说明 |
@@ -42,23 +43,56 @@
 | `config_path` / `file_raw` | 配置文件绝对路径 / 文件原文解析结果（**不含环境变量覆盖**） |
 | `file_driver` / `default_driver` / `next_driver` | 文件里的驱动 / 代码默认驱动 / **下次启动**会用的驱动 |
 | `env_lock` | 环境变量是否**接管**了驱动选择（`LEDGER_DB_URL` / `LEDGER_DB_DRIVER` 非空即接管） |
+| `module_enabled(name)` / `file_module(name)` | 模块开关：考虑环境变量覆盖后的值（= 下次启动会用的值）/ 配置文件里写的值 |
+| `module_env_lock(name)` | 哪个环境变量接管了这个模块（`LEDGER_MODULES_<NAME>`），没接管返回 `None` |
+| `MODULES` / `module_ids()` | 可关停模块的**唯一清单**（模块级常量，不是 `Settings` 成员）：`_DEFAULTS["modules"]` 的键、设置页「模块管理」的卡片、`main.py` 的装配白名单都从它长出来 |
 
-#### 运行期回写配置（设置 · 数据库）
+#### 运行期回写配置（存储与数据 / 模块管理）
 
-「设置 · 数据库」标签可以在运行期切换驱动，这件事落在 `config.py` 而不是服务层，
+设置页有两个标签会在运行期改写 `config.yaml`，这件事落在 `config.py` 而不是服务层，
 因为「怎么在不破坏注释的前提下改一行 YAML」是配置格式问题，不是业务问题。
 
 | 函数 | 行为 |
 | --- | --- |
 | `resolve_config_path()` | 定位配置文件：`LEDGER_CONFIG_PATH` > `backend/config.yaml`（目录常量由 `__file__` 回溯） |
 | `write_driver(driver)` | **外科手术式**改写：正则只替换 `database:` 块里的 `driver:` 那一行，其余注释 / 顺序 / 缩进原样保留；原子写（临时文件 + `replace`）+ 回读校验，校验不过自动还原 |
+| `write_module(name, enabled)` | 同一个套路，写的是 `modules:` 块里的 `<name>:` 那一行。**时间语义与驱动不同**：驱动是「写盘 + 重启才生效」，模块开关是「写盘 + **本进程立刻生效**」 |
 
-> ⚠️ 两个必须记住的点：
-> 1. **改文件 ≠ 生效**。当前进程的引擎、连接池、方言后端在启动时就定死了，
+两者共用 `_atomic_rewrite()`（原子写 + 回读校验 + 失败还原）与 `_find_block()` /
+`_block_end()`（定位顶层块）。**新加写入口时必须复用它们** —— 漏在任何一个写入口上，
+就是一条能静默把配置改坏、下次启动直接起不来的路径。
+
+> ⚠️ 三个必须记住的点：
+> 1. **改驱动文件 ≠ 生效**。当前进程的引擎、连接池、方言后端在启动时就定死了，
 >    `write_driver()` 只改盘上的值，「需要重启」是设计而不是偷懒（详见
 >    `services/README.md` 第 7 条）。
-> 2. **`LEDGER_CONFIG_PATH` 不算「接管」**。它只是换个文件位置，改的还是被指定的那个文件；
->    真正会冻结切换能力的是 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER`（见 `env_lock`）。
+> 2. **模块开关反过来**：`write_module()` 写盘只是为了「重启后仍然记得」，
+>    让开关**立刻**起作用的是 `module_runtime.set_enabled()`（见 `modules_runtime.py`）。
+>    调用顺序**先写盘、后动路由** —— 反过来的话，写盘一失败就变成
+>    「页面说关了、重启后又自己开回来」，而用户只会认为开关是坏的。
+> 3. **`LEDGER_CONFIG_PATH` 不算「接管」**。它只是换个文件位置，改的还是被指定的那个文件；
+>    真正会冻结切换能力的是 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER`，
+>    以及模块侧的 `LEDGER_MODULES_<NAME>`（见 `module_env_lock`）。
+
+### modules_runtime.py
+
+可关停模块的**运行期**开关。设置页「模块管理」标签点一下，这里负责让路由
+**从运行期路由表里真的消失 / 回来**（写回配置文件那一步在 `config.write_module`）。
+
+| 成员 | 说明 |
+| --- | --- |
+| `ModuleRuntime.bind(app, routers)` | 装配期登记「模块 id → router」。**必须在核心路由注册完之后、静态托管之前调** —— 早一步会数错「核心路由条数」，晚一步模块路由就排到 `app.mount("/")` 后面去了 |
+| `enable(name)` / `disable(name)` | `include_router` / 从 `app.router.routes` 里摘掉；都会顺带清 `openapi_schema`（不清的话 `/docs` 一直展示关停前的接口列表） |
+| `snapshot()` | `{模块 id: 挂没挂}` —— **`GET /api/meta` 的 `modules` 段取的就是它** |
+| `module_runtime` | 全进程唯一实例。`main.py` 装配期 `bind`，`services/modules.py` 在设置页点开关时调它 |
+
+> ⚠️ 路由**插回原位置**不是洁癖：`main.py` 末尾挂着 `app.mount("/", StaticFiles(...))`，
+> 挂在根上的静态托管会吞掉**后注册**的路径。把路由简单 append 回去的实现，
+> 表现是「关掉再打开之后 404」，而启动态一切正常 —— 只在「关一次再开」这个
+> 操作序列下复现，用 `_insert_at()` 按「核心路由之后、声明顺序依次排」算位置。
+>
+> ⚠️ 本模块**不 import 任何功能模块**：router 对象由组装根通过 `bind()` 交进来，
+> 所以 `core-no-modules` 契约不受影响。
 
 ### deps.py
 

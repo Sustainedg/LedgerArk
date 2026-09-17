@@ -17,7 +17,7 @@ css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
 js/                   共 52 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作表：`data-act` → 处理函数（74 条）
+  actions.js          动作表：`data-act` → 处理函数（75 条）
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -51,7 +51,7 @@ app → registry / actions → views → forms → ui → core
 
 ## 状态
 
-**26 个可变全局 + 7 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**27 个可变全局 + 7 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -71,7 +71,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 26 个可变全局只有 **24 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
+实测 27 个可变全局只有 **25 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。
@@ -87,6 +87,8 @@ app → registry / actions → views → forms → ui → core
 | --- | --- |
 | 加一个视图 | `core/catalog.js` 的 `VIEWS`（菜单）+ `registry.js` 的 `VIEW_RENDERERS`（取数/渲染）+ 新建 `views/xxx.js` |
 | 让某个视图沉到底部一组 | `VIEWS` 那项加 `bottom: true`（渲染与排序都不用改） |
+| 加 / 改设置标签 | `core/catalog.js` 的 `SETTINGS_TABS` + 新建 `views/settings/xxx.js` + `views/settings/index.js` 的 switch + 需要取数时 `views/settings/load.js` |
+| **合并 / 改名设置标签** | 除了上一条，还要在 `catalog.js` 加 `TAB_ALIASES` 与 `canonicalTab()`，并让 `router.js` 的 settings decode 走 `canonicalTab(seg[1])` —— 否则用户收藏的旧深链（如 `#/settings/database`）会掉到兜底标签 |
 | 调默认菜单顺序 | 改 `VIEWS` 的声明顺序。**用户拖过的顺序存在 `settings.navOrder`，不要去动它** |
 | 视图要带 URL 参数 | `core/router.js` 的 `VIEW_ROUTES` 加一项 —— **encode 与 decode 写在同一个对象里** |
 | 加一个按钮动作 | `actions.js` 的表里加一行 |
@@ -140,7 +142,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 **新增科目的性质 tab 动线**（五个 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、
 换到「支出」后资金字段是否整块收起、标题是否跟着变成「新增分类」、保存后是否成为正式分类），
 外加一条**静态校验**——模板里用到的 `data-act` 必须在动作表里有对应项
-（浏览器点不到全部 74 个动作，全靠这条兜底）。
+（浏览器点不到全部 75 个动作，全靠这条兜底）。
 
 > 验「刷新后还在」这类断言必须用 `hard_reload()`（`Page.reload`）而不是 `visit()`：
 > 后者走 `Page.navigate`，**目标 URL 与当前 URL 只差一个 hash 时是同文档导航**，
@@ -150,7 +152,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 以及**把后端进程杀掉之后页面还能不能从缓存自举**。⚠️ 那一段必须真的杀进程 ——
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 
-预期输出结尾：`通过 227 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：`通过 241 项 / 失败 0 项` → `全部通过 ✅`。
 
 自起模式每轮换全新临时目录；回环请求一律绕代理（环境里的 `HTTP_PROXY` 会把 127.0.0.1 也代理掉）。
 

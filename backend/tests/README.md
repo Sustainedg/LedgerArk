@@ -6,7 +6,7 @@
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
-| `smoke_test.py` | **需要先起服务**（见下） | 799 项接口断言 |
+| `smoke_test.py` | **需要先起服务**（见下） | 853 项接口断言 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
 
@@ -14,8 +14,8 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 59/84、冒烟 799、前端 227、模块 52、
-动作表 74、表 14、仓储 13、`get_singleton()` 22 处、`parse_date` 9 处……）。
+各层 README 里有一批「写死的数字」（接口 60/86、冒烟 853、前端 241、模块 52、
+动作表 75、表 14、仓储 13、`get_singleton()` 22 处、`parse_date` 9 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -24,7 +24,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 59/84，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 60/86，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -39,18 +39,25 @@ python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应�
 ```bash
 cd backend
 
-# 终端 1：用独立临时库启动（⚠️ 不要用真实账本）
-LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
+# 终端 1：用独立临时库 + 临时配置启动（⚠️ 不要用真实账本）
+#   · 目录名里必须带**小写 tmp** —— 脚本「敢不敢改写配置文件」的保护判据是
+#     `"tmp" in configPath`。Windows 的 `...\AppData\Local\Temp\` 是**大写 T**，
+#     不匹配；所以要另起一个含 tmp 的子目录（如 `.../Temp/larktmp_smoke/config.yaml`）。
+mkdir -p /tmp/ledger_smoke
+cp config.yaml /tmp/ledger_smoke/config.yaml      # 顺手把 sqlite.path 指向临时库
+LEDGER_CONFIG_PATH=/tmp/ledger_smoke/config.yaml python run.py --port 8878
 
 # 终端 2
 python tests/smoke_test.py http://127.0.0.1:8878
 ```
 
-预期输出结尾：`通过 799 项 / 失败 0 项` → `全部通过 ✅`
-（2026-09-17 实测：`LEDGER_DB_URL` 模式 799 —— 本轮加了 §12c「年度分析」一组
-（分页不重不漏 / 与顶部 KPI 同口径 / 粒度截断到今天 / 参数校验 / 空范围空表）；
-用临时 `LEDGER_CONFIG_PATH` 起会多跑 §16 那十几条「真正改写配置文件」的用例，总数会变，
-以自己实际跑出来的数字为准。）
+预期输出结尾：`通过 853 项 / 失败 0 项` → `全部通过 ✅`
+（2026-09-17 实测：**临时 `LEDGER_CONFIG_PATH` 模式 = 853** —— 本轮加了 §17「模块管理（热切换）」
+一组（清单 + 落盘 + 开→关 404 → 再开 200 的往返 / `pending` 为假）；再往前是 §12c「年度分析」
+（分页不重不漏 / 与顶部 KPI 同口径 / 粒度截断到今天 / 参数校验 / 空范围空表）。
+⚠️ 反过来用 `LEDGER_DB_URL` 起会**更少**（实测 **837**）：环境变量接管时，§16 的「切换驱动
+真写文件」整段、以及 §17 的两条「配置文件真被改写」断言都会被跳过，各留 1 条 else 兜底。
+**两个数差 16，别把它们当成同一个模式** —— 以自己实际跑出来的数字为准。）
 
 > 🚨 **断言总数只能实测，不要从别处推算。** 本仓库长期挂着过一组错值
 > （`288` / `276` / `470` / `501` —— 全是「按旧值加个增量」推出来的，没有一个真的跑过）。
@@ -62,7 +69,7 @@ python tests/smoke_test.py http://127.0.0.1:8878
 
 > ⚠️ **每一轮验证都换一个全新的临时库目录**（`/tmp/ledger_smoke_<时间戳>`），不要复用。
 > 踩过：同一个临时库被反复折腾后，§16「清库后资金账户归零」会读出 **9**（上一次运行残留的
-> 账目数据），看起来像清库功能坏了；换个新目录立刻回到 `799 / 0`。
+> 账目数据），看起来像清库功能坏了；换个新目录立刻回到 `853 / 0`。
 > **规律：计数类断言失败时，先用全新库复现一次，再怀疑代码。**
 > 脚本末尾会 `clear` / `purge` / `reset-demo`，会把库留在一个既非初始也非 demo 的状态，
 > 上次的账目数据并不总能被 `reset-demo` 抹平。
@@ -127,7 +134,9 @@ python tests/smoke_test.py http://127.0.0.1:8878
 | 13 | 导出 / 导入 | 导出（**含持仓科目**，故账户数 ≥ 账户页可见数）→ 原样导入后账户 / 流水数量一致（脚本打印实际计数，不硬编码） |
 | 14 | 清空与重置 | 清空后归零（保留币种分组，**已结账期间一并解除封存**）→ 重置为示例数据 |
 | 15 | 静态前端托管 | `GET /` 能取到前端页面 |
-| **16** | **数据库设定** | **`/api/db/info` 新旧字段并存（老字段不能被砍掉，数据管理标签在用）/ `running` vs `configured` / `options[]` 恰一个 active / 探测当前库 `inUse` / 探测另一个库失败也回 200 / 非法驱动 422 / 清库缺 `confirm` 被拒 400 / 切换往返真的改写配置文件且保留注释 / 切换不写盘（幂等）/ 清库后只剩系统科目 + 默认目录** |
+| **16** | **数据库设定（存储与数据）** | **`/api/db/info` 新旧字段并存（老字段不能被砍掉，存储与数据标签在用）/ `running` vs `configured` / `options[]` 恰一个 active / 探测当前库 `inUse` / 探测另一个库失败也回 200 / 非法驱动 422 / 清库缺 `confirm` 被拒 400 / 切换往返真的改写配置文件且保留注释 / 切换不写盘（幂等）/ 清库后只剩系统科目 + 默认目录** |
+| **17** | **模块管理（热切换）** | **`GET /api/modules` 列出可关停模块且带 `enabled` / `PUT` 关掉 `investment` 后 `/api/investment` 立刻 **404**（不是等重启）/ `config.yaml` 的 `modules.investment` 真被改写且注释保留 / `pending` 为假（落盘与运行期一致，不提示重启）/ 再打开立刻恢复 200；未知模块名 400** |
+
 
 > 脚本会调用 `POST /api/state/reset-demo` 与 `/api/state/clear`，**必须对着临时库跑**。
 > 计数不再硬编码：导出那一节打印实际账户 / 流水数并断言往返一致，改 `seed.py` 示例数据不必同步上表。
@@ -152,7 +161,7 @@ python tests/smoke_test.py http://127.0.0.1:8878
 > `/batch-delete`、`/batch-restore`、`/batch-purge`）。这几条路径目前只被一次性 E2E 脚本验证过，
 > 所以**改动删除相关代码时，冒烟测试不会替你挡下回归**，必须手工再走一遍。
 > 走查时记得让 `LEDGER_DB_URL` 指向临时库 —— `batch-purge` 不可逆，打到真实账本就没了。
-> 收口方式：补成 `section("17. 批量删除与回收站")`（删 → 回收站可见 → 恢复 → 按筛选整批删 → 清空）。
+> 收口方式：补成 `section("18. 批量删除与回收站")`（删 → 回收站可见 → 恢复 → 按筛选整批删 → 清空）。
 
 ---
 

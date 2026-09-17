@@ -70,7 +70,11 @@ LEDGER_DB_DRIVER=postgresql python run.py
 > ⚠️ 用环境变量指定驱动会让**设置页的「切换数据库」失效**（判为「环境变量接管中」）——
 > 环境变量优先级高于配置文件，改文件不会生效，接口会直接拒绝而不是假装成功。
 > 想用界面切换，就别设 `LEDGER_DB_DRIVER` / `LEDGER_DB_URL`，改 `config.yaml` 或用
-> **设置 → 数据库** 标签（它写的就是 `config.yaml` 的 `driver:` 那一行，注释全保留）。
+> **设置 → 存储与数据** 标签（它写的就是 `config.yaml` 的 `driver:` 那一行，注释全保留）。
+>
+> 设置页另有 **模块管理** 标签（原「数据库」+「数据管理」两页已合并进「存储与数据」）：
+> 模块开关是**热切换**，点了立刻生效、不必重启 —— 与「切换数据库」需重启正好相反，
+> 两个标签的说明文字不要写混。
 
 ---
 
@@ -93,7 +97,7 @@ backend/
 │   └── modules/personal/  # ⑧ 功能模块层：个人记账场景专属（分期 / 对账 / 统计）
 ├── setup.cfg              # import-linter 依赖方向契约（核心层不得 import modules）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（799 项断言）
+    └── smoke_test.py      # 接口冒烟测试（853 项断言）
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引（含 `app/modules/personal/README.md` ——
@@ -107,9 +111,10 @@ backend/
 不要直接对着真实账本跑，请用独立的临时库：
 
 ```bash
-# 终端 1：用临时库启动
+# 终端 1：用临时库 + 临时配置启动（目录名要带小写 tmp，理由见下）
 cd backend
-LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
+mkdir -p /tmp/ledger_smoke && cp config.yaml /tmp/ledger_smoke/config.yaml
+LEDGER_CONFIG_PATH=/tmp/ledger_smoke/config.yaml python run.py --port 8878
 
 # 终端 2：跑测试
 python tests/smoke_test.py http://127.0.0.1:8878
@@ -125,13 +130,15 @@ python tests/smoke_test.py http://127.0.0.1:8878
 >
 > 本文其它命令同理：凡是出现 `/tmp/...` 的地方，Windows 都换成 `C:/Users/<you>/AppData/Local/Temp/...`。
 
-> ⚠️ 用 `LEDGER_DB_URL` 起的实例会被判定为「环境变量接管」，此时冒烟测试里的
-> **切换驱动**用例会自动跳过（它需要能改配置文件）。想让这段也真跑，就改用
-> **临时配置文件**：复制一份 `config.yaml` 到 `/tmp/`（把 `sqlite.path` 指向临时库），
-> `LEDGER_CONFIG_PATH=/tmp/xxx/config.yaml python run.py --port 8896`。
-> 测试只在 `configPath` 含 `tmp` 时才会真的改写这个文件，**真实 `config.yaml` 不会被动到**。
+> ⚠️ 上面用**临时配置文件**起，是为了让 §16「切换数据库驱动」与 §17「模块管理」里
+> 那些「**真的改写配置文件**」的断言跑起来。测试只在 `configPath` 含 **小写 `tmp`** 时
+> 才会真的改写这个文件，**真实 `config.yaml` 不会被动到** —— 所以临时目录名里要带 `tmp`
+> （Windows 的 `AppData\Local\Temp\` 是**大写 T**，不匹配，得另起一层）。
+>
+> 若改用 `LEDGER_DB_URL=...` 起（属于「环境变量接管」），那两段会被自动跳过，
+> 总数从 **853** 掉到 **837** —— 两种都全绿，别把数字不同当成失败。
 
-预期输出：`通过 799 项 / 失败 0 项`。
+预期输出：`通过 853 项 / 失败 0 项`。
 
 详情见 [tests/README.md](tests/README.md)。
 

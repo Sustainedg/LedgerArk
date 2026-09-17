@@ -14,6 +14,7 @@ import {
     DB,
     DBINFO,
     INSTS,
+    MODULES,
     RECON_BOARD,
     RECON_CTX,
     RECON_SEL,
@@ -39,7 +40,7 @@ import {
   } from './views/investment/settings.js';
 import { openCompleteReconDialog, openFirstDiffBoard, openReconBoard } from './views/recon.js';
 import { openClosingSheet } from './views/settings/closing.js';
-import { dbLabel, openDbPurgeDialog, openDbSwitchDialog } from './views/settings/database.js';
+import { dbLabel, openDbPurgeDialog, openDbSwitchDialog } from './views/settings/storage.js';
 import { txFilterBody } from './views/tx.js';
 
 /* ============================================================
@@ -375,6 +376,28 @@ await navTo('settings', { tab: 'closing' }); return;
     },
     'db-purge': async () => {
     return openDbPurgeDialog();
+    },
+    /* ---------- 模块管理（设置页「模块管理」标签） ---------- */
+    'module-toggle': async () => {
+    const name = act.dataset.module;
+    const cur = ((MODULES && MODULES.modules) || []).find(m => m.id === name);
+    if (!cur) return handleError(new Error('没有该模块（请刷新页面重试）'));
+    const next = !cur.running;
+    // 停用只确认一句「入口会消失」。**刻意不说「数据会丢」** ——
+    // 关停一个字都不删，把不可逆的吓人话挂在这里，用户就会以为不敢点，
+    // 而「随时可逆」恰恰是这个开关的设计重点。
+    if (!next && !confirm(
+      `停用「${cur.label}」模块？\n\n`
+      + '菜单入口与设置标签会立即消失（无需重启），接口也会一起下线。\n'
+      + '账本数据不会删除，随时可以回到这里重新启用。')) return;
+    return guard(async () => {
+      await API.moduleToggle(name, next);
+      // meta 决定菜单 / 路由 guard / 设置标签的可见性，必须**先**刷新它再重绘，
+      // 否则重绘出来的还是关停前的菜单（这一步漏了就是「点了没反应」）。
+      await refreshMeta();
+      await reload();
+      toast(`${cur.label}已${next ? '启用' : '停用'}${next ? '' : '：入口已下线，数据仍在'}`, 'success');
+    });
     },
     /* ---------- 外观 ---------- */
     'set-theme': async () => {

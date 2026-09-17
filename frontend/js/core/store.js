@@ -75,6 +75,15 @@ export let CLOSINGS = null; // GET /api/closings         月末结账计划（�
 
 export let DBINFO = null;
 
+/** GET /api/modules —— 可关停的功能模块清单（设置页「模块管理」标签）。
+ *
+ * 与 `META.modules` 的分工：那个只有 `{id: 布尔}`，是**判据**（菜单过滤、路由
+ * `guard` 用它，全站唯一出口是 `moduleEnabled()`）；这里是**展示数据**
+ * （名称、说明、关停后果、配置态 vs 运行态），只有设置页在渲染时读。
+ * 两者都随「重取 meta + 重绘」一起刷新，切模块后不会各说各话。 */
+
+export let MODULES = null;
+
 /** 批量删除用：勾选的流水 id。只作用于当前一页，换页 / 换筛选条件即清空。 */
 
 export const TX_SEL = new Set();
@@ -319,6 +328,7 @@ export function setRETURNS_TABLE(v) { RETURNS_TABLE = v; }
 export function setTRASH(v) { TRASH = v; }
 export function setCLOSINGS(v) { CLOSINGS = v; }
 export function setDBINFO(v) { DBINFO = v; }
+export function setMODULES(v) { MODULES = v; }
 export function setRECON_CTX(v) { RECON_CTX = v; }
 export function setACCOUNT_CTX(v) { ACCOUNT_CTX = v; }
 export function setSET_TAB(v) { SET_TAB = v; }

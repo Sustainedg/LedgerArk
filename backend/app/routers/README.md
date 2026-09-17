@@ -34,7 +34,8 @@
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
-| `database.py` | `router` | `/api/db` · database（**设置 · 数据库**：切换驱动 / 试连 / 清除账本数据） |
+| `database.py` | `router` | `/api/db` · database（**设置 · 存储与数据**：切换驱动 / 试连 / 清除账本数据） |
+| `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
 
@@ -44,21 +45,23 @@
 
 ---
 
-## 接口总览（路径 59 条 / 操作 84 个）
+## 接口总览（路径 60 条 / 操作 86 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-17，实测 59 / 84**（54 / 77 → 56 / 81 随 `/api/instrument-kinds` 的 4 个操作长；
-> 57 / 82 → 58 / 83 是投资模块的 `GET /api/investment` 一条路径一个操作；
-> 58 / 83 → 59 / 84 是**收益率明细表** `GET /api/investment/returns/series` ——
-> 它单独开一条路径不是为了「拆接口」，而是因为**必须按页取数**：明细表逐日展开有上千行，
-> 而每一行都要独立回放一次组合估值，塞进那个「一次给全」的聚合接口就等于
-> 让分页只省前端渲染、不省数据库）。
+> **最近复核：2026-09-17，实测 60 / 86**（58 / 83 → 59 / 84 是**收益率明细表**
+> `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
+> 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
+> 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
+> 59 / 84 → 60 / 86 是**模块管理**的 `GET` + `PUT /api/modules`，
+> 它同时是设置页「模块管理」标签能把开关做成**热切换**的根据）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时投资模块的**两条**路径
-> （`/api/investment` 与它的 `/returns/series` 子路径）都不注册，实测会得到 57 / 82。
-> 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> （`/api/investment` 与它的 `/returns/series` 子路径）会从运行期路由表里整段摘掉，
+> 实测会得到 58 / 84。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
+> `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
 > ⚠️ **这个数只能实测**，不要从别处推算 —— 这里曾长期挂着错值（288 / 276 / 470 / 501 都出现过）。
 > 临时库起服务跑一遍 + `curl /openapi.json` 是最省事的复核方式。
@@ -215,8 +218,8 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/investment` | 一次取齐 7 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 路由根本不注册，见 `core/config.py` 的 `modules_enabled()` |
-| GET | `/api/investment/returns/series` | **收益率明细表**：`grain=day\|month\|year` × `page` × `size`（默认 50，上限 200），返回 `{grain, page, size, pages, total, start, end, items[]}`。<br>**为什么单独一条路径**：这张表逐日展开有上千行，而**每一行都要独立回放一次组合估值**（`_portfolio_value_at` 按 `up_to` 重算余额 + 取当日汇率），全量算完再切片等于让分页只省渲染、不省数据库。这里**每页只回放 `size + 1` 个日期**，翻页耗时与账本长度无关。<br>`items` 按日期**倒序**（最新在前，与流水页一致）；每一行是 `{date, value, contributed, withdrawn, profit, rate, periodProfit, periodRate}`。<br>`periodProfit = ΔV + ΔW − ΔC` —— **剔掉期间出入金后剩下的本期投资损益**，逐日粒度下就是当日盈亏（不是「两个累计值相减」的同义反复）。<br>`grain` / `page` 越界**夹取**不报错（从「逐日第 30 页」切到「逐年」只剩 1 页时，用户要的是回落而不是白屏）；`size` 超上限才是 422（不封顶等于留一个「一次要回全部明细」的后门）。<br>口径与聚合接口的 `returns` **同源**（共用 `_scope_returns_inputs` / `_portfolio_value_at`），所以表里最新一行的「期末资产 / 累计收益」与页面顶部 KPI 卡片对得上 —— 冒烟与 e2e 都钉了这条。<br>⚠️ **关停时本路径也 404**（随 `modules.investment` 一起消失） |
+| GET | `/api/investment` | 一次取齐 7 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 关停是把这条路由从**运行期路由表**里真摘掉（启动期配置与设置页热切换走同一套，见 `core/modules_runtime.py`），所以 OpenAPI 里也不会出现它 |
+| GET | `/api/investment/returns/series` | **收益率明细表**：`grain=day\|month\|year` × `page` × `size`（默认 50，上限 200），返回 `{grain, page, size, pages, total, start, end, items[]}`。<br>**为什么单独一条路径**：这张表逐日展开有上千行，而**每一行都要独立回放一次组合估值**（`_portfolio_value_at` 按 `up_to` 重算余额 + 取当日汇率），全量算完再切片等于让分页只省渲染、不省数据库。这里**每页只回放 `size + 1` 个日期**，翻页耗时与账本长度无关。<br>`items` 按日期**倒序**（最新在前，与流水页一致）；每一行是 `{date, value, contributed, withdrawn, profit, rate, periodProfit, periodRate}`。<br>`periodProfit = ΔV + ΔW − ΔC` —— **剔掉期间出入金后剩下的本期投资损益**，逐日粒度下就是当日盈亏（不是「两个累计值相减」的同义反复）。<br>`grain` / `page` 越界**夹取**不报错（从「逐日第 30 页」切到「逐年」只剩 1 页时，用户要的是回落而不是白屏）；`size` 超上限才是 422（不封顶等于留一个「一次要回全部明细」的后门）。<br>口径与聚合接口的 `returns` **同源**（共用 `_scope_returns_inputs` / `_portfolio_value_at`），所以表里最新一行的「期末资产 / 累计收益」与页面顶部 KPI 卡片对得上 —— 冒烟与 e2e 都钉了这条。<br>⚠️ **关停时本路径也 404**（随 `modules.investment` 一起从路由表里摘掉） |
 
 ### closings · 月末结账
 
@@ -263,12 +266,13 @@
 
 ### database · 数据库设定
 
-对应前端「设置 · 数据库」标签。四个接口，其中两个是**不可逆 / 需重启**的敏感操作，
-所以都走了单独的确认闸，别把它们当普通 CRUD 看。
+对应前端「设置 · 存储与数据」标签（合并了原来的「数据库」与「数据管理」两页）。
+四个接口，其中两个是**不可逆 / 需重启**的敏感操作，所以都走了单独的确认闸，
+别把它们当普通 CRUD 看。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/db/info` | 数据库总览：**老字段**（`url`/`driver`/`backend`/`capabilities`，数据管理标签在用）+ `running`/`configured`/`restartRequired`/`configPath`/`configWritable`/`envLock`/`envLockHint`/`pool`/`options[]` |
+| GET | `/api/db/info` | 数据库总览：**老字段**（`url`/`driver`/`backend`/`capabilities`，存储与数据标签在用）+ `running`/`configured`/`restartRequired`/`configPath`/`configWritable`/`envLock`/`envLockHint`/`pool`/`options[]` |
 | PUT | `/api/db/driver` | 切换驱动（`DatabaseSwitchIn`）。**只写配置文件，当前进程不换库** —— 响应里 `configured` 变、`running` 不变，`restartRequired=true` 就是前端弹「需要重启」的根据 |
 | POST | `/api/db/test` | 试连目标库（`DatabaseSwitchIn`），**不改任何数据、不建表**。连不上也返回 200 + `ok:false` + `error`，否则页面只会看到「加载失败」 |
 | POST | `/api/db/purge` | ⚠️ **清除账本数据**（`DatabasePurgeIn`，必须 `confirm=true`，否则 400）。比 `/api/state/clear` 更彻底：连币种 / 分组 / 标签 / 对象 / 汇率中间价一起清，只重建默认目录 + 系统科目 |
@@ -282,6 +286,37 @@
 > `LEDGER_DB_URL` / `LEDGER_DB_DRIVER` 一旦设置就**接管**驱动选择，此时
 > `PUT /api/db/driver` 会被拒（`envLock` 非空），前端据此禁用切换并说明原因 ——
 > 否则用户会以为改配置文件没生效。
+
+### modules · 功能模块管理（热切换）
+
+对应前端「设置 · 模块管理」标签。两个接口。与上面那组最大的区别是
+**开关点了立刻生效、不需要重启** —— 它真的会把路由从运行期路由表里摘掉 / 装回
+（`app/core/modules_runtime.py`），写回 `config.yaml` 只是让重启后仍然记得这个选择。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/modules` | 模块清单：每项带 `label` / `summary` / `impact`（关停后用户会看到什么变化）/ `entry`（入口地址），以及 `running`（此刻路由表里挂没挂）/ `configured`（下次启动会用的值）/ `pending`（两者不一致）/ `envLocked`。外层还有 `configPath` / `configWritable` / `count` / `enabledCount` |
+| PUT | `/api/modules` | 启用 / 停用（`ModuleSwitchIn`：`name` + `enabled`）。**先写 `config.yaml`、再动运行期路由表**，返回切换后的整份快照 + `changed`（幂等：配置与运行期都已是目标态就不写盘） |
+
+> ⚠️ 三个坑，改这块之前先看：
+> 1. **关停 = 路由真的消失**，不是「挂一条永远返回 404 的路由」。后者会让 OpenAPI
+>    继续列出这个接口 ——「说关了、其实还在」是最难查的一类半关停。所以热切换
+>    还要顺手清掉 `app.openapi_schema`（缓存不清，`/docs` 会一直展示旧接口列表）。
+> 2. **路由必须插回原位置**：`main.py` 末尾挂着 `app.mount("/", StaticFiles(...))`，
+>    挂在根上的静态托管会吞掉**后注册**的路径。把路由简单 append 回去的实现，
+>    表现是「关掉再打开之后 404」，而启动态一切正常、极难定位。
+>    位置算法见 `modules_runtime.py::_insert_at`（核心路由之后、按声明顺序排）。
+> 3. **顺序不能反**：先 `write_module` 落盘、后动运行期路由。反过来的话，
+>    写盘一旦失败，用户看到的是「页面说关了、重启后又自己开回来」。
+>
+> 关停**不删数据、不清配置**：持仓科目、流水、已选的投资分组全部原样保留，
+> 重新启用后一切复原（冒烟有断言）。被 `LEDGER_MODULES_<NAME>` 接管时 `PUT`
+> 会被拒（400）—— 写进文件的值重启后也会被环境变量覆盖，让用户以为开关失灵。
+>
+> ⚠️ **前端的开关判据是 `GET /api/meta` 的 `modules` 段，它取的是运行期状态**
+> （`module_runtime.snapshot()`），不是配置里写的值。这里曾经读配置快照，
+> 结果「接口 404 了、菜单还在」——**一次 e2e 才把它抓出来**。判据必须是
+> 「此刻到底挂没挂」，配置只回答「下次启动该怎样」。
 
 ---
 

@@ -3,9 +3,17 @@
 读取顺序（后者覆盖前者）：
     代码默认值  ->  backend/config.yaml  ->  环境变量
 
-本模块同时是**配置文件唯一的读写入口**：``write_driver()`` 允许运行期把
-``database.driver`` 写回 ``config.yaml``（设置页的「数据库」标签用它）。
-写回是**外科式改写**：只动 driver 那一行，注释与排版原样保留。
+本模块同时是**配置文件唯一的读写入口**：
+
+* ``write_driver()`` —— 运行期把 ``database.driver`` 写回 ``config.yaml``
+  （设置页「存储与数据」标签用它；**重启后**才换库）。
+* ``write_module()`` —— 运行期把 ``modules.<name>`` 写回 ``config.yaml``
+  （设置页「模块管理」标签用它；**本进程立即生效**，见 ``core/modules_runtime.py``）。
+
+两处写回都是**外科式改写**：只动目标那一行，注释与排版原样保留。
+
+本模块还是**可关停模块的唯一清单**（``MODULES``）—— 默认值、设置页展示、
+关停时的文案都从它长出来，避免「加个模块要改四处、漏一处就静默不一致」。
 """
 from __future__ import annotations
 
@@ -39,6 +47,35 @@ def resolve_config_path() -> Path:
 
 
 # ------------------------------------------------------------------
+# 可关停的功能模块：**唯一清单**
+# ------------------------------------------------------------------
+#: 每一项 = 一个可以整体关停的功能模块。这份表同时喂三处，所以只能有一份：
+#:   ① ``_DEFAULTS["modules"]`` —— 缺省全开，键从这里长出来；
+#:   ② 设置页「模块管理」标签的卡片（name / 说明 / 关停后果）；
+#:   ③ ``main.py`` 装配路由时的白名单（模块 id → router 由组装根显式给出）。
+#:
+#: ``impact`` 必须写**用户看得见的变化**，而不是「不注册路由」这类实现细节 ——
+#: 用户在点开关之前要知道自己会失去什么。四道闸的完整清单见
+#: ``docs/说明文档/模块化架构.md``。
+MODULES: tuple[dict[str, str], ...] = (
+    {
+        "id": "investment",
+        "label": "投资",
+        "summary": "持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现与待实现损益。",
+        "entry": "#/investment",
+        "impact": "侧栏「投资」入口与设置页「投资」标签一并消失，"
+                  "老链接 #/investment/** 会回退到总览；"
+                  "账本数据与已选的投资分组全部保留，重新启用后原样恢复。",
+    },
+)
+
+
+def module_ids() -> tuple[str, ...]:
+    """全部可关停模块的 id（顺序即 ``MODULES`` 的声明顺序）。"""
+    return tuple(item["id"] for item in MODULES)
+
+
+# ------------------------------------------------------------------
 # 默认值
 # ------------------------------------------------------------------
 _DEFAULTS: dict[str, Any] = {
@@ -64,16 +101,17 @@ _DEFAULTS: dict[str, Any] = {
         "cors_origins": ["*"],
         "serve_static": True,
     },
-    #: 功能模块开关。关掉某个模块 ⇒ 它的路由**根本不注册**（不是运行时返回 404），
-    #: 前端也不渲染入口、不注册视图。改这里**必须重启后端**
-    #: —— 与 ``database.driver`` 同一条规矩，因为路由装配发生在启动期。
+    #: 功能模块开关，键由上面的 ``MODULES`` 长出来。关掉某个模块 ⇒ 它的路由
+    #: **从运行期路由表里摘掉**（不是运行时返回 404），前端也不渲染入口、不注册视图。
+    #:
+    #: 与 ``database.driver`` 的区别：驱动只能改配置 + 重启（一个进程里挂两套
+    #: Engine 的代价太高），而模块开关**本进程立即生效** —— 见
+    #: ``core/modules_runtime.py``。写回配置文件是为了让重启后仍然记得。
     #:
     #: **缺省全开**：老配置文件里没有 ``modules`` 这一段时，模块照常启用。
     #: 缺省写成 False 是最危险的一种写法 —— 老用户升级后模块凭空消失，
     #: 而账本数据还在，只会以为程序坏了。
-    "modules": {
-        "investment": True,
-    },
+    "modules": {name: True for name in module_ids()},
 }
 
 
@@ -263,13 +301,39 @@ class Settings:
 
     # ---------- 功能模块 ----------
     def module_enabled(self, name: str) -> bool:
-        """功能模块是否启用（``config.yaml`` 的 ``modules`` 段）。
+        """模块是否启用（**含环境变量覆盖**，也就是「下次启动会用的值」）。
 
         **缺省 True**：文件里没有 ``modules`` 段、或没有这个模块的键时，模块照常
         启用 —— 见 ``_DEFAULTS`` 里的说明（缺省写成 False 会让老用户升级后
         模块凭空消失，而账本数据还在，只会以为程序坏了）。
+
+        注意与 ``core/modules_runtime.py`` 的分工：**这个属性算的是配置**，
+        「此刻进程里到底挂没挂这条路由」由 runtime 说了算。两者不一致
+        （手改配置文件未重启 / 点了开关）时，设置页会把差值显示出来。
         """
-        return bool((self.raw.get("modules") or {}).get(name, True))
+        flag = _env_bool(f"LEDGER_MODULES_{name.upper()}")
+        return self.file_module(name) if flag is None else flag
+
+    def file_module(self, name: str) -> bool:
+        """配置文件里写着的模块开关；没写返回缺省值。
+
+        与 ``file_driver`` 同一个用途：「点了开关」要判断**有没有东西可写**，
+        判据必须是磁盘上的值而不是运行期状态 —— 否则热切换完（运行期已变、
+        配置已写）再点一次会重复写盘。
+        """
+        raw = (self.file_raw or {}).get("modules")
+        if not isinstance(raw, dict) or name not in raw:
+            return bool(_DEFAULTS["modules"].get(name, True))
+        return bool(raw[name])
+
+    def module_env_lock(self, name: str) -> str | None:
+        """哪个环境变量接管了这个模块的开关；没有接管返回 None。
+
+        被接管时写配置文件**重启后会被环境变量覆盖**，所以设置页要禁用开关
+        并说明原因（与数据库驱动的 ``env_lock`` 同一套判据）。
+        """
+        env = f"LEDGER_MODULES_{name.upper()}"
+        return env if _env_bool(env) is not None else None
 
     @property
     def frontend_dir(self) -> Path:
@@ -285,13 +349,18 @@ _DRIVER_LINE = re.compile(r"^(?P<indent>\s*)driver\s*:\s*(?P<value>[^#\r\n]*?)\s
 _TOP_KEY = re.compile(r"^(?P<indent>\s*)(?P<key>[A-Za-z_][\w-]*)\s*:")
 
 
-def _find_database_block(lines: list[str]) -> tuple[int, int]:
-    """返回顶层 ``database:`` 的 (行号, 子项缩进)；找不到返回 (-1, 2)。"""
+def _find_block(lines: list[str], key: str) -> tuple[int, int]:
+    """返回顶层 ``<key>:`` 的 (行号, 子项缩进)；找不到返回 (-1, 2)。
+
+    ``database`` 与 ``modules`` 两块共用它 —— 外科式改写的前提是**先能精确定位
+    那一段的边界**，否则「在块内找一行」会跑到别的段里去（把 ``modules`` 的键
+    写进 ``server`` 段这种错，yaml 解析不报错，只是值不生效）。
+    """
     for index, line in enumerate(lines):
         if line[:1].isspace():
             continue
         match = _TOP_KEY.match(line)
-        if match and match.group("key") == "database":
+        if match and match.group("key") == key:
             # 子项缩进沿用文件里已有的写法（默认 2 空格）
             for follow in lines[index + 1:]:
                 if not follow.strip() or follow.lstrip().startswith("#"):
@@ -303,18 +372,24 @@ def _find_database_block(lines: list[str]) -> tuple[int, int]:
     return -1, 2
 
 
+def _block_end(lines: list[str], start: int) -> int:
+    """块 ``start`` 之后**第一个顶层键**的行号（块到此为止）；没有则返回行数。"""
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line.strip() and not line[:1].isspace() and not line.lstrip().startswith("#"):
+            return index
+    return len(lines)
+
+
 def _rewrite_driver(text: str, driver: str) -> str:
     """把 ``driver`` 写进 ``database.driver``，其余内容逐字节保留。"""
     lines = text.splitlines(keepends=True)
-    db_index, child_indent = _find_database_block(lines)
+    db_index, child_indent = _find_block(lines, "database")
 
     if db_index >= 0:
-        # 只在 database 块内找 driver：块从 database 的下一行开始，
-        # 到下一个「行首无缩进且非空非注释」的顶层键为止。
-        for index in range(db_index + 1, len(lines)):
+        # 只在 database 块内找 driver（块边界由 _block_end 给出）
+        for index in range(db_index + 1, _block_end(lines, db_index)):
             line = lines[index]
-            if line.strip() and not line[:1].isspace() and not line.lstrip().startswith("#"):
-                break
             match = _DRIVER_LINE.match(line.rstrip("\n").rstrip("\r"))
             if not match:
                 continue
@@ -343,23 +418,19 @@ def _rewrite_driver(text: str, driver: str) -> str:
     return "".join(lines)
 
 
-def write_driver(driver: str, path: Path | None = None) -> Path:
-    """把 ``database.driver`` 写回配置文件，**保留全部注释与排版**。
+def _atomic_rewrite(target: Path, updated: str, verify) -> Path:
+    """原子写回配置文件 + 回读校验；**任何一步不对就把原文件还原**。
 
-    为什么不用 ``yaml.safe_dump`` 整份重写：``config.yaml`` 里每一段都带着
-    说明性注释（优先级、各字段含义），dump 一次就全没了，之后没人知道
-    ``pool_recycle`` 该填什么。所以这里走「逐行外科式改写」。
+    ``verify`` 收下重新解析出来的 dict，返回 True 表示落盘内容正确。
+    宁可让这次操作失败，也不能留下一个下次启动直接崩掉的配置 ——
+    配置文件坏掉的表现是「服务起不来」，而用户刚在页面上点的是一个开关，
+    他不会把这两件事联系起来。
 
-    写入是原子的（先写临时文件再 ``os.replace``），写完还会**回读校验**：
-    新内容必须能解析且 ``database.driver`` 正是目标值，否则把原文件还原并报错——
-    宁可切换失败，也不能留下一个下次启动直接崩掉的配置。
+    ``write_driver`` 与 ``write_module`` 共用它：原子写 + 回读校验这套流程
+    漏在任何一个写入口上，就是一条能静默弄坏配置的路径。
     """
-    target = path or settings.config_path
-    target.parent.mkdir(parents=True, exist_ok=True)
     original = target.read_text(encoding="utf-8") if target.exists() else ""
-
-    updated = _rewrite_driver(original, driver)
-
+    target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.parent / f"{target.name}.tmp"
     tmp.write_text(updated, encoding="utf-8")
     os.replace(tmp, target)
@@ -367,8 +438,8 @@ def write_driver(driver: str, path: Path | None = None) -> Path:
     try:
         with target.open("r", encoding="utf-8") as fp:
             reloaded = yaml.safe_load(fp) or {}
-        if ((reloaded.get("database") or {}).get("driver")) != driver:
-            raise ValueError("回读校验失败：driver 未落成目标值")
+        if not verify(reloaded):
+            raise ValueError("回读校验失败：目标值没落成")
     except Exception:
         # 还原现场，绝不把坏配置留在磁盘上
         tmp.write_text(original, encoding="utf-8")
@@ -378,17 +449,109 @@ def write_driver(driver: str, path: Path | None = None) -> Path:
     return target
 
 
+def write_driver(driver: str, path: Path | None = None) -> Path:
+    """把 ``database.driver`` 写回配置文件，**保留全部注释与排版**。
+
+    为什么不用 ``yaml.safe_dump`` 整份重写：``config.yaml`` 里每一段都带着
+    说明性注释（优先级、各字段含义），dump 一次就全没了，之后没人知道
+    ``pool_recycle`` 该填什么。所以这里走「逐行外科式改写」。
+    """
+    target = path or settings.config_path
+    updated = _rewrite_driver(target.read_text(encoding="utf-8")
+                              if target.exists() else "", driver)
+    return _atomic_rewrite(
+        target, updated,
+        lambda data: ((data.get("database") or {}).get("driver")) == driver,
+    )
+
+
+# ------------------------------------------------------------------
+# 配置文件回写（`modules.<name>`）
+# ------------------------------------------------------------------
+def _module_line(name: str) -> re.Pattern[str]:
+    """匹配一行 ``<name>: true``（可带缩进、可带行尾注释）。"""
+    return re.compile(
+        rf"^(?P<indent>\s*){re.escape(name)}\s*:\s*(?P<value>[^#\r\n]*?)\s*(?P<comment>#.*)?$"
+    )
+
+
+def _yaml_bool(flag: bool) -> str:
+    return "true" if flag else "false"
+
+
+def _rewrite_module(text: str, name: str, enabled: bool) -> str:
+    """把 ``modules.<name>`` 写成指定值，其余内容逐字节保留。"""
+    lines = text.splitlines(keepends=True)
+    mod_index, child_indent = _find_block(lines, "modules")
+    value = _yaml_bool(enabled)
+    pattern = _module_line(name)
+
+    if mod_index >= 0:
+        end = _block_end(lines, mod_index)
+        for index in range(mod_index + 1, end):
+            line = lines[index]
+            match = pattern.match(line.rstrip("\n").rstrip("\r"))
+            if not match:
+                continue
+            tail = ("  " + match.group("comment")) if match.group("comment") else ""
+            newline = "\n" if line.endswith("\n") else ""
+            lines[index] = f"{match.group('indent')}{name}: {value}{tail}{newline}"
+            return "".join(lines)
+
+        # 段在、但这个模块的键不在（配置文件是加模块之前的版本）→ 插到该段
+        # **最后一个有内容的行之后**，而不是段首：段首通常是解释键含义的注释块，
+        # 插到注释前面会把「注释 + 键」拆散。
+        insert_at = mod_index + 1
+        for index in range(end - 1, mod_index, -1):
+            if lines[index].strip():
+                insert_at = index + 1
+                break
+        if lines[insert_at - 1].strip() and not lines[insert_at - 1].endswith("\n"):
+            lines[insert_at - 1] = lines[insert_at - 1] + "\n"
+        lines.insert(insert_at, f"{' ' * child_indent}{name}: {value}\n")
+        return "".join(lines)
+
+    # 连 modules 段都没有 → 追加一段
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] = lines[-1] + "\n"
+    if lines and lines[-1].strip():
+        lines.append("\n")
+    lines.append("modules:\n")
+    lines.append(f"  {name}: {value}\n")
+    return "".join(lines)
+
+
+def write_module(name: str, enabled: bool, path: Path | None = None) -> Path:
+    """把 ``modules.<name>`` 写回配置文件，**保留全部注释与排版**。
+
+    它只负责「让重启后仍然记得这个选择」；**本进程立即生效**那一步在
+    ``services/modules.py``。两者顺序不能反：先落盘、后动运行期路由 ——
+    反过来的话，写盘一失败就变成「页面说关了、重启后又回来了」。
+    """
+    if name not in module_ids():
+        raise ValueError(f"未知模块：{name!r}（可选：{'、'.join(module_ids())}）")
+    target = path or settings.config_path
+    updated = _rewrite_module(target.read_text(encoding="utf-8")
+                              if target.exists() else "", name, enabled)
+    return _atomic_rewrite(
+        target, updated,
+        lambda data: (isinstance(data.get("modules"), dict)
+                      and name in (data["modules"] or {})
+                      and bool((data["modules"] or {})[name]) == enabled),
+    )
+
+
 settings = Settings.load()
 
 
 def modules_enabled(name: str) -> bool:
-    """``settings.module_enabled`` 的模块级快捷方式 —— 路由装配处读它。
+    """``settings.module_enabled`` 的模块级快捷方式 —— **启动期**装配路由时读它。
 
-    ⚠️ 得到的值在**整个进程生命周期内不变**：路由装配发生在启动期
-    （``main.py`` 里那个静态元组），所以改 ``config.yaml`` 必须重启才生效，
-    与 ``database.driver`` 是同一条规矩。
+    ⚠️ 它读的是配置文件快照，回答的是「按配置该不该装」。
+    服务跑起来之后，「此刻到底挂没挂」的真相在 ``core/modules_runtime.py``，
+    那里才是热切换的唯一出口；``main.py`` 只在启动时用本函数定初始状态。
 
-    关停一个模块要**四道闸同时落**（后端不注册路由 / 菜单不渲染 /
+    关停一个模块要**四道闸同时落**（后端摘掉路由 / 菜单不渲染 /
     路由 ``guard`` 回退 / 设置标签不出现），这里只是其中的第一道。
     """
     return settings.module_enabled(name)

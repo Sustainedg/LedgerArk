@@ -89,6 +89,12 @@ export const API = (() => {
     dbTest: (driver) => post('/api/db/test', { driver }),
     /* 清除账本数据：不可撤销，必须显式 confirm */
     dbPurge: () => post('/api/db/purge', { confirm: true }),
+    /* 功能模块开关（设置页「模块管理」标签）。
+       ⚠️ 与上面那组「数据库设定」的关键差别：切换驱动是「写配置 + 重启生效」，
+       而这里是「写配置 + **本进程立即生效**」—— 后端会把该模块的路由从运行期
+       路由表里摘掉 / 装回，所以关停后 `/api/investment` 立刻变 404。 */
+    modules: () => get('/api/modules'),
+    moduleToggle: (name, enabled) => request('PUT', '/api/modules', { name, enabled }),
     cyclePreview: (params) => get('/api/meta/cycle-preview', params),
     /* 兑币折算预览：汇率与折本位币口径与落库一致，仅推算不落库 */
     fxPreview: (params) => get('/api/meta/fx-preview', params),

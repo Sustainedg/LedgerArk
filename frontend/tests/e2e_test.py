@@ -389,7 +389,7 @@ VIEWS = [
     ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
     ("stats", "统计"), ("settings", "设置"),
 ]
-TABS = ["appearance", "currency", "taxonomy", "investment", "data", "database",
+TABS = ["appearance", "currency", "taxonomy", "investment", "storage", "modules",
         "closing", "trash", "journal"]
 
 #: 「投资」取代了原来的「持仓」页 —— 侧栏里**不再**有「持仓」这一项。
@@ -532,7 +532,7 @@ async def run(args) -> None:
                 check(f"#{route} 未落到错误态",
                       not (empty.startswith("加载失败") or empty == "未实现"), empty)
 
-            section("3. 设置页八个标签")
+            section("3. 设置页九个标签")
             for tab in TABS:
                 r = await visit(cdp, base, f"#/settings/{tab}", "设置")
                 check(f"设置/{tab} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
@@ -1310,6 +1310,88 @@ async def run(args) -> None:
                 # §7 的 Service Worker 会注册到关停态那个 origin 上，
                 # 「作用域覆盖整站」就会拿 off_base 的作用域去比 base 而失败。
                 await visit(cdp, base, "#/dashboard", "总览")
+
+            # --------------------------------------------------------------
+            # 模块管理：**热切换**（与上面 6b 的「启动期关停」正好对照）
+            #
+            # 6b 验的是「配置文件里关掉、另起一个进程」那一路；这里验的是设置页上
+            # 点一下就生效那一路。两条路共用同一套四道闸，但热切换多两个只有它会
+            # 踩的坑，而且都不报错、只静默不对：
+            #   ① 路由必须**插回静态托管之前** —— `main.py` 末尾挂着
+            #      `app.mount("/")`，追加到末尾的路由会被根路径的静态托管吞掉，
+            #      表现是「关掉再打开」之后 404；
+            #   ② 前端必须**先重取 meta 再重绘**，否则重绘出来的还是旧菜单，
+            #      表现是「点了按钮没反应」。
+            # --------------------------------------------------------------
+            section("6c. 模块管理（热切换：点了就生效，不必重启）")
+
+            async def module_buttons():
+                return json.loads(await cdp.eval("""JSON.stringify(Array.from(
+                  document.querySelectorAll('#set-body [data-act="module-toggle"]'))
+                  .map(b => ({id: b.dataset.module, text: b.textContent.trim()})))"""))
+
+            await visit(cdp, base, "#/settings/modules", "设置")
+            mod_ui = await module_buttons()
+            check("模块管理标签列出了模块（每块一个开关）", len(mod_ui) >= 1, str(mod_ui))
+            check("投资模块当前显示「停用」按钮",
+                  any(m["id"] == "investment" and m["text"] == "停用" for m in mod_ui),
+                  str(mod_ui))
+            check("切换前侧栏有「投资」", "investment" in await nav_ids(cdp))
+
+            # 关掉它。confirm 换成直接放行，避免页面卡在原生确认框上。
+            await cdp.eval("window.confirm = () => true;")
+            await cdp.eval("""document.querySelector(
+              '[data-act="module-toggle"][data-module="investment"]').click()""")
+            await asyncio.sleep(3.0)
+
+            code, _ = http_json("GET", base + "/api/investment")
+            check("⭐ 关停后 /api/investment **立刻** 404（进程没重启）",
+                  code == 404, f"实际 {code}")
+            nav_after = await nav_ids(cdp)
+            check("⭐ 侧栏「投资」立刻消失", "investment" not in nav_after, str(nav_after))
+            mod_tabs = json.loads(await cdp.eval("""JSON.stringify(Array.from(
+              document.querySelectorAll('#set-tabs a')).map(a => a.dataset.setTab))"""))
+            check("⭐ 设置标签里的「投资」也一并消失",
+                  "investment" not in mod_tabs, str(mod_tabs))
+            check("页面上的按钮跟着翻成「启用」",
+                  any(m["id"] == "investment" and m["text"] == "启用"
+                      for m in await module_buttons()), str(await module_buttons()))
+
+            _, mod_info = http_json("GET", base + "/api/modules")
+            inv = next((m for m in (mod_info or {}).get("modules", [])
+                        if m["id"] == "investment"), {})
+            check("快照自洽：运行态=配置态=false 且没有「待重启」",
+                  inv.get("running") is False and inv.get("configured") is False
+                  and inv.get("pending") is False, str(inv))
+            check("⭐ 配置文件真的被改写（重启后不会自己开回来）",
+                  "  investment: false" in cfg.read_text(encoding="utf-8"),
+                  str([x for x in cfg.read_text(encoding="utf-8").splitlines()
+                       if "investment" in x][-2:]))
+
+            # 关停不删数据 —— 这比「菜单没了」更重要：一个顺手点一下的动作
+            # 如果会动账本，那就没人敢用它。
+            _, accs_after = http_json("GET", base + "/api/accounts")
+            check("关停不删数据：账户还在", len(accs_after or []) > 0, f"{len(accs_after or [])} 个")
+
+            # 老地址仍能进设置（别名归一），别让收藏夹里的链接突然跳到「外观」
+            await visit(cdp, base, "#/settings/database", "设置")
+            h_dep = await cdp.eval("location.hash")
+            check("老地址 #/settings/database 归一到 #/settings/storage（收藏不失效）",
+                  h_dep.startswith("#/settings/storage"), h_dep)
+
+            # 开回来 —— 这一步同时验「路由插回静态托管之前」那个坑：
+            # 只把路由 append 回末尾的实现，在这里会拿到 404。
+            await visit(cdp, base, "#/settings/modules", "设置")
+            await cdp.eval("""document.querySelector(
+              '[data-act="module-toggle"][data-module="investment"]').click()""")
+            await asyncio.sleep(3.0)
+            code, _ = http_json("GET", base + "/api/investment")
+            check("⭐ 重新启用后 /api/investment 立刻恢复 200（路由插回了原位，不是 404）",
+                  code == 200, f"实际 {code}")
+            nav_back = await nav_ids(cdp)
+            check("⭐ 侧栏「投资」回来了", "investment" in nav_back, str(nav_back))
+            check("配置文件写回 true（与页面一致）",
+                  "  investment: true" in cfg.read_text(encoding="utf-8"))
 
             section("7. PWA（清单 / Service Worker / 离线自举）")
 

@@ -1,5 +1,19 @@
 /* ============================================================
- * 设置 · 数据库（驱动切换只写配置，重启生效）
+ * 设置 · 存储与数据（备份恢复 / 数据量 / 数据库切换 / 清库）
+ * ------------------------------------------------------------
+ * 这个标签合并了原来的「数据管理」与「数据库」两页。
+ *
+ * 合并的理由：两者回答的是同一个问题的两半 ——
+ *   · 「数据管理」= 账本**内容**的备份、导入、清空；
+ *   · 「数据库」  = 这些内容**存在哪里**（SQLite 文件还是 PostgreSQL）、怎么换地方。
+ * 分成两个标签时，「清空所有数据」与「清除账本数据」这两个只差两个字、
+ * 后果却不一样的按钮隔着一次点击；而它们的说明文案本来就在互相引用
+ * （「与『数据管理 → 清空所有数据』的区别：后者会保留你自定义的币种与分组」）。
+ * 现在它们并排在同一张「危险操作」卡片里，区别一眼可见。
+ *
+ * 危险动作一律走「勾选确认」弹窗，不做成一键按钮：
+ *   · 切换驱动       = 改配置文件，重启后才换库，**当前数据不会跟过去**
+ *   · 清除账本数据   = 立刻清空当前库，不可撤销
  * ============================================================ */
 import { API } from '../../core/api.js';
 import { escapeHtml, num } from '../../core/dom.js';
@@ -16,7 +30,6 @@ export const DB_LABEL = { sqlite: 'SQLite', postgresql: 'PostgreSQL' };
 export const dbLabel = id => DB_LABEL[id] || id || '—';
 
 /** 文件大小展示（只描述体量，不参与任何计算）。 */
-
 export function dbTargetHTML(o) {
   const bits = [`<code>${escapeHtml(o.target || '—')}</code>`];
   if (o.id === 'sqlite') {
@@ -68,8 +81,9 @@ export function dbOptionHTML(o, canSwitch) {
   </div>`;
 }
 
-export function mountSetDatabase(body) {
+export function mountSetStorage(body) {
   const info = DBINFO;
+  const c = DB.counts || {};
   if (!info) { body.innerHTML = '<div class="empty">加载中…</div>'; return; }
 
   const opts = info.options || [];
@@ -91,6 +105,43 @@ export function mountSetDatabase(body) {
       </div>` : ''}
 
     <div class="grid grid-2">
+      <div class="card">
+        <div class="card-h"><h3>备份与恢复</h3></div>
+        <div class="muted small" style="margin-bottom:10px">
+          导出的 JSON 是完整账本（账户 / 流水 / 币种 / 标签 / 分期 / 对账 / 结账记录），
+          可在任意机器上导入还原。
+        </div>
+        <div class="col" style="gap:8px">
+          <button class="btn" data-act="export-json">导出 JSON 备份</button>
+          <label class="btn" style="cursor:pointer"><input type="file" accept=".json" data-act="import-json" style="display:none">导入 JSON 备份</label>
+        </div>
+        <div class="sep"></div>
+        <div class="muted small">
+          清空 / 重置这类不可撤销的操作收在下面那张<b>危险操作</b>卡片里，
+          与「清除账本数据」并排 —— 两者只差两个字，先看清区别再点。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h3>当前数据量</h3></div>
+        <div class="sheet">
+          <div class="sheet-row"><span class="k">账户</span><span class="v">${c.accounts || 0} 个</span></div>
+          <div class="sheet-row"><span class="k">系统科目</span><span class="v">${c.systemAccounts || 0} 个</span></div>
+          <div class="sheet-row"><span class="k">流水</span><span class="v">${c.transactions || 0} 笔</span></div>
+          <div class="sheet-row"><span class="k">回收站</span><span class="v">${c.trashed || 0} 笔</span></div>
+          <div class="sheet-row"><span class="k">分期计划</span><span class="v">${c.installments || 0} 个</span></div>
+          <div class="sheet-row"><span class="k">对账记录</span><span class="v">${c.reconciliations || 0} 条</span></div>
+          <div class="sheet-row"><span class="k">已结账期间</span><span class="v">${c.closings || 0} 期</span></div>
+        </div>
+        <div class="sep"></div>
+        <div class="muted small">
+          数据存储于服务端 · 当前数据库：<strong>${escapeHtml(dbLabel(info.driver))}</strong>
+          ${info.restartRequired
+            ? ` → 已配置为 <strong>${escapeHtml(dbLabel(info.configured))}</strong>（重启后生效）`
+            : ''}
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-h"><h3>当前数据库</h3><span class="muted small">运行中的连接</span></div>
         <div class="sheet">
@@ -122,24 +173,31 @@ export function mountSetDatabase(body) {
     </div>
 
     <div class="card" style="margin-top:14px">
-      <div class="card-h"><h3>清除账本数据</h3><span class="muted small">不可撤销</span></div>
-      <div class="muted small">
-        把当前数据库里的账本数据清空，回到「刚装好」的状态：账户 / 流水 / 分期 / 对账 /
-        结账记录 / 交易对象全部清掉，<b>币种、分组、标签、汇率中间价也一并清</b>，
-        只留下系统科目与默认目录。
-        与「数据管理 → 清空所有数据」的区别：后者会保留你自定义的币种与分组。
-        只清数据、不动表结构，主题与壁纸设置也不受影响，另一个数据库更是完全不受影响。
-        建议先到「数据管理」导出 JSON 备份。
+      <div class="card-h"><h3>危险操作</h3><span class="muted small">都不可撤销，建议先导出备份</span></div>
+      <div class="sheet">
+        ${sheetRow('重置为示例数据', '清空后灌入一份示例账本（账户 / 流水 / 分期都换成演示数据）')}
+        ${sheetRow('清空所有数据', '清掉账户 / 流水 / 分期 / 对账 / 标签，<b>保留</b>币种表与分组')}
+        ${sheetRow('清除账本数据', '上面那些之外，<b>连币种 / 分组 / 标签 / 交易对象 / 汇率中间价也清</b>，只留系统科目与默认目录')}
+        ${sheetRow('三者共同点', '只清数据、不动表结构；主题与壁纸设置不受影响；另一个数据库完全不受影响')}
       </div>
       <div class="row" style="gap:8px;margin-top:12px">
+        <button class="btn warn" data-act="reset-demo">重置为示例数据</button>
+        <button class="btn danger" data-act="clear-all">清空所有数据</button>
         <button class="btn danger" data-act="db-purge">清除账本数据</button>
+      </div>
+      <div class="muted small" style="margin-top:10px">
+        想留一份能恢复的备份，先在上面「备份与恢复」里导出 JSON。
       </div>
     </div>
   `;
+
+  // 「当前数据量」卡里的存储位置在合并前是异步回填的（那时数据管理标签还不知道
+  // 驱动信息）。现在 DBINFO 已经随标签一起取回来了，同步渲染即可 —— 少一次闪一下。
 }
 
-/** 切换驱动前的警告弹窗 —— 必须勾选确认才能提交。 */
-
+/* ------------------------------------------------------------
+ * 切换数据库驱动前的警告弹窗 —— 必须勾选确认才能提交。
+ * ------------------------------------------------------------ */
 export function openDbSwitchDialog(option) {
   const info = DBINFO || {};
   const c = DB.counts || {};
@@ -161,7 +219,7 @@ export function openDbSwitchDialog(option) {
       </div>
       <div class="muted small" style="margin-top:12px">
         原库不会被删除 —— 把驱动切回 ${escapeHtml(dbLabel(activeOpt.id))} 就能重新读到这份数据。
-        切换前建议先到「数据管理」导出 JSON 备份。
+        切换前建议先在本页导出 JSON 备份。
       </div>
       <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
         <input type="checkbox" id="db-ack" style="margin-top:2px">
@@ -187,8 +245,9 @@ export function openDbSwitchDialog(option) {
   });
 }
 
-/** 清除账本数据前的确认弹窗 —— 同样必须勾选。 */
-
+/* ------------------------------------------------------------
+ * 清除账本数据前的确认弹窗 —— 同样必须勾选。
+ * ------------------------------------------------------------ */
 export function openDbPurgeDialog() {
   const info = DBINFO || {};
   const c = DB.counts || {};
@@ -209,7 +268,8 @@ export function openDbPurgeDialog() {
       </div>
       <div class="muted small" style="margin-top:12px">
         只清数据、不动表结构；另一个数据库${other.id ? `（${escapeHtml(dbLabel(other.id))}）` : ''}完全不受影响。
-        想留一份能恢复的备份，请先到「数据管理」导出 JSON。
+        它比同页的「清空所有数据」更彻底 —— 那个会保留你自定义的币种与分组。
+        想留一份能恢复的备份，请先在「备份与恢复」里导出 JSON。
       </div>
       <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
         <input type="checkbox" id="purge-ack" style="margin-top:2px">
@@ -235,8 +295,3 @@ export function openDbPurgeDialog() {
     },
   });
 }
-
-/* ------------------------------------------------------------
- * 标签：月末结账
- * ------------------------------------------------------------ */
-/** 结账单里的一行：左标题右数值。 */

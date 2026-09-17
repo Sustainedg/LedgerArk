@@ -2482,6 +2482,111 @@ check("收尾：恢复示例数据", len(back_demo["transactions"]) >= 38, str(l
 print(f"  清库：去掉 {real_before} 账户 / {tx_before} 流水，系统科目与默认目录保留")
 
 # ==================================================================
+section("17. 模块管理（热切换：写配置 + 立刻生效）")
+# ==================================================================
+# 与 §16 的「切换数据库驱动」是刻意对照的两条路：
+#   · 驱动切换 = 写配置 + **重启**才生效（一个进程里挂两套 Engine 的代价太高）；
+#   · 模块开关 = 写配置 + **本进程立刻**生效（真的把路由从运行期路由表里摘掉）。
+#
+# 热切换最容易退化成的样子是「关掉了、但接口还在」。所以这里既断言 404，
+# 也断言 **OpenAPI 里也没有它** —— 挂一条永远返回 404 的路由，OpenAPI 会照样
+# 把它列出来，那就是「说关了、其实还在」的半关停。
+_, mods = call("GET", "/api/modules", expect=200)
+mod_list = (mods or {}).get("modules") or []
+check("模块清单可读且非空", len(mod_list) >= 1, str(mods)[:200])
+check("清单自带配置路径与计数",
+      bool((mods or {}).get("configPath")) and (mods or {}).get("count") == len(mod_list),
+      str({k: (mods or {}).get(k) for k in ("configPath", "count", "enabledCount")}))
+
+inv_mod = next((m for m in mod_list if m.get("id") == "investment"), {})
+check("投资模块在清单里", bool(inv_mod), str([m.get("id") for m in mod_list]))
+check("元信息齐（label / summary / impact / entry 都不是占位）",
+      all(inv_mod.get(k) for k in ("label", "summary", "impact", "entry")), str(inv_mod))
+check("初始：运行态 == 配置态，且没有 pending",
+      inv_mod.get("running") == inv_mod.get("configured")
+      and inv_mod.get("pending") is False,
+      str({k: inv_mod.get(k) for k in ("running", "configured", "pending")}))
+check("初始 enabledCount 与 running 的数量一致",
+      (mods or {}).get("enabledCount") == len([m for m in mod_list if m.get("running")]),
+      f"{(mods or {}).get('enabledCount')} vs {[m.get('running') for m in mod_list]}")
+
+# 契约层与白名单：不认识的模块名要 400，而不是 KeyError 500
+call("PUT", "/api/modules", {"name": "nope", "enabled": False}, expect=400)
+check("未知模块被拒（400）", True)
+call("PUT", "/api/modules", {"name": "investment"}, expect=422)
+check("缺 enabled 被契约层挡下（422）", True)
+
+n_acc_before = len(call("GET", "/api/accounts", expect=200)[1] or [])
+
+# ---------------- 关停（**不重启进程**） ----------------
+_, off = call("PUT", "/api/modules", {"name": "investment", "enabled": False}, expect=200)
+check("关停 changed=True", (off or {}).get("changed") is True)
+off_inv = next((m for m in (off or {}).get("modules", [])
+                if m.get("id") == "investment"), {})
+check("关停后 running=False（运行期真的变了）",
+      off_inv.get("running") is False, str(off_inv))
+check("关停后 configured=False（也写进配置了）",
+      off_inv.get("configured") is False, str(off_inv))
+check("关停后 pending=False（热切换不需要重启）",
+      off_inv.get("pending") is False, str(off_inv))
+
+check("⭐ 路由被摘掉：/api/investment 立刻 404（进程没重启）",
+      call("GET", "/api/investment", expect=404)[0] == 404)
+_, meta_off = call("GET", "/api/meta", expect=200)
+check("meta.modules.investment 跟着变 false（前端四道闸都读它）",
+      ((meta_off or {}).get("modules") or {}).get("investment") is False,
+      str((meta_off or {}).get("modules")))
+_, oa_off = call("GET", "/openapi.json", expect=200)
+check("⭐ OpenAPI 里也不再有 /api/investment（不是「挂着一条永远 404 的路由」）",
+      "/api/investment" not in ((oa_off or {}).get("paths") or {}),
+      str([p for p in ((oa_off or {}).get("paths") or {}) if "invest" in p]))
+
+# 关停不删数据、不清配置 —— 这是「一个顺手点一下的动作不该有不可逆后果」的底线
+_, accs_after = call("GET", "/api/accounts", expect=200)
+check("关停不删数据：账户数不变", len(accs_after or []) == n_acc_before,
+      f"{len(accs_after or [])} vs {n_acc_before}")
+_, st_off = call("GET", "/api/settings", expect=200)
+check("关停不清配置：investmentGroupIds 字段仍在",
+      "investmentGroupIds" in (st_off or {}), str(sorted((st_off or {}).keys())[:12]))
+
+_, mods_same = call("PUT", "/api/modules", {"name": "investment", "enabled": False}, expect=200)
+check("重复关停 changed=False（不重复写盘）", (mods_same or {}).get("changed") is False)
+
+if writable:
+    from pathlib import Path
+
+    def _cfg_text() -> str:
+        return Path(cfg_path).read_text(encoding="utf-8")
+
+    check("配置文件里 investment 已被改成 false", "  investment: false" in _cfg_text(),
+          str([x for x in _cfg_text().splitlines() if "investment" in x][-2:]))
+    check("改写保留了 modules 段原有的注释",
+          "# 投资模块（modules/investment）" in _cfg_text(), "注释块丢了")
+else:
+    check("非临时配置下不执行模块写盘（保护真实 config.yaml）", True)
+
+# ---------------- 重新启用：路由必须**插回原位** ----------------
+# 这一条专治一个只在「关掉再打开」时才复现的坑：main.py 末尾挂着
+# `app.mount("/")`，根路径的静态托管会吞掉**后注册**的路径 —— 如果实现是把路由
+# 简单 append 回末尾，这里就会拿到 404（而启动态一切正常，所以极易漏掉）。
+_, on = call("PUT", "/api/modules", {"name": "investment", "enabled": True}, expect=200)
+check("重新启用 changed=True", (on or {}).get("changed") is True)
+check("⭐ 重新启用后 /api/investment 立刻恢复 200（不是 404 —— 路由插回了原位）",
+      call("GET", "/api/investment", expect=200)[0] == 200)
+_, oa_on = call("GET", "/openapi.json", expect=200)
+check("OpenAPI 里也回来了", "/api/investment" in ((oa_on or {}).get("paths") or {}),
+      str([p for p in ((oa_on or {}).get("paths") or {}) if "invest" in p]))
+_, meta_on = call("GET", "/api/meta", expect=200)
+check("meta.modules.investment 回到 true",
+      ((meta_on or {}).get("modules") or {}).get("investment") is True,
+      str((meta_on or {}).get("modules")))
+if writable:
+    check("配置文件写回 true（与页面显示一致）",
+          "  investment: true" in _cfg_text(),
+          str([x for x in _cfg_text().splitlines() if "investment" in x][-2:]))
+print("  模块热切换往返完成：investment 开 -> 关(404) -> 开(200)")
+
+# ==================================================================
 print(f"\n{'=' * 62}")
 print(f"  通过 {len(PASS)} 项 / 失败 {len(FAIL)} 项")
 print("=" * 62)

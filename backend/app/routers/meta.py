@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 
-from ..core.config import modules_enabled
+from ..core.modules_runtime import module_runtime
 from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
@@ -41,11 +41,17 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
     kinds = repos.instrument_kinds.list()
     return {
         "version": STATE_VERSION,
-        #: 功能模块开关（``config.yaml`` 的 ``modules`` 段）。前端据此决定：
-        #: 菜单里渲不渲染「投资」、路由表里认不认 ``#/investment``、
-        #: 设置页出不出现「投资」标签。
+        #: 功能模块开关。前端据此决定：菜单里渲不渲染「投资」、
+        #: 路由表里认不认 ``#/investment``、设置页出不出现「投资」标签。
         #: 这是前端**唯一**的开关真相源 —— 前端不要自己去读配置或猜。
-        "modules": {"investment": modules_enabled("investment")},
+        #:
+        #: ⚠️ 取的是**运行期**状态（`core/modules_runtime.py`），不是配置文件里写的值。
+        #: 曾经这里读的是配置快照，于是设置页点了「停用」之后接口真的 404 了、
+        #: 菜单却还在（重取的 meta 里仍是 true）—— 一次 e2e 才把它抓出来。
+        #: 判据必须是「此刻到底挂没挂」，配置只是「下次启动该怎样」。
+        #: 两者不一致时（手改了 config.yaml 没重启），设置页的「模块管理」标签
+        #: 会把差值显示出来，靠的是 `/api/modules` 快照里的 `pending`。
+        "modules": module_runtime.snapshot(),
         "accountTypes": personal_catalog.ACCOUNT_TYPES,
         #: 五大会计要素（资产 / 负债 / 权益 / 收入 / 支出）：「新增科目」弹窗
         #: 第一问的性质选择器读它。科目的第一层类型是**这几个**，不是

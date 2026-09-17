@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 52 模块 | SQLite ⇄ PostgreSQL | 后端 799 + 前端 227 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 52 模块 | SQLite ⇄ PostgreSQL | 后端 853 + 前端 241 断言 |
 
 <br>
 
@@ -142,7 +142,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 59 路径 / 84 操作
+│   │   ├── routers/        HTTP 边界        → 60 路径 / 86 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -153,7 +153,7 @@ LedgerArk/
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（799 断言）
+│   └── tests/              接口级冒烟测试（853 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
@@ -162,9 +162,9 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 52 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（123 行）
-│   │   ├── actions.js      动作表（74 条）
+│   │   ├── actions.js      动作表（75 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，227 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，241 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
@@ -197,24 +197,31 @@ LedgerArk/
 两端都有自动化冒烟，**改完代码建议都跑一遍**。
 
 ```bash
-# 后端：对着真实服务发 HTTP 请求（务必用临时库！）
+# 后端：对着真实服务发 HTTP 请求（务必用临时库 + 临时配置！）
 cd backend
-LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 8878
-python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 799 项 / 失败 0 项
+mkdir -p /tmp/ledger_smoke && cp config.yaml /tmp/ledger_smoke/config.yaml
+LEDGER_CONFIG_PATH=/tmp/ledger_smoke/config.yaml python run.py --port 8878
+python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 853 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：227 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：241 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
 
+> **冒烟总数随「起服务的方式」变**（差 16 条）。用上面的**临时配置文件**起 = **853**，
+> 因为 §16「切换数据库驱动」与 §17「模块开关」里那些「**真的改写配置文件**」的断言会跑；
+> 用 `LEDGER_DB_URL=...` 起属于「环境变量接管」，那几段自动跳过 = **837**。
+> 两种都是「全绿」，看到数字不同不必惊慌 —— 想跑满就用临时配置文件。
+
 > 🪟 **Windows 注意**：`////tmp/...` 在本机不存在，会直接
-> `unable to open database file`。改用
-> `LEDGER_DB_URL="sqlite+pysqlite:///C:/Users/<you>/AppData/Local/Temp/ledger_smoke.db"`。
+> `unable to open database file`。改用 `C:/Users/<you>/AppData/Local/Temp/...`，
+> 且**目录名要带小写 `tmp`**（如 `.../Temp/larktmp_smoke/`）—— 脚本的写盘保护判据是
+> `"tmp" in configPath`，而 Windows 的 `Local\Temp\` 是**大写 T**，不匹配就整段跳过。
 > 前端测试不需要额外配置 —— Chrome 自动定位，探测失败时才需要设 `CHROME_PATH`。
 
 **已知未覆盖（重要！）**：冒烟测试**没有**覆盖流水的软删除 / 回收站 / 批量删除路径 ——
-改动删除相关代码时，799 条断言不会替你挡下回归。收口方案（新增
+改动删除相关代码时，853 条断言不会替你挡下回归。收口方案（新增
 `section("17. 批量删除与回收站")`）见 [backend/tests/README.md](backend/tests/README.md)。
 
 ---

@@ -40,8 +40,15 @@ export const VIEWS = [
  * 的账务工具，常驻菜单只会稀释导航；移进设置后左侧只剩下天天要点的入口。
  * `badge` 由 :func:`settingsTabBadge` 动态给出（如回收站待处理笔数）。
  *
- * 「数据库」放在 `config` 组最后：切库要重启 + 数据不随之迁移，
- * 与「数据管理」相邻但性质完全不同 —— 后者是备份恢复，它是存储后端本身。
+ * 两个曾各自占一个标签的页面被合并 / 新增：
+ *   · **`storage`（存储与数据）** 合并了原来的「数据管理」与「数据库」。两者是
+ *     同一个问题的两半 —— 账本**内容**（备份 / 导入 / 清空）与这些内容的
+ *     **存放位置**（SQLite 文件还是 PostgreSQL）。分开时，
+ *     「清空所有数据」与「清除账本数据」这两个只差两个字、后果却不一样的按钮
+ *     隔着一整次点击，而它们的说明本来就在互相引用。老地址
+ *     `#/settings/data` 与 `#/settings/database` 由 `TAB_ALIASES` 归一过来。
+ *   · **`modules`（模块管理）** 是新的：启用 / 停用整个功能模块（如投资）。
+ *     它自己**不可被关停** —— 否则关掉投资之后连开关都进不去了。
  */
 
 export const SETTINGS_TABS = [
@@ -51,14 +58,27 @@ export const SETTINGS_TABS = [
   /* 投资范围：选哪些分组进投资模块。**模块关停时这个标签不出现** ——
      关了还留一个改不了任何东西的标签，只会让人以为配置丢了。 */
   { t: 'investment', lbl: '投资', grp: 'config', module: 'investment' },
-  { t: 'data', lbl: '数据管理', grp: 'config' },
-  { t: 'database', lbl: '数据库', grp: 'config' },
+  { t: 'storage', lbl: '存储与数据', grp: 'config' },
+  { t: 'modules', lbl: '模块管理', grp: 'config' },
   { t: 'closing', lbl: '月末结账', grp: 'ledger' },
   { t: 'trash', lbl: '回收站', grp: 'ledger' },
   { t: 'journal', lbl: '凭证', grp: 'ledger' },
 ];
 
 export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
+
+/**
+ * 合并 / 改名后留下的老设置标签别名 —— **收藏夹与聊天记录里的旧链接全靠它**。
+ *
+ * 少了这层映射，用户点开 `#/settings/database` 会落到「外观」（`SETTINGS_TABS`
+ * 里找不到 `database` ⇒ 回退第一个标签），表现为「收藏突然跳到了别的页面」，
+ * 而代码里没有任何报错。与 `VIEW_ALIASES` 是同一套做法。
+ */
+export const TAB_ALIASES = { data: 'storage', database: 'storage' };
+
+/** 把可能是旧名字的设置标签归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
+export const canonicalTab = t =>
+  (SETTINGS_TABS.some(x => x.t === t) ? t : (TAB_ALIASES[t] || ''));
 
 /* ------------------------------------------------------------
  * 投资模块的 6 个子标签
@@ -101,7 +121,8 @@ export const investTabLabel = t => (INVESTMENT_TABS.find(x => x.t === t) || {}).
  *   #/stats?period=3m                  统计
  *   #/recon/acc_xxx?on=2026-08-01      对账（对账天然属于某账户 → 账户 id 走子路径）
  *   #/account/acc_xxx                  账户详情（整卡可点进入，同样把账户 id 走子路径）
- *   #/settings/database                设置（标签走子路径）
+ *   #/settings/storage                 设置（标签走子路径；#/settings/data 与
+ *                                      #/settings/database 是它的老地址）
  *
  * 导航用 history.pushState 而不是直接改 location.hash：pushState 不派发
  * hashchange，程序内跳转不会「自己触发自己」再渲染一遍；只有用户前进 / 后退 /

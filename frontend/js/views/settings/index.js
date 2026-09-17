@@ -4,15 +4,15 @@
 import { SETTINGS_TABS } from '../../core/catalog.js';
 import { $, num } from '../../core/dom.js';
 import { todayStr } from '../../core/format.js';
-import { tabHref } from '../../core/router.js';
-import { CLOSINGS, DB, SET_TAB, moduleEnabled } from '../../core/store.js';
+import { syncRoute, tabHref } from '../../core/router.js';
+import { CLOSINGS, DB, SET_TAB, moduleEnabled, setSET_TAB } from '../../core/store.js';
 import { mountSetInvestment } from '../../views/investment/settings.js';
 import { renderJournal } from '../../views/journal.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
 import { mountSetClosing } from '../../views/settings/closing.js';
 import { mountSetCurrency } from '../../views/settings/currency.js';
-import { mountSetData } from '../../views/settings/data.js';
-import { mountSetDatabase } from '../../views/settings/database.js';
+import { mountSetModules } from '../../views/settings/modules.js';
+import { mountSetStorage } from '../../views/settings/storage.js';
 import { mountSetTaxonomy } from '../../views/settings/taxonomy.js';
 import { renderTrash } from '../../views/trash.js';
 
@@ -53,6 +53,14 @@ export function settingsTabBadge(t) {
 /** 设置页各标签的取数入口（缺数据的标签才会真发请求）。 */
 
 export function renderSettings(view) {
+  // 当前标签可能已经不可见：它所属的模块刚被关停（#/settings/investment），
+  // 或者地址栏被手打成不存在的标签。落回第一个可见标签并把地址栏改回来 ——
+  // 不处理的话，用户会停在一个「没有对应标签页」的设置面板上，
+  // 改完回头发现菜单里根本没有那个模块。这是「四道闸」里第 ④ 道的运行时兜底。
+  if (!visibleTabs().some(x => x.t === SET_TAB)) {
+    setSET_TAB((visibleTabs()[0] || {}).t || 'appearance');
+    syncRoute(true);   // replaceState：不占历史，也不重绘（避免递归）
+  }
   view.innerHTML = `
     <div class="tabs" id="set-tabs">
       ${visibleTabs().map((x, i, all) => {
@@ -77,8 +85,8 @@ export function mountSettingsTab() {
     case 'currency': return mountSetCurrency(body);
     case 'taxonomy': return mountSetTaxonomy(body);
     case 'investment': return mountSetInvestment(body);
-    case 'data': return mountSetData(body);
-    case 'database': return mountSetDatabase(body);
+    case 'storage': return mountSetStorage(body);
+    case 'modules': return mountSetModules(body);
     case 'closing': return mountSetClosing(body);
     // 回收站 / 凭证沿用原来的渲染函数，只是容器从整页换成标签面板
     case 'trash': return renderTrash(body);

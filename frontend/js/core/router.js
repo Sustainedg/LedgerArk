@@ -6,7 +6,7 @@
 import {
     INVESTMENT_TAB_KEYS,
     PERIODS,
-    SETTINGS_TABS,
+    canonicalTab,
     canonicalView,
     pickOne,
 } from '../core/catalog.js';
@@ -59,8 +59,9 @@ export const VIEW_ROUTES = {
       if (SET_TAB === 'journal') q.set('period', JR_FILTER.period);
     },
     decode: ({ q, seg }) => {
-      const t = SETTINGS_TABS.find(x => x.t === seg[1]);
-      setSET_TAB(t ? t.t : 'appearance');
+      // 老标签名经别名归一（#/settings/database ⇒ storage），
+      // 认不出来的一律落回第一个标签 —— 与未知视图落总览同一套做法
+      setSET_TAB(canonicalTab(seg[1]) || 'appearance');
       if (SET_TAB === 'journal') JR_FILTER.period = pickOne(q.get('period'), PERIODS, 'all');
     },
   },

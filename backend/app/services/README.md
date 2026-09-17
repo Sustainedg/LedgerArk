@@ -51,7 +51,8 @@
 | **`positions.py`** | **持仓读模型 —— 持仓科目唯一的展示出口**（`/api/positions` 与统计页投资损益的数据源） | `positions`（按标的聚合：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价 —— 否 = 市值按**成本价**兜底，界面提示「按成本价估算」））、`cost_method`（转发 `balances.cost_method`）、`sell_costs`（喂给 `double_entry` 与 `closing`）、`realized_pnl`（区间已实现损益，返回 `(gain, loss)` 两个正数）。**市价一列走 `balances.valuation_price_map`**，不自己取价。**「孤儿过滤」也在这里**：`positions()` 只保留**名下有流水**的持仓科目 —— 把某笔买入的 `instrument` 改成另一个代码后，原标的会整行消失（不留 `qty=0` 的「已清仓」幽灵），而真·清仓（`qty=0` 但有已实现损益）因为仍有买卖流水所以保留。**判据是「有没有流水」，不是「数量是不是 0」** |
 | `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`nontransaction_balances_minor`（只要**不参与交易法**的科目：`is_system`，或 `nature ∈ JOURNAL_ONLY_NATURES` 的收入 / 支出 / 权益 / 汇兑科目）、`trial_balance`、`entries`、**`voucher_numbers`**（凭证号：按会计期间分组、期内「日期 → **单据创建时间** → 单据 id」升序编号，形如 `记-202608-0001`；前缀按来源分「字」，期初建账不带期间段。**派生不落库** —— 分录全量重建，而排序键取自**单据**（不是每次重建都换的凭证 id）所以是确定的）、**`_trade_leg_labels`**（买卖凭证两条腿的科目名：「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；判据是「这张凭证里有没有持仓科目」，不是交易类型） |
 | `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
-| `database.py` | **数据库设定**：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了） |
+| `database.py` | **数据库设定**（设置页「存储与数据」标签）：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了）。⚠️ **切驱动需重启** |
+| `modules.py` | **模块管理**（设置页「模块管理」标签）：模块开关读 / 写 + 通知运行期即时生效 | `snapshot(settings, runtime)` → `{configPath, configWritable, envLockHint, count, enabledCount, modules[]}`，每张卡片 `{id, label, summary, entry, impact, running, configured, pending, envLock(Locked), locked, lockHint}`（`pending` = 运行期与配置文件不一致）、`set_enabled(settings, runtime, name, enabled)`（**先 `core.config.write_module` 落盘、后 `runtime.set_enabled` 生效**，顺序反了会出现「重启后自己回来了」；已达成目标态则 `changed:false` 不写盘）、`META_BY_ID`、`_fresh`（每次重读配置文件，读坏退回内存快照）、`_resolve`（未知模块 400）。⚠️ 与 `database.py` 相反：**本进程立刻生效、不必重启**（执行者是 `core/modules_runtime.py`） |
 | `__init__.py` | — | 层说明 |
 
 > **已迁移到 `modules/personal/services/` 的文件**：
@@ -276,6 +277,29 @@
 `purge` 顺手清 `fx_rates` 是有意的：它是净资产重估的唯一真相源，留着旧汇率却没有任何流水，
 统计页会凭空多出一段无主的历史汇兑损益。清完必须立刻 `seed_reference_data()` 重建默认目录与
 系统科目 —— 分录要有对手方科目，否则下一次写流水就因为找不到 `gl_equity` 而炸。
+
+### 7b. 模块开关：**写配置文件 + 运行期立刻生效**（与换库正好相反）
+
+`services/modules.py` 是设置页「模块管理」标签背后的全部逻辑。它和 §7 的换库**是一对反例**，
+放在一起记最不容易写混：
+
+| | 换数据库驱动（`database.py`） | 模块开关（`modules.py`） |
+| --- | --- | --- |
+| 写了什么 | 改 `config.yaml` 的 `database.driver` | 改 `config.yaml` 的 `modules.<name>` |
+| 当前进程 | **一律不动**，重启才生效 | **立刻**在运行期挂载 / 卸载路由 |
+| 为什么不能照抄 | 运行中换引擎会让已开会话连到被 dispose 的池上 | 路由表是纯内存结构，摘装都安全 |
+
+`set_enabled()` 的**顺序不能反**：先 `core.config.write_module()` 落盘、成功后再
+`module_runtime.set_enabled()` 生效。反过来的话，配置写失败时进程已经关掉了模块 ——
+用户看到「关了」，重启却「自己回来了」，而且没有任何报错。
+
+`snapshot()` 每张卡片给四个字段，`pending` 是关键：它表示**运行期与配置文件不一致**
+（手改了 `config.yaml` 却没重启）。热切换成功时它必为假 —— e2e / 冒烟都拿它当
+「真的生效了、也没留下要重启的尾巴」的判据。
+
+> 与 §7 一样**幂等**：值没变不重复写盘。
+> 与 §7 一样受**环境变量接管**约束：`LEDGER_MODULES_<NAME>=false` 优先级高于配置文件，
+> 此时 `envLock` 为真、界面按「环境变量接管中」禁用开关（`module_env_lock()`）。
 
 ### 8. 对账拆成两件东西：**逐笔核对标记** 与 **对账记录**
 

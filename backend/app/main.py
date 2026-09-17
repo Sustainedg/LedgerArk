@@ -18,7 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .core.config import modules_enabled, settings
+from .core.config import module_ids, modules_enabled, settings
+from .core.modules_runtime import module_runtime
 from .core.session_commit import SessionCommitMiddleware
 from .db.engine import db
 from .repositories.base import RepositoryError
@@ -30,6 +31,7 @@ from .routers import (
     investment,
     journal,
     meta,
+    modules,
     positions,
     reconciliations,
     settings_stats,
@@ -138,20 +140,30 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 # 路由装配
 # ------------------------------------------------------------------
-for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates, journal, database, positions):
-    app.include_router(module.router)
+for router_module in (meta, state, accounts, transactions, installments,
+                      reconciliations, fx_rates, journal, database, modules,
+                      positions):
+    app.include_router(router_module.router)
 
-# 功能模块（**可关停**）。开关在 ``config.yaml`` 的 ``modules`` 段，改后必须重启。
+# 功能模块（**可关停**）。开关落在 ``config.yaml`` 的 ``modules`` 段，
+# 但真正的执行者是 ``core/modules_runtime.py`` —— 设置页「模块管理」标签能在
+# 运行期热切换，不必重启。
 #
-# 关停 ⇒ 路由**根本不注册**，而不是运行时返回 404 —— 这样 OpenAPI 里也不会出现它，
-# 「说关了、其实还在」会立刻在接口计数上暴露。
+# 关停 ⇒ 路由**从运行期路由表里摘掉**，而不是运行时返回 404 —— 这样 OpenAPI 里
+# 也不会出现它，「说关了、其实还在」会立刻在接口计数上暴露。
 #
-# ⚠️ 代价是**接口计数有了「开关态依赖」**：关停态比开启态少一条（58→57 / 83→82）。
-#    所以 ``tests/check_doc_counts.py`` 的接口断言**固定按开启态跑**，
-#    关着模块跑它必然红 —— 那是环境问题，不是代码问题。
-if modules_enabled("investment"):
-    app.include_router(investment.router)
+# ⚠️ bind() 的位置是硬约束：核心路由刚注册完、静态托管还没挂。
+#    早一步会数错「核心路由条数」，晚一步模块路由就排到 ``app.mount("/")``
+#    后面去了（根路径的静态托管会把后注册的路径全吞掉，而且只在「关掉再打开」
+#    的序列下复现）。细节见 modules_runtime 的模块文档。
+# ⚠️ 代价是**接口计数有了「开关态依赖」**：关停态比开启态少两条（60→58 / 86→84，
+#    ``/api/investment`` 那两条路径整段消失）。所以 ``tests/check_doc_counts.py``
+#    的接口断言**固定按开启态跑**，关着模块跑它必然红 —— 那是环境问题，不是代码问题。
+#    热切换只改运行期，启动形态仍由配置决定，所以这条断言不受影响。
+module_runtime.bind(app, {"investment": investment.router})
+for _module_id in module_ids():
+    if modules_enabled(_module_id):
+        module_runtime.enable(_module_id)
 
 # 基础目录：分组 / 标签 / 交易对象 / 币种 / 标的类型（一个模块内多个子路由）
 for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,
@@ -179,7 +191,7 @@ def api_root() -> dict:
 # ⚠️ 下面两条 PWA 路由必须注册在 `app.mount("/")` **之前**：Starlette 按注册顺序
 # 匹配路由，挂在根上的 StaticFiles 会把后注册的路径一并吞掉。
 # 两者都 `include_in_schema=False` —— 它们不是接口，也不该让
-# `routers/README.md` 里那个「接口总览（路径 57 条 / 操作 82 个）」的实测值漂移。
+# `routers/README.md` 里那个「接口总览（路径 60 条 / 操作 86 个）」的实测值漂移。
 if settings.serve_static and settings.frontend_dir.exists():
     # StaticFiles 认不出 .webmanifest（Python 的 mimetypes 表里没有这个后缀），
     # 默认会发成 application/octet-stream —— 浏览器据此拒绝把它当应用清单解析，
