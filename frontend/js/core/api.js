@@ -115,6 +115,12 @@ export const API = (() => {
        这里会拿到 404（不是 500）。调用方（registry 的 `guard`）必须先判
        `moduleEnabled('investment')`，别指望 catch 兜底 —— 404 是正常姿态，不是故障。 */
     investment: () => get('/api/investment'),
+    /* 投资 · 收益率明细表：逐日 / 逐月 / 逐年，**分页由后端完成**。
+       它单独走一个口子（而不是塞进上面的聚合接口）是因为「按页取数」：
+       明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
+       一次全取等于让分页只省渲染、不省数据库。
+       返回 { grain, page, size, pages, total, start, end, items[] }。 */
+    investmentReturnsSeries: (params) => get('/api/investment/returns/series', params),
 
     /* ---------- 分录（账务口径：试算平衡 / 凭证明细） ---------- */
     trialBalance: (params) => get('/api/journal/trial-balance', params),

@@ -44,16 +44,21 @@
 
 ---
 
-## 接口总览（路径 58 条 / 操作 83 个）
+## 接口总览（路径 59 条 / 操作 84 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-16，实测 58 / 83**（54 / 77 → 56 / 81 随 `/api/instrument-kinds` 的 4 个操作长；
-> 57 / 82 → 58 / 83 是投资模块的 `GET /api/investment` 一条路径一个操作。
+> **最近复核：2026-09-17，实测 59 / 84**（54 / 77 → 56 / 81 随 `/api/instrument-kinds` 的 4 个操作长；
+> 57 / 82 → 58 / 83 是投资模块的 `GET /api/investment` 一条路径一个操作；
+> 58 / 83 → 59 / 84 是**收益率明细表** `GET /api/investment/returns/series` ——
+> 它单独开一条路径不是为了「拆接口」，而是因为**必须按页取数**：明细表逐日展开有上千行，
+> 而每一行都要独立回放一次组合估值，塞进那个「一次给全」的聚合接口就等于
+> 让分页只省前端渲染、不省数据库）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
-> ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时 `/api/investment` 不注册，
-> 实测会得到 57 / 82。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时投资模块的**两条**路径
+> （`/api/investment` 与它的 `/returns/series` 子路径）都不注册，实测会得到 57 / 82。
+> 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 >
 > ⚠️ **这个数只能实测**，不要从别处推算 —— 这里曾长期挂着错值（288 / 276 / 470 / 501 都出现过）。
 > 临时库起服务跑一遍 + `curl /openapi.json` 是最省事的复核方式。
@@ -210,7 +215,8 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/investment` | 一次取齐 6 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 路由根本不注册，见 `core/config.py` 的 `modules_enabled()` |
+| GET | `/api/investment` | 一次取齐 7 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 路由根本不注册，见 `core/config.py` 的 `modules_enabled()` |
+| GET | `/api/investment/returns/series` | **收益率明细表**：`grain=day\|month\|year` × `page` × `size`（默认 50，上限 200），返回 `{grain, page, size, pages, total, start, end, items[]}`。<br>**为什么单独一条路径**：这张表逐日展开有上千行，而**每一行都要独立回放一次组合估值**（`_portfolio_value_at` 按 `up_to` 重算余额 + 取当日汇率），全量算完再切片等于让分页只省渲染、不省数据库。这里**每页只回放 `size + 1` 个日期**，翻页耗时与账本长度无关。<br>`items` 按日期**倒序**（最新在前，与流水页一致）；每一行是 `{date, value, contributed, withdrawn, profit, rate, periodProfit, periodRate}`。<br>`periodProfit = ΔV + ΔW − ΔC` —— **剔掉期间出入金后剩下的本期投资损益**，逐日粒度下就是当日盈亏（不是「两个累计值相减」的同义反复）。<br>`grain` / `page` 越界**夹取**不报错（从「逐日第 30 页」切到「逐年」只剩 1 页时，用户要的是回落而不是白屏）；`size` 超上限才是 422（不封顶等于留一个「一次要回全部明细」的后门）。<br>口径与聚合接口的 `returns` **同源**（共用 `_scope_returns_inputs` / `_portfolio_value_at`），所以表里最新一行的「期末资产 / 累计收益」与页面顶部 KPI 卡片对得上 —— 冒烟与 e2e 都钉了这条。<br>⚠️ **关停时本路径也 404**（随 `modules.investment` 一起消失） |
 
 ### closings · 月末结账
 

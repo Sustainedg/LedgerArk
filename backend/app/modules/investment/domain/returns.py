@@ -20,6 +20,8 @@
 ``income``                  任一腿 ∈ ``S ∪ H``           **收益**            计收益，不计投入
 ``expense``                 任一腿 ∈ ``S ∪ H``           **费用**            冲减收益
 任意                        无腿落在 ``S ∪ H`` 内        无关                忽略
+—————————— 以下不是流水，是**账户属性** ——————————
+``initial_balance_minor``   范围内资金账户叶子           **外部现金流**      **投入**（见下）
 ==========================  ===========================  ==================  ==============
 
 ⚠️ **最容易错的一条：把 ``buy`` 的金额一律当成「投入」。**
@@ -40,6 +42,27 @@
 于是**收益率凭空变高**，且恒等式的 ``gap`` 恰好等于那笔补仓金额 ——
 恒等式在这里的价值就体现出来了：它把「少记了一笔投入」直接怼到脸上。
 （这条正是靠恒等式在冒烟里被抓出来的，不是靠读代码。）
+
+⚠️ **第三条：期初余额不是流水，但它是钱 —— 必须计成投入。**
+
+账户的初始余额（``accounts.initial_balance_minor``）**在 ``transactions`` 表里没有对应记录**：
+它只在 ``domain.double_entry._opening_entries`` 里生成一张 ``source_type="initial"`` 的
+期初建账凭证（日期是 :data:`OPENING_DATE` 哨兵）。而 ``compute_balances_minor`` 把它作为
+余额起点 ⇒ **它进了 ``v_end``**。
+
+于是「遍历流水」的算法看得见钱的**去向**、看不见钱的**来路**：
+``contributed`` 里没有它，``v_end`` 里有它 ⇒ ``profit = V_end + withdrawn − contributed``
+**把这个本金读成了收益**。用户建户时设 1 万初始余额、什么都不做，界面上就凭空赚 1 万；
+再加上一笔 5000 的外部转入，分母只有 5000、分子 10000，**收益率算出 200%** ——
+真实答案是 0%。和上面两条一样：不报错、不告警，数字看上去还挺合理。
+
+恒等式在这里照样报警（``gap`` 恰好等于那笔期初、``balanced=False``），
+所以本模块把期初显式喂给分类器（:data:`OpeningFlow`），而不是指望调用方记得加。
+
+**为什么用「同一个折算出口」就能自动对**：期初金额与 ``v_end`` 里的现金余额都走
+``state.to_base``（即 ``domain.balances.net_worth_value``），取同一个当前中间价、
+同一个符号约定。所以无论账户是资产还是负债、无论汇率怎么变，两者**增量恒等** ——
+它们精确抵消，``profit`` 只反映真实的盈亏，不需要在这里判断 ``nature``。
 
 累计口径与恒等式
 ----------------
@@ -63,6 +86,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from typing import Sequence
 
 from ....domain.balances import BUY, EXCHANGE, EXPENSE, INCOME, SELL, TRANSFER
 from ....domain.money import from_minor
@@ -76,6 +100,14 @@ RECONCILE_TOLERANCE = Decimal("0.01")
 #: 计入收益率口径的「外部现金流」交易类型。``buy`` / ``sell`` **刻意不在**其中
 #: （它们是 ``S`` 与 ``H`` 之间的内部转换，见模块 docstring）。
 EXTERNAL_FLOW_TYPES = frozenset({TRANSFER, EXCHANGE})
+
+#: 期初建账带来的**外部注入**：``(归属日, 本位币金额)``。
+#:
+#: 金额**带符号且已折本位币** —— 正数是投入（资产账户的期初），负数等价于
+#: 「负投入」。之所以让调用方折好再传，是为了与 ``v_end`` 的现金口径**同源**：
+#: 两边都走 ``state.to_base`` ⇒ 增量恒等 ⇒ ``profit`` 里不会残留期初的痕迹。
+#: 详见模块 docstring 的第三条警告。
+OpeningFlow = tuple[dt.date, Decimal]
 
 #: 收益率计算方法注册表。与 ``domain.cost_basis.METHODS`` 同构：
 #: 新增一种方法只需写一个分支并登记，其余代码（设置下拉、序列化）不必改动。
@@ -98,6 +130,8 @@ def classify_flows(
     transactions,
     account_ids: frozenset[str] | set[str],
     holding_ids: frozenset[str] | set[str],
+    *,
+    openings: Sequence[OpeningFlow] = (),
 ) -> dict:
     """按上面的分类表，把流水分成「外部现金流 / 收益 / 费用 / 忽略」。
 
@@ -108,11 +142,17 @@ def classify_flows(
         「范围内的钱买范围内的票」（内部转换，忽略）与
         「范围外的钱买范围内的票」（外部流入，计入投入）——
         后者漏掉会让收益率凭空变高（见模块 docstring 的第二条警告）。
+    :param openings: 范围内资金账户的**期初余额**（已折本位币，见 :data:`OpeningFlow`）。
+        它不是流水，但**是钱** —— 漏掉它会让 ``v_end`` 单方面多出一块、
+        被 ``profit`` 读成收益（模块 docstring 的第三条警告）。
+        这里**只加总额、不看日期**：累计口径不需要时点，需要时点的
+        ``xirr`` / ``twr`` 走 :func:`build_cashflows`（那边带日期）。
 
     返回的四个数都是**本位币** ``Decimal``：用流水自身的 ``base_amount_minor``
     （原币已折过一次），**不再乘汇率** —— 再乘一遍就是把外币流水折两次。
     """
-    contributed = ZERO
+    #: 期初余额与「转入」在收益率口径里是同一件事：钱从投资口袋外面进来。
+    contributed = sum((amount for _, amount in openings), ZERO)
     withdrawn = ZERO
     income = ZERO
     expense = ZERO
@@ -176,6 +216,7 @@ def summarize_returns(
     income: Decimal,
     expense: Decimal,
     gl_fx: Decimal,
+    opening_contributed: Decimal = ZERO,
     return_method: str = "cumulative",
     cashflows: list[tuple[dt.date, Decimal]] | None = None,
     end_date: dt.date | None = None,
@@ -187,6 +228,10 @@ def summarize_returns(
     :param realized: 已实现损益（走 ``positions.realized_pnl``，不在这里重算）
     :param unrealized: 未实现损益（= 持仓市值 − 剩余成本）
     :param gl_fx: 范围内的**已实现**汇兑损益
+    :param opening_contributed: ``contributed`` 里**来自账户期初余额**的那一部分
+        （已含在 ``contributed`` 内，这里只为了让它在前端可见）。
+        它不参与任何计算，纯粹是**披露** —— 用户设了 1 万初始余额，
+        就该在「累计投入」旁边看到这 1 万是哪来的，而不是只看到一个总数。
     :param return_method: ``cumulative``（累计口径）/ ``xirr``（内部收益率）/
         ``twr``（时间加权 Modified Dietz 近似）
     :param cashflows: ``(日期, 金额)`` 序列（**不含期末**），`xirr` / `twr` 需要；
@@ -213,6 +258,9 @@ def summarize_returns(
 
     return {
         "contributed": contributed,
+        #: ``contributed`` 里来自账户期初余额的部分。前端据此在「累计投入」
+        #: 下面写一行「其中期初余额 X」——没有它，用户会以为那笔钱是自己转进来的。
+        "openingContributed": opening_contributed,
         "withdrawn": withdrawn,
         "vEnd": v_end,
         "profit": profit,
@@ -248,6 +296,8 @@ def build_cashflows(
     transactions,
     account_ids: frozenset[str] | set[str],
     holding_ids: frozenset[str] | set[str],
+    *,
+    openings: Sequence[OpeningFlow] = (),
 ) -> list[tuple[dt.date, Decimal]]:
     """构建收益率的 ``(日期, 金额)`` 序列（**不含期末**）。
 
@@ -255,8 +305,21 @@ def build_cashflows(
 
     与 :func:`classify_flows` 共用同一张资金流分类表，但逐笔保留日期
     （而不是只累加总额）。同一天多笔现金流按日期合并、金额累加。
+
+    :param openings: 期初余额（带归属日）。**必须传**，否则 ``xirr`` / ``twr``
+        会把期初本金当成「没有本金却凭空存在的期末资产」，算出一条毫无意义的曲线 ——
+        与 ``cumulative`` 漏掉它是同一个错，只是换了个口径露出来。
+        归属日的选取见 ``state._opening_flows``。
     """
     by_date: dict[dt.date, Decimal] = {}
+
+    #: 期初余额：符号与流水相反（投入为**负**现金流）。放在遍历流水之前，
+    #: 但日期由 ``openings`` 自己带 —— 它通常早于（或等于）账户的第一笔流水，
+    #: 于是 ``xirr`` 的 ``t0`` 会锚在它上面，「本金从一开始就在」这件事才成立。
+    for day, amount in openings:
+        if amount == ZERO:
+            continue
+        by_date[day] = by_date.get(day, ZERO) - amount
 
     in_ids = set(account_ids) | set(holding_ids)
 
@@ -325,6 +388,15 @@ def xirr(
     has_positive = any(amt > 0 for _, amt in full)
     has_negative = any(amt < 0 for _, amt in full)
     if not (has_positive and has_negative):
+        return None
+
+    #: 全部现金流落在**同一天** ⇒ 没有时间跨度，「年化」无从谈起。
+    #: 二分法在这里不会发散，但会**收敛到一个假值**：所有 ``days`` 都是 0 时
+    #: ``npv(r)`` 恒等于 0，第一次迭代就命中 ``abs(val) < 1e-6`` 并原样返回
+    #: 区间中点 ``49.5``（= 4950%）。这比显示「—」糟糕得多 —— 那个数字会
+    #: 像真实结果一样被信以为真。触发场景一点都不罕见：
+    #: 今天建户、今天设期初余额、今天看收益率，就会出现「投入 1 万、年化 4950%」。
+    if len({day for day, _ in full}) == 1:
         return None
 
     t0 = full[0][0]

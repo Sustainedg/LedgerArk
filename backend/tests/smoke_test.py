@@ -1856,6 +1856,223 @@ print(f"  投资范围 {len(inv4['scope']['accounts'])} 账户 / "
       f"{len(inv4['positions']['items'])} 只持仓 / "
       f"投入 {inv4['returns']['contributed']}")
 
+# ---- ⭐ 账户期初余额 = 最初本金，必须计成「投入」而不是「收益」 ----
+# 期初余额**不是一笔流水**（transactions 表里没有这条记录，它只在
+# domain.double_entry 里生成一张 source_type="initial" 的期初建账凭证），
+# 但 compute_balances_minor 拿它当**余额起点** ⇒ 它在 v_end 里。
+# 于是「遍历流水」的分类器看得见去向、看不见来路：contributed 少了这块、
+# profit 把它读成收益 —— 建户设 1 万、什么都不做就凭空赚 1 万；
+# 再转 5000 进来，分母只有 5000、分子 10000，**收益率算出 200%**（真相是 0%）。
+# 这正是靠恒等式先报的警：修复前 gap 恰好等于期初金额、balanced=False。
+_, g_open = call("POST", "/api/groups", {"name": "期初投入组", "color": "#303030"},
+                 expect=201)
+_, acc_open = call("POST", "/api/accounts", {
+    "name": "期初投入卡", "type": "debit", "currency": "CNY",
+    "groupId": g_open["id"], "initialBalance": 10000,
+}, expect=201)
+call("PATCH", "/api/settings", {"investmentGroupIds": [g_open["id"]]}, expect=200)
+_, inv_o = call("GET", "/api/investment", expect=200)
+ro = inv_o["returns"]
+check("⭐ 只有期初余额、零流水 ⇒ 它计入 contributed（最初本金），不是累计收益",
+      abs(ro["contributed"] - 10000) < 0.01 and abs(ro["profit"]) < 0.01,
+      f"contributed={ro['contributed']} profit={ro['profit']}")
+check("收益率因此是 0% 而不是「无定义」或虚高的数字",
+      ro["returnRate"] is not None and abs(ro["returnRate"]) < 1e-9,
+      str(ro["returnRate"]))
+check("并披露 openingContributed（这笔钱不在任何转账里，得让用户看见来路）",
+      abs(ro["openingContributed"] - 10000) < 0.01, str(ro["openingContributed"]))
+check("期初计入投入后恒等式回到平衡（修复前 gap 恰好等于期初）",
+      ro["reconcile"]["balanced"] is True and abs(ro["reconcile"]["gap"]) <= 0.01,
+      str(ro["reconcile"]))
+
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": "a_cmb", "toAccountId": acc_open["id"],
+    "amount": 5000, "currency": "CNY", "date": "2026-09-15", "note": "转入期初卡",
+}, expect=201)
+_, inv_o2 = call("GET", "/api/investment", expect=200)
+ro2 = inv_o2["returns"]
+check("⭐ 期初 + 跨边界转入都要计入投入（漏掉期初会让分母腰斩、收益率翻倍）",
+      abs(ro2["contributed"] - 15000) < 0.01 and abs(ro2["openingContributed"] - 10000) < 0.01,
+      f"contributed={ro2['contributed']} opening={ro2['openingContributed']}")
+check("此时收益率仍是 0%（修复前这个场景会算成 200%）",
+      abs(ro2["profit"]) < 0.01 and abs(ro2["returnRate"]) < 1e-9,
+      f"profit={ro2['profit']} rate={ro2['returnRate']}")
+
+# 期初**抵消**不能顺手把真实盈亏也抹掉 —— 一个「profit 直接减掉期初」的
+# 错误修法能骗过上面所有断言，却会把这一条算成 (-900)。
+call("POST", "/api/currencies", {
+    "code": "OPENINV1", "name": "期初卡标的", "symbol": "期", "kind": "stock", "rate": 10.0,
+}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "buy", "accountId": acc_open["id"], "instrument": "OPENINV1",
+    "amount": 1000.0, "qty": 100, "price": 10.0, "date": "2026-09-16", "note": "建仓",
+}, expect=201)
+_, inv_o3 = call("GET", "/api/investment", expect=200)
+check("买入仍是内部转换（期初的存在不能把买入变成投入）",
+      abs(inv_o3["returns"]["contributed"] - 15000) < 0.01,
+      str(inv_o3["returns"]["contributed"]))
+check("现金换成持仓后 profit 仍为 0（形态转换不是收益）",
+      abs(inv_o3["returns"]["profit"]) < 0.01, str(inv_o3["returns"]["profit"]))
+call("POST", "/api/transactions", {
+    "type": "sell", "accountId": acc_open["id"], "instrument": "OPENINV1",
+    "amount": 600.0, "qty": 50, "price": 12.0, "date": "2026-09-17", "note": "部分止盈",
+}, expect=201)
+_, inv_o4 = call("GET", "/api/investment", expect=200)
+ro4 = inv_o4["returns"]
+check("⭐ 期初计入投入后，真实已实现收益 100 照实体现（修复不能把收益一起抹平）",
+      abs(ro4["profit"] - 100) < 0.01 and abs(ro4["returnRate"] - 100 / 15000) < 1e-6,
+      f"profit={ro4['profit']} rate={ro4['returnRate']}")
+check("且恒等式依然平衡", ro4["reconcile"]["balanced"] is True, str(ro4["reconcile"]))
+
+# ---- ⭐ 收益率明细表（分页 + 粒度切换 + 与 KPI 同口径）----
+# 这张表按**逐日**展开时有上千行，而每一行都要独立回放一次组合估值，
+# 所以它走的是单独的分页子路径（`/api/investment/returns/series`）：
+# 每页只回放 size+1 个日期。全量算完再切片就是让分页只省渲染、不省数据库。
+_, tb = call("GET", "/api/investment/returns/series?grain=day&page=0&size=50",
+             expect=200)
+check("明细表默认逐日，页大小 50（与流水页同一个「每页 50 条」）",
+      tb["grain"] == "day" and tb["size"] == 50,
+      str({k: tb[k] for k in ("grain", "size")}))
+
+last = tb["items"][0] if tb["items"] else {}
+check("⭐ 明细表最后一行的期末资产 / 累计投入 / 累计收益与顶部 KPI 逐一对齐",
+      bool(last) and last["date"] == inv_o4["asOf"]
+      and abs(last["value"] - ro4["vEnd"]) < 0.01
+      and abs(last["contributed"] - ro4["contributed"]) < 0.01
+      and abs(last["profit"] - ro4["profit"]) < 0.01,
+      f"表 {last} vs KPI vEnd={ro4['vEnd']} contributed={ro4['contributed']} "
+      f"profit={ro4['profit']}")
+check("⭐ 明细表第一行是**最新**的那期（倒序），翻到第一页就看到最近的表现",
+      bool(last) and last["date"] == tb["end"]
+      and [r["date"] for r in tb["items"]] == sorted(
+          (r["date"] for r in tb["items"]), reverse=True),
+      str([r["date"] for r in tb["items"]][:5]))
+check("⭐ 按期增量 = 本期投资损益（ΔV + ΔW − ΔC，剔掉期间出入金），"
+      "逐日粒度下它就是当日盈亏 —— 而不是「两个累计值相减」的同义反复",
+      last.get("periodProfit") is not None
+      and abs(last["periodProfit"] - 100) < 0.01,
+      str(last.get("periodProfit")))
+check("当期收益率的分母是**上期末的组合价值**（期初资产）",
+      last.get("periodRate") is not None
+      and abs(last["periodRate"] - 100 / 15000) < 1e-6,
+      str(last.get("periodRate")))
+check("时间轴第一期没有「上期末」，当期收益率给 None 而不是 0"
+      "（0 会被读成「不赚不赔」，那是另一个意思）",
+      tb["total"] > tb["size"]
+      or (tb["items"][-1]["date"] == tb["start"]
+          and tb["items"][-1]["periodRate"] is None),
+      f"total={tb['total']} first={tb['items'][-1]}")
+
+# 翻页：每页条数取成「刚好三页」，**不随运行日期漂**（流水日期是写死的，
+# 而时间轴到 `today` 为止 —— 直接写 size=2 会在几个月后变成几百次请求）。
+psize = max(2, -(-tb["total"] // 3))
+_, pg0 = call("GET", f"/api/investment/returns/series?grain=day&page=0&size={psize}",
+              expect=200)
+seen: list[str] = []
+for p in range(pg0["pages"]):
+    _, pg = call("GET",
+                 f"/api/investment/returns/series?grain=day&page={p}&size={psize}",
+                 expect=200)
+    seen += [r["date"] for r in pg["items"]]
+check("⭐ 逐页取回拼起来 = 完整时间轴（不重不漏）",
+      len(seen) == tb["total"] and len(set(seen)) == tb["total"],
+      f"拼出 {len(seen)} 条 / 去重 {len(set(seen))} / total {tb['total']}")
+check("每页恰好 size 条、且按日期倒序（分页在时间轴上的切法是对的）",
+      len(pg0["items"]) == min(psize, tb["total"])
+      and [r["date"] for r in pg0["items"]] == sorted(
+          (r["date"] for r in pg0["items"]), reverse=True),
+      f"{len(pg0['items'])} 条")
+
+_, over = call("GET", "/api/investment/returns/series?grain=day&page=9999&size=50",
+               expect=200)
+check("页码越界被**夹取**到最后一页而不是报错（切粒度后老页码必然超界，"
+      "一个 400 会让界面白掉）",
+      over["page"] == over["pages"] - 1 and len(over["items"]) > 0,
+      f"page={over['page']} pages={over['pages']}")
+
+# ---- 粒度切换：最后一期必须截断到「今天」，否则会比顶部 KPI 旧一期 ----
+_, tbm = call("GET", "/api/investment/returns/series?grain=month&page=0&size=50",
+              expect=200)
+_, tby = call("GET", "/api/investment/returns/series?grain=year&page=0&size=50",
+              expect=200)
+check("月 / 年粒度的最后一期都截断到「今天」（未走完的那一期也算一期）",
+      tbm["grain"] == "month" and tby["grain"] == "year"
+      and tbm["items"][0]["date"] == tb["end"]
+      and tby["items"][0]["date"] == tb["end"],
+      f"{tbm['items'][0]['date']} / {tby['items'][0]['date']} vs {tb['end']}")
+check("换粒度不换口径：月 / 年粒度最后一行的累计投入与累计收益同样对齐 KPI",
+      abs(tbm["items"][0]["contributed"] - ro4["contributed"]) < 0.01
+      and abs(tbm["items"][0]["profit"] - ro4["profit"]) < 0.01,
+      str(tbm["items"][0]))
+check("换粒度后条数按粒度收敛（日 ≥ 月 ≥ 年）",
+      tb["total"] >= tbm["total"] >= tby["total"] >= 1,
+      f"{tb['total']} / {tbm['total']} / {tby['total']}")
+
+# ---- 参数与边界 ----
+check("size 超上限被拒 —— 不封顶的话这就是「一次要回全部明细」的后门",
+      call("GET", "/api/investment/returns/series?size=9999")[0] == 422)
+check("非法粒度被拒（422），不会静默按逐日返回一整张表",
+      call("GET", "/api/investment/returns/series?grain=week")[0] == 422)
+call("PATCH", "/api/settings", {"investmentGroupIds": []}, expect=200)
+_, tb_empty = call("GET", "/api/investment/returns/series?grain=day", expect=200)
+check("空范围 ⇒ 空表（total=0 / pages=0），既不报错也不把全账本倒出来",
+      tb_empty["items"] == [] and tb_empty["total"] == 0
+      and tb_empty["pages"] == 0,
+      str({k: tb_empty[k] for k in ("total", "pages")}))
+call("PATCH", "/api/settings", {"investmentGroupIds": [g_open["id"]]}, expect=200)
+
+# ---- ⭐ 年度分析（逐年一行；本年截至今天）----
+# 与「收益率统计」的关系是**同一份计算、两种呈现**：后端共用 `_window_rows`，
+# 所以「年末资产 / 累计收益」在两处必须逐字相同。它额外给的是**当年增量**
+# （当年投入 / 撤出 / 收益 / 收益率）与跨年对比（最佳 / 最差 / 正负年份计数）。
+_, inv_a = call("GET", "/api/investment", expect=200)
+ann_a = inv_a["annual"]
+arows = ann_a["items"]
+check("年度分析随聚合快照一起下发（不额外打网络，也不与其他块串味）",
+      isinstance(ann_a, dict) and isinstance(arows, list) and ann_a["totals"],
+      str(type(ann_a)))
+check("本段的账本只跨一年 ⇒ 年度分析只出一行（单年这个边界不能崩）",
+      ann_a["totals"]["yearCount"] == 1 and len(arows) == 1,
+      str({k: ann_a["totals"][k] for k in ("yearCount", "firstYear", "lastYear")}))
+check("⭐ 本年没走完 ⇒ 取数日是**今天**而不是去年 12-31，且标出 partial",
+      arows[0]["asOf"] == inv_a["asOf"] and arows[0]["partial"] is True,
+      f"{arows[0]['asOf']} vs asOf={inv_a['asOf']}")
+check("⭐ 年末行的期末资产 / 累计投入 / 累计收益 == 顶部 KPI（同一个 `_window_rows` 出口）",
+      abs(arows[0]["value"] - ro4["vEnd"]) < 0.01
+      and abs(arows[0]["contributed"] - ro4["contributed"]) < 0.01
+      and abs(arows[0]["profit"] - ro4["profit"]) < 0.01,
+      str({k: arows[0][k] for k in ("value", "contributed", "profit")}))
+check("⭐ 首年收益 = 年末累计收益（组合开始前累计为 0），且那 100 块真收益没被抹平",
+      abs(arows[0]["yearProfit"] - 100) < 0.01, str(arows[0]["yearProfit"]))
+check("首年收益率以**累计投入**为分母（没有「上期末资产」可用），并标出 rateBasis",
+      arows[0]["rateBasis"] == "cost"
+      and abs(arows[0]["yearRate"] - 100 / 15000) < 1e-6,
+      str({k: arows[0][k] for k in ("rateBasis", "yearRate")}))
+check("当年投入 = 累计投入（首年以 0 起算）、当年撤出 = 0",
+      abs(arows[0]["yearContributed"] - 15000) < 0.01
+      and abs(arows[0]["yearWithdrawn"]) < 0.01,
+      str({k: arows[0][k] for k in ("yearContributed", "yearWithdrawn")}))
+check("概览自洽：累计收益 / 年均收益 / 盈利年份数（单年时年均 = 累计）",
+      abs(ann_a["totals"]["totalProfit"] - ro4["profit"]) < 0.01
+      and abs(ann_a["totals"]["avgYearProfit"] - ro4["profit"]) < 0.01
+      and ann_a["totals"]["positiveYears"] == 1
+      and ann_a["totals"]["bestYear"]["year"] == arows[0]["year"],
+      str(ann_a["totals"]))
+check("⭐ 年度分析与「收益率统计 · 逐年」是同一份计算（最新一行逐字段对齐）",
+      tby["items"][0]["date"] == arows[0]["asOf"]
+      and abs(tby["items"][0]["value"] - arows[0]["value"]) < 0.01
+      and abs(tby["items"][0]["profit"] - arows[0]["profit"]) < 0.01,
+      f"{tby['items'][0]['date']} / {arows[0]['asOf']}")
+
+call("PATCH", "/api/settings", {"investmentGroupIds": []}, expect=200)
+_, inv_a0 = call("GET", "/api/investment", expect=200)
+check("空范围 ⇒ 年度分析给空表 + totals=None（前端据此走空态，而不是 500）",
+      inv_a0["annual"] == {"items": [], "totals": None},
+      str(inv_a0["annual"]))
+
+# 收尾：范围切回投资组（后面的段落沿用 g_in）
+call("PATCH", "/api/settings", {"investmentGroupIds": [g_in["id"]]}, expect=200)
+
 # ==================================================================
 section("12b. 月末结账（封存期间 + 结转损益）")
 # ==================================================================

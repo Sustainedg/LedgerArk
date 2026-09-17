@@ -112,7 +112,7 @@ export const VIEW_ROUTES = {
       f.page = Math.max(0, parseInt(q.get('page') || '0', 10) || 0);
     },
   },
-  /* 投资：6 个子标签走子路径（#/investment/returns）。
+  /* 投资：7 个子标签走子路径（#/investment/returns）。
      encode / decode 同写一处，与其余带参视图同一套规矩。 */
   investment: {
     encode: ({ seg }) => { seg.push(INVEST_TAB); },

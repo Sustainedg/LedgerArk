@@ -93,7 +93,7 @@ backend/
 │   └── modules/personal/  # ⑧ 功能模块层：个人记账场景专属（分期 / 对账 / 统计）
 ├── setup.cfg              # import-linter 依赖方向契约（核心层不得 import modules）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（739 项断言）
+    └── smoke_test.py      # 接口冒烟测试（799 项断言）
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引（含 `app/modules/personal/README.md` ——
@@ -131,7 +131,7 @@ python tests/smoke_test.py http://127.0.0.1:8878
 > `LEDGER_CONFIG_PATH=/tmp/xxx/config.yaml python run.py --port 8896`。
 > 测试只在 `configPath` 含 `tmp` 时才会真的改写这个文件，**真实 `config.yaml` 不会被动到**。
 
-预期输出：`通过 739 项 / 失败 0 项`。
+预期输出：`通过 799 项 / 失败 0 项`。
 
 详情见 [tests/README.md](tests/README.md)。
 

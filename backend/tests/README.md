@@ -6,7 +6,7 @@
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
-| `smoke_test.py` | **需要先起服务**（见下） | 739 项接口断言 |
+| `smoke_test.py` | **需要先起服务**（见下） | 799 项接口断言 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
 
@@ -14,8 +14,8 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 58/83、冒烟 739、前端 207、模块 51、
-动作表 73、表 14、仓储 13、`get_singleton()` 22 处、`parse_date` 9 处……）。
+各层 README 里有一批「写死的数字」（接口 59/84、冒烟 799、前端 218、模块 52、
+动作表 74、表 14、仓储 13、`get_singleton()` 22 处、`parse_date` 9 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -24,7 +24,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 58/83，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 59/84，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -46,9 +46,9 @@ LEDGER_DB_URL="sqlite+pysqlite:////tmp/ledger_smoke.db" python run.py --port 887
 python tests/smoke_test.py http://127.0.0.1:8878
 ```
 
-预期输出结尾：`通过 739 项 / 失败 0 项` → `全部通过 ✅`
-（2026-09-16 实测：`LEDGER_DB_URL` 模式 739 —— §11c「账户详情页」一段本轮改掉了
-「资产构成 = 现金行 + 持仓行」，换成 4 条按资产类型归组的断言；
+预期输出结尾：`通过 799 项 / 失败 0 项` → `全部通过 ✅`
+（2026-09-17 实测：`LEDGER_DB_URL` 模式 799 —— 本轮加了 §12c「年度分析」一组
+（分页不重不漏 / 与顶部 KPI 同口径 / 粒度截断到今天 / 参数校验 / 空范围空表）；
 用临时 `LEDGER_CONFIG_PATH` 起会多跑 §16 那十几条「真正改写配置文件」的用例，总数会变，
 以自己实际跑出来的数字为准。）
 
@@ -62,7 +62,7 @@ python tests/smoke_test.py http://127.0.0.1:8878
 
 > ⚠️ **每一轮验证都换一个全新的临时库目录**（`/tmp/ledger_smoke_<时间戳>`），不要复用。
 > 踩过：同一个临时库被反复折腾后，§16「清库后资金账户归零」会读出 **9**（上一次运行残留的
-> 账目数据），看起来像清库功能坏了；换个新目录立刻回到 `739 / 0`。
+> 账目数据），看起来像清库功能坏了；换个新目录立刻回到 `799 / 0`。
 > **规律：计数类断言失败时，先用全新库复现一次，再怀疑代码。**
 > 脚本末尾会 `clear` / `purge` / `reset-demo`，会把库留在一个既非初始也非 demo 的状态，
 > 上次的账目数据并不总能被 `reset-demo` 抹平。

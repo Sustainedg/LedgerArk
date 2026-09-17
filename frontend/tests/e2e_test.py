@@ -572,7 +572,7 @@ async def run(args) -> None:
                 "JSON.stringify({guide: !!document.querySelector('#invest-go-settings'), "
                 "tabs: document.querySelectorAll('#inv-tabs a').length})"))
             check("未配置分组 ⇒ 显示引导卡片（不是空页面）", guided["guide"] is True, str(guided))
-            check("引导态下 6 个子标签照样渲染（先让用户看见全貌）", guided["tabs"] == 6, str(guided))
+            check("引导态下 7 个子标签照样渲染（先让用户看见全貌）", guided["tabs"] == 7, str(guided))
 
             # ② 子标签走子路径：刷新可复现（编码 / 解码对称）
             await visit(cdp, base, "#/investment/returns", "投资")
@@ -610,6 +610,108 @@ async def run(args) -> None:
             after = json.loads(await cdp.eval(
                 "JSON.stringify({guide: !!document.querySelector('#invest-go-settings')})"))
             check("配置后不再是引导态", after["guide"] is False, str(after))
+
+            # ⑥ 收益率明细表：粒度切换 + 每页 50 条 + **与 KPI 同口径**
+            #    这张表按**页**取数（逐日展开上千行，而每行都要独立回放一次
+            #    组合估值），所以它单独走 `/api/investment/returns/series`，
+            #    不在 `GET /api/investment` 那份快照里。
+            await visit(cdp, base, "#/investment/returns", "投资")
+            await asyncio.sleep(1.2)
+            probe = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const grains = [...document.querySelectorAll('#ret-grain button')]
+                .map(b => b.textContent.trim());
+              const rows = [...document.querySelectorAll('#ret-table tbody tr')];
+              const kpi = [...document.querySelectorAll('.kpi')]
+                .find(k => ((k.querySelector('.label') || {}).textContent || '') === '累计投入');
+              const cap = (document.querySelector('#ret-caption') || {}).textContent || '';
+              return {
+                grains,
+                rows: rows.length,
+                inactive: !!document.querySelector('#ret-table .empty'),
+                caption: cap.slice(0, 40),
+                kpiContributed: kpi ? (kpi.querySelector('.v') || {}).textContent.trim() : null,
+                rowContributed: rows.length
+                  ? rows[0].querySelectorAll('td')[2].textContent.trim() : null,
+                pager: !!document.querySelector('#ret-prev'),
+              };
+            })())"""))
+            check("收益率明细表渲染出粒度选择器（逐日 / 逐月 / 逐年）",
+                  probe["grains"] == ["逐日", "逐月", "逐年"], str(probe["grains"]))
+            check("明细表每页最多 50 条 —— 是后端分页，不是把全部明细一次铺出来",
+                  probe["rows"] <= 50, str(probe["rows"]))
+            check("⭐ 明细表最新一行的「累计投入」与顶部 KPI 卡片**显示同一个数**"
+                  "（同一口径的两个出口，不一致就是有人偷偷算了第二套）",
+                  probe["inactive"] or (probe["rowContributed"]
+                                        and probe["rowContributed"] == probe["kpiContributed"]),
+                  str({k: probe[k] for k in ("rowContributed", "kpiContributed", "inactive")}))
+
+            await cdp.eval("""(() => {
+              const b = [...document.querySelectorAll('#ret-grain button')]
+                .find(x => x.textContent.trim() === '逐月');
+              if (b) b.click();
+              return true;
+            })()""")
+            await asyncio.sleep(1.5)
+            switched = json.loads(await cdp.eval("""JSON.stringify({
+              active: ((document.querySelector('#ret-grain button.primary') || {}).textContent || '').trim(),
+              caption: ((document.querySelector('#ret-caption') || {}).textContent || '').slice(0, 40),
+            })"""))
+            check("点「逐月」后粒度真的切了（按钮高亮 + 说明文字同步，不是点了没反应）",
+                  switched["active"] == "逐月" and "逐月" in switched["caption"],
+                  str(switched))
+
+            # ⑦ 年度分析：逐年一行 + 本年截至今天 + 与收益率页同口径
+            #    后端与「收益率统计」共用 `_window_rows`，所以本年那一行的
+            #    「年末资产」必须与收益率页顶部的「期末资产」是**同一个数**。
+            await visit(cdp, base, "#/investment/annual", "投资")
+            await asyncio.sleep(1.0)
+            ann = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const tabs = [...document.querySelectorAll('#inv-tabs a')]
+                .map(a => a.textContent.trim());
+              const active = ((document.querySelector('#inv-tabs a.active') || {})
+                .textContent || '').trim();
+              const rows = [...document.querySelectorAll('#inv-body tbody tr')];
+              const cells = rows.length
+                ? [...rows[0].querySelectorAll('td')].map(td => td.textContent.trim()) : [];
+              const yearKpi = [...document.querySelectorAll('.kpi')]
+                .find(k => ((k.querySelector('.label') || {}).textContent || '') === '统计年数');
+              return {
+                tabs, active,
+                rowCount: rows.length,
+                yearCell: cells[0] || null,
+                valueCell: cells[1] || null,
+                partial: cells.length ? /未走完/.test(cells[0]) : false,
+                hasBars: !!document.querySelector('#inv-body svg rect'),
+                yearKpi: yearKpi ? (yearKpi.querySelector('.v') || {}).textContent.trim() : null,
+                empty: !!document.querySelector('#inv-body .empty'),
+              };
+            })())"""))
+            check("投资标签栏含「年度分析」（7 个子标签都渲染）",
+                  "年度分析" in ann["tabs"], str(ann["tabs"]))
+            check("#/investment/annual 刷新后停在「年度分析」（子路径可复现）",
+                  ann["active"] == "年度分析", ann["active"])
+            check("年度明细表渲染出行（本年至少一行，或明确的空态）",
+                  ann["rowCount"] >= 1 or ann["empty"],
+                  f"rows={ann['rowCount']} empty={ann['empty']}")
+            check("本年那行标出「未走完」（本年截至今天，不是等 12-31 才有数）",
+                  ann["empty"] or ann["partial"], str(ann["yearCell"]))
+            check("逐年收益柱状图渲染出来（SVG 柱）",
+                  ann["empty"] or ann["hasBars"], str(ann["hasBars"]))
+            check("「统计年数」KPI 与表格行数一致（不是写死的数字）",
+                  ann["empty"] or (ann["yearKpi"] or "").startswith(str(ann["rowCount"])),
+                  f"{ann['yearKpi']} vs rows={ann['rowCount']}")
+
+            await visit(cdp, base, "#/investment/returns", "投资")
+            await asyncio.sleep(1.0)
+            vend = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const k = [...document.querySelectorAll('.kpi')]
+                .find(x => ((x.querySelector('.label') || {}).textContent || '') === '期末资产');
+              return k ? (k.querySelector('.v') || {}).textContent.trim() : '';
+            })())"""))
+            check("⭐ 年度表本年的「年末资产」== 收益率页的「期末资产」KPI"
+                  "（两页共用同一个后端出口）",
+                  ann["empty"] or ann["valueCell"] == vend,
+                  f"{ann['valueCell']} vs {vend}")
 
             section("4. 深链（刷新可复现）")
             deep = [

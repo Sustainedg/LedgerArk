@@ -1,12 +1,12 @@
 /* ============================================================
- * 视图：投资（外壳）—— 6 个子标签的标签栏、引导态与分派。
+ * 视图：投资（外壳）—— 7 个子标签的标签栏、引导态与分派。
  *
  * 这一页**取代**了原来的「持仓」页。差别不只是改名：
  *   · 有**范围** —— 只有设置里选中的分组、以及经由这些账户买入的标的进来；
  *   · 有**引导态** —— 一个分组都没选时不给空页面，而是告诉用户去哪选；
  *   · 有**关停** —— 模块关掉时这一整页都不存在（由 registry 的 guard 挡在外面）。
  *
- * 六个子标签各占一个文件，这里只负责「画标签栏 + 分派」。
+ * 七个子标签各占一个文件，这里只负责「画标签栏 + 分派」。
  * 数据全部来自 `GET /api/investment` 一次下发的快照，本目录不重新算任何数字。
  * ============================================================ */
 import { INVESTMENT_TABS, investTabLabel } from '../../core/catalog.js';
@@ -14,6 +14,7 @@ import { $, escapeHtml } from '../../core/dom.js';
 import { investTabHref } from '../../core/router.js';
 import { DB, INVEST_TAB, INVESTMENT } from '../../core/store.js';
 import { renderInvestAnalysis } from './analysis.js';
+import { renderInvestAnnual } from './annual.js';
 import { renderInvestCash } from './cash.js';
 import { renderInvestPositions } from './positions.js';
 import { renderInvestRealized } from './realized.js';
@@ -26,6 +27,7 @@ const RENDERERS = {
   cash: renderInvestCash,
   analysis: renderInvestAnalysis,
   returns: renderInvestReturns,
+  annual: renderInvestAnnual,
   realized: renderInvestRealized,
   unrealized: renderInvestUnrealized,
 };

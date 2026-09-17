@@ -263,6 +263,25 @@ export const INVEST_KIND_FILTER = { kind: '' };
 export let INVEST_TAB = 'positions';
 
 /* ============================================================
+ * 十一·补：视图：投资 · 收益率明细表（粒度与分页均由后端完成）
+ * ============================================================ */
+/** `GET /api/investment/returns/series` 的**当前视图状态**：
+ *  `{ grain, page, size, pages, total, start, end, items[] }`。
+ *
+ *  `grain`（day / month / year）与 `page` 是**请求参数**，翻页 / 切粒度时
+ *  原地改（与 `TX_FILTER.page` 同一个做法：`RETURNS_TABLE.page--`），
+ *  请求回来后**整体替换**走 `setRETURNS_TABLE()`。
+ *
+ *  切粒度必须把 `page` 归零：从「逐日第 30 页」切到「逐年」只剩 1 页，
+ *  不归零的话后端只能夹取，用户看到的就是「点了按钮但页面没动」。
+ *
+ *  ⚠️ 它跟着 `INVESTMENT` 快照一起失效（见 `setINVESTMENT`）——
+ *  明细表与页面顶部的 KPI 是同一份数据的两个出口，版本不一致就会出现
+ *  「KPI 说累计收益 100，表里最后一行说 0」而两边都不报错。 */
+
+export let RETURNS_TABLE = { grain: 'day', page: 0 };
+
+/* ============================================================
  * 十、视图：流水（筛选与分页均由后端完成）
  * ============================================================ */
 export const TX_FILTER = { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', q: '', from: '', to: '', page: 0 };
@@ -288,8 +307,15 @@ export function setRECON_BOARD(v) { RECON_BOARD = v; }
 export function setACCOUNT_OV(v) { ACCOUNT_OV = v; }
 export function setRECONS(v) { RECONS = v; }
 export function setINSTS(v) { INSTS = v; }
-export function setINVESTMENT(v) { INVESTMENT = v; }
+export function setINVESTMENT(v) {
+  INVESTMENT = v;
+  // 明细表是同一份数据的另一个出口（按页取），快照一换就必须重取 ——
+  // 否则页面顶部的 KPI 与表里最后一行的数字会来自两个版本。
+  // 保留用户选的粒度，页码归零（旧页码在新版本里可能已经不存在）。
+  RETURNS_TABLE = { grain: RETURNS_TABLE.grain, page: 0 };
+}
 export function setINVEST_TAB(v) { INVEST_TAB = v; }
+export function setRETURNS_TABLE(v) { RETURNS_TABLE = v; }
 export function setTRASH(v) { TRASH = v; }
 export function setCLOSINGS(v) { CLOSINGS = v; }
 export function setDBINFO(v) { DBINFO = v; }
