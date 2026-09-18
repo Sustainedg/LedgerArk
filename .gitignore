@@ -47,3 +47,21 @@ run_server.sh
 
 # JiuwenSwarm runtime file operation logs
 .agent_history/
+
+# ---- Agent 运行时产物（不入仓库）----
+.office-claw/
+coding_memory/
+context/
+prompt_attachment/
+todo/
+BACKLOG.md
+docs/SOP.md
+docs/decisions/
+docs/discussions/
+docs/features/
+
+# ---- 临时测试与日志 ----
+server_log*.txt
+test_*.py
+test_*.txt
+.trash/
