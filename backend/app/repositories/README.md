@@ -54,16 +54,15 @@
 | `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
-| `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session |
+| `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那两行**也算进去（得到 24）。真实调用点是 **22 处** ——
-> 只数 `.py` 才准：`grep -rn "get_singleton()" app/ --include=*.py | wc -l`。分布：
+> **本文档自身那几处字面出现**也算进去。真实调用点是 **23 处** ——
+> 只数 `.py` 并排除定义行才准：`grep -rn "get_singleton()" app/ --include="*.py" | grep -v "def get_singleton" | wc -l`。分布：
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
 > `journaling` 1 / `state` 1）、`app/routers/` 2（`taxonomy` / `settings_stats`）、
 > `app/modules/personal/services/` 2（`seed` 1 / **`state` 1**）、
-> `app/modules/investment/services/` 1（
-> 投资模块的 `state.py` 读设置里的分组范围）。
+> `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
 > 20 那一版的明细写「`services` 17 + `routers` 2 + `modules/personal/services/seed` 1」，
@@ -125,6 +124,25 @@ class BaseRepository(Generic[ModelT]):
    ⚠️ 同样的问题也出现在**路由层**：`routers/accounts.py` 曾经手写过一份
    `transactionCount` 计数并漏掉这个条件，回收站里的流水会被算进账户详情 ——
    已改为调用 `AccountRepository.usage_counts()`。
+
+### user_id 隔离：与软删除同一套 scope 机制
+
+多用户落地后，`Repositories(session, user_id=...)` 把 `user_id` 透传给每个仓储，
+各仓储在 `scope()` 里**默认叠加 `user_id` 过滤**（与软删除的 `deleted_at IS NULL`
+挂在同一个钩子上）。调用方不用记得传过滤 —— `core/deps.get_repos` 从 JWT 解出
+`user_id` 后自动注入。
+
+三条必须记住的约束：
+
+1. **只有两张业务表全局共享、不加 `user_id`**：`fx_rates`（汇率/价格是市场公知）与
+   `instrument_kinds`（标的类型是结构性常量）；`users` 本身是隔离的「根」。
+   其余业务表一律按 `user_id` 隔离（多数 `nullable=True` 兼容老库；`currencies`
+   与 `period_closings` 把 `user_id` 并入复合主键）。
+2. **手写 SQL 必须自查**：和软删除一样，本文件里手写的 `select()` / `delete()`
+   不吃 `scope()` 钩子，要自己补 `user_id` 条件（`JournalRepository` 的清空类方法
+   已按 `user_id` 过滤，新增裸 SQL 时务必带上）。
+3. **唯一故意绕过仓储层的是 `routers/auth.py`**：它查 `users` 表本身，账号在
+   `user_id` 隔离之「上」，不该、也无法套仓储层的 user scope（见 `routers/README.md` auth 组）。
 
 ---
 

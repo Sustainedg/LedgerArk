@@ -243,20 +243,20 @@ def doc_single(rel: str, pattern: str, label: str):
 
 CHECKS = [
     # (标题, 期望值, 代码事实, 文档声明)
-    ("接口路径数", 60, None,
+    ("接口路径数", 64, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 86, None,
+    ("接口操作数", 91, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
     ("后端冒烟断言数", 853, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
     ("前端 e2e 断言数", 241, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
 
-    ("前端 js 模块数（frontend）", 52, truth_js_modules,
+    ("前端 js 模块数（frontend）", 54, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 52, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 54, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 52, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 54, truth_js_modules,
      doc_single("docs/说明文档/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 75, truth_actions,
@@ -271,7 +271,7 @@ CHECKS = [
     ("store setter 数", 25, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter\*\*", "setter 数")),
 
-    ("数据表数", 14, truth_tables,
+    ("数据表数", 15, truth_tables,
      doc_single("backend/app/db/README.md", r"\| (\d+) 张表 \+ 3 张关联表 \|", "db 表数")),
     ("方言能力位字段数", 6, truth_capability_fields,
      doc_single("backend/app/db/README.md", r"\*\*(\d+) 个字段，与 `dialects\.py`", "能力位字段数")),
@@ -296,22 +296,22 @@ CHECKS = [
     # ---- 根 README 与可视化架构图：同一批事实的第二、第三处抄写点 ----
     # 这两处以前完全没人管：根 README 一度同时写着 42 与 44 个模块，
     # 而 `前后端架构图.html` 抄了 12 处旧值且不在 `.md` 扫描范围内，所以烂得最久。
-    ("前端 js 模块数（根 README）", 52, truth_js_modules,
+    ("前端 js 模块数（根 README）", 54, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 123, truth_app_js_lines,
+    ("app.js 行数（根 README）", 189, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
-    ("接口路径数（根 README）", 60, None,
+    ("接口路径数（根 README）", 64, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
-    ("接口操作数（根 README）", 86, None,
+    ("接口操作数（根 README）", 91, None,
      doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
 
-    ("前端 js 模块数（架构图）", 52, truth_js_modules,
+    ("前端 js 模块数（架构图）", 54, truth_js_modules,
      doc_single("前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数")),
-    ("app.js 行数（架构图）", 123, truth_app_js_lines,
+    ("app.js 行数（架构图）", 189, truth_app_js_lines,
      doc_single("前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数")),
-    ("接口路径数（架构图）", 60, None,
+    ("接口路径数（架构图）", 64, None,
      doc_single("前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数")),
-    ("接口操作数（架构图）", 86, None,
+    ("接口操作数（架构图）", 91, None,
      doc_single("前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数")),
 
     # ---- 分层 / 目录数 ----
@@ -416,13 +416,13 @@ CHECKS = [
      doc_single("docs/说明文档/后端架构.md", r"接口冒烟测试（(\d+) 项断言）", "后端架构冒烟数")),
     ("前端 e2e 断言数（根 README）", 241, None,
      doc_single("README.md", r"（无头浏览器，(\d+) 项）", "根 README e2e 数")),
-    ("前端 js 模块数（PWA 与离线）", 52, truth_js_modules,
+    ("前端 js 模块数（PWA 与离线）", 54, truth_js_modules,
      doc_single("docs/说明文档/PWA 与离线策略.md", r"不列全 (\d+) 个模块", "PWA 模块数")),
-    ("前端 js 模块数（架构图 · 前端标签）", 52, truth_js_modules,
+    ("前端 js 模块数（架构图 · 前端标签）", 54, truth_js_modules,
      doc_single("前后端架构图.html", r"前端 · (\d+) 模块", "架构图前端标签模块数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 52, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 54, truth_js_modules,
      doc_single("docs/说明文档/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 ]
 
@@ -546,6 +546,31 @@ FORBIDDEN = [
     ("frontend/js/registry.js", r"foot-accounts|foot-tx", "旧侧栏底部回填代码"),
     ("README.md", r"侧栏 \*\*8 个一级菜单", "旧侧栏菜单数 8（已拆成 7 + 底部设置）"),
     ("docs/说明文档/后端架构.md", r"前端有 8 个一级菜单", "旧侧栏菜单数 8"),
+
+    # ---- 多用户支持（2026-09-18）：User 模型 / auth 路由 / user_id 隔离落地 ----
+    # 前端多出 auth.js + auth-view.js（52→54），app.js 入口 123→175，
+    # 数据表 +users（14→15），服务端 +auth 路由（60/86→64/91）。
+    ("README.md", r"零构建 · 52|52 个模块", "旧前端模块数 52"),
+    ("frontend/README.md", r"共 52 个模块", "旧前端模块数 52"),
+    ("docs/README.md", r"（52 个模块", "旧前端模块数 52"),
+    ("docs/说明文档/前端架构.md", r"共 52 个模块|= 52", "旧前端模块数 52"),
+    ("docs/说明文档/PWA 与离线策略.md", r"不列全 52 个模块", "旧前端模块数 52"),
+    ("前后端架构图.html", r"52 个 JS 模块|· 52 模块|52 个模块", "旧前端模块数 52"),
+    ("README.md", r"入口（123 行）", "旧 app.js 行数 123"),
+    ("前后端架构图.html", r"123 行", "旧 app.js 行数 123"),
+    ("docs/说明文档/前端架构.md", r"共 123 行", "旧 app.js 行数 123"),
+    ("backend/app/db/README.md", r"14 张表", "旧数据表数 14"),
+    ("backend/app/routers/README.md", r"路径 60 条|操作 86 个|实测 60 / 86", "旧接口计数 60/86"),
+    ("README.md", r"→ 60 路径|/ 86 操作", "旧接口计数 60/86"),
+    ("前后端架构图.html", r"60 接口路径|60 路径|86 操作", "旧接口计数 60/86"),
+    ("backend/tests/README.md", r"60/86", "旧接口计数 60/86"),
+
+    # ---- 启动态修复（2026-09-18）：登录页不再先闪「工作台」再跳走 ----
+    # app.js 入口 175 → 189（未登录分支改成「先同步画登录页，再问要不要初始化」，
+    # 顶栏事件改成判空绑定）。同一次改动还把首屏归属搬到了 index.html 的内联脚本。
+    ("README.md", r"入口（175 行）", "旧 app.js 行数 175"),
+    ("前后端架构图.html", r"175 行", "旧 app.js 行数 175"),
+    ("docs/说明文档/前端架构.md", r"共 175 行", "旧 app.js 行数 175"),
 ]
 
 
@@ -575,8 +600,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 60, f"实测 {paths}，文档写 60")
-    check("OpenAPI 操作数", ops == 86, f"实测 {ops}，文档写 86")
+    check("OpenAPI 路径数", paths == 64, f"实测 {paths}，文档写 64")
+    check("OpenAPI 操作数", ops == 91, f"实测 {ops}，文档写 91")
 
 
 def check_forbidden() -> None:

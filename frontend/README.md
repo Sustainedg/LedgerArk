@@ -4,18 +4,19 @@
 
 - 不出现业务逻辑（余额、周期、统计全在后端算好下发）
 - 不出现 `localStorage`，数据出入口只有 `js/core/api.js`
+  （**唯一例外**是 `index.html` `<head>` 里那段启动态内联脚本 —— 见「启动与首屏归属」）
 - 不做字段映射（后端字段名与前端一致，camelCase）
 
 ## 目录
 
 ```
-index.html            骨架 + 一个 <script type="module">
+index.html            骨架 + 启动态内联脚本 + 一个 <script type="module">
 manifest.webmanifest  PWA 清单：「装到桌面」的声明（纯数据，无逻辑）
 sw.js                 Service Worker：离线缓存策略只写在这一个文件里
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 52 个模块
+js/                   共 54 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作表：`data-act` → 处理函数（75 条）
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
@@ -33,6 +34,30 @@ js/                   共 52 个模块
   views/              一个视图一个文件（settings 标签再分子目录）
   forms/              模态表单
 ```
+
+## 启动与首屏归属
+
+**「没登录时先闪一下工作台、然后才跳到登录页」曾经是个 bug**，根因不在登录逻辑，
+而在首屏归属：`index.html` 里那份侧栏 + 顶栏是**已登录形态**的静态骨架，
+浏览器解析 HTML 就画得出来；而「该显示登录页」这个判断要等模块脚本执行完才知道。
+**JS 救不了这一帧 —— 它天生比解析器晚。**
+
+所以判据前移到 `index.html` 的 `<head>`：一段内联脚本**同步**读 `ledger_token`，
+没有令牌就给 `<html>` 打上 `boot-auth`，由 `css/style.css` 的「启动态」一节藏掉骨架、
+改摆一个中性占位（`#boot`）。`js/core/auth-view.js` 画出真正的首屏（登录 / 初始化向导）
+后摘掉这个类（那里的 `paint()`）。有令牌则**不打任何类**，骨架照旧可见。
+`js/app.js` 的 `init()` 里，未登录分支是**先同步 `showLogin()`、再回头问 `setupStatus`**。
+
+这三处写法是耦合的，别单独改回去：
+
+| 位置 | 必须这么写 | 改错了会怎样 |
+| --- | --- | --- |
+| `index.html` `<head>` | 内联、同步读令牌 | 挪进 `app.js` 就晚了一帧，症状原样复现 |
+| `app.js` 未登录分支 | 先画登录页再问后端 | 多一次网络往返的停顿，且停顿期间停在骨架上 |
+| `app.js` 顶栏事件 | `bind()` 判空绑定 | `showLogin()` 在 `DOMContentLoaded` **之前**就跑完了，顶栏控件已被移出文档，硬绑当场抛 TypeError |
+
+`boot-auth` 这个字符串横跨三个文件（`index.html` / `css/style.css` / `core/auth-view.js`），
+改名字要一起改；同理 `ledger_token` 与 `core/auth.js` 的 `KEY_TOKEN` 是同一个键。
 
 ## 依赖方向
 

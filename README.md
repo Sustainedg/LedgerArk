@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 52 模块 | SQLite ⇄ PostgreSQL | 后端 853 + 前端 241 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 54 模块 | SQLite ⇄ PostgreSQL | 后端 853 + 前端 241 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 52 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 54 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -142,7 +142,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 60 路径 / 86 操作
+│   │   ├── routers/        HTTP 边界        → 64 路径 / 91 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -160,8 +160,8 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 52 个模块，按 core / ui / views / forms 分层
-│   │   ├── app.js          入口（123 行）
+│   ├── js/                 54 个模块，按 core / ui / views / forms 分层
+│   │   ├── app.js          入口（189 行）
 │   │   ├── actions.js      动作表（75 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，241 项）
@@ -251,6 +251,7 @@ python frontend/tests/e2e_test.py                        # 预期：241 项 / 0 
 | `docs/说明文档/PWA 与离线策略.md` | **PWA**：应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | `docs/说明文档/标的与持仓模型.md` | 统一标的 / 持仓模型 |
 | `docs/说明文档/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
+| `docs/说明文档/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |

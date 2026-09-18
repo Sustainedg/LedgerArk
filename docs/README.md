@@ -37,6 +37,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [说明文档/分类与账户统一模型.md](说明文档/分类与账户统一模型.md) | 分类 = 账户（5 类科目：收入/支出/资产/负债/权益）：科目树、余额口径、复式记账、月末结账 |
 | [说明文档/前端架构.md](说明文档/前端架构.md) | 前端分层架构：core / ui / views / forms，视图注册表、动作注册表、状态收口 |
 | [说明文档/PWA 与离线策略.md](说明文档/PWA 与离线策略.md) | **PWA 与离线策略**：应用清单与图标生成、Service Worker 的缓存纪律（静态资源网络优先、`/api` 永不进缓存）、离线边界与更新流程 |
+| [说明文档/多用户.md](说明文档/多用户.md) | **多用户功能**（已实施）：JWT 认证 + `user_id` 行级隔离 + per-user 播种；全局共享表（`fx_rates` / `instrument_kinds`）与 per-user 表的边界 |
 
 ### 功能层文档（每层一个 README）
 
@@ -68,7 +69,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | --- | --- | --- |
 | [待开发/分期功能重构设计.md](待开发/分期功能重构设计.md) | 设计稿 · **未实施** | 分期引入 `kind`（摊销 / 折旧语义）的重构方案。判据：`Installment` 模型**没有** `kind` 列 |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
-| [待开发/多用户设计.md](待开发/多用户设计.md) | 设计稿 · **未实施** | 多用户功能：JWT 认证 + `user_id` 行级隔离 + per-user 播种。判据：`User` 模型不存在 |
+
 
 > 这几篇只要落地了，就**连文档一起搬到 `说明文档/`**，并删掉状态列——目录位置本身就是状态。
 
@@ -96,7 +97,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（52 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（54 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |

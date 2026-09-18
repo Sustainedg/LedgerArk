@@ -907,45 +907,140 @@
 @media (hover:none){.cat-acts{opacity:1}}
 
 /* ============================================================
- * 登录 / 注册页
+ * 启动态（首屏归属）
+ * ------------------------------------------------------------
+ * 症状：没登录时打开页面，先闪一下侧栏 + 顶部「工作台 / 总览」，然后才跳到登录页。
+ * 根因不在登录逻辑，而在**首屏归属**：index.html 里那份静态骨架是「已登录」形态，
+ * 它不需要 JS 就能画出来；而「该显示登录页」这个判断要等模块脚本执行完才知道，
+ * 那时骨架早画过了。**JS 救不了这一帧** —— 它天生比解析器晚。
+ *
+ * 所以判据前移到 <head> 的内联脚本，同步给 <html> 打类（见 index.html）：
+ *   · html.boot-auth → 藏起骨架，改摆 #boot 中性占位（没有它这段就是白屏）；
+ *     **有令牌时不打任何类**，骨架照旧可见 —— 装到桌面后离线打开也至少有个壳。
+ * 这个类由 core/auth-view.js 在画出真正的首屏后摘掉（那里的 endBoot()）。
+ * 别改成「用 JS 延迟隐藏」—— 那就又晚一帧，症状原样复现。
  * ============================================================ */
-.auth-page{display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--bg)}
-.auth-card{width:360px;max-width:90vw;padding:36px 32px;background:var(--panel);border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08)}
-.auth-brand{text-align:center;margin-bottom:24px}
-.auth-brand .brand-logo{width:48px;height:48px;line-height:48px;font-size:22px;margin:0 auto 8px;border-radius:12px;background:var(--accent,#4f6ef7);color:#fff}
-.auth-brand .brand-name{font-size:20px;font-weight:700;color:var(--text)}
-.auth-brand .brand-sub{font-size:12px;color:var(--muted);margin-top:2px}
-.auth-tabs{display:flex;gap:0;margin-bottom:20px;border-radius:8px;overflow:hidden;background:var(--panel-2)}
-.auth-tab{flex:1;padding:8px 0;border:none;background:transparent;font-size:14px;color:var(--muted);cursor:pointer;transition:all .15s}
-.auth-tab.active{background:var(--accent,#4f6ef7);color:#fff;font-weight:600}
+html.boot-auth #app{display:none}
+/* #boot 默认不存在：只有 boot-auth 才把它摆出来 */
+#boot{display:none}
+html.boot-auth #boot{
+  display:flex;align-items:center;justify-content:center;
+  min-height:100vh;
+  min-height:100dvh;           /* 与 .auth-page 同口径：移动端地址栏收放不顶偏 */
+  background:
+    radial-gradient(1100px 560px at 50% -12%,var(--accent-soft) 0%,transparent 62%),
+    var(--bg);
+}
+.boot-brand{
+  display:flex;flex-direction:column;align-items:center;gap:14px;
+  animation:bootPulse 1.6s ease-in-out infinite;
+}
+/* 尺寸 / 圆角跟着 .auth-brand .brand-logo 走：占位与登录卡片是「同一个 logo 两次出现」，
+   差 1px 都会在切换时被看成一次跳动 */
+.boot-brand .brand-logo{width:52px;height:52px;line-height:52px;font-size:23px;border-radius:14px}
+.boot-brand .brand-logo::after{border-radius:13px}
+.boot-name{font-size:19px;font-weight:800;letter-spacing:.2px;color:var(--text)}
+@keyframes bootPulse{0%,100%{opacity:1}50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.boot-brand{animation:none}}
+
+/* ============================================================
+ * 登录 / 注册 / 首次初始化
+ * ------------------------------------------------------------
+ * ⚠️ 这几个页面是 #app 的**唯一子元素**，而 #app 是「240px 侧栏 + 内容」的两列网格
+ *    （见上面的 App Layout）。不显式跨列的话，整页会被自动放进第一列 —— 只有 240px 宽，
+ *    卡片再 flex 居中也是居中在「左边那 240px」里，看着就是没居中。
+ *    根因在网格列，不在 flex。下面两行是同一个修复的两种写法：
+ *      · :has() 让 #app 直接退出网格（Chrome 105+ / Safari 15.4+ / Firefox 121+）
+ *      · grid-column 跨列兜住不支持 :has() 的老浏览器
+ * ============================================================ */
+#app:has(> .auth-page){display:block}
+.auth-page{
+  grid-column:1/-1;
+  display:flex;                /* 卡片靠 .auth-card 的 margin:auto 居中：视口太矮时
+                                  自动外边距会收成 0，卡片顶部不会被裁掉（align-items:center 会） */
+  min-height:100vh;
+  min-height:100dvh;           /* dvh：移动端地址栏收放时不会把卡片顶偏 */
+  padding:40px 20px;
+  background:
+    radial-gradient(1100px 560px at 50% -12%,var(--accent-soft) 0%,transparent 62%),
+    var(--bg);
+}
+.auth-card{
+  margin:auto;
+  width:100%;max-width:400px;
+  padding:40px 36px 34px;
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow-lg);
+  animation:authIn var(--t2) both;
+}
+@keyframes authIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.auth-card{animation:none}}
+
+.auth-brand{text-align:center;margin-bottom:26px}
+/* 不再覆盖 background：沿用 .brand-logo 的渐变 + 高光，和侧栏 logo 保持同一张脸 */
+.auth-brand .brand-logo{width:52px;height:52px;line-height:52px;font-size:23px;margin:0 auto 12px;border-radius:14px}
+.auth-brand .brand-logo::after{border-radius:13px}
+.auth-brand .brand-name{font-size:21px;font-weight:800;letter-spacing:.2px;color:var(--text)}
+.auth-brand .brand-sub{font-size:12.5px;color:var(--muted);margin-top:4px}
+
+/* 登录 / 注册切换：滑块式分段控件，与站内 .seg 同一套观感 */
+.auth-tabs{display:flex;padding:3px;margin-bottom:22px;border-radius:11px;background:var(--panel-3)}
+.auth-tab{flex:1;padding:9px 0;border:0;border-radius:9px;background:transparent;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;transition:var(--t1)}
+.auth-tab:hover{color:var(--text-2)}
+.auth-tab.active{background:var(--panel);color:var(--accent-strong);box-shadow:var(--shadow-sm)}
+
 .auth-field{display:block;margin-bottom:16px}
-.auth-field>span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
-.auth-field input{width:100%;padding:10px 12px;border:1px solid var(--border,#e0e0e0);border-radius:8px;font-size:14px;background:var(--bg);color:var(--text);box-sizing:border-box}
-.auth-field input:focus{outline:none;border-color:var(--accent,#4f6ef7)}
-.auth-submit{width:100%;padding:11px 0;border:none;border-radius:8px;background:var(--accent,#4f6ef7);color:#fff;font-size:15px;font-weight:600;cursor:pointer;transition:opacity .15s}
-.auth-submit:hover{opacity:.9}
-.auth-submit:disabled{opacity:.6;cursor:not-allowed}
-.auth-hint{text-align:center;font-size:12px;color:var(--muted);margin-top:16px}
+.auth-field>span{display:block;font-size:12px;font-weight:600;letter-spacing:.2px;color:var(--muted);margin-bottom:6px}
+.auth-field input{
+  width:100%;padding:11px 13px;border:1px solid var(--border);border-radius:10px;
+  background:var(--panel-2);color:var(--text);font-size:14px;outline:none;transition:var(--t1);
+}
+.auth-field input::placeholder{color:var(--muted);opacity:.75}
+.auth-field input:focus{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 3px var(--accent-soft)}
+
+.auth-submit{
+  width:100%;margin-top:4px;padding:12px 0;border:0;border-radius:11px;
+  background:var(--accent-grad);color:#fff;font-size:15px;font-weight:700;letter-spacing:.3px;
+  cursor:pointer;transition:var(--t1);box-shadow:0 10px 24px -10px var(--accent);
+}
+.auth-submit:hover{filter:brightness(1.05);transform:translateY(-1px);box-shadow:0 14px 30px -12px var(--accent)}
+.auth-submit:active{transform:translateY(0)}
+.auth-submit:disabled{opacity:.6;cursor:not-allowed;transform:none;filter:none}
+.auth-hint{text-align:center;font-size:12.5px;color:var(--muted);margin-top:18px}
+
 /* —— 首次初始化向导 —— */
-.auth-card-wide{width:440px}
+.auth-card-wide{max-width:480px}
 .setup-progress{display:flex;gap:8px;margin-bottom:24px}
-.setup-step{flex:1;text-align:center;padding:8px 4px;border-radius:8px;font-size:12px;color:var(--muted);background:var(--panel-2)}
-.setup-step.active{background:var(--accent,#4f6ef7);color:#fff;font-weight:600}
-.setup-step.done{color:var(--accent,#4f6ef7);font-weight:500}
-.setup-desc{font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.6}
-.setup-db-options{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
-.setup-db-option{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--border,#e0e0e0);border-radius:8px;cursor:pointer;transition:border-color .15s}
-.setup-db-option.selected{border-color:var(--accent,#4f6ef7);background:var(--panel-2)}
-.setup-db-option input{margin:0}
-.setup-db-name{font-size:14px;font-weight:600;color:var(--text)}
-.setup-db-desc{font-size:12px;color:var(--muted);margin-top:2px}
-.setup-pg-config{margin-bottom:16px}
-.auth-submit-secondary{background:var(--panel-2);color:var(--text);border:1px solid var(--border,#e0e0e0);margin-bottom:8px}
-.setup-test-result{font-size:13px;margin-top:4px;min-height:18px}
-.setup-test-result.success{color:#4caf50}
-.setup-test-result.error{color:#f44336}
-.setup-done{text-align:center;padding:20px 0}
-.setup-done-icon{width:64px;height:64px;line-height:64px;font-size:32px;margin:0 auto 16px;border-radius:50%;background:#4caf50;color:#fff}
+.setup-step{flex:1;text-align:center;padding:9px 4px;border-radius:9px;font-size:12px;font-weight:500;color:var(--muted);background:var(--panel-3)}
+.setup-step.active{background:var(--accent-grad);color:#fff;font-weight:700;box-shadow:0 8px 18px -10px var(--accent)}
+.setup-step.done{background:var(--accent-soft);color:var(--accent-strong)}
+.setup-desc{font-size:13px;color:var(--muted);margin-bottom:18px;line-height:1.65}
+.setup-db-options{display:flex;flex-direction:column;gap:10px;margin-bottom:18px}
+.setup-db-option{display:flex;align-items:center;gap:11px;padding:13px;border:1px solid var(--border);border-radius:11px;background:var(--panel-2);cursor:pointer;transition:var(--t1)}
+.setup-db-option:hover{border-color:var(--border-strong)}
+.setup-db-option.selected{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 3px var(--accent-soft)}
+.setup-db-option input{width:15px;height:15px;margin:0;flex:none;accent-color:var(--accent);cursor:pointer}
+.setup-db-info{min-width:0}
+.setup-db-name{font-size:14px;font-weight:700;color:var(--text)}
+.setup-db-desc{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+.setup-pg-config{margin-bottom:16px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2)}
+.auth-submit-secondary{background:var(--panel);color:var(--text);border:1px solid var(--border);box-shadow:none;font-size:13px;padding:9px 0;margin-bottom:8px}
+.auth-submit-secondary:hover{background:var(--panel-2);border-color:var(--border-strong);filter:none;transform:none;box-shadow:none}
+.setup-test-result{font-size:13px;margin-top:8px;min-height:18px}
+.setup-test-result.success{color:var(--inc)}
+.setup-test-result.error{color:var(--exp)}
+.setup-done{text-align:center;padding:22px 0}
+.setup-done-icon{width:64px;height:64px;line-height:64px;font-size:30px;margin:0 auto 16px;border-radius:50%;background:var(--inc);color:#fff}
 .setup-done h2{font-size:20px;color:var(--text);margin-bottom:8px}
 .setup-done p{font-size:14px;color:var(--muted);margin-bottom:4px}
 .setup-done .muted{font-size:12px;margin-bottom:20px}
+
+/* 窄屏：卡片贴满可用宽度，内边距收一收 */
+@media (max-width:480px){
+  .auth-page{padding:24px 14px}
+  .auth-card{padding:32px 22px 26px;border-radius:var(--radius-sm)}
+  .auth-brand .brand-logo{width:46px;height:46px;line-height:46px;font-size:20px}
+  .auth-brand .brand-name{font-size:19px}
+}

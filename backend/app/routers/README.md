@@ -38,6 +38,7 @@
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
+| `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）。**是本层唯一直接 `session.execute()` 查 `User` 的一组** —— 账号本身不走仓储层的 `user_id` scope） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -45,16 +46,18 @@
 
 ---
 
-## 接口总览（路径 60 条 / 操作 86 个）
+## 接口总览（路径 64 条 / 操作 91 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-17，实测 60 / 86**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-09-18，实测 64 / 91**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
 > 59 / 84 → 60 / 86 是**模块管理**的 `GET` + `PUT /api/modules`，
-> 它同时是设置页「模块管理」标签能把开关做成**热切换**的根据）。
+> 它同时是设置页「模块管理」标签能把开关做成**热切换**的根据；
+> 60 / 86 → 64 / 91 是**认证** `auth.py` 的 5 个端点（`/api/auth/setup-status`、
+> `/api/auth/register`、`/api/auth/login`、`/api/auth/me` GET + PUT）——「多用户」落地）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时投资模块的**两条**路径
@@ -65,6 +68,16 @@
 >
 > ⚠️ **这个数只能实测**，不要从别处推算 —— 这里曾长期挂着错值（288 / 276 / 470 / 501 都出现过）。
 > 临时库起服务跑一遍 + `curl /openapi.json` 是最省事的复核方式。
+
+### auth · 认证
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/auth/setup-status` | 检测是否需要**首次初始化**（`needsSetup`：库里是否还没有任何用户） |
+| POST | `/api/auth/register` | 注册新用户；首个用户自动成为管理员；注册即播种该用户的 per-user 账本（`seed_user_data`） |
+| POST | `/api/auth/login` | 登录，返回 JWT（前端挂 `Authorization: Bearer <token>`） |
+| GET | `/api/auth/me` | 当前用户信息（`_current_user` 解析 Bearer 令牌） |
+| PUT | `/api/auth/me` | 更新当前用户 `displayName` / `password` |
 
 ### meta · 元数据
 

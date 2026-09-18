@@ -19,7 +19,13 @@ pyyaml>=6.0
 # PostgreSQL 驱动，仅在 database.driver 设为 postgresql 时需要：
 psycopg[binary]>=3.2
 # ---- 认证 ----
-passlib[bcrypt]>=1.7
+passlib>=1.7
+# 口令哈希默认走 pbkdf2_sha256（passlib 内置纯 Python 实现，无外部后端）。
+# 历史 bcrypt 哈希（$2b$）的校验后端 —— **仅当老库里有 bcrypt 口令时才需要装**。
+# ⚠️ 版本上限是硬约束，不是保守：passlib 1.7.4 与 bcrypt>=4.1 不兼容，
+#    装了新版 bcrypt 会让 hash_password() 直接抛 ValueError（注册页 500）。
+#    原因与取舍见 app/core/security.py 的注释。
+# bcrypt<4.1
 python-jose[cryptography]>=3.3
 
 # ---- 架构约束 ----

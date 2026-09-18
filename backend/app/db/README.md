@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、**`LIGHT_WIDTHS`**、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移（补列 + **列宽对齐** + 补索引）/ 健康检查 / **试连目标库** |
-| `models.py` | 14 张表 + 3 张关联表 | ORM 模型 |
+| `models.py` | 15 张表 + 3 张关联表 | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -32,7 +32,8 @@
 
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
-| `settings` | `Setting` | 单行表（`id` 固定为 1）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、主题、强调色、壁纸 |
+| `users` | `User` | 多用户账号：`username`（唯一）、`password_hash`、`display_name`、`is_admin`。**多用户隔离的根** —— per-user 表都挂 `user_id` 外键指向它 |
+| `settings` | `Setting` | **per-user 设置行**（按 `user_id` 定位，无则建默认行）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、主题、强调色、壁纸 |
 | `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`code`（**标的代码**，`String(24)`，允许 `SH.600519` 这类带点号 / 后缀的写法，与 `schemas.contracts.CurrencyCode` 的 24 必须一致）、`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`（现金）或 **`instrument_kinds` 表里的一个代码**，不再是写死的枚举） |
 | `instrument_kinds` | `InstrumentKind` | **「标的类型」目录**（设置页可增删改）：`code` 是**人类可读主键**（`bond`/`fund`/`stock`/`future`…，不走 `StrId` —— 它要落到 `currencies.kind` 与 `transactions.kind` 上，随机串两处都读不懂）、`name`、`unit`（**数量单位**：股 / 份 / 张 / 手，只用在措辞上 —— 凭证摘要「买入 1000 股 贵州茅台」；空串 = 不提单位。**放在目录里而不是写死在代码里**：类型是用户可增删改的，写死一份映射会让新建类型永远没有单位）、`sort`。现金 `currency` **不在这张表里**（结构性常量）。改 `code` 等于让引用它的标的失去类型，故 PATCH 不收 `code` |
 | `account_groups` | `AccountGroup` | 账户分组 |
@@ -136,8 +137,8 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 1. **主键一律字符串**：需要生成 ID 的表用 `StrId(prefix)`（内部调 `new_id()`），
    不依赖自增序列。这样 SQLite / PostgreSQL 行为完全一致，导入导出也能保留原始 ID。
-   `Setting.id`（单例，固定 `1`）、`Currency.code`、`InstrumentKind.code`、`PeriodClosing.period`
-   是**业务主键**，本身就有自然含义，不走 `StrId`。
+   `Currency.code`、`InstrumentKind.code`、`PeriodClosing.period`
+   是**业务主键**，本身就有自然含义，不走 `StrId`（`Setting.id` 曾如此，多用户化后改为自增、改按 `user_id` 定位）。
 
 2. **金额一律整数最小单位**：字段名以 `_minor` 结尾，值 = 元 × 100。
    汇率以 `_micro` 结尾，值 = 汇率 × 1e6。

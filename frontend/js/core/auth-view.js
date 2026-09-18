@@ -5,6 +5,10 @@
  * 未认证时替换整个 #app 内容，提供登录/注册表单。
  * 首次部署（无用户）时显示初始化向导：创建管理员 → 数据库配置 → 进入应用。
  * 认证成功后刷新页面，让 app.js 重新走正常启动流程。
+ *
+ * 本模块同时是**启动态的终点**：index.html 的 <head> 会在首屏前给 <html> 打上
+ * `boot-auth` / `boot-shell` 来划定第一个真实界面归谁（详见那边的注释），
+ * 摘掉它的时机就是这里 —— 见下面的 paint()。
  * ============================================================ */
 'use strict';
 
@@ -13,6 +17,25 @@ import { setAuth, clearAuth, getToken } from './auth.js';
 import { toast } from './notify.js';
 
 let mode = 'login'; /* 'login' | 'register' */
+
+/** 摘掉 <head> 内联脚本打上的启动态标记。
+ *
+ *  放在本模块而不是 app.js：**第一个真实首屏画完才算启动结束**，
+ *  而划界的那几个函数都在这里。让调用方去记「记得摘标记」迟早会漏一处。
+ *  只有未认证启动才会打这个标记（已登录路径不加类，也就无所谓摘）。 */
+function endBoot() {
+  document.documentElement.classList.remove('boot-auth');
+}
+
+/** 把一段 HTML 铺成 #app 的内容，并宣告启动结束。
+ *
+ *  ⚠️ 顺序不能反（先铺内容、再摘标记）：反过来的话，`boot-auth` 已经摘了、
+ *  而 #app 里还是旧内容，中间就会闪一帧「可见但内容不对」——
+ *  正是这次要修掉的那类问题。 */
+function paint(app, html) {
+  app.innerHTML = html;
+  endBoot();
+}
 
 export function showLogin() {
   mode = 'login';
@@ -43,7 +66,7 @@ async function renderSetup() {
 }
 
 function renderSetupAdmin(app) {
-  app.innerHTML = `
+  paint(app, `
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
@@ -76,7 +99,7 @@ function renderSetupAdmin(app) {
           <button type="submit" class="auth-submit">创建管理员账户</button>
         </form>
       </div>
-    </div>`;
+    </div>`);
 
   const form = app.querySelector('#setup-form');
   form.addEventListener('submit', async e => {
@@ -114,7 +137,7 @@ async function renderSetupDatabase(app) {
   const driverLabel = driver === 'postgres' ? 'PostgreSQL' : 'SQLite';
   const isPostgres = driver === 'postgres';
 
-  app.innerHTML = `
+  paint(app, `
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
@@ -172,7 +195,7 @@ async function renderSetupDatabase(app) {
           <button type="submit" class="auth-submit">下一步</button>
         </form>
       </div>
-    </div>`;
+    </div>`);
 
   /* 驱动切换：显示/隐藏 PostgreSQL 配置 */
   app.querySelectorAll('input[name="db-driver"]').forEach(radio => {
@@ -229,7 +252,7 @@ async function renderSetupDatabase(app) {
 }
 
 function renderSetupDone(app) {
-  app.innerHTML = `
+  paint(app, `
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
@@ -250,7 +273,7 @@ function renderSetupDone(app) {
           <button type="button" class="auth-submit" id="setup-enter-btn">进入 LedgerArk</button>
         </div>
       </div>
-    </div>`;
+    </div>`);
 
   app.querySelector('#setup-enter-btn').addEventListener('click', () => {
     location.reload();
@@ -262,7 +285,7 @@ function render() {
   if (!app) return;
 
   const isLogin = mode === 'login';
-  app.innerHTML = `
+  paint(app, `
     <div class="auth-page">
       <div class="auth-card">
         <div class="auth-brand">
@@ -295,7 +318,7 @@ function render() {
         </form>
         <div class="auth-hint">${isLogin ? '没有账号？点击上方「注册」' : '已有账号？点击上方「登录」'}</div>
       </div>
-    </div>`;
+    </div>`);
 
   /* tab 切换 */
   app.querySelectorAll('.auth-tab').forEach(btn => {

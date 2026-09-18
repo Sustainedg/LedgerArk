@@ -143,8 +143,8 @@
     <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
-      <span class="chip">前端 52 个 JS 模块 · 零构建</span>
-      <span class="chip">后端 60 接口路径 · 86 操作</span>
+      <span class="chip">前端 54 个 JS 模块 · 零构建</span>
+      <span class="chip">后端 64 接口路径 · 91 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
       <span class="chip">两端都是单向分层依赖</span>
@@ -229,14 +229,14 @@
     <p class="lead">三块拼图：浏览器消费静态前端；前端只渲染与交互；后端提供 <code>/api/**</code> 接口并独占全部业务逻辑；数据库通过方言门面可切换。</p>
     <div class="sys">
       <div class="box">
-        <span class="tag" style="background:var(--fe-views)">前端 · 52 模块</span>
+        <span class="tag" style="background:var(--fe-views)">前端 · 54 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。7 个一级菜单（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 统计）+ 底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">123</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。7 个一级菜单（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 统计）+ 底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">175</span> 行。</p>
       </div>
       <div class="box">
-        <span class="tag" style="background:var(--routers)">后端 · 60 路径</span>
+        <span class="tag" style="background:var(--routers)">后端 · 64 路径</span>
         <h4>后端 API（FastAPI）</h4>
-        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">60</span> 个接口路径 / <span class="num">86</span> 个操作。CORS 放开，统一错误处理。</p>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">64</span> 个接口路径 / <span class="num">91</span> 个操作。CORS 放开，统一错误处理。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--db)">存储 · 可切换</span>
@@ -261,7 +261,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 52 个模块，入口只剩 123 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 54 个模块，入口只剩 189 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -270,8 +270,8 @@
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，241 项断言）
-└── js/  ← 52 个模块
-    ├── app.js            入口：启动、顶栏交互（123 行）
+└── js/  ← 54 个模块
+    ├── app.js            入口：启动、顶栏交互（189 行）
     ├── actions.js        动作表：data-act → 处理函数（75 条）
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，13 个）
@@ -298,7 +298,7 @@
     </div>
 
     <div class="layer fe-app">
-      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 123 行</span></div>
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 189 行</span></div>
       <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -404,7 +404,7 @@
     </div>
 
     <div class="layer routers">
-      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 60 路径 / 86 操作</span></div>
+      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 64 路径 / 91 操作</span></div>
       <div class="lresp">「前台接待」：校验入参、组装响应，<strong>不含业务规则</strong>。字段统一 camelCase。</div>
       <div class="mods">
         <span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">positions</span><span class="mod">installments</span>
@@ -672,7 +672,7 @@
           <tr><td class="k">改颜色/主题/背景</td><td><strong>前端</strong> <code>core/theme.js</code> + <code>css/style.css</code>。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 52 个模块的前提。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 54 个模块的前提。</div>
     </div>
   </section>
 
@@ -697,7 +697,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09-17 实测：后端 60 路径 / 86 操作，前端 52 个 JS 模块 / 入口 123 行）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-09-18 实测：后端 64 路径 / 91 操作，前端 54 个 JS 模块 / 入口 189 行）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db
 </footer>
 

@@ -19,6 +19,39 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
 <link rel="stylesheet" href="css/style.css">
+
+<!-- ============================================================
+     启动态标记 —— **必须内联且同步**，不能挪进 js/app.js
+     ------------------------------------------------------------
+     下面 <body> 里那份侧栏 + 顶栏（含「工作台 / 总览」）是**已登录形态**的首屏兜底，
+     浏览器解析 HTML 就会画出来，不需要等 JS。没有令牌时若不先把它藏起来，
+     用户在登录页之前会看到一闪而过的工作台 —— 而这一闪**没法用 JS 补救**：
+     模块脚本要等文档解析完才执行，那时骨架早就画过了。
+     所以判据必须在 <body> 解析前同步落成，第一次绘制就已生效：给 <html> 打一个类，
+     由 css/style.css 的「启动态」一节决定谁可见。画出真正的首屏后由
+     core/auth-view.js 摘掉这个类（见那边的 endBoot()）。
+
+     ·  没有令牌 → 打上 boot-auth：藏掉骨架，先摆一个中性占位，等登录 / 初始化页接管
+     ·  有令牌   → **什么都不加**，骨架照旧可见（装到桌面后离线打开也至少有个壳）。
+        刻意不给「有令牌」也打一个类：那样它在已登录路径里永远不会被摘掉，
+        留一个没人消费的标记在 <html> 上，纯粹是脏状态。
+
+     ⚠️ 这里的 'ledger_token' 与 core/auth.js 的 KEY_TOKEN 是**同一个键**，
+        必须一起改 —— 内联脚本不能用 import，这是全站唯一一处不能靠模块收口的读取。
+     ============================================================ -->
+<script>
+(function () {
+  try {
+    if (!localStorage.getItem('ledger_token')) {
+      document.documentElement.classList.add('boot-auth');
+    }
+  } catch (e) {
+    /* 隐私模式 / 禁用存储：按未登录处理，这是两边里更保守的一种 —— 宁可多让一个人
+       重新登录，也不能把一个没令牌的会话带进已登录界面。 */
+    document.documentElement.classList.add('boot-auth');
+  }
+})();
+</script>
 </head>
 <body>
 <div id="app">
@@ -55,11 +88,26 @@
     <div id="view" class="view"></div>
   </div>
 </div>
+
+<!-- 未认证启动占位：只在 html.boot-auth 下可见（见 <head> 的启动态标记）。
+     它填的是「模块图下载 + 求值」那一小段空窗 —— 没有它，用户看到的是白屏。
+     观感刻意与登录 / 初始化页同源：同一层柔光 + 同一个品牌 logo，
+     所以登录卡片就位时看起来是「卡片出现」，而不是「换了一屏」。 -->
+<div id="boot">
+  <div class="boot-brand">
+    <div class="brand-logo">记</div>
+    <div class="boot-name">LedgerArk</div>
+  </div>
+</div>
+
 <div id="modal-root"></div>
 <div id="toast"></div>
 
 <!-- 前端只做渲染：全部数据经 REST 接口从后端获取 -->
 <!-- 原生 ES Module（无构建步骤）：入口 js/app.js，按 core / ui / views / forms 分层 -->
-<script type="module" src="js/app.js?v=4"></script>
+<!-- ?v= 是模块图的缓存闸：**改过任何被静态引入的模块就加一**，
+     否则用户浏览器里的旧 app.js 会继续带着旧模块图跑一段时间（SW 是网络优先，
+     但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。 -->
+<script type="module" src="js/app.js?v=5"></script>
 </body>
 </html>

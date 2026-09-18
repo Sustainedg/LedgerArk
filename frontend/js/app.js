@@ -25,15 +25,27 @@ setRenderer(render);
 /* ============================================================
  * 二十、顶栏与文件导入
  * ============================================================ */
+/** 给顶栏控件挂事件（**元素不存在就跳过**）。
+ *
+ *  ⚠️ 不能写成 `$('#x').addEventListener(...)`：未登录时启动流程会在
+ *  DOMContentLoaded **之前**就把 #app 换成登录页（模块脚本先于该事件执行，
+ *  见下面 init() 里的顺序说明），那几个顶栏控件此刻已经被移出文档 ——
+ *  硬绑会当场抛 TypeError，把整个启动流程打断。
+ *  它们本来也只在「已登录的应用壳」里存在，判空是语义正确的写法。 */
+const bind = (sel, event, handler) => {
+  const el = $(sel);
+  if (el) el.addEventListener(event, handler);
+};
+
 document.addEventListener('DOMContentLoaded', () => {
-  $('#base-cur').addEventListener('change', async e => {
+  bind('#base-cur', 'change', async e => {
     try {
       await API.updateSettings({ baseCurrency: e.target.value });
       await reload();
     } catch (err) { handleError(err); }
   });
 
-  $('#btn-theme').addEventListener('click', async () => {
+  bind('#btn-theme', 'click', async () => {
     const next = DB.settings.theme === 'dark' ? 'light' : 'dark';
     try {
       await API.updateSettings({ theme: next });
@@ -43,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { handleError(err); }
   });
 
-  $('#btn-quick-add').addEventListener('click', () => openTxForm());
+  bind('#btn-quick-add', 'click', () => openTxForm());
 
   /* JSON 导入与壁纸上传 */
   document.addEventListener('change', e => {
@@ -100,18 +112,20 @@ export async function init() {
   // 否则「打开就是白屏 + 无法连接后端」时连缓存外壳都用不上
   initPWA();
 
-  /* 未登录 → 检测是否首次初始化，是则显示向导，否则显示登录页 */
+  /* 未登录 → **先同步画出登录页**，再回头问后端「要不要初始化」。
+     ⚠️ 顺序是修出来的，别改回去：原先写成先 `await API.setupStatus()`、再由结果决定
+     显示哪一页，那一次网络往返就是用户看到的「停顿」—— 而且此时页面还停在
+     index.html 的静态骨架（**已登录形态**，侧栏 + 顶部「工作台 / 总览」）上，
+     于是既闪错内容、又要等。现在首次绘制只读 localStorage 里的令牌，零网络，
+     登录页立刻到位；只有「首次部署」这个一次性场景才会在拿到 needsSetup 后
+     换成初始化向导 —— 那是同一张居中卡片上的内容替换，不是换屏。 */
   if (!isLoggedIn()) {
+    showLogin();
     try {
       const status = await API.setupStatus();
-      if (status.needsSetup) {
-        showSetup();
-      } else {
-        showLogin();
-      }
+      if (status.needsSetup) showSetup();
     } catch {
-      /* 后端未启动，显示登录页（会提示无法连接） */
-      showLogin();
+      /* 后端未启动：停在登录页，提交时接口会给出「无法连接」的提示 */
     }
     return;
   }

@@ -60,9 +60,10 @@ app/
 `main.py` 显式列出所有要挂载的 router，新增文件不会自动生效：
 
 ```python
-for module in (meta, state, accounts, transactions,
-               installments, reconciliations, fx_rates, journal, database, positions):
-    app.include_router(module.router)
+for router_module in (meta, state, accounts, transactions, installments,
+                      reconciliations, fx_rates, journal, database, modules,
+                      positions, auth):
+    app.include_router(router_module.router)
 
 # taxonomy.py 导出 5 个独立 router，没有 router 变量，需逐个挂
 for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,
