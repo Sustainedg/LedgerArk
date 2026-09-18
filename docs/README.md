@@ -68,6 +68,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | --- | --- | --- |
 | [待开发/分期功能重构设计.md](待开发/分期功能重构设计.md) | 设计稿 · **未实施** | 分期引入 `kind`（摊销 / 折旧语义）的重构方案。判据：`Installment` 模型**没有** `kind` 列 |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
+| [待开发/多用户设计.md](待开发/多用户设计.md) | 设计稿 · **未实施** | 多用户功能：JWT 认证 + `user_id` 行级隔离 + per-user 播种。判据：`User` 模型不存在 |
 
 > 这几篇只要落地了，就**连文档一起搬到 `说明文档/`**，并删掉状态列——目录位置本身就是状态。
 

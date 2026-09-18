@@ -1,3 +1,4 @@
+# AI生成
 """应用配置加载。
 
 读取顺序（后者覆盖前者）：
@@ -112,6 +113,11 @@ _DEFAULTS: dict[str, Any] = {
     #: 缺省写成 False 是最危险的一种写法 —— 老用户升级后模块凭空消失，
     #: 而账本数据还在，只会以为程序坏了。
     "modules": {name: True for name in module_ids()},
+    "auth": {
+        "secret": "change-me-in-production",
+        "algorithm": "HS256",
+        "token_expire_hours": 24 * 7,
+    },
 }
 
 
@@ -334,6 +340,23 @@ class Settings:
         """
         env = f"LEDGER_MODULES_{name.upper()}"
         return env if _env_bool(env) is not None else None
+
+    # ---------- 认证 ----------
+    @property
+    def auth(self) -> dict[str, Any]:
+        return self.raw.get("auth", {})
+
+    @property
+    def auth_secret(self) -> str:
+        return str(self.auth.get("secret", "change-me-in-production"))
+
+    @property
+    def auth_algorithm(self) -> str:
+        return str(self.auth.get("algorithm", "HS256"))
+
+    @property
+    def auth_token_expire_hours(self) -> int:
+        return int(self.auth.get("token_expire_hours", 168))
 
     @property
     def frontend_dir(self) -> Path:

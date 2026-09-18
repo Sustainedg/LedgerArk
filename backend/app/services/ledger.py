@@ -1,3 +1,4 @@
+# AI生成
 """变更服务层：所有写操作的唯一入口。
 
 职责
@@ -20,7 +21,7 @@ from sqlalchemy import or_
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
 from ..domain.balances import compute_balances_minor, is_holding_account, is_liability_nature, is_wallet_account
-from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET, WALLET_FLAG, root_id_for
+from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET, WALLET_FLAG, root_id_for, scoped_id
 from ..domain.double_entry import base_minor
 from ..domain.money import (
     from_micro,
@@ -146,7 +147,7 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         # 空父指针意味着「新建了一棵游离的新根」，它不在任何汇总之下，
         # 却照样按叶子口径参与净资产 —— 「资产根 = 各资产之和」这条恒等式
         # 因此静默失效（不报错，只是数字对不上）。
-        parent_id = _ensure_parent(repos, root_id_for(nature))
+        parent_id = _ensure_parent(repos, root_id_for(nature, repos.user_id))
     account = repos.accounts.create({
         "name": payload["name"],
         "type": account_type,
@@ -282,7 +283,7 @@ def create_wallet(repos: Repositories, payload: dict) -> dict:
     nature = payload.get("nature") or _wallet_nature(account_type)
     # 钱包一律挂在它所属性质的根科目下——「挂到哪棵树」由性质决定，
     # 让用户再选一次父科目等于让他回答一个后端已经知道答案的问题。
-    parent_id = _ensure_parent(repos, root_id_for(nature))
+    parent_id = _ensure_parent(repos, root_id_for(nature, repos.user_id))
     meta = dict(payload.get("meta_data") or {})
     meta[WALLET_FLAG] = True
     initials = _initials_of(payload, codes)
@@ -443,13 +444,13 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
             # 科目的性质一起变、父指针落到新树的根上。普通科目在这里会被
             # ``_guard_nature_change`` 拦住（子树换不了性质），钱包不怕 ——
             # 它的子树本来就是自己的币种，整棵一起换不存在混性质的问题。
-            data["parent_id"] = root_id_for(data["nature"])
+            data["parent_id"] = root_id_for(data["nature"], repos.user_id)
         else:
             # 改性质 = 换一棵树：顺带把父指针指向新性质的根科目。
             # 少了这一步，「储蓄卡改信用卡」会停在「性质变成 liability、
             # 却仍挂在 root_asset 下」这个自相矛盾的状态上。
             _guard_nature_change(repos, account)
-            data["parent_id"] = root_id_for(data["nature"]) or data.get("parent_id")
+            data["parent_id"] = root_id_for(data["nature"], repos.user_id) or data.get("parent_id")
     if "parent_id" in data:
         # 移动子树：环检测必须在写之前做，成环后整棵树再也走不到根，
         # 而报错会晚到「某次余额上卷死循环」时才出现。
@@ -964,14 +965,14 @@ def _default_category(repos: Repositories, tx_type: str) -> str:
     from ..domain.catalog import ROOT_EXPENSE, ROOT_INCOME
 
     wanted = "income" if tx_type == "income" else "expense"
-    root_id = ROOT_INCOME if wanted == "income" else ROOT_EXPENSE
+    root_id = scoped_id(ROOT_INCOME, repos.user_id) if wanted == "income" else scoped_id(ROOT_EXPENSE, repos.user_id)
     fallback = ""
     for acc in repos.accounts.list():
         if acc.id.endswith("_other") and acc.nature == wanted:
             return acc.id
         if acc.parent_id == root_id and not fallback:
             fallback = acc.id
-    return fallback or f"root_{wanted}"
+    return fallback or scoped_id(f"root_{wanted}", repos.user_id)
 
 
 def _ensure_category_leg(repos: Repositories, category: str, tx_type: str) -> str:
@@ -1144,7 +1145,7 @@ def _resolve_instrument_account(repos: Repositories, code: str) -> Account:
         "type": "invest",
         "nature": "asset",
         "currency": instrument.code,
-        "parent_id": ROOT_ASSET,
+        "parent_id": scoped_id(ROOT_ASSET, repos.user_id),
         "sort": 0,
         "meta_data": {HOLDING_FLAG: True},
         "initial_balance_minor": 0,

@@ -1,3 +1,4 @@
+# AI生成
 """会计分录重建编排（供服务层与引导逻辑共用，避免循环依赖）。"""
 from __future__ import annotations
 
@@ -46,9 +47,11 @@ def rebuild_journal(repos: Repositories) -> None:
             rate_for=rate_for,
             closed_periods=repos.closings.periods(),
             sell_costs=sell_costs,
+            user_id=repos.user_id,
         ),
         sell_costs=sell_costs,
         kind_units=kind_units,
+        user_id=repos.user_id,
     )
 
     repos.journal.clear_lines()

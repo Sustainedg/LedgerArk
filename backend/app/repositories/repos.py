@@ -1,3 +1,4 @@
+# AI生成
 """各资源的具体仓储实现。
 
 统一继承 ``BaseRepository``，只在必要时覆写钩子或增加专用查询方法。
@@ -38,14 +39,16 @@ from .base import BaseRepository, NotFound, RepositoryError
 class TaggedRepository(BaseRepository):
     """支持 ``tag_ids`` 字段的仓储，写入关联表。"""
 
-    def __init__(self, session, database=None) -> None:
-        super().__init__(session, database)
+    def __init__(self, session, database=None, user_id=None) -> None:
+        super().__init__(session, database, user_id)
         self._pending_tag_ids: list[str] | None = None
 
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
+        data = super().before_create(data)
         return self._extract_tags(data)
 
     def before_update(self, obj, data: dict[str, Any]) -> dict[str, Any]:
+        data = super().before_update(obj, data)
         return self._extract_tags(data)
 
     def after_write(self, obj) -> None:
@@ -78,10 +81,13 @@ class SettingRepository(BaseRepository):
     pk_field = "id"
 
     def get_singleton(self) -> Setting:
-        """读取全局设置，不存在则建默认行。"""
-        obj = self.session.get(Setting, 1)
+        """读取当前用户的设置，不存在则建默认行。"""
+        obj = self.find_one(user_id=self.user_id) if self.user_id else self.session.get(Setting, 1)
         if obj is None:
-            obj = Setting(**Setting.defaults())
+            defaults = Setting.defaults()
+            if self.user_id:
+                defaults["user_id"] = self.user_id
+            obj = Setting(**defaults)
             self.session.add(obj)
             self.session.flush()
         return obj
@@ -94,6 +100,12 @@ class CurrencyRepository(BaseRepository):
     model = Currency
     pk_field = "code"
     default_order = "code"
+
+    def get(self, pk: Any) -> Currency | None:
+        """复合主键 (code, user_id)：按 code + scope 查找。"""
+        if pk is None:
+            return None
+        return self.find_one(code=pk)
 
     def codes_in_use(self) -> set[str]:
         """仍被引用的币种 / 标的代码 —— 删除前的唯一判据。
@@ -119,10 +131,12 @@ class CurrencyRepository(BaseRepository):
         要彻底删，先清空回收站。
         """
         used: set[str] = set()
+        uid_filter = Account.user_id == self.user_id if self.user_id else None
         #: 一次取三列就够了（id 用于跟分录行对齐），不必把整行 ORM 对象拉回来
-        rows = self.session.execute(
-            select(Account.id, Account.currency, Account.meta_data)
-        ).all()
+        acct_stmt = select(Account.id, Account.currency, Account.meta_data)
+        if uid_filter is not None:
+            acct_stmt = acct_stmt.where(uid_filter)
+        rows = self.session.execute(acct_stmt).all()
         holding_ids: set[str] = set()
         for acc_id, currency, meta in rows:
             if not currency:
@@ -132,14 +146,17 @@ class CurrencyRepository(BaseRepository):
             else:
                 used.add(currency)
         if holding_ids:
-            lined = set(self.session.execute(
-                select(JournalLine.account_id)
-                .where(JournalLine.account_id.in_(list(holding_ids)))
-            ).scalars().all())
+            jl_stmt = select(JournalLine.account_id).where(JournalLine.account_id.in_(list(holding_ids)))
+            if self.user_id:
+                jl_stmt = jl_stmt.where(JournalLine.user_id == self.user_id)
+            lined = set(self.session.execute(jl_stmt).scalars().all())
             used.update(c for i, c, _ in rows if i in lined and c)
         for col in (Transaction.currency, Transaction.instrument):
+            tx_stmt = select(col).distinct()
+            if self.user_id:
+                tx_stmt = tx_stmt.where(Transaction.user_id == self.user_id)
             used.update(
-                c for c in self.session.execute(select(col).distinct()).scalars().all() if c
+                c for c in self.session.execute(tx_stmt).scalars().all() if c
             )
         return used
 
@@ -171,6 +188,7 @@ class InstrumentKindRepository(BaseRepository):
 
     model = InstrumentKind
     default_order = "sort"
+    user_scoped = False
 
     def usage_counts(self) -> dict[str, int]:
         """每个类型被多少只**标的**在用（删除前的前置校验 + 设置页展示）。
@@ -318,13 +336,11 @@ class TransactionRepository(TaggedRepository):
     # 软删除作用域
     # ------------------------------------------------------------------
     def scope(self, *, include_deleted: bool = False) -> list[Any]:
-        """默认只返回未删除的流水。
-
-        所有 `list()` / `count()` 都会自动带上这个条件，因此余额、统计、
-        复式分录、汇兑损益、净资产等上层读取点**无需各自改一遍** ——
-        这是软删除能安全落地的前提：漏改一处就会把回收站里的流水算进账。
-        """
-        return [] if include_deleted else [Transaction.deleted_at.is_(None)]
+        """默认只返回未删除的流水，叠加 user_id 过滤。"""
+        conditions = super().scope(include_deleted=include_deleted)
+        if not include_deleted:
+            conditions.append(Transaction.deleted_at.is_(None))
+        return conditions
 
     def build_filters(
         self,
@@ -557,9 +573,13 @@ class JournalRepository(BaseRepository):
     default_order_desc = False
 
     def clear_lines(self) -> None:
-        """清空全部分录行与凭证头（重建分录前调用）。"""
-        self.session.execute(delete(JournalLine))
-        self.session.execute(delete(JournalEntry))
+        """清空当前用户的分录行与凭证头（重建分录前调用）。"""
+        if self.user_id:
+            self.session.execute(delete(JournalLine).where(JournalLine.user_id == self.user_id))
+            self.session.execute(delete(JournalEntry).where(JournalEntry.user_id == self.user_id))
+        else:
+            self.session.execute(delete(JournalLine))
+            self.session.execute(delete(JournalEntry))
         self.session.flush()
 
     def lines_by_account(
@@ -714,6 +734,12 @@ class PeriodClosingRepository(BaseRepository):
     pk_field = "period"
     default_order = "period"
 
+    def get(self, pk: Any) -> PeriodClosing | None:
+        """复合主键 (period, user_id)：按 period + scope 查找。"""
+        if pk is None:
+            return None
+        return self.find_one(period=pk)
+
     def periods(self) -> list[str]:
         """已结账期间的升序列表。"""
         return [row.period for row in self.list()]
@@ -732,6 +758,7 @@ class FxRateRepository(BaseRepository):
     model = FxRate
     default_order = "date"
     default_order_desc = True
+    user_scoped = False
 
     def for_currency(self, currency: str, *, before: dt.date | None = None) -> list[FxRate]:
         filters = [FxRate.currency == currency]
@@ -758,21 +785,22 @@ class FxRateRepository(BaseRepository):
 class Repositories:
     """把全部仓储打包，方便按依赖注入传递。"""
 
-    def __init__(self, session, database=None) -> None:
+    def __init__(self, session, database=None, user_id: str | None = None) -> None:
         self.session = session
-        self.settings = SettingRepository(session, database)
-        self.currencies = CurrencyRepository(session, database)
-        self.instrument_kinds = InstrumentKindRepository(session, database)
-        self.groups = AccountGroupRepository(session, database)
-        self.accounts = AccountRepository(session, database)
-        self.tags = TagRepository(session, database)
-        self.parties = PartyRepository(session, database)
-        self.transactions = TransactionRepository(session, database)
-        self.reconciliations = ReconciliationRepository(session, database)
-        self.installments = InstallmentRepository(session, database)
-        self.journal = JournalRepository(session, database)
-        self.closings = PeriodClosingRepository(session, database)
-        self.fx_rates = FxRateRepository(session, database)
+        self.user_id = user_id
+        self.settings = SettingRepository(session, database, user_id)
+        self.currencies = CurrencyRepository(session, database, user_id)
+        self.instrument_kinds = InstrumentKindRepository(session, database, user_id)
+        self.groups = AccountGroupRepository(session, database, user_id)
+        self.accounts = AccountRepository(session, database, user_id)
+        self.tags = TagRepository(session, database, user_id)
+        self.parties = PartyRepository(session, database, user_id)
+        self.transactions = TransactionRepository(session, database, user_id)
+        self.reconciliations = ReconciliationRepository(session, database, user_id)
+        self.installments = InstallmentRepository(session, database, user_id)
+        self.journal = JournalRepository(session, database, user_id)
+        self.closings = PeriodClosingRepository(session, database, user_id)
+        self.fx_rates = FxRateRepository(session, database, user_id)
 
 
 __all__ = [

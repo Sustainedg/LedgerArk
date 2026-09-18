@@ -1,3 +1,4 @@
+# AI生成
 """复式记账：分录生成与已实现汇兑损益演算（纯函数，零 IO）。
 
 设计要点
@@ -81,7 +82,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .catalog import INVEST_PNL_ACCOUNT, ROOT_EXPENSE, ROOT_INCOME
+from .catalog import INVEST_PNL_ACCOUNT, ROOT_EXPENSE, ROOT_INCOME, scoped_id
 from .money import from_micro, from_minor, from_qty_minor, to_minor
 
 DEBIT = "debit"
@@ -294,6 +295,7 @@ def _opening_entries(
     accounts: Sequence,
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
+    user_id: str | None = None,
 ) -> list[dict]:
     """为每个期初余额非 0 的**叶子资金账户**生成一张「期初建账」凭证。
 
@@ -335,7 +337,7 @@ def _opening_entries(
             "description": f"期初建账 · {acc.name}",
             "lines": [
                 line(acc.id, acc_dir, acc.currency, opening, signed_base, rate),
-                line(GL_EQUITY, opp_dir, base_currency,
+                line(scoped_id(GL_EQUITY, user_id), opp_dir, base_currency,
                      abs(signed_base), -signed_base, 1_000_000),
             ],
         })
@@ -351,6 +353,7 @@ def build_journal(
     closing_entries: Sequence[dict] | None = None,
     sell_costs: Mapping[str, int] | None = None,
     kind_units: Mapping[str, str] | None = None,
+    user_id: str | None = None,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -381,12 +384,15 @@ def build_journal(
 
     ordered = sorted(transactions, key=lambda t: (t.date, t.id))
     # 期初建账必须排在流水之前：日期是哨兵值，任何「截至某日」的查询都不会漏掉它
-    entries: list[dict] = _opening_entries(accounts, base_currency, rate_for)
+    entries: list[dict] = _opening_entries(accounts, base_currency, rate_for, user_id)
 
     # 已实现投资损益的承接科目（收入树叶子「理财收益」）。种子树里本来就有；
     # 万一账本里被删干净了，退回收入根科目 —— 宁可挂在根上，也不能少一条腿。
+    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, user_id)
+    fb_income = scoped_id(FALLBACK_INCOME, user_id)
+    fb_expense = scoped_id(FALLBACK_EXPENSE, user_id)
     invest_account = (
-        INVEST_PNL_ACCOUNT if INVEST_PNL_ACCOUNT in account_map else FALLBACK_INCOME
+        invest_pnl if invest_pnl in account_map else fb_income
     )
     sell_costs = sell_costs or {}
 
@@ -410,7 +416,7 @@ def build_journal(
         if tx_type == "income":
             # 借 账户（钱进），贷 **该笔的收入分类科目**（category 即 account_id）
             income_account = pnl_account_id(
-                tx, account_map, "income", FALLBACK_INCOME
+                tx, account_map, "income", fb_income
             )
             pnl_id = income_account
             add_line(tx.account_id, DEBIT, currency, amount,
@@ -421,7 +427,7 @@ def build_journal(
         elif tx_type == "expense":
             # 借 **该笔的支出分类科目**，贷 账户（钱出）
             expense_account = pnl_account_id(
-                tx, account_map, "expense", FALLBACK_EXPENSE
+                tx, account_map, "expense", fb_expense
             )
             pnl_id = expense_account
             add_line(expense_account, DEBIT, base_currency, base_amount,
@@ -457,7 +463,7 @@ def build_journal(
             if gain != 0:
                 # 损失借记、收益贷记
                 fx_dir = DEBIT if gain < 0 else CREDIT
-                add_line(GL_FX, fx_dir, base_currency, abs(gain),
+                add_line(scoped_id(GL_FX, user_id), fx_dir, base_currency, abs(gain),
                          _signed(abs(gain), fx_dir), 1_000_000, None)
 
         elif tx_type == "buy":

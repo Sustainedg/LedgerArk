@@ -1,9 +1,11 @@
+// AI生成
 /* ============================================================
  * 视图注册表：一级菜单、设置标签、外壳渲染与 render 调度。
  *
  * 新增视图只需要在这里登记 —— 菜单、标题、取数、渲染都从这一份声明长出来。
  * ============================================================ */
 import { API } from './core/api.js';
+import { getUser } from './core/auth.js';
 import { VIEWS, settingsTabLabel } from './core/catalog.js';
 import { $, escapeHtml } from './core/dom.js';
 import { handleError } from './core/notify.js';
@@ -107,8 +109,11 @@ export function renderShell() {
   // `hidden` 的视图（对账 / 账户详情）不进导航：它俩只从账户卡片进入，
   // 但仍需参与标题 / 面包屑的查表，所以只是不渲染、不是从 `VIEWS` 里拿掉。
   $('#nav').innerHTML = orderedMainViews().map(navItem).join('');
-  $('#nav-bottom').innerHTML = bottomViews().map(navItem).join('');
+  const user = getUser();
+  $('#nav-bottom').innerHTML = bottomViews().map(navItem).join('') + (user ? `<a class="nav-item" href="javascript:void(0)" id="btn-logout" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>${escapeHtml(user.displayName || user.username)}</span></a>` : '');
   bindNavDrag();
+  const lo = document.getElementById('btn-logout');
+  if (lo) lo.addEventListener('click', () => { if (confirm('确定登出？')) { import('./core/auth-view.js').then(m => m.logout()); } });
 
   const lbl = VIEWS.find(v => v.v === currentView)?.lbl || '';
   $('#page-title').textContent = lbl;

@@ -1,3 +1,4 @@
+# AI生成
 """请求体校验模型（Pydantic v2）。
 
 约定
@@ -571,3 +572,22 @@ class StateImportIn(CamelModel):
     parties: list[dict] = Field(default_factory=list)
     settings: dict | None = None
     version: int | None = None
+
+
+# ==================================================================
+# 认证
+# ==================================================================
+class UserRegisterIn(CamelModel):
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str | None = Field(default=None, max_length=64)
+
+
+class UserLoginIn(CamelModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserPatch(PatchModel):
+    display_name: str | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=128)

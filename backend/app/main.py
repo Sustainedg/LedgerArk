@@ -1,3 +1,4 @@
+# AI生成
 """FastAPI 应用入口。
 
 前后端分离架构：
@@ -25,6 +26,7 @@ from .db.engine import db
 from .repositories.base import RepositoryError
 from .routers import (
     accounts,
+    auth,
     database,
     fx_rates,
     installments,
@@ -41,6 +43,7 @@ from .routers import (
 )
 from .services.seed import (
     seed_reference_data,
+    seed_instrument_kinds,
     adopt_holding_accounts,
     adopt_orphan_accounts,
     backfill_trade_instruments,
@@ -64,21 +67,9 @@ log = logging.getLogger("ledger")
 
 
 def _bootstrap(session) -> None:
-    """启动时编排核心层和个人模块的初始化顺序。"""
+    """启动时只播种全局数据（标的类型目录）。per-user 数据在用户注册时播种。"""
     repos = Repositories(session)
-    seed_reference_data(repos)
-    seed_personal_reference_data(repos)
-    adopt_holding_accounts(repos)
-    # 挂在持仓之后：先把 `_resolve_instrument_account` 那套约定落实清楚，
-    # 再统一收编游离科目（两者都会写 parent_id，顺序反了会互相覆盖）
-    adopt_orphan_accounts(repos)
-    backfill_trade_instruments(repos)
-    if not _has_real_ledger(repos):
-        seed_demo_ledger(repos)
-    # 排在示例账本之后：新库走完这套 demo 播种，空库同样可以把「账户 → 币种」
-    # 两层结构铺出来，不必为 demo 单独维护一份钱包种子。
-    upgrade_accounts_to_wallets(repos)
-    journaling.rebuild_journal(repos)
+    seed_instrument_kinds(repos)
     session.flush()
 
 
@@ -142,7 +133,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 for router_module in (meta, state, accounts, transactions, installments,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions):
+                      positions, auth):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）。开关落在 ``config.yaml`` 的 ``modules`` 段，

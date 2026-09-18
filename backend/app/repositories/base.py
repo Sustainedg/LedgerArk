@@ -1,3 +1,4 @@
+# AI生成
 """通用仓储基类 —— 全项目统一的数据库操作入口。
 
 上层（service / router）只通过这一套方法与数据库交互，不直接写 SQL、
@@ -42,10 +43,13 @@ class BaseRepository(Generic[ModelT]):
     default_order_desc: bool = False
     #: 主键字段名
     pk_field: str = "id"
+    #: 是否按 user_id 隔离。全局表（fx_rates / instrument_kinds）设为 False。
+    user_scoped: bool = True
 
-    def __init__(self, session: Session, database=None) -> None:
+    def __init__(self, session: Session, database=None, user_id: str | None = None) -> None:
         self.session = session
         self.db = database or _global_db
+        self.user_id = user_id
 
     # ------------------------------------------------------------------
     # 查询
@@ -104,11 +108,13 @@ class BaseRepository(Generic[ModelT]):
     def scope(self, *, include_deleted: bool = False) -> list[Any]:
         """默认作用域条件，自动叠加到每一次 ``list()`` / ``count()`` 上。
 
-        基类无作用域；软删除的子类（``TransactionRepository``）覆写它，
-        这样上层所有 ``repos.transactions.list()`` 调用点无需逐个改，
-        也不会因为漏改某一处而把「已删除的流水」算进余额 / 统计 / 分录。
+        基类叠加 user_id 过滤（当 user_scoped 且 user_id 已设置时）；
+        软删除的子类（``TransactionRepository``）覆写时须调用 ``super().scope()``。
         """
-        return []
+        conditions: list[Any] = []
+        if self.user_scoped and self.user_id and hasattr(self.model, "user_id"):
+            conditions.append(self.model.user_id == self.user_id)
+        return conditions
 
     def find_one(self, **equals: Any) -> ModelT | None:
         filters = [getattr(self.model, k) == v for k, v in equals.items()]
@@ -145,18 +151,26 @@ class BaseRepository(Generic[ModelT]):
     def delete_where(self, *filters: Any) -> int:
         if not filters:
             raise RepositoryError("delete_where 必须提供至少一个条件，避免误删全表")
-        result = self.session.execute(delete(self.model).where(*filters))
+        scope_conditions = self.scope()
+        all_conditions = [*scope_conditions, *filters]
+        result = self.session.execute(delete(self.model).where(*all_conditions))
         return int(result.rowcount or 0)
 
     def clear(self) -> int:
-        """清空整表。"""
-        result = self.session.execute(delete(self.model))
+        """清空当前作用域内的数据（user_scoped 时只清当前用户的）。"""
+        scope_conditions = self.scope()
+        stmt = delete(self.model)
+        if scope_conditions:
+            stmt = stmt.where(*scope_conditions)
+        result = self.session.execute(stmt)
         return int(result.rowcount or 0)
 
     # ------------------------------------------------------------------
     # 钩子
     # ------------------------------------------------------------------
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
+        if self.user_scoped and self.user_id and "user_id" not in data and hasattr(self.model, "user_id"):
+            data["user_id"] = self.user_id
         return data
 
     def before_update(self, obj: ModelT, data: dict[str, Any]) -> dict[str, Any]:

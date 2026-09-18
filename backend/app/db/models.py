@@ -1,3 +1,4 @@
+# AI生成
 """ORM 模型定义。
 
 约定
@@ -90,12 +91,26 @@ installment_tags = Table(
 
 
 # ------------------------------------------------------------------
+# 用户
+# ------------------------------------------------------------------
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = StrId("u_")
+    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+# ------------------------------------------------------------------
 # 设置（单行表）
 # ------------------------------------------------------------------
 class Setting(TimestampMixin, Base):
     __tablename__ = "settings"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
@@ -153,7 +168,6 @@ class Setting(TimestampMixin, Base):
     @classmethod
     def defaults(cls) -> dict:
         return {
-            "id": 1,
             "base_currency": "CNY",
             "theme": "light",
             "accent": "indigo",
@@ -193,6 +207,7 @@ class Currency(Base):
     #: （所以老库不用迁），PostgreSQL 会直接报 overflow，靠
     #: ``db/engine.py::sync_schema`` 的列宽对齐补齐。
     code: Mapped[str] = mapped_column(String(24), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     symbol: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     #: 基准价（货币 = 汇率 / 证券 = 最新单价），缩放 1e6
@@ -240,6 +255,7 @@ class AccountGroup(Base):
     __tablename__ = "account_groups"
 
     id: Mapped[str] = StrId("g_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#4f6ef7")
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -285,6 +301,7 @@ class Account(TimestampMixin, Base):
     __tablename__ = "accounts"
 
     id: Mapped[str] = StrId("a_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 【维度一】财务元类别：决定数学口径（净资产怎么算），见类文档
     nature: Mapped[str] = mapped_column(String(16), nullable=False, default="asset", index=True)
@@ -323,6 +340,7 @@ class Tag(Base):
     __tablename__ = "tags"
 
     id: Mapped[str] = StrId("t_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
 
@@ -334,6 +352,7 @@ class Party(Base):
     __tablename__ = "parties"
 
     id: Mapped[str] = StrId("p_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="商户")
 
@@ -347,6 +366,7 @@ class Transaction(TimestampMixin, Base):
     __tablename__ = "transactions"
 
     id: Mapped[str] = StrId("t_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: expense | income | transfer | exchange | buy | sell
     type: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
@@ -415,6 +435,7 @@ class Reconciliation(TimestampMixin, Base):
     __tablename__ = "reconciliations"
 
     id: Mapped[str] = StrId("r_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True
     )
@@ -434,6 +455,7 @@ class Installment(TimestampMixin, Base):
     __tablename__ = "installments"
 
     id: Mapped[str] = StrId("inst_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
@@ -467,6 +489,7 @@ class JournalEntry(TimestampMixin, Base):
     __tablename__ = "journal_entries"
 
     id: Mapped[str] = StrId("j_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: 业务单据来源类型：transaction | initial | reconcile
     source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="transaction")
@@ -485,6 +508,7 @@ class JournalLine(Base):
     __tablename__ = "journal_lines"
 
     id: Mapped[str] = StrId("l_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     entry_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -533,6 +557,7 @@ class PeriodClosing(TimestampMixin, Base):
 
     #: 会计期间，``YYYY-MM``（自然月）。主键即期间，天然去重
     period: Mapped[str] = mapped_column(String(7), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 

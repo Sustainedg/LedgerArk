@@ -1,3 +1,4 @@
+# AI生成
 """契约层：请求体（入参）校验模型。
 
 对外公开面与改造前的单文件 ``app.schemas`` 完全一致，因此
@@ -56,6 +57,10 @@ from .contracts import (
     WallpaperIn,
     FxRateIn,
     FxRatePatch,
+    # 认证
+    UserRegisterIn,
+    UserLoginIn,
+    UserPatch,
 )
 
 __all__ = [
@@ -104,4 +109,7 @@ __all__ = [
     "StateImportIn",
     "FxRateIn",
     "FxRatePatch",
+    "UserRegisterIn",
+    "UserLoginIn",
+    "UserPatch",
 ]

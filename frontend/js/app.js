@@ -1,7 +1,10 @@
+// AI生成
 /* ============================================================
  * 应用入口：装配全局 click 委托、顶栏交互与启动流程。
  * ============================================================ */
 import { API } from './core/api.js';
+import { isLoggedIn, clearAuth, getUser } from './core/auth.js';
+import { showLogin, showSetup, logout } from './core/auth-view.js';
 import { $, escapeHtml, num } from './core/dom.js';
 import { compressImage } from './core/image.js';
 import { handleError, toast } from './core/notify.js';
@@ -96,6 +99,23 @@ export async function init() {
   // 排在最前面：即使后端没起（离线冷启动），也希望 Service Worker 已经注册上，
   // 否则「打开就是白屏 + 无法连接后端」时连缓存外壳都用不上
   initPWA();
+
+  /* 未登录 → 检测是否首次初始化，是则显示向导，否则显示登录页 */
+  if (!isLoggedIn()) {
+    try {
+      const status = await API.setupStatus();
+      if (status.needsSetup) {
+        showSetup();
+      } else {
+        showLogin();
+      }
+    } catch {
+      /* 后端未启动，显示登录页（会提示无法连接） */
+      showLogin();
+    }
+    return;
+  }
+
   try {
     setMETA(await API.meta());
     await loadState();
@@ -108,8 +128,19 @@ export async function init() {
     window.addEventListener('hashchange', onRouteEvent);
 
     renderShell();
+    watchLogout();
     await requestRender();
   } catch (err) {
+    /* 401 = token 失效，清除并检测是否需要初始化 */
+    if (err.status === 401) {
+      clearAuth();
+      try {
+        const status = await API.setupStatus();
+        if (status.needsSetup) { showSetup(); return; }
+      } catch { /* 后端不可用，走默认登录页 */ }
+      showLogin();
+      return;
+    }
     $('#view').innerHTML = `
       <div class="empty">
         <div style="font-size:15px;margin-bottom:8px"><strong>无法连接后端服务</strong></div>
@@ -118,6 +149,27 @@ export async function init() {
       </div>`;
     handleError(err);
   }
+}
+
+/* MutationObserver：每次 renderShell 重写 #nav-bottom 后，追加登出按钮 */
+function watchLogout() {
+  const navBottom = $('#nav-bottom');
+  if (!navBottom) return;
+  const inject = () => {
+    if (document.getElementById('btn-logout')) return;
+    const user = getUser();
+    if (!user) return;
+    const btn = document.createElement('a');
+    btn.className = 'nav-item';
+    btn.id = 'btn-logout';
+    btn.href = 'javascript:void(0)';
+    btn.title = '登出';
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>${escapeHtml(user.displayName || user.username)}</span>`;
+    btn.addEventListener('click', () => { if (confirm('确定登出？')) logout(); });
+    navBottom.appendChild(btn);
+  };
+  inject();
+  new MutationObserver(inject).observe(navBottom, { childList: true });
 }
 
 init();

@@ -1,3 +1,4 @@
+# AI生成
 """月末结账：期间工具 + 损益结转计划 + 结转凭证（纯函数，零 IO）。
 
 结账是什么
@@ -36,6 +37,7 @@ from typing import Callable, Iterable, Mapping, Sequence
 from .balances import EXCHANGE, EXPENSE, INCOME, SELL
 from .catalog import INVEST_PNL_ACCOUNT
 from .cycles import make_date
+from .catalog import scoped_id
 from .double_entry import (
     CLOSING,
     CLOSING_PREFIX,
@@ -267,6 +269,7 @@ def entries_from_schedule(
     schedule_rows: Sequence[Mapping],
     *,
     base_currency: str,
+    user_id: str | None = None,
 ) -> list[dict]:
     """把结转计划变成凭证（``source_type="closing"``）。
 
@@ -321,7 +324,7 @@ def entries_from_schedule(
             # gl_fx 原来的符号是「收益贷记」，结转必须反过来：收益时借记
             direction = DEBIT if fx > 0 else CREDIT
             amount = abs(fx)
-            lines.append(line(GL_FX, direction, base_currency, amount,
+            lines.append(line(scoped_id(GL_FX, user_id), direction, base_currency, amount,
                               amount if fx > 0 else -amount, BASE_RATE_MICRO))
             swung += fx
 
@@ -330,7 +333,7 @@ def entries_from_schedule(
         equity_signed = -swung
         if equity_signed:
             direction = DEBIT if equity_signed > 0 else CREDIT
-            lines.append(line(GL_CLOSING, direction, base_currency,
+            lines.append(line(scoped_id(GL_CLOSING, user_id), direction, base_currency,
                               abs(equity_signed), equity_signed, BASE_RATE_MICRO))
 
         out.append({
@@ -351,6 +354,7 @@ def closing_entries(
     rate_for: Callable[[str, dt.date | None], int],
     closed_periods: Iterable[str] = (),
     sell_costs: Mapping[str, int] | None = None,
+    user_id: str | None = None,
 ) -> list[dict]:
     """:func:`schedule` + :func:`entries_from_schedule` 的便捷组合。"""
     return entries_from_schedule(
@@ -358,4 +362,5 @@ def closing_entries(
                  base_currency=base_currency, rate_for=rate_for,
                  closed_periods=closed_periods, sell_costs=sell_costs),
         base_currency=base_currency,
+        user_id=user_id,
     )

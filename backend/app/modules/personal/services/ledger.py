@@ -1,3 +1,4 @@
+# AI生成
 """个人记账模块的写操作：对账与分期计划。
 
 核心层的账户/流水/币种等 CRUD 留在 services/ledger.py，
@@ -34,12 +35,12 @@ def _balance_of(repos: Repositories, account_id: str, *, up_to: dt.date | None =
 
 
 def _default_category(repos: Repositories, tx_type: str) -> str:
-    from ....domain.catalog import ROOT_EXPENSE, ROOT_INCOME
+    from ....domain.catalog import ROOT_EXPENSE, ROOT_INCOME, scoped_id
     from ....domain.hierarchy import children_map, leaf_ids
 
     accounts = repos.accounts.list()
     children = children_map(accounts)
-    root = ROOT_EXPENSE if tx_type == "expense" else ROOT_INCOME
+    root = scoped_id(ROOT_EXPENSE, repos.user_id) if tx_type == "expense" else scoped_id(ROOT_INCOME, repos.user_id)
     leaves = leaf_ids(accounts)
     # 只在这棵树里找：先从根往下把整棵子树摊平，再筛叶子。
     # 直接拿 leaf_ids(children, root) 是错的 —— leaf_ids 只收一个「账户列表」参数，

@@ -1,3 +1,4 @@
+# AI生成
 """已实现汇兑损益的读取口径（项目里第一处真正读 ``journal_lines`` 的代码）。
 
 口径
@@ -28,6 +29,7 @@ import datetime as dt
 from decimal import Decimal
 
 from ..domain.balances import EXCHANGE
+from ..domain.catalog import scoped_id
 from ..domain.double_entry import CLOSING, GL_FX
 from ..domain.money import from_micro, from_minor
 from ..repositories.repos import Repositories
@@ -57,7 +59,7 @@ def _fx_lines(
     共用同一套判据（此前是「全取 / 不筛 / 筛 exchange」三种写法）。
     """
     rows = repos.journal.lines_by_account(
-        GL_FX, date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
+        scoped_id(GL_FX, repos.user_id), date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
     )
     exchange_ids = {t.id for t in repos.transactions.list() if t.type == EXCHANGE}
     return [row for row in rows if row[1] in exchange_ids]

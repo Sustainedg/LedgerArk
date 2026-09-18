@@ -44,3 +44,6 @@ logs/
 
 # ---- 本地调试脚本（含本机绝对路径）----
 run_server.sh
+
+# JiuwenSwarm runtime file operation logs
+.agent_history/

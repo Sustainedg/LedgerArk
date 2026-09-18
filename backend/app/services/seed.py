@@ -1,3 +1,4 @@
+# AI生成
 """核心层播种：系统科目、标的类型目录、根科目、持仓生命周期回填。
 
 个人记账模块的目录数据（币种/分组/标签/分类树）和示例账本
@@ -17,6 +18,7 @@ from ..domain.catalog import (
     ROOT_ASSET,
     SYSTEM_ACCOUNTS,
     WALLET_FLAG,
+    scoped_id,
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.money import to_micro
@@ -49,11 +51,13 @@ def retire_legacy_accounts(repos: Repositories) -> int:
 def _ensure_system_accounts(repos: Repositories) -> None:
     """补齐系统科目（汇兑损益 / 期初权益 / 结转损益）。"""
     base = repos.settings.get_singleton().base_currency
+    uid = repos.user_id
     for item in SYSTEM_ACCOUNTS:
-        if repos.accounts.exists(item["id"]):
+        aid = scoped_id(item["id"], uid)
+        if repos.accounts.exists(aid):
             continue
         repos.accounts.create({
-            "id": item["id"],
+            "id": aid,
             "name": item["name"],
             "type": item["type"],
             "nature": item["nature"],
@@ -100,12 +104,14 @@ def seed_root_accounts(repos: Repositories) -> None:
     分类树（收入/支出叶子科目）由个人模块负责播种。
     """
     base = repos.settings.get_singleton().base_currency
+    uid = repos.user_id
 
     for item in ROOT_ACCOUNTS:
-        if repos.accounts.exists(item["id"]):
+        aid = scoped_id(item["id"], uid)
+        if repos.accounts.exists(aid):
             continue
         repos.accounts.create({
-            "id": item["id"],
+            "id": aid,
             "name": item["name"],
             "type": "none",
             "nature": item["nature"],
@@ -121,7 +127,8 @@ def seed_root_accounts(repos: Repositories) -> None:
 
     #: 回填根科目标记（老库里的根先于 meta_data.root 存在）
     for item in ROOT_ACCOUNTS:
-        row = repos.accounts.get(item["id"])
+        aid = scoped_id(item["id"], uid)
+        row = repos.accounts.get(aid)
         if row is not None and not (row.meta_data or {}).get("root"):
             row.meta_data = {**(row.meta_data or {}), "root": True}
 
@@ -141,7 +148,7 @@ def adopt_holding_accounts(repos: Repositories) -> int:
         meta[HOLDING_FLAG] = True
         acc.meta_data = meta
         if not acc.parent_id:
-            acc.parent_id = ROOT_ASSET
+            acc.parent_id = scoped_id(ROOT_ASSET, repos.user_id)
         touched += 1
     if touched:
         repos.session.flush()
@@ -160,8 +167,8 @@ def adopt_orphan_accounts(repos: Repositories) -> int:
     ``nature`` 不在五大要素里的科目（如系统科目专用的 ``fx``）没有对应的树，
     原样放过。
     """
-    root_ids = {item["id"] for item in ROOT_ACCOUNTS}
-    root_of = {item["nature"]: item["id"] for item in ROOT_ACCOUNTS}
+    root_ids = {scoped_id(item["id"], repos.user_id) for item in ROOT_ACCOUNTS}
+    root_of = {item["nature"]: scoped_id(item["id"], repos.user_id) for item in ROOT_ACCOUNTS}
     moved = 0
     for acc in repos.accounts.list():
         if acc.is_system or acc.parent_id or acc.id in root_ids:
@@ -222,7 +229,7 @@ def upgrade_accounts_to_wallets(repos: Repositories) -> int:
             "currency": acc.currency,
             "group_id": acc.group_id,
             # 挂回它原来所在的那一节下面：母账户只是替身，不改它在这棵树里的位置
-            "parent_id": acc.parent_id or root_id_for(acc.nature),
+            "parent_id": acc.parent_id or root_id_for(acc.nature, repos.user_id),
             "sort": int(acc.sort or 0),
             "meta_data": {WALLET_FLAG: True},
             "initial_balance_minor": 0,
@@ -332,4 +339,29 @@ def seed_reference_data(repos: Repositories) -> None:
 
     repos.settings.get_singleton()
     repos.session.flush()
+
+
+def seed_user_data(session, user_id: str) -> None:
+    """为新用户播种 per-user 数据（设置 / 币种 / 科目 / 示例账本等）。
+
+    放在本模块而非 ``main.py``，避免 ``routers.auth → main`` 循环导入。
+    """
+    from ..modules.personal.services.seed import (
+        seed_personal_reference_data,
+        seed_demo_ledger,
+        _has_real_ledger,
+    )
+    from .journaling import rebuild_journal
+
+    repos = Repositories(session, user_id=user_id)
+    seed_reference_data(repos)
+    seed_personal_reference_data(repos)
+    adopt_holding_accounts(repos)
+    adopt_orphan_accounts(repos)
+    backfill_trade_instruments(repos)
+    if not _has_real_ledger(repos):
+        seed_demo_ledger(repos)
+    upgrade_accounts_to_wallets(repos)
+    rebuild_journal(repos)
+    session.flush()
 

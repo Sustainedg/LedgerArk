@@ -1,3 +1,4 @@
+# AI生成
 """数据库引擎 / 会话管理。
 
 ``Database`` 是全局唯一的数据库门面，向上提供：
@@ -83,6 +84,21 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     # 老库补列后为空串 —— 由 ``seed.seed_instrument_kinds`` 按默认目录回填
     # （光有 ADD COLUMN 没有回填路径，四个内置类型的摘要就会一直写「买入 1000 贵州茅台」）。
     ("instrument_kinds", "unit", String(8)),
+    # —— 多用户：per-user 表的 user_id 列 ——
+    ("settings", "user_id", String(32)),
+    ("currencies", "user_id", String(32)),
+    ("account_groups", "user_id", String(32)),
+    ("accounts", "user_id", String(32)),
+    ("tags", "user_id", String(32)),
+    ("parties", "user_id", String(32)),
+    ("transactions", "user_id", String(32)),
+    ("reconciliations", "user_id", String(32)),
+    ("installments", "user_id", String(32)),
+    ("journal_entries", "user_id", String(32)),
+    ("journal_lines", "user_id", String(32)),
+    ("period_closings", "user_id", String(32)),
+    # —— 多用户：users 表的 is_admin 列 ——
+    ("users", "is_admin", Boolean()),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——
@@ -108,6 +124,19 @@ LIGHT_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("ix_transactions_deleted_at", "transactions", "deleted_at"),
     # 按父查子节点是科目树最频繁的查询（渲染下拉 / 折叠树都得先按父亲分组）
     ("ix_accounts_parent_id", "accounts", "parent_id"),
+    # —— 多用户：per-user 表的 user_id 索引 ——
+    ("ix_settings_user_id", "settings", "user_id"),
+    ("ix_currencies_user_id", "currencies", "user_id"),
+    ("ix_account_groups_user_id", "account_groups", "user_id"),
+    ("ix_accounts_user_id", "accounts", "user_id"),
+    ("ix_tags_user_id", "tags", "user_id"),
+    ("ix_parties_user_id", "parties", "user_id"),
+    ("ix_transactions_user_id", "transactions", "user_id"),
+    ("ix_reconciliations_user_id", "reconciliations", "user_id"),
+    ("ix_installments_user_id", "installments", "user_id"),
+    ("ix_journal_entries_user_id", "journal_entries", "user_id"),
+    ("ix_journal_lines_user_id", "journal_lines", "user_id"),
+    ("ix_period_closings_user_id", "period_closings", "user_id"),
 )
 
 

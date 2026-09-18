@@ -1,3 +1,4 @@
+// AI生成
 /* ============================================================
  * LedgerArk · 后端接口客户端
  * ------------------------------------------------------------
@@ -9,6 +10,8 @@
  *   - 后端字段名与前端一致（camelCase），无需再做映射
  * ============================================================ */
 'use strict';
+
+import { getToken } from './auth.js';
 
 export const API = (() => {
   /* 同源部署时留空；独立部署时改成后端地址，如 'http://127.0.0.1:8000' */
@@ -28,6 +31,8 @@ export const API = (() => {
       method,
       headers: { 'Accept': 'application/json' },
     };
+    const token = getToken();
+    if (token) init.headers['Authorization'] = `Bearer ${token}`;
     if (body !== undefined && body !== null) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -77,6 +82,13 @@ export const API = (() => {
     ApiError,
     BASE,
     request, get, post, patch, del,
+
+    /* ---------- 认证 ---------- */
+    setupStatus: () => get('/api/auth/setup-status'),
+    register: (username, password, displayName) => post('/api/auth/register', { username, password, displayName }),
+    login: (username, password) => post('/api/auth/login', { username, password }),
+    me: () => get('/api/auth/me'),
+    updateMe: (data) => request('PUT', '/api/auth/me', data),
 
     /* ---------- 元信息 ---------- */
     health: () => get('/api/health'),

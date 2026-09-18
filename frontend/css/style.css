@@ -1,3 +1,4 @@
+/* AI生成 */
 /* ============================================================
  * LedgerArk · 样式表
  * ------------------------------------------------------------
@@ -904,3 +905,47 @@
 .cat-acts .iconbtn{padding:3px 5px;font-size:12px}
 /* 触屏没有 hover：常驻显示操作，免得点不到 */
 @media (hover:none){.cat-acts{opacity:1}}
+
+/* ============================================================
+ * 登录 / 注册页
+ * ============================================================ */
+.auth-page{display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--bg)}
+.auth-card{width:360px;max-width:90vw;padding:36px 32px;background:var(--panel);border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+.auth-brand{text-align:center;margin-bottom:24px}
+.auth-brand .brand-logo{width:48px;height:48px;line-height:48px;font-size:22px;margin:0 auto 8px;border-radius:12px;background:var(--accent,#4f6ef7);color:#fff}
+.auth-brand .brand-name{font-size:20px;font-weight:700;color:var(--text)}
+.auth-brand .brand-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.auth-tabs{display:flex;gap:0;margin-bottom:20px;border-radius:8px;overflow:hidden;background:var(--panel-2)}
+.auth-tab{flex:1;padding:8px 0;border:none;background:transparent;font-size:14px;color:var(--muted);cursor:pointer;transition:all .15s}
+.auth-tab.active{background:var(--accent,#4f6ef7);color:#fff;font-weight:600}
+.auth-field{display:block;margin-bottom:16px}
+.auth-field>span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.auth-field input{width:100%;padding:10px 12px;border:1px solid var(--border,#e0e0e0);border-radius:8px;font-size:14px;background:var(--bg);color:var(--text);box-sizing:border-box}
+.auth-field input:focus{outline:none;border-color:var(--accent,#4f6ef7)}
+.auth-submit{width:100%;padding:11px 0;border:none;border-radius:8px;background:var(--accent,#4f6ef7);color:#fff;font-size:15px;font-weight:600;cursor:pointer;transition:opacity .15s}
+.auth-submit:hover{opacity:.9}
+.auth-submit:disabled{opacity:.6;cursor:not-allowed}
+.auth-hint{text-align:center;font-size:12px;color:var(--muted);margin-top:16px}
+/* —— 首次初始化向导 —— */
+.auth-card-wide{width:440px}
+.setup-progress{display:flex;gap:8px;margin-bottom:24px}
+.setup-step{flex:1;text-align:center;padding:8px 4px;border-radius:8px;font-size:12px;color:var(--muted);background:var(--panel-2)}
+.setup-step.active{background:var(--accent,#4f6ef7);color:#fff;font-weight:600}
+.setup-step.done{color:var(--accent,#4f6ef7);font-weight:500}
+.setup-desc{font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.6}
+.setup-db-options{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.setup-db-option{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--border,#e0e0e0);border-radius:8px;cursor:pointer;transition:border-color .15s}
+.setup-db-option.selected{border-color:var(--accent,#4f6ef7);background:var(--panel-2)}
+.setup-db-option input{margin:0}
+.setup-db-name{font-size:14px;font-weight:600;color:var(--text)}
+.setup-db-desc{font-size:12px;color:var(--muted);margin-top:2px}
+.setup-pg-config{margin-bottom:16px}
+.auth-submit-secondary{background:var(--panel-2);color:var(--text);border:1px solid var(--border,#e0e0e0);margin-bottom:8px}
+.setup-test-result{font-size:13px;margin-top:4px;min-height:18px}
+.setup-test-result.success{color:#4caf50}
+.setup-test-result.error{color:#f44336}
+.setup-done{text-align:center;padding:20px 0}
+.setup-done-icon{width:64px;height:64px;line-height:64px;font-size:32px;margin:0 auto 16px;border-radius:50%;background:#4caf50;color:#fff}
+.setup-done h2{font-size:20px;color:var(--text);margin-bottom:8px}
+.setup-done p{font-size:14px;color:var(--muted);margin-bottom:4px}
+.setup-done .muted{font-size:12px;margin-bottom:20px}

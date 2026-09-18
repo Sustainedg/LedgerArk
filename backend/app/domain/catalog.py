@@ -1,3 +1,4 @@
+# AI生成
 """核心层静态目录常量。
 
 只保留任何记账场景都需要的结构性常量：
@@ -82,7 +83,17 @@ ROOT_EXPENSE = "root_expense"
 ROOT_ASSET = "root_asset"
 
 
-def root_id_for(nature: str | None) -> str | None:
+def scoped_id(base_id: str, user_id: str | None) -> str:
+    """将基础 ID 加上用户后缀，实现 per-user 隔离。
+
+    ``user_id`` 为 None 时返回原 ID（向后兼容无认证场景）。
+    """
+    if user_id is None:
+        return base_id
+    return f"{base_id}__{user_id}"
+
+
+def root_id_for(nature: str | None, user_id: str | None = None) -> str | None:
     """该性质的根科目 id；未知性质（如系统科目专用的 ``fx``）返回 ``None``。
 
     「性质 → 树」的映射只此一处（数据源是 :data:`ROOT_ACCOUNTS`），
@@ -90,7 +101,7 @@ def root_id_for(nature: str | None) -> str | None:
     """
     for item in ROOT_ACCOUNTS:
         if item["nature"] == nature:
-            return item["id"]
+            return scoped_id(item["id"], user_id)
     return None
 
 #: 系统科目（复式记账的分录专属科目），随启动自动补齐。

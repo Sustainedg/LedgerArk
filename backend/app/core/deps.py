@@ -1,3 +1,4 @@
+# AI生成
 """FastAPI 依赖注入。
 
 本层只做「请求作用域对象的装配」：会话、仓储集合、PATCH 载荷解析，
@@ -15,6 +16,7 @@ from ..db.engine import db
 from ..db.models import Setting
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
+from .security import decode_token
 from .session_commit import SESSION_KEY, finish_session
 
 
@@ -39,9 +41,23 @@ def get_session(request: Request) -> Iterator[Session]:
         session.close()
 
 
-def get_repos(session: Session = Depends(get_session)) -> Repositories:
-    """请求级仓储集合。"""
-    return Repositories(session)
+def _user_id_from_request(request: Request) -> str | None:
+    """从 Authorization: Bearer <token> 提取 user_id，无令牌或无效时返回 None。"""
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return None
+    token = auth.removeprefix("Bearer ").strip()
+    try:
+        claims = decode_token(token)
+        return claims.get("sub")
+    except Exception:
+        return None
+
+
+def get_repos(request: Request, session: Session = Depends(get_session)) -> Repositories:
+    """请求级仓储集合，按 JWT 中的 user_id 隔离数据。"""
+    user_id = _user_id_from_request(request)
+    return Repositories(session, user_id=user_id)
 
 
 def patch_payload(model) -> dict:
