@@ -38,7 +38,8 @@
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
-| `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）。**是本层唯一直接 `session.execute()` 查 `User` 的一组** —— 账号本身不走仓储层的 `user_id` scope） |
+| `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
+| `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -46,23 +47,26 @@
 
 ---
 
-## 接口总览（路径 64 条 / 操作 91 个）
+## 接口总览（路径 68 条 / 操作 96 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-18，实测 64 / 91**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-09-19，实测 68 / 96**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
 > 59 / 84 → 60 / 86 是**模块管理**的 `GET` + `PUT /api/modules`，
 > 它同时是设置页「模块管理」标签能把开关做成**热切换**的根据；
 > 60 / 86 → 64 / 91 是**认证** `auth.py` 的 5 个端点（`/api/auth/setup-status`、
-> `/api/auth/register`、`/api/auth/login`、`/api/auth/me` GET + PUT）——「多用户」落地）。
+> `/api/auth/register`、`/api/auth/login`、`/api/auth/me` GET + PUT）——「多用户」落地；
+> 64 / 91 → 68 / 96 是**用户管理 + 头像**：`users.py` 的 4 条路径 / 4 个操作
+> （`GET` + `POST /api/users`、`PATCH /api/users/{id}/status`、`DELETE /api/users/{id}`）
+> ＋ `POST /api/auth/avatar` 1 条路径 / 1 个操作）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时投资模块的**两条**路径
 > （`/api/investment` 与它的 `/returns/series` 子路径）会从运行期路由表里整段摘掉，
-> 实测会得到 58 / 84。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> 实测会得到 66 / 94。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 > 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
 > `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
@@ -78,6 +82,30 @@
 | POST | `/api/auth/login` | 登录，返回 JWT（前端挂 `Authorization: Bearer <token>`） |
 | GET | `/api/auth/me` | 当前用户信息（`_current_user` 解析 Bearer 令牌） |
 | PUT | `/api/auth/me` | 更新当前用户 `displayName` / `password` |
+| POST | `/api/auth/avatar` | 上传当前用户头像（multipart，字段名 `file`）：限 `image/png` / `image/jpeg` / `image/webp`、**≤ 2 MB**（否则 422）。落 `settings.avatar_storage_dir`，**只留新文件、顺手删旧文件**，返回 `{avatarUrl: "/avatars/<uid>_<ts>.<ext>"}` |
+
+### users · 用户管理（**仅管理员**）
+
+> 09-19 落地，与「用户资料」（每个人都能改自己的）是两件事。
+> **整组的守卫是 `Depends(require_admin)`**（见 `core/README.md` 的 `deps.py` 一节），
+> 非管理员一律 **403**；用户本体不走仓储层的 `user_id` scope，所以与 `auth.py` 一样
+> 直接 `session.execute()` / `session.get()` 查 `User`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/users` | 用户列表（按 `createdAt` 升序）：`{id, username, displayName, isAdmin, isActive, avatarUrl, createdAt}` |
+| POST | `/api/users` | 管理员建用户（`UserCreateIn`）。**重名 409**；新用户 `is_admin=False`（管理员只能由「首个注册者」产生）；建完当场 `seed_user_data()` 播种该用户的账本 |
+| PATCH | `/api/users/{id}/status` | 禁用 / 启用（`UserStatusPatch.isActive`）。**不能操作自己**（400）；不存在 404 |
+| DELETE | `/api/users/{id}` | ⚠️ **硬删**：连同该用户的**全部 per-user 数据**级联删除（流水 / 分录 / 分期 / 对账 / 结账 / 科目 / 分组 / 标签 / 对象 / 币种 / 设置），并顺带删掉头像文件。**不能删自己**（400）；不存在 404 |
+
+> ⚠️ **删除是「不可撤销的硬删除」，不是软删除** —— 本项目其它地方一律软删（进回收站），
+> 这一处是**刻意的**例外：回收站本身也是 per-user 数据，留着一个已删用户的回收站
+> 只是给下一个用户制造幽灵行。前端必须在确认弹窗里说清「该用户的账本会一起消失」。
+>
+> ⚠️ 级联清单在 `users.py::_cascade_delete_user_data()` 里是**手写的 12 张表**，
+> 与 [`docs/说明文档/多用户.md`](../../../docs/说明文档/多用户.md) 的 per-user 表清单必须同步。
+> **新加一张带 `user_id` 的表，这里就要加一行** —— 漏掉的表现是「用户删了、数据还在」：
+> 不报错，只是被导出 / 归档带出去，或被下一个复用同一 id 的账号看见。
 
 ### meta · 元数据
 

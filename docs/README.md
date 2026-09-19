@@ -37,7 +37,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [说明文档/分类与账户统一模型.md](说明文档/分类与账户统一模型.md) | 分类 = 账户（5 类科目：收入/支出/资产/负债/权益）：科目树、余额口径、复式记账、月末结账 |
 | [说明文档/前端架构.md](说明文档/前端架构.md) | 前端分层架构：core / ui / views / forms，视图注册表、动作注册表、状态收口 |
 | [说明文档/PWA 与离线策略.md](说明文档/PWA 与离线策略.md) | **PWA 与离线策略**：应用清单与图标生成、Service Worker 的缓存纪律（静态资源网络优先、`/api` 永不进缓存）、离线边界与更新流程 |
-| [说明文档/多用户.md](说明文档/多用户.md) | **多用户功能**（已实施）：JWT 认证 + `user_id` 行级隔离 + per-user 播种；全局共享表（`fx_rates` / `instrument_kinds`）与 per-user 表的边界 |
+| [说明文档/多用户.md](说明文档/多用户.md) | **多用户功能**（已实施）：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + **用户管理 / 用户资料 / 头像**；全局共享表（`fx_rates` / `instrument_kinds`）与 per-user 表的边界。⚠️ **存量数据迁移尚未实施**（老库的 `NULL` 行对任何用户都不可见），设计稿见 [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) |
 
 ### 功能层文档（每层一个 README）
 
@@ -69,6 +69,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | --- | --- | --- |
 | [待开发/分期功能重构设计.md](待开发/分期功能重构设计.md) | 设计稿 · **未实施** | 分期引入 `kind`（摊销 / 折旧语义）的重构方案。判据：`Installment` 模型**没有** `kind` 列 |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
+| [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) | 设计稿 · **未实施** | 老库（per-user 表的 `user_id` 全为 `NULL`）如何归属到一个 default user。判据：`grep -rn "default_user\|migrate_to_multi_user" app/` **零命中**，且 `main.py::_bootstrap` 不做任何 `user_id` 回填 |
 
 
 > 这几篇只要落地了，就**连文档一起搬到 `说明文档/`**，并删掉状态列——目录位置本身就是状态。
@@ -82,6 +83,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [归档/文档审查报告.md](归档/文档审查报告.md) | 2026-09-16 的文档与代码一致性审查（实测基线、问题清单、可复现命令）。**一次性快照**：里面的路径与计数反映的是当时的目录结构 |
 | [归档/投资模块设计.md](归档/投资模块设计.md) | 2026-09-16「持仓 → 投资」改造的**设计稿**（范围判定 / 归属规则 `any` / 资金流分类表 / 恒等式 / 四道闸关停 / Q1–Q10 决策）。**已实施** ⇒ 它是一份**快照**，里面的计数（接口 57/82、js 44 等）是设计当时的值，别照抄；现行约定看 [`backend/app/modules/investment/README.md`](../backend/app/modules/investment/README.md) |
 | [归档/功能层文档审查报告.md](归档/功能层文档审查报告.md) | 2026-09-16 的**逐层**复查：9 个功能层 README 的职责边界 / 文件清单 / 符号归属 / 计数逐条实测对撞。**一次性快照**；**附录 D 是同日落地的修正记录**（改了哪些文件、`check_doc_counts` 怎么从 38 项扩到 76 项） |
+| [归档/文档漂移复查-2026-09-19.md](归档/文档漂移复查-2026-09-19.md) | 2026-09-19 的复查：定位「设置页改版 / 多用户 / 用户管理」三批功能造成的计数漂移（js 54→56、设置标签 9→11、接口 64/91→68/96），抓到 `说明文档/多用户.md` 名不副实（含 5 类代码里不存在的符号）与 `asset_mix.py` / `users.py` 漏登记。**一次性快照** |
 | [归档/文档漂移复查-2026-09-16.md](归档/文档漂移复查-2026-09-16.md) | 2026-09-16 **晚**的复查：在 `check_doc_counts` 已 79/79 全绿的前提下，用五路反向校验又抓到 8 处失效符号、20 处未被断言覆盖的计数过期（183 / 69 / 24 / 44 / 11 / 8 个标签 / 57-82）、以及一条**偶发**的前端 e2e 失败。**第六节是同日落地记录**：改了哪些文件、`check_doc_counts` 怎么从 79 项扩到 **134** 项、哪三条**刻意没改**。**一次性快照** |
 
 ---
@@ -97,7 +99,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（54 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（56 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -160,16 +162,16 @@ LedgerArk/
    `python backend/tests/check_doc_counts.py`，它把「文档声明」和「代码事实」两端对上，
    并且**禁止旧值回流**（脚本里的 `FORBIDDEN`：已经改对过的数再出现就报错）。
    `待开发/` 与 `归档/` 里的文档**不参与**该断言（它们是快照 / 规划，不承诺与代码一致）。
-   参与断言的是**下面这 14 份**（本句一定对齐脚本的 docstring，改一处要改两处）：
+   参与断言的是**下面这 15 份**（本句一定对齐脚本的 docstring，改一处要改两处）：
 
    | # | 文档 | 为什么也要钉 |
    | --- | --- | --- |
    | 1 | 根 [`README.md`](../README.md) | 门面文档，曾同时写着 42 与 44 个模块 |
    | 2 | [`前后端架构图.html`](../前后端架构图.html) | **它是同一批数字的第三处抄写点**，此前因不在 `.md` 扫描范围内而烂得最久 |
    | 3 | 本索引 | 模块数、e2e 断言数 |
-   | 4–7 | `说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构}.md` | 计数 + 契约包数 + 分类预设数 |
-   | 8–10 | [`frontend/README.md`](../frontend/README.md)、[`backend/tests/README.md`](../backend/tests/README.md)、[`backend/app/README.md`](../backend/app/README.md) | 模块/动作表/store 计数、冒烟断言数、目录数 |
-   | 11–14 | `backend/app/{core, db, repositories, routers}/README.md` | `parse_date` / 表数 / 仓储数 / 接口路径与操作数 |
+   | 4–8 | `说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构, PWA 与离线策略}.md` | 计数 + 契约包数 + 分类预设数 + 视图数 + CSS 行数 |
+   | 9–11 | [`frontend/README.md`](../frontend/README.md)、[`backend/tests/README.md`](../backend/tests/README.md)、[`backend/app/README.md`](../backend/app/README.md) | 模块/动作表/store 计数、冒烟断言数、目录数 |
+   | 12–15 | `backend/app/{core, db, repositories, routers}/README.md` | `parse_date` / 表数 / 仓储数 / 接口路径与操作数 |
 
 ### `legacy/` 什么时候可以删
 

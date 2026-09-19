@@ -53,6 +53,7 @@
 | `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
 | `database.py` | **数据库设定**（设置页「存储与数据」标签）：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了）。⚠️ **切驱动需重启** |
 | `modules.py` | **模块管理**（设置页「模块管理」标签）：模块开关读 / 写 + 通知运行期即时生效 | `snapshot(settings, runtime)` → `{configPath, configWritable, envLockHint, count, enabledCount, modules[]}`，每张卡片 `{id, label, summary, entry, impact, running, configured, pending, envLock(Locked), locked, lockHint}`（`pending` = 运行期与配置文件不一致）、`set_enabled(settings, runtime, name, enabled)`（**先 `core.config.write_module` 落盘、后 `runtime.set_enabled` 生效**，顺序反了会出现「重启后自己回来了」；已达成目标态则 `changed:false` 不写盘）、`META_BY_ID`、`_fresh`（每次重读配置文件，读坏退回内存快照）、`_resolve`（未知模块 400）。⚠️ 与 `database.py` 相反：**本进程立刻生效、不必重启**（执行者是 `core/modules_runtime.py`） |
+| **`asset_mix.py`** | **资产构成的共享判定**（个人模块与投资模块共用一份） | `asset_type_of(row, kind_label)`（一行资产属于哪一类 —— **现金优先于一切**：货币就是「价格为 1 的标的」；「基准币」是折本位时的角色，不是资产类型，所以本位币那行仍归「现金」）、`build_asset_groups(...)`（明细行按资产类型归组 + 小计与占比）。**为什么在核心层**：投资模块不允许 import `modules/personal`（两个功能模块互不依赖，见 `setup.cfg`），留在 personal 里等于逼投资模块抄一份，**抄完两边必然分叉** —— 症状是「账户详情说股票占 60%、投资分析说 55%，两边都不报错」。`modules/personal/services/state.py` 保留**同名转发**，调用点一处没改 |
 | `__init__.py` | — | 层说明 |
 
 > **已迁移到 `modules/personal/services/` 的文件**：
@@ -68,6 +69,11 @@
 > 核心层 `services/` 保留通用写操作（账户/流水/币种 CRUD、分录重建、持仓读模型、汇率、结账等），
 > 个人模块 `modules/personal/services/` 承载个人消费场景特有的逻辑。两者依赖方向严格单向：
 > `modules/personal/services/ → core/services/`，反向依赖由 import-linter 锁死。
+>
+> **反向的一条（2026-09-16）**：`asset_mix.py` 是**从个人模块上移到核心层**的。
+> `build_asset_groups` / `asset_type_of` 原先长在 `modules/personal/services/state.py`，
+> 投资模块的「投资分析」要回答同样的问题却**不允许** import 个人模块，于是判定上移、
+> personal 侧留同名转发 —— 与 `positions.cost_method` → `balances.cost_method` 同一个套路。
 
 ---
 

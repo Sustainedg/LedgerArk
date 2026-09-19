@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `config.py` | `Settings`、`settings`、`MODULES`、`module_ids()`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、`write_driver()`、`write_module()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 `database.driver` 与 `modules.<name>`** + 可关停模块的**唯一清单** |
 | `modules_runtime.py` | `ModuleRuntime`、`module_runtime` | **可关停模块的运行期开关**：把模块路由从运行期路由表里热摘掉 / 装回（设置页「模块管理」标签的执行者，见下） |
-| `deps.py` | `get_session`、`get_repos`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** |
+| `deps.py` | `get_session`、`get_repos`、`get_current_user`、`require_admin`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** + **认证 / 管理员两道闸** |
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `security.py` | `hash_password`、`verify_password`、`create_access_token`、`decode_token` | 认证安全：**pbkdf2_sha256** 口令哈希（bcrypt 仅用于校验历史哈希）+ JWT 签发 / 校验（注册 / 登录 / `/api/auth/me` 用） |
 | `__init__.py` | — | 层说明 |
@@ -103,6 +103,8 @@
 | `get_session` | 每请求 | 生成器依赖，把会话挂到 `scope[SESSION_KEY]`，出栈时 `commit()`、异常时 `rollback()`、最终 `close()`（**真正的提交时机不在这里**，见下） |
 | `get_repos` | 每请求 | 基于会话构造 `Repositories` 聚合门面，并**按 JWT 里的 `user_id` 隔离数据**（`Repositories(session, user_id=...)`） |
 | `_user_id_from_request` | — | 从 `Authorization: Bearer <token>` 提取 `user_id`，无令牌 / 无效返回 `None` |
+| `get_current_user` | 每请求（按需） | 拿 `_user_id_from_request` 的结果查 `User`：无令牌 **401**、用户不存在 **401**、`is_active=false` **401**（禁用即踢出，不必等令牌过期）。**要「当前用户是谁」而不只是「按谁隔离数据」时用它** —— `get_repos` 只把 `user_id` 塞进仓储，不保证这个用户还存在、还启用 |
+| `require_admin` | 每请求（按需） | 在 `get_current_user` 之上加一道 `is_admin` 判定，非管理员 **403**。`routers/users.py` 的 4 个接口全部靠它把关 |
 | `patch_payload` | — | 工具函数：`model_dump(exclude_unset=True)`，实现 PATCH「只改显式提交的字段」语义 |
 | `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
 
