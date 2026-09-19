@@ -1,6 +1,7 @@
 /* ============================================================
  * 设置页外壳：标签切换与骨架渲染。
  * ============================================================ */
+import { getUser } from '../../core/auth.js';
 import { SETTINGS_TABS } from '../../core/catalog.js';
 import { $, num } from '../../core/dom.js';
 import { todayStr } from '../../core/format.js';
@@ -12,8 +13,10 @@ import { mountSetAppearance } from '../../views/settings/appearance.js';
 import { mountSetClosing } from '../../views/settings/closing.js';
 import { mountSetCurrency } from '../../views/settings/currency.js';
 import { mountSetModules } from '../../views/settings/modules.js';
+import { mountSetProfile } from '../../views/settings/profile.js';
 import { mountSetStorage } from '../../views/settings/storage.js';
 import { mountSetTaxonomy } from '../../views/settings/taxonomy.js';
+import { mountSetUsers } from '../../views/settings/users.js';
 import { renderTrash } from '../../views/trash.js';
 
 /* ============================================================
@@ -36,7 +39,11 @@ import { renderTrash } from '../../views/trash.js';
  * 少了它，用户还能进「投资」标签改一堆配置，改完回头发现投资页根本不存在，
  * 会以为配置没保存上。
  */
-export const visibleTabs = () => SETTINGS_TABS.filter(x => !x.module || moduleEnabled(x.module));
+export const visibleTabs = () => SETTINGS_TABS.filter(x => {
+  if (x.module && !moduleEnabled(x.module)) return false;
+  if (x.adminOnly && !(getUser()?.isAdmin)) return false;
+  return true;
+});
 
 /** 标签上的计数徽标。0 / 空值不显示 —— 常驻红点会变成噪音。 */
 export function settingsTabBadge(t) {
@@ -81,6 +88,8 @@ export function mountSettingsTab() {
   const body = $('#set-body');
   if (!body) return;
   switch (SET_TAB) {
+    case 'profile': return mountSetProfile(body);
+    case 'users': return mountSetUsers(body);
     case 'appearance': return mountSetAppearance(body);
     case 'currency': return mountSetCurrency(body);
     case 'taxonomy': return mountSetTaxonomy(body);

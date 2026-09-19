@@ -101,6 +101,8 @@ class User(TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(256), nullable=True, default=None)
 
 
 # ------------------------------------------------------------------

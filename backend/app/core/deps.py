@@ -9,11 +9,11 @@ from __future__ import annotations
 import datetime as dt
 from typing import Iterator
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from ..db.engine import db
-from ..db.models import Setting
+from ..db.models import Setting, User
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from .security import decode_token
@@ -58,6 +58,29 @@ def get_repos(request: Request, session: Session = Depends(get_session)) -> Repo
     """请求级仓储集合，按 JWT 中的 user_id 隔离数据。"""
     user_id = _user_id_from_request(request)
     return Repositories(session, user_id=user_id)
+
+
+def get_current_user(
+    request: Request,
+    session: Session = Depends(get_session),
+) -> User:
+    """从 JWT 解析 user_id → 查 User → 校验 is_active。"""
+    user_id = _user_id_from_request(request)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="未认证")
+    user = session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=401, detail="用户不存在")
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="账户已被禁用")
+    return user
+
+
+def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """管理员权限校验：非管理员返回 403。"""
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="无权限")
+    return current_user
 
 
 def patch_payload(model) -> dict:

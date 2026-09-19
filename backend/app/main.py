@@ -40,6 +40,7 @@ from .routers import (
     state,
     taxonomy,
     transactions,
+    users,
 )
 from .services.seed import (
     seed_reference_data,
@@ -70,6 +71,10 @@ def _bootstrap(session) -> None:
     """启动时只播种全局数据（标的类型目录）。per-user 数据在用户注册时播种。"""
     repos = Repositories(session)
     seed_instrument_kinds(repos)
+    # 老库补列后 users.is_active 为 NULL，回填为 True
+    from sqlalchemy import select, update
+    from .db.models import User
+    session.execute(update(User).where(User.is_active.is_(None)).values(is_active=True))
     session.flush()
 
 
@@ -133,7 +138,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 for router_module in (meta, state, accounts, transactions, installments,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth):
+                      positions, auth, users):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）。开关落在 ``config.yaml`` 的 ``modules`` 段，
@@ -184,10 +189,16 @@ def api_root() -> dict:
 # 两者都 `include_in_schema=False` —— 它们不是接口，也不该让
 # `routers/README.md` 里那个「接口总览（路径 64 条 / 操作 91 个）」的实测值漂移。
 if settings.serve_static and settings.frontend_dir.exists():
-    # StaticFiles 认不出 .webmanifest（Python 的 mimetypes 表里没有这个后缀），
-    # 默认会发成 application/octet-stream —— 浏览器据此拒绝把它当应用清单解析，
-    # 表现为「图标能进桌面，但装不上 / 装完没有名字」。
     mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+    settings.avatar_storage_dir.mkdir(parents=True, exist_ok=True)
+
+    @app.get("/avatars/{filename}", include_in_schema=False)
+    def serve_avatar(filename: str):
+        avatar_path = settings.avatar_storage_dir / filename
+        if not avatar_path.exists():
+            raise HTTPException(status_code=404, detail="头像不存在")
+        return FileResponse(avatar_path)
 
     def _frontend_file(name: str, media_type: str, headers: dict | None = None):
         path = settings.frontend_dir / name

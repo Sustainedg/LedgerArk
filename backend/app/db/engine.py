@@ -99,6 +99,8 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("period_closings", "user_id", String(32)),
     # —— 多用户：users 表的 is_admin 列 ——
     ("users", "is_admin", Boolean()),
+    ("users", "is_active", Boolean()),
+    ("users", "avatar_url", String(256)),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——

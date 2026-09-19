@@ -589,5 +589,16 @@ class UserLoginIn(CamelModel):
 
 
 class UserPatch(PatchModel):
+    username: str | None = Field(default=None, min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     display_name: str | None = None
     password: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+class UserCreateIn(CamelModel):
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str | None = Field(default=None, max_length=64)
+
+
+class UserStatusPatch(CamelModel):
+    is_active: bool

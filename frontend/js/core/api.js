@@ -89,6 +89,29 @@ export const API = (() => {
     login: (username, password) => post('/api/auth/login', { username, password }),
     me: () => get('/api/auth/me'),
     updateMe: (data) => request('PUT', '/api/auth/me', data),
+    uploadAvatar: (file) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      const token = getToken();
+      const init = { method: 'POST', headers: {}, body: formData };
+      if (token) init.headers['Authorization'] = `Bearer ${token}`;
+      return fetch(BASE + '/api/auth/avatar', init).then(async resp => {
+        const text = await resp.text();
+        let data = null;
+        if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+        if (!resp.ok) {
+          const detail = (data && (data.detail || data.message)) || resp.statusText || '请求失败';
+          throw new ApiError(detail, resp.status, '/api/auth/avatar');
+        }
+        return data;
+      });
+    },
+
+    /* ---------- 用户管理 ---------- */
+    users: () => get('/api/users'),
+    createUser: (body) => post('/api/users', body),
+    updateUserStatus: (id, isActive) => patch(`/api/users/${id}/status`, { isActive }),
+    deleteUser: (id) => del(`/api/users/${id}`),
 
     /* ---------- 元信息 ---------- */
     health: () => get('/api/health'),

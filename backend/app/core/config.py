@@ -118,6 +118,9 @@ _DEFAULTS: dict[str, Any] = {
         "algorithm": "HS256",
         "token_expire_hours": 24 * 7,
     },
+    "avatar": {
+        "storage_dir": "../data/avatars",
+    },
 }
 
 
@@ -361,6 +364,14 @@ class Settings:
     @property
     def frontend_dir(self) -> Path:
         return PROJECT_DIR / "frontend"
+
+    @property
+    def avatar_storage_dir(self) -> Path:
+        raw = self.raw.get("avatar", {}).get("storage_dir", "../data/avatars")
+        p = Path(raw)
+        if not p.is_absolute():
+            p = (BACKEND_DIR / p).resolve()
+        return p
 
 
 # ------------------------------------------------------------------

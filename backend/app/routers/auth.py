@@ -1,8 +1,11 @@
 # AI生成
-"""认证接口：注册 / 登录 / 当前用户信息。"""
+"""认证接口：注册 / 登录 / 当前用户信息 / 头像上传。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import os
+import time
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,6 +17,10 @@ from ..schemas import UserLoginIn, UserRegisterIn, UserPatch
 from ..services.seed import seed_user_data
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+_ALLOWED_AVATAR_TYPES = {"image/png", "image/jpeg", "image/webp"}
+_ALLOWED_AVATAR_EXTS = {"png", "jpg", "jpeg", "webp"}
+_MAX_AVATAR_SIZE = 2 * 1024 * 1024
 
 
 @router.get("/setup-status", summary="检测是否需要首次初始化")
@@ -40,7 +47,6 @@ def register(payload: UserRegisterIn, session: Session = Depends(get_session)) -
     if exists:
         raise HTTPException(status_code=409, detail="用户名已被占用")
 
-    # 首个注册用户自动成为管理员
     user_count = len(session.execute(select(User)).scalars().all())
     user = User(
         username=payload.username,
@@ -65,6 +71,8 @@ def login(payload: UserLoginIn, session: Session = Depends(get_session)) -> dict
     ).scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="账户已被禁用")
     token = create_access_token(subject=user.id, extra={"username": user.username})
     return {
         "token": token,
@@ -86,12 +94,62 @@ def update_me(
 ) -> dict:
     user = _current_user(request, session)
     data = payload.model_dump(exclude_unset=True, by_alias=False)
+    if "username" in data and data["username"]:
+        existing = session.execute(
+            select(User).where(User.username == data["username"], User.id != user.id)
+        ).scalar_one_or_none()
+        if existing:
+            raise HTTPException(status_code=409, detail="用户名已被占用")
+        user.username = data["username"]
     if "display_name" in data and data["display_name"]:
         user.display_name = data["display_name"]
     if "password" in data and data["password"]:
         user.password_hash = hash_password(data["password"])
     session.flush()
     return _user_dict(user)
+
+
+@router.post("/avatar", summary="上传头像")
+def upload_avatar(
+    request: Request,
+    file: UploadFile = File(...),
+    session: Session = Depends(get_session),
+) -> dict:
+    user = _current_user(request, session)
+
+    content_type = (file.content_type or "").lower()
+    if content_type not in _ALLOWED_AVATAR_TYPES:
+        raise HTTPException(status_code=422, detail="仅支持 PNG/JPEG/WebP 格式")
+
+    ext = "png"
+    for e in _ALLOWED_AVATAR_EXTS:
+        if e in content_type:
+            ext = "jpg" if e == "jpeg" else e
+            break
+
+    data = file.file.read()
+    if len(data) > _MAX_AVATAR_SIZE:
+        raise HTTPException(status_code=422, detail="头像文件不可超过 2MB")
+
+    filename = f"{user.id}_{int(time.time())}.{ext}"
+    storage_dir = settings.avatar_storage_dir
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    file_path = storage_dir / filename
+    file_path.write_bytes(data)
+
+    old_avatar_url = user.avatar_url
+    user.avatar_url = f"/avatars/{filename}"
+    session.flush()
+
+    if old_avatar_url:
+        old_filename = old_avatar_url.removeprefix("/avatars/")
+        old_path = storage_dir / old_filename
+        try:
+            old_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    return {"avatarUrl": user.avatar_url}
 
 
 def _current_user(request: Request, session: Session) -> User:
@@ -106,6 +164,8 @@ def _current_user(request: Request, session: Session) -> User:
     user = session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=401, detail="用户不存在")
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="账户已被禁用")
     return user
 
 
@@ -115,5 +175,7 @@ def _user_dict(user: User) -> dict:
         "username": user.username,
         "displayName": user.display_name,
         "isAdmin": user.is_admin,
+        "isActive": user.is_active,
+        "avatarUrl": user.avatar_url,
         "createdAt": user.created_at.isoformat() if user.created_at else None,
     }
