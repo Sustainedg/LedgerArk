@@ -39,11 +39,24 @@ def entries(
     period: str = Query("all", description="month / 3m / year / custom / all"),
     date_from: str | None = Query(None, alias="from"),
     date_to: str | None = Query(None, alias="to"),
-    limit: int = Query(200, ge=1, le=2000, description="最多返回多少张凭证"),
+    q: str = Query("", description="摘要关键词搜索（模糊匹配）"),
+    source_type: str = Query("", description="来源类型筛选: transaction/initial/closing"),
+    account_id: str = Query("", description="科目筛选（凭证含该科目即命中）"),
+    page: int = Query(0, ge=0, description="页码，从0开始"),
+    page_size: int = Query(20, ge=1, le=100, description="每页条数"),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     start, end = resolve_period(period, parse_date(date_from), parse_date(date_to))
-    payload = journal_service.entries(repos, date_from=start, date_to=end, limit=limit)
+    payload = journal_service.entries(
+        repos,
+        date_from=start,
+        date_to=end,
+        q=q or None,
+        source_type=source_type or None,
+        account_id=account_id or None,
+        page=page,
+        page_size=page_size,
+    )
     payload["range"] = {
         "period": period,
         "from": start.isoformat() if start else None,

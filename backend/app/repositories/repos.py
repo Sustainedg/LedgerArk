@@ -33,6 +33,11 @@ from ..db.models import (
 from .base import BaseRepository, NotFound, RepositoryError
 
 
+def _escape_like(s: str) -> str:
+    """转义 LIKE 通配符，使搜索关键词按字面值匹配而非被 % 或 _ 干扰。"""
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 # ------------------------------------------------------------------
 # 标签同步：交易 / 交易对象 / 分期计划共用
 # ------------------------------------------------------------------
@@ -655,12 +660,43 @@ class JournalRepository(BaseRepository):
         )
         return [tuple(row) for row in self.session.execute(stmt)]
 
+    def count_entries(
+        self,
+        *,
+        date_from: dt.date | None = None,
+        date_to: dt.date | None = None,
+        q: str | None = None,
+        source_type: str | None = None,
+        account_id: str | None = None,
+    ) -> int:
+        """筛选后的凭证总数（用于分页计算 totalPages）。"""
+        stmt = select(func.count(JournalEntry.id.distinct())).select_from(JournalEntry)
+        if date_from is not None:
+            stmt = stmt.where(JournalEntry.date >= date_from)
+        if date_to is not None:
+            stmt = stmt.where(JournalEntry.date <= date_to)
+        if q:
+            stmt = stmt.where(JournalEntry.description.ilike(f"%{_escape_like(q)}%"))
+        if source_type:
+            stmt = stmt.where(JournalEntry.source_type == source_type)
+        if account_id:
+            stmt = stmt.where(
+                JournalEntry.id.in_(
+                    select(JournalLine.entry_id).where(JournalLine.account_id == account_id)
+                )
+            )
+        return int(self.session.execute(stmt).scalar() or 0)
+
     def entries_with_lines(
         self,
         *,
         date_from: dt.date | None = None,
         date_to: dt.date | None = None,
+        q: str | None = None,
+        source_type: str | None = None,
+        account_id: str | None = None,
         limit: int | None = None,
+        offset: int | None = None,
     ) -> list[tuple[tuple, list[tuple]]]:
         """凭证（含分录行），按日期**倒序**；``[(entry_row, [line_row, ...]), ...]``。
 
@@ -668,6 +704,9 @@ class JournalRepository(BaseRepository):
         ``line_row``  = ``(account_id, direction, currency, amount_minor,
         base_amount_minor, rate_micro, category)``。
         先取凭证 id 再取行，避免 join + limit 把同一张凭证截断。
+
+        支持按摘要关键词 ``q``（模糊匹配）、来源类型 ``source_type``、
+        科目 ``account_id``（凭证含该科目即命中）筛选，以及 ``offset`` 分页。
 
         两种顺序都由**单据字段**决定，理由见 :data:`_SOURCE_CREATED_AT`：
         同一天的凭证按单据创建时间倒序、凭证内的行按「借在前贷在后、同向按科目」，
@@ -688,6 +727,16 @@ class JournalRepository(BaseRepository):
             stmt = stmt.where(JournalEntry.date >= date_from)
         if date_to is not None:
             stmt = stmt.where(JournalEntry.date <= date_to)
+        if q:
+            stmt = stmt.where(JournalEntry.description.ilike(f"%{_escape_like(q)}%"))
+        if source_type:
+            stmt = stmt.where(JournalEntry.source_type == source_type)
+        if account_id:
+            stmt = stmt.where(
+                JournalEntry.id.in_(
+                    select(JournalLine.entry_id).where(JournalLine.account_id == account_id)
+                )
+            )
         stmt = stmt.order_by(
             JournalEntry.date.desc(),
             _SOURCE_CREATED_AT.desc(),
@@ -695,6 +744,8 @@ class JournalRepository(BaseRepository):
         )
         if limit:
             stmt = stmt.limit(limit)
+        if offset:
+            stmt = stmt.offset(offset)
 
         heads = [tuple(row) for row in self.session.execute(stmt)]
         if not heads:

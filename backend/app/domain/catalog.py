@@ -82,6 +82,14 @@ ROOT_INCOME = "root_income"
 ROOT_EXPENSE = "root_expense"
 ROOT_ASSET = "root_asset"
 
+#: 收支类科目的显示前缀映射。凭证分录中 income/expense 科目的 label
+#: 需加上"收入-"/"支出-"前缀，使收支科目在凭证中一目了然。
+#: 仅用于展示层（label 字段），不影响 accountName 或数据库存储。
+NATURE_PREFIX: dict[str, str] = {
+    "income": "收入-",
+    "expense": "支出-",
+}
+
 
 def scoped_id(base_id: str, user_id: str | None) -> str:
     """将基础 ID 加上用户后缀，实现 per-user 隔离。

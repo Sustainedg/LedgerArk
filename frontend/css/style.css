@@ -893,6 +893,64 @@
     padding:8px 14px 11px;font-size:12px;
   }
 
+  /* 凭证折叠态：默认折叠，点击抬头展开 */
+  .voucher.collapsed .voucher-t-wrap,
+  .voucher.collapsed .voucher-f{display:none}
+  .voucher-toggle{
+    cursor:pointer;font-size:11px;color:var(--muted);
+    flex:none;width:16px;text-align:center;user-select:none;
+  }
+  .voucher-h[data-toggle="voucher"]{cursor:pointer}
+  .voucher-bal{margin-left:6px;font-size:11px}
+
+  /* 搜索筛选栏 */
+  .jr-filter-bar{
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    padding:10px 14px;border-bottom:1px solid var(--border);
+  }
+  .jr-search-input{
+    flex:1;min-width:160px;max-width:320px;
+    padding:6px 10px;border:1px solid var(--border);border-radius:8px;
+    background:var(--panel);font-size:13px;color:var(--text);
+    transition:border-color .15s;
+  }
+  .jr-search-input:focus{outline:none;border-color:var(--accent)}
+  .jr-select{
+    padding:6px 10px;border:1px solid var(--border);border-radius:8px;
+    background:var(--panel);font-size:13px;color:var(--text);
+    cursor:pointer;transition:border-color .15s;
+  }
+  .jr-select:focus{outline:none;border-color:var(--accent)}
+  .jr-reset-btn{
+    padding:6px 12px;border:1px solid var(--border);border-radius:8px;
+    background:var(--panel);font-size:13px;color:var(--muted);
+    cursor:pointer;transition:all .15s;
+  }
+  .jr-reset-btn:hover{color:var(--text);border-color:var(--accent)}
+
+  /* 分页控件 */
+  .jr-pagination{
+    display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+    padding:10px 14px;border-top:1px solid var(--border);
+  }
+  .jr-page-btn{
+    min-width:32px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;
+    background:var(--panel);font-size:12px;color:var(--text);
+    cursor:pointer;transition:all .15s;text-align:center;
+  }
+  .jr-page-btn:hover{border-color:var(--accent)}
+  .jr-page-btn.active{
+    background:var(--accent);color:#fff;border-color:var(--accent);
+  }
+  .jr-page-nav{
+    padding:4px 10px;border:1px solid var(--border);border-radius:6px;
+    background:var(--panel);font-size:12px;color:var(--text);
+    cursor:pointer;transition:all .15s;
+  }
+  .jr-page-nav:hover:not(.disabled){border-color:var(--accent)}
+  .jr-page-nav.disabled{opacity:.4;cursor:default}
+  .jr-page-size-select{padding:4px 8px;font-size:12px}
+
 /* ---------- 设置·分类与标签：收入/支出 树形管理 ---------- */
 .cat-tree{
   display:flex;flex-direction:column;gap:2px;

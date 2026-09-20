@@ -32,7 +32,7 @@ from ..domain.balances import (
     is_holding_account,
     is_worth_account,
 )
-from ..domain.catalog import CURRENCY_KIND, CURRENCY_KIND_LABEL
+from ..domain.catalog import CURRENCY_KIND, CURRENCY_KIND_LABEL, NATURE_PREFIX
 from ..domain.double_entry import CLOSING, INITIAL, balance_direction
 from ..domain.money import from_micro, from_minor, from_qty_minor
 from ..repositories.repos import Repositories
@@ -262,72 +262,83 @@ def entries(
     *,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
-    limit: int = 200,
+    q: str | None = None,
+    source_type: str | None = None,
+    account_id: str | None = None,
+    page: int = 0,
+    page_size: int = 20,
 ) -> dict:
     """凭证明细（按日期倒序），每张凭证带「借贷是否配平」与凭证号。
 
+    支持按摘要关键词 ``q`` 模糊搜索、来源类型 ``source_type`` 筛选、
+    科目 ``account_id`` 筛选，以及 ``page``/``page_size`` 分页加载。
+
+    收支类科目（income/expense）的 label 自动加上"收入-"/"支出-"前缀，
+    买卖凭证腿的合成 label 优先，前缀化仅作用于无特殊 label 的收支行。
+
     期初建账凭证的 ``sourceId`` 形如 ``initial:<账户id>``，``sourceType`` 为 ``initial``；
     业务流水的 ``sourceType`` 为 ``transaction``，``sourceId`` 即 ``transactions.id``。
-
-    **买卖凭证的科目名在读取时合成**（见 :func:`_trade_leg_labels`）：
-    它的两条腿分别是「持仓科目」和「资金账户」，而用户的模型里
-    「分类就是账户、账户就是科目」—— 买卖不过是同一个账户下
-    「股票」与「现金」两种形态之间的移动，因此显示成
-    ``借 现金钱包·股票 / 贷 现金钱包·现金``。
     """
     accounts = repos.accounts.list()
     names = {a.id: a.name for a in accounts}
+    natures = {a.id: a.nature for a in accounts}
     by_id = {a.id: a for a in accounts}
     kinds = repos.instrument_kinds.list()
-    #: 腿类型的中文名：现金是**保留类型**（不在目录表里，见 catalog.CURRENCY_KIND）
     kind_labels = {k.code: k.name for k in kinds}
     kind_labels[CURRENCY_KIND] = CURRENCY_KIND_LABEL
     kind_units = {k.code: (k.unit or "") for k in kinds}
-    #: 标的代码 → 类型。持仓科目的 ``currency`` 就是标的代码（见 ledger 的
-    #: ``_resolve_instrument_account``），所以从这里能问出「这条腿是什么类型」。
     code_kinds = {c.code: (c.kind or CURRENCY_KIND) for c in repos.currencies.list()}
     numbers = voucher_numbers(repos)
+
+    total_count = repos.journal.count_entries(
+        date_from=date_from, date_to=date_to,
+        q=q, source_type=source_type, account_id=account_id,
+    )
+    offset = page * page_size
+
     items: list[dict] = []
     unbalanced = 0
 
     for head, line_rows in repos.journal.entries_with_lines(
-        date_from=date_from, date_to=date_to, limit=limit
+        date_from=date_from, date_to=date_to,
+        q=q, source_type=source_type, account_id=account_id,
+        limit=page_size, offset=offset,
     ):
-        entry_id, date, source_type, source_id, description = head
-        legs = _trade_leg_labels(line_rows, source_type, by_id, code_kinds, kind_labels)
+        entry_id, date, source_type_, source_id, description = head
+        legs = _trade_leg_labels(line_rows, source_type_, by_id, code_kinds, kind_labels)
         lines: list[dict] = []
         signed_total = 0
         debit_minor = 0
         credit_minor = 0
 
-        for index, (account_id, direction, currency, amount_minor,
+        for index, (account_id_, direction, currency, amount_minor,
                     base_amount_minor, rate_micro, category) in enumerate(line_rows):
             base = int(base_amount_minor or 0)
             signed_total += base
-            # 在最小单位上累加，避免「先转元、再转一次元」的重复换算
             if base >= 0:
                 debit_minor += base
             else:
                 credit_minor -= base
             leg = legs.get(index) or {}
-            account_name = names.get(account_id, account_id)
-            # 持仓腿记的是**数量**（qty_minor，×1e8）与成交单价，不是金额：
-            # 一律按 from_minor（×1e2）换算会得到 1000000000.00 这种数字。
+            account_name = names.get(account_id_, account_id_)
             is_qty = bool(leg.get("holding"))
+            leg_label = leg.get("label")
+            if leg_label:
+                label = leg_label
+            else:
+                nature = natures.get(account_id_)
+                prefix = NATURE_PREFIX.get(nature, "")
+                label = f"{prefix}{account_name}" if prefix else account_name
             lines.append({
-                "accountId": account_id,
+                "accountId": account_id_,
                 "accountName": account_name,
-                #: 凭证「会计科目」列要显示的名字：买卖腿是「资金账户·腿类型」，
-                #: 其余就是科目本名。**只由后端合成** —— 前端拿不到腿类型目录。
-                "label": leg.get("label") or account_name,
+                "label": label,
                 "direction": direction,
                 "currency": currency,
                 "amount": from_qty_minor(amount_minor) if is_qty else from_minor(amount_minor),
-                #: 数量腿专用：amount 是数量、rate 是单价，单位来自标的类型目录
                 "isQty": is_qty,
                 "unit": kind_units.get(code_kinds.get(currency, ""), "") if is_qty else "",
                 "baseAmount": from_minor(abs(base)),
-                #: 借正贷负，便于前端直接求和校验
                 "baseSigned": from_minor(base),
                 "rate": from_micro(rate_micro),
                 "category": category,
@@ -339,14 +350,13 @@ def entries(
         voucher = numbers.get(entry_id) or {}
         items.append({
             "id": entry_id,
-            #: 凭证号由 :func:`voucher_numbers` 现算（不落库）；取不到就留空由前端兜底
             "voucherNo": voucher.get("no", ""),
             "voucherSeq": voucher.get("seq", 0),
             "voucherPeriod": voucher.get("period", ""),
             "date": date,
-            "sourceType": source_type,
+            "sourceType": source_type_,
             "sourceId": source_id,
-            "isOpening": source_type == INITIAL,
+            "isOpening": source_type_ == INITIAL,
             "description": description,
             "lines": lines,
             "debit": from_minor(debit_minor),
@@ -354,9 +364,13 @@ def entries(
             "balanced": balanced,
         })
 
+    total_pages = (total_count + page_size - 1) // page_size if page_size > 0 else 0
+
     return {
         "items": items,
-        "count": len(items),
-        #: 借贷不配平的凭证张数；恒应为 0，非 0 即账务异常
+        "count": total_count,
+        "totalPages": total_pages,
+        "page": page,
+        "pageSize": page_size,
         "unbalanced": unbalanced,
     }

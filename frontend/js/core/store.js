@@ -41,7 +41,7 @@ export let TXPAGE = null;  // GET /api/transactions     当前页流水
 
 export let FXPAGE = null;  // GET /api/fx-pnl           已实现汇兑损益（明细页）
 
-export let JR_FILTER = { period: 'all' };
+export let JR_FILTER = { period: 'all', q: '', sourceType: '', accountId: '', page: 0, pageSize: 20 };
 
 export let JRPAGE = null;   // GET /api/journal/entries  凭证明细
 
