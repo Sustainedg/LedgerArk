@@ -106,10 +106,16 @@ def section(title: str) -> None:
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def http_json(method: str, url: str, body=None, timeout=20):
+def http_json(method: str, url: str, body=None, timeout=20, token: str | None = None):
+    """打后端接口。`token` 用来带身份 —— 多用户之后**写接口一律需要它**
+    （匿名调 `/api/state/reset-demo` 会 500：`NOT NULL constraint failed:
+    currencies.user_id`），只读接口不带也能返回数据（`scope()` 只在 user_id
+    非空时过滤），所以早先不带 token 的写法是「悄悄跑在一座空库上」。"""
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method,
-                                headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with _OPENER.open(req, timeout=timeout) as resp:
             return resp.status, (json.loads(resp.read().decode() or "null"))
@@ -117,6 +123,50 @@ def http_json(method: str, url: str, body=None, timeout=20):
         return exc.code, exc.read().decode()
     except Exception as exc:  # noqa: BLE001
         return None, str(exc)
+
+
+#: e2e 测试账号。注册一次后复用 —— `--base` 模式下服务可能已经跑过一轮，
+#: 那时 register 会 409，改走 login。
+E2E_USER, E2E_PASS = "e2e", "e2e-pass-123"
+
+#: 把身份塞进 localStorage 的注入脚本。两个 `%s` 依次是 token / user JSON。
+#: 必须走 `Page.addScriptToEvaluateOnNewDocument` 而不是「导航完再 eval」——
+#: `index.html` 的 <head> 内联脚本在文档解析前就要读到 `ledger_token`，
+#: 晚一步就只能停在登录页，后面所有断言都会在登录页上「通过」得莫名其妙。
+AUTH_SEED = """
+(function () {
+  try {
+    localStorage.setItem('ledger_token', %s);
+    localStorage.setItem('ledger_user', %s);
+  } catch (e) { /* about:blank 上可能不可用，忽略 */ }
+})();
+"""
+
+#: 同上，但**只对指定 origin 生效**。6b 的关停实例跑在另一个端口 ——
+#: 端口不同就是不同 origin，那边没有 localStorage，`visit(off_base, …)`
+#: 会停在登录页；而「侧栏没有投资」这种断言在登录页上照样能通过（假绿），
+#: 「路由落到总览」则会红。三个 `%s`：host、token、user JSON。
+AUTH_SEED_OFF = """
+(function () {
+  try {
+    if (location.host !== %s) return;
+    localStorage.setItem('ledger_token', %s);
+    localStorage.setItem('ledger_user', %s);
+  } catch (e) { /* about:blank 上不可用，忽略 */ }
+})();
+"""
+
+
+def login_or_register(base: str):
+    """拿一个可用身份：先注册，已有账号就登录。返回 `(token, user_json, err)`。"""
+    _, reg = http_json("POST", base + "/api/auth/register",
+                       {"username": E2E_USER, "password": E2E_PASS, "displayName": "E2E"})
+    if not (isinstance(reg, dict) and reg.get("token")):
+        _, reg = http_json("POST", base + "/api/auth/login",
+                           {"username": E2E_USER, "password": E2E_PASS})
+    if not (isinstance(reg, dict) and reg.get("token")):
+        return None, "{}", f"注册与登录都失败：{str(reg)[:200]}"
+    return reg["token"], json.dumps(reg.get("user") or {}, ensure_ascii=False), ""
 
 
 def free_port() -> int:
@@ -424,6 +474,16 @@ def static_checks() -> None:
                 used.add(seg)
         exempt |= set(re.findall(r"""\[data-act=\\?["']([a-z][a-z0-9-]+)""", t))
         exempt |= set(re.findall(r"""dataset\.act\s*===\s*['"]([a-z][a-z0-9-]+)['"]""", t))
+        # 局部委托的另一种常见写法：先落成变量再比
+        #   `const act = btn.dataset.act;  …  if (act === 'user-create')`
+        # 只认「确实从 `dataset.act` 取出来」的那个变量名，不做泛化匹配 ——
+        # 泛化（比如「文件里有 === '字面量' 就放过」）会把真正的漏实现一起放进来，
+        # 这条校验就没有牙齿了。`views/settings/users.js` 是这种写法的样板。
+        for _m in re.finditer(r"(\w+)\.dataset\.act\b", t):
+            for _var in re.findall(
+                    r"(?:const|let|var)\s+(\w+)\s*=\s*" + re.escape(_m.group(1)) + r"\.dataset\.act\b", t):
+                exempt |= set(re.findall(
+                    r"\b" + re.escape(_var) + r"\s*===\s*['\"]([a-z][a-z0-9-]+)['\"]", t))
 
     missing = sorted(used - exempt - table)
     check(f"模板用到的 {len(used)} 个 data-act 都有处理函数", not missing,
@@ -431,6 +491,40 @@ def static_checks() -> None:
 
     unused = sorted(table - used - exempt)
     check(f"{len(table)} 个动作表项都有人使用", not unused, "未被引用：" + ", ".join(unused))
+
+    # ---- 查询参数命名：裸下划线名会被 FastAPI **静默丢弃** ----
+    # 前端 API 客户端按 camelCase 发参数（见 `core/api.js` 的 `qs()`，它只做
+    # URLSearchParams 拼接，**不做任何大小写转换**），所以后端凡是名字带下划线的
+    # 查询参数**必须**显式写 `alias=`。漏了的后果是不报错、不 422：
+    # 接口照常 200，列表照常渲染，只有「筛选点了没反应」。
+    #
+    # 这个坑本项目前后踩过两次，所以除了在 `routers/README.md` 里写警示，
+    # 再静态扫一遍 —— 文档靠人记，断言靠机器拦。
+    #   · 对账接口的 `accountId`
+    #   · 凭证明细的 `sourceType` / `accountId` / `pageSize`
+    routers = pathlib.Path(__file__).resolve().parents[2] / "backend" / "app" / "routers"
+    naked: list[str] = []
+    for rf in sorted(routers.glob("*.py")):
+        _text = rf.read_text(encoding="utf-8")
+        # ⚠️ 必须按**整条调用**判，不能逐行看：参数名与 `alias=` 分两行写是常态
+        # （本项目的 journal.py 就是这么写的），逐行会把它们全判成漏写。
+        for _m in re.finditer(r"^\s*([a-z][a-z0-9]*_[a-z0-9_]*)\s*:[^\n=]*=\s*Query\(",
+                              _text, re.M):
+            _start = _m.end() - 1
+            _depth = 0
+            for _i in range(_start, len(_text)):
+                if _text[_i] == "(":
+                    _depth += 1
+                elif _text[_i] == ")":
+                    _depth -= 1
+                    if _depth == 0:
+                        if "alias=" not in _text[_start:_i + 1]:
+                            naked.append(
+                                f"{rf.name} 第 {_text.count(chr(10), 0, _m.start()) + 1} 行的 "
+                                f"{_m.group(1)}")
+                        break
+    check("后端查询参数里没有「裸下划线名」（否则会静默吞掉前端的 camelCase 参数）",
+          not naked, "缺 alias：" + "；".join(naked))
 
 
 async def run(args) -> None:
@@ -451,11 +545,44 @@ async def run(args) -> None:
             base = f"http://127.0.0.1:{port}"
         print(f"  目标服务：{base}")
 
-        # 造数据：空库视图内容太少，断言「渲染出内容」会失去意义
-        http_json("POST", base + "/api/state/reset-demo")
-        _, accounts = http_json("GET", base + "/api/accounts")
-        funding = [a for a in (accounts or []) if a.get("nature") in ("asset", "liability")]
-        acc_id = (funding[0]["id"] if funding else (accounts or [{}])[0].get("id", ""))
+        # 造数据：空库视图内容太少，断言「渲染出内容」会失去意义。
+        # ⚠️ 多用户之后**写接口要身份**：匿名调 reset-demo 会 500
+        # （`NOT NULL constraint failed: currencies.user_id`）。不注册就直接往下走，
+        # 这个脚本会在**一座空库**上跑完全部断言 —— 每条都在「验证渲染」，
+        # 实际什么都没验证，而且外观上和「全绿」几乎没法区分。
+        token, user_blob, auth_err = login_or_register(base)
+        if not token:
+            FAIL.append(f"e2e 测试账号 | {auth_err}")
+            return
+
+        # 灌示例数据，并让浏览器也带着同一个身份（否则首屏停在登录页）
+        _st, _ = http_json("POST", base + "/api/state/reset-demo", token=token)
+        if _st != 200:
+            FAIL.append(f"灌示例数据（reset-demo）| HTTP {_st}")
+            return
+        _, accounts = http_json("GET", base + "/api/accounts", token=token)
+        _accs = accounts or []
+        funding = [a for a in _accs if a.get("nature") in ("asset", "liability")]
+        acc_id = (funding[0]["id"] if funding else (_accs or [{}])[0].get("id", ""))
+
+        # ⚠️ 多用户之后账户 / 分类 id 都带上了 `__u_<user>` 后缀，硬编码 `a_cmb` /
+        # `exp_other` 只会换来 404 / 400，靠这笔造数的几条断言就跟着一起红 ——
+        # 看上去像功能坏了，其实是测试数据过期。
+        # 另外「招行储蓄卡」在示例账本里是**钱包（父科目）**，直接记账会被后端拒
+        # （「请把流水记到它的子科目上」），所以按**结构**挑而不是按名字：
+        #   · 可记账的资金账户 = 自己不是任何账户的 parentId
+        #   · 可记账的分类     = 同理，排除父分类
+        _parents = {a.get("parentId") for a in _accs}
+        _liquid = next((a for a in _accs
+                        if a.get("nature") in ("asset", "liability")
+                        and not a.get("isSystem") and a["id"] not in _parents), None)
+        buy_acc_id = (_liquid or {}).get("id", "")
+        buy_acc_name = (_liquid or {}).get("name", "")
+        exp_cat = next((a["id"] for a in _accs
+                        if a.get("nature") == "expense" and a["id"] not in _parents), "")
+        check("测试所需的可记账资金账户 / 支出分类都能取到",
+              bool(buy_acc_id) and bool(exp_cat),
+              f"账户={buy_acc_name!r}({buy_acc_id!r}) 分类={exp_cat!r}")
 
         cdp_port = free_port()
         chrome_proc, ok, chrome_err = start_chrome(tmp, cdp_port)
@@ -471,7 +598,11 @@ async def run(args) -> None:
             cdp = Cdp(ws)
             await cdp.cmd("Page.enable")
             await cdp.cmd("Runtime.enable")
-            await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK})
+            # 身份必须在**页面第一个脚本之前**就落进 localStorage：
+            # index.html 的 <head> 内联脚本会在文档解析前读 `ledger_token`
+            # 决定是否打 `html.boot-auth`，晚一步就停在登录页。
+            await cdp.cmd("Page.addScriptToEvaluateOnNewDocument",
+                          {"source": HOOK + AUTH_SEED % (json.dumps(token), user_blob)})
             await cdp.cmd("Page.navigate", {"url": base + "/"})
 
             section("1. 首屏")
@@ -511,13 +642,13 @@ async def run(args) -> None:
 
             # 只写了部分 id：新视图 / 没排过的那些必须**补在后面**，不能整项消失 ——
             # 「排过一次菜单，以后加视图就不显示了」正是这条要挡住的回归。
-            http_json("PATCH", base + "/api/settings", {"navOrder": ["stats", "tx"]})
+            http_json("PATCH", base + "/api/settings", {"navOrder": ["stats", "tx"]}, token=token)
             await hard_reload(cdp, "总览")
             partial = await nav_ids(cdp)
             check("navOrder 只含部分 id：全部视图照旧渲染，未排过的按声明顺序补在后",
                   partial == ["stats", "tx"] + [v for v in default_order
                                                 if v not in ("stats", "tx")], str(partial))
-            http_json("PATCH", base + "/api/settings", {"navOrder": []})
+            http_json("PATCH", base + "/api/settings", {"navOrder": []}, token=token)
             await hard_reload(cdp, "总览")
             cleared = await nav_ids(cdp)
             check("清空 navOrder → 回到声明顺序", cleared == default_order, str(cleared))
@@ -576,16 +707,137 @@ async def run(args) -> None:
             check("凭证有摘要行", vch.get("desc", "").startswith("摘要："), vch.get("desc", ""))
             check("借贷两栏一行只落一边", vch.get("oneSided"), "同一行借贷栏同时有值")
 
+            # ---- 3b-2. 凭证明细筛选栏：真实点击，断言「结果真的变了」 ----
+            # 由来：`/api/journal/entries` 的 sourceType / accountId / pageSize
+            # 曾经裸写成下划线名，而 FastAPI 对**未声明的查询参数是静默丢弃** ——
+            # 「来源 / 科目 / 每页条数」三处筛选点了没反应，接口却照常 200、
+            # 列表照常渲染、计数照旧写着「47 张 · 全部配平」，外观上毫无异常。
+            #
+            # 所以这里的断言**不能只看「请求发出去了」**（请求确实发了，URL 也带对了参数），
+            # 必须断言**列表内容 / 张数真的变了**。这一段的存在就是为了钉死这一点。
+            section("3b-2. 凭证明细筛选栏（关键词 / 来源 / 科目 / 每页条数）")
+            await visit(cdp, base, "#/settings/journal?period=all", "设置")
+            await cdp.eval("""
+            window.__jrProbe = () => {
+              const list = document.querySelector('#jr-list');
+              const range = (document.querySelector('#jr-range') || {}).textContent || '';
+              const m = range.match(/(\\d+)\\s*张/);
+              return JSON.stringify({
+                bar: !!document.querySelector('.jr-filter-bar'),
+                srcOpts: document.querySelectorAll('#jr-source option').length,
+                accOpts: document.querySelectorAll('#jr-account option').length,
+                n: list ? list.querySelectorAll('.voucher').length : -1,
+                total: m ? parseInt(m[1], 10) : -1,
+                nos: list ? [...list.querySelectorAll('.voucher-no')].map(e => e.textContent.trim()) : [],
+                /* 按**凭证**分组的科目行：一张凭证里有借方科目也有对方科目，
+                   要断言的是「每张凭证至少有一行是该科目」，不能拿扁平列表 all() */
+                rows: list ? [...list.querySelectorAll('.voucher')].map(v =>
+                  [...v.querySelectorAll('.vch-acc')].map(e => e.textContent.trim())) : [],
+              });
+            };
+            'ok'
+            """)
+            # 列表数据是异步取的：等第一张凭证卡片出现再开始断言，
+            # 否则 f0 会把「还没加载完」当成「一张都没有」
+            for _ in range(40):
+                if await cdp.eval("document.querySelectorAll('#jr-list .voucher').length > 0"):
+                    break
+                await asyncio.sleep(0.3)
+            f0 = json.loads(await cdp.eval("window.__jrProbe()"))
+            check("凭证筛选栏渲染出关键词 / 来源 / 科目三个控件",
+                  f0["bar"] and f0["srcOpts"] >= 4 and f0["accOpts"] >= 2, str(f0))
+            check("初始列表有多页凭证可供筛选", f0["total"] > 20 and bool(f0["nos"]), str(f0["total"]))
+
+            # ① 来源：切到「期初建账」，整批凭证的号都应以 `期初-` 开头
+            await cdp.eval("""(() => {
+              const s = document.querySelector('#jr-source');
+              s.value = 'initial';
+              s.dispatchEvent(new Event('change', {bubbles: true}));
+              return 'ok';
+            })()""")
+            await asyncio.sleep(1.2)
+            f1 = json.loads(await cdp.eval("window.__jrProbe()"))
+            check("来源筛选「期初建账」真的换了结果（后端认了 sourceType）",
+                  bool(f1["nos"]) and all(x.startswith("期初-") for x in f1["nos"])
+                  and set(f1["nos"]) != set(f0["nos"]),
+                  f"total {f0['total']}→{f1['total']} / 首张 {f0['nos'][:1]}→{f1['nos'][:1]}")
+
+            # 重置按钮：一键回到全量
+            await cdp.eval("document.querySelector('#jr-reset').click(); 'ok'")
+            await asyncio.sleep(1.2)
+            f2 = json.loads(await cdp.eval("window.__jrProbe()"))
+            check("重置按钮把列表还原回全量",
+                  f2["total"] == f0["total"] and set(f2["nos"]) == set(f0["nos"]),
+                  f"{f2['total']} vs {f0['total']}")
+
+            # ② 科目：选下拉里第一个科目，张数必须真的变小，且返回的凭证确实含该科目
+            picked = await cdp.eval("""(() => {
+              const a = document.querySelector('#jr-account');
+              if (!a || a.options.length < 2) return '';
+              a.value = a.options[1].value;
+              a.dispatchEvent(new Event('change', {bubbles: true}));
+              return a.options[1].text;
+            })()""")
+            await asyncio.sleep(1.2)
+            f3 = json.loads(await cdp.eval("window.__jrProbe()"))
+            check("科目筛选真的缩小了结果（后端认了 accountId）",
+                  0 < f3["total"] < f0["total"],
+                  f"选了「{picked}」→ {f3['total']} 张（全量 {f0['total']}）")
+            check("科目筛选返回的每张凭证都含该科目",
+                  bool(f3["rows"]) and all(any(picked in x for x in row) for row in f3["rows"]),
+                  f"「{picked}」不在 {f3['rows'][:2]} 里")
+
+            # ③ 关键词：拿第一张凭证的摘要开头当关键词，断言搜得到它
+            await cdp.eval("document.querySelector('#jr-reset').click(); 'ok'")
+            await asyncio.sleep(1.2)
+            kw = await cdp.eval("""(() => {
+              const d = (document.querySelector('#jr-list .voucher-desc') || {}).textContent || '';
+              return d.replace(/^摘要：/, '').trim().slice(0, 2);
+            })()""")
+            first_no = f0["nos"][0] if f0["nos"] else ""
+            await cdp.eval("(() => { const i = document.querySelector('#jr-q');"
+                           " i.value = " + json.dumps(kw) + ";"
+                           " i.dispatchEvent(new Event('input', { bubbles: true }));"
+                           " return 'ok'; })()")
+            await asyncio.sleep(1.8)   # 输入框有 300ms 防抖
+            f4 = json.loads(await cdp.eval("window.__jrProbe()"))
+            check("关键词搜索命中了它出自的那张凭证（后端认了 q）",
+                  bool(first_no) and first_no in f4["nos"] and f4["total"] <= f0["total"],
+                  f"kw={kw!r} → {f4['total']} 张 / {f4['nos'][:3]}")
+
+            # ④ 每页条数：切到 10 条/页，本页张数必须真的是 10
+            await cdp.eval("document.querySelector('#jr-reset').click(); 'ok'")
+            await asyncio.sleep(1.2)
+            await cdp.eval("""(() => {
+              const s = document.querySelector('#jr-page-size');
+              if (!s) return 'NO_SELECT';
+              s.value = '10';
+              s.dispatchEvent(new Event('change', {bubbles: true}));
+              return 'ok';
+            })()""")
+            await asyncio.sleep(1.2)
+            f5 = json.loads(await cdp.eval("window.__jrProbe()"))
+            check("每页条数切到 10 真的生效（后端认了 pageSize）",
+                  f5["n"] == 10, f"本页 {f5['n']} 张")
+            # 拨回 20：后面的段落还要用默认分页
+            await cdp.eval("""(() => {
+              const s = document.querySelector('#jr-page-size');
+              s.value = '20';
+              s.dispatchEvent(new Event('change', {bubbles: true}));
+              return 'ok';
+            })()""")
+            await asyncio.sleep(1.2)
+
             # 买卖凭证：科目名由后端合成成「资金账户·腿类型」（用户的模型里
             # 「分类 = 账户」⇒ 买卖只是同一个账户下「股票」与「现金」之间的移动），
             # 数量腿的副行写「数量 + 均价」而不是「原币 + 汇率」，
             # 摘要没填备注时自动生成。三样都只在真的有一笔买卖时才看得出来，先造一笔。
             http_json("POST", f"{base}/api/currencies",
-                      {"code": "600519", "name": "贵州茅台", "kind": "stock"})
+                      {"code": "600519", "name": "贵州茅台", "kind": "stock"}, token=token)
             _st, _tres = http_json("POST", f"{base}/api/transactions",
-                                   {"type": "buy", "accountId": "a_cmb", "instrument": "600519",
+                                   {"type": "buy", "accountId": buy_acc_id, "instrument": "600519",
                                     "amount": 16800, "qty": 10, "price": 1680,
-                                    "date": "2026-09-14", "note": ""})
+                                    "date": "2026-09-14", "note": ""}, token=token)
             check("买卖造数成功（后面三条断言都靠它）", _st == 201, f"{_st} {_tres}")
             section("3c. 买卖凭证（科目名 / 数量腿 / 摘要）")
             # 先绕一站再回来：同一 hash 的 Page.navigate 不会重新加载文档，
@@ -610,9 +862,9 @@ async def run(args) -> None:
                   trade.get("desc") == "摘要：买入 10 股 贵州茅台", trade.get("desc", ""))
             _legs = trade.get("legs") or []
             _sfx = sorted(str(x).split("·")[-1] for x in _legs)
-            check("买卖凭证的科目名 = 资金账户·腿类型（招行储蓄卡·股票 / ·现金）",
+            check(f"买卖凭证的科目名 = 资金账户·腿类型（{buy_acc_name}·股票 / ·现金）",
                   len(_legs) == 2 and _sfx == ["现金", "股票"]
-                  and all(str(x).startswith("招行储蓄卡") for x in _legs),
+                  and all(str(x).startswith(buy_acc_name) for x in _legs),
                   str(_legs))
             check("数量腿的副行写「数量 + 均价」（不是「原币 + 汇率」）",
                   any("数量 10 股" in s and "均价 1680" in s for s in trade.get("subs", [])),
@@ -1066,8 +1318,8 @@ async def run(args) -> None:
             if cny_leaf:
                 st, body = http_json("POST", f"{base}/api/transactions", body={
                     "date": "2026-09-10", "type": "expense", "accountId": cny_leaf,
-                    "amount": 50, "currency": "CNY", "category": "exp_other",
-                })
+                    "amount": 50, "currency": "CNY", "category": exp_cat,
+                }, token=token)
                 check("为测试钱包补一笔流水（让详情页出现去流水页的入口）", st == 201, f"{st} {body}")
                 await asyncio.sleep(1.0)
                 await cdp.eval("window.__feErrs = [];")
@@ -1264,8 +1516,21 @@ async def run(args) -> None:
                           (off_tmp / "backend.log").read_text(encoding="utf-8")[-500:])
                 else:
                     off_base = f"http://127.0.0.1:{off_port}"
-                    http_json("POST", off_base + "/api/state/reset-demo")
-                    _, off_meta = http_json("GET", off_base + "/api/meta")
+                    # 关停实例是**另一个进程 + 另一个库**，得在它上面单独注册一次身份，
+                    # 否则 reset-demo 匿名调用会 500，这一整段就在空库上「验证」四道闸
+                    off_token, off_user_blob, off_auth_err = login_or_register(off_base)
+                    if off_token:
+                        http_json("POST", off_base + "/api/state/reset-demo", token=off_token)
+                        # 关停实例是**另一个 origin**，得把它的身份也注进 localStorage ——
+                        # 否则 `visit(off_base, …)` 停在登录页，而「侧栏没有投资」
+                        # 这种断言在登录页上照样通过（假绿），「路由落总览」却会红。
+                        await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", {
+                            "source": AUTH_SEED_OFF % (
+                                json.dumps(f"127.0.0.1:{off_port}"),
+                                json.dumps(off_token), off_user_blob)})
+                    else:
+                        check("关停态实例可登录", False, off_auth_err)
+                    _, off_meta = http_json("GET", off_base + "/api/meta", token=off_token)
                     check("闸①后端：/api/meta 报 modules.investment=false",
                           ((off_meta or {}).get("modules") or {}).get("investment") is False,
                           str((off_meta or {}).get("modules")))

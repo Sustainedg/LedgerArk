@@ -31,8 +31,11 @@ def _fx_rate_out(row: FxRate) -> dict:
 @router.get("", summary="查询汇率中间价（可按币种 / 日期范围筛选）")
 def list_fx_rates(
     currency: str | None = Query(default=None),
-    date_from: dt.date | None = Query(default=None),
-    date_to: dt.date | None = Query(default=None),
+    # 与 transactions / journal 同一套约定：前端一律发 camelCase（见 core/api.js
+    # 的 `qs()`，它不做大小写转换），所以带下划线的参数必须显式 alias，
+    # 否则 `?from=` / `?to=` 会被静默丢弃，接口照常 200 却不过滤。
+    date_from: dt.date | None = Query(default=None, alias="from"),
+    date_to: dt.date | None = Query(default=None, alias="to"),
     repos: Repositories = Depends(get_repos),
 ) -> list[dict]:
     filters = []

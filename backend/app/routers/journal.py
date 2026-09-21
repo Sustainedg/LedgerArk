@@ -40,10 +40,19 @@ def entries(
     date_from: str | None = Query(None, alias="from"),
     date_to: str | None = Query(None, alias="to"),
     q: str = Query("", description="摘要关键词搜索（模糊匹配）"),
-    source_type: str = Query("", description="来源类型筛选: transaction/initial/closing"),
-    account_id: str = Query("", description="科目筛选（凭证含该科目即命中）"),
+    # ⚠️ 这三个必须写 alias。前端的 JR_FILTER 是 camelCase（见 `core/store.js`），
+    # FastAPI 对**未声明的**查询参数是**静默丢弃**——不报错、不 422，
+    # 只在结果里表现为「筛选点了没反应」。裸下划线名会让来源 / 科目 / 每页条数
+    # 三处筛选全部失效，而页面顶部的计数照旧显示「47 张 · 全部配平」，
+    # 看不出一丝异常。本文件其余参数与本项目其他 router 一律带 alias（camelCase）。
+    source_type: str = Query(
+        "", alias="sourceType", description="来源类型筛选: transaction/initial/closing"
+    ),
+    account_id: str = Query(
+        "", alias="accountId", description="科目筛选（凭证含该科目即命中）"
+    ),
     page: int = Query(0, ge=0, description="页码，从0开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页条数"),
+    page_size: int = Query(20, ge=1, le=100, alias="pageSize", description="每页条数"),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     start, end = resolve_period(period, parse_date(date_from), parse_date(date_to))

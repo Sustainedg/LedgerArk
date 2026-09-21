@@ -291,7 +291,15 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/journal/trial-balance?asOf=` | 试算平衡表：逐科目借方 / 贷方合计 + 余额 + 合计行 + `balanced`。**截至某日**（`asOf` 缺省为全部）。可直接当账务健康检查 |
-| GET | `/api/journal/entries?period=&limit=` | 凭证明细（日期倒序）：每张凭证的分录行 + 借贷是否配平 + **`voucherNo` 凭证号** + 全表 `unbalanced` 计数。期初建账凭证的 `sourceType` 为 `initial`。分录行里 `label` 是**凭证要显示的科目名**（买卖凭证由后端合成成「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；其余就是科目本名），`isQty` 标出**数量腿**（买卖的持仓那一条）—— 它的 `amount` 是**数量**（`qty_minor` 口径）、`rate` 是成交单价、`unit` 是数量单位 |
+| GET | `/api/journal/entries?period=&q=&sourceType=&accountId=&page=&pageSize=` | 凭证明细（日期倒序）：每张凭证的分录行 + 借贷是否配平 + **`voucherNo` 凭证号** + 全表 `unbalanced` 计数。支持关键词 `q`（模糊匹配摘要）、来源 `sourceType`、科目 `accountId`、`page`/`pageSize`（≤100）筛选与分页。期初建账凭证的 `sourceType` 为 `initial`。分录行里 `label` 是**凭证要显示的科目名**（买卖凭证由后端合成成「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；其余就是科目本名），`isQty` 标出**数量腿**（买卖的持仓那一条）—— 它的 `amount` 是**数量**（`qty_minor` 口径）、`rate` 是成交单价、`unit` 是数量单位 |
+
+> ⚠️ `sourceType` / `accountId` / `pageSize` 必须显式 `Query(alias=...)` ——
+> 与对账接口（本文件上方）是同一类坑。裸写 `source_type` / `account_id` /
+> `page_size` 会让前端发来的 camelCase 参数被**静默丢弃**：接口照常 200，
+> 列表照常渲染，只有「来源 / 科目 / 每页条数」三处筛选点了没反应。
+> 这类失效**不会报错**，所以 `frontend/tests/e2e_test.py` 里钉了一条
+> 真实点击筛选栏的断言，改动本接口的参数名时它会红。
+>
 
 > **凭证号**（`voucherNo` / `voucherSeq` / `voucherPeriod`）由
 > `services/journal.voucher_numbers()` **现算、不落库**：按会计期间（月）分组，
