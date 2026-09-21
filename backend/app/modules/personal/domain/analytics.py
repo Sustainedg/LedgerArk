@@ -60,6 +60,7 @@ def summarize(
     fx_loss: Decimal = ZERO,
     invest_gain: Decimal = ZERO,
     invest_loss: Decimal = ZERO,
+    non_cash_ids: set[str] | None = None,
 ) -> dict:
     """区间收支汇总。
 
@@ -67,6 +68,9 @@ def summarize(
     :param fx_loss: 区间内的已实现汇兑损失（正数），计入 ``expense``
     :param invest_gain: 区间内的**已实现投资损益**（正数 = 赚），计入 ``income``
     :param invest_loss: 区间内的已实现投资损失（正数），计入 ``expense``
+    :param non_cash_ids: 非现金费用流水的 id 集合（折旧计提）。
+        这些流水仍是 ``expense``，计入 ``expense`` 以维持恒等式，
+        但从 ``expenseExFx``（纯现金口径）中排除。
 
     汇兑损益与投资损益都是损益类科目而不是现金流，但``净资产``会把外币余额按中间价、
     证券余额按当前单价重估，不把它们计入收支的话，「支出合计」与「净资产变化」永远
@@ -83,8 +87,12 @@ def summarize(
         and (date_to is None or t.date <= date_to)
     ]
 
+    non_cash_set = non_cash_ids or set()
+
     day_income = ZERO
     day_expense = ZERO
+    cash_income = ZERO
+    cash_expense = ZERO
     income_count = 0
     expense_count = 0
 
@@ -92,10 +100,13 @@ def summarize(
         amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
         if tx.type == INCOME:
             day_income += amount
+            cash_income += amount
             income_count += 1
         elif tx.type == EXPENSE:
             day_expense += amount
             expense_count += 1
+            if tx.id not in non_cash_set:
+                cash_expense += amount
 
     income = day_income + fx_gain + invest_gain
     expense = day_expense + fx_loss + invest_loss
@@ -114,8 +125,8 @@ def summarize(
         "investGain": round2(invest_gain),
         "investLoss": round2(invest_loss),
         "investNet": round2(invest_gain - invest_loss),
-        "incomeExFx": round2(day_income),
-        "expenseExFx": round2(day_expense),
+        "incomeExFx": round2(cash_income),
+        "expenseExFx": round2(cash_expense),
         "days": days,
         "dailyAvgExpense": round2(expense / max(1, days)),
         "dateFrom": date_from.isoformat() if date_from else None,

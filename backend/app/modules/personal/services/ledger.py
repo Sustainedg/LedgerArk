@@ -390,14 +390,86 @@ def toggle_installment_status(repos: Repositories, inst_id: str) -> dict:
     return installment_with_summary(repos, inst)
 
 
+def accrue_depreciation_period(repos: Repositories, inst_id: str, period: int) -> dict:
+    """折旧计提：为指定期数记一笔 expense 流水，account_id 指向备抵科目。"""
+    from ....services.plans import kind_of
+
+    inst = repos.installments.get_or_404(inst_id, "折旧计划")
+    if kind_of(inst) != "depreciation":
+        raise RepositoryError("该计划不是折旧类型，请使用分期付款的记一期功能", 400)
+
+    contra = repos.accounts.get(inst.contra_account_id)
+    if contra is None:
+        raise RepositoryError("折旧计划关联的备抵科目已不存在", 404)
+
+    closing_service.assert_period_open(repos, dt.date.today())
+
+    info = summary(inst)
+    row = next((r for r in info["rows"] if r["index"] == period), None)
+    if row is None:
+        raise RepositoryError(f"第 {period} 期不存在")
+
+    tag_ids = [t.id for t in inst.tags]
+    if repos.tags.exists("t_dep") and "t_dep" not in tag_ids:
+        tag_ids.append("t_dep")
+
+    note = f"{inst.name} 第 {row['index']}/{inst.periods} 期计提"
+
+    rate_micro = fx_service.resolve_settlement_rate(repos, inst.currency, dt.date.today())
+    tx = repos.transactions.create({
+        "date": dt.date.today(),
+        "type": "expense",
+        "account_id": inst.contra_account_id,
+        "to_account_id": None,
+        "amount_minor": to_minor(row["total"]),
+        "to_amount_minor": 0,
+        "currency": inst.currency,
+        "rate_micro": rate_micro,
+        "base_amount_minor": base_minor(to_minor(row["total"]), rate_micro),
+        "category": inst.category or _default_category(repos, "expense"),
+        "party_id": None,
+        "tag_ids": tag_ids,
+        "note": note,
+        "installment_id": inst.id,
+        "period_index": row["index"],
+    })
+
+    if inst.paid_periods < row["index"]:
+        inst.paid_periods = row["index"]
+    if inst.paid_periods >= inst.periods:
+        inst.status = "done"
+    repos.session.flush()
+    _rebuild_journal(repos)
+
+    return {
+        "transaction": S.transaction_out(tx),
+        "installment": installment_with_summary(repos, inst),
+    }
+
+
+def toggle_depreciation_status(repos: Repositories, inst_id: str) -> dict:
+    """切换折旧计划的 active/done 状态。"""
+    from ....services.plans import kind_of
+
+    inst = repos.installments.get_or_404(inst_id, "折旧计划")
+    if kind_of(inst) != "depreciation":
+        raise RepositoryError("该计划不是折旧类型", 400)
+    inst.status = "done" if inst.status == "active" else "active"
+    repos.session.flush()
+    return installment_with_summary(repos, inst)
+
+
 def _prepare_installment(repos: Repositories, payload: dict,
                          *, partial: bool = False) -> dict:
     name = payload.get("name")
     _require(name, "请填写计划名称")
 
+    kind = payload.get("kind") or "payment"
+
     account_id = payload.get("account_id")
-    _require(account_id, "请选择扣款账户")
-    if repos.accounts.get(account_id) is None:
+    _require(account_id, "请选择扣款账户" if kind == "payment" else "请选择原值科目")
+    account = repos.accounts.get(account_id)
+    if account is None:
         raise RepositoryError(f"账户不存在：{account_id}", 404)
 
     periods = int(payload.get("periods") or 0)
@@ -421,20 +493,47 @@ def _prepare_installment(repos: Repositories, payload: dict,
     if isinstance(start_date, str):
         start_date = dt.date.fromisoformat(start_date)
 
-    party_id = payload.get("party_id")
-    if party_id and repos.parties.get(party_id) is None:
-        party_id = None
-
     interval = payload.get("interval") or "monthly"
     if interval not in {"monthly", "biweekly", "quarterly"}:
         raise RepositoryError(f"未知分期间隔：{interval}")
 
     fee_rate = Decimal(str(payload.get("fee_rate") or 0))
 
+    contra_account_id = payload.get("contra_account_id")
+    party_id = payload.get("party_id")
+
+    if kind == "depreciation":
+        from ....domain.balances import is_contra_account
+        from ....domain.catalog import NON_FUNDING_ASSET_TYPES
+        if (account.type or "") not in NON_FUNDING_ASSET_TYPES:
+            raise RepositoryError("折旧计划的原值科目必须是预付费用/固定资产/无形资产类型", 400)
+        if not contra_account_id:
+            raise RepositoryError("折旧计划必须指定备抵科目", 400)
+        contra = repos.accounts.get(contra_account_id)
+        if contra is None:
+            raise RepositoryError(f"备抵科目不存在：{contra_account_id}", 404)
+        if not is_contra_account(contra):
+            raise RepositoryError("contra_account_id 必须指向备抵科目（meta_data.contra=True）", 400)
+        if fee_rate != 0:
+            raise RepositoryError("折旧计划无手续费", 400)
+        if party_id:
+            raise RepositoryError("折旧计划无交易对手", 400)
+    else:
+        from ....domain.balances import is_funding_account
+        if not is_funding_account(account):
+            raise RepositoryError("分期付款的扣款账户必须是资金账户", 400)
+        if contra_account_id:
+            raise RepositoryError("分期付款计划不应指定备抵科目", 400)
+
+    if party_id and repos.parties.get(party_id) is None:
+        party_id = None
+
     data: dict = {
         "name": name,
+        "kind": kind,
         "party_id": party_id,
         "account_id": account_id,
+        "contra_account_id": contra_account_id if kind == "depreciation" else None,
         "total_amount_minor": total_minor,
         "currency": currency,
         "periods": periods,

@@ -16,7 +16,12 @@ def kind_of(plan) -> str:
 
 
 def due_soon(plan, ref_date: dt.date | None = None, within_days: int = 7) -> dict | None:
-    """若下一期在 ``within_days`` 天内（或已逾期）到期，返回提醒项。"""
+    """若下一期在 ``within_days`` 天内（或已逾期）到期，返回提醒项。
+
+    折旧计划（``kind="depreciation"``）不进待办 —— 它没有到期 / 逾期的概念。
+    """
+    if kind_of(plan) != "payment":
+        return None
     ref = ref_date or dt.date.today()
     next_row = next((r for r in schedule(plan) if not r["paid"]), None)
     if next_row is None:

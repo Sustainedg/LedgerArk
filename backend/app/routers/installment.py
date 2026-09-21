@@ -10,14 +10,10 @@ from pydantic import Field
 
 from ..core.deps import get_repos, patch_payload
 from ..repositories.repos import Repositories
-from ..schemas import CamelModel, InstallmentIn, InstallmentPatch
+from ..schemas import CamelModel, InstallmentIn, InstallmentPatch, PayPeriodIn
 from ..modules.personal.services import ledger, state
 
 router = APIRouter(prefix="/api/installments", tags=["installments"])
-
-
-class PayPeriodIn(CamelModel):
-    period: int = Field(ge=1, description="要记账的期数序号")
 
 
 @router.get("", summary="分期计划列表（含还款计划与汇总）")

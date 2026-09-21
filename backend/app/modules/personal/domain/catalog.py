@@ -53,7 +53,9 @@ CATEGORY_TREE: list[dict] = [
     {"id": "exp_kid", "parent": "root_expense", "name": "育儿", "ic": "🧸", "sort": 13},
     {"id": "exp_fee", "parent": "root_expense", "name": "手续费", "ic": "💱", "sort": 14},
     {"id": "exp_tax", "parent": "root_expense", "name": "税费", "ic": "🧾", "sort": 15},
-    {"id": "exp_other", "parent": "root_expense", "name": "其他", "ic": "•••", "sort": 16},
+    {"id": "exp_dep", "parent": "root_expense", "name": "折旧费用", "ic": "📉", "sort": 16},
+    {"id": "exp_amort", "parent": "root_expense", "name": "摊销费用", "ic": "📋", "sort": 17},
+    {"id": "exp_other", "parent": "root_expense", "name": "其他", "ic": "•••", "sort": 18},
     # ---- 收入树 ----
     {"id": "inc_salary", "parent": "root_income", "name": "工资", "ic": "💼", "sort": 1},
     {"id": "inc_bonus", "parent": "root_income", "name": "奖金", "ic": "🎉", "sort": 2},
@@ -163,6 +165,7 @@ DEFAULT_TAGS: list[dict] = [
     {"id": "t_big", "name": "大额", "color": "#e04a4a"},
     {"id": "t_adj", "name": "对账调整", "color": "#737b95"},
     {"id": "t_inst", "name": "分期", "color": "#7e8cff"},
+    {"id": "t_dep", "name": "折旧", "color": "#5f7ea6"},
 ]
 
 #: 默认账户（演示用资产树）
@@ -210,6 +213,24 @@ DEFAULT_ACCOUNTS: list[dict] = [
     {"id": "a_huabei", "name": "花呗", "parentId": "lia_card", "type": "loan", "currency": "CNY", "groupId": "g_credit",
      "initialBalance": "1260", "icon": "🌸", "note": "出账 1 号 / 还款 9 号", "archived": False,
      "cycleStartDay": 1, "cycleEndDay": 9},
+    # ---- 资产 → 非资金资产（折旧/摊销的原值科目）----
+    {"id": "ast_prepaid", "name": "预付费用", "parentId": "root_asset", "type": "prepaid",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📋",
+     "note": "预付房租等摊销的原值科目", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "ast_fixed", "name": "固定资产", "parentId": "root_asset", "type": "fixed",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "🖥",
+     "note": "设备 / 车辆等折旧的原值科目", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_fixed_contra", "name": "累计折旧", "parentId": "ast_fixed", "type": "fixed",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📉",
+     "note": "备抵科目（贷方余额）", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31,
+     "metaData": {"contra": True}},
+    {"id": "ast_intangible", "name": "无形资产", "parentId": "root_asset", "type": "intangible",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "💡",
+     "note": "软件 / 专利等摊销的原值科目", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_intangible_contra", "name": "累计摊销", "parentId": "ast_intangible", "type": "intangible",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📉",
+     "note": "备抵科目（贷方余额）", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31,
+     "metaData": {"contra": True}},
 ]
 
 #: 默认交易对象

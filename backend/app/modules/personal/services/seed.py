@@ -105,13 +105,14 @@ def _category_id(raw: str | None) -> str:
 
 
 def seed_personal_reference_data(repos: Repositories) -> None:
-    """播种个人记账模块的目录数据（币种/分组/标签/分类树），缺失则补。
+    """播种个人记账模块的目录数据（币种/分组/标签/分类树/非资金资产科目），缺失则补。
 
     根科目和系统科目由核心层 ``services.seed.seed_reference_data`` 负责，
     本函数只处理个人模块专属的目录数据。
     """
     seed_personal_defaults(repos)
     seed_personal_category_tree(repos)
+    seed_non_funding_asset_accounts(repos)
     repos.session.flush()
 
 
@@ -178,6 +179,49 @@ def seed_personal_category_tree(repos: Repositories) -> None:
         })
 
 
+#: 非资金资产科目骨架（预付费用 / 固定资产 / 无形资产 + 备抵科目）
+#: 清库重建骨架时必须建出来，否则折旧功能无法使用。
+NON_FUNDING_SKELETON: list[dict] = [
+    {"id": "ast_prepaid", "parent": "root_asset", "name": "预付费用", "type": "prepaid",
+     "icon": "📋", "meta_data": {}},
+    {"id": "ast_fixed", "parent": "root_asset", "name": "固定资产", "type": "fixed",
+     "icon": "🖥", "meta_data": {}},
+    {"id": "a_fixed_contra", "parent": "ast_fixed", "name": "累计折旧", "type": "fixed",
+     "icon": "📉", "meta_data": {"contra": True}},
+    {"id": "ast_intangible", "parent": "root_asset", "name": "无形资产", "type": "intangible",
+     "icon": "💡", "meta_data": {}},
+    {"id": "a_intangible_contra", "parent": "ast_intangible", "name": "累计摊销", "type": "intangible",
+     "icon": "📉", "meta_data": {"contra": True}},
+]
+
+
+def seed_non_funding_asset_accounts(repos: Repositories) -> None:
+    """补齐非资金资产科目骨架（预付费用/固定资产/无形资产 + 备抵科目）。
+
+    必须在核心层的根科目播种之后调用——这些科目的 parent 指向根科目或其子节点。
+    """
+    base = repos.settings.get_singleton().base_currency
+    for item in NON_FUNDING_SKELETON:
+        aid = scoped_id(item["id"], repos.user_id)
+        if repos.accounts.exists(aid):
+            continue
+        parent_id = scoped_id(item["parent"], repos.user_id)
+        repos.accounts.create({
+            "id": aid,
+            "name": item["name"],
+            "type": item["type"],
+            "nature": "asset",
+            "is_system": False,
+            "currency": base,
+            "parent_id": parent_id,
+            "sort": 0,
+            "icon": item["icon"],
+            "initial_balance_minor": 0,
+            "archived": False,
+            "meta_data": dict(item["meta_data"]),
+        })
+
+
 def seed_demo_ledger(repos: Repositories) -> None:
     """写入完整示例账本：账户 + 对象 + 流水 + 分期 + 对账。"""
     uid = repos.user_id
@@ -198,6 +242,7 @@ def seed_demo_ledger(repos: Repositories) -> None:
                 "archived": acc["archived"],
                 "cycle_start_day": acc["cycleStartDay"],
                 "cycle_end_day": acc["cycleEndDay"],
+                "meta_data": acc.get("metaData") or {},
             })
 
     for party in DEFAULT_PARTIES:

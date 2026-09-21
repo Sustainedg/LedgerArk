@@ -454,6 +454,11 @@ class InstallmentPatch(PatchModel):
 # ==================================================================
 # 设置
 # ==================================================================
+class PayPeriodIn(CamelModel):
+    """记一期 / 计提一期的请求体（分期与折旧共用）。"""
+    period: int = Field(ge=1, description="要记账的期数序号")
+
+
 class WallpaperIn(CamelModel):
     id: str = "none"
     custom: str | None = None

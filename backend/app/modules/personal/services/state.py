@@ -28,13 +28,28 @@ from ....services import positions as positions_service
 from ....services import serializers as S
 from ..domain import analytics
 from ..domain import reconciliation as recon_domain
-from ....services.plans import due_soon
+from ....services.plans import due_soon, kind_of
 from ....domain.plans import summary as installment_summary
 
 
 def _rate_map(repos: Repositories):
     from ....services import balances as bs
     return bs.valuation_price_map(repos)
+
+
+def _build_non_cash_ids(repos: Repositories) -> set[str]:
+    """折旧计提关联的流水 id 集合 —— 这些 expense 流水不是现金支出。"""
+    depreciation_plan_ids = {
+        inst.id for inst in repos.installments.list()
+        if kind_of(inst) == "depreciation"
+    }
+    if not depreciation_plan_ids:
+        return set()
+    result: set[str] = set()
+    for tx in repos.transactions.list():
+        if tx.installment_id and tx.installment_id in depreciation_plan_ids:
+            result.add(tx.id)
+    return result
 
 
 def _balances(repos: Repositories):
@@ -574,6 +589,7 @@ def build_stats(
             all_tx, rates, date_from=start, date_to=end,
             fx_gain=fx["gain"], fx_loss=fx["loss"],
             invest_gain=invest_gain, invest_loss=invest_loss,
+            non_cash_ids=_build_non_cash_ids(repos),
         ),
         "fx": {**fx, "items": fx_pnl.detail(repos, date_from=start, date_to=end)},
         "trend": analytics.monthly_trend(in_range, rates),
@@ -637,6 +653,8 @@ def build_transaction_page(
     fx_gain, fx_loss = fx_pnl.for_transactions(repos, matched)
     invest_gain, invest_loss = positions_service.realized_pnl(repos, matched)
 
+    non_cash_ids = _build_non_cash_ids(repos)
+
     return {
         "items": _attach_fx(rows, fx_pnl.by_source(repos)),
         "total": total,
@@ -646,6 +664,7 @@ def build_transaction_page(
         "summary": analytics.summarize(
             matched, _rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss,
             invest_gain=invest_gain, invest_loss=invest_loss,
+            non_cash_ids=non_cash_ids,
         ),
     }
 
