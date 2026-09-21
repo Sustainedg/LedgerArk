@@ -28,6 +28,7 @@ import {
 import { applyAccent, applyGainColor, applyTheme } from './core/theme.js';
 import { openAccountForm } from './forms/account.js';
 import { openInstForm } from './forms/installment.js';
+import { openDeprForm } from './forms/depreciation.js';
 import { openInstrumentForm, openInstrumentKindForm } from './forms/instrument.js';
 import { openGroupForm, openPartyForm, openTagForm } from './forms/taxonomy.js';
 import { openTxForm } from './forms/tx-form.js';
@@ -261,6 +262,24 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     },
     'inst-toggle': async () => {
     return guard(async () => { await API.toggleInstallment(id); await reload(); toast('已更新', 'success'); });
+    },
+    /* ---------- 折旧 ---------- */
+    'new-depr': async () => openDeprForm(),
+    'edit-depr': async () => openDeprForm(id),
+    'del-depr': async () => {
+    if (!confirm('确定删除该折旧摊销计划？已计提的流水不会被自动删除。')) return;
+    return guard(async () => { await API.deleteDepreciation(id); await reload(); toast('已删除', 'success'); });
+    },
+    'depr-accrue': async () => {
+    const period = num(act.dataset.period);
+    return guard(async () => {
+      await API.accrueDepreciation(id, period);
+      await reload();
+      toast(`第 ${period} 期已计提`, 'success');
+    });
+    },
+    'depr-toggle': async () => {
+    return guard(async () => { await API.toggleDepreciation(id); await reload(); toast('已更新', 'success'); });
     },
     /* ---------- 分组 / 标签 / 对象 / 币种 ---------- */
     'add-group': async () => openGroupForm(),

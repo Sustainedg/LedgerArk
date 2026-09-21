@@ -9,6 +9,8 @@ import {
     isFundingAcc,
     isTransferAcc,
     isLiability,
+    isContraAcc,
+    NON_FUNDING_ASSET_TYPES,
   } from '../core/store.js';
 
 export const optSecurityKinds = selected => (META.securityKinds || [])
@@ -177,3 +179,54 @@ export const optParties = selected => DB.parties.map(p => `<option value="${p.id
 export const optGroups = selected => DB.groups.map(g => `<option value="${g.id}" ${g.id === selected ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
 
 export const optIntervals = selected => META.installmentIntervals.map(i => `<option value="${i.v}" ${i.v === selected ? 'selected' : ''}>${i.lbl}</option>`).join('');
+export function optNonFundingAccounts(selectedId) {
+  const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
+  const used = new Set();
+  let html = `<option value="">— 选择原值科目 —</option>`;
+  groups.forEach(g => {
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived
+      && NON_FUNDING_ASSET_TYPES.includes(a.type) && !a.hasChildren);
+    if (!accs.length) return;
+    html += `<optgroup label="${escapeHtml(g.name)}">`;
+    accs.forEach(a => {
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      used.add(a.id);
+    });
+    html += `</optgroup>`;
+  });
+  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived
+    && NON_FUNDING_ASSET_TYPES.includes(a.type) && !a.hasChildren);
+  if (others.length) {
+    html += `<optgroup label="未分组">`;
+    others.forEach(a => {
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+    });
+    html += `</optgroup>`;
+  }
+  return html;
+}
+
+export function optContraAccounts(selectedId) {
+  const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
+  const used = new Set();
+  let html = `<option value="">— 选择备抵科目 —</option>`;
+  groups.forEach(g => {
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && isContraAcc(a));
+    if (!accs.length) return;
+    html += `<optgroup label="${escapeHtml(g.name)}">`;
+    accs.forEach(a => {
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      used.add(a.id);
+    });
+    html += `</optgroup>`;
+  });
+  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && isContraAcc(a));
+  if (others.length) {
+    html += `<optgroup label="未分组">`;
+    others.forEach(a => {
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+    });
+    html += `</optgroup>`;
+  }
+  return html;
+}

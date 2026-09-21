@@ -25,6 +25,7 @@ import {
     setDASH,
     setFXPAGE,
     setINSTS,
+    setDEPRS,
     setINVESTMENT,
     setRECONS,
     setRECON_BOARD,
@@ -36,6 +37,7 @@ import { renderAccounts } from './views/accounts.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderFx } from './views/fx.js';
 import { renderInstallments } from './views/installments.js';
+import { renderDepreciations } from './views/depreciations.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
 import { renderSettings } from './views/settings/index.js';
@@ -199,9 +201,12 @@ async function saveNavOrder() {
 }
 
 export function navBadge(v) {
-  // 「对账」已不是菜单项，差异提示改由总览的告警条 + 账户卡片上的差异徽标承担
   if (v === 'installments') {
-    const active = DB.installments.filter(i => i.status === 'active').length;
+    const active = DB.installments.filter(i => i.status === 'active' && (i.kind || 'payment') === 'payment').length;
+    return active ? active : '';
+  }
+  if (v === 'depreciations') {
+    const active = DB.installments.filter(i => i.status === 'active' && i.kind === 'depreciation').length;
     return active ? active : '';
   }
   return '';
@@ -264,8 +269,16 @@ export const VIEW_RENDERERS = {
     render: renderAccountDetail,
   },
   installments: {
+    guard: () => moduleEnabled('installment'),
+    fallback: 'dashboard',
     load: async () => setINSTS(await API.installments()),
     render: renderInstallments,
+  },
+  depreciations: {
+    guard: () => moduleEnabled('depreciation'),
+    fallback: 'dashboard',
+    load: async () => setDEPRS(await API.depreciations()),
+    render: renderDepreciations,
   },
   stats: {
     load: async () => setSTATS(await API.stats({ period: STAT_FILTER.period })),

@@ -233,6 +233,15 @@ export const API = (() => {
     settleInstallment: (id) => post(`/api/installments/${id}/settle`),
     toggleInstallment: (id) => post(`/api/installments/${id}/toggle`),
 
+    /* ---------- 折旧 ---------- */
+    depreciations: (params) => get('/api/depreciations', params),
+    depreciation: (id) => get(`/api/depreciations/${id}`),
+    createDepreciation: (body) => post('/api/depreciations', body),
+    updateDepreciation: (id, body) => patch(`/api/depreciations/${id}`, body),
+    deleteDepreciation: (id) => del(`/api/depreciations/${id}`),
+    accrueDepreciation: (id, period) => post(`/api/depreciations/${id}/accrue`, { period }),
+    toggleDepreciation: (id) => post(`/api/depreciations/${id}/toggle`),
+
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),
     /* 完成一次「账单周期对账」：落逐笔核对标记 + 建/更新本期对账记录（幂等） */
