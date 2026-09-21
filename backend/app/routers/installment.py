@@ -1,4 +1,8 @@
-"""分期付款计划接口。"""
+"""分期付款计划接口（可关停模块路由）。
+
+从原 ``routers/installments.py`` 拆出，改为可关停模块路由。
+服务层函数仍在 ``modules/personal/services/`` 中，Phase 3~4 再拆到 ``modules/installment/``。
+"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

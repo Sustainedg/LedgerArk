@@ -28,8 +28,9 @@ from .routers import (
     accounts,
     auth,
     database,
+    depreciation,
     fx_rates,
-    installments,
+    installment,
     investment,
     journal,
     meta,
@@ -136,7 +137,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 # 路由装配
 # ------------------------------------------------------------------
-for router_module in (meta, state, accounts, transactions, installments,
+for router_module in (meta, state, accounts, transactions,
                       reconciliations, fx_rates, journal, database, modules,
                       positions, auth, users):
     app.include_router(router_module.router)
@@ -156,7 +157,11 @@ for router_module in (meta, state, accounts, transactions, installments,
 #    ``/api/investment`` 那两条路径整段消失）。所以 ``tests/check_doc_counts.py``
 #    的接口断言**固定按开启态跑**，关着模块跑它必然红 —— 那是环境问题，不是代码问题。
 #    热切换只改运行期，启动形态仍由配置决定，所以这条断言不受影响。
-module_runtime.bind(app, {"investment": investment.router})
+module_runtime.bind(app, {
+    "investment": investment.router,
+    "installment": installment.router,
+    "depreciation": depreciation.router,
+})
 for _module_id in module_ids():
     if modules_enabled(_module_id):
         module_runtime.enable(_module_id)
