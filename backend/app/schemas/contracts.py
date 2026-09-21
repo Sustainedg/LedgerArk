@@ -16,7 +16,7 @@ import datetime as dt
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 #: 标的代码。允许字母、数字与 ``. _ - :`` —— 真实世界的证券代码几乎都长这样：
@@ -64,6 +64,7 @@ ReturnMethod = Literal["cumulative", "xirr", "twr"]
 Interval = Literal["monthly", "biweekly", "quarterly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
+InstallmentKind = Literal["payment", "depreciation"]
 Theme = Literal["light", "dark"]
 GainColor = Literal["green", "red"]
 #: 可切换的数据库驱动。加新库时先扩这里，再补 db/dialects 的后端实现。
@@ -408,6 +409,8 @@ class InstallmentIn(CamelModel):
     tag_ids: list[str] = Field(default_factory=list)
     note: str = ""
     status: InstStatus = "active"
+    kind: InstallmentKind = "payment"
+    contra_account_id: OptionalId = None
 
     @field_validator("total_amount")
     @classmethod
@@ -415,6 +418,12 @@ class InstallmentIn(CamelModel):
         if value < 0:
             raise ValueError("总额不能为负数")
         return value
+
+    @model_validator(mode="after")
+    def _depreciation_requires_contra(self) -> "InstallmentIn":
+        if self.kind == "depreciation" and not self.contra_account_id:
+            raise ValueError("折旧摊销计划必须指定备抵科目（contraAccountId）")
+        return self
 
 
 class InstallmentPatch(PatchModel):
@@ -432,6 +441,14 @@ class InstallmentPatch(PatchModel):
     tag_ids: list[str] | None = None
     note: str | None = None
     status: InstStatus | None = None
+    kind: InstallmentKind | None = None
+    contra_account_id: OptionalId = None
+
+    @model_validator(mode="after")
+    def _depreciation_requires_contra(self) -> "InstallmentPatch":
+        if self.kind == "depreciation" and not self.contra_account_id:
+            raise ValueError("折旧摊销计划必须指定备抵科目（contraAccountId）")
+        return self
 
 
 # ==================================================================

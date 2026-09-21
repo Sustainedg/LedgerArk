@@ -1714,6 +1714,8 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "tag_ids": [t for t in (inst.get("tagIds") or []) if t in valid_tag_ids],
             "note": inst.get("note") or "",
             "status": inst.get("status") or "active",
+            "kind": inst.get("kind") or "payment",
+            "contra_account_id": inst.get("contraAccountId"),
         })
         valid_inst_ids.add(iid)
 

@@ -277,6 +277,8 @@ def installment_out(row: Installment) -> dict:
         "tagIds": [t.id for t in row.tags],
         "note": row.note,
         "status": row.status,
+        "kind": row.kind or "payment",
+        "contraAccountId": row.contra_account_id,
     }
 
 

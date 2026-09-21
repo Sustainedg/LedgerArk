@@ -94,6 +94,9 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "user_id", String(32)),
     ("reconciliations", "user_id", String(32)),
     ("installments", "user_id", String(32)),
+    # —— 分期与折旧分离：kind 区分付款/折旧，contra_account_id 指向备抵科目 ——
+    ("installments", "kind", String(16)),
+    ("installments", "contra_account_id", String(32)),
     ("journal_entries", "user_id", String(32)),
     ("journal_lines", "user_id", String(32)),
     ("period_closings", "user_id", String(32)),

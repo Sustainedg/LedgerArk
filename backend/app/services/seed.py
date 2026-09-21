@@ -328,6 +328,11 @@ def seed_reference_data(repos: Repositories) -> None:
         if not cur.kind:
             cur.kind = "currency"
 
+    # 回填老库 installments.kind（Phase 3 新增列，老库 ADD COLUMN 后为 NULL）
+    for inst in repos.installments.list():
+        if not inst.kind:
+            inst.kind = "payment"
+
     # 回填 settings.cost_method
     setting = repos.settings.get_singleton()
     if not setting.cost_method:

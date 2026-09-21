@@ -75,15 +75,18 @@ SEED_INSTALLMENTS: list[dict] = [
     {"id": "inst_iphone", "name": "iPhone 16 Pro", "partyId": "p_apple", "accountId": "a_cmbcc",
      "totalAmount": "7999", "periods": 12, "paidPeriods": 3, "startDate": "2026-01-15",
      "interval": "monthly", "feeRate": "0", "category": "other",
-     "tagIds": ["t_inst", "t_big"], "note": "苹果官网 24期免息 - 已记录9个月", "status": "active"},
+     "tagIds": ["t_inst", "t_big"], "note": "苹果官网 24期免息 - 已记录9个月", "status": "active",
+     "kind": "payment"},
     {"id": "inst_lockfit", "name": "乐刻运动年卡", "partyId": "p_lockfit", "accountId": "a_alipay",
      "totalAmount": "3599", "periods": 6, "paidPeriods": 2, "startDate": "2026-05-28",
      "interval": "monthly", "feeRate": "0", "category": "other",
-     "tagIds": ["t_inst", "t_heal"], "note": "", "status": "active"},
+     "tagIds": ["t_inst", "t_heal"], "note": "", "status": "active",
+     "kind": "payment"},
     {"id": "inst_jd", "name": "联想笔记本电脑", "partyId": "p_jd", "accountId": "a_cmbcc",
      "totalAmount": "12999", "periods": 12, "paidPeriods": 5, "startDate": "2026-04-12",
      "interval": "monthly", "feeRate": "0", "category": "other",
-     "tagIds": ["t_inst", "t_big"], "note": "京东白条12期", "status": "active"},
+     "tagIds": ["t_inst", "t_big"], "note": "京东白条12期", "status": "active",
+     "kind": "payment"},
 ]
 
 #: 示例对账记录
@@ -229,6 +232,7 @@ def seed_demo_ledger(repos: Repositories) -> None:
             "tag_ids": [scoped_id(t, uid) for t in item.get("tagIds", [])],
             "note": item.get("note", ""),
             "status": item["status"],
+            "kind": item.get("kind", "payment"),
         })
 
     for tx in SEED_TRANSACTIONS:

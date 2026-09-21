@@ -478,6 +478,12 @@ class Installment(TimestampMixin, Base):
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     #: active | done
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="active")
+    #: payment（分期付款） | depreciation（折旧摊销）
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="payment")
+    #: 折旧对应的备抵科目 id（仅 kind=depreciation 时使用）
+    contra_account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
 
     tags: Mapped[list[Tag]] = relationship(secondary=installment_tags, lazy="selectin")
 
