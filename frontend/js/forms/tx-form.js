@@ -177,7 +177,7 @@ function txFieldsHtml(data, x) {
     return `
       <div class="grid grid-2">
         <div class="field"><label>转出账户</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
-        <div class="field"><label>转入账户</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId)}</select></div>
+        <div class="field"><label>转入账户</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true })}</select></div>
         <div class="field"><label>转出金额 <span class="muted small" id="tx-from-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>转入金额 <span class="muted small" id="tx-to-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-to-amount" value="${data.toAmount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>成交汇率</label><input class="input num" type="number" step="0.000001" id="tx-rate" value="${x.fxRateVal}" placeholder="留空则按中间价"></div>
@@ -219,7 +219,7 @@ function txFieldsHtml(data, x) {
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field"><label>${isTransfer ? '转出账户' : '账户'}</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
         <div class="field"><label>币种</label><select class="select" id="tx-cur">${optCurrencies(data.currency)}</select></div>
-        ${isTransfer ? `<div class="field" style="grid-column:1/-1"><label>转入账户</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId)}</select></div>` : ''}
+        ${isTransfer ? `<div class="field" style="grid-column:1/-1"><label>转入账户 / 科目</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true })}</select></div>` : ''}
         ${!isTransfer ? `<div class="field"><label>分类</label><select class="select" id="tx-cat">${optCategories(data.category, data.type === 'income' ? 'income' : 'expense')}</select></div>` : ''}
         ${txCommonFields(data, !isTransfer)}
       </div>`;

@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from ....domain.catalog import NON_FUNDING_ASSET_TYPES
+
 #: 个人账户类型
 ACCOUNT_TYPES: list[dict] = [
     {"v": "cash", "lbl": "现金", "clr": "#7e8cff", "liab": False},
@@ -14,8 +16,12 @@ ACCOUNT_TYPES: list[dict] = [
     {"v": "credit", "lbl": "信用卡", "clr": "#e04a4a", "liab": True},
     {"v": "loan", "lbl": "贷款/花呗", "clr": "#a259e6", "liab": True},
     {"v": "invest", "lbl": "投资账户", "clr": "#d98520", "liab": False},
+    {"v": "prepaid", "lbl": "预付费用", "clr": "#1b9ddb", "liab": False},
+    {"v": "fixed", "lbl": "固定资产", "clr": "#5f7ea6", "liab": False},
+    {"v": "intangible", "lbl": "无形资产", "clr": "#8b7fd4", "liab": False},
     {"v": "other", "lbl": "其他", "clr": "#737b95", "liab": False},
 ]
+
 
 #: 个人交易类型
 TRANSACTION_TYPES: list[dict] = [

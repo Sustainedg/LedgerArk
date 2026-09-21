@@ -52,6 +52,16 @@ HOLDING_FLAG = "holding"
 #: 母账户做聚合节点，每个币种挂一个叶子。
 WALLET_FLAG = "wallet"
 
+#: 「备抵科目」的 ``Account.meta_data`` 标记键（累计折旧 / 累计摊销）。
+#: 备抵科目是资产的减项，本身归 asset 性质但余额方向与正常资产相反（贷方余额）。
+#: 不作为资金账户、不作为转账对手方，只作为折旧计提的分录贷方腿。
+CONTRA_FLAG = "contra"
+
+#: 非资金资产子类型 —— 它们是**科目**，不是**钱包**。
+#: 预付费用 / 固定资产 / 无形资产不装钱，不计入侧栏「账户 N」，不作为收支账户腿。
+#: 但可以作为转账对手方（购置固定资产 = 资产内部重分类）。
+NON_FUNDING_ASSET_TYPES: frozenset[str] = frozenset({"prepaid", "fixed", "intangible"})
+
 #: 已实现投资损益的承接科目（收入树的叶子「理财收益」）。
 INVEST_PNL_ACCOUNT = "inc_invest"
 

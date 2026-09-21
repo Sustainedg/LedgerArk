@@ -163,10 +163,14 @@ export const WORTH_NATURES = ['asset', 'liability'];
  *  免得某个接口（如 /api/accounts、导入后的中间态）漏出来时被当成用户账户。 */
 
 export const isHoldingAcc = a => !!(a && (a.metaData || {}).holding);
+/** **备抵科目**（累计折旧 / 累计摊销）：资产的减项，不是资金账户也不是转账对手方。 */
+export const isContraAcc = a => !!(a && (a.metaData || {}).contra);
+/** **非资金资产子类型**：预付费用 / 固定资产 / 无形资产是科目不是钱包。 */
+export const NON_FUNDING_ASSET_TYPES = ['prepaid', 'fixed', 'intangible'];
 /** 资金账户 —— 侧栏「账户 N」、账户下拉、账户卡片页的统一口径。
  *
  *  「分类 = 账户」之后 DB.accounts 里混进了收入 / 支出两棵科目树和 5 个根科目，
- *  所以除了排掉系统科目，还必须再卡两道：
+ *  所以除了排掉系统科目，还必须再卡几道：
  *  ① 只看 asset / liability 性质 —— 否则「餐饮」能被选成资金腿；
  *  ② 只看叶子 —— 「流动资产 / 信用负债」这类中间层只是聚合文件夹，
  *     算进来会让侧栏凭空多出好几个「账户」；
@@ -174,11 +178,20 @@ export const isHoldingAcc = a => !!(a && (a.metaData || {}).holding);
  *     真实库里用户的账户是老数据、没有挂到树上，于是「资产 / 负债」两个根
  *     **没有子节点**，按 ② 反而是「叶子」——漏了这条侧栏就会多出两个假账户；
  *  ④ 排掉**标的持仓科目**（``metaData.holding``）—— 买卖只谈标的，不谈证券账户，
- *     这只科目是后端按标的自动维护的，不属于用户的资金账户。 */
+ *     这只科目是后端按标的自动维护的，不属于用户的资金账户；
+ *  ⑤ 排掉**备抵科目**（``metaData.contra``）—— 累计折旧是资产的减项，不是钱包；
+ *  ⑥ 排掉**非资金资产科目**（type 为 prepaid/fixed/intangible）—— 它们是科目不是钱包。 */
 
 export const isFundingAcc = a => !!(a && !a.isSystem
   && WORTH_NATURES.includes(a.nature) && !a.hasChildren
-  && !(a.metaData || {}).root && !isHoldingAcc(a));
+  && !(a.metaData || {}).root && !isHoldingAcc(a)
+  && !isContraAcc(a) && !NON_FUNDING_ASSET_TYPES.includes(a.type));
+
+/** 转账对手方 —— 比 isFundingAcc 宽松：非资金资产科目放行（钱换成设备是资产内部重分类）；
+ *  比它严格：备抵科目不做转账目标。 */
+export const isTransferAcc = a => !!(a && !a.isSystem
+  && WORTH_NATURES.includes(a.nature) && !a.hasChildren
+  && !(a.metaData || {}).root && !isHoldingAcc(a) && !isContraAcc(a));
 
 /* ============================================================
  * 四之二、钱包：一个真实世界账户 = 母账户 + 每个币种一个叶子

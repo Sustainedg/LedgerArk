@@ -21,7 +21,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Collection, Iterable, Mapping, Sequence
 
-from .catalog import HOLDING_FLAG, WALLET_FLAG
+from .catalog import HOLDING_FLAG, WALLET_FLAG, CONTRA_FLAG, NON_FUNDING_ASSET_TYPES
 from .money import convert, from_micro, from_minor, from_qty_minor
 
 #: 交易类型常量
@@ -89,7 +89,7 @@ def is_wallet_account(account) -> bool:
 
 
 def is_funding_account(account, leaves: set[str] | None = None) -> bool:
-    """是否资金账户（侧栏「账户 N」的计数口径）。**四重排除，缺一不可**：
+    """是否资金账户（侧栏「账户 N」的计数口径）。**五重排除，缺一不可**：
 
     * 系统科目 —— 分录对手方，从来不是账户；
     * 非资产 / 负债类 —— 收支科目是分类，不是账户；
@@ -98,6 +98,8 @@ def is_funding_account(account, leaves: set[str] | None = None) -> bool:
       靠 ``meta_data.root`` 标记识别。
     * **标的持仓科目** —— 后端按标的自动维护（``meta_data.holding``），
       用户既不创建也不选择它；算进来会让「账户 N」跟着买过几只票一起涨。
+    * **非资金资产科目** —— 预付费用 / 固定资产 / 无形资产是科目不是钱包，
+      不装钱、不计数。
 
     :param leaves: 叶子科目 id 集合（``domain.hierarchy.leaf_ids``）。
         传 ``None`` 表示不按叶子过滤。
@@ -111,6 +113,37 @@ def is_funding_account(account, leaves: set[str] | None = None) -> bool:
     if (account.meta_data or {}).get("root"):
         return False
     if is_holding_account(account):
+        return False
+    if is_contra_account(account):
+        return False
+    if (getattr(account, "type", "") or "") in NON_FUNDING_ASSET_TYPES:
+        return False
+    return leaves is None or account.id in leaves
+
+
+def is_contra_account(account) -> bool:
+    """是否**备抵科目**（累计折旧 / 累计摊销）。
+
+    备抵科目是资产的减项，余额方向与正常资产相反。它不是资金账户，
+    也不是转账对手方，只作为折旧计提的分录贷方腿。
+    """
+    return bool((getattr(account, "meta_data", None) or {}).get(CONTRA_FLAG))
+
+
+def is_transfer_counterparty(account, leaves: set[str] | None = None) -> bool:
+    """能否作为转账的对手方 —— 购置固定资产就靠它。
+
+    比 ``is_funding_account`` 宽松：**非资金资产科目放行**（钱换成设备是资产
+    内部的重分类）；比它严格的地方：备抵科目不做转账目标（它是计提的对手方，
+    不是钱能流进的地方）。
+    """
+    if account.is_system or (account.nature or "") not in WORTH_NATURES:
+        return False
+    if (account.meta_data or {}).get("root"):
+        return False
+    if is_holding_account(account):
+        return False
+    if is_contra_account(account):
         return False
     return leaves is None or account.id in leaves
 

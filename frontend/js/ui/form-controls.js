@@ -7,6 +7,7 @@ import {
     META,
     curByCode,
     isFundingAcc,
+    isTransferAcc,
     isLiability,
   } from '../core/store.js';
 
@@ -48,11 +49,12 @@ export const insCodeDatalist = (kind, listId) =>
   `<datalist id="${listId}">${insCodeOptions(kind)}</datalist>`;
 
 export function optAccounts(selectedId, opts = {}) {
+  const test = opts.forTransfer ? isTransferAcc : isFundingAcc;
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   const used = new Set();
   let html = `<option value="">— 选择账户 —</option>`;
   groups.forEach(g => {
-    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && isFundingAcc(a));
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && test(a));
     if (!accs.length) return;
     html += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
@@ -62,7 +64,7 @@ export function optAccounts(selectedId, opts = {}) {
     });
     html += `</optgroup>`;
   });
-  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && isFundingAcc(a));
+  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && test(a));
   if (others.length) {
     html += `<optgroup label="未分组">`;
     others.forEach(a => {

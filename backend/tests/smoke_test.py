@@ -72,7 +72,7 @@ section("1. 基础信息")
 check("健康检查", call("GET", "/api/health", expect=200)[0] == 200)
 _, meta = call("GET", "/api/meta", expect=200)
 check("元数据含分类预设", isinstance(meta, dict) and "categories" in meta)
-check("元数据含账户类型", isinstance(meta, dict) and len(meta.get("accountTypes", [])) == 7)
+check("元数据含账户类型", isinstance(meta, dict) and len(meta.get("accountTypes", [])) == 10)
 check("元数据含交易类型（含换汇/买入/卖出）",
       isinstance(meta, dict) and len(meta.get("transactionTypes", [])) == 6)
 check("元数据含标的类别（instrumentKinds = 现金 + 目录里的 4 个预设）",
