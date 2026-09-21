@@ -67,7 +67,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [待开发/分期与折旧重构设计.md](待开发/分期与折旧重构设计.md) | 设计稿 · **未实施** | 分期与折旧拆成两个可关停模块（`installment` / `depreciation`），共用核心层的计划调度内核；摊销流水复用 `expense`，不新增交易类型。判据：`Installment` 模型**没有** `kind` 列 |
+| [待开发/分期与折旧重构设计.md](待开发/分期与折旧重构设计.md) | 设计稿 · **未实施** | 分期与折旧拆成两个可关停模块（`installment` / `depreciation`），共用核心层的计划调度内核；摊销流水复用 `expense`，不新增交易类型。**v4.1（2026-09-21）**：新增 **§2.5「与本次重构有交集的项目设定速查」**（A 架构与依赖 / B 接口与热切换 / C 数据与迁移 / D 前端 / E 计数与流程，逐条带 `file:line`）；并据其补上 §9.1 漏掉的 `routers/meta.py` 一行、修正 4 处行号与文件归属漂移（`models.py:412-415`、`NATURES` 实为 `app/domain/catalog.py`、`ACCOUNT_TYPES` 现 7 项、§3.5.1 是失效引用）。判据：`Installment` 模型**没有** `kind` 列 |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
 | [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) | 设计稿 · **未实施** | 老库（per-user 表的 `user_id` 全为 `NULL`）如何归属到一个 default user。判据：`grep -rn "default_user\|migrate_to_multi_user" app/` **零命中**，且 `main.py::_bootstrap` 不做任何 `user_id` 回填 |
 
