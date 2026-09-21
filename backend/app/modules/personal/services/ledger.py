@@ -20,7 +20,7 @@ from ....services import serializers as S
 from ....services import closing as closing_service
 from ....services import fx as fx_service
 from ..domain import reconciliation as recon_domain
-from ..domain.installments import summary
+from ....domain.plans import summary
 from .state import installment_detail_out
 
 

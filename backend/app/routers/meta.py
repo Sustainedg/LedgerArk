@@ -18,7 +18,7 @@ from ..modules.investment.domain.returns import DEFAULT_RETURN_METHOD, RETURN_ME
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
 from ..modules.personal.domain import catalog as personal_catalog
-from ..modules.personal.domain.installments import INTERVAL_LABELS
+from ..domain.plans import INTERVAL_LABELS
 from ..repositories.repos import Repositories
 from ..services import fx as fx_service
 from ..services.state import STATE_VERSION

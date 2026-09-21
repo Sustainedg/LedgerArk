@@ -28,7 +28,8 @@ from ....services import positions as positions_service
 from ....services import serializers as S
 from ..domain import analytics
 from ..domain import reconciliation as recon_domain
-from ..domain.installments import due_soon, summary as installment_summary
+from ....services.plans import due_soon
+from ....domain.plans import summary as installment_summary
 
 
 def _rate_map(repos: Repositories):

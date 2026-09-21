@@ -22,7 +22,7 @@ from ..domain.catalog import (
     LEGACY_CATEGORY_IDS,
     nature_for_type,
 )
-from ..domain.installments import fee_rate_from_percent
+from ....domain.plans import fee_rate_from_percent
 
 #: 示例流水
 SEED_TRANSACTIONS: list[dict] = [
