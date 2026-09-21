@@ -67,7 +67,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [待开发/分期功能重构设计.md](待开发/分期功能重构设计.md) | 设计稿 · **未实施** | 分期引入 `kind`（摊销 / 折旧语义）的重构方案。判据：`Installment` 模型**没有** `kind` 列 |
+| [待开发/分期与折旧重构设计.md](待开发/分期与折旧重构设计.md) | 设计稿 · **未实施** | 分期与折旧拆成两个可关停模块（`installment` / `depreciation`），共用核心层的计划调度内核；摊销流水复用 `expense`，不新增交易类型。判据：`Installment` 模型**没有** `kind` 列 |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
 | [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) | 设计稿 · **未实施** | 老库（per-user 表的 `user_id` 全为 `NULL`）如何归属到一个 default user。判据：`grep -rn "default_user\|migrate_to_multi_user" app/` **零命中**，且 `main.py::_bootstrap` 不做任何 `user_id` 回填 |
 
