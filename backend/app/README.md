@@ -17,21 +17,25 @@ app/
 ├── schemas/           # ⑥ 契约层：请求体校验
 ├── routers/           # ⑦ 接口层：HTTP 路由
 └── modules/           # ⑧ 功能模块层（场景专属，依赖单向指向核心层）
-    ├── personal/      # 个人记账模块（分期、对账、统计、分类树）
+    ├── personal/      # 个人记账模块（对账、统计、分类树）
     │   ├── README.md  # 本层职责边界 / 文件清单 / 常见改动
-    │   ├── domain/    # 个人专属纯函数（analytics、installments、reconciliation、catalog）
+    │   ├── domain/    # 个人专属纯函数（analytics、reconciliation、catalog）
     │   └── services/  # 个人专属服务（ledger、state、seed）
-    └── investment/    # 投资模块（**可关停**：`config.yaml` 的 `modules.investment`）
-        ├── README.md  # 范围判定 / 恒等式 / 四道闸关停演练
-        ├── domain/    # scope（范围派生）、returns（资金流分类 + 收益率）
-        └── services/  # state（投资读模型汇总）
+    ├── investment/    # 投资模块（**可关停**：`config.yaml` 的 `modules.investment`）
+    │   ├── README.md  # 范围判定 / 恒等式 / 四道闸关停演练
+    │   ├── domain/    # scope（范围派生）、returns（资金流分类 + 收益率）
+    │   └── services/  # state（投资读模型汇总）
+    ├── installment/   # 分期付款模块（**可关停**：`modules.installment`）
+    │   └── （空壳：路由在 `routers/installment.py`，算法下沉到 `domain/plans.py`，CRUD 仍在 personal）
+    └── depreciation/  # 折旧摊销模块（**可关停**：`modules.depreciation`）
+        └── （空壳：路由在 `routers/depreciation.py`，提计提在 personal 服务）
 ```
 
-> **个人模块没有自己的 `routers/`。** 分期 / 对账 / 统计的路由都在核心 `app/routers/`
-> （`installments.py` / `reconciliations.py` / `settings_stats.py`），由本文件统一挂载。
-> 这里曾存在一个只含 0 字节 `__init__.py` 的空 `modules/personal/routers/`，已删除 ——
-> 一个没有任何内容的包只会让人以为「这里本该有东西」。
-> 将来要真做「模块自带路由」，请连 `main.py` 的挂载方式一起改。
+> **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
+> 分期 / 折旧作为**可关停功能模块**，路由文件是 `routers/installment.py` 与
+> `routers/depreciation.py`，但它们是**模块路由**、经 `module_runtime` 注册（见下方装配片段），
+> 不在核心路由元组里。`modules/installment/` 与 `modules/depreciation/` 目前是**空壳**
+> （只有 `__init__.py`），实际逻辑仍在 personal 服务层 —— 这是分期重构的过渡状态。
 >
 > 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md) 与
 > [modules/investment/README.md](modules/investment/README.md)。
@@ -60,10 +64,20 @@ app/
 `main.py` 显式列出所有要挂载的 router，新增文件不会自动生效：
 
 ```python
-for router_module in (meta, state, accounts, transactions, installments,
+for router_module in (meta, state, accounts, transactions,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth):
+                      positions, auth, users):
     app.include_router(router_module.router)
+
+# 功能模块（**可关停**）：经 module_runtime 注册，开关在 config.yaml 的 modules 段
+module_runtime.bind(app, {
+    "investment": investment.router,
+    "installment": installment.router,
+    "depreciation": depreciation.router,
+})
+for _module_id in module_ids():
+    if modules_enabled(_module_id):
+        module_runtime.enable(_module_id)
 
 # taxonomy.py 导出 5 个独立 router，没有 router 变量，需逐个挂
 for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,

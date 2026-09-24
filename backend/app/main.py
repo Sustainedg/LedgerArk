@@ -153,8 +153,9 @@ for router_module in (meta, state, accounts, transactions,
 #    早一步会数错「核心路由条数」，晚一步模块路由就排到 ``app.mount("/")``
 #    后面去了（根路径的静态托管会把后注册的路径全吞掉，而且只在「关掉再打开」
 #    的序列下复现）。细节见 modules_runtime 的模块文档。
-# ⚠️ 代价是**接口计数有了「开关态依赖」**：关停态比开启态少两条（64→62 / 91→89，
-#    ``/api/investment`` 那两条路径整段消失）。所以 ``tests/check_doc_counts.py``
+# ⚠️ 代价是**接口计数有了「开关态依赖」**：关停任一功能模块都会让对应路径从
+#    运行期路由表里整段消失（如关停投资那两条路径：开启态 72 / 103 → 关停态 70 / 101）。
+#    所以 ``tests/check_doc_counts.py``
 #    的接口断言**固定按开启态跑**，关着模块跑它必然红 —— 那是环境问题，不是代码问题。
 #    热切换只改运行期，启动形态仍由配置决定，所以这条断言不受影响。
 module_runtime.bind(app, {
@@ -192,7 +193,7 @@ def api_root() -> dict:
 # ⚠️ 下面两条 PWA 路由必须注册在 `app.mount("/")` **之前**：Starlette 按注册顺序
 # 匹配路由，挂在根上的 StaticFiles 会把后注册的路径一并吞掉。
 # 两者都 `include_in_schema=False` —— 它们不是接口，也不该让
-# `routers/README.md` 里那个「接口总览（路径 64 条 / 操作 91 个）」的实测值漂移。
+# `routers/README.md` 里那个「接口总览（路径 72 条 / 操作 103 个）」的实测值漂移。
 if settings.serve_static and settings.frontend_dir.exists():
     mimetypes.add_type("application/manifest+json", ".webmanifest")
 

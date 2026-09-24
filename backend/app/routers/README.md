@@ -28,7 +28,8 @@
 | `state.py` | `router` | `/api/state` · state |
 | `accounts.py` | `router` | `/api/accounts` · accounts |
 | `transactions.py` | `router` | `/api/transactions` · transactions |
-| `installments.py` | `router` | `/api/installments` · installments |
+| `installment.py` | `router` | `/api/installments` · installments（**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
+| `depreciation.py` | `router` | `/api/depreciations` · depreciations（**可关停** —— `config.yaml` 的 `modules.depreciation`） |
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
 | `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies` / `instrument_kinds`**（5 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies`、`/api/instrument-kinds` |
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
@@ -47,11 +48,11 @@
 
 ---
 
-## 接口总览（路径 68 条 / 操作 96 个）
+## 接口总览（路径 72 条 / 操作 103 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-19，实测 68 / 96**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-09-21，实测 72 / 103**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -61,12 +62,16 @@
 > `/api/auth/register`、`/api/auth/login`、`/api/auth/me` GET + PUT）——「多用户」落地；
 > 64 / 91 → 68 / 96 是**用户管理 + 头像**：`users.py` 的 4 条路径 / 4 个操作
 > （`GET` + `POST /api/users`、`PATCH /api/users/{id}/status`、`DELETE /api/users/{id}`）
-> ＋ `POST /api/auth/avatar` 1 条路径 / 1 个操作）。
+> ＋ `POST /api/auth/avatar` 1 条路径 / 1 个操作）；
+> 68 / 96 → 72 / 103 是**折旧模块**：`depreciation.py` 的 4 条路径 / 7 个操作
+> （`GET` + `POST /api/depreciations`、`GET` / `PATCH` / `DELETE /api/depreciations/{id}`、
+> `POST /api/depreciations/{id}/accrue`、`POST /api/depreciations/{id}/toggle`）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
-> ⚠️ **这两个数是「全模块开启态」**：`modules.investment=false` 时投资模块的**两条**路径
-> （`/api/investment` 与它的 `/returns/series` 子路径）会从运行期路由表里整段摘掉，
-> 实测会得到 66 / 94。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> ⚠️ **这两个数是「全模块开启态」**：三个功能模块（投资 / 分期 / 折旧）任一关停都会让
+> 对应路径从运行期路由表里整段摘掉。关停**投资**（2 条路径 / 2 个操作）实测得到 70 / 101，
+> 关停**分期**（5 条 / 8 个操作）得到 67 / 95，关停**折旧**（4 条 / 7 个操作）得到 68 / 96，
+> 三个全关得到 61 / 86。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 > 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
 > `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
@@ -188,6 +193,21 @@
 | POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；`PayPeriodIn` **内联定义在 `routers/installments.py`**，未进 `schemas`） |
 | POST | `/api/installments/{id}/settle` | 一次性结清 |
 | POST | `/api/installments/{id}/toggle` | 切换 active / done |
+
+### depreciations · 折旧摊销
+
+> 与 `installments` 共用同一张 `installments` 表（`kind="depreciation"` 区分），
+> 摊销**不影响现金流**，计提（`accrue`）生成「费用 ↔ 累计摊销」凭证、复用 `expense` 类型，
+> 不新增交易类型。计划算法在核心层 `domain/plans.py`（`schedule`），服务侧 `services/plans.py`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/depreciations` | 折旧计划列表（`kind="depreciation"`，含计提计划与汇总） |
+| GET | `/api/depreciations/{id}` | 详情 |
+| POST | `/api/depreciations` | 新增（201，`kind` 强制 `depreciation`） |
+| PATCH / DELETE | `/api/depreciations/{id}` | 修改 / 删除（已计提流水保留） |
+| POST | `/api/depreciations/{id}/accrue` | 计提一期（入参 `{period}`） |
+| POST | `/api/depreciations/{id}/toggle` | 切换进行中 / 已提完 |
 
 ### reconciliations · 对账
 

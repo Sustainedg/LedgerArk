@@ -1,7 +1,7 @@
 # 功能模块层 · modules/personal
 
 > **个人记账场景的功能模块**：只放「个人消费记账」这一种账本才有语义的东西 ——
-> 分期计划、账单周期对账、消费统计、个人目录（账户类型 / 分类树 / 交易类型）。
+> 分期记账、账单周期对账、消费统计、个人目录（账户类型 / 分类树 / 交易类型）。
 >
 > 核心层（`app/{core,db,domain,repositories,services,schemas}`）**不认识**这个包，
 > 依赖方向严格单向：`modules/personal/ → core`。反向依赖由 import-linter 锁死，
@@ -20,11 +20,10 @@
 modules/personal/
 ├── domain/          # 纯函数，零 IO（与核心层 domain/ 同规格：可独立单测）
 │   ├── analytics.py        消费统计聚合（月度趋势 / 分类占比 / 排行 / 账户与币种结构）
-│   ├── installments.py     分期计划推算（等额均摊、尾期兜底、临期提醒）
 │   ├── reconciliation.py   账单周期对账（区间内收支口径 + 逐笔清单）
 │   └── catalog.py          个人侧静态目录：账户类型 / 分类树 / 交易类型 / 根科目
 └── services/        # 编排，可依赖核心层 services/
-    ├── ledger.py           个人**写**操作：对账记录、分期计划
+    ├── ledger.py           个人**写**操作：对账记录、分期 / 折旧记账
     ├── state.py            个人**读**操作：对账面板、仪表盘、统计页、分期明细、流水列表
     └── seed.py             个人侧播种：示例流水 / 分期 / 对账 + 个人目录幂等修补
 ```
@@ -36,10 +35,9 @@ modules/personal/
 | 文件 | 分工 | 关键符号 |
 | --- | --- | --- |
 | `domain/analytics.py` | 统计聚合（原先全在前端 `renderMonthlyBars` / `renderCategoryDonut` 里算，按「业务逻辑全量下沉」收到这里） | `summarize`（**收支口径的唯一入口**，带 `exclude_transfer`）、`monthly_trend`、`category_breakdown`、`ranked_breakdown`、`group_structure`、`currency_distribution`、`account_structure`、`base_amount`、`month_key` / `shift_month` |
-| `domain/installments.py` | 分期计划推算 | `schedule`（各期之和**严格等于**总额：尾期用「总额 − 已分摊」兜底）、`summary`、`due_soon`、`fee_rate_from_percent`、`MONTHLY` / `BIWEEKLY` / `QUARTERLY` |
 | `domain/reconciliation.py` | 账单周期对账的**区间读取口径** | `cycle_rows`（周期内该账户的逐笔清单）、`cycle_flows`（区间收支汇总）、`touches_account`。**三条必须记住的口径**：①只算收入/支出，**不算转账与换币**（与 `summarize(exclude_transfer=True)` 同源）；②金额只取该账户自己那条腿、**用账户币种**，所以这里不需要也不该拿 `rate_micro`；③余额方向沿用 `domain.balances.compute_balances_minor` |
 | `domain/catalog.py` | 个人侧静态枚举与展示预设 | `ACCOUNT_TYPES`、`CATEGORY_TREE`、`TRANSACTION_TYPES`、`nature_for_type`（账户类型 → 收支性质）。**核心层 `domain/catalog.py` 不含任何业务类型枚举** —— 它只放跨账本通用的常量（标的类型、持仓标记、根科目、系统科目） |
-| `services/ledger.py` | 个人**写**操作 | 对账：`create_reconciliation` / `update_reconciliation` / `delete_reconciliation` / **`complete_reconciliation`**（勾选即真相，**幂等**）/ `adjust_reconciliation`；分期：`create_installment` / `update_installment` / `delete_installment` / `pay_installment_period` / `settle_installment` / `toggle_installment_status` / `installment_with_summary`；内部 `_require` / `_default_category` / `_ensure_currency` / `_rebuild_journal` |
+| `services/ledger.py` | 个人**写**操作 | 对账：`create_reconciliation` / `update_reconciliation` / `delete_reconciliation` / **`complete_reconciliation`**（勾选即真相，**幂等**）/ `adjust_reconciliation`；分期：`create_installment` / `update_installment` / `delete_installment` / `pay_installment_period` / `settle_installment` / `toggle_installment_status` / `installment_with_summary`；折旧：`accrue_depreciation_period` / `toggle_depreciation_status`（摊销复用 `expense`，不新增交易类型）；内部 `_require` / `_default_category` / `_ensure_currency` / `_rebuild_journal` |
 | `services/state.py` | 个人**读**操作 | `build_recon_board`（账户对账页：周期 + 收支汇总 + 期初/期末余额 + 逐笔清单 + 本期对账记录，一次给全）、**`build_account_overview`**（账户详情页：一次取齐整户画像 —— 资产构成 + 本期账单 + 最近流水 + 对账记录；钱包按**整户**取数，传母账户 id 得到全部币种科目的合计）、**`build_asset_groups`**（把「现金行 + 持仓行」按**资产类型**归组成 `assetGroups`，每类带小计与占比）、**`asset_type_of`**（归组判据：`currency` → 现金，其余按 `instrument_kinds` 的 `code` —— 在 `build_asset_groups` 里**只认类型，不认币种**）、`account_scope` / `_scope_ids` / `_traded_holdings`（钱包「整户」口径：母账户 + 全部币种子科目）、`build_dashboard`（含 `_build_todos`）、`build_stats`（含 `fx` 块）、`build_transaction_page`（经 `_attach_fx` 挂 `fxAmount`）、`build_installment_detail`、`installment_detail_out`、`rate_map` |
 | `services/seed.py` | 个人侧播种 + **幂等修补** | `seed_personal_defaults`、`seed_personal_reference_data`、`seed_personal_category_tree`、`seed_demo_ledger`、`_has_real_ledger`（**只在库真的为空时**才灌示例，避免把用户账本冲掉） |
 
@@ -64,8 +62,8 @@ modules/personal/services/  →  core/{services,repositories,domain,db,core}
 - ❌ 在本模块里直接 `session.execute()` 写 SQL（走仓储层）
 
 > **路由去哪了？** 个人模块**没有**自己的 `routers/` 子包 —— 分期、对账、统计的路由都在
-> 核心 `app/routers/` 里（`installments.py` / `reconciliations.py` / `settings_stats.py`），
-> 由 `main.py` 统一挂载。
+> 核心 `app/routers/` 里（`reconciliations.py` / `settings_stats.py`）；分期与折旧是**可关停模块路由**
+> （`installment.py` / `depreciation.py`），经 `module_runtime` 注册而非核心元组挂载。
 > 这里曾经存在一个只含 0 字节 `__init__.py` 的空 `routers/` 目录，已删除：
 > 一个没有任何内容的包会让人以为「这里本该有东西」，而出处却无从查起。
 > 将来若真要搬迁成「模块自带路由」，请连同 `main.py` 的挂载方式一起改，并同步本节。

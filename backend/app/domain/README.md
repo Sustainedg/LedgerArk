@@ -12,7 +12,7 @@
 - 金额与汇率的精确换算、格式化
 - 余额、净资产、账户符号规则
 - 账单周期推算与周期内对账清单 / 收支汇总
-- 分期还款计划推算
+- 分期 / 摊销的期间推算（`plans.py`）
 - 统计聚合（月度趋势、分类占比、排行、结构分布）
 - 复式记账分录生成（借贷方向、交易日中间价点差口径的汇兑损益演算）
 - **持仓成本结转**（卖出时按成本价反推已实现投资损益）
@@ -36,12 +36,13 @@
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`SUMMARY_VERBS`、`base_minor`、`balance_direction`、`quantity_text`、`entry_summary`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 与 `kind_units` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入。**凭证摘要的唯一出口** `entry_summary`：备注优先，没填就按业务形态生成（`买入 1000 股 贵州茅台` / `转账 A → B` / 收支退回分类名）—— 摘要为空在会计上不合格，而买卖自带全部信息 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
+| **`plans.py`** | **`schedule`**（各期之和**严格等于**总额：尾期用「总额 − 已分摊」兜底）、`_add_periods`、`MONTHLY` / `BIWEEKLY` / `QUARTERLY`、`INTERVAL_LABELS` | **按期间循环记账的纯算法内核**：分期付款与折旧摊销共用「按期间排期 + 均摊推算」，算法与业务类型无关 —— 原 `modules/personal/domain/installments.py` 的 `schedule` 下沉到这里 |
 | `__init__.py` | — | 层说明 |
 
-> **已迁移到 `modules/personal/domain/` 的文件**：
-> - `installments.py` → `modules/personal/domain/installments.py`（分期计划，个人消费场景特有）
+> **已迁移的文件**：
 > - `reconciliation.py` → `modules/personal/domain/reconciliation.py`（账单周期对账，个人消费场景特有）
 > - `analytics.py` → `modules/personal/domain/analytics.py`（统计聚合，个人消费分析维度）
+> - `installments.py` → 已下沉为**本层的 `plans.py`**（分期 / 折旧共用的期间推算内核，业务无关故留在核心层）
 
 ---
 
@@ -120,7 +121,7 @@
 `make_date(year, month0, day)` 收 **0-based 月份**，越界自动归一化（`month0=12` → 次年 1 月，
 `month0=-1` → 上年 12 月），并把 `day` 夹到该月最后一天（`clamp_day` / `days_in_month`）。
 
-域内所有「加减 N 个月」都必须走它：`installments.py` 的分期推进、
+域内所有「加减 N 个月」都必须走它：`plans.py` 的期间推进、
 `closing.py::period_bounds`（`make_date(y, m, 1) - 1 天` 直接拿到月末，不必再分叉 12 月）。
 之前这两处各有一份自己的月份加法（一份私有函数 + 一份内联的 `calendar.monthrange`），
 已全部收敛。
@@ -143,7 +144,7 @@
 > 核对结果（哪几笔打了勾）**不在这一层**：它落在 `transactions.reconciled_at`，
 > 由 `services/ledger.complete_reconciliation` 写。域层保持无状态。
 
-### 分期计划（`installments.py`）
+### 分期计划（`plans.py`）
 
 把总额（含手续费）按 `periods` 均摊，**尾期用「总额 − 已分摊」兜底**，
 保证各期之和严格等于总额，不会因四舍五入丢分。
