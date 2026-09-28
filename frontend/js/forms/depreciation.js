@@ -7,7 +7,7 @@ import { todayStr } from '../core/format.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
-import { DB, DEPRS, accById, NON_FUNDING_ASSET_TYPES, isContraAcc } from '../core/store.js';
+import { DB, DEPRS, META, accById, NON_FUNDING_ASSET_TYPES, isContraAcc } from '../core/store.js';
 import {
     firstCategory,
     optContraAccounts,
