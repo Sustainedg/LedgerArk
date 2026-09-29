@@ -16,6 +16,7 @@ import { DB, ROUTE_HASH, setMETA, setROUTE_HASH } from './core/store.js';
 import { applyTheme } from './core/theme.js';
 import { openTxForm } from './forms/tx-form.js';
 import { render, renderShell } from './registry.js';
+import { initGlobalChat } from './views/ai_panel/global-chat.js';
 /* 副作用导入：全站唯一的 click 委托挂在这里，没有别的模块引用它 */
 import './actions.js';
 
@@ -143,6 +144,7 @@ export async function init() {
 
     renderShell();
     watchLogout();
+    initGlobalChat();
     await requestRender();
   } catch (err) {
     /* 401 = token 失效，清除并检测是否需要初始化 */

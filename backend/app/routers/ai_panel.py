@@ -226,6 +226,12 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
             "reply": f"AI 服务暂时不可用：{e}",
             "widgets": [],
         }
+    except Exception as e:
+        log.warning("LLM 调用异常: %s: %s", type(e).__name__, e)
+        return {
+            "reply": f"AI 服务连接失败：{type(e).__name__}",
+            "widgets": [],
+        }
 
     parsed = parse_llm_json(raw)
     if not parsed:

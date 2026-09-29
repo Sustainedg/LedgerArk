@@ -26,6 +26,10 @@ export function initGrid(layout, widgets) {
     return;
   }
 
+  GridStack.renderCB = (el, w) => {
+    if (el && w?.content) el.innerHTML = w.content;
+  };
+
   grid = GridStack.init({
     column: 12,
     cellHeight: 80,
@@ -60,7 +64,7 @@ function addWidgetToGrid(item) {
     <div class="widget-body">${widgetHtml}</div>
   `;
 
-  grid.addWidget({
+  const gridItem = grid.addWidget({
     id: item.id,
     x: item.x,
     y: item.y,
@@ -69,13 +73,15 @@ function addWidgetToGrid(item) {
     content: el.outerHTML,
   });
 
-  const removeBtn = el.querySelector('.widget-remove');
-  if (removeBtn) {
-    removeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const wid = removeBtn.dataset.wid;
-      removeWidget(wid);
-    });
+  if (gridItem) {
+    const removeBtn = gridItem.querySelector('.widget-remove');
+    if (removeBtn) {
+      removeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wid = removeBtn.dataset.wid;
+        removeWidget(wid);
+      });
+    }
   }
 }
 
@@ -97,8 +103,12 @@ export function addWidget(widget) {
   layoutData.push(item);
   widgetData.push(widget);
 
-  addWidgetToGrid(item);
-  saveLayout();
+  if (grid) {
+    addWidgetToGrid(item);
+    saveLayout();
+  } else {
+    saveLayoutData();
+  }
 }
 
 export function removeWidget(wid) {
@@ -143,6 +153,10 @@ async function saveLayout() {
     };
   });
 
+  await saveLayoutData();
+}
+
+async function saveLayoutData() {
   try {
     await API.aiPanelSaveLayout({
       layout: layoutData,
