@@ -61,11 +61,6 @@ export const SETTINGS_TABS = [
   { t: 'appearance', lbl: '外观', grp: 'config' },
   { t: 'currency', lbl: '币种与汇率', grp: 'config' },
   { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
-  /* 投资范围：选哪些分组进投资模块。**模块关停时这个标签不出现** ——
-     关了还留一个改不了任何东西的标签，只会让人以为配置丢了。 */
-  { t: 'investment', lbl: '投资', grp: 'config', module: 'investment' },
-  /* AI 分析面板设置：模块关停时这个标签不出现。 */
-  { t: 'ai_panel', lbl: 'AI 分析', grp: 'config', module: 'ai_panel' },
   { t: 'storage', lbl: '存储与数据', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
   { t: 'closing', lbl: '月末结账', grp: 'ledger' },
@@ -82,7 +77,7 @@ export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).
  * 里找不到 `database` ⇒ 回退第一个标签），表现为「收藏突然跳到了别的页面」，
  * 而代码里没有任何报错。与 `VIEW_ALIASES` 是同一套做法。
  */
-export const TAB_ALIASES = { data: 'storage', database: 'storage' };
+export const TAB_ALIASES = { data: 'storage', database: 'storage', investment: 'modules', ai_panel: 'modules' };
 
 /** 把可能是旧名字的设置标签归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
 export const canonicalTab = t =>

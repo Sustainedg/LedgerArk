@@ -73,9 +73,7 @@ function guidanceHTML(d) {
         投资页只统计<b>设置里选中的分组</b>下的账户，以及经由这些账户买入的标的。
         选好之后，持仓、现金、收益率与损益会一并出现在这里。
       </div>
-      <!-- 真链接而不是 data-act：设置页那个标签本来就有自己的 URL（#/settings/investment），
-           点它等于导航过去，不需要任何 JS 处理函数，也就不必在动作表里占一项。 -->
-      <a class="btn primary" href="#/settings/investment" id="invest-go-settings">去设置 · 选择分组</a>
+      <a class="btn primary" href="#/settings/modules" id="invest-go-settings">去设置 · 选择分组</a>
       ${groups.length ? '' : `<div class="muted small" style="margin-top:12px">
         你还没有建过分组 —— 也可以直接到「账户」页给账户分组。</div>`}
     </div>

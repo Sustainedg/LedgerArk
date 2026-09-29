@@ -17,8 +17,16 @@
  *   ② 侧栏不渲染入口；③ 路由 guard 回退总览；④ 设置标签一并消失。
  * 前三道由 meta / registry 负责，第④道由 `settings/index.js` 的 visibleTabs 负责。
  * ============================================================ */
-import { escapeHtml } from '../../core/dom.js';
+import { $, escapeHtml } from '../../core/dom.js';
+import { openModal } from '../../core/modal.js';
 import { MODULES } from '../../core/store.js';
+import { mountSetInvestment } from '../../views/investment/settings.js';
+import { mountSetAiPanel } from '../../views/settings/ai_panel.js';
+
+const MODULE_SETTINGS = {
+  investment: { label: '投资设置', mount: mountSetInvestment },
+  ai_panel: { label: 'AI 分析设置', mount: mountSetAiPanel },
+};
 
 /**
  * 单个模块的卡片。
@@ -56,6 +64,7 @@ function moduleHTML(m) {
     </div>
     <div class="db-opt-act">
       ${m.running && m.entry ? `<a class="btn sm" href="${m.entry}">前往</a>` : ''}
+      ${m.running && MODULE_SETTINGS[m.id] ? `<button class="iconbtn" data-act="module-settings" data-module="${m.id}" title="${MODULE_SETTINGS[m.id].label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>` : ''}
       ${btn}
     </div>
   </div>`;
@@ -91,4 +100,21 @@ export function mountSetModules(body) {
       </div>
     </div>
   `;
+
+  body.querySelectorAll('[data-act="module-settings"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mid = btn.dataset.module;
+      const cfg = MODULE_SETTINGS[mid];
+      if (!cfg) return;
+      openModal({
+        title: cfg.label,
+        large: true,
+        body: '<div id="module-settings-body"></div>',
+        onMount: (scope) => {
+          const modalBody = $('#module-settings-body', scope);
+          if (modalBody) cfg.mount(modalBody);
+        },
+      });
+    });
+  });
 }

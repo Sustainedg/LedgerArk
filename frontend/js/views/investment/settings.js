@@ -153,8 +153,7 @@ async function saveReturnMethod(method) {
 /** 三个按钮的动作（在 actions.js 里登记）。 */
 
 export async function actInvestSaveGroups() {
-  const body = $('#set-body');
-  await save(collect(body || document));
+  await save(collect(document));
 }
 
 export async function actInvestClearGroups() {
