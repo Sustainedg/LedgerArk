@@ -529,7 +529,7 @@ def static_checks() -> None:
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))
-    backend_proc = chrome_proc = None
+    backend_proc = chrome_proc = log = None
     base = args.base.rstrip("/")
     try:
         if not args.base:
@@ -608,7 +608,7 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 7 项（设置已移出主菜单）", first["nav"] == 7, f"实际 {first['nav']}")
+            check("主菜单渲染出 9 项（设置已移出主菜单）", first["nav"] == 9, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」",
                   first["navBottom"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottom']} 项 / 「{first['navBottomLbl']}」")
@@ -624,7 +624,8 @@ async def run(args) -> None:
             default_order = navs[:]
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
-                                    "installments", "stats"], str(default_order))
+                                    "installments", "depreciations", "ai_panel", "stats"],
+                  str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
             after = await nav_ids(cdp)
@@ -1571,6 +1572,11 @@ async def run(args) -> None:
                 except Exception:  # noqa: BLE001
                     off_proc.kill()
                 off_log.close()
+                # 关停态实例的临时目录也要收 —— 主实例的 `tmp` 在函数末尾的 finally 里删，
+                # 但 `off_tmp` 是这里自己 mkdtemp 出来的，漏掉它就变成「每跑一次漏一个」。
+                # 2026-09-29 实测：本机已攒了 19 个 `ledger-fe-off-*`（跑过一次 6b 就一个）。
+                if not args.keep:
+                    shutil.rmtree(off_tmp, ignore_errors=True)
                 # ⚠️ 必须把页面**导回主实例的 origin**：端口不同就是不同 origin，
                 # §7 的 Service Worker 会注册到关停态那个 origin 上，
                 # 「作用域覆盖整站」就会拿 off_base 的作用域去比 base 而失败。
@@ -1820,10 +1826,25 @@ async def run(args) -> None:
                     proc.wait(timeout=8)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+        # ⚠️ Windows 上「带打开句柄的文件删不掉」。`backend.log` 的句柄由本函数持有
+        # （自起模式，:538 那个 open），不先关掉，下面的 `rmtree` 会**静默**留下一个
+        # 「只含 backend.log」的空壳目录 —— `ignore_errors=True` 把失败咽了，
+        # 外观和「跑完就清干净了」一模一样。
+        # 2026-09-29 实测：本机攒了 57 个这种空壳（每个 32 KB，`chrome/` 都删掉了、只剩日志）。
+        if log:
+            log.close()
         if args.keep:
             print(f"\n  临时目录保留：{tmp}")
         else:
-            shutil.rmtree(tmp, ignore_errors=True)
+            # 进程刚被 kill，句柄释放是异步的：删不掉就重试几次，最后真删不掉要**说出来**，
+            # 别再靠 `ignore_errors` 把失败伪装成成功。
+            for _ in range(4):
+                shutil.rmtree(tmp, ignore_errors=True)
+                if not tmp.exists():
+                    break
+                time.sleep(0.4)
+            if tmp.exists():
+                print(f"\n  ⚠️ 临时目录没删干净（日志句柄仍被占用？）：{tmp}")
 
 
 #: 拖动排序：用原生 DragEvent 手工合成一次「把 src 拖到 tgt 上半 ⇒ 插到 tgt 之前」。

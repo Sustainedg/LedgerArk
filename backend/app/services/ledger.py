@@ -1385,6 +1385,22 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
                 cleaned.append(vid)
         data["nav_order"] = cleaned[:32]
 
+    # AI 面板的 LLM 凭据：**空串归一成 None**，并顺手夹取长度。
+    # 空串在这里确实有语义 —— 它表示「按环境变量来」。归一成 NULL 而不是存一个空串，
+    # 是为了让「没配过」在库里只有一个表示法（NULL），设置页回填 / 回落环境变量
+    # 两条路径都只看这一个值；存空串的话，以后想改内置默认模型时，
+    # 那些「被清空过」的老记录会跟「从没配过」的走不同分支，多一处会漂的判据。
+    # 长度再夹一次（Pydantic 已限过一次）：这是兜住绕过 API 直接调本函数的调用方，
+    # SQLite 不强制 VARCHAR 长度，PostgreSQL 会 —— 属于「上线才炸」的那类。
+    _llm_credits = {
+        "ai_panel_openai_api_key": 200, "ai_panel_openai_model": 64,
+        "ai_panel_openai_base_url": 200, "ai_panel_local_api_key": 200,
+        "ai_panel_local_model": 64, "ai_panel_local_base_url": 200,
+    }
+    for _field, _limit in _llm_credits.items():
+        if _field in data:
+            data[_field] = str(data[_field] or "").strip()[:_limit] or None
+
     row = repos.settings.update(row, data)
     _rebuild_journal(repos)
     return S.settings_out(row)
@@ -1548,6 +1564,14 @@ def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
     repos.closings.clear()
     repos.journal.clear_lines()
     repos.reconciliations.clear()
+    # 🚨 回收站必须**先显式清掉**。`transactions.clear()` 走的是 `scope()`，而
+    # ``TransactionRepository.scope()`` 会追加 `deleted_at IS NULL` ⇒ 光靠它
+    # **一条回收站里的行也删不掉**。实测：软删一笔再调 `/api/state/clear`，
+    # 回收站 `total` 仍是 1（`probe-trash` 还在），而 `/api/state/clear` 的语义是
+    # 「清空全部业务数据」——「清空之后回收站里还挂着旧流水」是自相矛盾的。
+    # 与 `/api/db/purge`（清库）保持同口径：那里的 `removed.transactions` 明确是
+    # 「在用 + 回收站」，即回收站**算账本的一部分**。`purge_trash()` 自带用户作用域。
+    repos.transactions.purge_trash()
     repos.transactions.clear()
     repos.installments.clear()
     repos.session.flush()
@@ -1574,6 +1598,14 @@ def export_state(repos: Repositories) -> dict:
     from .state import build_state
 
     state = build_state(repos)
+    # 备份文件会离开本机（发给人 / 传网盘 / 进 git），**LLM 凭据不跟着走**：
+    # `settings` 段里那 6 个键一律剔掉。导入侧本来也只读 baseCurrency / theme /
+    # accent / navOrder / wallpaper（见 import_state），剔掉不影响导出→导入往返。
+    # ⚠️ 别改成「导出时打码」：带 `sk-***` 的备份导回来会把真 key 覆盖成掩码，
+    # 而掩码是没法再变回 key 的 —— 那是不可逆的静默破坏，比不导出更糟。
+    for _k in ("aiPanelOpenaiApiKey", "aiPanelOpenaiModel", "aiPanelOpenaiBaseUrl",
+               "aiPanelLocalApiKey", "aiPanelLocalModel", "aiPanelLocalBaseUrl"):
+        (state.get("settings") or {}).pop(_k, None)
     state["exportedAt"] = dt.datetime.now().isoformat(timespec="seconds")
     state["format"] = "ledger-json"
     return state

@@ -168,15 +168,22 @@ profit == realized + unrealized + income − expense − gl_fx
 
 ## 关停（这是需求，不是彩蛋）
 
-开关：`config.yaml` 的 `modules.investment`（**启动期读取，改了必须重启**），
-或用环境变量 `LEDGER_MODULES_INVESTMENT=false` 覆盖（优先级：环境变量 > 文件 > 代码默认）。
+「哪些模块开着」有**两个同时被尊重**的入口：
+
+| 入口 | 谁用 | 生效时机 |
+| --- | --- | --- |
+| 设置页 → **模块管理**（`GET` / `PUT /api/modules`） | 最终用户 | **立即**（运行期挂载 / 卸载路由） |
+| `backend/config.yaml` 的 `modules.investment` | 部署者 | **进程启动时**（手改文件后必须重启） |
+
+环境变量 `LEDGER_MODULES_INVESTMENT=false` 优先级最高（环境变量 > 文件 > 代码默认）；
+被它接管时设置页的开关会禁用并说明原因（写了重启后也会被覆盖）。
 缺省 **`True`** —— 老配置文件没有 `modules:` 段时模块照常启用，绝不能让升级把模块弄消失。
 
 四道闸**必须同时落**，缺一道就是「看起来关了、其实还在」的半关停：
 
 | # | 闸 | 位置 |
 | --- | --- | --- |
-| 1 | 后端**不注册**路由（404，不是 500） | `main.py` 里 `if modules_enabled("investment")` |
+| 1 | 后端**不注册**路由（404，不是 500） | `main.py` 的 `module_runtime.bind(...)` 白名单 + `if modules_enabled("investment")`；运行期由 `core/modules_runtime.py` 摘除 / 插回 |
 | 2 | 侧栏菜单**不渲染** | 前端 `catalog.js` 的 `VIEWS`（`meta.modules.investment` 为假时过滤） |
 | 3 | 路由 `guard` + `fallback`（老收藏不白屏） | `registry.js` 的 `VIEW_RENDERERS` |
 | 4 | 设置页**不出现**「投资」标签 | `SETTINGS_TABS` |
@@ -207,7 +214,7 @@ LEDGER_DB_URL="sqlite+pysqlite:///$D" python -u run.py --port 8881
 curl -o /dev/null -w '%{http_code}\n' localhost:8881/api/investment     # 200
 ```
 
-> ⚠️ 关停态下 `/openapi.json` 少**两条**路径（59 → 57），所以 `check_doc_counts` 的
+> ⚠️ 关停态下 `/openapi.json` 少**两条**路径（75 → 73），所以 `check_doc_counts` 的
 > 接口计数**固定按开启态断言**。别为了让它好过而把路由改成恒定注册 ——
 > 那是牺牲需求语义换脚本方便。
 
@@ -220,4 +227,4 @@ curl -o /dev/null -w '%{http_code}\n' localhost:8881/api/investment     # 200
 | 加一个子标签 | 后端 `services/state.py` 加一块（能复用 `_window_rows` 就别自己回放估值）；前端 `views/investment/*.js` 加一个文件 + `INVESTMENT_TABS`（**会让「前端 js 模块数」漂移**，见 `check_doc_counts`） |
 | 改归属规则 | `domain/scope.py` 的 `HOLDING_RULE` —— ⚠️ 见上面「为什么不做成设置项」 |
 | 改「什么算投入」 | `domain/returns.py` 的资金流分类表 —— 改完**恒等式断言会立刻告诉你对不对** |
-| 加一个可关停模块 | `core/config.py` 的 `_DEFAULTS["modules"]` + `config.yaml` + `main.py` 条件注册 + 前端四道闸 |
+| 加一个可关停模块 | `core/config.py::MODULES` 加一张卡（**唯一清单**，`_DEFAULTS["modules"]` / 设置页 / 关停文案都从它长出来）+ `setup.cfg` 的 `modules-no-cross` 列表 + `config.yaml` + `main.py` 的 `module_runtime.bind` + 前端四道闸 |

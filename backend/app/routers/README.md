@@ -39,6 +39,7 @@
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
+| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / `POST /chat` 走 LLM / `PUT` + `DELETE /layout` 存布局；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 
@@ -48,11 +49,11 @@
 
 ---
 
-## 接口总览（路径 72 条 / 操作 103 个）
+## 接口总览（路径 75 条 / 操作 107 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-21，实测 72 / 103**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-09-29，实测 75 / 107**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -65,13 +66,26 @@
 > ＋ `POST /api/auth/avatar` 1 条路径 / 1 个操作）；
 > 68 / 96 → 72 / 103 是**折旧模块**：`depreciation.py` 的 4 条路径 / 7 个操作
 > （`GET` + `POST /api/depreciations`、`GET` / `PATCH` / `DELETE /api/depreciations/{id}`、
-> `POST /api/depreciations/{id}/accrue`、`POST /api/depreciations/{id}/toggle`）。
+> `POST /api/depreciations/{id}/accrue`、`POST /api/depreciations/{id}/toggle`）；
+> 72 / 103 → 75 / 107 是**AI 动态分析面板**：`ai_panel.py` 的 3 条路径 / 4 个操作
+> （`GET /api/ai_panel`、`POST /api/ai_panel/chat`、`PUT /api/ai_panel/layout`、
+> `DELETE /api/ai_panel/layout`）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
-> ⚠️ **这两个数是「全模块开启态」**：三个功能模块（投资 / 分期 / 折旧）任一关停都会让
-> 对应路径从运行期路由表里整段摘掉。关停**投资**（2 条路径 / 2 个操作）实测得到 70 / 101，
-> 关停**分期**（5 条 / 8 个操作）得到 67 / 95，关停**折旧**（4 条 / 7 个操作）得到 68 / 96，
-> 三个全关得到 61 / 86。断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> ⚠️ **这两个数是「全模块开启态」**：**四个**可关停模块（投资 / 分期 / 折旧 / AI 分析）任一关停
+> 都会让对应路径从运行期路由表里整段摘掉。逐组合实测（2026-09-29）：
+>
+> | 关停 | 实测得到 |
+> | --- | --- |
+> | 投资（2 条路径 / 2 个操作） | 73 / 105 |
+> | 分期（5 条 / 8 个） | 70 / 99 |
+> | 折旧（4 条 / 7 个） | 71 / 100 |
+> | AI 分析（3 条 / 4 个） | 72 / 103 |
+> | **四个全关** | 61 / 86 |
+>
+> 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
+> 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（AI 面板落地之前），现在它只在
+> 「关掉 AI 分析」时出现 —— 在**总览位置**看到它就是漂移，别拿这张表把它解释过去。
 > 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
 > `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
@@ -190,7 +204,7 @@
 | GET | `/api/installments/{id}` | 详情 |
 | POST | `/api/installments` | 新增（201） |
 | PATCH / DELETE | `/api/installments/{id}` | 修改 / 删除 |
-| POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；`PayPeriodIn` **内联定义在 `routers/installments.py`**，未进 `schemas`） |
+| POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；模型 `PayPeriodIn` 定义在 `schemas/contracts.py:463`，由 `routers/installment.py` 与 `routers/depreciation.py` 共用） |
 | POST | `/api/installments/{id}/settle` | 一次性结清 |
 | POST | `/api/installments/{id}/toggle` | 切换 active / done |
 
@@ -281,6 +295,26 @@
 | --- | --- | --- |
 | GET | `/api/investment` | 一次取齐 7 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 关停是把这条路由从**运行期路由表**里真摘掉（启动期配置与设置页热切换走同一套，见 `core/modules_runtime.py`），所以 OpenAPI 里也不会出现它 |
 | GET | `/api/investment/returns/series` | **收益率明细表**：`grain=day\|month\|year` × `page` × `size`（默认 50，上限 200），返回 `{grain, page, size, pages, total, start, end, items[]}`。<br>**为什么单独一条路径**：这张表逐日展开有上千行，而**每一行都要独立回放一次组合估值**（`_portfolio_value_at` 按 `up_to` 重算余额 + 取当日汇率），全量算完再切片等于让分页只省渲染、不省数据库。这里**每页只回放 `size + 1` 个日期**，翻页耗时与账本长度无关。<br>`items` 按日期**倒序**（最新在前，与流水页一致）；每一行是 `{date, value, contributed, withdrawn, profit, rate, periodProfit, periodRate}`。<br>`periodProfit = ΔV + ΔW − ΔC` —— **剔掉期间出入金后剩下的本期投资损益**，逐日粒度下就是当日盈亏（不是「两个累计值相减」的同义反复）。<br>`grain` / `page` 越界**夹取**不报错（从「逐日第 30 页」切到「逐年」只剩 1 页时，用户要的是回落而不是白屏）；`size` 超上限才是 422（不封顶等于留一个「一次要回全部明细」的后门）。<br>口径与聚合接口的 `returns` **同源**（共用 `_scope_returns_inputs` / `_portfolio_value_at`），所以表里最新一行的「期末资产 / 累计收益」与页面顶部 KPI 卡片对得上 —— 冒烟与 e2e 都钉了这条。<br>⚠️ **关停时本路径也 404**（随 `modules.investment` 一起从路由表里摘掉） |
+
+### ai_panel · AI 动态分析面板（可关停）
+
+> 🚨 它是**唯一带 `async def` 的路由模块**：`/chat` 要 `await` LLM。
+> 它也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层（`modules/ai_panel`）
+> 不许 import 别的功能模块（`modules-no-cross` 契约），所以「AI 要读个人模块的统计」
+> 这件事做成**协议 + 注入**：`services/intent.py` 只声明需要什么数据，
+> 真正的取数由本文件的 `_PersonalDataResolver` 完成。
+> 完整链路与已知缺口见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/ai_panel` | 面板状态：`{name, layout, widgets, llmProvider}`。布局与组件存在 `settings` 单行表的两个 JSON 列里（不是独立表 —— 一个用户一份面板） |
+| POST | `/api/ai_panel/chat` | **AI 对话**：入参 `{message, context}`（`context.current_widgets` 会进提示词，让 AI 先查重再生成）。返回 `{reply, widgets[]}`。<br>**三条失败路径都不 500**：LLM 调用失败 ⇒ `reply` 里带原因、`widgets` 为空；LLM 输出不是 JSON ⇒ `reply` 提示重试；单个 widget 过不了 `validate_widget` ⇒ **只丢那一个**，其余照常返回。<br>⚠️ 六个 Widget 类型 / 7 个 metric / 12 个 data_source 全是**有限枚举**，AI 不能凭空造类型；但 `data_source` 里有 **7 个还没有 resolver 分支**（返回空数组、不报错）—— 见模块 README 的「已知缺口」 |
+| PUT | `/api/ai_panel/layout` | 保存布局：`{layout[], widgets[]}` |
+| DELETE | `/api/ai_panel/layout` | 清空面板（布局与组件一起清，**不影响**任何账本数据） |
+
+> ⚠️ **关停时这 3 条路径全 404**（随 `modules.ai_panel` 一起从路由表里摘掉）。
+> 关掉之后：侧栏没有入口、`#/ai_panel/**` 回退总览、设置页「AI 分析」标签消失，
+> 但**已保存的布局与六项 LLM 凭据原样保留**。
 
 ### closings · 月末结账
 

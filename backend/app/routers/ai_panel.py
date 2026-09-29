@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..core.deps import get_repos
+from ..db.models import Setting
 from ..modules.ai_panel.domain.prompts import build_chat_prompt
 from ..modules.ai_panel.domain.widget_schema import parse_llm_json, validate_widget
 from ..modules.ai_panel.services.intent import resolve_widget_data
@@ -152,6 +153,37 @@ class _PersonalDataResolver:
 
 
 # ------------------------------------------------------------------
+# LLM 凭据：settings 单行表 → llm 层的显式入参
+# ------------------------------------------------------------------
+#: provider → (api_key 字段, model 字段, base_url 字段)。
+#: **写成显式字面量而不是 f"ai_panel_{provider}_api_key" 拼串**：拼串能让
+#: `grep ai_panel_openai_api_key` 查不到任何东西，改名 / 删列时没人看得见关联。
+LLM_FIELDS: dict[str, tuple[str, str, str]] = {
+    "openai": ("ai_panel_openai_api_key", "ai_panel_openai_model", "ai_panel_openai_base_url"),
+    "local": ("ai_panel_local_api_key", "ai_panel_local_model", "ai_panel_local_base_url"),
+}
+
+
+def llm_options(setting: Setting, provider: str) -> dict[str, Any]:
+    """取出设置页保存的凭据，交给 ``call_llm`` 的三级回落去兜底。
+
+    没配过的项返回 ``None``（列可空）⇒ `llm._resolve` 回落到环境变量与内置默认。
+    ``provider`` 不在表里（用户手改了库 / 以后加了新 provider 但没加字段）时
+    返回全 ``None``：报错交给 ``call_llm`` 抛「未知 LLM provider」，
+    比在这里静默当成 openai 好定位。
+    """
+    fields = LLM_FIELDS.get(provider)
+    if not fields:
+        return {}
+    key_field, model_field, base_field = fields
+    return {
+        "api_key": getattr(setting, key_field, None),
+        "model": getattr(setting, model_field, None),
+        "base_url": getattr(setting, base_field, None),
+    }
+
+
+# ------------------------------------------------------------------
 # 接口
 # ------------------------------------------------------------------
 @router.get("", summary="读取面板状态")
@@ -171,7 +203,7 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
 
     流程：
     1. 构建 prompt（含 current_widgets 去重提示）
-    2. 调用 LLM，获取 JSON 响应
+    2. 调用 LLM（凭据取设置页保存的值，未配的项回落环境变量），获取 JSON 响应
     3. 容错解析（剥离 Markdown 围栏）
     4. 校验 widget schema
     5. 意图解析：填充真实数据
@@ -186,7 +218,8 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
     messages = build_chat_prompt(req.message, current_widgets, panel_name)
 
     try:
-        raw = await call_llm(messages, provider=provider)
+        raw = await call_llm(messages, provider=provider,
+                             **llm_options(s, provider))
     except LLMError as e:
         log.warning("LLM 调用失败: %s", e)
         return {

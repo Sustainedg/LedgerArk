@@ -178,6 +178,28 @@ class Setting(TimestampMixin, Base):
     #: LLM 服务商（openai / local / 其他），默认 openai
     ai_panel_llm_provider: Mapped[str] = mapped_column(String(16), nullable=False, default="openai")
 
+    #: —— LLM 凭据（设置页「AI 分析」标签可写，`modules/ai_panel/services/llm.py` 读）——
+    #:
+    #: **按 provider 分列，不共用一组**：两家的 base_url / 模型名 / 要不要 key 都不一样。
+    #: 共用字段的话，从 OpenAI 切到本地模型时会把 `api.openai.com/v1` 一起带过去 ——
+    #: 现象是「切了 provider 就连不上」，而两边字段单看都对，最难查。
+    #:
+    #: 一律**可空**：`NULL` = 没在设置页配过 ⇒ 回落到 `OPENAI_*` / `LOCAL_LLM_*` 环境变量。
+    #: 空串在服务层被归一成 `NULL`（见 `ledger.update_settings`），所以「清空输入框保存」
+    #: 的语义是「删掉这条设置、重新走环境变量」，而不是「配了一个空值」。
+    ai_panel_openai_api_key: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, default=None)
+    ai_panel_openai_model: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None)
+    ai_panel_openai_base_url: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, default=None)
+    ai_panel_local_api_key: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, default=None)
+    ai_panel_local_model: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None)
+    ai_panel_local_base_url: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, default=None)
+
     @classmethod
     def defaults(cls) -> dict:
         return {
@@ -202,6 +224,14 @@ class Setting(TimestampMixin, Base):
             "ai_panel_layout": None,
             "ai_panel_widgets": None,
             "ai_panel_llm_provider": "openai",
+            # None = 没在设置页配过 ⇒ 走环境变量。**不要**在这里填内置默认值：
+            # 填了就把「用户配过」和「没配过」抹平，以后改默认模型时老库不会跟着变。
+            "ai_panel_openai_api_key": None,
+            "ai_panel_openai_model": None,
+            "ai_panel_openai_base_url": None,
+            "ai_panel_local_api_key": None,
+            "ai_panel_local_model": None,
+            "ai_panel_local_base_url": None,
         }
 
 
@@ -420,7 +450,11 @@ class Transaction(TimestampMixin, Base):
     #: （``services.ledger._resolve_instrument_account``），
     #: 因此改标的类型 / 改名都不会让流水指向一个用户看不见、也改不动的账户。
     instrument: Mapped[str] = mapped_column(String(24), nullable=False, default="")
-    category: Mapped[str] = mapped_column(String(24), nullable=False, default="other")
+    # 🚨 分类列必须与 ``Account.id`` 等宽（32）。「分类 = 账户」之后这里存的就是
+    # 账户主键，而多用户版把主键加域成 ``<base>__u_<uid>``（``exp_food_lunch`` →
+    # 29 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__u_x`
+    # 长 29 > 24，于是「记一笔带分类的支出」被契约层挡下，示例账本自己都走不通。
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
     )
@@ -490,7 +524,11 @@ class Installment(TimestampMixin, Base):
     interval: Mapped[str] = mapped_column(String(12), nullable=False, default="monthly")
     #: 手续费率，缩放 1e6
     fee_rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    category: Mapped[str] = mapped_column(String(24), nullable=False, default="other")
+    # 🚨 分类列必须与 ``Account.id`` 等宽（32）。「分类 = 账户」之后这里存的就是
+    # 账户主键，而多用户版把主键加域成 ``<base>__u_<uid>``（``exp_food_lunch`` →
+    # 29 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__u_x`
+    # 长 29 > 24，于是「记一笔带分类的支出」被契约层挡下，示例账本自己都走不通。
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     #: active | done
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="active")
@@ -551,7 +589,8 @@ class JournalLine(Base):
     #: 该行使用的汇率（微单位 ×1e6）
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
     #: 分类（费用 / 收入明细，透传 transaction.category）
-    category: Mapped[str] = mapped_column(String(24), nullable=True)
+    #: 宽度同 ``Transaction.category``（= ``Account.id`` 宽度），理由见那里。
+    category: Mapped[str] = mapped_column(String(32), nullable=True)
 
     entry: Mapped["JournalEntry"] = relationship(back_populates="lines")
 

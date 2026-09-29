@@ -27,22 +27,29 @@ app/
     │   └── services/  # state（投资读模型汇总）
     ├── installment/   # 分期付款模块（**可关停**：`modules.installment`）
     │   └── （空壳：路由在 `routers/installment.py`，算法下沉到 `domain/plans.py`，CRUD 仍在 personal）
-    └── depreciation/  # 折旧摊销模块（**可关停**：`modules.depreciation`）
-        └── （空壳：路由在 `routers/depreciation.py`，提计提在 personal 服务）
+    ├── depreciation/  # 折旧摊销模块（**可关停**：`modules.depreciation`）
+    │   └── （空壳：路由在 `routers/depreciation.py`，计提实现在 personal 服务）
+    └── ai_panel/      # AI 动态分析面板（**可关停**：`modules.ai_panel`）
+        ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
+        ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
+        └── services/  # intent（意图解析，靠注入取数）、llm（openai / local 两种 provider）
 ```
 
 > **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
-> 分期 / 折旧作为**可关停功能模块**，路由文件是 `routers/installment.py` 与
-> `routers/depreciation.py`，但它们是**模块路由**、经 `module_runtime` 注册（见下方装配片段），
-> 不在核心路由元组里。`modules/installment/` 与 `modules/depreciation/` 目前是**空壳**
-> （只有 `__init__.py`），实际逻辑仍在 personal 服务层 —— 这是分期重构的过渡状态。
+> 四个**可关停功能模块**的路由文件分别是 `routers/{investment,installment,depreciation,ai_panel}.py`，
+> 但它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），**不在核心路由元组里**。
+> `modules/installment/` 与 `modules/depreciation/` 目前是**空壳**（只有 `__init__.py`），
+> 实际逻辑仍在 personal 服务层 —— 这是分期重构的过渡状态（详见
+> [模块化架构.md](../../docs/说明文档/模块化架构.md) §7.4 / §7.5）。
 >
-> 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md) 与
-> [modules/investment/README.md](modules/investment/README.md)。
+> 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md)、
+> [modules/investment/README.md](modules/investment/README.md) 与
+> [modules/ai_panel/README.md](modules/ai_panel/README.md)。
 >
-> ⚠️ 两个功能模块之间**不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
-> 见 [模块化架构.md](../../docs/%E8%AF%B4%E6%98%8E%E6%96%87%E6%A1%A3/%E6%A8%A1%E5%9D%97%E5%8C%96%E6%9E%B6%E6%9E%84.md) §6.2）。
-> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块照常工作，反之亦然。
+> ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
+> 见 [模块化架构.md](../../docs/说明文档/模块化架构.md) §6.2）。
+> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块与 AI 面板照常工作，反之亦然。
+> AI 面板「要读个人模块的统计数据」这个需求就是**靠注入解决**的，不是靠加一条 import 边。
 
 分层模型与依赖方向见 [../../docs/说明文档/后端架构.md](../../docs/说明文档/后端架构.md)。
 
@@ -54,7 +61,7 @@ app/
 
 | 段落 | 内容 |
 | --- | --- |
-| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `_bootstrap(session)`（**启动播种的唯一编排点**：先核心层 `seed_reference_data`，再个人模块 `seed_personal_reference_data`），关闭时释放连接池 |
+| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `_bootstrap(session)`，关闭时释放连接池。⚠️ **`_bootstrap` 启动期只播全局数据**（`seed_instrument_kinds` + 把老库的 `users.is_active` 回填为 `True`）—— **per-user 数据不在启动期播种**。真正的「先核心层 `seed_reference_data`、再个人模块 `seed_personal_reference_data`」那个编排点在**注册路径**：`services/seed.py::seed_user_data(session, user_id)`（放在那里是为了避开 `routers.auth → main` 的循环导入）。逐字代码见 `docs/说明文档/多用户.md` §七 |
 | 中间件 | **`SessionCommitMiddleware`（内层）+ CORS（外层）**。前者把请求级会话的提交从「响应发出之后」提前到「响应体发出之前」，否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据（详见 `core/README.md`） |
 | 错误处理 | `RepositoryError` → JSON（用异常自带的 `status_code`，仓储/服务层的 400/404 直接透出） |
 | 路由装配 | 逐个 `include_router`，最后挂载 `frontend/` 静态资源 |
@@ -70,10 +77,13 @@ for router_module in (meta, state, accounts, transactions,
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）：经 module_runtime 注册，开关在 config.yaml 的 modules 段
+# ⚠️ 四个可关停模块都要在这里登记 —— 漏一个，那个模块的开关就点了没反应
+#    （`core/config.py::MODULES` 有它、前端有菜单，但路由从没被 bind 进去）。
 module_runtime.bind(app, {
     "investment": investment.router,
     "installment": installment.router,
     "depreciation": depreciation.router,
+    "ai_panel": ai_panel.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

@@ -76,10 +76,27 @@ modules:
   # 关掉之后：没有一级菜单入口，`#/investment/**` 回退总览，
   # 设置页的「投资」标签也一并消失。
   investment: true
+  # 分期模块（modules/installment）：分期付款计划 —— 每期还款 / 手续费 /
+  # 下期提醒 / 提前结清。路由在 routers/installment.py，业务实现仍在
+  # modules/personal/ 侧（模块目录目前是空壳，见 docs/说明文档/模块化架构.md §7.4）。
+  # 关掉之后：没有一级菜单入口，`#/installments/**` 回退总览，
+  # 设置页的「分期」标签也一并消失；计划数据与已记账流水全部保留。
+  installment: true
+  # 折旧模块（modules/depreciation）：资产成本分摊 —— 按期计提 / 累计折旧 / 净值。
+  # 路由在 routers/depreciation.py，业务实现同样仍在 modules/personal/ 侧（§7.5）。
+  # 关掉之后：没有一级菜单入口，`#/depreciations/**` 回退总览，
+  # 设置页的「折旧」标签也一并消失；⚠️ 已计提的流水仍是普通支出，
+  # 会继续出现在流水页与支出统计里 —— 它们是已经发生的账，不会因为关掉模块而消失。
+  depreciation: true
   # AI 动态分析面板（modules/ai_panel）：AI 对话生成数据分析组件、拖拽缩放排版。
   # 关掉之后：没有一级菜单入口，`#/ai_panel/**` 回退总览，
   # 设置页的「AI 分析」标签也一并消失。
   ai_panel: true
+
+# 这份清单必须与 `app/core/config.py::MODULES` 的 4 张卡片一一对应
+# （少了哪一项，设置页「模块管理」里就看不见那个开关）。
+# 本节列出的顺序与 MODULES 的声明顺序一致：investment / installment /
+# depreciation / ai_panel。
 
 # ============================================================
 # 认证配置

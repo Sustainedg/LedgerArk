@@ -261,9 +261,23 @@ ai_panel_widgets: Mapped[list | None] = mapped_column(JSON, nullable=True, defau
 ai_panel_llm_provider: Mapped[str] = mapped_column(String(16), nullable=False, default="openai")
 ```
 
+LLM 凭据（设置页可写、`modules/ai_panel/services/llm.py` 读）**按服务商分列**，均可空：
+
+```python
+ai_panel_openai_api_key / _model / _base_url
+ai_panel_local_api_key  / _model / _base_url
+```
+
+- 空串在 `ledger.update_settings` 里归一成 `NULL`，语义是「删掉这条设置、回落环境变量」
+  （三级回落：设置页 → `OPENAI_*` / `LOCAL_LLM_*` 环境变量 → 内置默认）。
+- 分列而不是共用一组：两家要的地址 / 模型 / 要不要 key 都不一样，共用会让
+  「切到本地模型后仍带着 OpenAI 的 base_url」这种错配静默发生。
+- `export_state` 导出备份时会把这几列从 `settings` 段里剔掉 —— 备份文件会离开本机。
+
 设置页内容：
 - **模块名称**：文本输入，默认 "AI 分析"，用户可改为 "我的核心数据" / "销售大屏" 等
 - **LLM 服务商**：下拉选择（OpenAI / 本地模型 / 其他）
+- **API Key / 模型名称 / API 地址**：按当前服务商回填，「保存配置」写回该服务商那一份
 - **清空面板**：清除所有 Widget，回到空白面板
 - **重置布局**：恢复 AI 上次生成的布局
 

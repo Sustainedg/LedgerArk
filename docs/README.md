@@ -33,11 +33,13 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | 文档 | 内容 |
 | --- | --- |
 | [说明文档/模块化架构.md](说明文档/模块化架构.md) | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层）：核心层边界、个人模块边界、类型系统设计、依赖方向防护 |
+| [说明文档/分期与折旧重构设计.md](说明文档/分期与折旧重构设计.md) | 分期与折旧拆成两个可关停模块（`installment` / `depreciation`），共用核心层排期内核；摊销流水复用 `expense`、不新增交易类型。**已实施**（Phase 0–5）；⚠️ 通篇是设计稿文体 —— 按「已完成清单」而不是「待办清单」读 |
 | [说明文档/标的与持仓模型.md](说明文档/标的与持仓模型.md) | 统一标的 / 持仓模型：货币 = 价格为 1 的标的，股票 / 基金 / 债券 / 期货统一管理，成本结转（FIFO/WAvg），持仓视图 |
 | [说明文档/分类与账户统一模型.md](说明文档/分类与账户统一模型.md) | 分类 = 账户（5 类科目：收入/支出/资产/负债/权益）：科目树、余额口径、复式记账、月末结账 |
+| [说明文档/收益率计算方式设计.md](说明文档/收益率计算方式设计.md) | **投资收益率三法**（累计口径 / XIRR / TWR-Modified Dietz）：现金流分类表、三个求解器、设置页选择器与统计页展示 |
 | [说明文档/前端架构.md](说明文档/前端架构.md) | 前端分层架构：core / ui / views / forms，视图注册表、动作注册表、状态收口 |
 | [说明文档/PWA 与离线策略.md](说明文档/PWA 与离线策略.md) | **PWA 与离线策略**：应用清单与图标生成、Service Worker 的缓存纪律（静态资源网络优先、`/api` 永不进缓存）、离线边界与更新流程 |
-| [说明文档/多用户.md](说明文档/多用户.md) | **多用户功能**（已实施）：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + **用户管理 / 用户资料 / 头像**；全局共享表（`fx_rates` / `instrument_kinds`）与 per-user 表的边界。⚠️ **存量数据迁移尚未实施**（老库的 `NULL` 行对任何用户都不可见），设计稿见 [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) |
+| [说明文档/多用户.md](说明文档/多用户.md) | **多用户功能**（已实施）：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + **用户管理 / 用户资料 / 头像**；全局共享表（`fx_rates` / `instrument_kinds`）与 per-user 表的边界；🚨 §4.4 那条「**不带令牌 ⇒ `scope()` 不加过滤 ⇒ 匿名能读到全库**」的安全口径务必读。⚠️ **存量数据迁移尚未实施**（老库的 `NULL` 行对**已登录**用户不可见；匿名请求则是另一回事，见前面那条），设计稿见 [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) |
 
 ### 功能层文档（每层一个 README）
 
@@ -52,11 +54,18 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
 | ⑧ 功能模块层 `modules/personal/` | [backend/app/modules/personal/README.md](../backend/app/modules/personal/README.md) |
+| ⑨ 功能模块层 `modules/investment/` | [backend/app/modules/investment/README.md](../backend/app/modules/investment/README.md) |
+| ⑩ 功能模块层 `modules/ai_panel/` | [backend/app/modules/ai_panel/README.md](../backend/app/modules/ai_panel/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 
-> ⑧ 是**唯一不在核心分层序列里**的一层：它只承载「个人消费记账」才有语义的东西
-> （分期 / 对账 / 统计 / 个人目录），依赖方向严格单向 `modules/personal/ → core`，
-> 由 `backend/setup.cfg` 的 import-linter 契约锁死。
+> ⑧–⑩ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
+> 东西（个人消费记账 / 投资 / AI 分析），依赖方向严格单向 `modules/** → 核心六层`，
+> 且**模块之间两两不许横穿** —— 两条约束都由 `backend/setup.cfg` 的 import-linter 契约锁死，
+> 细节见 [`说明文档/模块化架构.md`](说明文档/模块化架构.md) §六。
+>
+> `modules/installment/` 与 `modules/depreciation/` 目前是**空壳**（只有空的 `__init__.py`，
+> 业务实现仍在 `modules/personal/` 侧），因此**没有 README** —— 它们的路由位置、可关停开关
+> 与「Phase 3~4 再拆」的过渡状态写在 [`模块化架构.md`](说明文档/模块化架构.md) §7.4 / §7.5。
 
 ---
 
@@ -67,7 +76,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [待开发/分期与折旧重构设计.md](待开发/分期与折旧重构设计.md) | 设计稿 · **未实施** | 分期与折旧拆成两个可关停模块（`installment` / `depreciation`），共用核心层的计划调度内核；摊销流水复用 `expense`，不新增交易类型。**v4.1（2026-09-21）**：新增 **§2.5「与本次重构有交集的项目设定速查」**（A 架构与依赖 / B 接口与热切换 / C 数据与迁移 / D 前端 / E 计数与流程，逐条带 `file:line`）；并据其补上 §9.1 漏掉的 `routers/meta.py` 一行、修正 4 处行号与文件归属漂移（`models.py:412-415`、`NATURES` 实为 `app/domain/catalog.py`、`ACCOUNT_TYPES` 现 7 项、§3.5.1 是失效引用）。判据：`Installment` 模型**没有** `kind` 列 |
+| [待开发/AI动态分析面板设计.md](待开发/AI动态分析面板设计.md) | 架构方案 · **已实施**（模块已落地） | AI 动态分析面板（`ai_panel`）：自然语言对话生成数据分析组件、拖拽缩放排版。**功能已实现** ⇒ 现行的结构与扩展约定看 [`backend/app/modules/ai_panel/README.md`](../backend/app/modules/ai_panel/README.md)（这一篇保留为设计快照，还没回改成说明文体、也还没搬进 `说明文档/`） |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
 | [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) | 设计稿 · **未实施** | 老库（per-user 表的 `user_id` 全为 `NULL`）如何归属到一个 default user。判据：`grep -rn "default_user\|migrate_to_multi_user" app/` **零命中**，且 `main.py::_bootstrap` 不做任何 `user_id` 回填 |
 
@@ -99,7 +108,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（58 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（69 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -107,7 +116,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [说明文档/前端架构.md](说明文档/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**241 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**251 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
@@ -145,7 +154,6 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 LedgerArk/
 ├── backend/     后端（FastAPI + SQLAlchemy，见上表）
 ├── frontend/    前端（纯静态渲染层，无业务计算）
-├── legacy/      改造前的静态版 index.html / app.js，仅作对照，不参与运行
 ├── data/        SQLite 数据库文件（永不入库）
 └── docs/        本目录
     ├── README.md      ← 你在这里（总索引）
@@ -162,7 +170,7 @@ LedgerArk/
    `python backend/tests/check_doc_counts.py`，它把「文档声明」和「代码事实」两端对上，
    并且**禁止旧值回流**（脚本里的 `FORBIDDEN`：已经改对过的数再出现就报错）。
    `待开发/` 与 `归档/` 里的文档**不参与**该断言（它们是快照 / 规划，不承诺与代码一致）。
-   参与断言的是**下面这 15 份**（本句一定对齐脚本的 docstring，改一处要改两处）：
+   参与断言的是**下面这 16 份**（本句一定对齐脚本的 docstring，改一处要改两处）：
 
    | # | 文档 | 为什么也要钉 |
    | --- | --- | --- |
@@ -170,22 +178,50 @@ LedgerArk/
    | 2 | [`前后端架构图.html`](../前后端架构图.html) | **它是同一批数字的第三处抄写点**，此前因不在 `.md` 扫描范围内而烂得最久 |
    | 3 | 本索引 | 模块数、e2e 断言数 |
    | 4–8 | `说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构, PWA 与离线策略}.md` | 计数 + 契约包数 + 分类预设数 + 视图数 + CSS 行数 |
-   | 9–11 | [`frontend/README.md`](../frontend/README.md)、[`backend/tests/README.md`](../backend/tests/README.md)、[`backend/app/README.md`](../backend/app/README.md) | 模块/动作表/store 计数、冒烟断言数、目录数 |
-   | 12–15 | `backend/app/{core, db, repositories, routers}/README.md` | `parse_date` / 表数 / 仓储数 / 接口路径与操作数 |
+   | 9–12 | [`frontend/README.md`](../frontend/README.md)、[`backend/tests/README.md`](../backend/tests/README.md)、[`backend/README.md`](../backend/README.md)、[`backend/app/README.md`](../backend/app/README.md) | 模块/动作表/store 计数、冒烟断言数、后端运行手册、目录数 |
+   | 13–16 | `backend/app/{core, db, repositories, routers}/README.md` | `parse_date` / 表数 / 仓储数 / 接口路径与操作数 |
 
-### `legacy/` 什么时候可以删
+   > ⚠️ **覆盖率不是「说明文档 8 份全在表里」**。当前实际情况（逐条实测脚本得出）：
+   >
+   > - **16 份**进 `CHECKS`（上表），**10 个文件只受 `FORBIDDEN` 保护、不进 `CHECKS`** ——
+   >   意思是「旧值回流会被拦，但没有任何人校对它的新数字」。**其中 3 份就在 `说明文档/` 里**：
+   >   `多用户.md`、`收益率计算方式设计.md`、`分期与折旧重构设计.md`（后者 2026-09-29 刚从
+   >   `待开发/` 搬来）。另外 7 个是代码/前端文件：`backend/app/main.py`、
+   >   `backend/app/services/README.md`、`frontend/index.html`、`frontend/js/core/catalog.js`、
+   >   `frontend/js/core/store.js`、`frontend/js/registry.js`、`frontend/manifest.webmanifest`。
+   >   完整清单与理由写在 `check_doc_counts.py` 的模块 docstring 里（那是唯一会被所有人读到的地方）。
+   > - **零覆盖里真正该补的**：`app/domain/README.md`、`app/schemas/README.md`、
+   >   `app/modules/personal/README.md`、`app/modules/investment/README.md` 四份层 README，
+   >   以及 `收益率计算方式设计.md`、`标的与持仓模型.md`。其余零覆盖的（`归档/` 5 份等）
+   >   属按设计豁免。
 
-它是**拆分前的单体前端快照**（一个 `index.html` + 一个 2598 行 `app.js`），
-唯一用途是「加功能时回头看一眼老实现是怎么写的」。**没有任何代码 import 它，
-删掉不影响运行。**
+### 改造前的单体前端在哪（`legacy/` 已删除）
 
-满足下面**全部**条件时即可整目录删除：
+旧的 `legacy/`（`index.html` + 一个 **2598 行** `app.js`）**已于 2026-09-29 删除**。
+它是项目**第一个提交 `c9ae2df`（2026-09-13）**那一版前端的完整快照 ——
+不是运行的一部分（删除前实测**全仓零引用**：`grep -rn "legacy/"` 在 `*.py` / `*.js` /
+`*.html` / `*.yaml` / `*.cfg` 里零命中）。
 
-1. 拆分后的 `frontend/js/views/*` 与 `registry.js` 已覆盖 `legacy/app.js` 里的**每一个**
-   视图与动作表项（判据：`frontend/tests/e2e_test.py` 的静态校验能通过的 `data-act`
-   项数 ≥ legacy 里 `[data-act]` 的去重项数）；
-2. 连续两次功能性改动中，都没有再打开 `legacy/app.js` 做对照；
-3. `docs/**/*.md` 里不再有任何指向 `legacy/` 的说明需要保留。
+**要回头看老实现，从 git 历史取回，不用重建**：
 
-> 反过来说：**只要还有「这块当初是怎么做的？」这类问题要靠它回答，就先留着。**
-> 它占的空间可以忽略，误删之后的重建成本却不低。
+```bash
+git show c9ae2df:legacy/app.js | less              # 直接翻
+git archive c9ae2df legacy/ | tar -x -C /tmp/lark  # 或解到临时目录对照
+```
+
+它当年写着三条「可以删」的判据，2026-09-29 重测后全部满足，才决定删：
+
+| 判据 | 实测 |
+| --- | --- |
+| 1. `frontend/` 已覆盖 `legacy/app.js` 的每个视图与动作 | ✅ frontend 侧 `data-act` **137 处** ≫ legacy 的 **43 项** |
+| 2. 连续两次功能性改动都没再打开它做对照 | ✅ 09-16 之后 13 天里 **6+ 次**前端改动（凭证 / 分期折旧 / AI 面板），文件 mtime 始终停在 09-16 |
+| 3. `docs/**/*.md` 里不再有指向 `legacy/` 的说明 | ✅ **本节即那条判据的收尾** |
+
+> 判据 3 有个自指的尾巴，值得记下来：**只要文档还在解释它，它就"不能删"；而删掉它，
+> 又必然要连这些解释一起删掉。** 所以这步只能一次做完 —— 删实体 + 删说明，
+> 只留本节一个锚点（`docs/归档/文档漂移复查-2026-09-19.md` 里那次「暂留」的结论，
+> 也是卡在这一条上）。
+>
+> 顺带修掉的旧错：原判据 1 写「≥ legacy 里 `[data-act]` 的去重项数」，但 `legacy/index.html`
+> 里 `data-act` 出现 **0 次**（它只有 `data-accent` / `data-theme` / `data-wallpaper`），
+> 按字面去那个文件里数会数到 0 —— `data-act` 实际全在 `app.js` 里。

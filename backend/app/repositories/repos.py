@@ -499,7 +499,7 @@ class TransactionRepository(TaggedRepository):
                 transaction_tags.c.transaction_id.in_(target)
             )
         )
-        return self.delete_where(Transaction.id.in_(target))
+        return self.delete_where(Transaction.id.in_(target), include_deleted=True)
 
     def purge_trash(self) -> int:
         """清空回收站。"""
@@ -509,7 +509,7 @@ class TransactionRepository(TaggedRepository):
                 transaction_tags.c.transaction_id.in_(target)
             )
         )
-        return self.delete_where(Transaction.deleted_at.is_not(None))
+        return self.delete_where(Transaction.deleted_at.is_not(None), include_deleted=True)
 
     def trashed(
         self,
@@ -578,9 +578,22 @@ class JournalRepository(BaseRepository):
     default_order_desc = False
 
     def clear_lines(self) -> None:
-        """清空当前用户的分录行与凭证头（重建分录前调用）。"""
+        """清空当前用户的分录行与凭证头（重建分录前调用）。
+
+        删行用 **``user_id`` 或「entry_id 属于我的凭证」** 两个条件的并集，
+        不是只按 ``user_id``：``rebuild_journal`` 曾经漏写行的 ``user_id``
+        （全是 NULL），那种历史行按 ``user_id`` 一条都删不掉，会在表里越叠越多。
+        加上 ``entry_id`` 那条既是对「删我的凭证」这句话的直译，也顺手把
+        老库已经攒下来的 NULL 行一次性回收掉 —— 否则需要一个人工 UPDATE 脚本。
+        """
         if self.user_id:
-            self.session.execute(delete(JournalLine).where(JournalLine.user_id == self.user_id))
+            mine = select(JournalEntry.id).where(JournalEntry.user_id == self.user_id)
+            self.session.execute(
+                delete(JournalLine).where(
+                    or_(JournalLine.user_id == self.user_id,
+                        JournalLine.entry_id.in_(mine))
+                )
+            )
             self.session.execute(delete(JournalEntry).where(JournalEntry.user_id == self.user_id))
         else:
             self.session.execute(delete(JournalLine))

@@ -116,6 +116,7 @@ def schedule(
     rate_for: Callable[[str, dt.date | None], int],
     closed_periods: Iterable[str] = (),
     sell_costs: Mapping[str, int] | None = None,
+    user_id: str | None = None,
 ) -> list[dict]:
     """按月生成结转计划：每期的损益发生额 + 本次实际结转额。
 
@@ -125,6 +126,8 @@ def schedule(
     :param sell_costs: 交易 id -> 该笔卖出的结转成本（本位币最小单位），
         由 ``domain/cost_basis`` 算出后注入。它的差额就是**已实现投资损益**，
         必须参与结转 —— 少了它，``inc_invest`` 在结账后会永久挂着余额。
+    :param user_id: 当前用户 id。**兜底科目必须先按它加域**（见下方说明），
+        不传就等于单用户老库的口径（id 不加域）。
     :return: 按期间升序，每项::
 
         {
@@ -145,10 +148,19 @@ def schedule(
     与分录行一一对应，可直接相减校验。
     """
     account_map = {a.id: a for a in accounts}
+
+    # 🚨 兜底科目**必须先加域再比对**，否则多用户库上必然结账失败（不是数字错，是 500）。
+    # 库里账户 id 一律是 ``<base>__u_<uid>``，拿未加域的裸常量 ``"inc_invest"`` 去
+    # ``account_map`` 里找**永远不命中** ⇒ 退回 ``"root_income"``，那也是库里不存在的
+    # 裸 id ⇒ 结转凭证挂在空科目上 ⇒ ``journal_lines.account_id`` 外键报错。
+    # 这段判据与 ``double_entry.build_journal`` 逐字一致，两边分叉的表现是
+    # 「结账后损益科目不归零」或「结账直接 500」，都不会自己报出口径问题。
+    fb_income = scoped_id(FALLBACK_INCOME, user_id)
+    fb_expense = scoped_id(FALLBACK_EXPENSE, user_id)
+    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, user_id)
     # 已实现投资损益的承接科目（与 double_entry 同一判据：科目被删则退回收入根）
-    invest_account = (
-        INVEST_PNL_ACCOUNT if INVEST_PNL_ACCOUNT in account_map else FALLBACK_INCOME
-    )
+    invest_account = invest_pnl if invest_pnl in account_map else fb_income
+
     flows: dict[str, dict] = {}
 
     def slot(period: str) -> dict:
@@ -167,11 +179,11 @@ def schedule(
         if tx.type == INCOME:
             bucket["income"] += amount
             _accumulate(bucket, pnl_account_id(
-                tx, account_map, "income", FALLBACK_INCOME), -amount)
+                tx, account_map, "income", fb_income), -amount)
         elif tx.type == EXPENSE:
             bucket["expense"] += amount
             _accumulate(bucket, pnl_account_id(
-                tx, account_map, "expense", FALLBACK_EXPENSE), amount)
+                tx, account_map, "expense", fb_expense), amount)
         elif tx.type == EXCHANGE:
             # 兑币的损益在 gl_fx 上：正 = 收益（贷）、负 = 损失（借）
             gain = exchange_gain_minor(
@@ -360,7 +372,8 @@ def closing_entries(
     return entries_from_schedule(
         schedule(accounts, transactions,
                  base_currency=base_currency, rate_for=rate_for,
-                 closed_periods=closed_periods, sell_costs=sell_costs),
+                 closed_periods=closed_periods, sell_costs=sell_costs,
+                 user_id=user_id),
         base_currency=base_currency,
         user_id=user_id,
     )

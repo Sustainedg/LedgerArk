@@ -66,6 +66,12 @@ def rebuild_journal(repos: Repositories) -> None:
         for line in item["lines"]:
             repos.session.add(JournalLine(
                 id=new_id("l_"),
+                # 🚨 user_id 必须跟着凭证头一起写。漏了它有两个后果，都不会报错：
+                # ① ``JournalRepository.clear_lines()`` 按 ``user_id`` 删行 ⇒ 永远删不掉，
+                #    每次重建都往表里叠一份历史行（实测一个多用户库 263 行全是 NULL）；
+                # ② 按科目读分录的出口（``lines_by_account`` / ``lines_with_account``）
+                #    只按 ``account_id`` 过滤，于是别人的行会被当成本账的行算进余额。
+                user_id=repos.user_id,
                 entry_id=entry.id,
                 account_id=line["account_id"],
                 direction=line["direction"],

@@ -94,51 +94,52 @@ backend/
 │   ├── services/          # ⑤ 服务层：编排仓储与领域
 │   ├── schemas/           # ⑥ 契约层：请求体校验
 │   ├── routers/           # ⑦ 接口层：HTTP 路由
-│   └── modules/personal/  # ⑧ 功能模块层：个人记账场景专属（分期 / 对账 / 统计）
-├── setup.cfg              # import-linter 依赖方向契约（核心层不得 import modules）
+│   └── modules/           # ⑧ 功能模块层：场景专属，依赖单向指向核心六层
+│       ├── personal/      #   个人记账（**常驻**）：对账 / 统计 / 分类树
+│       ├── investment/    #   投资（**可关停**）
+│       ├── installment/   #   分期（**可关停**；目前是空壳，见 app/README.md）
+│       ├── depreciation/  #   折旧（**可关停**；同上）
+│       └── ai_panel/      #   AI 动态分析面板（**可关停**）
+├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
+│                          #   功能模块之间不得互相 import）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（853 项断言）
+    └── smoke_test.py      # 接口冒烟测试（935 项断言；默认自起临时实例）
 ```
 
-每个目录都有独立 README，说明该层职责与改动指引（含 `app/modules/personal/README.md` ——
-功能模块层虽然不在核心分层序列里，同样是「加东西改哪里」的入口）。
+每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
+同样是「加东西改哪里」的入口 —— 现有三份：`app/modules/{personal,investment,ai_panel}/README.md`
+（`installment` / `depreciation` 是空壳，没有 README）。
 
 ---
 
 ## 测试
 
-`tests/smoke_test.py` 会调用 `/api/state/clear` 与 `/api/state/reset-demo`，**会清空数据库**。
-不要直接对着真实账本跑，请用独立的临时库：
+`tests/smoke_test.py` 末尾会调用 `/api/state/clear`、`/api/db/purge` 与
+`/api/state/reset-demo`（**不可逆**）。所以它**默认自起一个临时实例**（临时库 + 随机端口），
+跑完自动删掉，**碰不到 `data/ledger.db`**，不需要任何手工准备：
 
 ```bash
-# 终端 1：用临时库 + 临时配置启动（目录名要带小写 tmp，理由见下）
 cd backend
-mkdir -p /tmp/ledger_smoke && cp config.yaml /tmp/ledger_smoke/config.yaml
-LEDGER_CONFIG_PATH=/tmp/ledger_smoke/config.yaml python run.py --port 8878
-
-# 终端 2：跑测试
-python tests/smoke_test.py http://127.0.0.1:8878
+python tests/smoke_test.py                # 预期：通过 935 项 / 失败 0 项
+python tests/smoke_test.py --keep         # 想留着临时目录排查时加它
+python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已在跑的服务
 ```
 
-> ⚠️ **Windows 下 `////tmp/...` 会直接报 `sqlite3.OperationalError: unable to open database file`**
-> —— `/tmp` 在这个平台上不存在。换成本机临时目录即可（注意是**三个**斜杠 + 绝对路径）：
->
-> ```powershell
-> $env:LEDGER_DB_URL="sqlite+pysqlite:///C:/Users/<you>/AppData/Local/Temp/ledger_smoke.db"
-> python run.py --port 8878
-> ```
->
-> 本文其它命令同理：凡是出现 `/tmp/...` 的地方，Windows 都换成 `C:/Users/<you>/AppData/Local/Temp/...`。
+> 🚨 **别再用「`cp config.yaml` 到临时目录、再起服务」那套流程 —— 它会毁数据。**
+> 坑是静默的：`LEDGER_CONFIG_PATH` **只换配置文件的位置**，而 `sqlite.path` 是**相对
+> `BACKEND_DIR` 解析**的 ⇒ `build_db_url()` 拼出来的永远是 `backend/data/ledger.db`。
+> 不手工改那一行，你以为在测临时库，实际连的是真实账本，而脚本末尾会真的清库。
+> 现在脚本自己会改写临时配置里的 `sqlite.path` 与 `port` 并**回读校验**。
 
-> ⚠️ 上面用**临时配置文件**起，是为了让 §16「切换数据库驱动」与 §17「模块管理」里
-> 那些「**真的改写配置文件**」的断言跑起来。测试只在 `configPath` 含 **小写 `tmp`** 时
-> 才会真的改写这个文件，**真实 `config.yaml` 不会被动到** —— 所以临时目录名里要带 `tmp`
-> （Windows 的 `AppData\Local\Temp\` 是**大写 T**，不匹配，得另起一层）。
->
-> 若改用 `LEDGER_DB_URL=...` 起（属于「环境变量接管」），那两段会被自动跳过，
-> 总数从 **853** 掉到 **837** —— 两种都全绿，别把数字不同当成失败。
+> ⚠️ 附加模式（`--base`）下脚本会先读 `/api/db/info` **验库**：判据是「库文件不在仓库
+> `backend/data/` 下」。不是就**直接退出、一个断言都不跑**。
+> 早先那条「判据是 `"tmp" in configPath`、所以目录名要带小写 `tmp`」的说法已废弃 ——
+> 系统临时目录是 `...\Temp\...`，`temp` 里并没有 `tmp`，真临时库也会被误拒。
 
-预期输出：`通过 853 项 / 失败 0 项`。
+> **总数随「起服务的方式」变**（差 16 条）：默认自起 = **935**；附加到一个用
+> `LEDGER_DB_URL` 起的服务 = **919**（`envLock` 接管时配置文件改不动，§16「切换驱动
+> 真写盘」与 §17 的两条「配置文件真被改写」会跳过）。两种都全绿，
+> 数字不同是**跑法**不同，不是回归。
 
 详情见 [tests/README.md](tests/README.md)。
 

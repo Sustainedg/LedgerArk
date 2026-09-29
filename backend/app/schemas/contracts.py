@@ -262,7 +262,10 @@ class TransactionIn(CamelModel):
     instrument_name: str | None = Field(default=None, max_length=32)
     #: 标的**类型**。同样只在新建标的那一次用到（已注册的标的以自己的 kind 为准）。
     instrument_kind: InstrumentKindCode | None = None
-    category: str = Field(default="other", max_length=24)
+    #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
+    #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
+    #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
+    category: str = Field(default="other", max_length=32)
     party_id: OptionalId = None
     tag_ids: list[str] = Field(default_factory=list)
     note: str = ""
@@ -291,7 +294,7 @@ class TransactionPatch(PatchModel):
     instrument: CurrencyCode | None = None
     instrument_name: str | None = Field(default=None, max_length=32)
     instrument_kind: InstrumentKindCode | None = None
-    category: str | None = Field(default=None, max_length=24)
+    category: str | None = Field(default=None, max_length=32)
     party_id: OptionalId = None
     tag_ids: list[str] | None = None
     note: str | None = None
@@ -405,7 +408,10 @@ class InstallmentIn(CamelModel):
     interval: Interval = "monthly"
     #: 手续费率，小数形式：0.015 表示 1.5%（沿用迁移前前端语义）
     fee_rate: Decimal = Decimal("0")
-    category: str = Field(default="other", max_length=24)
+    #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
+    #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
+    #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
+    category: str = Field(default="other", max_length=32)
     tag_ids: list[str] = Field(default_factory=list)
     note: str = ""
     status: InstStatus = "active"
@@ -437,7 +443,7 @@ class InstallmentPatch(PatchModel):
     start_date: dt.date | None = None
     interval: Interval | None = None
     fee_rate: Decimal | None = None
-    category: str | None = Field(default=None, max_length=24)
+    category: str | None = Field(default=None, max_length=32)
     tag_ids: list[str] | None = None
     note: str | None = None
     status: InstStatus | None = None
@@ -501,6 +507,16 @@ class SettingsPatch(PatchModel):
     ai_panel_widgets: list | None = None
     #: LLM 服务商
     ai_panel_llm_provider: str | None = None
+    #: —— LLM 凭据（设置页可写）——
+    #: 每个字段都是**不传 = 不改**；传 ``""`` = 清掉这条设置、回落到环境变量
+    #: （服务层把空串归一成 ``None``，别在这里兜底成默认值 —— 那会让「清空保存」
+    #: 变成「写死一个默认值」，用户再也回不到用 ``OPENAI_API_KEY`` 的路径）。
+    ai_panel_openai_api_key: str | None = Field(default=None, max_length=200)
+    ai_panel_openai_model: str | None = Field(default=None, max_length=64)
+    ai_panel_openai_base_url: str | None = Field(default=None, max_length=200)
+    ai_panel_local_api_key: str | None = Field(default=None, max_length=200)
+    ai_panel_local_model: str | None = Field(default=None, max_length=64)
+    ai_panel_local_base_url: str | None = Field(default=None, max_length=200)
 
 
 # ==================================================================

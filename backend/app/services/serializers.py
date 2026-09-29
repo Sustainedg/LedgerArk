@@ -104,6 +104,17 @@ def settings_out(row: Setting) -> dict:
         "aiPanelLayout": row.ai_panel_layout,
         "aiPanelWidgets": row.ai_panel_widgets,
         "aiPanelLlmProvider": row.ai_panel_llm_provider or "openai",
+        # LLM 凭据（设置页回填用）。**原样下发，不做掩码** —— 掩码就得让前端
+        # 「留空 = 不改」猜用户到底是想保留还是想清空，猜错一次就是静默把 key 抹掉。
+        # 代价是 key 会随每次页面快照出现在 /api/state 里，可以接受：它只回给
+        # 拥有者本人（settings 是按 user_id 隔离的单行表），而且 `export_state`
+        # 导出备份时会主动剔掉这几个键（备份文件会离开本机，不该带上凭据）。
+        "aiPanelOpenaiApiKey": row.ai_panel_openai_api_key,
+        "aiPanelOpenaiModel": row.ai_panel_openai_model,
+        "aiPanelOpenaiBaseUrl": row.ai_panel_openai_base_url,
+        "aiPanelLocalApiKey": row.ai_panel_local_api_key,
+        "aiPanelLocalModel": row.ai_panel_local_model,
+        "aiPanelLocalBaseUrl": row.ai_panel_local_base_url,
     }
 
 

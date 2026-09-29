@@ -68,6 +68,8 @@ def _schedule(repos: Repositories, closed: set[str]) -> list[dict]:
         base_currency=base_currency,
         rate_for=fx_service.rate_for(repos, base_currency),
         closed_periods=closed,
+        # user_id 必须传：domain 层拿它给兜底科目加域（不加域 ⇒ 结账挂到空科目 ⇒ 500）
+        user_id=repos.user_id,
     )
 
 

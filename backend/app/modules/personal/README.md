@@ -56,8 +56,9 @@ modules/personal/services/  →  core/{services,repositories,domain,db,core}
 **禁止**：
 
 - ❌ 核心层 import `modules`（`core / db / domain / repositories / services / schemas` 六层全被
-  [setup.cfg](../../../setup.cfg) 锁死；核心层对个人模块只有 `services/ledger.py` 的 5 处**函数体内延迟导入**，
-  已显式豁免）
+  [setup.cfg](../../../setup.cfg) 锁死；核心层对个人模块只有 **2 个文件、共 6 处**函数体内的
+  延迟导入（`services/ledger.py` 5 处 + `services/seed.py` 1 处），由 3 条 `ignore_imports`
+  显式豁免，逐条见 [模块化架构.md §6.3](../../../../docs/说明文档/模块化架构.md)）
 - ❌ `modules` import `routers`（和核心层一样，路由是边界，不属于任何业务层）
 - ❌ 在本模块里直接 `session.execute()` 写 SQL（走仓储层）
 
@@ -76,8 +77,8 @@ modules/personal/services/  →  core/{services,repositories,domain,db,core}
 | --- | --- |
 | 加一条消费统计维度 | `domain/analytics.py` 加纯函数 → `services/state.py` 组织成返回结构 → 核心 `app/routers/settings_stats.py` 暴露 |
 | 改「收入 / 支出」的统计口径 | `domain/analytics.py` 的 `summarize()`（**唯一入口**）。对账侧的收支口径在 `domain/reconciliation.py`，两者必须用同一个 `exclude_transfer` 语义，否则「统计页总收入 ≠ 对账页总收入」 |
-| 加分期间隔（如「每季度」） | `domain/installments.py` 的 `_add_periods` + `INTERVAL_LABELS`；若还要改表结构则 `db/models.py` |
-| 改分期金额算法 | `domain/installments.py` 的 `schedule()` —— **各期之和必须严格等于总额**（尾期兜底），改完请跑 `tests/smoke_test.py` 的分期段 |
+| 加分期间隔（如「每季度」） | **核心层** `app/domain/plans.py` 的 `_add_periods` + `INTERVAL_LABELS`（分期 / 折旧共用，**已从本模块下沉**）；若还要改表结构则 `db/models.py` |
+| 改分期金额算法 | **核心层** `app/domain/plans.py` 的 `schedule()`（同上，已下沉）—— **各期之和必须严格等于总额**（尾期兜底），改完请跑 `tests/smoke_test.py` 的分期段 |
 | 改对账的周期归属 / 逐笔范围 | `domain/reconciliation.py` 的 `cycle_rows` / `cycle_flows`；周期本身怎么切分在 `domain/cycles.py`（核心层） |
 | 改个人账户类型 / 分类树 / 交易类型 | `domain/catalog.py`（**纯数据**，不需要改服务层）。注意只影响**新建库**；老库由 `seed.py` 的幂等修补消化 |
 | 改示例数据 | `services/seed.py`（仅对空库生效，判据在 `_has_real_ledger`） |

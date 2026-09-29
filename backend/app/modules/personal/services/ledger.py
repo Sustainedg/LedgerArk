@@ -20,8 +20,13 @@ from ....services import serializers as S
 from ....services import closing as closing_service
 from ....services import fx as fx_service
 from ..domain import reconciliation as recon_domain
+from ....domain.catalog import scoped_id
 from ....domain.plans import summary
 from .state import installment_detail_out
+
+#: 「对账调整」标签的基础 id（实际库里是 ``t_adj__u_<uid>``）。
+#: 建/查都必须经 ``scoped_id`` —— 裸 id 在这个库里根本不存在。
+ADJ_TAG = "t_adj"
 
 
 def _require(value, msg: str):
@@ -164,7 +169,12 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
         "base_amount_minor": base_minor(abs(diff), rate_micro),
         "category": _default_category(repos, tx_type),
         "party_id": None,
-        "tag_ids": ["t_adj"] if repos.tags.exists("t_adj") else [],
+        # 🚨 标签 id 也要加域，同 `_default_category` 里对科目做的那样。
+        # 拿裸 `"t_adj"` 去查是**永远查不到**的（库里是 `t_adj__u_<uid>`），
+        # 于是对账调整流水静默地不带「对账调整」标签 —— 不报错，只是回收站以外
+        # 的列表里再也认不出哪些是系统自动补的账。
+        "tag_ids": [scoped_id(ADJ_TAG, repos.user_id)]
+                    if repos.tags.exists(scoped_id(ADJ_TAG, repos.user_id)) else [],
         "note": note,
     })
     recon.status = "adjusted"

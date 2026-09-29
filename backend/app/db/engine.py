@@ -109,6 +109,15 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("settings", "ai_panel_layout", JSON()),
     ("settings", "ai_panel_widgets", JSON()),
     ("settings", "ai_panel_llm_provider", String(16)),
+    # LLM 凭据（设置页「AI 分析」标签可写）。**可空**是刻意的：老库补列天然是 NULL
+    # = 「没在设置页配过」⇒ 回落环境变量，**不需要回填脚本**；
+    # 回填一个内置默认值反而会把「用户配过」这个事实抹掉。
+    ("settings", "ai_panel_openai_api_key", String(200)),
+    ("settings", "ai_panel_openai_model", String(64)),
+    ("settings", "ai_panel_openai_base_url", String(200)),
+    ("settings", "ai_panel_local_api_key", String(200)),
+    ("settings", "ai_panel_local_model", String(64)),
+    ("settings", "ai_panel_local_base_url", String(200)),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——
@@ -127,6 +136,14 @@ LIGHT_WIDTHS: tuple[tuple[str, str, object], ...] = (
     ("journal_lines", "currency", String(24)),
     ("fx_rates", "currency", String(24)),
     ("settings", "base_currency", String(24)),
+    # —— 分类列对齐 ``Account.id`` 宽度（32）——
+    # 「分类 = 账户」之后这三列存的是科目主键；多用户版把主键加域成
+    # ``<base>__u_<uid>``（``exp_food_lunch`` → 29 字符），停在 24 的话
+    # 记一笔带分类的支出会被契约层 422 挡下（SQLite 不校验长度，所以只有
+    # PostgreSQL 库需要这次 ``ALTER COLUMN TYPE`` 才真的对齐）。
+    ("transactions", "category", String(32)),
+    ("installments", "category", String(32)),
+    ("journal_lines", "category", String(32)),
 )
 
 #: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。

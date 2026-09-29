@@ -148,10 +148,19 @@ class BaseRepository(Generic[ModelT]):
         self.session.flush()
         return True
 
-    def delete_where(self, *filters: Any) -> int:
+    def delete_where(self, *filters: Any, include_deleted: bool = False) -> int:
+        """按条件删除，自动叠加作用域条件。
+
+        🚨 ``include_deleted`` **不是可选的小开关**：软删除的子类
+        （``TransactionRepository``）覆写的 ``scope()`` 默认会加上
+        ``deleted_at IS NULL``。而「彻底删除回收站里的行」的调用方传进来的条件
+        恰恰是 ``deleted_at IS NOT NULL`` —— 两者一与就永远为假，``rowcount`` 恒为 0。
+        症状不生硬：接口报「这些流水已不在回收站中」，而回收站列表里明明看得见它。
+        凡是要删**已软删的行**，必须显式 ``include_deleted=True``。
+        """
         if not filters:
             raise RepositoryError("delete_where 必须提供至少一个条件，避免误删全表")
-        scope_conditions = self.scope()
+        scope_conditions = self.scope(include_deleted=include_deleted)
         all_conditions = [*scope_conditions, *filters]
         result = self.session.execute(delete(self.model).where(*all_conditions))
         return int(result.rowcount or 0)

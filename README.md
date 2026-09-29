@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 58 模块 | SQLite ⇄ PostgreSQL | 后端 853 + 前端 241 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 69 模块 | SQLite ⇄ PostgreSQL | 后端 935 + 前端 251 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 58 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 69 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -127,11 +127,12 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **8 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧** / 统计）+ 底部独立一组「设置」
-（拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`），设置页 **11 个标签**。
+侧栏 **9 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧** / **AI 分析** / 统计）+ 底部独立一组「设置」
+（拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`），设置页 **12 个标签**。
 > 「投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
-> 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签，
-> 并且**可关停**（`config.yaml` 的 `modules.investment`，四道闸同时落）。
+> 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
+> 「投资」「分期」「折旧」「AI 分析」四个都是**可关停模块**（设置页「模块管理」热切换，
+> 或改 `config.yaml` 的 `modules:` 段），关停时四道闸同时落。
 
 ---
 
@@ -142,35 +143,39 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 72 路径 / 103 操作
+│   │   ├── routers/        HTTP 边界        → 75 路径 / 107 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
 │   │   ├── db/             引擎 · 方言 · ORM 模型
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/personal/  个人记账模块（分期/对账/统计/分类树）
+│   │   └── modules/        功能模块层（常驻 + 四个可关停模块）
+│   │       ├── personal/   个人记账（对账 / 统计 / 分类树）
+│   │       ├── investment/ 投资（可关停）
+│   │       ├── installment/  分期（可关停；空壳，逻辑仍在 personal）
+│   │       ├── depreciation/ 折旧（可关停；同上）
+│   │       └── ai_panel/   AI 动态分析面板（可关停）
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（853 断言）
+│   └── tests/              接口级冒烟测试（935 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 58 个模块，按 core / ui / views / forms 分层
+│   ├── js/                 69 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（189 行）
 │   │   ├── actions.js      动作表（80 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，241 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，251 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
 │   ├── 待开发/              未实施：设计稿 / 规划稿 / 评估
 │   └── 归档/                一次性过程记录
-├── legacy/                 旧版本，仅作对照
 ├── 前后端架构图.html        ★ 可视化架构图（新手友好）
 └── data/                   数据库文件（不入库）
 ```
@@ -197,32 +202,38 @@ LedgerArk/
 两端都有自动化冒烟，**改完代码建议都跑一遍**。
 
 ```bash
-# 后端：对着真实服务发 HTTP 请求（务必用临时库 + 临时配置！）
+# 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-mkdir -p /tmp/ledger_smoke && cp config.yaml /tmp/ledger_smoke/config.yaml
-LEDGER_CONFIG_PATH=/tmp/ledger_smoke/config.yaml python run.py --port 8878
-python tests/smoke_test.py http://127.0.0.1:8878        # 预期：通过 853 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 935 项 / 失败 0 项
 
-# 前端：无头 Chrome 真跑一遍界面（会自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：241 项 / 0 失败
+# 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
+python frontend/tests/e2e_test.py                        # 预期：251 项 / 0 失败
 ```
 
-⚠️ 后端冒烟会**写数据**，切勿指向真实账本。前端冒烟自起模式每轮换全新临时目录。
+⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
+只有显式附加（`--base`）时才会去动别人的服务，那时它会先读 `/api/db/info` 验库：
+不是临时库就**直接退出、一个断言都不跑**。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）。用上面的**临时配置文件**起 = **853**，
-> 因为 §16「切换数据库驱动」与 §17「模块开关」里那些「**真的改写配置文件**」的断言会跑；
-> 用 `LEDGER_DB_URL=...` 起属于「环境变量接管」，那几段自动跳过 = **837**。
-> 两种都是「全绿」，看到数字不同不必惊慌 —— 想跑满就用临时配置文件。
+> 🚨 **别再用「`cp config.yaml` 到临时目录再起服务」那套老流程 —— 会毁数据。**
+> `LEDGER_CONFIG_PATH` 只换**配置文件的位置**，而 `sqlite.path` 仍按 `BACKEND_DIR` 解析
+> （拼出来的永远是 `backend/data/ledger.db`）。不手工改那一行，你以为在测临时库，
+> 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
+> 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> 🪟 **Windows 注意**：`////tmp/...` 在本机不存在，会直接
-> `unable to open database file`。改用 `C:/Users/<you>/AppData/Local/Temp/...`，
-> 且**目录名要带小写 `tmp`**（如 `.../Temp/larktmp_smoke/`）—— 脚本的写盘保护判据是
-> `"tmp" in configPath`，而 Windows 的 `Local\Temp\` 是**大写 T**，不匹配就整段跳过。
+> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **935**；
+> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **919**（`envLock` 接管时配置文件改不动，
+> §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
+> 两种都是「全绿」，数字不同是**跑法**不同，不是回归。
+
+> 🪟 **Windows**：临时目录由脚本自己 `tempfile.mkdtemp()` 创建，**不需要手工指定路径**。
+> 早先那条「目录名必须带小写 `tmp`」的要求已废弃 —— 那是脚本自己的保护判据写脆了
+> （系统临时目录是 `...\Temp\...`，`temp` 里并没有 `tmp`），详见
+> [backend/tests/README.md](backend/tests/README.md)。
 > 前端测试不需要额外配置 —— Chrome 自动定位，探测失败时才需要设 `CHROME_PATH`。
 
-**已知未覆盖（重要！）**：冒烟测试**没有**覆盖流水的软删除 / 回收站 / 批量删除路径 ——
-改动删除相关代码时，853 条断言不会替你挡下回归。收口方案（新增
-`section("17. 批量删除与回收站")`）见 [backend/tests/README.md](backend/tests/README.md)。
+**删除路径已覆盖**：§18「批量删除与回收站」跑全链路（软删 → 回收站可见 → 恢复 →
+按筛选整批删 → 彻底删 → 清空），§14 另有一条「**清空账本要连回收站一起清**」的回归断言。
+此前这里写着「未覆盖」，已收口。
 
 ---
 
@@ -252,9 +263,12 @@ python frontend/tests/e2e_test.py                        # 预期：241 项 / 0 
 | `docs/说明文档/标的与持仓模型.md` | 统一标的 / 持仓模型 |
 | `docs/说明文档/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
 | `docs/说明文档/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
-| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读） |
+| `docs/说明文档/收益率计算方式设计.md` | **投资收益率三法**（累计 / XIRR / TWR-Modified Dietz）与恒等式 |
+| `docs/说明文档/分期与折旧重构设计.md` | 分期 / 折旧两个**可关停模块**的由来与落点（**已实施**，设计稿文体） |
+| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；⚠️ `AI动态分析面板设计.md` 是例外 —— 功能已实现，现行约定看 `backend/app/modules/ai_panel/README.md`） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `ai_panel`） |
 
 ---
 

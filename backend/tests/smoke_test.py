@@ -1,19 +1,47 @@
 #!/usr/bin/env python3
 """接口冒烟测试：覆盖读、写、校验、聚合、导入导出。
 
-用法：python backend/tests/smoke_test.py [base_url]
-默认 base_url = http://127.0.0.1:8877
+用法：
+    python backend/tests/smoke_test.py                 # 自起临时实例（临时库 + 随机端口）
+    python backend/tests/smoke_test.py --base http://127.0.0.1:8877   # 只测已运行的服务
+    python backend/tests/smoke_test.py --keep           # 保留临时目录便于排查
+
+⚠️ **多用户版之后必须带令牌**：脚本自己注册/登录一个固定测试账号
+（``smoke`` / ``smoke12345``），之后所有请求带 ``Authorization: Bearer``。
+不带令牌的写法会静默跑在一本「NULL 用户」的空账上 ——
+``repositories/base.py`` 的 ``scope()`` 只在 ``user_id`` 非空时才加过滤条件，
+于是症状是 §2 直接 ``StopIteration``，看着像接口坏了，其实是请求打在了空库里。
+
+🚨 **这个脚本末尾会真的清空账本**（§14 ``/api/state/clear`` + §16 ``/api/db/purge``）。
+所以默认**自起一个临时实例**，绝不会碰到 ``data/ledger.db``。
+如果显式 ``--base`` 指向一个已经在跑的服务，脚本会先读 ``/api/db/info`` 确认那个库
+是临时库，否则**直接退出（code 2）**，一个断言都不跑 —— 「读文档时以为在测临时库、
+实际把真实账本清了」是这条纪律要防的唯一一件事。
 """
 from __future__ import annotations
 
+import argparse
+import atexit
 import calendar
 import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import subprocess
 import sys
+import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8877"
+#: 仓库内的后端目录（本文件位于 backend/tests/）
+BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
+CONFIG_SRC = BACKEND_DIR / "config.yaml"
+
+BASE = ""
 PASS, FAIL = [], []
 
 # ⚠️ 回环地址**不能走代理**。很多环境（含本机沙箱、公司 VPN）默认带着
@@ -25,14 +53,286 @@ PASS, FAIL = [], []
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+# ==================================================================
+# 临时实例：默认自起（这一段存在的唯一理由是「别把真实账本清掉」）
+# ==================================================================
+_TMP: pathlib.Path | None = None
+_PROC: subprocess.Popen | None = None
+#: 附加到**已经在跑**的服务时置 True ⇒ §0 必须过一道「这是临时库吗」的闸
+_ATTACHED = False
+#: 目标库是不是**可丢弃**的。决定 §16 敢不敢真的改写配置文件、
+#: §14/§16 敢不敢真的清库。自起实例时恒为 True（目录是我们自己建的）。
+_TEMP_DB = False
+_KEEP = False
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _make_config(tmp: pathlib.Path, port: int) -> pathlib.Path:
+    """复制一份 config.yaml，只改 sqlite 路径与端口。
+
+    用 ``LEDGER_CONFIG_PATH`` 而不是 ``LEDGER_DB_URL``：后者会「接管驱动选择」，
+    让 §16 的「切换数据库」被设置页禁用 —— 而那一节正是要测切换。
+    """
+    out: list[str] = []
+    for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
+        if line.startswith("    path: ../data/ledger.db"):
+            out.append(f"    path: {(tmp / 'smoke.db').as_posix()}")
+        elif line == "  port: 8000":
+            out.append(f"  port: {port}")
+        else:
+            out.append(line)
+    cfg = tmp / "config.yaml"
+    cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
+    # 抄写静默失效的话，临时实例会连回真实库 —— 这条自检是整段代码的兜底。
+    # 用「新路径在不在」判定，不要去找 "data/ledger.db"：那串在上方的注释里就有，
+    # 拿它当哨兵会永远命中。
+    text = cfg.read_text(encoding="utf-8")
+    if (tmp / "smoke.db").as_posix() not in text:
+        raise SystemExit("临时配置没写进 sqlite 路径（config.yaml 的 database.sqlite.path 变了？）")
+    if f"  port: {port}" not in text:
+        raise SystemExit("临时配置没写进端口（config.yaml 的 server.port 变了？）")
+    return cfg
+
+
+def _throwaway_target(dbinfo: dict) -> tuple[bool, str]:
+    """判断 `/api/db/info` 描述的那个库是不是**可丢弃**的。
+
+    🚨 判据的唯一目的是「别把用户真实账本清了」，所以直接照这个不变式判：
+    **库文件不能是仓库 `backend/data/` 下那本**（真实账本固定在那里）。
+
+    曾经用的是 `"tmp" in configPath`（并写进了 `tests/README.md` 的「怎么跑」）——
+    那是**追着一个症状的名字跑**，而且自相矛盾：
+      · 系统临时目录是 `...\\AppData\\Local\\Temp\\...`，`Temp` 里**没有** `tmp`
+        （`"temp"` 不含 `"tmp"`），所以真临时库也会被拒；
+      · 它打印的建议命令用 `C:/Temp/smoke.db`，按它自己的判据同样被拒 —— 照抄必失败。
+    实测：`LEDGER_DB_URL` 指向 `.../Temp/lk_envmode_*/ledger.db` 时被误拒。
+    现在改成「不在仓库 data/ 下」+ 非 sqlite 时退回弱信号，理由见返回串（会打印出来）。
+    """
+    url = str(dbinfo.get("url") or "")
+    guarded = (BACKEND_DIR / "data").resolve()
+
+    if url.startswith("sqlite"):
+        raw = url.split("///", 1)[-1]
+        try:
+            path = pathlib.Path(raw).resolve()
+        except (OSError, ValueError):
+            path = None
+        if path is not None:
+            if path == guarded or guarded in path.parents:
+                return False, f"库文件就在仓库 data/ 下：{path}"
+            return True, f"库文件不在仓库 data/ 下：{path}"
+
+    # 非 sqlite（postgres 等）：拿不到本地文件路径，只能退回「路径/URL 里含 tmp」这类弱信号。
+    # 判不了就**拒绝** —— 这个闸门的默认答案必须是「不放行」。
+    if "tmp" in str(dbinfo.get("configPath") or "").lower() or "tmp" in url.lower():
+        return True, "非 sqlite：路径含 tmp（弱信号）"
+    return False, "非 sqlite 且路径不含 tmp，无法确认可丢弃"
+
+
+def _cleanup() -> None:
+    global _PROC, _TMP
+    if _PROC is not None and _PROC.poll() is None:
+        _PROC.terminate()
+        try:
+            _PROC.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            _PROC.kill()
+        _PROC = None
+    if _TMP is not None and not _KEEP:
+        shutil.rmtree(_TMP, ignore_errors=True)
+    if _TMP is not None:
+        # 写明去留：只打路径的话，「临时目录：X」在读的人眼里无法区分
+        # 「保留在 X」和「X 已删」—— 实测会因为这一行去 `ls` 一个已经不存在的目录。
+        print(f"  临时目录：{_TMP}（{'保留（--keep）' if _KEEP else '已删除'}）")
+
+
+def _start_temp_backend() -> None:
+    """起一个临时实例，把 BASE 指过去。"""
+    global BASE, _TMP, _PROC
+    _TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-smoke-"))
+    port = _free_port()
+    BASE = f"http://127.0.0.1:{port}"
+    cfg = _make_config(_TMP, port)
+    env = os.environ.copy()
+    env["LEDGER_CONFIG_PATH"] = str(cfg)
+    # 环境变量优先级高于配置文件：留着会覆盖掉我们刚写进去的临时路径 / 驱动
+    for key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
+        env.pop(key, None)
+    log = (_TMP / "backend.log").open("w", encoding="utf-8")  # noqa: SIM115
+    _PROC = subprocess.Popen(
+        [sys.executable, "run.py"], cwd=str(BACKEND_DIR), env=env,
+        stdout=log, stderr=subprocess.STDOUT,
+    )
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        if _PROC.poll() is not None:
+            raise SystemExit(
+                f"临时后端已退出（code={_PROC.returncode}）：\n"
+                + (_TMP / "backend.log").read_text(encoding="utf-8")[-3000:]
+            )
+        try:
+            with _OPENER.open(BASE + "/api/health", timeout=3) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:  # noqa: BLE001
+            time.sleep(0.5)
+    raise SystemExit("临时后端 90 秒内没起来：\n"
+                     + (_TMP / "backend.log").read_text(encoding="utf-8")[-3000:])
+
+
+def _bootstrap() -> None:
+    global BASE, _ATTACHED, _KEEP
+    parser = argparse.ArgumentParser(
+        description="LedgerArk 接口冒烟测试（省略 --base 时自起临时实例）",
+    )
+    parser.add_argument("url", nargs="?", default="", help="已运行的服务地址")
+    parser.add_argument("--base", dest="base_opt", default="", help="同位置参数")
+    parser.add_argument("--keep", action="store_true", help="保留临时目录便于排查")
+    args = parser.parse_args()
+    _KEEP = args.keep
+
+    target = (args.base_opt or args.url or "").strip()
+    if target:
+        BASE = target.rstrip("/")
+        _ATTACHED = True
+        print(f"  附加到已运行的服务：{BASE}")
+    else:
+        _start_temp_backend()
+        # 目录是本脚本自己建的 ⇒ 这个库随便清、这份配置随便改
+        globals()["_TEMP_DB"] = True
+        print(f"  已自起临时实例：{BASE}")
+
+    atexit.register(_cleanup)
+
+
+_bootstrap()
+
+
+
+# 多用户版把科目 / 对象 / 标签 / 币种的 id 全加上了 `__u_<uid>` 后缀
+# （`domain.catalog.scoped_id`），而下面两千多行断言写的都是**无后缀的短 id**
+# （`a_cmb` / `p_company` / `exp_food_lunch` …）。这里做一次**成对**的转换，
+# 让脚本主体一行都不用改：
+#
+#   出站（短 -> scoped）：请求体里的字符串按**整串精确**查表替换；
+#     URL 里的按**词边界**正则替换 —— `a_cmb` 是 `a_cmbcc` 的前缀，
+#     裸 `str.replace` 会把后者改成 `a_cmb__u_xcc`。
+#   入站（scoped -> 短）：响应里形如 `^xxx__u_yyy$` 的整串去掉后缀，
+#     于是 `next(a for a in state["accounts"] if a["id"] == "a_cmb")` 照旧成立。
+#
+# 这层改造同时去掉了一个致命假设：以前 52 处精确匹配短 id，意味着脚本
+# **只可能跑在 `user_id IS NULL` 的老库上**；而那种库已经不存在了
+# （`currencies.user_id` 是 NOT NULL，`reset-demo` 匿名调用直接 500）。
+UID = ""
+TOKEN = ""
+_SHORT: dict[str, str] = {}          # 短 id -> scoped id
+_SCOPED = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)__u_[0-9a-z]+$")
+
+
+def _harvest(obj) -> None:
+    """从**原始**响应里学「短 id -> scoped id」，供出站注水用。"""
+    if isinstance(obj, dict):
+        for key, val in obj.items():
+            if key == "id" and isinstance(val, str):
+                m = _SCOPED.match(val)
+                if m:
+                    _SHORT.setdefault(m.group(1), val)
+            else:
+                _harvest(val)
+    elif isinstance(obj, list):
+        for val in obj:
+            _harvest(val)
+
+
+def _unscope(obj):
+    """入站：`a_cmb__u_abc` -> `a_cmb`。只动形如 scoped id 的整串。
+
+    **dict 的 key 也要处理** —— `/api/state` 里的 `cycles` 就是
+    `{账户id: 账单周期}` 这种「拿 id 当键」的形状，只改值会漏掉它。
+    """
+    if isinstance(obj, str):
+        m = _SCOPED.match(obj)
+        return m.group(1) if m else obj
+    if isinstance(obj, dict):
+        return {_unscope(k): _unscope(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_unscope(v) for v in obj]
+    return obj
+
+
+def _scope_body(obj):
+    """出站：请求体里的短 id 补后缀。**按整串精确匹配**，不做子串替换。"""
+    if isinstance(obj, str):
+        return _SHORT.get(obj, obj)
+    if isinstance(obj, dict):
+        return {_scope_body(k): _scope_body(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scope_body(v) for v in obj]
+    return obj
+
+
+def _scope_path(path: str) -> str:
+    """出站：URL 里的短 id 补后缀，带词边界。"""
+    for short, full in _SHORT.items():
+        path = re.sub(rf"(?<![\w]){re.escape(short)}(?![\w])", full, path)
+    return path
+
+
+def _raw(method: str, path: str, body=None, auth: bool = True):
+    """裸请求：不做 id 注水、不去后缀。认证阶段与 §0 自检用。"""
+    safe_path = urllib.parse.quote(path, safe="/?&=%")
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if auth and TOKEN:
+        headers["Authorization"] = f"Bearer {TOKEN}"
+    req = urllib.request.Request(BASE + safe_path, data=data, method=method, headers=headers)
+    try:
+        with _OPENER.open(req, timeout=20) as resp:
+            status, payload = resp.status, resp.read().decode()
+    except urllib.error.HTTPError as exc:
+        status, payload = exc.code, exc.read().decode()
+    except Exception as exc:  # noqa: BLE001
+        return None, str(exc)
+    try:
+        parsed = json.loads(payload) if payload else None
+    except json.JSONDecodeError:
+        parsed = payload
+    return status, parsed
+
+
+def _auth() -> dict:
+    """注册 / 登录固定测试账号（已存在就登录），拿到令牌与用户 id。"""
+    global TOKEN, UID
+    username, password = "smoke", "smoke12345"
+    status, resp = _raw("POST", "/api/auth/register",
+                        {"username": username, "password": password})
+    if status != 200:
+        status, resp = _raw("POST", "/api/auth/login",
+                            {"username": username, "password": password})
+    if status != 200 or not isinstance(resp, dict) or not resp.get("token"):
+        raise SystemExit(
+            f"冒烟脚本无法取得令牌（注册 / 登录都失败，最后一次 {status}）。\n"
+            f"  · 确认目标是多用户版后端：{BASE}\n"
+            f"  · 响应：{resp}"
+        )
+    TOKEN = resp["token"]
+    UID = (resp.get("user") or {}).get("id", "")
+    return resp
+
+
 def call(method: str, path: str, body=None, expect=None, quiet=True):
     # 路径中可能含中文（如搜索关键字），需要按段编码
-    safe_path = urllib.parse.quote(path, safe="/?&=%")
+    safe_path = urllib.parse.quote(_scope_path(path), safe="/?&=%")
     url = BASE + safe_path
-    data = json.dumps(body).encode() if body is not None else None
+    data = json.dumps(_scope_body(body)).encode() if body is not None else None
     req = urllib.request.Request(
         url, data=data, method=method,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}"},
     )
     try:
         with _OPENER.open(req, timeout=20) as resp:
@@ -46,6 +346,9 @@ def call(method: str, path: str, body=None, expect=None, quiet=True):
         parsed = json.loads(payload) if payload else None
     except json.JSONDecodeError:
         parsed = payload
+
+    _harvest(parsed)            # 先学全名（趁后缀还在）
+    parsed = _unscope(parsed)   # 再去后缀，交给下面的断言
 
     if expect is not None:
         ok = status == expect
@@ -65,6 +368,44 @@ def check(label: str, condition: bool, detail: str = ""):
 def section(title: str):
     print(f"\n{'=' * 62}\n  {title}\n{'=' * 62}")
 
+
+# ==================================================================
+section("0. 会话与示例账本")
+# ==================================================================
+_me = _auth()
+check("已取得访问令牌（不带令牌会静默跑在 NULL 用户的空账上）", bool(TOKEN), str(UID))
+print(f"  测试账号 {(_me.get('user') or {}).get('username')} · 用户 id {UID}")
+
+if _ATTACHED:
+    # 🚨 这一节之后有 §14 /api/state/clear 与 §16 /api/db/purge —— 真的清库。
+    # 附加模式下先确认目标库是可丢弃的；不是就立刻退出，一个断言都不跑。
+    _st_db, _dbinfo = _raw("GET", "/api/db/info")
+    _cfginfo = _dbinfo if isinstance(_dbinfo, dict) else {}
+    _ok_db, _why_db = _throwaway_target(_cfginfo)
+    if _st_db != 200 or not _ok_db:
+        raise SystemExit(
+            "🚨 拒绝在非临时库上运行。\n"
+            f"   target     : {BASE}\n"
+            f"   HTTP       : {_st_db}\n"
+            f"   configPath : {_cfginfo.get('configPath') or '（读不到）'}\n"
+            f"   db url     : {_cfginfo.get('url') or '（读不到）'}\n"
+            f"   判定       : {_why_db}\n"
+            "   这个脚本末尾会执行 /api/state/clear 与 /api/db/purge（不可逆）。\n"
+            "   去掉 --base 让它自起一个临时实例；或用一个**不在仓库 data/ 下**的库起服务再附加：\n"
+            "     LEDGER_DB_URL=sqlite+pysqlite:///C:/Users/me/AppData/Local/Temp/smoke.db"
+            " python run.py --port 8877"
+        )
+    globals()["_TEMP_DB"] = True
+    print(f"  已确认目标是临时库，允许执行清库类用例（{_why_db}）")
+
+# 先读一次全量快照：既建立「短 id -> scoped id」映射，也确认这本账真有东西。
+call("GET", "/api/state", expect=200)
+# 重置成出厂示例账本 —— §2 那套「按示例数据手工核算余额」的断言需要一个确定起点。
+call("POST", "/api/state/reset-demo", expect=200)
+_, _boot = call("GET", "/api/state", expect=200)
+check(f"示例账本可用（账户 {len(_boot.get('accounts', []))} / 流水 {len(_boot.get('transactions', []))}）",
+      len(_boot.get("transactions", [])) > 30,
+      "重置后仍没有示例流水 —— 先查 _has_real_ledger 的判据是不是又被骨架污染了")
 
 # ==================================================================
 section("1. 基础信息")
@@ -540,7 +881,7 @@ print(f"  资金账户 {cnt['accounts']} 个 + 收支科目 {cnt['categories']} 
       f" + 系统科目 {cnt['systemAccounts']} 个")
 
 # 凭证明细：每张凭证借贷配平，期初建账凭证存在
-_, jr = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 check("凭证明细：无未配平凭证", jr["unbalanced"] == 0, str(jr["unbalanced"]))
 check("凭证明细：每张凭证 balanced 为真",
       all(e["balanced"] for e in jr["items"]),
@@ -579,8 +920,11 @@ check("凭证明细：业务凭证号形如 记-YYYYMM-NNNN",
       all(_biz_no_ok(e["voucherNo"], e["voucherPeriod"]) for e in _biz),
       str([(e["voucherNo"], e["voucherPeriod"]) for e in _biz
            if not _biz_no_ok(e["voucherNo"], e["voucherPeriod"])][:3]))
-# 序号必须期内从 1 连续 —— 但只在没被 limit 截断时才成立
-if jr["count"] < 500:
+# 序号必须期内从 1 连续 —— 但只在没被分页截断时才成立。
+# ⚠️ 每页上限是 100（`pageSize`，alias 见 routers/journal.py）。**别写 `limit=`** ——
+# FastAPI 对未声明的查询参数是静默丢弃，`limit=500` 会被无声忽略、退回默认 20 条，
+# 于是「期初建账不在前 20 条里」「序号只剩半截」这类断言会以「功能坏了」的样子红掉。
+if jr["count"] <= 100:
     _by_period: dict[str, list[int]] = {}
     for e in _biz:
         _by_period.setdefault(e["voucherPeriod"], []).append(e["voucherSeq"])
@@ -744,7 +1088,7 @@ _, auto_buy = call("POST", "/api/transactions", {
     "amount": 4150.0, "qty": 1000, "price": 4.15,
     "date": "2026-09-14", "note": "",
 }, expect=201)
-_, jr_trade = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_trade = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 
 
 def _entry_of(src_id: str) -> dict | None:
@@ -803,18 +1147,28 @@ _, auto_sell = call("POST", "/api/transactions", {
     "amount": 1300.5, "qty": 300, "price": 4.335,
     "date": "2026-09-14", "note": "",
 }, expect=201)
-_, jr_trade = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_trade = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 _sell_entry = _entry_of(auto_sell["id"])
 check("卖出没填备注 ⇒ 摘要「卖出 300 份 沪深300ETF」",
       _sell_entry is not None and _sell_entry["description"] == "卖出 300 份 沪深300ETF",
       str(_sell_entry and _sell_entry["description"]))
 if _sell_entry:
     _labels = sorted(l["label"] for l in _sell_entry["lines"])
-    # 同上：科目名带「母账户 · 币种」前缀，这里只比对「哪条腿 + 什么形态」
+    # 同上：科目名带「母账户 · 币种」前缀，这里只比对「哪条腿 + 什么形态」。
+    # 损益腿还多一层**性质前缀**（后端 `NATURE_PREFIX`：收入-x / 支出-x），
+    # 也要剥掉 —— 「收入-理财收益」剥完才是这条断言想比的「理财收益」。
+    _NATURE_PREFIXES = ("收入-", "支出-")
+
+    def _bare(t: str) -> str:
+        for p in _NATURE_PREFIXES:
+            if t.startswith(p):
+                return t[len(p):]
+        return t
+
     _tpl = sorted(
         ["基金" if t.endswith("基金") else "现金" if t.endswith("现金") else t
          for t in _labels if t.startswith("招行储蓄卡")]
-        + [t for t in _labels if not t.startswith("招行储蓄卡")]
+        + [_bare(t) for t in _labels if not t.startswith("招行储蓄卡")]
     )
     check("卖出凭证：资金腿「·现金」+ 持仓腿「·基金」+ 损益腿「理财收益」",
           _tpl == sorted(["基金", "现金", "理财收益"]),
@@ -828,9 +1182,9 @@ if _sell_entry:
 # 分录是全量重建的（任何一次写操作都会 clear + 重插），凭证 id 是那时现生成的随机串。
 # 排序键一旦落在凭证 id 上，同一天的几张凭证每写一次就互相换号、列表也重新洗牌 ——
 # 所以排序键只能取自**单据**（日期 → 流水创建时间 → 流水 id）。
-_before = call("GET", "/api/journal/entries?limit=500", expect=200)[1]
+_before = call("GET", "/api/journal/entries?pageSize=100", expect=200)[1]
 call("PATCH", f"/api/transactions/{buy_tx['id']}", {"note": "买入10股茅台"}, expect=200)
-_after = call("GET", "/api/journal/entries?limit=500", expect=200)[1]
+_after = call("GET", "/api/journal/entries?pageSize=100", expect=200)[1]
 _no_before = {e["sourceId"]: e["voucherNo"] for e in _before["items"]}
 _no_after = {e["sourceId"]: e["voucherNo"] for e in _after["items"]}
 check("凭证号跨分录重建保持稳定（写一笔别的不该让同一天的凭证换号）",
@@ -843,12 +1197,12 @@ check("凭证明细的列表顺序跨重建保持稳定",
 
 # ---- 改「单位」必须重建分录：摘要里带着它 ----
 call("PATCH", "/api/instrument-kinds/fund", {"unit": "手"}, expect=200)
-_, jr_unit = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_unit = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 check("改了类型单位 ⇒ 已落库的摘要跟着改（买入 1000 手 沪深300ETF）",
       any(e["description"] == "买入 1000 手 沪深300ETF" for e in jr_unit["items"]),
       str([e["description"] for e in jr_unit["items"] if "沪深300ETF" in e["description"]][:3]))
 call("PATCH", "/api/instrument-kinds/fund", {"unit": "份"}, expect=200)
-_, jr_unit_back = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_unit_back = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 check("单位改回来 ⇒ 摘要也改回来（幂等，不留旧单位）",
       any(e["description"] == "买入 1000 份 沪深300ETF" for e in jr_unit_back["items"])
       and not any("手" in e["description"] for e in jr_unit_back["items"]),
@@ -859,7 +1213,7 @@ check("单位改回来 ⇒ 摘要也改回来（幂等，不留旧单位）",
 # 只靠 `_resolve_instrument_account` 的「发生交易时顺手对齐」不够 ——
 # 改完名不再在这只标的上交易的话，历史凭证会一直挂着旧名（实测踩过）。
 call("PATCH", "/api/currencies/510300", {"name": "沪深300改名"}, expect=200)
-_, jr_rename = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_rename = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 check("改标的名称 ⇒ 历史凭证摘要立刻跟着改（不用等下一次交易）",
       any(e["description"] == "买入 1000 份 沪深300改名" for e in jr_rename["items"]),
       str([e["description"] for e in jr_rename["items"] if "沪深300" in e["description"]][:3]))
@@ -870,7 +1224,7 @@ check("改标的名称 ⇒ 持仓科目名同步（试算平衡表读的就是�
       str([(l["accountId"], l["accountName"])
            for e in jr_rename["items"] if e["sourceId"] == auto_buy["id"] for l in e["lines"]]))
 call("PATCH", "/api/currencies/510300", {"name": "沪深300ETF"}, expect=200)
-_, jr_rename_back = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_rename_back = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 check("标的名称改回 ⇒ 摘要也改回（幂等，不留旧名）",
       any(e["description"] == "买入 1000 份 沪深300ETF" for e in jr_rename_back["items"])
       and not any("改名" in e["description"] for e in jr_rename_back["items"]),
@@ -1947,15 +2301,23 @@ check("⭐ 明细表第一行是**最新**的那期（倒序），翻到第一�
       and [r["date"] for r in tb["items"]] == sorted(
           (r["date"] for r in tb["items"]), reverse=True),
       str([r["date"] for r in tb["items"]][:5]))
+# ⚠️ 「本期增量」不能拿**最新那一行**去比：时间轴一直铺到 today，而盈亏发生在
+# 09-17（部分止盈）—— 那之后的每一天增量都合法地为 0。挑「真正发生盈亏的那一期」
+# 才是这条断言想验的东西（否则它测的是「今天没交易」这件无关的事）。
+_pp_row = next((r for r in tb["items"] if r["date"] == "2026-09-17"), {})
 check("⭐ 按期增量 = 本期投资损益（ΔV + ΔW − ΔC，剔掉期间出入金），"
       "逐日粒度下它就是当日盈亏 —— 而不是「两个累计值相减」的同义反复",
-      last.get("periodProfit") is not None
-      and abs(last["periodProfit"] - 100) < 0.01,
-      str(last.get("periodProfit")))
+      _pp_row.get("periodProfit") is not None
+      and abs(_pp_row["periodProfit"] - 100) < 0.01,
+      str(_pp_row.get("periodProfit")))
 check("当期收益率的分母是**上期末的组合价值**（期初资产）",
-      last.get("periodRate") is not None
-      and abs(last["periodRate"] - 100 / 15000) < 1e-6,
-      str(last.get("periodRate")))
+      _pp_row.get("periodRate") is not None
+      and abs(_pp_row["periodRate"] - 100 / 15000) < 1e-6,
+      str(_pp_row.get("periodRate")))
+check("⭐ 全期「本期增量」求和 = 累计收益（逐期增量拼起来必须回到 KPI，"
+      "少一期/多一期都会在这里露出来）",
+      abs(sum(r["periodProfit"] or 0 for r in tb["items"]) - ro4["profit"]) < 0.01,
+      f"ΣperiodProfit={sum(r['periodProfit'] or 0 for r in tb['items'])} vs profit={ro4['profit']}")
 check("时间轴第一期没有「上期末」，当期收益率给 None 而不是 0"
       "（0 会被读成「不赚不赔」，那是另一个意思）",
       tb["total"] > tb["size"]
@@ -2156,7 +2518,7 @@ check("结转损益科目有余额（利润已进权益）",
 print(f"  截至 {target} 末：{len(pnl_rows)} 个损益科目全部归零"
       f" / 结转损益 {closed_bal['gl_closing']}")
 
-_, jr_c = call("GET", "/api/journal/entries?limit=500", expect=200)
+_, jr_c = call("GET", "/api/journal/entries?pageSize=100", expect=200)
 vouchers = [e for e in jr_c["items"] if e["sourceType"] == "closing"]
 check("凭证明细含结转凭证", len(vouchers) == 1, str(len(vouchers)))
 check("结转凭证借贷配平", all(e["balanced"] for e in vouchers))
@@ -2195,7 +2557,7 @@ check("反结账后损益科目余额恢复",
       any(abs(r["balance"]) > 0 for r in pnl_back),
       str({r["accountId"]: r["balance"] for r in pnl_back if abs(r["balance"]) > 0}))
 check("反结账后结转凭证消失",
-      not [e for e in call("GET", "/api/journal/entries?limit=500", expect=200)[1]["items"]
+      not [e for e in call("GET", "/api/journal/entries?pageSize=100", expect=200)[1]["items"]
            if e["sourceType"] == "closing"])
 _, writable = call("POST", "/api/transactions", {
     "date": f"{target}-20", "type": "expense", "accountId": "a_cmb",
@@ -2275,6 +2637,19 @@ section("14. 清空与重置")
 # ==================================================================
 # 先真的封存一个期间：否则「清空会解除封存」这条断言打在空集合上，等于没测。
 # 留着的封存期间会让「清空后重记」直接写不进去，是最容易漏掉的收尾动作。
+#
+# 同时**先制造一条回收站记录**（软删一笔），否则下面那条「清空连回收站一起清」
+# 会打在空回收站上 —— 恒真，测不出任何东西。这两条都必须在封存之前做
+# （软删除在已结账期间会被 `assert_period_open` 挡住）。
+_tr_seed = call("POST", "/api/transactions", {
+    "date": f"{target}-08", "type": "expense", "accountId": "a_cmb",
+    "amount": 2, "category": "exp_food_lunch", "note": "§14 回收站样本",
+}, expect=201)[1]
+call("DELETE", f"/api/transactions/{_tr_seed['id']}", expect=200)
+check("清空前回收站非空（下面「清空也清回收站」那条才有意义）",
+      call("GET", "/api/transactions/trash", expect=200)[1]["total"] >= 1,
+      str(call("GET", "/api/transactions/trash", expect=200)[1]["total"]))
+
 call("POST", "/api/closings", {"period": target}, expect=201)
 check("清空前确有封存期间",
       call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [target])
@@ -2314,6 +2689,13 @@ check("清空后保留标的类型目录（用户自定义的类型不该被降�
 check("清空后保留分组（默认 4 个 + 测试新增的）",
       len(empty["groups"]) >= 4, str(len(empty["groups"])))
 check("清空后无流水", len(empty["transactions"]) == 0)
+# 🚨 「清空账本」必须**连回收站一起清**。`transactions.clear()` 走的是 `scope()`，
+#    而 `TransactionRepository.scope()` 会追加 `deleted_at IS NULL` ——
+#    只调它的话，回收站里那些软删除的行**一条也删不掉**（实测：清空后回收站仍是 1 笔）。
+#    `/api/db/purge`（清库）用的是「在用 + 回收站」的口径，两者必须一致。
+check("★ 清空后回收站也空了（软删除行会被 scope 漏掉，必须显式清）",
+      call("GET", "/api/transactions/trash", expect=200)[1]["total"] == 0,
+      str(call("GET", "/api/transactions/trash", expect=200)[1]["total"]))
 # 结账记录必须跟着账本一起清掉：留下的封存期间会让「清空后重记」直接写不进去
 check("清空后已结账期间一并清掉", empty["closedPeriods"] == [], str(empty["closedPeriods"]))
 print(f"  清空后：账户 {len(empty['accounts'])} / 流水 {len(empty['transactions'])} "
@@ -2380,11 +2762,22 @@ call("POST", "/api/db/purge", {"confirm": False}, expect=400)
 check("confirm=false 同样被拒", True)
 
 # ---------------- 切换驱动 ----------------
-# ⚠️ 这一步会**真的改写配置文件**。只有确认服务是拿临时配置起的（路径含 tmp）
-#    且没有被环境变量接管时才敢执行 —— 否则一次冒烟测试就把真实 config.yaml
-#    改成 postgresql，下次启动直接起不来。
+# ⚠️ 这一步会**真的改写配置文件**。只有确认目标库是可丢弃的（自起实例，
+#    或附加模式下 §0 已验过的临时库）且没有被环境变量接管时才敢执行 ——
+#    否则一次冒烟测试就把真实 config.yaml 改成 postgresql，下次启动直接起不来。
+#
+# 🚨 判据**不能**写 `"tmp" in cfg_path`。那是上一版的写法，而它在 Windows 上
+#    **永远为假**：临时目录是 `...\AppData\Local\Temp\...`（`Temp` 里没有 `tmp`）。
+#    后果不是报错，而是 §16 的「切换驱动真写盘」整段被静默跳过、§17 的
+#    「配置文件真被改写」也走 else 分支 —— 一屏绿灯，核心断言一条没跑。
+#
+# 📌 两个数（935 / 919）的来历，别混：
+#    · **默认自起**：935。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
+#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：919。
+#      这 16 条**本来就该跳过** —— 环境变量接管时配置文件改不动，硬跑会去改真实 config.yaml。
+#    两者差 16 不是巧合：跳的是同一段（§16 的写盘块 + §17 的 2 条）。**以自己实测的数为准。**
 cfg_path = str(dbinfo.get("configPath", ""))
-writable = ("tmp" in cfg_path) and dbinfo.get("envLock") is None
+writable = _TEMP_DB and dbinfo.get("envLock") is None
 other = "postgresql" if dbinfo["running"] == "sqlite" else "sqlite"
 
 if writable:
@@ -2434,6 +2827,11 @@ check("非法驱动切换被契约层挡下（422）", True)
 # ---------------- 清除账本数据 ----------------
 _, pre_purge = call("GET", "/api/state", expect=200)
 tx_before = len(pre_purge["transactions"])
+# 基准要**含回收站**：清库是真的删行，软删的流水也会被一并清掉，所以它回报的
+# 条数必然 ≥ /api/state 给的"在用"条数。前半程的用例往回收站里丢过几笔，
+# 只拿 /api/state 当基准会稳定地少算几笔（实测 40 vs 38）。
+_, pre_trash = call("GET", "/api/transactions/trash", expect=200)
+tx_all_before = tx_before + int((pre_trash or {}).get("total") or 0)
 # 预期账户数要按**含持仓科目**的那份快照算：清库会把持仓科目一并删掉，
 # 而 /api/state 是不下发持仓科目的（账户页只列资金账户）—— 拿它当基准会少算。
 _, pre_export = call("GET", "/api/state/export", expect=200)
@@ -2443,8 +2841,9 @@ check("清库成功", purged.get("purged") is True)
 removed = purged.get("removed") or {}
 check("回报的被清账户数不含系统科目",
       removed.get("accounts") == real_before, f"{removed.get('accounts')} vs {real_before}")
-check("回报的流水数与清库前一致", removed.get("transactions") == tx_before,
-      f"{removed.get('transactions')} vs {tx_before}")
+check("回报的流水数 = 在用 + 回收站（清库连回收站一起清）",
+      removed.get("transactions") == tx_all_before,
+      f"{removed.get('transactions')} vs {tx_all_before}（在用 {tx_before}）")
 check("回报里把汇率表也列出来（清库会一并清掉）", "fxRates" in removed)
 
 _, post_purge = call("GET", "/api/state", expect=200)
@@ -2585,6 +2984,144 @@ if writable:
           "  investment: true" in _cfg_text(),
           str([x for x in _cfg_text().splitlines() if "investment" in x][-2:]))
 print("  模块热切换往返完成：investment 开 -> 关(404) -> 开(200)")
+
+# ==================================================================
+section("18. 批量删除与回收站")
+# ==================================================================
+# 补 `tests/README.md` 自己列的缺口（「当前没有覆盖」那一段）：这四条路径
+#   `GET /api/transactions/trash` · `/batch-delete` · `/batch-restore` · `/batch-purge`
+# 此前**没有任何自动化覆盖**，只有一次性 E2E 手工走过一遍。
+# 而 `batch-purge` **不可逆** —— 缺的正好是最该被挡住的那些回归。
+#
+# 本节按「一次完整生命周期」组织：软删 → 回收站可见 → 恢复 → 按筛选整批删 → 彻底删 → 清空。
+# 已有的零散覆盖不重复：§7j「流水在回收站里仍算标的引用」、§12b「已结账期间的批删被拒」。
+#
+# ⚠️ 四条路径里两条会**改分录**（软删 / 恢复）—— 都要断言资金账户余额跟着动，
+#    只断言「列表里少了 / 多了」会放过「忘了 `_rebuild_journal`」这类静默错误。
+
+trash_n0 = len(call("GET", "/api/state", expect=200)[1]["transactions"])
+# ⚠️ 回收站**不能假设为空**：本节断言的都应该是「相对开跑时基线的增减」，
+#    否则前面任何一节漏在回收站里的一笔都会让这里成片假失败（实测踩过一次）。
+trash_t0 = call("GET", "/api/transactions/trash", expect=200)[1]["total"]
+tr_bal0 = next(a for a in call("GET", "/api/state", expect=200)[1]["accounts"]
+               if a["id"] == "a_cmb")["balance"]
+
+
+def mk_trash_tx(note: str):
+    return call("POST", "/api/transactions", {
+        "date": "2026-09-08", "type": "expense", "accountId": "a_cmb",
+        "amount": 3, "category": "exp_food_lunch", "note": note,
+    }, expect=201)[1]
+
+
+tr_a = mk_trash_tx("§18 待删 A")
+tr_b = mk_trash_tx("§18 待删 B")
+tr_bal_created = next(a for a in call("GET", "/api/state", expect=200)[1]["accounts"]
+                      if a["id"] == "a_cmb")["balance"]
+check("两笔各 3 元的支出让资金账户少了 6",
+      abs((tr_bal0 - tr_bal_created) - 6) < 0.01,
+      f"{tr_bal0} -> {tr_bal_created}")
+
+# ---------------- 软删除：进回收站，不是真删 ----------------
+_, tr_del = call("POST", "/api/transactions/batch-delete",
+                 {"ids": [tr_a["id"], tr_b["id"]]}, expect=200)
+check("批量软删除回报 deleted=2", tr_del.get("deleted") == 2, str(tr_del))
+check("批次回吐被删的 id（前端据此清选中态）",
+      sorted(tr_del.get("ids") or []) == sorted([tr_a["id"], tr_b["id"]]),
+      str(tr_del.get("ids")))
+check("回报的 trashed == 当前回收站总数（基线 + 2）",
+      tr_del.get("trashed") == trash_t0 + 2, f"{tr_del.get('trashed')} vs {trash_t0 + 2}")
+
+_, tr_state = call("GET", "/api/state", expect=200)
+tr_live = {t["id"] for t in tr_state["transactions"]}
+check("软删除后不再出现在正常流水里", tr_a["id"] not in tr_live and tr_b["id"] not in tr_live)
+check("软删除后总流水数回到基线（新建 2 笔又删掉 2 笔）",
+      len(tr_state["transactions"]) == trash_n0,
+      f'{len(tr_state["transactions"])} vs 基线 {trash_n0}')
+tr_bal_deleted = next(a for a in tr_state["accounts"] if a["id"] == "a_cmb")["balance"]
+check("★ 软删除后余额回到原值（分录真被重建了，不是只改了列表）",
+      abs(tr_bal_deleted - tr_bal0) < 0.01, f"{tr_bal0} vs {tr_bal_deleted}")
+_, tr_tb = call("GET", "/api/journal/trial-balance", expect=200)
+check("软删除后试算平衡仍平", tr_tb.get("balanced") is True, str(tr_tb.get("totals")))
+
+# ---------------- 回收站列表本身 ----------------
+_, tr_list = call("GET", "/api/transactions/trash", expect=200)
+check("回收站结构齐全（items / total / byType）",
+      {"items", "total", "byType"} <= set(tr_list), str(sorted(tr_list)))
+check("回收站里能看到刚删的两笔（基线 + 2）",
+      tr_list["total"] == trash_t0 + 2, f"{tr_list['total']} vs {trash_t0 + 2}")
+check("回收站里确实有这两笔的备注", 
+      {"§18 待删 A", "§18 待删 B"} <= {i.get("note") for i in tr_list["items"]},
+      str([i.get("note") for i in tr_list["items"]]))
+check("回收站 byType 的笔数之和 == total（头部展示与列表同口径）",
+      sum(tr_list["byType"].values()) == tr_list["total"],
+      f"{tr_list['byType']} vs total {tr_list['total']}")
+check("回收站按交易类型给出笔数（刚删的两笔是 expense）",
+      tr_list["byType"].get("expense", 0) >= 2, str(tr_list["byType"]))
+_, tr_q = call("GET", "/api/transactions/trash?q=待删 A", expect=200)
+check("回收站支持中文备注关键字过滤", tr_q["total"] == 1, str(tr_q["total"]))
+
+# ---------------- 恢复 ----------------
+_, tr_restore = call("POST", "/api/transactions/batch-restore", {"ids": [tr_a["id"]]},
+                     expect=200)
+check("恢复回报 restored=1", tr_restore.get("restored") == 1, str(tr_restore))
+check("恢复后回收站少一笔（基线 + 1）",
+      call("GET", "/api/transactions/trash", expect=200)[1]["total"] == trash_t0 + 1,
+      str(call("GET", "/api/transactions/trash", expect=200)[1]["total"]))
+_, tr_after_restore = call("GET", "/api/state", expect=200)
+check("★ 恢复后重新出现在正常流水里（软删除真的可逆）",
+      tr_a["id"] in {t["id"] for t in tr_after_restore["transactions"]})
+tr_bal_after_restore = next(a for a in tr_after_restore["accounts"]
+                            if a["id"] == "a_cmb")["balance"]
+check("恢复后余额少回 3 元（恢复同样重建了分录）",
+      abs(tr_bal_after_restore - (tr_bal0 - 3)) < 0.01,
+      f"{tr_bal0} -> {tr_bal_after_restore}（期望 {tr_bal0 - 3}）")
+check("重复恢复被拒（已不在回收站里）",
+      call("POST", "/api/transactions/batch-restore", {"ids": [tr_a["id"]]},
+           expect=400)[0] == 400)
+check("恢复空 ids 被拒（不是静默成功）",
+      call("POST", "/api/transactions/batch-restore", {"ids": []}, expect=400)[0] == 400)
+
+# ---------------- 按筛选整批删（与「勾选 ids」二选一，filter 优先）----------------
+mk_trash_tx("§18 筛选批删 X")
+mk_trash_tx("§18 筛选批删 X")  # 同名两笔，靠一个 keyword 一次抓俩
+_, tr_by_filter = call("POST", "/api/transactions/batch-delete",
+                       {"filter": {"type": "expense", "keyword": "筛选批删 X"}}, expect=200)
+check("按筛选整批删：一次抓到 2 笔", tr_by_filter.get("deleted") == 2, str(tr_by_filter))
+check("筛选批删没有误伤别的：回收站是基线 + 3（B 与两笔 X）",
+      call("GET", "/api/transactions/trash", expect=200)[1]["total"] == trash_t0 + 3,
+      f"{call('GET', '/api/transactions/trash', expect=200)[1]['total']} vs {trash_t0 + 3}")
+check("筛选匹配为空时被拒（不是静默删 0 条）",
+      call("POST", "/api/transactions/batch-delete",
+           {"filter": {"keyword": "§18 绝对不存在的备注 ZZZ"}}, expect=400)[0] == 400)
+
+# ---------------- 彻底删除（不可逆）----------------
+_, tr_purge = call("POST", "/api/transactions/batch-purge", {"ids": [tr_b["id"]]}, expect=200)
+check("按 id 彻底删除回报 purged=1", tr_purge.get("purged") == 1, str(tr_purge))
+check("彻底删除后回收站少一笔（基线 + 2）",
+      call("GET", "/api/transactions/trash", expect=200)[1]["total"] == trash_t0 + 2,
+      str(call("GET", "/api/transactions/trash", expect=200)[1]["total"]))
+check("已彻底删除的 id 再删被拒（不在回收站里了）",
+      call("POST", "/api/transactions/batch-purge", {"ids": [tr_b["id"]]},
+           expect=400)[0] == 400)
+check("purge 既不给 ids 也不给 all 被拒",
+      call("POST", "/api/transactions/batch-purge", {"ids": []}, expect=400)[0] == 400)
+
+_, tr_all = call("POST", "/api/transactions/batch-purge", {"all": True}, expect=200)
+check("all=true 清空整个回收站（回报基线 + 2 笔）",
+      tr_all.get("purged") == trash_t0 + 2, f"{tr_all.get('purged')} vs {trash_t0 + 2}")
+check("清空后回收站为空",
+      call("GET", "/api/transactions/trash", expect=200)[1]["total"] == 0)
+check("空回收站再 all=true 返回 0 且不报错（幂等）",
+      call("POST", "/api/transactions/batch-purge", {"all": True}, expect=200)[1]
+      .get("purged") == 0)
+
+# 收尾：把恢复回来的那笔也删干净，别给后续留下「多出来的流水」
+call("POST", "/api/transactions/batch-delete", {"ids": [tr_a["id"]]}, expect=200)
+call("POST", "/api/transactions/batch-purge", {"all": True}, expect=200)
+check("收尾：流水数回到本节开始时（删→恢复→彻底删，账本没被改形）",
+      len(call("GET", "/api/state", expect=200)[1]["transactions"]) == trash_n0,
+      str(len(call("GET", "/api/state", expect=200)[1]["transactions"])))
 
 # ==================================================================
 print(f"\n{'=' * 62}")

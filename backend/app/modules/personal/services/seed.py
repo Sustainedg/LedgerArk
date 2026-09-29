@@ -319,15 +319,28 @@ def seed_demo_ledger(repos: Repositories) -> None:
 
 
 def _has_real_ledger(repos: Repositories) -> bool:
-    """库里是否已经有一个真账本。
+    """这个库是否已经是一本「有人在用」的账 —— 决定还要不要播示例账本。
 
-    判据：存不存在骨架之外的账户。骨架（根科目 + 分类树 + 系统科目）
-    每次启动都会补齐，多出来的任何一个账户都只可能是用户或示例账本建出来的。
+    判据（任一成立即算有真账本）：
+
+    1. **已经有流水** —— 最直接的「在用」信号；
+    2. **已经有资金账户** —— 兜住「流水被删光、账户还留着」的回头路。
+       走 ``domain.balances.is_funding_account``（全项目唯一的「算不算一个
+       资金账户」判据），不在这里自己写第二套。
+
+    🚨 **不要退回「骨架之外的账户」那种差集判据。** 骨架会被别的功能不断加科目
+    （分期/折旧往分类树与非资金资产骨架里加了 `ast_fixed` / `a_fixed_contra` /
+    `ast_intangible` / `a_intangible_contra` / `ast_prepaid`），任何一次骨架扩容
+    都会让那个判据**在示例账本播下来之前**就先返回 True。实测后果：
+    新用户拿到一本 44 账户 / **0 流水**的空账，而四处文档承诺「开箱即用」。
+
+    🚨 也不能用「`DEFAULT_ACCOUNTS` 里的账户已存在」当判据 —— `DEFAULT_ACCOUNTS`
+    与 `NON_FUNDING_SKELETON` 有 **3 条 id 重合**（`ast_prepaid` /
+    `a_fixed_contra` / `a_intangible_contra`），骨架播完这 3 条就先命中了。
+    必须用「资金账户」这个能把骨架**全部**排除掉的判据。
     """
-    from ....domain.catalog import ROOT_ACCOUNTS, SYSTEM_ACCOUNTS
+    from ....domain.balances import is_funding_account
 
-    uid = repos.user_id
-    skeleton = {scoped_id(item["id"], uid) for item in ROOT_ACCOUNTS}
-    skeleton |= {scoped_id(item["id"], uid) for item in CATEGORY_TREE}
-    skeleton |= {scoped_id(item["id"], uid) for item in SYSTEM_ACCOUNTS}
-    return any(a.id not in skeleton for a in repos.accounts.list())
+    if repos.transactions.list():
+        return True
+    return any(is_funding_account(a) for a in repos.accounts.list())

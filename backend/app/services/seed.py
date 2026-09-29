@@ -196,8 +196,14 @@ def upgrade_accounts_to_wallets(repos: Repositories) -> int:
 
     反过来如果把母账户省掉，改让那条已经有流水的旧账户直接当父科目，就会撞上
     ``ledger._guard_no_postings`` 那条铁律（有流水的科目不能再长子科目）。
+
+    🚨 **筛选口径必须走 ``domain.balances.is_funding_account``，不要退回
+    ``nature not in ("asset","liability")``。** 那个宽判据会把「累计折旧」
+    「累计摊销」「预付费用」这类**非资金资产科目**也当成资金账户，给它们套一层
+    随机 id 的钱包壳（原科目被改名成「预付费用 · 人民币」）—— 科目树里凭空多出
+    三个文件夹，而且与本项目「算不算一个资金账户」的唯一判据自相矛盾。
     """
-    from ..domain.balances import is_holding_account, is_wallet_account
+    from ..domain.balances import is_funding_account, is_wallet_account
     from ..domain.catalog import root_id_for
 
     accounts = repos.accounts.list()
@@ -210,11 +216,12 @@ def upgrade_accounts_to_wallets(repos: Repositories) -> int:
 
     upgraded = 0
     for acc in accounts:
-        # 只动「叶子级的资金账户」：收支分类、系统科目、持仓科目、
-        # 已经有子节点的文件夹、以及已经收纳到钱包下的行都不在此列。
-        if acc.is_system or acc.nature not in ("asset", "liability"):
+        # 只动「叶子级的资金账户」。**「算不算资金账户」只认 is_funding_account**
+        # —— 它已把系统科目、收支分类、根科目、持仓科目、备抵科目、非资金资产科目
+        # 全部排除；这里只需再补「有子节点的文件夹」与「已收纳到钱包下」两条。
+        if not is_funding_account(acc):
             continue
-        if is_holding_account(acc) or is_wallet_account(acc):
+        if is_wallet_account(acc):
             continue
         if acc.id in has_kids:
             continue

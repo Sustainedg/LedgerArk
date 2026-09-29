@@ -7,7 +7,7 @@ import { $, escapeHtml } from '../../core/dom.js';
 import { API } from '../../core/api.js';
 import { DB } from '../../core/store.js';
 import { handleError } from '../../core/notify.js';
-import { initChat, toggleChat } from './chat.js';
+import { initChat, toggleChat, sendChat } from './chat.js';
 import { initGrid, renderWidgets, addWidget, clearGrid } from './grid.js';
 
 let panelState = { layout: [], widgets: [] };
@@ -61,6 +61,18 @@ export async function renderAiPanel(view) {
 
   const closeBtn = view.querySelector('[data-act="close-chat"]');
   if (closeBtn) closeBtn.addEventListener('click', () => toggleChat(false));
+
+  // 发送：按钮点击 + 输入框回车。`chat.js::sendChat` 早就写好了，
+  // 之前这里没接线，于是「发送」按钮点了没有任何反应（e2e 的静态校验
+  // 就是为抓这类「模板里有、动作表里没有」而存在的，它抓到了）。
+  const sendBtn = view.querySelector('[data-act="send-chat"]');
+  const chatInput = $('#ai-chat-input');
+  if (sendBtn) sendBtn.addEventListener('click', () => sendChat(chatInput?.value || ''));
+  if (chatInput) {
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendChat(chatInput.value);
+    });
+  }
 
   const clearBtn = view.querySelector('[data-act="clear-panel"]');
   if (clearBtn) {
