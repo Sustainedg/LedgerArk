@@ -1,44 +1,67 @@
-/* 环形图 Widget */
-import { num } from '../../../core/dom.js';
-
+/* 环形图 Widget — 使用 Chart.js */
 export function renderDonutChart(item) {
   const data = item.data || [];
   if (!Array.isArray(data) || data.length === 0) {
     return '<div class="empty">暂无数据</div>';
   }
 
-  const total = data.reduce((sum, d) => sum + num(d.value), 0) || 1;
-  let offset = 0;
-  const radius = 40;
-  const circumference = 2 * Math.PI * radius;
+  return `<div class="chart-container"><canvas id="chart-${item.id || ''}"></canvas></div>`;
+}
 
-  const segments = data.map((d, i) => {
-    const pct = num(d.value) / total;
-    const dash = pct * circumference;
-    const seg = `
-      <circle cx="50" cy="50" r="${radius}" fill="none"
-        stroke="var(--donut-color-${i}, hsl(${i * 60}, 70%, 50%))"
-        stroke-width="16"
-        stroke-dasharray="${dash} ${circumference - dash}"
-        stroke-dashoffset="${-offset}"
-        transform="rotate(-90 50 50)"
-      />
-    `;
-    offset += dash;
-    return seg;
-  }).join('');
+const DONUT_COLORS = [
+  '#6366f1', '#22c55e', '#ef4444', '#f59e0b',
+  '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6',
+  '#f97316', '#84cc16',
+];
 
-  const legend = data.map((d, i) => `
-    <span class="legend-item">
-      <span class="dot" style="background:hsl(${i * 60}, 70%, 50%)"></span>
-      ${d.label || ''}: ${num(d.value)}
-    </span>
-  `).join('');
+export function initDonutChart(container, item) {
+  const data = item.data || [];
+  if (!Array.isArray(data) || data.length === 0) return null;
 
-  return `
-    <div class="donut-chart-content">
-      <svg viewBox="0 0 100 100" class="donut-svg">${segments}</svg>
-      <div class="donut-legend">${legend}</div>
-    </div>
-  `;
+  const canvas = container.querySelector(`#chart-${item.id || ''}`);
+  if (!canvas || typeof Chart === 'undefined') return null;
+
+  const labels = data.map(d => d.label || '');
+  const values = data.map(d => Number(d.value) || 0);
+  const colors = data.map((_, i) => DONUT_COLORS[i % DONUT_COLORS.length]);
+
+  const chart = new Chart(canvas, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: colors,
+        borderColor: '#fff',
+        borderWidth: 2,
+        hoverOffset: 8,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '60%',
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: {
+            font: { size: 10 },
+            boxWidth: 10,
+            padding: 8,
+          },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const total = values.reduce((a, b) => a + b, 0);
+              const pct = total > 0 ? (ctx.parsed / total * 100).toFixed(1) : 0;
+              return `${ctx.label}: ${ctx.parsed.toLocaleString()} (${pct}%)`;
+            },
+          },
+        },
+      },
+    },
+  });
+
+  return chart;
 }

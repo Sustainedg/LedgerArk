@@ -1,35 +1,67 @@
-/* 趋势折线图 Widget */
-import { num } from '../../../core/dom.js';
-
+/* 趋势折线图 Widget — 使用 Chart.js */
 export function renderTrendChart(item) {
   const data = item.data || [];
   if (!Array.isArray(data) || data.length === 0) {
     return '<div class="empty">暂无数据</div>';
   }
 
-  const values = data.map(d => num(d.value));
-  const maxVal = Math.max(...values, 1);
-  const minVal = Math.min(...values, 0);
-  const range = maxVal - minVal || 1;
+  return `<div class="chart-container"><canvas id="chart-${item.id || ''}"></canvas></div>`;
+}
 
-  const points = data.map((d, i) => {
-    const x = (i / (data.length - 1 || 1)) * 100;
-    const y = 100 - ((num(d.value) - minVal) / range) * 80 - 10;
-    return `${x},${y}`;
-  }).join(' ');
+export function initTrendChart(container, item) {
+  const data = item.data || [];
+  if (!Array.isArray(data) || data.length === 0) return null;
 
-  const labels = data.map((d, i) => {
-    if (data.length > 12 && i % Math.ceil(data.length / 6) !== 0) return '';
-    const x = (i / (data.length - 1 || 1)) * 100;
-    return `<text x="${x}" y="98" font-size="6" text-anchor="middle">${d.label || ''}</text>`;
-  }).join('');
+  const canvas = container.querySelector(`#chart-${item.id || ''}`);
+  if (!canvas || typeof Chart === 'undefined') return null;
 
-  return `
-    <div class="trend-chart-content">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="trend-svg">
-        <polyline points="${points}" fill="none" stroke="var(--accent, #6366f1)" stroke-width="1.5" />
-        ${labels}
-      </svg>
-    </div>
-  `;
+  const labels = data.map(d => d.label || '');
+  const values = data.map(d => Number(d.value) || 0);
+
+  const chart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: item.title || '趋势',
+        data: values,
+        borderColor: '#6366f1',
+        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+        borderWidth: 2,
+        fill: true,
+        tension: 0.3,
+        pointRadius: 3,
+        pointBackgroundColor: '#6366f1',
+        pointHoverRadius: 5,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString()}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { font: { size: 10 }, color: '#999' },
+        },
+        y: {
+          grid: { color: 'rgba(0,0,0,0.05)' },
+          ticks: {
+            font: { size: 10 },
+            color: '#999',
+            callback: (v) => v >= 10000 ? (v / 10000).toFixed(1) + '万' : v.toLocaleString(),
+          },
+        },
+      },
+    },
+  });
+
+  return chart;
 }

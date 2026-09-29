@@ -8,11 +8,12 @@
 import { $ } from '../../core/dom.js';
 import { API } from '../../core/api.js';
 import { handleError } from '../../core/notify.js';
-import { renderWidgetContent } from './widgets/index.js';
+import { renderWidgetContent, initWidgetChart } from './widgets/index.js';
 
 let grid = null;
 let layoutData = [];
 let widgetData = [];
+const chartInstances = new Map();
 
 export function initGrid(layout, widgets) {
   layoutData = layout || [];
@@ -85,6 +86,22 @@ function addWidgetToGrid(item) {
     }
 
     initWidgetControls(gridItem, item);
+    initChartForWidget(gridItem, item);
+  }
+}
+
+function initChartForWidget(gridItem, item) {
+  const chart = initWidgetChart(gridItem, item);
+  if (chart) {
+    chartInstances.set(item.id, chart);
+  }
+}
+
+function destroyChart(wid) {
+  const chart = chartInstances.get(wid);
+  if (chart) {
+    chart.destroy();
+    chartInstances.delete(wid);
   }
 }
 
@@ -149,8 +166,10 @@ async function refreshWidgetData(wid, timeRange) {
     const gridItems = grid.getGridItems();
     for (const gridEl of gridItems) {
       if (gridEl.gridstackNode?.id === wid) {
+        destroyChart(wid);
         const body = gridEl.querySelector('.widget-body');
         if (body) body.innerHTML = renderWidgetContent(newWidget);
+        initChartForWidget(gridEl, newWidget);
         const btns = gridEl.querySelectorAll('.widget-range-btn');
         btns.forEach(b => b.classList.toggle('active', b.dataset.range === timeRange));
         break;
@@ -193,6 +212,8 @@ export function addWidget(widget) {
 export function removeWidget(wid) {
   if (!grid || !wid) return;
 
+  destroyChart(wid);
+
   const items = grid.getGridItems();
   for (const item of items) {
     if (item.gridstackNode?.id === wid) {
@@ -207,6 +228,8 @@ export function removeWidget(wid) {
 }
 
 export function clearGrid() {
+  chartInstances.forEach(chart => chart.destroy());
+  chartInstances.clear();
   if (grid) grid.removeAll();
   layoutData = [];
   widgetData = [];
