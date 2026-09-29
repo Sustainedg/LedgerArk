@@ -261,6 +261,7 @@ export const API = (() => {
      *    前端 guard 会退回总览，不会走到这里。 */
     aiPanel: () => get('/api/ai_panel'),
     aiPanelChat: (body) => post('/api/ai_panel/chat', body),
+    aiPanelWidgetData: (body) => post('/api/ai_panel/widget_data', body),
     aiPanelSaveLayout: (body) => put('/api/ai_panel/layout', body),
     aiPanelClearLayout: () => del('/api/ai_panel/layout'),
 

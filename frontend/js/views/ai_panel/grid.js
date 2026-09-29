@@ -59,6 +59,7 @@ function addWidgetToGrid(item) {
   el.innerHTML = `
     <div class="widget-header">
       <span class="widget-title">${item.title || ''}</span>
+      <div class="widget-controls"></div>
       <button class="widget-remove" data-wid="${item.id || ''}">&times;</button>
     </div>
     <div class="widget-body">${widgetHtml}</div>
@@ -82,6 +83,83 @@ function addWidgetToGrid(item) {
         removeWidget(wid);
       });
     }
+
+    initWidgetControls(gridItem, item);
+  }
+}
+
+function initWidgetControls(gridItem, item) {
+  const controlsContainer = gridItem.querySelector('.widget-controls');
+  if (!controlsContainer) return;
+
+  const timeRanges = ['30d', '90d', '6m', '1y', 'all'];
+  const timeRangeLabels = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
+
+  const hasTimeRange = ['bar_chart', 'trend_chart', 'donut_chart', 'data_table'].includes(item.widgetType);
+  if (!hasTimeRange) return;
+
+  const currentRange = item.time_range || item.period || '6m';
+
+  const btnGroup = document.createElement('div');
+  btnGroup.className = 'widget-range-group';
+
+  for (const range of timeRanges) {
+    const btn = document.createElement('button');
+    btn.className = `widget-range-btn ${range === currentRange ? 'active' : ''}`;
+    btn.textContent = timeRangeLabels[range];
+    btn.dataset.range = range;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wid = item.id;
+      refreshWidgetData(wid, range);
+    });
+    btnGroup.appendChild(btn);
+  }
+
+  controlsContainer.appendChild(btnGroup);
+}
+
+async function refreshWidgetData(wid, timeRange) {
+  const idx = widgetData.findIndex(w => w.id === wid);
+  if (idx < 0) return;
+
+  const oldWidget = widgetData[idx];
+  const widgetReq = {
+    ...oldWidget,
+    time_range: timeRange,
+  };
+  delete widgetReq.data;
+  delete widgetReq.layout;
+
+  try {
+    const resp = await API.aiPanelWidgetData({ widget: widgetReq });
+    if (!resp.ok) return;
+
+    const newWidget = resp.widget;
+    newWidget.id = wid;
+    newWidget.time_range = timeRange;
+    widgetData[idx] = newWidget;
+
+    const layoutIdx = layoutData.findIndex(l => l.id === wid);
+    if (layoutIdx >= 0) {
+      layoutData[layoutIdx].time_range = timeRange;
+      layoutData[layoutIdx].data = newWidget.data;
+    }
+
+    const gridItems = grid.getGridItems();
+    for (const gridEl of gridItems) {
+      if (gridEl.gridstackNode?.id === wid) {
+        const body = gridEl.querySelector('.widget-body');
+        if (body) body.innerHTML = renderWidgetContent(newWidget);
+        const btns = gridEl.querySelectorAll('.widget-range-btn');
+        btns.forEach(b => b.classList.toggle('active', b.dataset.range === timeRange));
+        break;
+      }
+    }
+
+    saveLayoutData();
+  } catch (err) {
+    handleError(err);
   }
 }
 
@@ -98,10 +176,11 @@ export function addWidget(widget) {
     data: widget.data || {},
     metric: widget.metric,
     data_source: widget.data_source,
+    time_range: widget.time_range || widget.period || '6m',
   };
 
   layoutData.push(item);
-  widgetData.push(widget);
+  widgetData.push({ ...widget, id, time_range: item.time_range });
 
   if (grid) {
     addWidgetToGrid(item);

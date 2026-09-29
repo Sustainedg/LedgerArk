@@ -31,7 +31,8 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
     "bar_chart": {
         "description": "柱状图（收支对比等）",
         "required": ["title", "data_source"],
-        "optional": ["period", "group_by"],
+        "optional": ["time_range", "group_by"],
+        "time_ranges": ["30d", "90d", "6m", "1y", "all"],
         "data_sources": [
             "monthly_income_expense", "category_breakdown",
             "account_balance",
@@ -39,8 +40,9 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
     },
     "trend_chart": {
         "description": "趋势折线图",
-        "required": ["title", "data_source", "period"],
-        "optional": [],
+        "required": ["title", "data_source"],
+        "optional": ["time_range"],
+        "time_ranges": ["30d", "90d", "6m", "1y", "all"],
         "data_sources": [
             "net_worth_trend", "expense_trend", "income_trend",
         ],
@@ -48,7 +50,8 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
     "donut_chart": {
         "description": "环形占比图",
         "required": ["title", "data_source"],
-        "optional": [],
+        "optional": ["time_range"],
+        "time_ranges": ["30d", "90d", "6m", "1y", "all"],
         "data_sources": [
             "expense_by_category", "asset_structure",
             "income_by_category",
@@ -57,7 +60,8 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
     "data_table": {
         "description": "数据表格",
         "required": ["title", "data_source"],
-        "optional": ["columns", "limit", "sort_by"],
+        "optional": ["columns", "limit", "sort_by", "time_range"],
+        "time_ranges": ["30d", "90d", "6m", "1y", "all"],
         "data_sources": [
             "recent_transactions", "account_list",
             "installment_schedule",

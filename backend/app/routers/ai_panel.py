@@ -34,6 +34,10 @@ class ChatRequest(BaseModel):
     context: dict | None = None
 
 
+class WidgetDataRequest(BaseModel):
+    widget: dict = Field(..., description="Widget 描述（含 widgetType, data_source/metric, time_range 等）")
+
+
 class LayoutSaveRequest(BaseModel):
     layout: list[dict] = Field(default_factory=list)
     widgets: list[dict] = Field(default_factory=list)
@@ -43,95 +47,211 @@ class LayoutSaveRequest(BaseModel):
 # DataResolver 实现（router 层可自由 import personal 模块）
 # ------------------------------------------------------------------
 class _PersonalDataResolver:
-    """通过 personal 模块的 state 服务解析数据查询意图。"""
+    """通过 personal 模块的 state 服务解析数据查询意图。
+
+    所有方法均带 try-except 防护：单个数据查询失败不应导致整个请求 500，
+    而是返回空数据让前端显示"暂无数据"。
+    """
 
     def __init__(self, repos: Repositories) -> None:
         self._repos = repos
 
     def resolve_metric(self, metric: str) -> dict[str, Any]:
-        dash = personal_state.build_dashboard(self._repos)
+        try:
+            dash = personal_state.build_dashboard(self._repos)
+        except Exception as e:
+            log.warning("build_dashboard 失败: %s", e)
+            return {"value": "—", "subtitle": "数据加载失败"}
+
+        kpis = dash.get("kpis", {})
+        month = kpis.get("month", {})
 
         metric_map = {
-            "net_worth": lambda d: d.get("netWorth", 0),
-            "month_income": lambda d: d.get("monthIncome", 0),
-            "month_expense": lambda d: d.get("monthExpense", 0),
-            "account_count": lambda d: d.get("accountCount", 0),
-            "savings_rate": lambda d: d.get("savingsRate", 0),
-            "total_assets": lambda d: d.get("totalAssets", 0),
-            "total_liabilities": lambda d: d.get("totalLiabilities", 0),
+            "net_worth": lambda: kpis.get("netWorth", 0),
+            "month_income": lambda: month.get("income", 0),
+            "month_expense": lambda: month.get("expense", 0),
+            "account_count": lambda: kpis.get("accountCount", 0),
+            "savings_rate": lambda: (
+                round(month.get("net", 0) / month.get("income", 1) * 100, 1)
+                if month.get("income", 0) else 0
+            ),
+            "total_assets": lambda: kpis.get("assets", 0),
+            "total_liabilities": lambda: kpis.get("liab", 0),
         }
 
         fn = metric_map.get(metric)
         if not fn:
             return {"value": "—", "subtitle": f"未知指标: {metric}"}
 
-        return {"value": fn(dash)}
+        try:
+            return {"value": fn()}
+        except Exception as e:
+            log.warning("resolve_metric(%s) 失败: %s", metric, e)
+            return {"value": "—", "subtitle": "数据加载失败"}
 
     def resolve_data_source(
         self, data_source: str, widget: dict[str, Any]
     ) -> Any:
-        period = widget.get("period", "6m")
+        time_range = widget.get("time_range", widget.get("period", "6m"))
+        period_map = {
+            "30d": "month", "90d": "quarter",
+            "6m": "6m", "1y": "year", "all": "all",
+        }
+        period = period_map.get(time_range, "6m")
 
-        if data_source == "monthly_income_expense":
-            return self._monthly_income_expense(period)
+        try:
+            handler = {
+                "monthly_income_expense": lambda: self._monthly_income_expense(period),
+                "category_breakdown": lambda: self._category_breakdown(period),
+                "account_balance": lambda: self._account_balance(),
+                "net_worth_trend": lambda: self._net_worth_trend(time_range),
+                "expense_trend": lambda: self._expense_trend(time_range),
+                "income_trend": lambda: self._income_trend(time_range),
+                "expense_by_category": lambda: self._expense_by_category(period),
+                "asset_structure": lambda: self._asset_structure(),
+                "income_by_category": lambda: self._income_by_category(period),
+                "recent_transactions": lambda: self._recent_transactions(widget.get("limit", 10)),
+                "account_list": lambda: self._account_list(),
+                "installment_schedule": lambda: self._installment_schedule(),
+            }.get(data_source)
 
-        if data_source == "expense_by_category":
-            return self._expense_by_category()
+            if not handler:
+                log.warning("未知 data_source: %s", data_source)
+                return []
 
-        if data_source == "asset_structure":
-            return self._asset_structure()
+            return handler()
+        except Exception as e:
+            log.warning("resolve_data_source(%s) 失败: %s", data_source, e)
+            return []
 
-        if data_source == "recent_transactions":
-            return self._recent_transactions(widget.get("limit", 10))
-
-        if data_source == "account_list":
-            return self._account_list()
-
-        return []
+    # ---- bar_chart 数据源 ----
 
     def _monthly_income_expense(self, period: str) -> list[dict]:
-        months_map = {"3m": 3, "6m": 6, "year": 12, "all": 24}
-        n = months_map.get(period, 6)
-
         stats = personal_state.build_stats(self._repos, period=period)
-        monthly = stats.get("monthly", [])
-
+        trend = stats.get("trend", [])
         return [
             {
                 "label": m.get("label", ""),
-                "income": m.get("income", 0),
-                "expense": m.get("expense", 0),
+                "income": float(m.get("income", 0)),
+                "expense": float(m.get("expense", 0)),
             }
-            for m in monthly[-n:]
+            for m in trend
         ]
 
-    def _expense_by_category(self) -> list[dict]:
-        stats = personal_state.build_stats(self._repos, period="month")
-        categories = stats.get("expenseByCategory", [])
+    def _category_breakdown(self, period: str) -> list[dict]:
+        stats = personal_state.build_stats(self._repos, period=period)
+        cats = stats.get("categories", {})
+        segments = cats.get("segments", [])
+        account_names = {a.id: a.name for a in self._repos.accounts.list()}
         return [
-            {"label": c.get("name", ""), "value": c.get("amount", 0)}
-            for c in categories
+            {
+                "label": account_names.get(s.get("key", ""), "其他" if s.get("key") == "__other__" else s.get("key", "")),
+                "income": float(s.get("amount", 0)),
+                "expense": float(s.get("amount", 0)),
+            }
+            for s in segments
+        ]
+
+    def _account_balance(self) -> list[dict]:
+        dash = personal_state.build_dashboard(self._repos)
+        groups = dash.get("groupStructure", [])
+        return [
+            {
+                "label": g.get("name", ""),
+                "income": float(g.get("amount", 0)),
+                "expense": 0,
+            }
+            for g in groups
+        ]
+
+    # ---- trend_chart 数据源 ----
+
+    def _net_worth_trend(self, time_range: str) -> list[dict]:
+        months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
+        n = months_map.get(time_range, 6)
+        dash = personal_state.build_dashboard(self._repos)
+        trend = dash.get("monthlyTrend", [])
+        return [
+            {"label": m.get("label", ""), "value": float(m.get("net", 0))}
+            for m in trend[-n:]
+        ]
+
+    def _expense_trend(self, time_range: str) -> list[dict]:
+        months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
+        n = months_map.get(time_range, 6)
+        stats = personal_state.build_stats(self._repos, period="all")
+        trend = stats.get("trend", [])
+        return [
+            {"label": m.get("label", ""), "value": float(m.get("expense", 0))}
+            for m in trend[-n:]
+        ]
+
+    def _income_trend(self, time_range: str) -> list[dict]:
+        months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
+        n = months_map.get(time_range, 6)
+        stats = personal_state.build_stats(self._repos, period="all")
+        trend = stats.get("trend", [])
+        return [
+            {"label": m.get("label", ""), "value": float(m.get("income", 0))}
+            for m in trend[-n:]
+        ]
+
+    # ---- donut_chart 数据源 ----
+
+    def _expense_by_category(self, period: str) -> list[dict]:
+        stats = personal_state.build_stats(self._repos, period=period)
+        cats = stats.get("categories", {})
+        segments = cats.get("segments", [])
+        account_names = {a.id: a.name for a in self._repos.accounts.list()}
+        return [
+            {
+                "label": account_names.get(s.get("key", ""), "其他" if s.get("key") == "__other__" else s.get("key", "")),
+                "value": float(s.get("amount", 0)),
+            }
+            for s in segments
         ]
 
     def _asset_structure(self) -> list[dict]:
         dash = personal_state.build_dashboard(self._repos)
-        accounts = dash.get("accounts", [])
+        groups = dash.get("groupStructure", [])
         return [
-            {"label": a.get("name", ""), "value": a.get("balance", 0)}
-            for a in accounts
-            if a.get("balance", 0) > 0
+            {"label": g.get("name", ""), "value": float(g.get("amount", 0))}
+            for g in groups
         ]
+
+    def _income_by_category(self, period: str) -> list[dict]:
+        rates = {}
+        try:
+            from ..services import balances as bs
+            rates = bs.valuation_price_map(self._repos)
+        except Exception:
+            pass
+        all_tx = self._repos.transactions.list()
+        from ..modules.personal.domain.analytics import category_breakdown
+        cats = category_breakdown(all_tx, rates, kind="income", top=6)
+        segments = cats.get("segments", [])
+        account_names = {a.id: a.name for a in self._repos.accounts.list()}
+        return [
+            {
+                "label": account_names.get(s.get("key", ""), "其他" if s.get("key") == "__other__" else s.get("key", "")),
+                "value": float(s.get("amount", 0)),
+            }
+            for s in segments
+        ]
+
+    # ---- data_table 数据源 ----
 
     def _recent_transactions(self, limit: int) -> dict:
         txs = self._repos.transactions.list(limit=limit)
+        account_names = {a.id: a.name for a in self._repos.accounts.list()}
         return {
-            "columns": ["日期", "描述", "金额", "账户"],
+            "columns": ["日期", "备注", "金额", "账户"],
             "rows": [
                 {
                     "日期": str(tx.date) if hasattr(tx, "date") else "",
-                    "描述": tx.description or "",
+                    "备注": tx.note or "",
                     "金额": float(tx.amount_minor / 100) if hasattr(tx, "amount_minor") else 0,
-                    "账户": tx.account_id or "",
+                    "账户": account_names.get(tx.account_id, tx.account_id or ""),
                 }
                 for tx in txs
             ],
@@ -148,6 +268,21 @@ class _PersonalDataResolver:
                     "余额": float(a.balance_minor / 100) if hasattr(a, "balance_minor") else 0,
                 }
                 for a in accounts
+            ],
+        }
+
+    def _installment_schedule(self) -> dict:
+        installments = self._repos.installments.list()
+        return {
+            "columns": ["名称", "状态", "总额", "已还"],
+            "rows": [
+                {
+                    "名称": inst.name if hasattr(inst, "name") else "",
+                    "状态": inst.status if hasattr(inst, "status") else "",
+                    "总额": float(inst.total_amount_minor / 100) if hasattr(inst, "total_amount_minor") else 0,
+                    "已还": float(inst.paid_amount_minor / 100) if hasattr(inst, "paid_amount_minor") else 0,
+                }
+                for inst in installments
             ],
         }
 
@@ -235,9 +370,9 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
 
     parsed = parse_llm_json(raw)
     if not parsed:
-        log.warning("LLM 输出无法解析为 JSON: %s", raw[:200])
+        log.warning("LLM 输出无法解析为 JSON，作为纯文本回复处理: %s", raw[:200])
         return {
-            "reply": "AI 返回格式异常，请重试。",
+            "reply": raw.strip() or "AI 返回格式异常，请重试。",
             "widgets": [],
         }
 
@@ -258,6 +393,19 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
         "reply": reply,
         "widgets": valid_widgets,
     }
+
+
+@router.post("/widget_data", summary="刷新单个 Widget 数据")
+def refresh_widget_data(req: WidgetDataRequest, repos: Repositories = Depends(get_repos)) -> dict:
+    """根据 widget 描述和 time_range 参数重新查询数据，返回填充了数据的 widget。"""
+    widget = req.widget
+    errors = validate_widget(widget)
+    if errors:
+        return {"ok": False, "errors": errors}
+
+    resolver = _PersonalDataResolver(repos)
+    filled = resolve_widget_data(resolver, widget)
+    return {"ok": True, "widget": filled}
 
 
 @router.put("/layout", summary="保存面板布局")
