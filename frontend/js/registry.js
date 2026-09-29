@@ -38,6 +38,7 @@ import { renderDashboard } from './views/dashboard.js';
 import { renderFx } from './views/fx.js';
 import { renderInstallments } from './views/installments.js';
 import { renderDepreciations } from './views/depreciations.js';
+import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
 import { renderSettings } from './views/settings/index.js';
@@ -108,6 +109,12 @@ function navItem(v) {
 }
 
 export function renderShell() {
+  // AI 分析面板：模块名称可自定义，从 settings.aiPanelName 读取并更新 VIEWS 声明
+  const aiView = VIEWS.find(v => v.v === 'ai_panel');
+  if (aiView && DB.settings?.aiPanelName) {
+    aiView.lbl = DB.settings.aiPanelName;
+  }
+
   // `hidden` 的视图（对账 / 账户详情）不进导航：它俩只从账户卡片进入，
   // 但仍需参与标题 / 面包屑的查表，所以只是不渲染、不是从 `VIEWS` 里拿掉。
   $('#nav').innerHTML = orderedMainViews().map(navItem).join('');
@@ -279,6 +286,11 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setDEPRS(await API.depreciations()),
     render: renderDepreciations,
+  },
+  ai_panel: {
+    guard: () => moduleEnabled('ai_panel'),
+    fallback: 'dashboard',
+    render: renderAiPanel,
   },
   stats: {
     load: async () => setSTATS(await API.stats({ period: STAT_FILTER.period })),

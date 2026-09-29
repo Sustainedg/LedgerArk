@@ -13,6 +13,7 @@ import { mountSetAppearance } from '../../views/settings/appearance.js';
 import { mountSetClosing } from '../../views/settings/closing.js';
 import { mountSetCurrency } from '../../views/settings/currency.js';
 import { mountSetModules } from '../../views/settings/modules.js';
+import { mountSetAiPanel } from '../../views/settings/ai_panel.js';
 import { mountSetProfile } from '../../views/settings/profile.js';
 import { mountSetStorage } from '../../views/settings/storage.js';
 import { mountSetTaxonomy } from '../../views/settings/taxonomy.js';
@@ -94,6 +95,7 @@ export function mountSettingsTab() {
     case 'currency': return mountSetCurrency(body);
     case 'taxonomy': return mountSetTaxonomy(body);
     case 'investment': return mountSetInvestment(body);
+    case 'ai_panel': return mountSetAiPanel(body);
     case 'storage': return mountSetStorage(body);
     case 'modules': return mountSetModules(body);
     case 'closing': return mountSetClosing(body);

@@ -25,6 +25,9 @@ export const VIEWS = [
   { v: 'account', lbl: '账户详情', hidden: true, svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
   { v: 'installments', lbl: '分期', module: 'installment', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
   { v: 'depreciations', lbl: '折旧', module: 'depreciation', svg: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>' },
+  /* AI 动态分析面板：可关停模块。模块名称可自定义（从 DB.settings.aiPanelName 读取），
+     renderShell 时对 ai_panel 特殊处理 lbl 字段。 */
+  { v: 'ai_panel', lbl: 'AI 分析', module: 'ai_panel', svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
   { v: 'stats', lbl: '统计', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
   /* 「设置」**不在主菜单里滚动**：它是「配置」而不是「去哪儿看账」，
      常驻在菜单中间只会让天天要点的入口离鼠标更远。
@@ -61,6 +64,8 @@ export const SETTINGS_TABS = [
   /* 投资范围：选哪些分组进投资模块。**模块关停时这个标签不出现** ——
      关了还留一个改不了任何东西的标签，只会让人以为配置丢了。 */
   { t: 'investment', lbl: '投资', grp: 'config', module: 'investment' },
+  /* AI 分析面板设置：模块关停时这个标签不出现。 */
+  { t: 'ai_panel', lbl: 'AI 分析', grp: 'config', module: 'ai_panel' },
   { t: 'storage', lbl: '存储与数据', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
   { t: 'closing', lbl: '月末结账', grp: 'ledger' },

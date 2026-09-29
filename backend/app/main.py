@@ -26,6 +26,7 @@ from .db.engine import db
 from .repositories.base import RepositoryError
 from .routers import (
     accounts,
+    ai_panel,
     auth,
     database,
     depreciation,
@@ -162,6 +163,7 @@ module_runtime.bind(app, {
     "investment": investment.router,
     "installment": installment.router,
     "depreciation": depreciation.router,
+    "ai_panel": ai_panel.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

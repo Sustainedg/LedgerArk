@@ -99,6 +99,11 @@ def settings_out(row: Setting) -> dict:
         # [] = 用户显式清过（同样落回默认顺序）—— 两者前端行为一致，但别在后端把 None 改成 []，
         # 那会抹掉「从来没排过」这个事实，以后想区分「默认 vs 用户排过」就没有依据了。
         "navOrder": row.nav_order,
+        # —— AI 动态分析面板 ——
+        "aiPanelName": row.ai_panel_name or "AI 分析",
+        "aiPanelLayout": row.ai_panel_layout,
+        "aiPanelWidgets": row.ai_panel_widgets,
+        "aiPanelLlmProvider": row.ai_panel_llm_provider or "openai",
     }
 
 

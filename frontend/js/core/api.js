@@ -75,13 +75,14 @@ export const API = (() => {
 
   const get = (path, params) => request('GET', path + qs(params));
   const post = (path, body) => request('POST', path, body ?? {});
+  const put = (path, body) => request('PUT', path, body ?? {});
   const patch = (path, body) => request('PATCH', path, body ?? {});
   const del = (path) => request('DELETE', path);
 
   return {
     ApiError,
     BASE,
-    request, get, post, patch, del,
+    request, get, post, put, patch, del,
 
     /* ---------- 认证 ---------- */
     setupStatus: () => get('/api/auth/setup-status'),
@@ -254,6 +255,14 @@ export const API = (() => {
     /* ---------- 设置 ---------- */
     settings: () => get('/api/settings'),
     updateSettings: (body) => patch('/api/settings', body),
+
+    /* ---------- AI 动态分析面板 ----------
+     * ⚠️ 这个接口会被关停：`modules.ai_panel=false` 时后端不注册路由，
+     *    前端 guard 会退回总览，不会走到这里。 */
+    aiPanel: () => get('/api/ai_panel'),
+    aiPanelChat: (body) => post('/api/ai_panel/chat', body),
+    aiPanelSaveLayout: (body) => put('/api/ai_panel/layout', body),
+    aiPanelClearLayout: () => del('/api/ai_panel/layout'),
 
     /* ---------- 月末结账 ----------
      * 结账 = 封存期间（该期间的流水不能再增删改）+ 结转当期损益。

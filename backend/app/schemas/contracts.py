@@ -492,6 +492,16 @@ class SettingsPatch(PatchModel):
     #: 后端跟着校验就得在前端每加一个视图时同步改一次，得不偿失。
     nav_order: list[str] | None = Field(default=None, max_length=32)
 
+    #: —— AI 动态分析面板 ——
+    #: 模块自定义名称
+    ai_panel_name: str | None = None
+    #: 面板布局（Gridstack.js 格式）。三态：不传=不改；None=清空；[...]=有布局
+    ai_panel_layout: list | None = None
+    #: 面板 Widget 配置列表
+    ai_panel_widgets: list | None = None
+    #: LLM 服务商
+    ai_panel_llm_provider: str | None = None
+
 
 # ==================================================================
 # 每日汇率中间价

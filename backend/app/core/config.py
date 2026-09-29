@@ -81,12 +81,21 @@ MODULES: tuple[dict[str, str], ...] = (
         "id": "depreciation",
         "label": "折旧",
         "summary": "资产成本分摊：按期计提、累计折旧、净值。",
-        "entry": "#/depreciation",
+        "entry": "#/depreciations",
         "impact": "侧栏「折旧」入口与设置页「折旧」标签一并消失，"
-                  "老链接 #/depreciation/** 会回退到总览；"
+                  "老链接 #/depreciations/** 会回退到总览；"
                   "已计提的流水仍是普通支出，会继续出现在流水页与支出统计里——"
                   "它们是已经发生的账，不会因为关掉模块而消失；"
                   "计划与科目设置全部保留，重新启用后原样恢复。",
+    },
+    {
+        "id": "ai_panel",
+        "label": "AI 分析",
+        "summary": "AI 动态分析面板：自然语言对话生成数据分析组件，拖拽缩放自定义排版。",
+        "entry": "#/ai_panel",
+        "impact": "侧栏「AI 分析」入口与设置页「AI 分析」标签一并消失，"
+                  "老链接 #/ai_panel/** 会回退到总览；"
+                  "已保存的面板布局与 Widget 配置全部保留，重新启用后原样恢复。",
     },
 )
 
@@ -553,13 +562,22 @@ def _rewrite_module(text: str, name: str, enabled: bool) -> str:
             return "".join(lines)
 
         # 段在、但这个模块的键不在（配置文件是加模块之前的版本）→ 插到该段
-        # **最后一个有内容的行之后**，而不是段首：段首通常是解释键含义的注释块，
-        # 插到注释前面会把「注释 + 键」拆散。
+        # **最后一个键行之后**。
+        #
+        # ⚠️ 不能插到「最后一个非空行之后」：段尾常常紧跟着**下一段的注释块**
+        #    （如 `# 认证配置 …` / `# ====`）。那样新键会落在别人家的注释下面 ——
+        #    YAML 缩进上仍属于本段（解析没问题），但读者会以为它属于下一段。
         insert_at = mod_index + 1
-        for index in range(end - 1, mod_index, -1):
-            if lines[index].strip():
+        key_line = re.compile(rf"^[ ]{{{child_indent}}}[A-Za-z_][\w-]*\s*:")
+        for index in range(mod_index + 1, end):
+            if key_line.match(lines[index]):
                 insert_at = index + 1
-                break
+        if insert_at == mod_index + 1:
+            # 段内一个键都没有（只有注释）→ 退回「最后一个非空行之后」
+            for index in range(end - 1, mod_index, -1):
+                if lines[index].strip():
+                    insert_at = index + 1
+                    break
         if lines[insert_at - 1].strip() and not lines[insert_at - 1].endswith("\n"):
             lines[insert_at - 1] = lines[insert_at - 1] + "\n"
         lines.insert(insert_at, f"{' ' * child_indent}{name}: {value}\n")

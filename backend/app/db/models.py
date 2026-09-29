@@ -167,6 +167,17 @@ class Setting(TimestampMixin, Base):
     #: 这样以后加 / 删视图不必同时改后端。
     nav_order: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
+    #: —— AI 动态分析面板（modules/ai_panel）——
+    #: 模块自定义名称（默认 "AI 分析"，用户可改为 "我的核心数据" / "销售大屏" 等）
+    ai_panel_name: Mapped[str] = mapped_column(String(32), nullable=False, default="AI 分析")
+    #: 面板布局（Gridstack.js 格式的 widget 位置列表）。三态语义同 nav_order：
+    #: None = 从未配置（空白面板）；[] = 明确清空；[...] = 有布局
+    ai_panel_layout: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    #: 面板 Widget 配置（每个 widget 的类型、标题、数据源等描述信息）
+    ai_panel_widgets: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    #: LLM 服务商（openai / local / 其他），默认 openai
+    ai_panel_llm_provider: Mapped[str] = mapped_column(String(16), nullable=False, default="openai")
+
     @classmethod
     def defaults(cls) -> dict:
         return {
@@ -186,6 +197,11 @@ class Setting(TimestampMixin, Base):
             "gain_color": "green",
             # None = 从未排过（不是「空顺序」），前端据此按 VIEWS 声明顺序渲染
             "nav_order": None,
+            # —— AI 动态分析面板 ——
+            "ai_panel_name": "AI 分析",
+            "ai_panel_layout": None,
+            "ai_panel_widgets": None,
+            "ai_panel_llm_provider": "openai",
         }
 
 
