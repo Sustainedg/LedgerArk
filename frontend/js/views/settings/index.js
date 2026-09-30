@@ -34,9 +34,15 @@ import { renderTrash } from '../../views/trash.js';
 /**
  * 当前**可见**的设置标签。
  *
- * 关停的模块，其标签**一个都不渲染** —— 这是「四道闸」里的第四道。
- * 少了它，用户还能进「投资」标签改一堆配置，改完回头发现投资页根本不存在，
- * 会以为配置没保存上。
+ * 这里的 `module` 过滤是为**将来的模块设置标签**留的闸：一旦某个模块把设置做成
+ * `SETTINGS_TABS` 里的独立标签，关停它就必须让那个标签一起消失（否则用户还能进去
+ * 改一堆配置，改完回头发现模块页根本不存在，会以为配置没保存上）。
+ *
+ * ⚠️ 但当前 `SETTINGS_TABS` 里**没有任何一项带 `module`** —— 4 个可关停模块
+ * （investment / installment / depreciation / ai_panel）的设置都已收进「模块管理」弹窗，
+ * 那道闸的实际落点是 `views/settings/modules.js::moduleHTML` 的齿轮渲染条件
+ * （`m.running && MODULE_SETTINGS[m.id]`）。所以下面这个分支现在是**无数据可命中**的
+ * 保留分支：别拿它去数「有几道闸」，也别删 —— 将来加模块标签时要靠它。
  */
 export const visibleTabs = () => SETTINGS_TABS.filter(x => {
   if (x.module && !moduleEnabled(x.module)) return false;

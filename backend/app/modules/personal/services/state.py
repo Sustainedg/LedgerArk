@@ -29,7 +29,6 @@ from ....services import serializers as S
 from ..domain import analytics
 from ..domain import reconciliation as recon_domain
 from ....services.plans import due_soon, kind_of
-from ....domain.plans import summary as installment_summary
 
 
 def _rate_map(repos: Repositories):
@@ -668,29 +667,3 @@ def build_transaction_page(
         ),
     }
 
-
-# ------------------------------------------------------------------
-# 分期计划明细
-# ------------------------------------------------------------------
-def installment_detail_out(row) -> dict:
-    """分期计划 + 完整还款计划表 + 汇总。
-
-    列表（``GET /api/installments``）与详情（``GET /api/installments/{id}``）
-    共用这一个整形，避免「同一份数据在两个接口里长成两种形状」。
-    """
-    data = S.installment_out(row)
-    info = installment_summary(row)
-    data["schedule"] = [
-        {**srow, "dueDate": srow["dueDate"].isoformat()} for srow in info["rows"]
-    ]
-    data["summary"] = {
-        key: (float(value) if isinstance(value, Decimal) else value)
-        for key, value in info.items() if key != "rows"
-    }
-    return data
-
-
-@_json_safe
-def build_installment_detail(repos: Repositories, installment_id: str) -> dict:
-    inst = repos.installments.get_or_404(installment_id, "分期计划")
-    return installment_detail_out(inst)

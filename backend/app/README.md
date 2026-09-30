@@ -26,9 +26,11 @@ app/
     │   ├── domain/    # scope（范围派生）、returns（资金流分类 + 收益率）
     │   └── services/  # state（投资读模型汇总）
     ├── installment/   # 分期付款模块（**可关停**：`modules.installment`）
-    │   └── （空壳：路由在 `routers/installment.py`，算法下沉到 `domain/plans.py`，CRUD 仍在 personal）
+    │   ├── README.md  # 职责边界 / 「共用那批函数为什么住在核心层」
+    │   └── services/  # plans（记一期 / 提前结清 / 切换状态）
     ├── depreciation/  # 折旧摊销模块（**可关停**：`modules.depreciation`）
-    │   └── （空壳：路由在 `routers/depreciation.py`，计提实现在 personal 服务）
+    │   ├── README.md  # 职责边界 / 与分期的 kind 对照表
+    │   └── services/  # plans（计提一期 / 切换状态）
     └── ai_panel/      # AI 动态分析面板（**可关停**：`modules.ai_panel`）
         ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
         ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
@@ -38,12 +40,17 @@ app/
 > **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
 > 四个**可关停功能模块**的路由文件分别是 `routers/{investment,installment,depreciation,ai_panel}.py`，
 > 但它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），**不在核心路由元组里**。
-> `modules/installment/` 与 `modules/depreciation/` 目前是**空壳**（只有 `__init__.py`），
-> 实际逻辑仍在 personal 服务层 —— 这是分期重构的过渡状态（详见
+> `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完：**专属**写操作
+> 各自住自己的 `services/plans.py`，两家**共用**的计划 CRUD（`prepare_plan` /
+> `create_installment` / `installment_with_summary` / `build_installment_detail`）
+> 下沉到核心 `services/plans.py` —— 顺序必须是「先下沉共用、再各搬专属」，否则
+> 必有一家要 import 另一家（详见
 > [模块化架构.md](../../docs/说明文档/模块化架构.md) §7.4 / §7.5）。
 >
 > 这一层的详细说明见 [modules/personal/README.md](modules/personal/README.md)、
-> [modules/investment/README.md](modules/investment/README.md) 与
+> [modules/investment/README.md](modules/investment/README.md)、
+> [modules/installment/README.md](modules/installment/README.md)、
+> [modules/depreciation/README.md](modules/depreciation/README.md) 与
 > [modules/ai_panel/README.md](modules/ai_panel/README.md)。
 >
 > ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，

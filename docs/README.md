@@ -63,9 +63,10 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 > 且**模块之间两两不许横穿** —— 两条约束都由 `backend/setup.cfg` 的 import-linter 契约锁死，
 > 细节见 [`说明文档/模块化架构.md`](说明文档/模块化架构.md) §六。
 >
-> `modules/installment/` 与 `modules/depreciation/` 目前是**空壳**（只有空的 `__init__.py`，
-> 业务实现仍在 `modules/personal/` 侧），因此**没有 README** —— 它们的路由位置、可关停开关
-> 与「Phase 3~4 再拆」的过渡状态写在 [`模块化架构.md`](说明文档/模块化架构.md) §7.4 / §7.5。
+> `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完，并**各自有 README**
+> （模块层现共五份）：**专属**写操作各住自己的 `services/plans.py`，两家**共用**的计划 CRUD
+> 下沉在核心 `services/plans.py`（顺序必须是「先下沉共用、再各搬专属」）。路由位置与
+> 可关停开关见 [`模块化架构.md`](说明文档/模块化架构.md) §7.4 / §7.5。
 
 ---
 
@@ -116,7 +117,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [说明文档/前端架构.md](说明文档/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**251 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**253 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 

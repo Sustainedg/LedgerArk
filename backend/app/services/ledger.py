@@ -956,23 +956,57 @@ def _ensure_funding_leg(repos: Repositories, account, role: str) -> None:
         )
 
 
-def _default_category(repos: Repositories, tx_type: str) -> str:
-    """缺省分类：收入 / 支出各自那棵树的「其他」叶子。
+def default_category(repos: Repositories, tx_type: str) -> str:
+    """缺省分类：收入 / 支出各自那棵树里的「其他」叶子。
 
     历史实现写死短码 ``"other"``，改造后它已经不是任何科目的 id，
     会让所有没选分类的流水悄悄落到兜底根科目上（不报错，只是不合账）。
+
+    🚨 **绝对不要退回 ``acc.id.endswith("_other")`` 那种判据。** 多用户化之后
+    科目 id 是 ``exp_other__u_<uid>`` —— ``_other`` 在，但**不在最后**，
+    那句判据在新库里**恒为假**，函数会一路退到「根的第一个子科目」。
+    实测（2026-09-30，新建用户）：支出树里返回的是 ``exp_trans``（**交通**），
+    于是所有没选分类的流水、对账调整、分期/折旧记账全部静默记到「交通」上。
+    不报错、试算也平，只是账不对 —— 这类 bug 只能靠断住口径来防。
+
+    正确判据是「在根的子树里找**叶子**、名字叫『其他 / 其它』」。
+    兜底也必须是**叶子**：返回根（父科目）会让流水挂到聚合节点上，
+    破坏「父 = 子树之和」，净资产与统计从此对不上，而且不报错。
     """
     from ..domain.catalog import ROOT_EXPENSE, ROOT_INCOME
+    from ..domain.hierarchy import children_map, leaf_ids
 
     wanted = "income" if tx_type == "income" else "expense"
-    root_id = scoped_id(ROOT_INCOME, repos.user_id) if wanted == "income" else scoped_id(ROOT_EXPENSE, repos.user_id)
-    fallback = ""
-    for acc in repos.accounts.list():
-        if acc.id.endswith("_other") and acc.nature == wanted:
+    root = scoped_id(ROOT_INCOME if wanted == "income" else ROOT_EXPENSE, repos.user_id)
+
+    accounts = repos.accounts.list()
+    children = children_map(accounts)
+    leaves = leaf_ids(accounts)
+
+    # 从根往下把整棵子树摊平，只在叶子层里挑。
+    # ⚠️ 不能写 ``leaf_ids(children, root)`` —— leaf_ids 只收一个「账户列表」参数，
+    #    多传一个位置参数会当场 TypeError（曾经因此整条对账链路 500）。
+    picked: list = []
+    stack, seen = [root], set()
+    while stack:
+        node_id = stack.pop()
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        for kid in children.get(node_id) or []:
+            stack.append(kid.id)
+            if kid.id in leaves:
+                picked.append(kid)
+
+    ordered = sorted(picked, key=lambda a: a.sort or 0)
+    for acc in ordered:
+        if acc.name in ("其他", "其它"):
             return acc.id
-        if acc.parent_id == root_id and not fallback:
-            fallback = acc.id
-    return fallback or scoped_id(f"root_{wanted}", repos.user_id)
+    if ordered:
+        return ordered[0].id
+    # 连一个叶子都没有（空库 / 树还没播）—— 退回根。挂流水仍会破坏父子恒等式，
+    # 但不抛异常：这里挡住的会是整条记账链路，代价比账暂时不对更大。
+    return root
 
 
 def _ensure_category_leg(repos: Repositories, category: str, tx_type: str) -> str:
@@ -983,7 +1017,7 @@ def _ensure_category_leg(repos: Repositories, category: str, tx_type: str) -> st
     一笔支出选了收入科目会让对方腿记到另一棵树上，金额翻错且照样平衡。
     """
     if tx_type not in {"income", "expense"}:
-        return category or _default_category(repos, tx_type)
+        return category or default_category(repos, tx_type)
 
     from ..domain.hierarchy import children_map, is_leaf
 
@@ -1217,7 +1251,7 @@ def _prepare_transaction(
 
     # 分类腿现在就是**一个科目**，而且必须是那个类别的叶子。
     # 默认不再是硬编码的 "other" 短码 —— 那个短码已经不存在了，会落到兜底根科目上。
-    category = payload.get("category") or _default_category(repos, tx_type)
+    category = payload.get("category") or default_category(repos, tx_type)
     category = _ensure_category_leg(repos, category, tx_type)
 
     # 买卖：数量 / 单价校验，并按「标的」摆正两条腿
@@ -1742,7 +1776,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "start_date": _to_date(inst.get("startDate"), strict=False) or dt.date.today(),
             "interval": inst.get("interval") or "monthly",
             "fee_rate_micro": to_micro(inst.get("feeRate") or 0),
-            "category": inst.get("category") or _default_category(repos, "expense"),
+            "category": inst.get("category") or default_category(repos, "expense"),
             "tag_ids": [t for t in (inst.get("tagIds") or []) if t in valid_tag_ids],
             "note": inst.get("note") or "",
             "status": inst.get("status") or "active",
@@ -1820,7 +1854,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             "price_micro": to_micro(tx.get("price") or 0),
             "instrument": instrument,
             "kind": row_kind,
-            "category": tx.get("category") or _default_category(repos, tx_type),
+            "category": tx.get("category") or default_category(repos, tx_type),
             "party_id": party_id,
             "note": tx.get("note") or "",
             "installment_id": installment_id,

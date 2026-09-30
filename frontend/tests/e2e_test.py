@@ -439,7 +439,11 @@ VIEWS = [
     ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
     ("stats", "统计"), ("settings", "设置"),
 ]
-TABS = ["appearance", "currency", "taxonomy", "investment", "storage", "modules",
+#: 设置页的**真实**标签（对照 `core/catalog.js` 的 `SETTINGS_TABS`）。
+#: 这里**不能**再放 `investment` —— 它早已不是设置标签，`TAB_ALIASES` 会把它别名到
+#: 「模块管理」，于是用例看着绿、实际根本没测到「投资设置」那套 UI（投资设置现在
+#: 是模块卡片上的齿轮弹窗，见 §3d ⑤）。`profile` 才是还没被别的用例覆盖的真标签。
+TABS = ["profile", "appearance", "currency", "taxonomy", "storage", "modules",
         "closing", "trash", "journal"]
 
 #: 「投资」取代了原来的「持仓」页 —— 侧栏里**不再**有「持仓」这一项。
@@ -578,6 +582,9 @@ async def run(args) -> None:
                         and not a.get("isSystem") and a["id"] not in _parents), None)
         buy_acc_id = (_liquid or {}).get("id", "")
         buy_acc_name = (_liquid or {}).get("name", "")
+        # 这笔买入所在的分组：§3d 配置投资范围时要勾中**它所在的那个分组**，
+        # 否则范围里没有这个账户，收益率/年度明细都会是空的（用例会误判成功能坏了）。
+        buy_group_id = (_liquid or {}).get("groupId", "")
         exp_cat = next((a["id"] for a in _accs
                         if a.get("nature") == "expense" and a["id"] not in _parents), "")
         check("测试所需的可记账资金账户 / 支出分类都能取到",
@@ -622,9 +629,15 @@ async def run(args) -> None:
 
             section("1b. 主菜单拖动自定义排序")
             default_order = navs[:]
+            # AI 面板的菜单项**不在 VIEWS 里声明** —— VIEWS 里那条 `ai_panel` 标了
+            # `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
+            # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
+            # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。
+            # 所以声明顺序的尾巴是 `… depreciations, stats, ai_panel_default`。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
-                                    "installments", "depreciations", "ai_panel", "stats"],
+                                    "installments", "depreciations", "stats",
+                                    "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
@@ -904,20 +917,52 @@ async def run(args) -> None:
                 "JSON.stringify({t: (document.querySelector('#inv-tabs a.active') || {}).textContent || ''})"))
             check("非法子标签 #/investment/nonsense 退回「持仓数据」", "持仓数据" in act["t"], act["t"])
 
-            # ⑤ 设置 · 投资：勾一个分组 → 写进设置 → 投资页离开引导态
-            await visit(cdp, base, "#/settings/investment", "设置")
+            # ⑤ 投资设置：勾一个分组 → 写进设置 → 投资页离开引导态
+            #    ⚠️ 投资设置**已不是设置标签页**：#/settings/investment 现在只是
+            #    个别名（`catalog.js` 的 TAB_ALIASES 把它落到「模块管理」）。真正的
+            #    入口是模块卡片右侧的齿轮，点开是挂在 `#modal-root` 的弹窗。
+            #    还去 #/settings/investment 找 `#inv-groups` 只会永远找不到。
+            await visit(cdp, base, "#/settings/modules", "设置")
+            opened = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const gear = document.querySelector(
+                '[data-act="module-settings"][data-module="investment"]');
+              if (!gear) return { ok: false };
+              gear.click();
+              return { ok: true };
+            })())"""))
+            await asyncio.sleep(0.6)
+            check("模块管理 · 投资卡片有「投资设置」齿轮入口", opened.get("ok") is True, str(opened))
             clicked = json.loads(await cdp.eval("""JSON.stringify((() => {
-              const cb = document.querySelector('#inv-groups input[type=checkbox]');
-              if (!cb) return { ok: false };
+              const mbody = document.querySelector('#module-settings-body');
+              if (!mbody) return { ok: false, reason: 'no-modal' };
+              const all = [...mbody.querySelectorAll('#inv-groups input[type=checkbox]')];
+              if (!all.length) return { ok: false, reason: 'no-checkbox' };
+              const want = %s;
+              const cb = all.find(x => x.dataset.invGrp === want) || all[0];
               cb.click();
               return { ok: true, id: cb.dataset.invGrp || '' };
-            })())"""))
-            check("设置 · 投资 渲染出分组勾选框", clicked.get("ok") is True, str(clicked))
+            })())""" % json.dumps(buy_group_id)))
+            check("投资设置弹窗渲染出分组勾选框", clicked.get("ok") is True, str(clicked))
             await asyncio.sleep(1.5)
             _, st_now = http_json("GET", base + "/api/settings")
             picked = (st_now or {}).get("investmentGroupIds")
             check("勾选分组 ⇒ 已写进设置（后端收口，前端不自己存）",
                   isinstance(picked, list) and len(picked) >= 1, str(picked))
+
+            # ⑤b 弹窗必须**自己重画**：它在 `#modal-root`，`reload()` 只重绘 `#view`
+            #     碰不到它。早先的实现写完只调 reload()，于是勾选框看着变了、但
+            #     「当前状态」还写着「尚未配置」，用户以为没保存上。这条专门钉住它。
+            modal_state = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const mbody = document.querySelector('#module-settings-body');
+              if (!mbody) return { text: '' };
+              const card = [...mbody.querySelectorAll('.card')]
+                .find(c => /当前状态/.test(c.textContent || ''));
+              return { text: (card ? card.textContent : '').slice(0, 120) };
+            })())"""))
+            check("⭐ 勾选后弹窗内「当前状态」立即变已配置（弹窗自己重挂，不用关掉重开）",
+                  "已配置" in modal_state["text"], str(modal_state["text"])[:80])
+
+            await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
             await visit(cdp, base, "#/investment", "投资")
             after = json.loads(await cdp.eval(
                 "JSON.stringify({guide: !!document.querySelector('#invest-go-settings')})"))

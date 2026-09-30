@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Collection, Iterable, Mapping, Sequence
 
 from .catalog import HOLDING_FLAG, WALLET_FLAG, CONTRA_FLAG, NON_FUNDING_ASSET_TYPES
+from .hierarchy import leaf_ids
 from .money import convert, from_micro, from_minor, from_qty_minor
 
 #: 交易类型常量
@@ -119,6 +120,39 @@ def is_funding_account(account, leaves: set[str] | None = None) -> bool:
     if (getattr(account, "type", "") or "") in NON_FUNDING_ASSET_TYPES:
         return False
     return leaves is None or account.id in leaves
+
+
+def worth_leaves(accounts: Sequence, *, include_holdings: bool = False) -> list:
+    """结构图 / 资产构成口径的取数集合：**未归档、非系统、资产 / 负债类、且必须是叶子**。
+
+    五条一起过滤，少任何一条都会让结构图悄悄错（而且不报错）：
+
+    * 剔 system —— 它们是分录对手方，不是用户持有的资产；
+    * 剔 income / expense / equity —— 「分类 = 账户」之后，分类科目也有余额了，
+      不剔会把结构图撑爆，并且和净资产口径打架；
+    * 剔非叶子 —— 树模型特有：``资产 → 流动资产 → 招行`` 这条链上的每一层
+      都带着同一笔钱，全算进来就是重复计数；
+    * 剔**标的持仓科目** —— 它们是后端按标的自动维护的（``meta_data.holding``），
+      用户在账户页看不到也管不着。留着会让结构图/币种分布凭空多出
+      「600519 / 未分组」这种条目。
+
+    :param include_holdings: 「资产构成」要把它**收回来** —— 股票/基金本来就是
+        用户的资产，剔掉会让构成图只剩现金。而「账户结构」（按用户分组看）
+        必须剔，否则会出现账户页里根本不存在的条目。这正是两个口径的**唯一差别**，
+        所以做成一个开关而不是两份实现。
+
+    原住在 ``modules/personal/domain/analytics.py``（私有函数 ``_worth_leaves``），
+    2026-09-30 下沉 —— AI 面板的资产构成也要用它，但核心层不许 import 功能模块。
+    """
+    leaves = leaf_ids(accounts)
+    return [
+        a for a in accounts
+        if not getattr(a, "archived", False)
+        and not getattr(a, "is_system", False)
+        and (getattr(a, "nature", None) or "") in WORTH_NATURES
+        and a.id in leaves
+        and (include_holdings or not is_holding_account(a))
+    ]
 
 
 def is_contra_account(account) -> bool:

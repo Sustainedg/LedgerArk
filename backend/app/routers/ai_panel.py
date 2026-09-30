@@ -16,12 +16,15 @@ from pydantic import BaseModel, Field
 
 from ..core.deps import get_repos
 from ..db.models import Setting
+from ..domain.balances import is_holding_account, net_worth_value, worth_leaves
 from ..modules.ai_panel.domain.prompts import build_chat_prompt
 from ..modules.ai_panel.domain.widget_schema import parse_llm_json, validate_widget
 from ..modules.ai_panel.services.intent import resolve_widget_data
 from ..modules.ai_panel.services.llm import LLMError, call_llm
 from ..modules.personal.services import state as personal_state
 from ..repositories.repos import Repositories
+from ..services import asset_mix
+from ..services import balances as balances_service
 
 log = logging.getLogger("ledger.ai_panel")
 
@@ -199,6 +202,12 @@ class _PersonalDataResolver:
         ]
 
     def _account_balance(self) -> list[dict]:
+        """各**分组**的余额（按用户新建的分组看），走 personal 的四条分工之一。
+
+        ⚠️ 这一条**保留**对 personal 的依赖，因为它要的就是「个人记账怎么给账户分组」
+        这个口径 —— ``build_dashboard`` 的 ``groupStructure`` 是仪表盘「账户结构」
+        卡片的同一份数据，搬走/重算都会让两处各说各话。
+        """
         dash = personal_state.build_dashboard(self._repos)
         groups = dash.get("groupStructure", [])
         return [
@@ -213,14 +222,17 @@ class _PersonalDataResolver:
     # ---- trend_chart 数据源 ----
 
     def _net_worth_trend(self, time_range: str) -> list[dict]:
+        """逐月**净资产存量**（本位币），走核心 ``services/balances.net_worth_series``。
+
+        这里曾经取 ``dashboard.monthlyTrend[].net`` —— 那是 ``income - expense``，
+        是**每月净收支（流量）**，不是净资产（存量）。两者量级差一个数量级，
+        却都不报错：一个 13 万元的账户会画出「净资产 ≈ 1.8 万」的曲线。
+        存量只能由余额表逐月反推，不能由流量累加。
+        """
         months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
         n = months_map.get(time_range, 6)
-        dash = personal_state.build_dashboard(self._repos)
-        trend = dash.get("monthlyTrend", [])
-        return [
-            {"label": m.get("label", ""), "value": float(m.get("net", 0))}
-            for m in trend[-n:]
-        ]
+        series = balances_service.net_worth_series(self._repos, months=n)
+        return [{"label": row["label"], "value": row["net"]} for row in series]
 
     def _expense_trend(self, time_range: str) -> list[dict]:
         months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
@@ -258,12 +270,51 @@ class _PersonalDataResolver:
         ]
 
     def _asset_structure(self) -> list[dict]:
-        dash = personal_state.build_dashboard(self._repos)
-        groups = dash.get("groupStructure", [])
-        return [
-            {"label": g.get("name", ""), "value": float(g.get("amount", 0))}
-            for g in groups
-        ]
+        """资产构成，按**资产类型**（现金 / 股票 / 基金 / 债券…）归组。
+
+        这里曾经与 ``_account_balance`` 取的是同一份 ``groupStructure`` ——
+        于是「账户余额」和「资产结构」两个数据源画出来**一模一样**，
+        而且都是**用户分组名**（日常消费 / 储蓄理财 / 信用负债），
+        不是资产类型。归组判定现在走核心 ``services/asset_mix``，
+        与账户详情页、投资分析**同一个函数**（否则会出现「账户详情说股票占 60%、
+        AI 面板说 55%」而两边都不报错）。
+
+        ⚠️ 取数集合用 ``worth_leaves(include_holdings=True)``：股票/基金**是**用户的资产，
+        必须算进来。这与「账户结构」（按分组看，必须剔掉持仓科目）是两回事 ——
+        也正是这两个数据源现在终于不再重复的原因。
+        """
+        accounts, balances = balances_service.account_balances(self._repos)
+        rates = balances_service.valuation_price_map(self._repos, accounts=accounts)
+        codes = balances_service.security_codes(self._repos)
+        kind_by_code = {c.code: (c.kind or "") for c in self._repos.currencies.list()}
+        kind_label = {k.code: k.name for k in self._repos.instrument_kinds.list()}
+
+        buckets: dict[str, dict] = {}
+        for acc in worth_leaves(accounts, include_holdings=True):
+            #: 「资产结构」只画资产。``worth_leaves`` 的集合是**资产 + 负债**两类
+            #: （那是「账户结构」需要的口径），负债进来会被折成正数混进「现金」——
+            #: 实测会把资产合计顶成「资产 + 负债」而不报错。
+            if (getattr(acc, "nature", None) or "") != "asset":
+                continue
+            minor = int(balances.get(acc.id, 0))
+            if not minor:
+                continue
+            base = net_worth_value(
+                acc.currency, minor,
+                rates.get(acc.currency, balances_service.DEFAULT_RATE_MICRO),
+                codes,
+            )
+            row = (
+                {"kind": "holding", "instrumentKind": kind_by_code.get(acc.currency, "")}
+                if is_holding_account(acc) else {"kind": "cash"}
+            )
+            key, label = asset_mix.asset_type_of(row, kind_label)
+            bucket = buckets.setdefault(key, {"label": label, "value": 0.0})
+            bucket["value"] += float(base)
+
+        out = [b for b in buckets.values() if b["value"]]
+        out.sort(key=lambda r: -abs(r["value"]))
+        return out
 
     def _income_by_category(self, period: str) -> list[dict]:
         rates = {}

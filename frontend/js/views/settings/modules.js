@@ -14,8 +14,15 @@
  *
  * 四道闸必须一起落（缺一就是「半关停」，接口还在、地址还能进）：
  *   ① 后端摘掉路由 → 关停后 `/api/investment` 是 404，不是 500 也不是空数据；
- *   ② 侧栏不渲染入口；③ 路由 guard 回退总览；④ 设置标签一并消失。
- * 前三道由 meta / registry 负责，第④道由 `settings/index.js` 的 visibleTabs 负责。
+ *   ② 侧栏不渲染入口；③ 路由 guard 回退总览；④ 设置入口一并消失。
+ * 前三道由 meta / registry 负责；第④道**当前落在本文件的 `moduleHTML`** ——
+ * 齿轮按钮只在 `m.running && MODULE_SETTINGS[m.id]` 时渲染。（`settings/index.js`
+ * 的 `visibleTabs` 里那条 `module` 过滤是留给**将来的**模块设置标签的，
+ * `SETTINGS_TABS` 现在一条都不带 `module`，所以它无数据可命中。）
+ *
+ * ⚠️ ai_panel 还多一道：它的 AI 聊天入口是**全局悬浮头像**（任何页面可见，
+ *    `views/ai_panel/global-chat.js`），不归 registry 管，得靠它自己开头的
+ *    `moduleEnabled('ai_panel')` 早退 —— 漏了就是「侧栏没了、头像还在」的半关停。
  * ============================================================ */
 import { $, escapeHtml } from '../../core/dom.js';
 import { openModal } from '../../core/modal.js';

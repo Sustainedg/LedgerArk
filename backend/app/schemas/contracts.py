@@ -265,7 +265,14 @@ class TransactionIn(CamelModel):
     #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
     #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
     #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
-    category: str = Field(default="other", max_length=32)
+    #:
+    #: 🚨 **默认值是空串，不是 ``"other"``。** 曾经的 ``default="other"`` 是一个
+    #: 历史短码，改造后它**不是任何科目的 id** —— 于是「不选分类」的请求会带着
+    #: 一个非空但无效的 category 进入服务层，把 ``payload.get("category") or
+    #: default_category(...)`` 那层兜底整个绕过去：交易路径上它撞
+    #: ``_ensure_category_leg`` 直接 400「分类不存在：other」；分期 / 折旧路径
+    #: 不走那道校验，于是**静默**写入一个指向虚空的分类。空串才让兜底轮得到。
+    category: str = Field(default="", max_length=32)
     party_id: OptionalId = None
     tag_ids: list[str] = Field(default_factory=list)
     note: str = ""
@@ -411,7 +418,12 @@ class InstallmentIn(CamelModel):
     #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
     #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
     #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
-    category: str = Field(default="other", max_length=32)
+    #:
+    #: 🚨 默认值是**空串**，理由同 ``TransactionIn.category``：写死 ``"other"``
+    #: 会让 ``prepare_plan`` 存下一个无效科目 id，而计划记账那一步
+    #: ``inst.category or default_category(...)`` 看到非空就**不再兜底**
+    #: ⇒ 每一笔分期 / 折旧流水都挂着指向虚空的分类，不报错、试算也平。
+    category: str = Field(default="", max_length=32)
     tag_ids: list[str] = Field(default_factory=list)
     note: str = ""
     status: InstStatus = "active"

@@ -39,7 +39,7 @@
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
-| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / `POST /chat` 走 LLM / `PUT` + `DELETE /layout` 存布局；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
+| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `POST /widget_data` 刷新单组件；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 
@@ -70,10 +70,17 @@
 > 72 / 103 → 75 / 107 是**AI 动态分析面板**：`ai_panel.py` 的 3 条路径 / 4 个操作
 > （`GET /api/ai_panel`、`POST /api/ai_panel/chat`、`PUT /api/ai_panel/layout`、
 > `DELETE /api/ai_panel/layout`）。
-> 75 / 107 → 81 / 114 是**AI 面板多面板重构**：新增面板 CRUD（`POST /api/ai_panel/panels`、
-> `PATCH /api/ai_panel/panels/{id}`、`DELETE /api/ai_panel/panels/{id}`）+ widget_pool
-> 相关接口（`PUT /api/ai_panel/widgets`、`DELETE /api/ai_panel/widgets`）+ 全局时间范围
-> （`PUT /api/ai_panel/time-range`），共 +6 条路径 / +7 个操作。
+> 75 / 107 → 81 / 114 是**AI 面板多面板重构**：`ai_panel.py` 从 3 条路径 / 4 个操作长到
+> 9 条路径 / 11 个操作（净 +6 路径 / +7 操作）—— 旧的 `PUT` / `DELETE /api/ai_panel/layout`
+> **让位给面板级路径后被删掉**（不是改名），并新增 7 条：
+> `POST /api/ai_panel/panels`、`PUT` / `DELETE /api/ai_panel/panels/{id}`、
+> `PUT /api/ai_panel/panels/{id}/layout`、`PUT /api/ai_panel/panels/{id}/time_range`、
+> `DELETE /api/ai_panel/panels/{id}/widget_pool`、
+> `DELETE /api/ai_panel/panels/{id}/widget_pool/{widget_id}`、
+> `POST /api/ai_panel/widget_data`。
+> ⚠️ 这一节的路径名 2026-09-30 逐条对过 `routers/ai_panel.py` —— 旧版这里写的
+> `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
+> **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这两个数是「全模块开启态」**：**四个**可关停模块（投资 / 分期 / 折旧 / AI 分析）任一关停
@@ -311,14 +318,23 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/ai_panel` | 面板状态：`{name, layout, widgets, llmProvider}`。布局与组件存在 `settings` 单行表的两个 JSON 列里（不是独立表 —— 一个用户一份面板） |
-| POST | `/api/ai_panel/chat` | **AI 对话**：入参 `{message, context}`（`context.current_widgets` 会进提示词，让 AI 先查重再生成）。返回 `{reply, widgets[]}`。<br>**三条失败路径都不 500**：LLM 调用失败 ⇒ `reply` 里带原因、`widgets` 为空；LLM 输出不是 JSON ⇒ `reply` 提示重试；单个 widget 过不了 `validate_widget` ⇒ **只丢那一个**，其余照常返回。<br>⚠️ 六个 Widget 类型 / 7 个 metric / 12 个 data_source 全是**有限枚举**，AI 不能凭空造类型；但 `data_source` 里有 **7 个还没有 resolver 分支**（返回空数组、不报错）—— 见模块 README 的「已知缺口」 |
-| PUT | `/api/ai_panel/layout` | 保存布局：`{layout[], widgets[]}` |
-| DELETE | `/api/ai_panel/layout` | 清空面板（布局与组件一起清，**不影响**任何账本数据） |
+| GET | `/api/ai_panel` | 全部面板：`{panels[], llmProvider}`。`panels` 里每个面板带自己的 `{id, name, icon, layout, widgets, widgetPool, globalTimeRange}`，都存在 `settings` 单行表的 JSON 列里（**不是独立表**）—— 一个用户可以拥有**多个**面板，每个面板各有独立布局与组件池 |
+| POST | `/api/ai_panel/panels` | 新建面板（`{name, icon}`，`id` 由后端生成） |
+| PUT | `/api/ai_panel/panels/{panel_id}` | 改面板名 / 图标 |
+| DELETE | `/api/ai_panel/panels/{panel_id}` | 删除面板。⚠️ `len(panels) <= 1` 时 400「至少保留一个面板」 |
+| PUT | `/api/ai_panel/panels/{panel_id}/layout` | 保存布局：`{layout[], widgets[]}` |
+| DELETE | `/api/ai_panel/panels/{panel_id}/layout` | 清空面板（布局与组件一起清，**不影响**任何账本数据） |
+| PUT | `/api/ai_panel/panels/{panel_id}/time_range` | 面板级全局时间范围：`{time_range}` ∈ `30d` / `90d` / `6m` / `1y` / `all` |
+| DELETE | `/api/ai_panel/panels/{panel_id}/widget_pool` | 清空面板组件池 |
+| DELETE | `/api/ai_panel/panels/{panel_id}/widget_pool/{widget_id}` | 从组件池里移除单个组件 |
+| POST | `/api/ai_panel/chat` | **AI 对话**：入参 `{message, context, panel_id}`（`context.current_widgets` 会进提示词，让 AI 先查重再生成）。返回 `{reply, widgets[]}`。<br>**三条失败路径都不 500**：LLM 调用失败 ⇒ `reply` 里带原因、`widgets` 为空；LLM 输出不是 JSON ⇒ `reply` 提示重试；单个 widget 过不了 `validate_widget` ⇒ **只丢那一个**，其余照常返回。<br>⚠️ 六个 Widget 类型 / 7 个 metric / 12 个 data_source 全是**有限枚举**，AI 不能凭空造类型。这 12 个 `data_source` 在 `_PersonalDataResolver` 里**都有分支**（2026-09-30 复核；此前文档写的「有 7 个没有 resolver 分支」**已修复**）。按取数通道分三档：**2 个走核心层**（`net_worth_trend` → `services/balances.net_worth_series`，`asset_structure` → `services/asset_mix` + `domain/balances`）· **3 个直接查仓**（`recent_transactions` / `account_list` / `installment_schedule`）· **7 个真必须问 personal**（消费统计口径 `monthly_income_expense` / `category_breakdown` / `expense_trend` / `income_trend` / `expense_by_category` / `income_by_category` + 分组余额 `account_balance`）。其中 `account_balance` 留在 personal 是**故意的** —— 它与仪表盘「账户结构」是同一份数据，另起一套会让两处各说各话。投资 / 分期 / 折旧**仍没有任何通路**，见模块 README 的「已知缺口与边界」 |
+| POST | `/api/ai_panel/widget_data` | 刷新单个组件的数据：`{widget}` ⇒ `{ok, widget}`；`validate_widget` 不过则 `{ok: false, errors[]}`（不 500） |
 
-> ⚠️ **关停时这 3 条路径全 404**（随 `modules.ai_panel` 一起从路由表里摘掉）。
-> 关掉之后：侧栏没有入口、`#/ai_panel/**` 回退总览、设置页「AI 分析」标签消失，
-> 但**已保存的布局与六项 LLM 凭据原样保留**。
+> ⚠️ **关停时上面每一条路径都 404**（随 `modules.ai_panel` 一起从运行期路由表里摘掉）。
+> 关掉之后：侧栏没有入口、`#/ai_panel/**` 回退总览、
+> **全局悬浮头像（FAB，任何页面可见）也一并隐藏**、
+> 「模块管理」里 AI 卡片上的设置齿轮消失（该卡片只剩「启用」按钮），
+> 但**已保存的面板布局、组件池与六项 LLM 凭据原样保留**。
 
 ### closings · 月末结账
 

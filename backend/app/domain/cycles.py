@@ -45,6 +45,26 @@ def make_date(year: int, month0: int, day: int) -> dt.date:
     return dt.date(y, m + 1, min(int(day), calendar.monthrange(y, m + 1)[1]))
 
 
+def month_key(value: dt.date) -> str:
+    """``2026-04`` —— 月度序列的键（字符串排序即时间序）。"""
+    return f"{value.year:04d}-{value.month:02d}"
+
+
+def month_label(value: dt.date) -> str:
+    """``4月`` —— 月度序列的展示名（图表 x 轴）。"""
+    return f"{value.month}月"
+
+
+def shift_month(value: dt.date, months: int) -> dt.date:
+    """按整月推进，日号归一到 1（月度序列用）。
+
+    这三个函数原住在 ``modules/personal/domain/analytics.py``，2026-09-30 下沉到此
+    —— 净资产月度序列（``services/balances.net_worth_series``）也要用，
+    而核心层**不许** import 功能模块（``setup.cfg`` 的 ``core-no-modules``）。
+    """
+    return make_date(value.year, value.month - 1 + months, 1)
+
+
 # ------------------------------------------------------------------
 # 周期描述
 # ------------------------------------------------------------------

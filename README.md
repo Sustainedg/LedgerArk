@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 70 模块 | SQLite ⇄ PostgreSQL | 后端 935 + 前端 251 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 70 模块 | SQLite ⇄ PostgreSQL | 后端 969 + 前端 253 断言 |
 
 <br>
 
@@ -154,13 +154,13 @@ LedgerArk/
 │   │   └── modules/        功能模块层（常驻 + 四个可关停模块）
 │   │       ├── personal/   个人记账（对账 / 统计 / 分类树）
 │   │       ├── investment/ 投资（可关停）
-│   │       ├── installment/  分期（可关停；空壳，逻辑仍在 personal）
+│   │       ├── installment/  分期（可关停；专属写操作 + README）
 │   │       ├── depreciation/ 折旧（可关停；同上）
 │   │       └── ai_panel/   AI 动态分析面板（可关停）
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（935 断言）
+│   └── tests/              接口级冒烟测试（969 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
@@ -171,7 +171,7 @@ LedgerArk/
 │   │   ├── app.js          入口（191 行）
 │   │   ├── actions.js      动作表（80 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，251 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，253 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
@@ -205,10 +205,10 @@ LedgerArk/
 ```bash
 # 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-python tests/smoke_test.py                               # 预期：通过 935 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 969 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：251 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：253 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -221,8 +221,8 @@ python frontend/tests/e2e_test.py                        # 预期：251 项 / 0 
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **935**；
-> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **919**（`envLock` 接管时配置文件改不动，
+> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **969**；
+> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **953**（`envLock` 接管时配置文件改不动，
 > §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
 > 两种都是「全绿」，数字不同是**跑法**不同，不是回归。
 
@@ -235,6 +235,11 @@ python frontend/tests/e2e_test.py                        # 预期：251 项 / 0 
 **删除路径已覆盖**：§18「批量删除与回收站」跑全链路（软删 → 回收站可见 → 恢复 →
 按筛选整批删 → 彻底删 → 清空），§14 另有一条「**清空账本要连回收站一起清**」的回归断言。
 此前这里写着「未覆盖」，已收口。
+
+**AI 面板取数已覆盖**：§19 逐个跑过 7 个 `metric` 与 12 个 `data_source`，并用两条
+「与 KPI 对齐」的恒等式把口径锁死 —— 净资产趋势取的是**存量**（不是月净收支流量）、
+资产构成之和等于 KPI 总资产（负债不混入），再加两条「非法入参走 200 + `ok=false`
+而不是 500」。⚠️ `/chat`、`/layout` 与面板 CRUD 仍是零覆盖。
 
 ---
 

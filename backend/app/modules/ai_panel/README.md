@@ -48,8 +48,10 @@
 | `data_table` | `title` `data_source` | `columns` `limit` `sort_by` | `recent_transactions` / `account_list` / `installment_schedule` |
 | `text_summary` | `title` `content` | —— | ——（AI 直接写正文，不取数） |
 
-> 🚨 **免责声明：`data_sources` 枚举里有一半还没有实现**（见本文末「已知缺口」），
-> 上面这张表描述的是**协议**，不是**当前能力**。
+> ✅ **协议 = 当前能力（2026-09-30 逐条核对）**：上表 6 种 `widgetType`、7 个 `metric`、
+> 12 个 `data_source`，在 `routers/ai_panel.py::_PersonalDataResolver` 里**都有对应分支**，
+> 不存在「协议声明了、实际取不到」的项。要动这一层，先把 `resolve_data_source` 的
+> handler 字典和 `WIDGET_TYPES` 对一遍再改。
 
 ---
 
@@ -81,7 +83,7 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 
 | 优先级 | 来源 |
 | --- | --- |
-| 1 | 设置页「AI 分析」标签存进 `settings` 表的 6 列（`ai_panel_<provider>_{api_key,model,base_url}`） |
+| 1 | 「AI 分析设置」弹窗（模块管理 → AI 卡片齿轮）存进 `settings` 表的 6 列（`ai_panel_<provider>_{api_key,model,base_url}`） |
 | 2 | 环境变量：openai 走 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`；local 走 `LOCAL_LLM_*` |
 | 3 | `llm.py` 里的内置默认（`gpt-4o-mini` / `qwen2.5`） |
 
@@ -115,18 +117,26 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 
 | 文件 | 职责 |
 | --- | --- |
-| `views/ai_panel/index.js` | 视图装配：网格容器 + 悬浮头像 + 对话面板；`send-chat` / `close-chat` / `clear-panel` 三个按钮在这里**单独 `querySelector` 绑定**（没进 `actions.js` 的动作表 —— e2e 的静态校验把 `[data-act="…"]` 选择器识别为「已豁免」） |
-| `views/ai_panel/chat.js` | 对话状态、气泡渲染、`toggleChat()` / `sendChat()` |
-| `views/ai_panel/grid.js` | Gridstack 网格：`initGrid` / `renderWidgets` / `addWidget` / `clearGrid`，布局变更后 `PUT /api/ai_panel/layout` |
-| `views/ai_panel/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`；未知类型渲染成「未知组件类型」而不是白屏 |
-| `views/settings/ai_panel.js` | 设置页「AI 分析」标签：面板改名、provider 切换、六项凭据、清空面板 |
+| `views/ai_panel/global-chat.js` | **全局**悬浮聊天入口：FAB 头像 + 对话面板 + 气泡渲染 + 聊天记录 localStorage 持久化。🚨 它由 `app.js::initGlobalChat()` 在**任何页面**挂载，**不是** `ai_panel` 视图的一部分 —— 关停模块时它必须一并消失（见下「关停」第 5 条） |
+| `views/ai_panel/index.js` | 面板视图装配：网格容器 + 工具条。`add-widget` / `toggle-edit` / `clear-panel` 三个按钮在这里**单独 `querySelector` 绑定**（没进 `actions.js` 的动作表 —— e2e 的静态校验把这类选择器识别为「已豁免」） |
+| `views/ai_panel/grid.js` | Gridstack 网格：`initGrid` / `renderWidgets` / `addWidget` / `clearGrid`，布局变更后 `API.aiPanelSaveLayout` ⇒ **`PUT /api/ai_panel/panels/{panel_id}/layout`** |
+| `views/ai_panel/widget-picker.js` | 「添加组件」弹窗：上半区手动创建（按分类列 `WIDGET_TEMPLATES`），下半区展示 AI 已生成、还没拖进面板的池组件 |
+| `views/ai_panel/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
+| `views/settings/ai_panel.js` | 「AI 分析设置」弹窗的内容：面板增删改名、provider 切换、六项凭据、清空面板。**挂载点是「模块管理」里 AI 卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
+
+> ⚠️ 这份设置**渲染在弹窗里**（`views/settings/modules.js::openModal`，DOM 挂在 `#modal-root`，
+> 在 `#view` 之外）：写操作的统一收口 `reload()` 只重绘 `#view` 与侧栏，**碰不到弹窗**。
+> 所以创建 / 删除 / 改名面板、切换 provider 之后，必须**自己重画弹窗内受影响的区域**
+> （`refreshPanelList`，或整个重新 `mountSetAiPanel`）。少了这一步的表现是：
+> 接口明明成功、侧栏入口也已经出现，但弹窗里的列表还停在「打开那一刻」的快照上，
+> 用户会以为没生效，只能刷新页面才看得到。
 
 布局与组件**存在 `settings` 单行表的 `ai_panel_layout` / `ai_panel_widgets` / `ai_panel_panels` 三个 JSON 列**里
 （不是独立表）—— 一个用户可以拥有**多个面板**（`ai_panel_panels` 存面板列表，每个面板各有独立的布局与组件池）。
 
 ---
 
-## 关停（四道闸）
+## 关停（四道闸 + 本模块特有的一道）
 
 开关：`config.yaml` 的 `modules.ai_panel`，或环境变量 `LEDGER_MODULES_AI_PANEL=false`
 （优先级：环境变量 > 文件 > 代码默认；缺省 **`True`**）。
@@ -136,12 +146,24 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 | 1 | 后端**不注册**路由（404，不是 500） | `main.py` 的 `module_runtime.bind(...)` 白名单 + `modules_enabled("ai_panel")` |
 | 2 | 侧栏菜单**不渲染** | `frontend/js/core/catalog.js` 的 `VIEWS` 项带 `module: 'ai_panel'` |
 | 3 | 路由 `guard` + 回退（老收藏不白屏） | `frontend/js/registry.js` 的 `guard: () => moduleEnabled('ai_panel')` |
-| 4 | 设置页**不出现**「AI 分析」标签 | `catalog.js` 的 `SETTINGS_TABS` 项带 `module: 'ai_panel'` |
+| 4 | 设置入口**不出现** | `views/settings/modules.js::moduleHTML` —— 齿轮按钮的渲染条件是 `m.running && MODULE_SETTINGS[m.id]`，模块停用后卡片上只剩「启用」 |
+| 5 | **全局悬浮头像一并隐藏**（本模块特有） | `views/ai_panel/global-chat.js::initGlobalChat()` 开头的 `if (!moduleEnabled('ai_panel')) return;` |
+
+> 🚨 第 5 道是**本模块独有**的 —— 另外三个模块只有四道闸。AI 聊天入口是**全局 FAB**
+> （`app.js::initGlobalChat()`，任何页面都可见），漏了这一步就是**半关停**：
+> 侧栏入口没了、设置也没了，但右下角头像还在、点开还能聊。
+> 将来再加全局入口（通知、快捷记账…）都要回这里补一道。
+
+> 📌 第 4 道的落点**变过一次**：早期是 `catalog.js::SETTINGS_TABS` 的项带 `module` 字段、
+> 由 `views/settings/index.js::visibleTabs` 过滤。后来 AI / 投资的设置都收进了「模块管理」弹窗，
+> `SETTINGS_TABS` 里**已没有任何带 `module` 的项** ⇒ `visibleTabs` 里那句
+> `if (x.module && !moduleEnabled(x.module))` 现在是**无数据可命中的保留分支**
+> （留给将来的模块标签，别照它去数「有几道闸」）。
 
 **关停不删数据、不清配置** —— 面板布局、Widget 配置、六项凭据全部原样保留。
 完整说明与另外三个模块见 [模块化架构.md](../../../../docs/说明文档/模块化架构.md) §九。
 
-> 侧栏「AI 分析」的**显示名是可以改的**（设置页第一项，存 `settings.ai_panel_name`）：
+> 侧栏「AI 分析」的**显示名是可以改的**（在「AI 分析设置」弹窗第一项，存 `settings.ai_panel_name`）：
 > 前端 `registry.js` 在渲染前把 `VIEWS` 里那一项的 `lbl` 就地换成 `DB.settings.aiPanelName`。
 > 所以「侧栏显示什么」不等于 `catalog.js` 里写的字面量 —— 别照着源码去数菜单文案。
 
@@ -158,23 +180,45 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 
 ---
 
-## 已知缺口（**不是「还没做」，是会静默失败的**）
+## 已知缺口与边界
 
-1. 🚨 **`data_sources` 枚举里有 7 个没有 resolver 分支**。
-   协议表声明了 12 个数据源，`_PersonalDataResolver.resolve_data_source` 只认 5 个：
-   ✅ `monthly_income_expense` / `expense_by_category` / `asset_structure` /
-   `recent_transactions` / `account_list`；
-   ❌ `category_breakdown` / `account_balance` / `net_worth_trend` / `expense_trend` /
-   `income_trend` / `income_by_category` / `installment_schedule`。
-   未命中的分支**返回 `[]`**（不抛错、不日志），表现是**组件渲染出来是空的**。
-   提示词把这些名字告诉了 LLM，所以它**真的会选**。
-   修法二选一：把 7 个分支补齐，或把它们从 `WIDGET_TYPES` 里删掉（**别留在协议里当摆设**）。
+> 编号已按 **2026-09-30** 复核重排。原先的第 1 条「12 个数据源只有 5 个有 resolver 分支，
+> 另外 7 个静默返回 `[]`」**已经修复** —— 现在 12 个分支全在（见本文协议表下的 ✅ 说明）。
+> 下面第 1 条是新补的**边界**（不是 bug），第 2–4 条沿用旧编号。
+
+1. 🚨 **取数分三档（7 走 `personal` / 2 走核心 / 3 直接查仓）—— 但投资 / 分期 / 折旧仍无通路**。
+   2026-09-30 逐条复核后的实测分布：
+
+   | 档 | 数量 | 数据源 | 通道 |
+   | --- | --- | --- | --- |
+   | 核心层 | 2 | `net_worth_trend` · `asset_structure` | `services/balances.net_worth_series`、`services/asset_mix` + `domain/balances` |
+   | 直接查仓 | 3 | `recent_transactions` · `account_list` · `installment_schedule` | `repos.*.list()` —— 不经模块，**但也没走核心读模型** |
+   | `personal` | 7 | `monthly_income_expense` · `category_breakdown` · `expense_trend` · `income_trend` · `expense_by_category` · `income_by_category` · `account_balance` | `personal_state.build_stats` / `build_dashboard` |
+
+   前两档是**本轮修口径时顺带解耦的**：这两个数据源原先都取 `dashboard.groupStructure`，
+   于是「净资产趋势」画的其实是**每月净收支**（`income − expense`，流量）——
+   13 万的账户画出 1.8 万的曲线，且不报错；「资产结构」画的是**用户分组名**而不是资产类型，
+   和 `account_balance` 完全重复。现在前者走 `net_worth_series`（末格与仪表盘当前净值**精确相等**），
+   后者走 `asset_mix`（与账户详情页、投资分析**同一个归组函数**）。
+
+   剩下 7 个是**真依赖** —— 消费统计口径就是 `personal` 的职能，搬走不成立。
+   `account_balance` 尤其不能动：它是仪表盘「账户结构」卡片的同一份数据，
+   重算一份必然让两处各说各话。想再进一步只有两条路：把 `group_structure`
+   这类**归组逻辑下沉到核心层**（对齐 `services/asset_mix.py` 的做法），
+   或把 `DataResolver` 改成**多模块注册表**。
+
+   而「AI 分析看不到投资持仓 / 收益率 / 分期计划」这一条**仍然成立** ——
+   那需要新增数据源枚举与实现，不是补分支。
 2. **`/api/ai_panel/chat` 是 `async def`，但 `_PersonalDataResolver` 调的是同步的
    `personal_state.build_*`** —— 取数会阻塞事件循环。当前账本规模下无感，
    规模上来后这里是最先变慢的地方。
 3. ~~**本模块进过 `modules-no-cross` 契约但是零 README**~~ —— 本文已补齐；
    `docs/待开发/AI动态分析面板设计.md` 是它的设计快照，**功能已实现**，
    现行约定以本文为准。
-4. **没有冒烟断言**：`backend/tests/smoke_test.py` 与 `frontend/tests/e2e_test.py`
-   目前只覆盖到「侧栏有这一项 / 关了会回退总览」，`/chat` 与 `/layout` 两条路径
-   **完全没被测试覆盖**（`/chat` 要真调 LLM，得先想清楚是打桩还是跳过）。
+4. **测试覆盖：`/widget_data` 有冒烟了，`/chat` 与面板 CRUD 仍然没有**（2026-09-30 更新）。
+   `backend/tests/smoke_test.py` **§19** 现在钉住四件事：① 7 个 `metric` 全部返回数值；
+   ② 12 个 `data_source` 逐个 200 且非空；③ **两条口径恒等式**（净资产趋势末格 == KPI 净资产、
+   资产构成之和 == KPI 总资产）；④ 非法 `data_source` / 未知 `widgetType` 走 200 + `ok=false`（不 500）。
+   加上 `frontend/tests/e2e_test.py` 的「侧栏有这一项 / 关了会回退总览」，覆盖到此为止。
+   ⚠️ **`/chat` 与 `/layout` 仍是零覆盖**（`/chat` 要真调 LLM，得先想清楚是打桩还是跳过）；
+   面板 CRUD（create / rename / delete / `widget_pool`）也一条断言都没有。

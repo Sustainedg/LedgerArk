@@ -1798,6 +1798,11 @@ _, paid = call("POST", f"/api/installments/{inst_id}/pay", {"period": 1}, expect
 check("记一期生成流水", paid["transaction"]["type"] == "expense")
 check("记一期后已还期数 +1", paid["installment"]["paidPeriods"] == 1)
 check("流水关联到期数", paid["transaction"]["periodIndex"] == 1)
+# 系统标签的 id 也要加域（库里是 `t_inst__u_<uid>`）。这条断言锁的是
+# 「拿裸 `t_inst` 去 tags.exists() ⇒ 恒假 ⇒ 自动补标签的分支永不执行」那个 bug：
+# 它不会报错，只是记出来的流水认不出属于哪个计划。
+check("记一期自动补「分期」标签", paid["transaction"]["tagIds"] == ["t_inst"],
+      paid["transaction"]["tagIds"])
 
 _, got = call("GET", f"/api/installments/{inst_id}", expect=200)
 check("分期详情含计划表", len(got["schedule"]) == 12)
@@ -1811,6 +1816,72 @@ print(f"  提前结清 {settled['settledPeriods']} 期，金额 {settled['settle
 _, toggled = call("POST", f"/api/installments/{inst_id}/toggle", expect=200)
 check("状态切换回 active", toggled["status"] == "active")
 check("重复结清被拒", call("POST", f"/api/installments/{inst_id}/settle")[0] == 400)
+
+# 计划不选分类时，必须落到支出树里的「其他」叶子。
+# 🚨 锁的是「裸短码 `"other"`」那个坑：schema 默认值写死 `"other"` 时它是**非空**的，
+#    于是 `inst.category or default_category(...)` 直接放弃兜底，存下一个指向虚空的
+#    科目 id —— 不报错、试算也平，只是统计里那些科目凭空少钱。
+_, plain = call("POST", "/api/installments", {
+    "name": "冒烟无分类", "accountId": new_acc,
+    "totalAmount": 300, "periods": 3, "paidPeriods": 0,
+    "startDate": "2026-01-15", "interval": "monthly",
+}, expect=201)
+check("计划未选分类时落到「其他」叶子", plain["category"] == "exp_other",
+      plain["category"])
+
+# ==================================================================
+section("10b. 折旧计划")
+# ==================================================================
+_, dep = call("POST", "/api/depreciations", {
+    "name": "冒烟折旧", "accountId": "ast_fixed",
+    "contraAccountId": "a_fixed_contra",
+    "totalAmount": 1200, "periods": 12, "paidPeriods": 0,
+    "startDate": "2026-01-31", "interval": "monthly",
+}, expect=201)
+dep_id = dep["id"]
+check("折旧计划 kind = depreciation", dep["kind"] == "depreciation")
+check("折旧计划记下备抵科目", dep["contraAccountId"] == "a_fixed_contra")
+check("折旧排期 12 期", len(dep["schedule"]) == 12)
+
+_, deps = call("GET", "/api/depreciations", expect=200)
+check("折旧列表只含折旧计划（示例账本里 3 个都是分期）",
+      {r["id"] for r in deps} == {dep_id}, sorted(r["id"] for r in deps))
+
+_, acc = call("POST", f"/api/depreciations/{dep_id}/accrue", {"period": 1}, expect=200)
+check("计提一期生成支出流水", acc["transaction"]["type"] == "expense")
+check("计提后已提期数 +1", acc["installment"]["paidPeriods"] == 1)
+check("计提一期自动补「折旧」标签", acc["transaction"]["tagIds"] == ["t_dep"],
+      acc["transaction"]["tagIds"])
+
+_, deps_active = call("GET", "/api/depreciations?status=active", expect=200)
+check("折旧列表可按状态筛", all(r["status"] == "active" for r in deps_active))
+
+_, dep_toggle = call("POST", f"/api/depreciations/{dep_id}/toggle", expect=200)
+check("折旧计划状态切到 done", dep_toggle["status"] == "done")
+
+# 两种计划**共用 `installments` 一张表**、靠 `kind` 分派语义 ⇒ 每个「只服务其中一种」
+# 的写接口都要自己守住那一半。少了这道校验，拿折旧计划的 id 去调还款接口会**成功**，
+# 并按分期付款的记账腿记出一笔语义完全错的流水（不报错、试算也平）。
+# 四个方向一次钉全：原先只有「分期 → 折旧端点」有守卫，分期侧三个端点全漏。
+check("分期计划不能走计提接口",
+      call("POST", f"/api/depreciations/{inst_id}/accrue", {"period": 1})[0] == 400)
+check("分期计划不能走折旧状态切换接口",
+      call("POST", f"/api/depreciations/{inst_id}/toggle")[0] == 400)
+check("折旧计划不能走还款接口",
+      call("POST", f"/api/installments/{dep_id}/pay", {"period": 2})[0] == 400)
+check("折旧计划不能走提前结清接口",
+      call("POST", f"/api/installments/{dep_id}/settle")[0] == 400)
+check("折旧计划不能走分期状态切换接口",
+      call("POST", f"/api/installments/{dep_id}/toggle")[0] == 400)
+
+# 列表也必须分家：折旧计划混进 `GET /api/installments` 会被前端「分期」页原样渲染
+# （`views/installments.js` 直接 map 这份列表、不做 kind 过滤），配着「已付 / 期数 /
+# 手续费率」的措辞出现在错误的页面上。
+_, insts = call("GET", "/api/installments", expect=200)
+check("分期列表只含分期计划（与折旧列表不重叠）",
+      all((r.get("kind") or "payment") == "payment" for r in insts)
+      and not ({r["id"] for r in insts} & {r["id"] for r in deps}),
+      sorted(str((r.get("kind"), r["id"])) for r in insts))
 
 # ==================================================================
 section("11. 对账")
@@ -1832,7 +1903,14 @@ print(f"  调整流水金额 {adjusted['transaction']['amount']} 类型 {adjuste
 # ==================================================================
 section("11b. 账户对账面板（账单周期汇总 + 逐笔核对）")
 # ==================================================================
-_, board = call("GET", "/api/accounts/a_cmb/recon-board", expect=200)
+# ⚠️ 这一段**必须钉在「数据所在的那个周期」**上，不能用「今天」。
+# 冒烟的数据全是固定日期（2026-09-13 ~ 09-15），而 `recon-board` 不带 `on` 时按
+# `dt.date.today()` 推周期 ⇒ **跑过 2026-10-01 零点之后**，周期就滚到一个
+# **一笔流水都没有**的月份：恒等式类断言空转变绿、计数类断言直接红
+# （实测 2026-10-01 首跑红 5 条，用改动前的 HEAD 复现，与本轮代码无关）。
+# 唯一例外是「不给尚未发生的账单」那条 —— 它看的就是当期，单独用默认调用验（见下）。
+RECON_ANCHOR = "2026-09-14"
+_, board = call("GET", f"/api/accounts/a_cmb/recon-board?on={RECON_ANCHOR}", expect=200)
 check("面板字段齐全",
       {"accountId", "cycle", "cycleLabel", "summary", "items", "prevOn", "nextOn"} <= set(board or {}))
 bs = board["summary"]
@@ -1844,7 +1922,8 @@ check("清单笔数与汇总一致", len(board["items"]) == bs["count"])
 check("上一期 / 下一期锚点落在本期之外",
       board["prevOn"] < board["cycle"]["start"] and board["nextOn"] > board["cycle"]["end"],
       f'{board["prevOn"]} {board["cycle"]} {board["nextOn"]}')
-check("当期无下一期（不给尚未发生的账单）", board["hasNext"] is False)
+check("当期无下一期（不给尚未发生的账单）",
+      call("GET", "/api/accounts/a_cmb/recon-board", expect=200)[1]["hasNext"] is False)
 # gl_income 已随「分类 = 账户」退役，改用仍然存在的期初权益科目
 check("系统科目不对账", call("GET", "/api/accounts/gl_equity/recon-board")[0] == 400)
 # camelCase 查询参数必须真的被接住：裸写 account_id 会让 ?accountId= 静默失效，
@@ -1869,7 +1948,7 @@ check("回传核对计数", done["marked"] == 2 and done["unreconciledCount"] ==
 check("同周期就地更新对账记录（不新增）",
       done["reconciliation"]["id"] == before_id, f'{before_id} -> {done["reconciliation"]["id"]}')
 
-_, board2 = call("GET", "/api/accounts/a_cmb/recon-board?on=2026-09-30", expect=200)
+_, board2 = call("GET", f"/api/accounts/a_cmb/recon-board?on={RECON_ANCHOR}", expect=200)
 check("核对标记已落库",
       sum(1 for t in board2["items"] if t["reconciledAt"]) == 2)
 check("本期对账记录可回读",
@@ -2771,9 +2850,13 @@ check("confirm=false 同样被拒", True)
 #    后果不是报错，而是 §16 的「切换驱动真写盘」整段被静默跳过、§17 的
 #    「配置文件真被改写」也走 else 分支 —— 一屏绿灯，核心断言一条没跑。
 #
-# 📌 两个数（935 / 919）的来历，别混：
-#    · **默认自起**：935。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
-#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：919。
+# 📌 两个数（969 / 953）的来历，别混：
+#    · **默认自起**：969。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
+#      2026-09-30 先后补了 §19「AI 面板数据源」+9 条（935 → 944）、
+#      §10b「折旧计划」/ §10 的分类兜底与系统标签（944 → 962，含 `call(expect=)`
+#      自带的状态码断言），以及 §10b 的**四个跨端点 `require_plan_kind` 方向** +
+#      「分期列表只含分期计划」（962 → 969）。
+#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：953。
 #      这 16 条**本来就该跳过** —— 环境变量接管时配置文件改不动，硬跑会去改真实 config.yaml。
 #    两者差 16 不是巧合：跳的是同一段（§16 的写盘块 + §17 的 2 条）。**以自己实测的数为准。**
 cfg_path = str(dbinfo.get("configPath", ""))
@@ -3122,6 +3205,103 @@ call("POST", "/api/transactions/batch-purge", {"all": True}, expect=200)
 check("收尾：流水数回到本节开始时（删→恢复→彻底删，账本没被改形）",
       len(call("GET", "/api/state", expect=200)[1]["transactions"]) == trash_n0,
       str(len(call("GET", "/api/state", expect=200)[1]["transactions"])))
+
+# ==================================================================
+section("19. AI 面板数据源（widget_data）")
+# ==================================================================
+# 为什么补这一节：AI 面板此前**零测试覆盖**，而它的取数口径刚动过
+# （net_worth_trend / asset_structure 从 personal 的 dashboard 改走核心层）。
+# 那两处原先都有**不报错**的口径 bug —— 一个拿「月净收支流量」冒充「净资产存量」，
+# 一个拿「用户分组名」冒充「资产类型」、且与 account_balance 画出来一模一样。
+# 所以这里不是断言「返回了东西」，而是用**与 KPI 对齐的恒等式**把它钉死。
+call("POST", "/api/state/reset-demo", expect=200)   # §16 清过库，本节要一个有数的起点
+
+
+def _widget(desc: dict):
+    """调一次 /widget_data，返回 (http_status, 填充后的 widget)。
+
+    ⚠️ 传 ``expect=None``：状态码由下面聚合进 check，不逐条占一个断言位
+    （12 个数据源逐条计的话，这一节会凭空多出十几项）。
+    """
+    st, resp = call("POST", "/api/ai_panel/widget_data", {"widget": desc})
+    w = (resp or {}).get("widget") if isinstance(resp, dict) else None
+    return st, (w or {})
+
+
+# ---------------- 7 个 metric ----------------
+_METRICS = ["net_worth", "month_income", "month_expense", "account_count",
+            "savings_rate", "total_assets", "total_liabilities"]
+_kpi: dict[str, float] = {}
+_bad_metric: list[str] = []
+for _m in _METRICS:
+    _st, _w = _widget({"widgetType": "kpi_card", "title": _m, "metric": _m})
+    _v = (_w.get("data") or {}).get("value")
+    if _st == 200 and isinstance(_v, (int, float)) and not isinstance(_v, bool):
+        _kpi[_m] = float(_v)
+    else:
+        _bad_metric.append(f"{_m}={_v!r}(http {_st})")
+check("AI 面板 7 个 metric 全部返回数值（不是 '—' 占位符）",
+      not _bad_metric, str(_bad_metric))
+
+# ---------------- 12 个 data_source ----------------
+_SOURCES = {
+    "bar_chart":   ["monthly_income_expense", "category_breakdown", "account_balance"],
+    "trend_chart": ["net_worth_trend", "expense_trend", "income_trend"],
+    "donut_chart": ["expense_by_category", "asset_structure", "income_by_category"],
+    "data_table":  ["recent_transactions", "account_list", "installment_schedule"],
+}
+_ALL_SRC = [s for v in _SOURCES.values() for s in v]
+_data: dict[str, object] = {}
+_bad_src: list[str] = []
+for _wt, _srcs in _SOURCES.items():
+    for _s in _srcs:
+        _st, _w = _widget({"widgetType": _wt, "title": _s, "data_source": _s,
+                           "time_range": "6m"})
+        if _st != 200:
+            _bad_src.append(f"{_s} http={_st}")
+            continue
+        _data[_s] = _w.get("data")
+check("12 个 data_source 逐个取数都 200（resolver 分支全在）",
+      not _bad_src, str(_bad_src))
+check("12 个 data_source 都返回了非空数据（空 = resolver 静默吞异常/漏分支）",
+      all(_data.get(s) not in (None, [], {}) for s in _ALL_SRC),
+      str([s for s in _ALL_SRC if _data.get(s) in (None, [], {})]))
+
+# ---------------- 恒等式 1：净资产趋势末格 == 当前净资产 ----------------
+# 回归锁：这里曾经取 dashboard.monthlyTrend[].net = 每月 income − expense（**流量**），
+# 一个 13 万元的账户会画出「净资产 ≈ 1.8 万」的曲线，而且不报错。
+_trend = _data.get("net_worth_trend") or []
+_last = float(_trend[-1]["value"]) if _trend else None
+check("净资产趋势末格 == KPI 净资产（存量口径，不是月净收支流量）",
+      _last is not None and abs(_last - _kpi["net_worth"]) < 0.01,
+      f"趋势末格 {_last} vs KPI 净资产 {_kpi.get('net_worth')}")
+
+# ---------------- 恒等式 2：资产构成各项之和 == 总资产 ----------------
+# 回归锁：这里曾经与 account_balance 取同一份 groupStructure（用户分组名），
+# 且曾把负债折成正数混进来（资产合计被顶成「资产 + 负债」）。
+_struct = _data.get("asset_structure") or []
+_sum = sum(float(x["value"]) for x in _struct) if _struct else None
+check("资产构成各项之和 == KPI 总资产（负债没被混进来）",
+      _sum is not None and abs(_sum - _kpi["total_assets"]) < 0.01,
+      f"构成合计 {_sum} vs KPI 总资产 {_kpi.get('total_assets')}")
+check("资产构成与账户余额不再是同一份数据（曾经两者画出来一模一样）",
+      _struct != _data.get("account_balance"),
+      f"构成={[x.get('label') for x in _struct]} / "
+      f"余额={[x.get('label') for x in (_data.get('account_balance') or [])]}")
+
+# ---------------- 校验失败路径：一律不 500 ----------------
+_st, _bad_w = call("POST", "/api/ai_panel/widget_data",
+                   {"widget": {"widgetType": "trend_chart", "title": "x",
+                               "data_source": "not_a_source"}})
+check("非法 data_source ⇒ 200 + ok=false + errors[]（不是 500）",
+      _st == 200 and isinstance(_bad_w, dict) and _bad_w.get("ok") is False
+      and bool(_bad_w.get("errors")), f"http={_st} {str(_bad_w)[:100]}")
+_st, _unk_w = call("POST", "/api/ai_panel/widget_data",
+                   {"widget": {"widgetType": "nope", "title": "x"}})
+check("未知 widgetType ⇒ 200 + ok=false + errors[]（不是 500）",
+      _st == 200 and isinstance(_unk_w, dict) and _unk_w.get("ok") is False,
+      f"http={_st} {str(_unk_w)[:100]}")
+
 
 # ==================================================================
 print(f"\n{'=' * 62}")

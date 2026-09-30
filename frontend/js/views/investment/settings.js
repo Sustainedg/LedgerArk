@@ -13,12 +13,39 @@
  *      会让用户以为自己没勾上。
  *   ③ 勾完必须 `reload()`：投资页的数字来自 `/api/investment` 的快照，
  *      不重载的话标签切回去还是旧的。
+ *   ④ 【最容易漏的一条】`reload()` **只重绘 `#view` 与侧栏**，而本设置现在挂在
+ *      「模块管理 → 齿轮」的**弹窗**里（`#modal-root`，在 `#view` 之外）。所以写操作
+ *      只调 `reload()` 是不够的：接口成功了、投资页也更新了，但**弹窗自己还停在
+ *      「打开那一刻」的快照**（勾选状态、说明文字、按钮可用性全都不动），
+ *      用户会以为没保存上。统一走 `afterWrite()` —— 它 `reload()` 之后自己把弹窗
+ *      重挂一遍。（同一坑在 `views/settings/ai_panel.js` 已踩过并修掉。）
  * ============================================================ */
 import { API } from '../../core/api.js';
 import { $, $$, escapeHtml } from '../../core/dom.js';
 import { handleError } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
 import { DB, META } from '../../core/store.js';
+
+/**
+ * 弹窗内容容器的 id —— `views/settings/modules.js` 的 `openModal` 里写死的那个。
+ *
+ * 之所以要在这里认得它，是因为三个按钮（保存 / 清空 / 回到未配置）走的是**全局
+ * 动作表**（`actions.js` 的 `invest-save-groups` 等），处理函数拿不到挂载时的 `body`，
+ * 只能事后按 id 把弹窗找回来重挂。
+ */
+const MODAL_BODY_ID = 'module-settings-body';
+
+/**
+ * 写操作收口：背景页交给 `reload()`，弹窗自己重挂。
+ *
+ * `reload()` 先把 `DB.settings` 换成新值，重挂时才会读到刚写进去的口径 ——
+ * 顺序不能反。弹窗不在 `#view` 里，`reload()` 碰不到它，所以这一刀必须补。
+ */
+async function afterWrite() {
+  await reload();
+  const body = document.getElementById(MODAL_BODY_ID);
+  if (body) await mountSetInvestment(body);
+}
 
 /** 每个分组下有多少个资金账户 —— 让用户知道勾下去会带进来什么。 */
 function groupAccountCount(groupId) {
@@ -117,7 +144,7 @@ export async function mountSetInvestment(body) {
   `;
 
   $$('#inv-groups input[type=checkbox]', body).forEach(cb => {
-    cb.addEventListener('change', () => save(collect(body), body));
+    cb.addEventListener('change', () => save(collect(body)));
   });
 
   const methodSelect = $('select[data-return-method]', body);
@@ -135,7 +162,7 @@ function collect(body) {
 async function save(ids) {
   try {
     await API.updateSettings({ investmentGroupIds: ids });
-    await reload();
+    await afterWrite();
   } catch (err) {
     handleError(err);
   }
@@ -144,7 +171,7 @@ async function save(ids) {
 async function saveReturnMethod(method) {
   try {
     await API.updateSettings({ returnMethod: method });
-    await reload();
+    await afterWrite();
   } catch (err) {
     handleError(err);
   }
@@ -163,7 +190,7 @@ export async function actInvestClearGroups() {
 export async function actInvestUnsetGroups() {
   try {
     await API.updateSettings({ investmentGroupIds: null });
-    await reload();
+    await afterWrite();
   } catch (err) {
     handleError(err);
   }

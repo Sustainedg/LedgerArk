@@ -38,17 +38,22 @@ const LLM_META = {
   },
 };
 
+/**
+ * 挂载设置弹窗内容。
+ *
+ * ⚠️ 这个弹窗挂在 `#modal-root`（**在 `#view` 之外**），而写操作的统一收口
+ * `reload()` 只重绘 `#view` 与侧栏 —— 所以「接口成功」不会让弹窗里的内容跟着变。
+ * 早先的写法是写完只调 `reload()`，结果是：面板确实建好了（侧栏入口都出来了），
+ * 但弹窗里那份列表还停在打开弹窗那一刻的快照上，用户以为没生效，
+ * 必须刷新页面（或关掉重开）才看得到。
+ *
+ * 因此本模块的规矩：**弹窗内每一次成功的写操作，都要自己把弹窗里受影响的区域重画一遍**
+ * （面板区 `refreshPanelList`，服务商整块 `mountSetAiPanel`），`reload()` 只负责背景页。
+ */
 export async function mountSetAiPanel(body) {
+  const panels = await fetchPanels();
   const s = DB.settings || {};
   const llmProvider = LLM_FIELDS[s.aiPanelLlmProvider] ? s.aiPanelLlmProvider : 'openai';
-
-  let panels = [];
-  try {
-    const resp = await API.aiPanel();
-    panels = resp.panels || [];
-  } catch (e) {
-    panels = [];
-  }
 
   const f = LLM_FIELDS[llmProvider];
   const m = LLM_META[llmProvider];
@@ -58,7 +63,24 @@ export async function mountSetAiPanel(body) {
     base: s[f.base] || '',
   };
 
-  body.innerHTML = `
+  body.innerHTML = panelCardHtml(panels) + llmCardHtml(llmProvider, cur, m);
+
+  bindPanelManagement(body, panels);
+  bindLLMConfig(body, f, m, llmProvider);
+}
+
+/** 取最新面板列表。弹窗内一律**重新取**，不看 `DB.settings` 里那份快照。 */
+async function fetchPanels() {
+  try {
+    const resp = await API.aiPanel();
+    return resp.panels || [];
+  } catch {
+    return [];
+  }
+}
+
+function panelCardHtml(panels) {
+  return `
     <div class="card" style="margin-bottom:14px">
       <div class="card-h">
         <h3>面板管理</h3>
@@ -75,7 +97,11 @@ export async function mountSetAiPanel(body) {
         <button class="btn primary" data-act="add-panel">+ 创建新面板</button>
       </div>
     </div>
+  `;
+}
 
+function llmCardHtml(llmProvider, cur, m) {
+  return `
     <div class="card" style="margin-bottom:14px">
       <div class="card-h">
         <h3>LLM 服务配置</h3>
@@ -134,9 +160,6 @@ export async function mountSetAiPanel(body) {
       </div>
     </div>
   `;
-
-  bindPanelManagement(body, panels);
-  bindLLMConfig(body, f, m, llmProvider);
 }
 
 function renderPanelRow(panel) {
@@ -180,12 +203,35 @@ function bindPanelManagement(body, panels) {
     if (!name?.trim()) return;
     try {
       await API.aiPanelCreatePanel({ name: name.trim(), icon: 'layers' });
-      await reload();
+      await reload();               // 背景页：侧栏会多出一个面板入口
+      await refreshPanelList(body); // 弹窗：列表立即多出一行
     } catch (err) {
       handleError(err);
     }
   });
 
+  bindPanelRows(body, panels);
+}
+
+/**
+ * 重取面板列表并就地重画弹窗里的面板区。
+ *
+ * 弹窗在 `#modal-root` 里，`reload()` 碰不到它 —— 写操作后必须由这里补一刀，
+ * 否则用户看到的是打开弹窗那一刻的旧列表（面板其实已经建好了）。
+ */
+async function refreshPanelList(body) {
+  const panels = await fetchPanels();
+  const list = body.querySelector('#ai-panel-list');
+  if (list) {
+    list.innerHTML = panels.length
+      ? panels.map(p => renderPanelRow(p)).join('')
+      : '<div class="muted small">还没有面板，点下面的按钮创建一个。</div>';
+  }
+  bindPanelRows(body, panels);
+}
+
+/** 行级事件。列表**每次重画都要重绑** —— innerHTML 会丢掉旧行上的监听器。 */
+function bindPanelRows(body, panels) {
   body.querySelectorAll('[data-act="save-panel"]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const panelId = btn.dataset.panelId;
@@ -197,6 +243,7 @@ function bindPanelManagement(body, panels) {
         await API.aiPanelUpdatePanel(panelId, { name, icon });
         toast('面板配置已保存', 'success');
         await reload();
+        await refreshPanelList(body);
       } catch (err) {
         handleError(err);
       }
@@ -211,6 +258,7 @@ function bindPanelManagement(body, panels) {
       try {
         await API.aiPanelDeletePanel(panelId);
         await reload();
+        await refreshPanelList(body);
       } catch (err) {
         handleError(err);
       }
@@ -225,6 +273,9 @@ function bindLLMConfig(body, f, m, llmProvider) {
       try {
         await API.updateSettings({ aiPanelLlmProvider: provider });
         await reload();
+        // 换服务商要连字段组一起换（Key/模型/地址三格的值来自不同 provider），
+        // 所以这里整块重挂，而不是只重画面板区。
+        await mountSetAiPanel(body);
       } catch (err) {
         handleError(err);
       }

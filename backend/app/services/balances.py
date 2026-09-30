@@ -45,6 +45,7 @@ from ..domain import cost_basis
 from ..domain.balances import account_value as _domain_account_value
 from ..domain.balances import compute_balances_minor, compute_net_worth
 from ..domain.balances import is_holding_account
+from ..domain.cycles import month_key, month_label, shift_month
 from ..repositories.repos import Repositories
 from . import fx as fx_service
 from . import journal as journal_service
@@ -305,3 +306,49 @@ def net_worth_detail(
         valuation_price_map(repos, accounts=accounts, transactions=txs),
         security_codes=security_codes(repos),
     )
+
+
+def net_worth_series(
+    repos: Repositories,
+    *,
+    months: int = 6,
+    ref_date: dt.date | None = None,
+) -> list[dict]:
+    """逐月净资产（**存量**，本位币）—— :func:`net_worth` 的时间序列版本。
+
+    每个月按 ``up_to = 月末`` 重算一次余额；账户、流水、取价**只读一次**，
+    净值走**同一个** ``compute_net_worth``、取价走**同一份** ``valuation_price_map``
+    ⇒「序列最后一格」与仪表盘上的当前净值**必然相等**
+    （``up_to`` 取本月末 = 未来日期，等价于全量）。
+
+    ⚠️ **口径**：所有月份都用**当前**取价（与仪表盘一致），不是各月历史市价 ——
+    本项目没有历史行情回放能力（``fx_rates`` 只有汇率日表），
+    硬造一套「按当时价重估」的口径，只会让这条曲线和页面上其它数字对不上。
+
+    为什么要有这个出口：AI 面板原先用个人模块的「月度收支趋势」顶替净资产趋势，
+    取的是 ``income - expense``（**流量**）当净资产（**存量**），
+    量级差一个数量级且不报错。存量序列只能由余额表反推，不能由流量累加。
+    """
+    accounts = repos.accounts.list()
+    txs = repos.transactions.list()
+    rates = valuation_price_map(repos, accounts=accounts, transactions=txs)
+    codes = security_codes(repos)
+
+    ref = ref_date or dt.date.today()
+    series: list[dict] = []
+    for offset in range(months - 1, -1, -1):
+        anchor = shift_month(ref, -offset)
+        #: ``shift_month`` 把日号归一到 1，再跳到下个月 1 号减一天 = 本月末
+        month_end = shift_month(anchor, 1) - dt.timedelta(days=1)
+        _, balances = account_balances(
+            repos, up_to=month_end, accounts=accounts, transactions=txs
+        )
+        worth = compute_net_worth(accounts, balances, rates, security_codes=codes)
+        series.append({
+            "ym": month_key(anchor),
+            "label": month_label(anchor),
+            "net": float(worth["net"]),
+            "assets": float(worth["assets"]),
+            "liab": float(worth["liab"]),
+        })
+    return series
