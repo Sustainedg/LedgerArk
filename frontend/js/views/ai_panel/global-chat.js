@@ -120,6 +120,7 @@ export async function sendChat(message) {
     const currentWidgets = panelState?.widgets || [];
     const resp = await API.aiPanelChat({
       message,
+      panel_id: panelState?.panelId || null,
       context: {
         current_widgets: currentWidgets,
         panel_name: panelState?.name || 'AI 分析',
@@ -132,18 +133,17 @@ export async function sendChat(message) {
     saveChatHistory();
 
     if (resp.widgets && resp.widgets.length > 0) {
-      const { addWidget } = await import('./grid.js');
-      for (const w of resp.widgets) {
-        addWidget(w);
-      }
+      const { setWidgetPool, getWidgetPool } = await import('./widget-picker.js');
+      const currentPool = getWidgetPool();
+      const newPool = [...currentPool, ...resp.widgets];
+      setWidgetPool(newPool);
+
       if (panelState) {
-        panelState.widgets = [...(panelState.widgets || []), ...resp.widgets];
+        panelState.widgetPool = newPool;
       }
-      const currentView = document.querySelector('#view .ai-panel-grid');
-      if (!currentView) {
-        appendMessage('assistant', `已生成 ${resp.widgets.length} 个组件，请切换到 AI 分析面板查看。`);
-        saveChatHistory();
-      }
+
+      appendMessage('assistant', `已生成 ${resp.widgets.length} 个组件，点击"添加组件"按钮查看并添加到面板。`);
+      saveChatHistory();
     }
   } catch (err) {
     removeLoadingMessage();

@@ -24,6 +24,62 @@ export const WIDGET_RENDERERS = {
   text_summary: { render: renderTextSummary },
 };
 
+export const WIDGET_CATEGORIES = {
+  chart: {
+    label: '数据图表',
+    icon: '📊',
+    types: ['bar_chart', 'trend_chart', 'donut_chart'],
+  },
+  metric: {
+    label: '数字指标',
+    icon: '🔢',
+    types: ['kpi_card'],
+  },
+  table: {
+    label: '数据表格',
+    icon: '📋',
+    types: ['data_table'],
+  },
+  text: {
+    label: '文字摘要',
+    icon: '📝',
+    types: ['text_summary'],
+  },
+};
+
+export const WIDGET_TEMPLATES = {
+  bar_chart: {
+    title: '收支对比柱状图',
+    data_source: 'monthly_income_expense',
+    defaults: { w: 6, h: 3 },
+  },
+  trend_chart: {
+    title: '净资产趋势',
+    data_source: 'net_worth_trend',
+    defaults: { w: 6, h: 3 },
+  },
+  donut_chart: {
+    title: '支出分类占比',
+    data_source: 'expense_by_category',
+    defaults: { w: 4, h: 3 },
+  },
+  kpi_card: {
+    title: '关键指标',
+    metric: 'net_worth',
+    defaults: { w: 3, h: 2 },
+  },
+  data_table: {
+    title: '最近交易',
+    data_source: 'recent_transactions',
+    defaults: { w: 6, h: 3 },
+  },
+  text_summary: {
+    title: '分析摘要',
+    content: '',
+    defaults: { w: 4, h: 2 },
+  },
+};
+
 export function renderWidgetContent(item) {
   const spec = WIDGET_RENDERERS[item.widgetType];
   if (!spec) {

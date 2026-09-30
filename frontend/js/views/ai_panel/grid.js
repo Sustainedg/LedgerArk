@@ -4,6 +4,9 @@
  * 拖拽、缩放、碰撞检测、自动排列
  * 布局数据结构与 Gridstack 兼容：
  *   [{ id, x, y, w, h, widgetType, title, data }]
+ *
+ * 编辑模式：默认 static=true（不可拖拽缩放），切换到编辑模式后启用
+ * 全局时间范围：替代 per-widget 时间选择，切换后刷新所有支持时间范围的组件
  * ============================================================ */
 import { $ } from '../../core/dom.js';
 import { API } from '../../core/api.js';
@@ -13,11 +16,20 @@ import { renderWidgetContent, initWidgetChart } from './widgets/index.js';
 let grid = null;
 let layoutData = [];
 let widgetData = [];
+let editMode = false;
+let globalTimeRange = '6m';
+let currentPanelId = null;
 const chartInstances = new Map();
 
-export function initGrid(layout, widgets) {
+const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
+const TIME_RANGES = ['30d', '90d', '6m', '1y', 'all'];
+const TIME_RANGE_WIDGET_TYPES = ['bar_chart', 'trend_chart', 'donut_chart', 'data_table'];
+
+export function initGrid(layout, widgets, timeRange, panelId) {
   layoutData = layout || [];
   widgetData = widgets || [];
+  globalTimeRange = timeRange || '6m';
+  currentPanelId = panelId || null;
 
   const container = $('#ai-panel-grid');
   if (!container) return;
@@ -38,6 +50,7 @@ export function initGrid(layout, widgets) {
     draggable: { handle: '.widget-header' },
     resizable: { handles: 'e,se,s,sw,w' },
     animate: true,
+    staticGrid: true,
   }, container);
 
   grid.removeAll();
@@ -49,6 +62,34 @@ export function initGrid(layout, widgets) {
   grid.on('change', () => saveLayout());
   grid.on('dragstop', () => saveLayout());
   grid.on('resizestop', () => saveLayout());
+}
+
+export function setEditMode(enabled) {
+  editMode = enabled;
+  if (!grid) return;
+  grid.setStatic(!enabled);
+}
+
+export function isEditMode() {
+  return editMode;
+}
+
+export function getGlobalTimeRange() {
+  return globalTimeRange;
+}
+
+export function setGlobalTimeRange(range) {
+  globalTimeRange = range;
+}
+
+export async function refreshAllWidgets() {
+  const timeRangeWidgets = widgetData.filter(w =>
+    TIME_RANGE_WIDGET_TYPES.includes(w.widgetType)
+  );
+
+  for (const widget of timeRangeWidgets) {
+    await refreshWidgetData(widget.id, globalTimeRange);
+  }
 }
 
 function addWidgetToGrid(item) {
@@ -85,7 +126,6 @@ function addWidgetToGrid(item) {
       });
     }
 
-    initWidgetControls(gridItem, item);
     initChartForWidget(gridItem, item);
   }
 }
@@ -103,37 +143,6 @@ function destroyChart(wid) {
     chart.destroy();
     chartInstances.delete(wid);
   }
-}
-
-function initWidgetControls(gridItem, item) {
-  const controlsContainer = gridItem.querySelector('.widget-controls');
-  if (!controlsContainer) return;
-
-  const timeRanges = ['30d', '90d', '6m', '1y', 'all'];
-  const timeRangeLabels = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
-
-  const hasTimeRange = ['bar_chart', 'trend_chart', 'donut_chart', 'data_table'].includes(item.widgetType);
-  if (!hasTimeRange) return;
-
-  const currentRange = item.time_range || item.period || '6m';
-
-  const btnGroup = document.createElement('div');
-  btnGroup.className = 'widget-range-group';
-
-  for (const range of timeRanges) {
-    const btn = document.createElement('button');
-    btn.className = `widget-range-btn ${range === currentRange ? 'active' : ''}`;
-    btn.textContent = timeRangeLabels[range];
-    btn.dataset.range = range;
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const wid = item.id;
-      refreshWidgetData(wid, range);
-    });
-    btnGroup.appendChild(btn);
-  }
-
-  controlsContainer.appendChild(btnGroup);
 }
 
 async function refreshWidgetData(wid, timeRange) {
@@ -170,8 +179,6 @@ async function refreshWidgetData(wid, timeRange) {
         const body = gridEl.querySelector('.widget-body');
         if (body) body.innerHTML = renderWidgetContent(newWidget);
         initChartForWidget(gridEl, newWidget);
-        const btns = gridEl.querySelectorAll('.widget-range-btn');
-        btns.forEach(b => b.classList.toggle('active', b.dataset.range === timeRange));
         break;
       }
     }
@@ -188,14 +195,14 @@ export function addWidget(widget) {
     id,
     x: widget.layout?.x ?? 0,
     y: widget.layout?.y ?? 0,
-    w: widget.layout?.w ?? 4,
-    h: widget.layout?.h ?? 2,
+    w: widget.layout?.w ?? widget.w ?? 4,
+    h: widget.layout?.h ?? widget.h ?? 2,
     widgetType: widget.widgetType,
     title: widget.title,
     data: widget.data || {},
     metric: widget.metric,
     data_source: widget.data_source,
-    time_range: widget.time_range || widget.period || '6m',
+    time_range: widget.time_range || globalTimeRange,
   };
 
   layoutData.push(item);
@@ -259,8 +266,9 @@ async function saveLayout() {
 }
 
 async function saveLayoutData() {
+  if (!currentPanelId) return;
   try {
-    await API.aiPanelSaveLayout({
+    await API.aiPanelSaveLayout(currentPanelId, {
       layout: layoutData,
       widgets: widgetData,
     });

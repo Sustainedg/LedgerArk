@@ -103,6 +103,7 @@ def settings_out(row: Setting) -> dict:
         "aiPanelName": row.ai_panel_name or "AI 分析",
         "aiPanelLayout": row.ai_panel_layout,
         "aiPanelWidgets": row.ai_panel_widgets,
+        "aiPanelPanels": row.ai_panel_panels,
         "aiPanelLlmProvider": row.ai_panel_llm_provider or "openai",
         # LLM 凭据（设置页回填用）。**原样下发，不做掩码** —— 掩码就得让前端
         # 「留空 = 不改」猜用户到底是想保留还是想清空，猜错一次就是静默把 key 抹掉。

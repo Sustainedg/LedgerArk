@@ -25,9 +25,9 @@ export const VIEWS = [
   { v: 'account', lbl: '账户详情', hidden: true, svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
   { v: 'installments', lbl: '分期', module: 'installment', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
   { v: 'depreciations', lbl: '折旧', module: 'depreciation', svg: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>' },
-  /* AI 动态分析面板：可关停模块。模块名称可自定义（从 DB.settings.aiPanelName 读取），
-     renderShell 时对 ai_panel 特殊处理 lbl 字段。 */
-  { v: 'ai_panel', lbl: 'AI 分析', module: 'ai_panel', svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
+  /* AI 动态分析面板：可关停模块。支持多面板，每个面板在 registry.js 中动态生成导航项。
+     此条目标记 hidden，实际菜单项由 registry.js 根据 DB.settings.aiPanelPanels 动态生成。 */
+  { v: 'ai_panel', lbl: 'AI 分析', module: 'ai_panel', hidden: true, svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
   { v: 'stats', lbl: '统计', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
   /* 「设置」**不在主菜单里滚动**：它是「配置」而不是「去哪儿看账」，
      常驻在菜单中间只会让天天要点的入口离鼠标更远。
@@ -145,6 +145,9 @@ export const PERIODS = ['month', '3m', 'year', 'all'];
 
 export const isView = v => VIEWS.some(x => x.v === v);
 
+/** 判断是否为 AI 面板动态视图（格式：ai_panel_{panelId}） */
+export const isPanelView = v => typeof v === 'string' && v.startsWith('ai_panel_') && v !== 'ai_panel';
+
 /**
  * 改名后留下的老路由别名 —— **收藏夹 / 聊天记录里的旧链接全靠它**。
  *
@@ -154,10 +157,35 @@ export const isView = v => VIEWS.some(x => x.v === v);
 export const VIEW_ALIASES = { positions: 'investment' };
 
 /** 把可能是旧名字的视图名归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
-export const canonicalView = v => (isView(v) ? v : (VIEW_ALIASES[v] || ''));
+export const canonicalView = v => {
+  if (isView(v)) return v;
+  if (isPanelView(v)) return v;
+  return VIEW_ALIASES[v] || '';
+};
 
 /** 视图 / 设置标签若标注了 `module`，则只有该模块开启时才渲染。
  *  判据函数放在 store.js（`moduleEnabled`）—— 本文件保持「纯数据、无依赖」。 */
 export const moduleOf = item => item.module || '';
+
+/* ------------------------------------------------------------
+ * AI 面板预设图标
+ * ------------------------------------------------------------
+ * 每个面板可选用一个图标，在设置页的图标选择器中展示。
+ * svg 是 SVG path 字符串，与 VIEWS 条目的 svg 格式一致。
+ * ------------------------------------------------------------ */
+export const PANEL_ICONS = {
+  layers: { label: '图层', svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
+  chart: { label: '图表', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
+  dashboard: { label: '仪表盘', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
+  pie: { label: '饼图', svg: '<path d="M11 2v9h9c0-4.97-4.03-9-9-9zm0 11v9c4.97 0 9-4.03 9-9h-9zM2 11c0 4.97 4.03 9 9 9v-9H2z"/>' },
+  trending: { label: '趋势', svg: '<path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/>' },
+  wallet: { label: '钱包', svg: '<path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>' },
+  lightbulb: { label: '灯泡', svg: '<path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/>' },
+  star: { label: '星标', svg: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>' },
+  home: { label: '主页', svg: '<path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>' },
+  insights: { label: '洞察', svg: '<path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/>' },
+};
+
+export const panelIconSvg = (iconKey) => (PANEL_ICONS[iconKey] || PANEL_ICONS.layers).svg;
 
 /** 流水页的「无筛选」基线。裸链接（#/tx）与「重置筛选」共用，避免两处漂移。 */

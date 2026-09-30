@@ -1345,3 +1345,326 @@ html.boot-auth #boot{
 .ai-chat-input-row input:focus {
   border-color: var(--accent, #4f6ef7);
 }
+/* ============================================================
+ * AI 面板 - 工具栏与编辑模式
+ * ============================================================ */
+
+/* 顶部工具栏 */
+.ai-panel-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-panel-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-panel-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 全局时间范围按钮组 */
+.ai-panel-global-range {
+  display: flex;
+  gap: 2px;
+  background: var(--bg-soft, #f5f5f5);
+  border-radius: 8px;
+  padding: 3px;
+}
+.ai-range-btn {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  color: var(--muted, #999);
+  transition: all 0.15s;
+}
+.ai-range-btn:hover {
+  color: var(--text, #333);
+}
+.ai-range-btn.active {
+  color: var(--accent, #6366f1);
+  background: var(--card-bg, #fff);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-weight: 600;
+}
+
+/* 编辑模式按钮 */
+#ai-panel-edit-btn.active {
+  background: var(--accent, #6366f1);
+  color: #fff;
+  border-color: var(--accent, #6366f1);
+}
+
+/* 编辑模式下网格视觉提示 */
+.ai-panel-grid.edit-mode .grid-stack-item {
+  outline: 2px dashed var(--accent, #6366f1);
+  outline-offset: -2px;
+}
+.ai-panel-grid.edit-mode .widget-header {
+  cursor: move;
+}
+.ai-panel-grid:not(.edit-mode) .widget-header {
+  cursor: default;
+}
+.ai-panel-grid:not(.edit-mode) .widget-remove {
+  display: none;
+}
+
+/* ============================================================
+ * 添加组件弹窗（Widget Picker）
+ * ============================================================ */
+.widget-picker-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.widget-picker-modal {
+  background: var(--card-bg, #fff);
+  border-radius: 12px;
+  width: 520px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+}
+.widget-picker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  font-weight: 600;
+  font-size: 16px;
+}
+.widget-picker-close {
+  border: none;
+  background: none;
+  font-size: 22px;
+  cursor: pointer;
+  color: var(--muted, #999);
+  padding: 0;
+  line-height: 1;
+}
+.widget-picker-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px;
+}
+
+/* 弹窗分区 */
+.widget-picker-section {
+  margin-bottom: 20px;
+}
+.widget-picker-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text, #333);
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+.widget-picker-subsection {
+  margin-bottom: 12px;
+}
+.widget-picker-subsection-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted, #666);
+  margin-bottom: 6px;
+}
+
+/* 池中组件列表 */
+.widget-pool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.widget-pool-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--bg-soft, #f9f9f9);
+}
+.widget-pool-icon {
+  font-size: 20px;
+}
+.widget-pool-info {
+  flex: 1;
+}
+.widget-pool-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text, #333);
+}
+.widget-pool-type {
+  font-size: 11px;
+  color: var(--muted, #999);
+}
+.widget-pool-add-btn {
+  border: 1px solid var(--accent, #6366f1);
+  background: none;
+  color: var(--accent, #6366f1);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+.widget-pool-add-btn:hover {
+  background: var(--accent, #6366f1);
+  color: #fff;
+}
+
+/* 手动创建模板列表 */
+.widget-template-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.widget-template-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.widget-template-item:hover {
+  border-color: var(--accent, #6366f1);
+  background: rgba(99, 102, 241, 0.05);
+}
+.widget-template-icon {
+  font-size: 18px;
+}
+.widget-template-info {
+  flex: 1;
+}
+.widget-template-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text, #333);
+}
+.widget-template-type {
+  font-size: 10px;
+  color: var(--muted, #999);
+}
+
+/* 模板配置面板 */
+.widget-config-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.widget-config-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.widget-config-back {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--accent, #6366f1);
+  font-size: 14px;
+  padding: 4px 8px;
+}
+.widget-config-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.widget-config-label {
+  font-size: 12px;
+  color: var(--muted, #666);
+  font-weight: 500;
+}
+.widget-config-select {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  outline: none;
+  background: var(--card-bg, #fff);
+  color: var(--text, #333);
+}
+.widget-config-select:focus {
+  border-color: var(--accent, #6366f1);
+}
+.widget-config-add-btn {
+  margin-top: 8px;
+}
+/* ============================================================
+ * AI 面板管理（设置页）
+ * ============================================================ */
+.ai-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--bg-soft, #f9f9f9);
+}
+.ai-panel-row-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--card-bg, #fff);
+  color: var(--accent, #6366f1);
+  flex-shrink: 0;
+}
+.ai-panel-row-fields {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ai-panel-name-field {
+  flex: 1;
+  min-width: 100px;
+}
+.ai-panel-icon-field {
+  width: 100px;
+  flex-shrink: 0;
+}
+.ai-panel-row-info {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ai-panel-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ai-panel-row-actions .btn {
+  font-size: 12px;
+  padding: 4px 10px;
+}

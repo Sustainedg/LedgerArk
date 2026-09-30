@@ -1,30 +1,22 @@
 /* ============================================================
- * 设置 · AI 分析面板
+ * 设置 · AI 分析面板（多面板管理）
  * ------------------------------------------------------------
- * 配置项：模块名称、LLM 服务商、API Key、模型名称、API 地址、面板操作
- * 样式与 investment/settings.js、appearance.js 保持一致
- *
- * LLM 凭据**按服务商分开存**（后端 settings 表的 ai_panel_<provider>_* 六列）：
- * 两家要的地址 / 模型 / 要不要 key 都不一样，共用一组字段的话，
- * 从 OpenAI 切到本地模型会把 api.openai.com 一起带过去 ——
- * 现象是「切了 provider 就连不上」，而两边字段单看都对。
+ * 配置项：
+ *   1. 面板管理 — 创建/删除/改名/改图标
+ *   2. LLM 服务配置 — 服务商、API Key、模型名称、API 地址
  * ============================================================ */
 import { $, escapeHtml } from '../../core/dom.js';
 import { API } from '../../core/api.js';
 import { DB } from '../../core/store.js';
 import { handleError, toast } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
+import { PANEL_ICONS } from '../../core/catalog.js';
 
-/* provider → settings 里那三列的 camelCase 名。**与后端
-   `routers/ai_panel.py::LLM_FIELDS` 一一对应**，改一边记得改另一边
-   （后端那张表是 python 字段名，这里是下发名，没法共享一个常量）。 */
 const LLM_FIELDS = {
   openai: { key: 'aiPanelOpenaiApiKey', model: 'aiPanelOpenaiModel', base: 'aiPanelOpenaiBaseUrl' },
   local: { key: 'aiPanelLocalApiKey', model: 'aiPanelLocalModel', base: 'aiPanelLocalBaseUrl' },
 };
 
-/* 每个 provider 的提示文案。占位符直接写出内置默认值，
-   让「留空会怎样」一眼可见 —— 不写的话用户只能靠猜。 */
 const LLM_META = {
   openai: {
     lbl: 'OpenAI',
@@ -46,15 +38,18 @@ const LLM_META = {
   },
 };
 
-export function mountSetAiPanel(body) {
+export async function mountSetAiPanel(body) {
   const s = DB.settings || {};
-  const panelName = s.aiPanelName || 'AI 分析';
   const llmProvider = LLM_FIELDS[s.aiPanelLlmProvider] ? s.aiPanelLlmProvider : 'openai';
-  const layout = s.aiPanelLayout;
-  const widgets = s.aiPanelWidgets;
-  const hasContent = Array.isArray(widgets) && widgets.length > 0;
 
-  // 回填当前 provider 已保存的凭据（未配过的列是 null ⇒ 空框 + 提示）
+  let panels = [];
+  try {
+    const resp = await API.aiPanel();
+    panels = resp.panels || [];
+  } catch (e) {
+    panels = [];
+  }
+
   const f = LLM_FIELDS[llmProvider];
   const m = LLM_META[llmProvider];
   const cur = {
@@ -66,15 +61,18 @@ export function mountSetAiPanel(body) {
   body.innerHTML = `
     <div class="card" style="margin-bottom:14px">
       <div class="card-h">
-        <h3>模块名称</h3>
-        <span class="muted small">自定义侧栏与页面标题中显示的名称</span>
+        <h3>面板管理</h3>
+        <span class="muted small">创建、删除、重命名面板，设置图标</span>
       </div>
-      <div class="field">
-        <input type="text" id="ai-panel-name-input" class="input"
-          value="${escapeHtml(panelName)}" maxlength="32" placeholder="AI 分析" />
+
+      <div class="ai-panel-list" id="ai-panel-list">
+        ${panels.map(p => renderPanelRow(p)).join('')}
       </div>
-      <div class="row" style="gap:8px;margin-top:10px">
-        <button class="btn primary" data-act="save-name">保存名称</button>
+
+      <div class="sep"></div>
+
+      <div class="row" style="gap:8px">
+        <button class="btn primary" data-act="add-panel">+ 创建新面板</button>
       </div>
     </div>
 
@@ -135,62 +133,104 @@ export function mountSetAiPanel(body) {
         密钥以明文存在本机数据库里（与其它设置同一张表），不会被导出到账本备份中。
       </div>
     </div>
+  `;
 
-    <div class="card" style="margin-bottom:14px">
-      <div class="card-h">
-        <h3>面板操作</h3>
-        <span class="muted small">管理已生成的 Widget 布局</span>
+  bindPanelManagement(body, panels);
+  bindLLMConfig(body, f, m, llmProvider);
+}
+
+function renderPanelRow(panel) {
+  const iconOptions = Object.entries(PANEL_ICONS).map(([key, ic]) => `
+    <option value="${key}" ${panel.icon === key ? 'selected' : ''}>${ic.label}</option>
+  `).join('');
+
+  const widgetCount = (panel.widgets || []).length;
+  const canDelete = true;
+
+  return `
+    <div class="ai-panel-row" data-panel-id="${escapeHtml(panel.id)}">
+      <div class="ai-panel-row-icon">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+          ${(PANEL_ICONS[panel.icon] || PANEL_ICONS.layers).svg}
+        </svg>
       </div>
-
-      <div class="field">
-        <label>当前状态</label>
-        <div class="muted small">
-          ${hasContent
-            ? `面板上有 <b>${widgets.length}</b> 个组件。`
-            : '面板为空，可通过 AI 对话或手动添加组件。'}
-          ${Array.isArray(layout) && layout.length
-            ? `布局已保存（${layout.length} 个位置）。`
-            : '尚未保存布局。'}
-        </div>
+      <div class="ai-panel-row-fields">
+        <input type="text" class="input ai-panel-name-field"
+          value="${escapeHtml(panel.name || '')}" maxlength="32"
+          placeholder="面板名称" data-field="name" />
+        <select class="input ai-panel-icon-field" data-field="icon">
+          ${iconOptions}
+        </select>
       </div>
-
-      <div class="sep"></div>
-
-      <div class="row" style="gap:8px">
-        <button class="btn danger" data-act="clear-panel" ${hasContent ? '' : 'disabled'}>
-          清空面板
-        </button>
-        <a class="btn" href="#/ai_panel" style="margin-left:auto">去 AI 分析面板 →</a>
+      <div class="ai-panel-row-info">
+        <span class="muted small">${widgetCount} 个组件</span>
+      </div>
+      <div class="ai-panel-row-actions">
+        <button class="btn" data-act="save-panel" data-panel-id="${escapeHtml(panel.id)}">保存</button>
+        <a class="btn" href="#/ai_panel_${escapeHtml(panel.id)}">打开</a>
+        ${canDelete ? `<button class="btn danger" data-act="delete-panel" data-panel-id="${escapeHtml(panel.id)}">删除</button>` : ''}
       </div>
     </div>
   `;
+}
 
-  body.querySelector('[data-act="save-name"]')?.addEventListener('click', async () => {
-    const name = $('#ai-panel-name-input').value.trim();
-    if (!name) return;
+function bindPanelManagement(body, panels) {
+  body.querySelector('[data-act="add-panel"]')?.addEventListener('click', async () => {
+    const name = prompt('新面板名称：', '新面板');
+    if (!name?.trim()) return;
     try {
-      await API.updateSettings({ aiPanelName: name });
+      await API.aiPanelCreatePanel({ name: name.trim(), icon: 'layers' });
       await reload();
     } catch (err) {
       handleError(err);
     }
   });
 
-  body.querySelectorAll('[data-act="set-provider"]').forEach(btn => {
+  body.querySelectorAll('[data-act="save-panel"]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      const provider = btn.dataset.v;
+      const panelId = btn.dataset.panelId;
+      const row = body.querySelector(`.ai-panel-row[data-panel-id="${panelId}"]`);
+      if (!row) return;
+      const name = row.querySelector('[data-field="name"]').value.trim();
+      const icon = row.querySelector('[data-field="icon"]').value;
       try {
-        await API.updateSettings({ aiPanelLlmProvider: provider });
-        await reload();   // 重绘后本卡片会回填新 provider 自己的那份配置
+        await API.aiPanelUpdatePanel(panelId, { name, icon });
+        toast('面板配置已保存', 'success');
+        await reload();
       } catch (err) {
         handleError(err);
       }
     });
   });
 
-  // 保存配置：三个框**全部原样提交**，空框提交空串 ⇒ 后端归一成 NULL ⇒ 回落环境变量。
-  // 也就是说「清空 = 删掉这条设置」，与提示文案一致，不需要「留空 = 不改」那种
-  // 猜心思的语义（那种写法一旦猜错，就是静默把用户存在库里的 key 抹掉）。
+  body.querySelectorAll('[data-act="delete-panel"]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const panelId = btn.dataset.panelId;
+      const panel = panels.find(p => p.id === panelId);
+      if (!confirm(`确定删除面板"${panel?.name || ''}"？所有组件和布局将被删除。`)) return;
+      try {
+        await API.aiPanelDeletePanel(panelId);
+        await reload();
+      } catch (err) {
+        handleError(err);
+      }
+    });
+  });
+}
+
+function bindLLMConfig(body, f, m, llmProvider) {
+  body.querySelectorAll('[data-act="set-provider"]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const provider = btn.dataset.v;
+      try {
+        await API.updateSettings({ aiPanelLlmProvider: provider });
+        await reload();
+      } catch (err) {
+        handleError(err);
+      }
+    });
+  });
+
   body.querySelector('[data-act="save-llm"]')?.addEventListener('click', async () => {
     try {
       await API.updateSettings({
@@ -200,16 +240,6 @@ export function mountSetAiPanel(body) {
       });
       await reload();
       toast(`${m.lbl} 配置已保存`, 'success');
-    } catch (err) {
-      handleError(err);
-    }
-  });
-
-  body.querySelector('[data-act="clear-panel"]')?.addEventListener('click', async () => {
-    if (!confirm('确定清空面板上所有组件？布局和 Widget 配置将被删除。')) return;
-    try {
-      await API.aiPanelClearLayout();
-      await reload();
     } catch (err) {
       handleError(err);
     }

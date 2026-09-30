@@ -505,6 +505,7 @@ class SettingsPatch(PatchModel):
     ai_panel_layout: list | None = None
     #: 面板 Widget 配置列表
     ai_panel_widgets: list | None = None
+    ai_panel_panels: list | None = None
     #: LLM 服务商
     ai_panel_llm_provider: str | None = None
     #: —— LLM 凭据（设置页可写）——

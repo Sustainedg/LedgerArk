@@ -199,6 +199,12 @@ class Setting(TimestampMixin, Base):
         String(64), nullable=True, default=None)
     ai_panel_local_base_url: Mapped[str | None] = mapped_column(
         String(200), nullable=True, default=None)
+    #: AI 生成但尚未添加到面板的组件池（用户从"添加组件"弹窗中挑选加入）
+    ai_panel_widget_pool: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    #: 全局时间范围（替代每个 widget 独立的时间选择）
+    ai_panel_global_time_range: Mapped[str] = mapped_column(String(8), nullable=False, default="6m")
+    #: 多面板列表（每个面板含 id/name/icon/layout/widgets/widgetPool/globalTimeRange）
+    ai_panel_panels: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
     @classmethod
     def defaults(cls) -> dict:
@@ -232,6 +238,9 @@ class Setting(TimestampMixin, Base):
             "ai_panel_local_api_key": None,
             "ai_panel_local_model": None,
             "ai_panel_local_base_url": None,
+            "ai_panel_widget_pool": None,
+            "ai_panel_global_time_range": "6m",
+            "ai_panel_panels": None,
         }
 
 

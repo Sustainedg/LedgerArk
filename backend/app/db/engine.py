@@ -118,6 +118,9 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("settings", "ai_panel_local_api_key", String(200)),
     ("settings", "ai_panel_local_model", String(64)),
     ("settings", "ai_panel_local_base_url", String(200)),
+    ("settings", "ai_panel_widget_pool", JSON()),
+    ("settings", "ai_panel_global_time_range", String(8)),
+    ("settings", "ai_panel_panels", JSON()),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——

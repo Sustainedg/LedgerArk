@@ -256,14 +256,18 @@ export const API = (() => {
     settings: () => get('/api/settings'),
     updateSettings: (body) => patch('/api/settings', body),
 
-    /* ---------- AI 动态分析面板 ----------
-     * ⚠️ 这个接口会被关停：`modules.ai_panel=false` 时后端不注册路由，
-     *    前端 guard 会退回总览，不会走到这里。 */
+    /* ---------- AI 动态分析面板（多面板） ---------- */
     aiPanel: () => get('/api/ai_panel'),
     aiPanelChat: (body) => post('/api/ai_panel/chat', body),
     aiPanelWidgetData: (body) => post('/api/ai_panel/widget_data', body),
-    aiPanelSaveLayout: (body) => put('/api/ai_panel/layout', body),
-    aiPanelClearLayout: () => del('/api/ai_panel/layout'),
+    aiPanelCreatePanel: (body) => post('/api/ai_panel/panels', body),
+    aiPanelUpdatePanel: (panelId, body) => put(`/api/ai_panel/panels/${panelId}`, body),
+    aiPanelDeletePanel: (panelId) => del(`/api/ai_panel/panels/${panelId}`),
+    aiPanelSaveLayout: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/layout`, body),
+    aiPanelClearLayout: (panelId) => del(`/api/ai_panel/panels/${panelId}/layout`),
+    aiPanelUpdateTimeRange: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/time_range`, body),
+    aiPanelRemoveFromPool: (panelId, widgetId) => del(`/api/ai_panel/panels/${panelId}/widget_pool/${widgetId}`),
+    aiPanelClearPool: (panelId) => del(`/api/ai_panel/panels/${panelId}/widget_pool`),
 
     /* ---------- 月末结账 ----------
      * 结账 = 封存期间（该期间的流水不能再增删改）+ 结转当期损益。

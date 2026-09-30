@@ -6,7 +6,7 @@
  * ============================================================ */
 import { API } from './core/api.js';
 import { getUser } from './core/auth.js';
-import { VIEWS, settingsTabLabel } from './core/catalog.js';
+import { VIEWS, settingsTabLabel, panelIconSvg, isPanelView } from './core/catalog.js';
 import { $, escapeHtml } from './core/dom.js';
 import { handleError } from './core/notify.js';
 import { syncRoute, viewHref } from './core/router.js';
@@ -80,12 +80,38 @@ export const bottomViews = () => visibleViews().filter(v => v.bottom);
  */
 export function orderedMainViews() {
   const list = mainViews();
+
+  // 动态添加 AI 面板视图项（每个面板一个导航入口）
+  if (moduleEnabled('ai_panel')) {
+    const panels = DB?.settings?.aiPanelPanels;
+    if (panels && panels.length) {
+      for (const panel of panels) {
+        list.push({
+          v: `ai_panel_${panel.id}`,
+          lbl: panel.name || 'AI 分析',
+          module: 'ai_panel',
+          svg: panelIconSvg(panel.icon || 'layers'),
+          panelId: panel.id,
+        });
+      }
+    } else {
+      // 兜底：aiPanelPanels 还没从后端加载时，显示默认面板
+      list.push({
+        v: 'ai_panel_default',
+        lbl: DB?.settings?.aiPanelName || 'AI 分析',
+        module: 'ai_panel',
+        svg: panelIconSvg('layers'),
+        panelId: 'default',
+      });
+    }
+  }
+
   const saved = DB && DB.settings ? DB.settings.navOrder : null;
   if (!Array.isArray(saved) || !saved.length) return list;
   const seen = new Set();
   const head = [];
   for (const v of saved) {
-    if (seen.has(v)) continue;                    // 库里若残留重复 id，只认第一条
+    if (seen.has(v)) continue;
     seen.add(v);
     const hit = list.find(x => x.v === v);
     if (hit) head.push(hit);
@@ -109,14 +135,20 @@ function navItem(v) {
 }
 
 export function renderShell() {
-  // AI 分析面板：模块名称可自定义，从 settings.aiPanelName 读取并更新 VIEWS 声明
-  const aiView = VIEWS.find(v => v.v === 'ai_panel');
-  if (aiView && DB.settings?.aiPanelName) {
-    aiView.lbl = DB.settings.aiPanelName;
+  // 动态注册 AI 面板视图渲染器（每个面板一个视图 ID）
+  if (DB?.settings?.aiPanelPanels) {
+    for (const panel of DB.settings.aiPanelPanels) {
+      const viewId = `ai_panel_${panel.id}`;
+      if (!VIEW_RENDERERS[viewId]) {
+        VIEW_RENDERERS[viewId] = {
+          guard: () => moduleEnabled('ai_panel'),
+          fallback: 'dashboard',
+          render: (view) => renderAiPanel(view, panel.id),
+        };
+      }
+    }
   }
 
-  // `hidden` 的视图（对账 / 账户详情）不进导航：它俩只从账户卡片进入，
-  // 但仍需参与标题 / 面包屑的查表，所以只是不渲染、不是从 `VIEWS` 里拿掉。
   $('#nav').innerHTML = orderedMainViews().map(navItem).join('');
   const user = getUser();
   $('#nav-bottom').innerHTML = bottomViews().map(navItem).join('') + (user ? `<a class="nav-item" href="javascript:void(0)" id="btn-logout" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>${escapeHtml(user.displayName || user.username)}</span></a>` : '');
@@ -124,13 +156,17 @@ export function renderShell() {
   const lo = document.getElementById('btn-logout');
   if (lo) lo.addEventListener('click', () => { if (confirm('确定登出？')) { import('./core/auth-view.js').then(m => m.logout()); } });
 
-  const lbl = VIEWS.find(v => v.v === currentView)?.lbl || '';
+  // 页面标题：静态视图从 VIEWS 查表，动态面板视图从面板数据查
+  let lbl = VIEWS.find(v => v.v === currentView)?.lbl || '';
+  if (!lbl && isPanelView(currentView)) {
+    const panelId = currentView.replace('ai_panel_', '');
+    const panel = DB?.settings?.aiPanelPanels?.find(p => p.id === panelId);
+    lbl = panel?.name || 'AI 分析';
+  }
   $('#page-title').textContent = lbl;
   $('#crumb').textContent = '工作台 / ' + lbl + (currentView === 'settings' ? ' / ' + settingsTabLabel(SET_TAB) : '');
-  // 标题带上当前页面：收藏 / 多标签页时一眼分得清
   document.title = `${lbl} · LedgerArk`;
 
-  // 币种下拉只出现金类（排除证券标的），且只显示中文名（去掉符号与英文代码）
   $('#base-cur').innerHTML = DB.currencies
     .filter(c => !c.kind || c.kind === 'currency')
     .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.name}</option>`)
@@ -290,7 +326,12 @@ export const VIEW_RENDERERS = {
   ai_panel: {
     guard: () => moduleEnabled('ai_panel'),
     fallback: 'dashboard',
-    render: renderAiPanel,
+    render: (view) => {
+      // 兼容旧路由 #/ai_panel：重定向到第一个面板
+      const panels = DB?.settings?.aiPanelPanels || [];
+      const firstPanelId = panels[0]?.id || 'default';
+      renderAiPanel(view, firstPanelId);
+    },
   },
   stats: {
     load: async () => setSTATS(await API.stats({ period: STAT_FILTER.period })),
