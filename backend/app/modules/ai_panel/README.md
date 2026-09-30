@@ -121,8 +121,8 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 | `views/ai_panel/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`；未知类型渲染成「未知组件类型」而不是白屏 |
 | `views/settings/ai_panel.js` | 设置页「AI 分析」标签：面板改名、provider 切换、六项凭据、清空面板 |
 
-布局与组件**存在 `settings` 单行表的 `ai_panel_layout` / `ai_panel_widgets` 两个 JSON 列**里
-（不是独立表）—— 一个用户一份面板，没有「多个面板」的需求。
+布局与组件**存在 `settings` 单行表的 `ai_panel_layout` / `ai_panel_widgets` / `ai_panel_panels` 三个 JSON 列**里
+（不是独立表）—— 一个用户可以拥有**多个面板**（`ai_panel_panels` 存面板列表，每个面板各有独立的布局与组件池）。
 
 ---
 
@@ -172,7 +172,7 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 2. **`/api/ai_panel/chat` 是 `async def`，但 `_PersonalDataResolver` 调的是同步的
    `personal_state.build_*`** —— 取数会阻塞事件循环。当前账本规模下无感，
    规模上来后这里是最先变慢的地方。
-3. **本模块进过 `modules-no-cross` 契约但是零 README** —— 本文就是补这一条的；
+3. ~~**本模块进过 `modules-no-cross` 契约但是零 README**~~ —— 本文已补齐；
    `docs/待开发/AI动态分析面板设计.md` 是它的设计快照，**功能已实现**，
    现行约定以本文为准。
 4. **没有冒烟断言**：`backend/tests/smoke_test.py` 与 `frontend/tests/e2e_test.py`

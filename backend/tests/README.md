@@ -14,8 +14,8 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 75/107、冒烟 935、前端 251、模块 69、
-动作表 80、表 15、仓储 13、`get_singleton()` 28 处、`parse_date` 9 处……）。
+各层 README 里有一批「写死的数字」（接口 81/114、冒烟 935、前端 251、模块 70、
+动作表 80、表 15、仓储 13、`get_singleton()` 34 处、`parse_date` 9 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -24,7 +24,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 75/107，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 81/114，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
