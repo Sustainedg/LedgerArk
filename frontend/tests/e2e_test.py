@@ -530,6 +530,34 @@ def static_checks() -> None:
     check("后端查询参数里没有「裸下划线名」（否则会静默吞掉前端的 camelCase 参数）",
           not naked, "缺 alias：" + "；".join(naked))
 
+    # ---- AI 组件池：靠 id 寻址，就必须保证 id 一定存在 ----
+    # `widget-picker.js` 早先用 `widgetPool.find(w => w.id === wid)` 取池中组件，
+    # 而池里的 `id` 是**后端**入库时补的 —— AI 生成的那批当时根本没 id，于是
+    # `undefined === ''` 恒假，点击被 `if (!widget) return;` **静默吞掉**：
+    # 网格不动、弹窗不关、控制台一个字都不报（用户只会说「点了没反应」）。
+    # 与上面「筛选点了没反应」同一类，所以同样上静态断言：文档靠人记，断言靠机器拦。
+    #
+    # ⚠️ 必须先**剥掉注释**再扫：这几条是防退化用的，而修复说明的注释里正好引用了
+    # 那句旧写法 —— 不剥注释，第一次跑就是红的（本条断言自己踩过这个坑）。
+    def _strip_js_comments(src: str) -> str:
+        src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+        return re.sub(r"//[^\n]*", "", src)
+
+    picker_src = _strip_js_comments(
+        (js / "views" / "ai_panel" / "widget-picker.js").read_text(encoding="utf-8"))
+    ai_router_src = (routers / "ai_panel.py").read_text(encoding="utf-8")
+    pool_reasons: list[str] = []
+    if "widgetPool.find(" in picker_src:
+        pool_reasons.append("widget-picker.js 又改成按 id 找池中组件了（id 为空 ⇒ 静默无反应）")
+    if "data-pool-idx" not in picker_src:
+        pool_reasons.append("池项没有 data-pool-idx（不再按下标定位）")
+    if "_ensure_widget_ids" not in ai_router_src:
+        pool_reasons.append("ai_panel.py 缺 _ensure_widget_ids（老数据的空 id 不再自愈）")
+    if "new_id(" not in ai_router_src:
+        pool_reasons.append("ai_panel.py 不再给新入池的组件发 id")
+    check("AI 组件池：后端发 id + 前端按下标定位（少任一条，「添加」都会静默无反应）",
+          not pool_reasons, "；".join(pool_reasons))
+
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))

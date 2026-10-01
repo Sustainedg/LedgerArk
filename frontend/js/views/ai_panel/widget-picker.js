@@ -72,13 +72,16 @@ function renderPicker() {
 function renderPoolSection() {
   if (!widgetPool.length) return '';
 
-  const items = widgetPool.map(w => {
+  const items = widgetPool.map((w, idx) => {
     const cat = Object.values(WIDGET_CATEGORIES).find(c =>
       c.types.includes(w.widgetType)
     );
     const icon = cat?.icon || '📦';
+    // `data-pool-idx` 是**定位用的**（下标），`data-wid` 只在调接口时用。
+    // 两者都要：曾经只按 id 定位，而池里的 id 由后端补、老数据可能为空，
+    // 于是 `find(w => w.id === '')` 恒不命中，点「添加」静默无反应。
     return `
-      <div class="widget-pool-item" data-wid="${escapeHtml(w.id || '')}" data-widget-type="${escapeHtml(w.widgetType)}">
+      <div class="widget-pool-item" data-pool-idx="${idx}" data-wid="${escapeHtml(w.id || '')}" data-widget-type="${escapeHtml(w.widgetType)}">
         <span class="widget-pool-icon">${icon}</span>
         <div class="widget-pool-info">
           <div class="widget-pool-name">${escapeHtml(w.title || '')}</div>
@@ -133,29 +136,39 @@ function bindPoolEvents() {
   const poolItems = document.querySelectorAll('.widget-pool-item');
   poolItems.forEach(item => {
     const addBtn = item.querySelector('.widget-pool-add-btn');
-    if (addBtn) {
-      addBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const wid = item.dataset.wid;
-        const widget = widgetPool.find(w => w.id === wid);
-        if (!widget) return;
+    if (!addBtn) return;
 
+    addBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+
+      // 按**下标**取组件，不按 id 取。id 只用来调后端接口。
+      // 曾经的写法是 `widgetPool.find(w => w.id === wid)`，而池里的 id 由 AI 侧的
+      // `_ensure_widget_ids()` 补 —— 只要有一个组件没 id，这一句就恒不命中，
+      // 接着 `if (!widget) return;` 把整个点击**静默吞掉**：界面不动、控制台不报。
+      const idx = Number(item.dataset.poolIdx);
+      const widget = widgetPool[idx];
+      if (!widget) {
+        // 池与 DOM 不同步时**必须出声**，别再静默返回。
+        handleError(new Error('组件池已变化，请重新打开「添加组件」'));
+        return;
+      }
+
+      if (widget.id) {
         try {
-          await API.aiPanelRemoveFromPool(currentPanelId, wid);
+          await API.aiPanelRemoveFromPool(currentPanelId, widget.id);
         } catch (err) {
           handleError(err);
         }
+      }
 
-        widgetPool = widgetPool.filter(w => w.id !== wid);
-        if (onAddWidgetCallback) onAddWidgetCallback(widget);
+      widgetPool = widgetPool.filter((_, i) => i !== idx);
+      if (onAddWidgetCallback) onAddWidgetCallback(widget);
 
-        item.remove();
-        if (!widgetPool.length) {
-          const poolSection = document.querySelector('.widget-picker-section:first-child');
-          if (poolSection) poolSection.remove();
-        }
-      });
-    }
+      // 整段重画，而不是只 `item.remove()`：删掉一项之后，剩下那些项的
+      // `data-pool-idx` 就与 `widgetPool` 的下标**错位**了，下一次点击会加错组件。
+      // 池空时 `renderPoolSection()` 自己返回 `''`，整个区块随之消失。
+      renderPickerContent();
+    });
   });
 }
 

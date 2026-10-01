@@ -300,7 +300,7 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，253 项断言）
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，254 项断言）
 └── js/  ← 70 个模块
     ├── app.js            入口：启动、顶栏交互（191 行）
     ├── actions.js        动作表：data-act → 处理函数（80 条）
@@ -416,7 +416,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、10 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">253</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 80 个按钮光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：8 个页面、10 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">254</span> 项断言。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 80 个按钮光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 

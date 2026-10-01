@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..core.deps import get_repos
+from ..db.base import new_id
 from ..db.models import Setting
 from ..domain.balances import is_holding_account, net_worth_value, worth_leaves
 from ..modules.ai_panel.domain.prompts import build_chat_prompt
@@ -94,6 +95,34 @@ def _find_panel(panels: list[dict], panel_id: str) -> dict | None:
         if p.get("id") == panel_id:
             return p
     return None
+
+
+def _ensure_widget_ids(panels: list[dict]) -> bool:
+    """给组件池里缺 ``id`` 的组件补一个，返回「是否改动过」。
+
+    🚨 组件池是**唯一**「靠 id 寻址、却没人保证 id 存在」的地方。``/chat`` 早先把
+    ``resolve_widget_data()`` 的返回值原样存进池，而那个函数**不生成 id**（它只填数据），
+    于是池里的组件 ``id`` 全是 ``None``。两类症状同源：
+
+    1. 前端 ``widget-picker.js`` 用 ``widgetPool.find(w => w.id === wid)`` 取组件，
+       而 DOM 上的 ``data-wid`` 是空串 —— ``undefined === ''`` 永假 ⇒ 点「添加」
+       **静默无反应**（不报错、不白屏、控制台一个字都不说）；
+    2. ``DELETE /panels/{panel_id}/widget_pool/{widget_id}`` **根本调用不了** ——
+       前端手里没有 id 可传，「从池里移除」这条接口等于死的。
+
+    这里一次性补齐，且**幂等**：老数据下次读面板就自愈，不用写数据迁移。
+
+    ⚠️ 只补 ``widgetPool``，不碰 ``layout`` / ``widgets`` —— 那两组是**按 id 配对**的
+    平行数组（前端 ``layoutData.find(l => l.id === wid)``），分别补 id 会把配对拆散。
+    它们的 id 由前端 ``addWidget()`` 生成，一直有。
+    """
+    changed = False
+    for panel in panels:
+        for w in panel.get("widgetPool") or []:
+            if isinstance(w, dict) and not w.get("id"):
+                w["id"] = new_id("wg_")
+                changed = True
+    return changed
 
 
 # ------------------------------------------------------------------
@@ -413,8 +442,11 @@ def get_panels(repos: Repositories = Depends(get_repos)) -> dict:
     s = repos.settings.get_singleton()
     panels = _get_panels(s)
 
-    # 首次迁移：写入 ai_panel_panels 字段
-    if not s.ai_panel_panels:
+    # 首次迁移：写入 ai_panel_panels 字段；顺带补齐池里缺 id 的组件（老数据自愈）。
+    # ⚠️ 两个条件必须都判到：写成 `if not s.ai_panel_panels or _ensure_widget_ids(panels)`
+    # 会因为短路，在「首次迁移」那一次跳过补 id。
+    patched = _ensure_widget_ids(panels)
+    if not s.ai_panel_panels or patched:
         _save_panels(repos, s, panels)
 
     return {
@@ -604,8 +636,12 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
         filled = resolve_widget_data(resolver, w)
         valid_widgets.append(filled)
 
-    # 将生成的组件存入对应面板的池
+    # 将生成的组件存入对应面板的池。**id 由这里发**，不采信 LLM 给的：
+    # 池要靠 id 寻址（前端「添加」按钮、`DELETE .../widget_pool/{widget_id}`），
+    # 而模型可能重复给、也可能压根不给 —— 详见 `_ensure_widget_ids`。
     if valid_widgets:
+        for w in valid_widgets:
+            w["id"] = new_id("wg_")
         pool = panel.get("widgetPool", [])
         pool = pool + valid_widgets
         panel["widgetPool"] = pool

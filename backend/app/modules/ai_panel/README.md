@@ -35,7 +35,7 @@
 | `domain/widget_schema.py` | **`WIDGET_TYPES`**（6 种组件的协议表：`required` / `optional` / `metrics` / `data_sources`）、`valid_widget_types()`、**`validate_widget(widget)`**（返回错误列表，空 = 合法）、`strip_json_fences(raw)`、**`parse_llm_json(raw)`** | AI 与前端之间的**合同**。JSON 容错：LLM 常把 JSON 包在 ```` ```json ```` 围栏里或前后带解释文字，先剥离再解析 |
 | `domain/prompts.py` | `build_chat_prompt(message, current_widgets, panel_name)`、`_widget_schema_desc()` | 把协议表翻译成提示词。**必须带上 `current_widgets`**：让 LLM 知道面板上已有什么，遇到同类同源的需求**先提示用户而不是重复生成** |
 | `services/intent.py` | **`DataResolver`**（`Protocol`：`resolve_metric` / `resolve_data_source`）、**`resolve_widget_data(resolver, widget)`** | 按 `widgetType` 分派：`kpi_card` ⇒ 填 `metric` 的值；四种图表 / 表格 ⇒ 填 `data_source` 的数据；`text_summary` 自带 `content`，不用取数 |
-| `services/llm.py` | `LLMError`、**`call_llm(messages, provider, model, *, api_key, base_url)`**、`DEFAULT_BASE_URL` / `DEFAULT_MODEL` | OpenAI 兼容的 `POST {base_url}/chat/completions`。`local` 走同一套协议（Ollama / vLLM 等都兼容） |
+| `services/llm.py` | `LLMError`、**`call_llm(messages, provider, model, *, api_key, base_url)`**、`DEFAULT_BASE_URL` / `DEFAULT_MODEL`、**`trust_env_for(base_url)`**（出网要不要走环境代理） | OpenAI 兼容的 `POST {base_url}/chat/completions`。`local` 走同一套协议（Ollama / vLLM 等都兼容） |
 
 ### Widget 协议（6 种，全部有限枚举）
 
@@ -93,6 +93,34 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 改名 / 删列时没人看得见。前端 `views/settings/ai_panel.js` 里有一份**对应的**映射，
 **改一边必须改另一边**（那份文件自己写着这句话）。
 
+### 🚨 出网**不看凭据、看地址**：本机 / 内网端点一律直连
+
+`httpx` 默认 `trust_env=True`，会把环境里的 `HTTP_PROXY` / `HTTPS_PROXY` 应用到
+**所有** 请求上，**包括回环和 RFC1918 地址**（httpx 没有内网豁免）。桌面端 / 沙箱常把
+`HTTP_PROXY` 设成「回环端口上的一个短命代理」；后端继承它之后，连同一个网段、
+`nc` 一下明明通的模型网关也会被绕进那个代理 ⇒ `httpx.ConnectError`。
+
+**症状最坑的地方**：设置页里的地址、端口、Key 全是对的，怎么查配置都没问题 ——
+错的根本不在配置里，而在**进程继承到的环境变量**上。所以出现过
+「用户确定服务器连接没问题，却一直报 `AI 服务连接失败：ConnectError`」。
+
+| 目标 host | 采信环境代理？ |
+| --- | --- |
+| `127.0.0.1` / `localhost` / `::1` / `.local` 后缀 | ❌ 直连 |
+| RFC1918（`10./172.16-31./192.168.`）、链路本地 `169.254.`、IPv6 ULA | ❌ 直连 |
+| 其余（`api.openai.com` 这类公网，含自建网关的域名） | ✅ 采信 —— 访问境外 API 常常正需要 |
+
+判定收口在 `services/llm.py::trust_env_for()`，**两处 `AsyncClient` 都走它**。
+要让内网端点也走代理（反代 / 隧道），置 `LEDGER_LLM_TRUST_ENV=1`。
+启动脚本 `run_server.sh` 另有一层：默认 `unset` 掉代理变量，需要保留时置
+`LEDGER_KEEP_PROXY=1`。两层是**互补**的，别把代码那层删掉只留脚本那层 ——
+脚本管得住本机启动，管不住别人怎么起进程。
+
+传输层异常（`httpx.TransportError`）在 `llm.py` 内就地翻成 `LLMError`，文案带上
+**目标 `scheme://host:port`**（不带 path / query：这段会贴进对话回复，而 base_url 有把
+key 写进 query 的用法）。早期这类异常落到 router 的 `except Exception` 兜底，
+用户只看到「`ConnectError`」四个字 —— 没地址、没原因，分不出「配置错」还是「网不通」。
+
 ---
 
 ## 为什么取数要靠**注入**（本模块最重要的一个设计）
@@ -120,7 +148,7 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 | `views/ai_panel/global-chat.js` | **全局**悬浮聊天入口：FAB 头像 + 对话面板 + 气泡渲染 + 聊天记录 localStorage 持久化。🚨 它由 `app.js::initGlobalChat()` 在**任何页面**挂载，**不是** `ai_panel` 视图的一部分 —— 关停模块时它必须一并消失（见下「关停」第 5 条） |
 | `views/ai_panel/index.js` | 面板视图装配：网格容器 + 工具条。`add-widget` / `toggle-edit` / `clear-panel` 三个按钮在这里**单独 `querySelector` 绑定**（没进 `actions.js` 的动作表 —— e2e 的静态校验把这类选择器识别为「已豁免」） |
 | `views/ai_panel/grid.js` | Gridstack 网格：`initGrid` / `renderWidgets` / `addWidget` / `clearGrid`，布局变更后 `API.aiPanelSaveLayout` ⇒ **`PUT /api/ai_panel/panels/{panel_id}/layout`** |
-| `views/ai_panel/widget-picker.js` | 「添加组件」弹窗：上半区手动创建（按分类列 `WIDGET_TEMPLATES`），下半区展示 AI 已生成、还没拖进面板的池组件 |
+| `views/ai_panel/widget-picker.js` | 「添加组件」弹窗：上半区手动创建（按分类列 `WIDGET_TEMPLATES`），下半区展示 AI 已生成、还没拖进面板的池组件。池组件**按 `data-pool-idx` 下标定位**，`id` 只用来调接口（理由见下「组件池的 `id`」） |
 | `views/ai_panel/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
 | `views/settings/ai_panel.js` | 「AI 分析设置」弹窗的内容：面板增删改名、provider 切换、六项凭据、清空面板。**挂载点是「模块管理」里 AI 卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
 
@@ -133,6 +161,34 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 
 布局与组件**存在 `settings` 单行表的 `ai_panel_layout` / `ai_panel_widgets` / `ai_panel_panels` 三个 JSON 列**里
 （不是独立表）—— 一个用户可以拥有**多个面板**（`ai_panel_panels` 存面板列表，每个面板各有独立的布局与组件池）。
+
+### 🚨 组件池的 `id` 由**后端**发，前端不许靠它定位
+
+池里的组件**必须带 `id`**，因为两条路径都靠它寻址：「添加」要拿它调
+`DELETE /panels/{panel_id}/widget_pool/{widget_id}`，池列表也按它渲染 DOM。
+
+这个 `id` 曾经**谁都不发** —— `/chat` 把 `resolve_widget_data()` 的返回值原样存进池，
+而那个函数只填数据、不生成 id。后果是**两个症状同源**：
+
+1. 前端用 `widgetPool.find(w => w.id === wid)` 取组件，而 DOM 上的 `data-wid` 是空串，
+   `undefined === ''` 恒假 ⇒ 点「添加」**静默无反应**（网格不动、弹窗不关、
+   控制台一个字都不报）。用户能描述的只有「点了没反应」，排查方向极易被带偏。
+2. `DELETE .../widget_pool/{widget_id}` **根本调用不了** —— 手里没有 id 可传，
+   这条接口等于死的。
+
+现在收口成三条，**缺任何一条都会退回上面某个症状**：
+
+| 位置 | 责任 |
+| --- | --- |
+| `routers/ai_panel.py::chat` | 组件入池时**由后端发 id**（`new_id("wg_")`）。不采信 LLM 给的值 —— 它可能重复给、也可能不给 |
+| `routers/ai_panel.py::_ensure_widget_ids` | 读面板时给缺 id 的老组件补上并**落库**，幂等自愈，不用写数据迁移 |
+| `frontend/.../widget-picker.js` | 按 **`data-pool-idx`（下标）**定位组件，`id` 只用来调接口；取不到组件时**必须出声**（toast），不许再 `return` 吞掉 |
+
+`frontend/tests/e2e_test.py` 的静态校验会拦这三条的退化（与下面「筛选点了没反应」同类）。
+
+> ⚠️ 只补 `widgetPool`，**别去补 `layout` / `widgets`** —— 那两组是**按 id 配对的平行数组**
+> （前端 `layoutData.find(l => l.id === wid)`），分别补 id 会把配对拆散。它们的 id 由前端
+> `grid.js::addWidget()` 生成，一直都有。
 
 ---
 
@@ -215,10 +271,14 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 3. ~~**本模块进过 `modules-no-cross` 契约但是零 README**~~ —— 本文已补齐；
    `docs/待开发/AI动态分析面板设计.md` 是它的设计快照，**功能已实现**，
    现行约定以本文为准。
-4. **测试覆盖：`/widget_data` 有冒烟了，`/chat` 与面板 CRUD 仍然没有**（2026-09-30 更新）。
+4. **测试覆盖：`/widget_data` 有冒烟了，`/chat` 与面板 CRUD 仍然没有**（2026-10-01 更新）。
    `backend/tests/smoke_test.py` **§19** 现在钉住四件事：① 7 个 `metric` 全部返回数值；
    ② 12 个 `data_source` 逐个 200 且非空；③ **两条口径恒等式**（净资产趋势末格 == KPI 净资产、
    资产构成之和 == KPI 总资产）；④ 非法 `data_source` / 未知 `widgetType` 走 200 + `ok=false`（不 500）。
    加上 `frontend/tests/e2e_test.py` 的「侧栏有这一项 / 关了会回退总览」，覆盖到此为止。
+   🆕 e2e 的 **§0 静态校验**新增一条「AI 组件池：后端发 id + 前端按下标定位」——
+   它挡的是**静默无反应**那类退化（见上「组件池的 `id`」），
+   与「模板 `data-act` 都有处理函数」「查询参数不许裸下划线名」同一组，都不需要起浏览器。
    ⚠️ **`/chat` 与 `/layout` 仍是零覆盖**（`/chat` 要真调 LLM，得先想清楚是打桩还是跳过）；
-   面板 CRUD（create / rename / delete / `widget_pool`）也一条断言都没有。
+   面板 CRUD（create / rename / delete）也一条断言都没有 —— `widget_pool` 现在只有上面
+   那条**静态**断言，走不到接口层。
