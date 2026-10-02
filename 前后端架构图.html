@@ -685,7 +685,7 @@
         <h4><span class="ic" style="background:var(--db)"></span>多币种复式记账</h4>
         <p>每笔交易派生借贷分录，账户余额由分录反推。</p>
         <ul>
-          <li>表 <code>journal_entries</code> / <code>journal_lines</code>；18 张表（15 个模型 + 3 张关联表），主键统一 <code>new_id(prefix)</code></li>
+          <li>表 <code>journal_entries</code> / <code>journal_lines</code>；20 张表（16 个模型 + 4 张关联表），主键统一 <code>new_id(prefix)</code></li>
           <li>系统科目<b>只剩 3 个</b>：<code>gl_fx</code> / <code>gl_equity</code> / <code>gl_closing</code>，不计入净资产（<code>gl_income</code> / <code>gl_expense</code> 已退役——收支两棵树自己就是汇总科目）</li>
           <li><code>build_journal</code>（纯函数）→ <code>rebuild_journal</code>（全量重建）挂在所有写操作之后</li>
           <li>期初入账：非零真实账户 <code>source_type="initial"</code>，对方科目是 <code>gl_equity</code></li>

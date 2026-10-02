@@ -385,7 +385,7 @@ CHECKS = [
     # 下面把这 5 个数逐个钉住；改了那句话的写法就会报「命中 0 处」，提示人工核对。
     ("动作表条目数（tests README 散文）", 80, truth_actions,
      doc_single("backend/tests/README.md", r"动作表 (\d+)、", "tests README 动作表")),
-    ("数据表数（tests README 散文）", 15, truth_tables,
+    ("数据表数（tests README 散文）", 16, truth_tables,
      doc_single("backend/tests/README.md", r"表 (\d+)、仓储", "tests README 数据表")),
     ("仓储数（tests README 散文）", 13, truth_repositories,
      doc_single("backend/tests/README.md", r"仓储 (\d+)、", "tests README 仓储数")),
@@ -414,8 +414,8 @@ CHECKS = [
     ("store setter 数", 26, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter\*\*", "setter 数")),
 
-    ("数据表数", 15, truth_tables,
-     doc_single("backend/app/db/README.md", r"\| (\d+) 张表 \+ 3 张关联表 \|", "db 表数")),
+    ("数据表数", 16, truth_tables,
+     doc_single("backend/app/db/README.md", r"\| (\d+) 张表 \+ 4 张关联表 \|", "db 表数")),
     ("方言能力位字段数", 6, truth_capability_fields,
      doc_single("backend/app/db/README.md", r"\*\*(\d+) 个字段，与 `dialects\.py`", "能力位字段数")),
     ("仓储数", 13, truth_repositories,
@@ -550,8 +550,9 @@ CHECKS = [
                 r"# 设置页：(\d+) 个 \.js", "前端架构 settings 文件数")),
 
     # ---- 数据表数（架构图那一处此前无人管）----
-    ("数据表数（架构图 · 模型数）", 15, truth_tables,
-     doc_single("前后端架构图.html", r"张表（(\d+) 个模型 \+ 3 张关联表）", "架构图模型数")),
+    # 2026-10-02：15 → 16（定期交易 `recurring_plans`），关联表 3 → 4。
+    ("数据表数（架构图 · 模型数）", 16, truth_tables,
+     doc_single("前后端架构图.html", r"张表（(\d+) 个模型 \+ 4 张关联表）", "架构图模型数")),
 
     # ---- 动作表条数：架构图里抄了 5 遍，逐个钉 ----
     ("动作表条数（架构图 · 目录树）", 80, truth_actions,
@@ -767,6 +768,10 @@ FORBIDDEN = [
     ("前后端架构图.html", r"123 行", "旧 app.js 行数 123"),
     ("docs/说明文档/架构/前端架构.md", r"共 123 行", "旧 app.js 行数 123"),
     ("backend/app/db/README.md", r"14 张表", "旧数据表数 14"),
+    # 2026-10-02 定期交易模块 Phase 2 加了 `recurring_plans`（业务表 15→16）
+    # 与 `recurring_tags`（关联表 3→4）。真值必须实测 `len(Base.metadata.tables)`，
+    # 别靠推算 —— 推算正是「文档写少一张表」的原罪。
+    ("backend/app/db/README.md", r"15 张表 \+ 3 张关联表", "旧表数 15 + 3（真值 16 + 4）"),
     ("backend/app/routers/README.md", r"路径 60 条|操作 86 个|实测 60 / 86", "旧接口计数 60/86"),
     ("README.md", r"→ 60 路径|/ 86 操作", "旧接口计数 60/86"),
     ("前后端架构图.html", r"60 接口路径|60 路径|86 操作", "旧接口计数 60/86"),
