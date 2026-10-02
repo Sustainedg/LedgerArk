@@ -276,7 +276,7 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 | `docs/说明文档/业务模型/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/说明文档/专项设计/收益率计算方式设计.md` | **投资收益率三法**（累计 / XIRR / TWR-Modified Dietz）与恒等式 |
 | `docs/说明文档/专项设计/分期与折旧重构设计.md` | 分期 / 折旧两个**可关停模块**的由来与落点（**已实施**，设计稿文体） |
-| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；⚠️ `AI动态分析面板设计.md` 是例外 —— 功能已实现，现行约定看 `backend/app/modules/ai_panel/README.md`） |
+| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；**当前为空**，只有一份占位 README 记录已删文档的去向） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
 | `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `ai_panel`） |

@@ -269,9 +269,10 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 2. **`/api/ai_panel/chat` 是 `async def`，但 `_PersonalDataResolver` 调的是同步的
    `personal_state.build_*`** —— 取数会阻塞事件循环。当前账本规模下无感，
    规模上来后这里是最先变慢的地方。
-3. ~~**本模块进过 `modules-no-cross` 契约但是零 README**~~ —— 本文已补齐；
-   `docs/待开发/AI动态分析面板设计.md` 是它的设计快照，**功能已实现**，
-   现行约定以本文为准。
+3. ~~**本模块进过 `modules-no-cross` 契约但是零 README**~~ —— 本文已补齐。
+   ⚠️ 原先还链过设计稿 `docs/待开发/AI动态分析面板设计.md`，
+   但该文件已在 `d55691a`（2026-10-02）随本模块一起删除（**功能已实现**）——
+   现行约定以本文与 `docs/模块/AI分析面板模块.md` 为准。
 4. **测试覆盖：`/widget_data` 有冒烟了，`/chat` 与面板 CRUD 仍然没有**（2026-10-01 更新）。
    `backend/tests/smoke_test.py` **§19** 现在钉住四件事：① 7 个 `metric` 全部返回数值；
    ② 12 个 `data_source` 逐个 200 且非空；③ **两条口径恒等式**（净资产趋势末格 == KPI 净资产、
