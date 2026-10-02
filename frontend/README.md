@@ -134,7 +134,7 @@ app → registry / actions → views → forms → ui → core
   一次在线访问就等于把整张模块图预热好了。
 
 细节（含图标怎么再生成、后端要配合的两个响应头、更新流程）见
-[docs/说明文档/PWA 与离线策略.md](../docs/说明文档/PWA%20与离线策略.md)。
+[docs/说明文档/部署运维/PWA 与离线策略.md](../docs/说明文档/PWA%20与离线策略.md)。
 
 ## 记一笔弹窗（`forms/tx-form.js`）
 
