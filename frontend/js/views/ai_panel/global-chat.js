@@ -108,6 +108,11 @@ export function toggleChat(force) {
 export async function sendChat(message) {
   if (!message.trim()) return;
 
+  if (message.trim() === '/clear') {
+    clearChatHistory();
+    return;
+  }
+
   appendMessage('user', message);
   saveChatHistory();
 
@@ -193,6 +198,12 @@ function loadChatHistory() {
   } catch {
     /* localStorage 不可用或数据损坏，忽略 */
   }
+}
+
+function clearChatHistory() {
+  localStorage.removeItem(CHAT_STORAGE_KEY);
+  const messages = $('#ai-chat-messages');
+  if (messages) messages.innerHTML = '';
 }
 
 function saveChatHistory() {

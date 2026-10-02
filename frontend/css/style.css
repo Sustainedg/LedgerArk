@@ -1116,7 +1116,18 @@ html.boot-auth #boot{
   min-height: 400px;
 }
 
+/* Gridstack item 内容填满容器 */
+.ai-panel-grid .grid-stack-item-content {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Widget 卡片 */
+.ai-widget {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
 .ai-widget .widget-header {
   display: flex;
   justify-content: space-between;
@@ -1133,11 +1144,39 @@ html.boot-auth #boot{
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ai-widget .widget-title.editable-title {
+  cursor: text;
+  background: rgba(99, 102, 241, 0.06);
+  border-radius: 4px;
+  padding: 2px 6px;
+  outline: none;
+}
+.ai-widget .widget-title.editable-title:focus {
+  background: rgba(99, 102, 241, 0.12);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+}
 .ai-widget .widget-controls {
   display: flex;
   align-items: center;
   gap: 4px;
   margin: 0 8px;
+}
+.ai-widget .widget-settings-btn {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--muted, #999);
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+.ai-widget .widget-settings-btn:hover {
+  color: var(--accent, #6366f1);
+  background: rgba(99, 102, 241, 0.08);
+}
+.ai-panel-grid:not(.edit-mode) .widget-settings-btn {
+  display: none;
 }
 .ai-widget .widget-range-group {
   display: flex;
@@ -1175,6 +1214,7 @@ html.boot-auth #boot{
   color: var(--exp, #ef4444);
 }
 .ai-widget .widget-body {
+  flex: 1;
   padding: 10px;
   overflow: auto;
 }
@@ -1189,6 +1229,12 @@ html.boot-auth #boot{
   font-weight: 700;
   color: var(--text, #333);
   line-height: 1.2;
+}
+.kpi-unit {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted, #999);
+  margin-left: 4px;
 }
 .kpi-subtitle {
   font-size: 12px;
@@ -1395,6 +1441,33 @@ html.boot-auth #boot{
   background: var(--card-bg, #fff);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   font-weight: 600;
+}
+
+/* 自定义日期范围输入 */
+.ai-panel-custom-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-panel-custom-range input[type="date"] {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  outline: none;
+  background: var(--card-bg, #fff);
+  color: var(--text, #333);
+}
+.ai-panel-custom-range input[type="date"]:focus {
+  border-color: var(--accent, #6366f1);
+}
+.ai-panel-custom-range span {
+  font-size: 12px;
+  color: var(--muted, #999);
+}
+.ai-panel-custom-range .btn {
+  font-size: 12px;
+  padding: 4px 10px;
 }
 
 /* 编辑模式按钮 */
@@ -1610,6 +1683,33 @@ html.boot-auth #boot{
 .widget-config-select:focus {
   border-color: var(--accent, #6366f1);
 }
+.widget-config-input {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  outline: none;
+  background: var(--card-bg, #fff);
+  color: var(--text, #333);
+}
+.widget-config-input:focus {
+  border-color: var(--accent, #6366f1);
+}
+.widget-config-textarea {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  outline: none;
+  background: var(--card-bg, #fff);
+  color: var(--text, #333);
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.5;
+}
+.widget-config-textarea:focus {
+  border-color: var(--accent, #6366f1);
+}
 .widget-config-add-btn {
   margin-top: 8px;
 }
@@ -1655,6 +1755,51 @@ html.boot-auth #boot{
   width: 100px;
   flex-shrink: 0;
 }
+
+/* 图标选择器 */
+.panel-icon-picker {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--bg-soft, #f9f9f9);
+}
+.panel-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.panel-icon-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  background: var(--card-bg, #fff);
+  color: var(--muted, #999);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.panel-icon-pick:hover {
+  border-color: var(--accent, #6366f1);
+  color: var(--accent, #6366f1);
+}
+.panel-icon-pick.selected {
+  border-color: var(--accent, #6366f1);
+  color: var(--accent, #6366f1);
+  background: rgba(99, 102, 241, 0.1);
+}
+.panel-icon-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.panel-icon-custom input {
+  max-width: 120px;
+}
 .ai-panel-row-info {
   flex-shrink: 0;
   white-space: nowrap;
@@ -1667,4 +1812,82 @@ html.boot-auth #boot{
 .ai-panel-row-actions .btn {
   font-size: 12px;
   padding: 4px 10px;
+}
+/* ============================================================
+ * Widget 设置弹窗
+ * ============================================================ */
+.widget-settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.widget-settings-modal {
+  background: var(--card-bg, #fff);
+  border-radius: 12px;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+}
+.widget-settings-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  font-weight: 600;
+  font-size: 15px;
+}
+.widget-settings-close {
+  border: none;
+  background: none;
+  font-size: 22px;
+  cursor: pointer;
+  color: var(--muted, #999);
+  padding: 0;
+  line-height: 1;
+}
+.widget-settings-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.widget-settings-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+}
+.widget-settings-row span {
+  color: var(--text, #333);
+}
+.widget-settings-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+.widget-settings-row select,
+.widget-settings-row input[type="text"] {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+  outline: none;
+  background: var(--card-bg, #fff);
+  color: var(--text, #333);
+}
+.widget-settings-row select:focus,
+.widget-settings-row input[type="text"]:focus {
+  border-color: var(--accent, #6366f1);
+}
+.widget-settings-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border, #e5e7eb);
+  display: flex;
+  justify-content: flex-end;
 }

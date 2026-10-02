@@ -191,6 +191,7 @@ function showTemplateConfig(type) {
 
   const dataSources = getDataSourcesForType(type);
   const metrics = getMetricsForType(type);
+  const isTextSummary = type === 'text_summary';
 
   let configHtml = `
     <div class="widget-config-panel">
@@ -201,22 +202,31 @@ function showTemplateConfig(type) {
       <div class="widget-config-form">
   `;
 
-  if (dataSources.length) {
+  if (isTextSummary) {
     configHtml += `
-      <label class="widget-config-label">数据源</label>
-      <select class="widget-config-select" id="widget-config-data-source">
-        ${dataSources.map(ds => `<option value="${ds.value}">${ds.label}</option>`).join('')}
-      </select>
+      <label class="widget-config-label">标题</label>
+      <input type="text" class="widget-config-input" id="widget-config-title" value="${escapeHtml(tpl.title)}" />
+      <label class="widget-config-label">摘要内容</label>
+      <textarea class="widget-config-textarea" id="widget-config-content" rows="6" placeholder="输入分析摘要内容..."></textarea>
     `;
-  }
+  } else {
+    if (dataSources.length) {
+      configHtml += `
+        <label class="widget-config-label">数据源</label>
+        <select class="widget-config-select" id="widget-config-data-source">
+          ${dataSources.map(ds => `<option value="${ds.value}">${ds.label}</option>`).join('')}
+        </select>
+      `;
+    }
 
-  if (metrics.length) {
-    configHtml += `
-      <label class="widget-config-label">指标</label>
-      <select class="widget-config-select" id="widget-config-metric">
-        ${metrics.map(m => `<option value="${m.value}">${m.label}</option>`).join('')}
-      </select>
-    `;
+    if (metrics.length) {
+      configHtml += `
+        <label class="widget-config-label">指标</label>
+        <select class="widget-config-select" id="widget-config-metric">
+          ${metrics.map(m => `<option value="${m.value}">${m.label}</option>`).join('')}
+        </select>
+      `;
+    }
   }
 
   configHtml += `
@@ -232,6 +242,21 @@ function showTemplateConfig(type) {
   });
 
   body.querySelector('#widget-config-add').addEventListener('click', async () => {
+    if (isTextSummary) {
+      const titleInput = body.querySelector('#widget-config-title');
+      const contentInput = body.querySelector('#widget-config-content');
+      const widget = {
+        widgetType: type,
+        title: titleInput?.value?.trim() || tpl.title,
+        content: contentInput?.value?.trim() || '',
+        w: tpl.defaults.w,
+        h: tpl.defaults.h,
+      };
+      if (onAddWidgetCallback) onAddWidgetCallback(widget);
+      closeWidgetPicker();
+      return;
+    }
+
     const dsSelect = body.querySelector('#widget-config-data-source');
     const metricSelect = body.querySelector('#widget-config-metric');
 

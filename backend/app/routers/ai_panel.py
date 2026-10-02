@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+import datetime as dt
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -171,23 +172,18 @@ class _PersonalDataResolver:
         self, data_source: str, widget: dict[str, Any]
     ) -> Any:
         time_range = widget.get("time_range", widget.get("period", "6m"))
-        period_map = {
-            "30d": "month", "90d": "quarter",
-            "6m": "6m", "1y": "year", "all": "all",
-        }
-        period = period_map.get(time_range, "6m")
 
         try:
             handler = {
-                "monthly_income_expense": lambda: self._monthly_income_expense(period),
-                "category_breakdown": lambda: self._category_breakdown(period),
+                "monthly_income_expense": lambda: self._monthly_income_expense(time_range),
+                "category_breakdown": lambda: self._category_breakdown(time_range),
                 "account_balance": lambda: self._account_balance(),
                 "net_worth_trend": lambda: self._net_worth_trend(time_range),
                 "expense_trend": lambda: self._expense_trend(time_range),
                 "income_trend": lambda: self._income_trend(time_range),
-                "expense_by_category": lambda: self._expense_by_category(period),
+                "expense_by_category": lambda: self._expense_by_category(time_range),
                 "asset_structure": lambda: self._asset_structure(),
-                "income_by_category": lambda: self._income_by_category(period),
+                "income_by_category": lambda: self._income_by_category(time_range),
                 "recent_transactions": lambda: self._recent_transactions(widget.get("limit", 10)),
                 "account_list": lambda: self._account_list(),
                 "installment_schedule": lambda: self._installment_schedule(),
@@ -202,10 +198,29 @@ class _PersonalDataResolver:
             log.warning("resolve_data_source(%s) 失败: %s", data_source, e)
             return []
 
+    @staticmethod
+    def _parse_custom_range(time_range: str) -> tuple[dt.date, dt.date] | None:
+        if not time_range or not time_range.startswith("custom:"):
+            return None
+        parts = time_range[7:].split("~")
+        if len(parts) != 2:
+            return None
+        try:
+            return dt.date.fromisoformat(parts[0]), dt.date.fromisoformat(parts[1])
+        except ValueError:
+            return None
+
+    def _stats_kwargs(self, time_range: str) -> dict:
+        custom = self._parse_custom_range(time_range)
+        if custom:
+            return {"date_from": custom[0], "date_to": custom[1]}
+        period_map = {"30d": "month", "90d": "quarter", "6m": "6m", "1y": "year", "all": "all"}
+        return {"period": period_map.get(time_range, "6m")}
+
     # ---- bar_chart 数据源 ----
 
-    def _monthly_income_expense(self, period: str) -> list[dict]:
-        stats = personal_state.build_stats(self._repos, period=period)
+    def _monthly_income_expense(self, time_range: str) -> list[dict]:
+        stats = personal_state.build_stats(self._repos, **self._stats_kwargs(time_range))
         trend = stats.get("trend", [])
         return [
             {
@@ -216,8 +231,8 @@ class _PersonalDataResolver:
             for m in trend
         ]
 
-    def _category_breakdown(self, period: str) -> list[dict]:
-        stats = personal_state.build_stats(self._repos, period=period)
+    def _category_breakdown(self, time_range: str) -> list[dict]:
+        stats = personal_state.build_stats(self._repos, **self._stats_kwargs(time_range))
         cats = stats.get("categories", {})
         segments = cats.get("segments", [])
         account_names = {a.id: a.name for a in self._repos.accounts.list()}
@@ -251,42 +266,47 @@ class _PersonalDataResolver:
     # ---- trend_chart 数据源 ----
 
     def _net_worth_trend(self, time_range: str) -> list[dict]:
-        """逐月**净资产存量**（本位币），走核心 ``services/balances.net_worth_series``。
-
-        这里曾经取 ``dashboard.monthlyTrend[].net`` —— 那是 ``income - expense``，
-        是**每月净收支（流量）**，不是净资产（存量）。两者量级差一个数量级，
-        却都不报错：一个 13 万元的账户会画出「净资产 ≈ 1.8 万」的曲线。
-        存量只能由余额表逐月反推，不能由流量累加。
-        """
-        months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
-        n = months_map.get(time_range, 6)
-        series = balances_service.net_worth_series(self._repos, months=n)
+        custom = self._parse_custom_range(time_range)
+        if custom:
+            months = max(1, (custom[1].year - custom[0].year) * 12 + custom[1].month - custom[0].month + 1)
+        else:
+            months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
+            months = months_map.get(time_range, 6)
+        series = balances_service.net_worth_series(self._repos, months=months)
+        if custom:
+            series = [r for r in series if custom[0] <= dt.date.fromisoformat(r["label"] + "-01") <= custom[1]]
         return [{"label": row["label"], "value": row["net"]} for row in series]
 
     def _expense_trend(self, time_range: str) -> list[dict]:
-        months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
-        n = months_map.get(time_range, 6)
-        stats = personal_state.build_stats(self._repos, period="all")
+        custom = self._parse_custom_range(time_range)
+        stats = personal_state.build_stats(self._repos, **self._stats_kwargs(time_range))
         trend = stats.get("trend", [])
+        if not custom:
+            months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
+            n = months_map.get(time_range, 6)
+            trend = trend[-n:]
         return [
             {"label": m.get("label", ""), "value": float(m.get("expense", 0))}
-            for m in trend[-n:]
+            for m in trend
         ]
 
     def _income_trend(self, time_range: str) -> list[dict]:
-        months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
-        n = months_map.get(time_range, 6)
-        stats = personal_state.build_stats(self._repos, period="all")
+        custom = self._parse_custom_range(time_range)
+        stats = personal_state.build_stats(self._repos, **self._stats_kwargs(time_range))
         trend = stats.get("trend", [])
+        if not custom:
+            months_map = {"30d": 3, "90d": 6, "6m": 6, "1y": 12, "all": 24}
+            n = months_map.get(time_range, 6)
+            trend = trend[-n:]
         return [
             {"label": m.get("label", ""), "value": float(m.get("income", 0))}
-            for m in trend[-n:]
+            for m in trend
         ]
 
     # ---- donut_chart 数据源 ----
 
-    def _expense_by_category(self, period: str) -> list[dict]:
-        stats = personal_state.build_stats(self._repos, period=period)
+    def _expense_by_category(self, time_range: str) -> list[dict]:
+        stats = personal_state.build_stats(self._repos, **self._stats_kwargs(time_range))
         cats = stats.get("categories", {})
         segments = cats.get("segments", [])
         account_names = {a.id: a.name for a in self._repos.accounts.list()}
@@ -345,7 +365,7 @@ class _PersonalDataResolver:
         out.sort(key=lambda r: -abs(r["value"]))
         return out
 
-    def _income_by_category(self, period: str) -> list[dict]:
+    def _income_by_category(self, time_range: str) -> list[dict]:
         rates = {}
         try:
             from ..services import balances as bs
@@ -353,6 +373,9 @@ class _PersonalDataResolver:
         except Exception:
             pass
         all_tx = self._repos.transactions.list()
+        custom = self._parse_custom_range(time_range)
+        if custom:
+            all_tx = [t for t in all_tx if custom[0] <= t.date <= custom[1]]
         from ..modules.personal.domain.analytics import category_breakdown
         cats = category_breakdown(all_tx, rates, kind="income", top=6)
         segments = cats.get("segments", [])

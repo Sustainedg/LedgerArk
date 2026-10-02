@@ -184,8 +184,23 @@ export const PANEL_ICONS = {
   star: { label: '星标', svg: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>' },
   home: { label: '主页', svg: '<path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>' },
   insights: { label: '洞察', svg: '<path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/>' },
+  savings: { label: '储蓄', svg: '<path d="M19.83 7.5l-2.27-2.27c.07.42.18.81.18 1.27 0 1.82-.93 3.42-2.34 4.34.34.38.67.8.97 1.25C17.61 11.36 19 9.55 19.83 7.5zM12 7c0-2.21-1.79-4-4-4S4 4.79 4 7s1.79 4 4 4 4-1.79 4-4zm3 9.5c0-2.49-3.67-4.5-8-4.5s-8 2.01-8 4.5V19h16v-2.5z"/>' },
+  account_balance: { label: '余额', svg: '<path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6L11.5 1z"/>' },
+  receipt: { label: '账单', svg: '<path d="M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z"/>' },
+  calendar: { label: '日历', svg: '<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/>' },
+  target: { label: '目标', svg: '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-12c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z"/>' },
+  rocket: { label: '火箭', svg: '<path d="M12 2.5c2.5 2.5 4 5.5 4 9 0 2-1 4-2 5l-2 2-2-2c-1-1-2-3-2-5 0-3.5 1.5-6.5 4-9zM6 16c-1 1-1.5 3-1.5 5h3c0-2 .5-4 1.5-5l-3 0zm12 0c1 1 1.5 3 1.5 5h-3c0-2-.5-4-1.5-5l3 0z"/>' },
+  brain: { label: '分析', svg: '<path d="M12 2C8.13 2 5 5.13 5 9c0 1.74.66 3.31 1.73 4.5C5.66 14.69 5 16.26 5 18c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4 0-1.74-.66-3.31-1.73-4.5C18.34 12.31 19 10.74 19 9c0-3.87-3.13-7-7-7z"/>' },
+  shield: { label: '保障', svg: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
+  fire: { label: '热门', svg: '<path d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.35 4 10.04 4 13c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67z"/>' },
 };
 
-export const panelIconSvg = (iconKey) => (PANEL_ICONS[iconKey] || PANEL_ICONS.layers).svg;
+export function panelIconSvg(iconKey) {
+  if (PANEL_ICONS[iconKey]) return PANEL_ICONS[iconKey].svg;
+  if (iconKey && iconKey.length <= 4) {
+    return `<text x="12" y="16" text-anchor="middle" font-size="14" fill="currentColor">${iconKey}</text>`;
+  }
+  return PANEL_ICONS.layers.svg;
+}
 
 /** 流水页的「无筛选」基线。裸链接（#/tx）与「重置筛选」共用，避免两处漂移。 */

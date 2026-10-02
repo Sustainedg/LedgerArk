@@ -22,10 +22,28 @@ const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': 
 let currentPanelId = null;
 let currentPanel = null;
 
+function isCustomRange(range) {
+  return range && range.startsWith('custom:');
+}
+
+function parseCustomRange(range) {
+  if (!isCustomRange(range)) return null;
+  const parts = range.slice(7).split('~');
+  if (parts.length !== 2) return null;
+  return { start: parts[0], end: parts[1] };
+}
+
+function formatCustomRangeLabel(range) {
+  const dates = parseCustomRange(range);
+  if (!dates) return '自定义';
+  return `${dates.start} ~ ${dates.end}`;
+}
+
 export async function renderAiPanel(view, panelId) {
   currentPanelId = panelId || 'default';
 
   const globalRange = currentPanel?.globalTimeRange || '6m';
+  const isCustom = isCustomRange(globalRange);
 
   view.innerHTML = `
     <div class="ai-panel-toolbar">
@@ -36,10 +54,20 @@ export async function renderAiPanel(view, panelId) {
               ${TIME_RANGE_LABELS[r]}
             </button>
           `).join('')}
+          <button class="ai-range-btn ${isCustom ? 'active' : ''}" data-range="custom" id="ai-range-custom-btn">
+            ${isCustom ? formatCustomRangeLabel(globalRange) : '自定义'}
+          </button>
+        </div>
+        <div class="ai-panel-custom-range" id="ai-panel-custom-range" style="display:none;">
+          <input type="date" id="ai-custom-start" />
+          <span>~</span>
+          <input type="date" id="ai-custom-end" />
+          <button class="btn primary" id="ai-custom-apply">应用</button>
         </div>
       </div>
       <div class="ai-panel-toolbar-right">
         <button class="btn" data-act="add-widget">添加组件</button>
+        <button class="btn" data-act="panel-settings" id="ai-panel-settings-btn">面板设置</button>
         <button class="btn" data-act="toggle-edit" id="ai-panel-edit-btn">编辑模式</button>
         <button class="btn" data-act="clear-panel">清空面板</button>
       </div>
@@ -81,6 +109,74 @@ export async function renderAiPanel(view, panelId) {
   bindToolbarEvents(view);
 }
 
+function openPanelSettings() {
+  const globalRange = currentPanel?.globalTimeRange || '6m';
+  const isCustom = isCustomRange(globalRange);
+  const customDates = parseCustomRange(globalRange);
+
+  const overlay = document.createElement('div');
+  overlay.className = 'widget-settings-overlay';
+
+  overlay.innerHTML = `
+    <div class="widget-settings-modal">
+      <div class="widget-settings-header">
+        <span>面板设置</span>
+        <button class="widget-settings-close">&times;</button>
+      </div>
+      <div class="widget-settings-body">
+        <label class="widget-settings-row">
+          <span>默认日期范围</span>
+          <select id="panel-default-range">
+            ${TIME_RANGES.map(r => `<option value="${r}" ${r === globalRange ? 'selected' : ''}>${TIME_RANGE_LABELS[r]}</option>`).join('')}
+            <option value="custom" ${isCustom ? 'selected' : ''}>自定义</option>
+          </select>
+        </label>
+        <div id="panel-custom-range-row" style="display:${isCustom ? 'flex' : 'none'};gap:6px;align-items:center;">
+          <input type="date" id="panel-custom-start" value="${customDates?.start || ''}" />
+          <span>~</span>
+          <input type="date" id="panel-custom-end" value="${customDates?.end || ''}" />
+        </div>
+      </div>
+      <div class="widget-settings-footer">
+        <button class="btn primary" id="panel-settings-save">保存</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const rangeSelect = overlay.querySelector('#panel-default-range');
+  const customRow = overlay.querySelector('#panel-custom-range-row');
+  rangeSelect?.addEventListener('change', () => {
+    customRow.style.display = rangeSelect.value === 'custom' ? 'flex' : 'none';
+  });
+
+  overlay.querySelector('.widget-settings-close').addEventListener('click', () => overlay.remove());
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
+
+  overlay.querySelector('#panel-settings-save').addEventListener('click', async () => {
+    let range = rangeSelect.value;
+    if (range === 'custom') {
+      const startInput = overlay.querySelector('#panel-custom-start');
+      const endInput = overlay.querySelector('#panel-custom-end');
+      if (!startInput?.value || !endInput?.value) return;
+      range = `custom:${startInput.value}~${endInput.value}`;
+    }
+
+    try {
+      await API.aiPanelUpdateTimeRange(currentPanelId, { time_range: range });
+      setGlobalTimeRange(range);
+      if (currentPanel) currentPanel.globalTimeRange = range;
+      refreshAllWidgets();
+      overlay.remove();
+    } catch (err) {
+      handleError(err);
+    }
+  });
+}
+
 function bindToolbarEvents(view) {
   const rangeContainer = view.querySelector('#ai-panel-global-range');
   if (rangeContainer) {
@@ -88,6 +184,24 @@ function bindToolbarEvents(view) {
       const btn = e.target.closest('.ai-range-btn');
       if (!btn) return;
       const range = btn.dataset.range;
+
+      if (range === 'custom') {
+        const customRangeEl = view.querySelector('#ai-panel-custom-range');
+        const isVisible = customRangeEl?.style.display !== 'none';
+        if (customRangeEl) {
+          customRangeEl.style.display = isVisible ? 'none' : 'flex';
+          if (!isVisible) {
+            const dates = parseCustomRange(currentPanel?.globalTimeRange || '');
+            if (dates) {
+              const startInput = view.querySelector('#ai-custom-start');
+              const endInput = view.querySelector('#ai-custom-end');
+              if (startInput) startInput.value = dates.start;
+              if (endInput) endInput.value = dates.end;
+            }
+          }
+        }
+        return;
+      }
 
       view.querySelectorAll('.ai-range-btn').forEach(b => b.classList.toggle('active', b === btn));
       setGlobalTimeRange(range);
@@ -99,6 +213,33 @@ function bindToolbarEvents(view) {
       }
 
       refreshAllWidgets();
+    });
+  }
+
+  const customApplyBtn = view.querySelector('#ai-custom-apply');
+  if (customApplyBtn) {
+    customApplyBtn.addEventListener('click', async () => {
+      const startInput = view.querySelector('#ai-custom-start');
+      const endInput = view.querySelector('#ai-custom-end');
+      if (!startInput?.value || !endInput?.value) return;
+
+      const range = `custom:${startInput.value}~${endInput.value}`;
+      view.querySelectorAll('.ai-range-btn').forEach(b => b.classList.toggle('active', b.dataset.range === 'custom'));
+      const customBtn = view.querySelector('#ai-range-custom-btn');
+      if (customBtn) customBtn.textContent = formatCustomRangeLabel(range);
+
+      setGlobalTimeRange(range);
+
+      try {
+        await API.aiPanelUpdateTimeRange(currentPanelId, { time_range: range });
+      } catch (err) {
+        handleError(err);
+      }
+
+      refreshAllWidgets();
+
+      const customRangeEl = view.querySelector('#ai-panel-custom-range');
+      if (customRangeEl) customRangeEl.style.display = 'none';
     });
   }
 
@@ -120,6 +261,13 @@ function bindToolbarEvents(view) {
       openWidgetPicker((widget) => {
         addWidget(widget);
       });
+    });
+  }
+
+  const panelSettingsBtn = view.querySelector('[data-act="panel-settings"]');
+  if (panelSettingsBtn) {
+    panelSettingsBtn.addEventListener('click', () => {
+      openPanelSettings();
     });
   }
 

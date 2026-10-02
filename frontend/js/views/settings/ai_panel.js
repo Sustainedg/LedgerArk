@@ -163,35 +163,48 @@ function llmCardHtml(llmProvider, cur, m) {
 }
 
 function renderPanelRow(panel) {
-  const iconOptions = Object.entries(PANEL_ICONS).map(([key, ic]) => `
-    <option value="${key}" ${panel.icon === key ? 'selected' : ''}>${ic.label}</option>
+  const iconEntries = Object.entries(PANEL_ICONS);
+  const isCustomIcon = panel.icon && !PANEL_ICONS[panel.icon];
+
+  const iconGridHtml = iconEntries.map(([key, ic]) => `
+    <button class="panel-icon-pick ${panel.icon === key ? 'selected' : ''}" data-icon="${key}" title="${ic.label}">
+      <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
+        ${ic.svg}
+      </svg>
+    </button>
   `).join('');
 
   const widgetCount = (panel.widgets || []).length;
-  const canDelete = true;
 
   return `
     <div class="ai-panel-row" data-panel-id="${escapeHtml(panel.id)}">
       <div class="ai-panel-row-icon">
         <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-          ${(PANEL_ICONS[panel.icon] || PANEL_ICONS.layers).svg}
+          ${(PANEL_ICONS[panel.icon] || { svg: '' }).svg || `<text x="12" y="16" text-anchor="middle" font-size="14">${escapeHtml(panel.icon || '?')}</text>`}
         </svg>
       </div>
       <div class="ai-panel-row-fields">
         <input type="text" class="input ai-panel-name-field"
           value="${escapeHtml(panel.name || '')}" maxlength="32"
           placeholder="面板名称" data-field="name" />
-        <select class="input ai-panel-icon-field" data-field="icon">
-          ${iconOptions}
-        </select>
       </div>
       <div class="ai-panel-row-info">
         <span class="muted small">${widgetCount} 个组件</span>
       </div>
       <div class="ai-panel-row-actions">
+        <button class="btn" data-act="pick-icon" data-panel-id="${escapeHtml(panel.id)}">选择图标</button>
         <button class="btn" data-act="save-panel" data-panel-id="${escapeHtml(panel.id)}">保存</button>
         <a class="btn" href="#/ai_panel_${escapeHtml(panel.id)}">打开</a>
-        ${canDelete ? `<button class="btn danger" data-act="delete-panel" data-panel-id="${escapeHtml(panel.id)}">删除</button>` : ''}
+        <button class="btn danger" data-act="delete-panel" data-panel-id="${escapeHtml(panel.id)}">删除</button>
+      </div>
+      <div class="panel-icon-picker" id="panel-icon-picker-${escapeHtml(panel.id)}" style="display:none;">
+        <div class="panel-icon-grid">${iconGridHtml}</div>
+        <div class="panel-icon-custom">
+          <label class="muted small">自定义图标（输入 emoji 或文字）</label>
+          <input type="text" class="input" data-field="custom-icon"
+            value="${isCustomIcon ? escapeHtml(panel.icon) : ''}" maxlength="4"
+            placeholder="如 📊 或 AI" />
+        </div>
       </div>
     </div>
   `;
@@ -232,15 +245,66 @@ async function refreshPanelList(body) {
 
 /** 行级事件。列表**每次重画都要重绑** —— innerHTML 会丢掉旧行上的监听器。 */
 function bindPanelRows(body, panels) {
+  body.querySelectorAll('[data-act="pick-icon"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const panelId = btn.dataset.panelId;
+      const picker = body.querySelector(`#panel-icon-picker-${panelId}`);
+      if (picker) {
+        const isVisible = picker.style.display !== 'none';
+        picker.style.display = isVisible ? 'none' : 'block';
+      }
+    });
+  });
+
+  body.querySelectorAll('.panel-icon-pick').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const panelId = btn.closest('.ai-panel-row')?.dataset.panelId;
+      const icon = btn.dataset.icon;
+      if (!panelId || !icon) return;
+
+      const row = body.querySelector(`.ai-panel-row[data-panel-id="${panelId}"]`);
+      if (row) {
+        row.querySelectorAll('.panel-icon-pick').forEach(b => b.classList.toggle('selected', b === btn));
+        const customInput = row.querySelector('[data-field="custom-icon"]');
+        if (customInput) customInput.value = '';
+      }
+
+      try {
+        await API.aiPanelUpdatePanel(panelId, { icon });
+        toast('图标已更新', 'success');
+        await reload();
+        await refreshPanelList(body);
+      } catch (err) {
+        handleError(err);
+      }
+    });
+  });
+
+  body.querySelectorAll('[data-field="custom-icon"]').forEach(input => {
+    input.addEventListener('change', async () => {
+      const panelId = input.closest('.ai-panel-row')?.dataset.panelId;
+      const val = input.value.trim();
+      if (!panelId || !val) return;
+
+      try {
+        await API.aiPanelUpdatePanel(panelId, { icon: val });
+        toast('图标已更新', 'success');
+        await reload();
+        await refreshPanelList(body);
+      } catch (err) {
+        handleError(err);
+      }
+    });
+  });
+
   body.querySelectorAll('[data-act="save-panel"]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const panelId = btn.dataset.panelId;
       const row = body.querySelector(`.ai-panel-row[data-panel-id="${panelId}"]`);
       if (!row) return;
       const name = row.querySelector('[data-field="name"]').value.trim();
-      const icon = row.querySelector('[data-field="icon"]').value;
       try {
-        await API.aiPanelUpdatePanel(panelId, { name, icon });
+        await API.aiPanelUpdatePanel(panelId, { name });
         toast('面板配置已保存', 'success');
         await reload();
         await refreshPanelList(body);

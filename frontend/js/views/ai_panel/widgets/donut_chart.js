@@ -21,6 +21,11 @@ export function initDonutChart(container, item) {
   const canvas = container.querySelector(`#chart-${item.id || ''}`);
   if (!canvas || typeof Chart === 'undefined') return null;
 
+  const settings = item.settings || {};
+  const showPercent = settings.showPercent ?? true;
+  const showLegend = settings.showLegend ?? true;
+  const cutoutPct = Math.round((Number(settings.cutout) || 0.5) * 100) + '%';
+
   const labels = data.map(d => d.label || '');
   const values = data.map(d => Number(d.value) || 0);
   const colors = data.map((_, i) => DONUT_COLORS[i % DONUT_COLORS.length]);
@@ -40,9 +45,10 @@ export function initDonutChart(container, item) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      cutout: '60%',
+      cutout: cutoutPct,
       plugins: {
         legend: {
+          display: showLegend,
           position: 'right',
           labels: {
             font: { size: 10 },
@@ -55,7 +61,8 @@ export function initDonutChart(container, item) {
             label: (ctx) => {
               const total = values.reduce((a, b) => a + b, 0);
               const pct = total > 0 ? (ctx.parsed / total * 100).toFixed(1) : 0;
-              return `${ctx.label}: ${ctx.parsed.toLocaleString()} (${pct}%)`;
+              const base = `${ctx.label}: ${ctx.parsed.toLocaleString()}`;
+              return showPercent ? `${base} (${pct}%)` : base;
             },
           },
         },
