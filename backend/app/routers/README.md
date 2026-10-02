@@ -111,7 +111,7 @@
 | POST | `/api/auth/register` | 注册新用户；首个用户自动成为管理员；注册即播种该用户的 per-user 账本（`seed_user_data`） |
 | POST | `/api/auth/login` | 登录，返回 JWT（前端挂 `Authorization: Bearer <token>`） |
 | GET | `/api/auth/me` | 当前用户信息（`_current_user` 解析 Bearer 令牌） |
-| PUT | `/api/auth/me` | 更新当前用户 `displayName` / `password` |
+| PUT | `/api/auth/me` | 更新当前用户 `displayName` / `password` / `username`（`UserPatch`）；改 `username` 时会查重，重名 **409** |
 | POST | `/api/auth/avatar` | 上传当前用户头像（multipart，字段名 `file`）：限 `image/png` / `image/jpeg` / `image/webp`、**≤ 2 MB**（否则 422）。落 `settings.avatar_storage_dir`，**只留新文件、顺手删旧文件**，返回 `{avatarUrl: "/avatars/<uid>_<ts>.<ext>"}` |
 
 ### users · 用户管理（**仅管理员**）
@@ -215,7 +215,7 @@
 | GET | `/api/installments/{id}` | 详情 |
 | POST | `/api/installments` | 新增（201） |
 | PATCH / DELETE | `/api/installments/{id}` | 修改 / 删除 |
-| POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；模型 `PayPeriodIn` 定义在 `schemas/contracts.py:463`，由 `routers/installment.py` 与 `routers/depreciation.py` 共用） |
+| POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；模型 `PayPeriodIn` 定义在 `schemas/contracts.py:475`，由 `routers/installment.py` 与 `routers/depreciation.py` 共用） |
 | POST | `/api/installments/{id}/settle` | 一次性结清 |
 | POST | `/api/installments/{id}/toggle` | 切换 active / done |
 
@@ -377,7 +377,9 @@
 
 > **凭证号**（`voucherNo` / `voucherSeq` / `voucherPeriod`）由
 > `services/journal.voucher_numbers()` **现算、不落库**：按会计期间（月）分组，
-> 期内按「日期 → 凭证 id」升序编号，形如 `记-202608-0001`。
+> 期内按「日期 → 单据创建时间 → 单据 id」升序编号，形如 `记-202608-0001`
+> （**不是凭证 id** —— 分录全量重建时凭证 id 会重生成，拿它排序会让同一天几张凭证
+> 每次写操作后互换号）。
 > 前缀按来源分「字」——业务流水 `记`、月末结转 `结转`、对账 `对账`；
 > 期初建账（日期是 `OPENING_DATE` 哨兵）不属于任何会计期间，单独成组且不带期间段，
 > 即 `期初-0001`。编号扫**全表**而非当前筛选页，否则同一张凭证在「本月」与

@@ -55,11 +55,13 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
 | ⑧ 功能模块层 `modules/personal/` | [backend/app/modules/personal/README.md](../backend/app/modules/personal/README.md) |
 | ⑨ 功能模块层 `modules/investment/` | [backend/app/modules/investment/README.md](../backend/app/modules/investment/README.md) |
-| ⑩ 功能模块层 `modules/ai_panel/` | [backend/app/modules/ai_panel/README.md](../backend/app/modules/ai_panel/README.md) |
+| ⑩ 功能模块层 `modules/installment/` | [backend/app/modules/installment/README.md](../backend/app/modules/installment/README.md) |
+| ⑪ 功能模块层 `modules/depreciation/` | [backend/app/modules/depreciation/README.md](../backend/app/modules/depreciation/README.md) |
+| ⑫ 功能模块层 `modules/ai_panel/` | [backend/app/modules/ai_panel/README.md](../backend/app/modules/ai_panel/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 
-> ⑧–⑩ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
-> 东西（个人消费记账 / 投资 / AI 分析），依赖方向严格单向 `modules/** → 核心六层`，
+> ⑧–⑫ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
+> 东西（个人消费记账 / 投资 / 分期 / 折旧 / AI 分析），依赖方向严格单向 `modules/** → 核心六层`，
 > 且**模块之间两两不许横穿** —— 两条约束都由 `backend/setup.cfg` 的 import-linter 契约锁死，
 > 细节见 [`说明文档/模块化架构.md`](说明文档/模块化架构.md) §六。
 >
@@ -77,7 +79,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [待开发/AI动态分析面板设计.md](待开发/AI动态分析面板设计.md) | 架构方案 · **已实施**（模块已落地） | AI 动态分析面板（`ai_panel`）：自然语言对话生成数据分析组件、拖拽缩放排版。**功能已实现** ⇒ 现行的结构与扩展约定看 [`backend/app/modules/ai_panel/README.md`](../backend/app/modules/ai_panel/README.md)（这一篇保留为设计快照，还没回改成说明文体、也还没搬进 `说明文档/`） |
+| [待开发/AI动态分析面板设计.md](待开发/AI动态分析面板设计.md) | 架构方案 · **已实施**（模块已落地） | AI 动态分析面板（`ai_panel`）：自然语言对话生成数据分析组件、拖拽缩放排版，支持**多面板**与 **Chart.js 图表**（6 个渲染器 + 注册表）。**功能已实现** ⇒ 现行的结构与扩展约定看 [`backend/app/modules/ai_panel/README.md`](../backend/app/modules/ai_panel/README.md)（这一篇保留为设计快照，还没回改成说明文体、也还没搬进 `说明文档/`） |
 | [待开发/beancount-import-feasibility.md](待开发/beancount-import-feasibility.md) | 可行性评估 · **未实施** | 导入 beancount 账本的可行性。参考样本是同目录的 [ledger.bean](待开发/ledger.bean) |
 | [待开发/存量数据迁移到多用户.md](待开发/存量数据迁移到多用户.md) | 设计稿 · **未实施** | 老库（per-user 表的 `user_id` 全为 `NULL`）如何归属到一个 default user。判据：`grep -rn "default_user\|migrate_to_multi_user" app/` **零命中**，且 `main.py::_bootstrap` 不做任何 `user_id` 回填 |
 
@@ -95,6 +97,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [归档/功能层文档审查报告.md](归档/功能层文档审查报告.md) | 2026-09-16 的**逐层**复查：9 个功能层 README 的职责边界 / 文件清单 / 符号归属 / 计数逐条实测对撞。**一次性快照**；**附录 D 是同日落地的修正记录**（改了哪些文件、`check_doc_counts` 怎么从 38 项扩到 76 项） |
 | [归档/文档漂移复查-2026-09-19.md](归档/文档漂移复查-2026-09-19.md) | 2026-09-19 的复查：定位「设置页改版 / 多用户 / 用户管理」三批功能造成的计数漂移（js 54→56、设置标签 9→11、接口 64/91→68/96），抓到 `说明文档/多用户.md` 名不副实（含 5 类代码里不存在的符号）与 `asset_mix.py` / `users.py` 漏登记。**一次性快照** |
 | [归档/文档漂移复查-2026-09-16.md](归档/文档漂移复查-2026-09-16.md) | 2026-09-16 **晚**的复查：在 `check_doc_counts` 已 79/79 全绿的前提下，用五路反向校验又抓到 8 处失效符号、20 处未被断言覆盖的计数过期（183 / 69 / 24 / 44 / 11 / 8 个标签 / 57-82）、以及一条**偶发**的前端 e2e 失败。**第六节是同日落地记录**：改了哪些文件、`check_doc_counts` 怎么从 79 项扩到 **134** 项、哪三条**刻意没改**。**一次性快照** |
+| [归档/文档漂移复查-2026-09-29.md](归档/文档漂移复查-2026-09-29.md) | 2026-09-29 的复查：AI 面板多面板重构、Chart.js 图表改造、分期/折旧模块拆分后的计数与内容漂移。**一次性快照** |
 
 ---
 
@@ -133,6 +136,9 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/tx?type=&accountId=&tagIds=&partyId=&currency=&category=&q=&from=&to=&page=` | 流水（筛选与翻页随链接走） |
 | `#/fx?period=month\|3m\|year\|all` | 汇兑 |
 | `#/installments` | 分期 |
+| `#/depreciations` | 折旧（资产成本分摊；**模块可关停**，关停时退总览） |
+| `#/account/<账号id>` | 账户详情 |
+| `#/ai_panel/<panelId>` | AI 分析面板（**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览） |
 | `#/stats?period=…` | 统计 |
 | `#/recon/<账号id>?on=<日期>` | 对账（对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
 | `#/settings/<标签>` | 设置，标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |

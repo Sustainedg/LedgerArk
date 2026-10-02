@@ -51,7 +51,7 @@
 | `CurrencyCode` | **标的代码**：1–24 字符，`^[A-Za-z0-9][A-Za-z0-9._:-]*$`（首字符必须是字母或数字，允许 `.` `_` `-` `:`）。写成 `SH.600519` / `SH600519.SS` / `0700.HK` / `AAPL` 这类真实代码都合法；**曾经限死 8 字符**，把最普通的 `SH.600519` 挡在门外且报错像是用户输错。列宽须与 `db/models.py` 的 `String(24)` 一致 |
 | `HexColor` | `#RGB` 或 `#RRGGBB` |
 | `OptionalId` | 空字符串 → `None`（前端下拉框常传 `""` 表示"不选"） |
-| `TxType`（含 `exchange`、`buy`、`sell`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` | `Literal` 枚举 |
+| `TxType`（含 `exchange`、`buy`、`sell`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` / `ReturnMethod`（`cumulative` / `xirr` / `twr`） / `GainColor`（`green` / `red`） / `InstallmentKind`（`payment` / `depreciation`） | `Literal` 枚举 |
 | `InstrumentKindCode` | 1–16 字符；**刻意不是 `Literal`** —— 合法值由 `instrument_kinds` 目录（用户可在设置页增删改）决定，写死枚举会让「自己新建的类型」一选就 422。真正的校验在 `ledger._assert_known_kind()` |
 | `CostMethod`（`wavg` / `fifo`） | 持仓成本结转方法；合法值由 `domain/cost_basis.METHODS` 定义，加方法时两处一起改 |
 | `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |
@@ -60,7 +60,7 @@
 
 | 资源 | 新增 | 修改（PATCH） |
 | --- | --- | --- |
-| 认证 | `UserRegisterIn`（`username` / `password` + 可选 `displayName`；`username` 走 `^[A-Za-z0-9_-]+$`）、`UserLoginIn`（`username` / `password`） | `UserPatch`（`displayName` / `password` 均可选） |
+| 认证 | `UserRegisterIn`（`username` / `password` + 可选 `displayName`；`username` 走 `^[A-Za-z0-9_-]+$`）、`UserLoginIn`（`username` / `password`） | `UserPatch`（`username` / `displayName` / `password` 均可选；改 `username` 会查重，重名 409） |
 | 账户 | `AccountIn`（含 `parentId` 科目树父指针、**可选 `nature` 五大会计要素**、**可选 `currencies` + `initialBalances`（多币种钱包，见下）**） | `AccountPatch`（同上；`nature` 缺省不动，改了会连带改挂到新性质的根科目下；`currencies` 表示**最终的币种集合**，服务端做差量） |
 | 分组 | `GroupIn` | `GroupPatch` |
 | 标签 | `TagIn` | `TagPatch` |
@@ -71,7 +71,7 @@
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
 | 分期 | `InstallmentIn` | `InstallmentPatch` |
-| 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`、`costMethod`） |
+| 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`、`costMethod`、`returnMethod`、`gainColor`） |
 | 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |
 | 数据库设定（存储与数据） | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |

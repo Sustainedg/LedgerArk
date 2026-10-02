@@ -15,7 +15,7 @@
 | 图标 | 圆角渐变「记」；Android 上会被系统按自己的形状裁切 | `icons/*` + `purpose: maskable` |
 | 名字 | 桌面显示「LedgerArk」，完整名「LedgerArk · 多币种记账」 | `short_name` / `name` |
 | 主题色 | 状态栏 / 窗口边框跟随当前主题色（`--accent`） | `<meta name="theme-color">`，由 `core/theme.js::applyAccent()` 运行期改写 |
-| 长按图标 | 三个快捷方式：流水 / 总览 / 持仓 | manifest 的 `shortcuts` |
+| 长按图标 | 三个快捷方式：流水 / 总览 / 投资 | manifest 的 `shortcuts` |
 | 首次安装 | 需要 **https 或 localhost**。`http://<局域网IP>` 属于非安全上下文，装不了也注册不了 Service Worker | 浏览器策略 |
 
 > 📱 **iOS 与 Android 不一样**：iOS 没有 `beforeinstallprompt`，也不认 maskable，
@@ -56,6 +56,10 @@ frontend/
 | 导航（`mode === 'navigate'`） | **网络优先**，失败回落到缓存里的 `index.html` | 前端是 hash 路由，任何页面实际请求的都是 index.html |
 | 静态资源（`document / style / script / image / font / manifest`） | **网络优先**，成功后顺手进缓存；失败读缓存 | 见下 |
 
+> ⚠️ **只缓存同源资源**。`sw.js` 对 `url.origin !== self.location.origin` 的请求直接放行、不拦截，
+> 因此 `index.html` 经 CDN 引入的 **Chart.js** 与 **Gridstack**（AI 面板的图表 / 网格引擎）
+> **不在离线缓存内** —— 断网时外壳能打开，但 AI 面板的图表渲染不出来。
+
 ### 为什么是「网络优先」而不是常见的 stale-while-revalidate
 
 SWR（先给缓存、后台更新）在前端项目里是更常见的写法，但这个项目**不适合**：
@@ -67,12 +71,14 @@ SWR（先给缓存、后台更新）在前端项目里是更常见的写法，�
 ### 预缓存清单为什么不列全 70 个模块
 
 `SHELL` 只列了 10 项（首页 / 样式 / 入口脚本 / 清单 / 图标）。
-理由是：**前端没有动态 import**，`registry.js` 把 12 个视图全静态引入了，
+理由是：**前端视图全部静态 import**，`registry.js` 把 12 个视图全静态引入了，
 所以「第一次在线访问 = 全量预热」，运行期缓存会把整张模块图接住。
 手工维护一份 40+ 行的清单只会和代码脱节 —— 那种清单最后一定会少几个文件，
 而少的那几个恰恰是某个视图才会用到的。
 
-> ⚠️ 反过来说：**别给这个项目加动态 `import()`**。加了之后，
+> ⚠️ 目前只有两个**非视图**模块按需动态加载（登录首屏 `core/auth-view.js`、
+> 组件选择器 `views/ai_panel/widget-picker.js`），它们**不在**首次预缓存内，
+> 离线且此前从未打开过时可能不可用。**别把视图也改成动态 `import()`**：
 > 「没访问过的视图」就不在缓存里，离线点进去会是白屏。
 
 ---
@@ -91,7 +97,7 @@ SWR（先给缓存、后台更新）在前端项目里是更常见的写法，�
 > ⚠️ 这两条路由必须注册在 `app.mount("/", StaticFiles(...))` **之前**：
 > Starlette 按注册顺序匹配，挂在根上的 StaticFiles 会把后注册的路径一并吞掉。
 > 两者都带 `include_in_schema=False` —— 它们不是接口，
-> 也不该让 `routers/README.md` 那个「路径 75 条 / 操作 107 个」的实测值漂移。
+> 也不该让 `routers/README.md` 那个「路径 81 条 / 操作 114 个」的实测值漂移。
 
 ---
 

@@ -214,7 +214,7 @@ LEDGER_DB_URL="sqlite+pysqlite:///$D" python -u run.py --port 8881
 curl -o /dev/null -w '%{http_code}\n' localhost:8881/api/investment     # 200
 ```
 
-> ⚠️ 关停态下 `/openapi.json` 少**两条**路径（75 → 73），所以 `check_doc_counts` 的
+> ⚠️ 关停态下 `/openapi.json` 少**两条**路径（81 → 79），所以 `check_doc_counts` 的
 > 接口计数**固定按开启态断言**。别为了让它好过而把路由改成恒定注册 ——
 > 那是牺牲需求语义换脚本方便。
 

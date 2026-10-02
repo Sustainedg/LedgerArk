@@ -121,9 +121,12 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 📒 | **复式记账** | 每笔交易派生借贷分录，余额由分录反推；试算平衡随时可查 |
 | 📈 | **统一标的与持仓** | 股票 / 基金 / 债券 / 期货统一管理；成本结转支持加权平均与 FIFO |
 | 🧾 | **分期付款** | 分期计划自动生成，按期入账 |
+| 📉 | **折旧** | 资产成本分摊：按期计提，净值 = 原值 − 累计折旧 |
 | 🔍 | **对账** | 与银行账单逐笔勾对，支持差额调整 |
 | 📊 | **统计分析** | 收支趋势、分类占比、净资产曲线 |
 | 🔒 | **月末结账** | 封存账期防止回溯修改，损益自动结转 |
+| 🤖 | **AI 动态分析面板** | 自然语言生成数据分析组件，支持多面板、Chart.js 图表、可关停模块 |
+| 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
@@ -134,6 +137,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 > 「投资」「分期」「折旧」「AI 分析」四个都是**可关停模块**（设置页「模块管理」热切换，
 > 或改 `config.yaml` 的 `modules:` 段），关停时四道闸同时落。
 > **AI 分析**的侧栏入口是**动态生成**的（支持多面板），不在固定菜单里。
+> 投资设置支持**涨跌颜色**切换（红涨/绿涨，适配中外市场惯例）。
 
 ---
 
@@ -177,6 +181,7 @@ LedgerArk/
 │   ├── 说明文档/            已实施：架构 / 模型说明
 │   ├── 待开发/              未实施：设计稿 / 规划稿 / 评估
 │   └── 归档/                一次性过程记录
+├── run_server.sh            自重启启动包装脚本（崩溃后自动拉起，并清代理）
 ├── 前后端架构图.html        ★ 可视化架构图（新手友好）
 └── data/                   数据库文件（不入库）
 ```
@@ -274,7 +279,7 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 | `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；⚠️ `AI动态分析面板设计.md` 是例外 —— 功能已实现，现行约定看 `backend/app/modules/ai_panel/README.md`） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `ai_panel`） |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `ai_panel`） |
 
 ---
 

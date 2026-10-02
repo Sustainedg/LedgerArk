@@ -57,11 +57,11 @@
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那几处字面出现**也算进去。真实调用点是 **24 处** ——
+> **本文档自身那几处字面出现**也算进去。真实调用点是 **34 处** ——
 > 只数 `.py` 并排除定义行才准：`grep -rn "get_singleton()" app/ --include="*.py" | grep -v "def get_singleton" | wc -l`。分布：
+> `app/routers/` 12（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 1）、
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
-> `journaling` 1 / `state` 1）、`app/routers/` 2（`taxonomy` / `settings_stats`）、
-> `app/modules/personal/services/` 3（`seed` 2 / **`state` 1**）、
+> `journaling` 1 / `state` 1）、`app/modules/personal/services/` 3（`seed` 2 / **`state` 1**）、
 > `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
@@ -141,8 +141,9 @@ class BaseRepository(Generic[ModelT]):
 2. **手写 SQL 必须自查**：和软删除一样，本文件里手写的 `select()` / `delete()`
    不吃 `scope()` 钩子，要自己补 `user_id` 条件（`JournalRepository` 的清空类方法
    已按 `user_id` 过滤，新增裸 SQL 时务必带上）。
-3. **唯一故意绕过仓储层的是 `routers/auth.py`**：它查 `users` 表本身，账号在
-   `user_id` 隔离之「上」，不该、也无法套仓储层的 user scope（见 `routers/README.md` auth 组）。
+3. **故意绕过仓储层的是 `routers/auth.py` 与 `routers/users.py`**：两者都直接
+   `session.execute()` / `session.get()` 查 `users` 表本身 —— 账号在 `user_id` 隔离
+   之「上」，不该、也无法套仓储层的 user scope（见 `routers/README.md` 的 auth / users 组）。
 
 ---
 

@@ -10,7 +10,7 @@
 ## 目录
 
 ```
-index.html            骨架 + 启动态内联脚本 + 一个 <script type="module">
+index.html            骨架 + 启动态内联脚本 + AI 面板引擎（Gridstack / Chart.js，CDN 引入）+ 一个 <script type="module">
 manifest.webmanifest  PWA 清单：「装到桌面」的声明（纯数据，无逻辑）
 sw.js                 Service Worker：离线缓存策略只写在这一个文件里
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
@@ -23,6 +23,8 @@ js/                   共 70 个模块
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
     store.js          ★ 运行期状态：所有后端快照 + 派生读取
+    auth.js           令牌与会话（token / KEY_TOKEN）
+    auth-view.js      登录 / 初始化向导首屏
     session.js        会话加载：拉快照 → 应用主题 → 重绘
     catalog.js        视图目录：一级菜单 / 设置标签（纯数据）
     router.js         hash 子链接路由（含视图路由表）
@@ -31,7 +33,7 @@ js/                   共 70 个模块
     dom.js format.js image.js notify.js modal.js theme.js
   ui/                 跨视图复用的展示片段
     charts.js tx-common.js form-controls.js selection.js
-  views/              一个视图一个文件（settings 标签再分子目录）
+  views/              一个视图一个文件；investment/ 与 settings/ 按子标签、ai_panel/ 按面板与组件（widgets/）分子目录；顶层另有 depreciations.js 等
   forms/              模态表单
 ```
 
