@@ -27,8 +27,16 @@ from decimal import Decimal
 
 from ..domain.balances import is_contra_account, is_funding_account
 from ..domain.catalog import NON_FUNDING_ASSET_TYPES, scoped_id
-from ..domain.money import to_minor, to_micro
-from ..domain.plans import schedule, summary
+from ..domain.money import from_minor, to_minor, to_micro
+from ..domain.plans import (
+    ScheduleContext,
+    calculate_next_date,
+    schedule,
+    summary,
+    INTERVAL_LABELS,
+    WEEKLY,
+    YEARLY,
+)
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
@@ -318,3 +326,185 @@ def _assert_currency_exists(repos: Repositories, currency: str) -> None:
     """
     if not repos.currencies.exists(currency):
         raise RepositoryError(f"币种不存在：{currency}", 400)
+
+# ------------------------------------------------------------------
+# 定期交易（recurring）—— 共用 CRUD + 排期适配
+# ------------------------------------------------------------------
+_VALID_INTERVALS = {"monthly", "biweekly", "quarterly", "weekly", "yearly"}
+_VALID_TX_TYPES = {"expense", "income", "transfer"}
+
+
+def schedule_context_of(plan) -> ScheduleContext:
+    """从任意计划对象提取排期上下文。
+
+    分期/折旧和定期交易都用同一个排期引擎，但它们的 ORM 模型不同。
+    本函数把"排期所需的最小信息集"抽出来，让 ``calculate_next_date`` 不碰任何 ORM。
+    """
+    if hasattr(plan, "next_date") and hasattr(plan, "tx_type"):
+        return ScheduleContext(
+            cycle=plan.interval,
+            next_date=plan.next_date,
+            start_date=plan.start_date,
+        )
+    return ScheduleContext(
+        cycle=plan.interval,
+        next_date=_add_periods(plan.start_date, plan.paid_periods + 1, plan.interval),
+        start_date=plan.start_date,
+    )
+
+
+def recurring_schedule(plan, max_preview: int = 12) -> list[dict]:
+    """预览未来 max_preview 期的执行日期。
+
+    无限期的计划（periods=0）只预览前 max_preview 期，避免无限循环。
+    """
+    ctx = ScheduleContext(
+        cycle=plan.interval,
+        next_date=plan.next_date,
+        start_date=plan.start_date,
+    )
+    rows: list[dict] = []
+    total = plan.periods if plan.periods > 0 else max_preview
+    for i in range(1, min(total, max_preview) + 1):
+        rows.append({
+            "index": plan.executed_count + i,
+            "date": ctx.next_date.isoformat(),
+            "amount": from_minor(plan.amount_minor),
+            "executed": False,
+        })
+        ctx = ScheduleContext(
+            cycle=ctx.cycle,
+            next_date=calculate_next_date(ctx),
+            start_date=ctx.start_date,
+        )
+    return rows
+
+
+def recurring_detail_out(row) -> dict:
+    """定期交易计划 + 排期预览。"""
+    data = S.recurring_out(row)
+    data["schedule"] = recurring_schedule(row)
+    data["intervalLabel"] = INTERVAL_LABELS.get(row.interval, row.interval)
+    return data
+
+
+def recurring_with_summary(repos: Repositories, plan) -> dict:
+    """定期交易计划 + 排期预览（JSON 安全）。"""
+    return S.decimal_payload(recurring_detail_out(plan))
+
+
+@json_safe
+def build_recurring_detail(repos: Repositories, plan_id: str) -> dict:
+    plan = repos.recurring.get_or_404(plan_id, "定期交易计划")
+    return recurring_detail_out(plan)
+
+
+def create_recurring(repos: Repositories, payload: dict) -> dict:
+    data = prepare_recurring_plan(repos, payload)
+    plan = repos.recurring.create(data)
+    return recurring_with_summary(repos, plan)
+
+
+def update_recurring(repos: Repositories, plan_id: str, payload: dict) -> dict:
+    plan = repos.recurring.get_or_404(plan_id, "定期交易计划")
+    current = S.recurring_out(plan)
+    merged = {**current, **payload}
+    data = prepare_recurring_plan(repos, merged, partial=True)
+    plan = repos.recurring.update(plan, data)
+    return recurring_with_summary(repos, plan)
+
+
+def delete_recurring(repos: Repositories, plan_id: str) -> dict:
+    plan = repos.recurring.get_or_404(plan_id, "定期交易计划")
+    for tx in repos.transactions.list():
+        if getattr(tx, "recurring_id", None) == plan_id:
+            tx.recurring_id = None
+    repos.session.flush()
+    repos.recurring.delete(plan)
+    return {"id": plan_id, "deleted": True, "transactionsKept": True}
+
+
+def prepare_recurring_plan(repos: Repositories, payload: dict,
+                           *, partial: bool = False) -> dict:
+    """把请求载荷规整成 ``RecurringPlan`` 的行数据。"""
+    name = payload.get("name")
+    _require(name, "请填写计划名称")
+
+    tx_type = payload.get("tx_type") or "expense"
+    if tx_type not in _VALID_TX_TYPES:
+        raise RepositoryError(f"未知交易类型：{tx_type}")
+
+    account_id = payload.get("account_id")
+    _require(account_id, "请选择扣款账户" if tx_type == "expense" else "请选择账户")
+    account = repos.accounts.get(account_id)
+    if account is None:
+        raise RepositoryError(f"账户不存在：{account_id}", 404)
+
+    to_account_id = payload.get("to_account_id")
+    if tx_type == "transfer":
+        _require(to_account_id, "转账必须指定转入账户")
+        to_account = repos.accounts.get(to_account_id)
+        if to_account is None:
+            raise RepositoryError(f"转入账户不存在：{to_account_id}", 404)
+    else:
+        to_account_id = None
+
+    amount_minor = to_minor(payload.get("amount") or 0)
+    if amount_minor <= 0:
+        raise RepositoryError("每期金额必须大于 0")
+
+    currency = payload.get("currency") or "CNY"
+    _assert_currency_exists(repos, currency)
+
+    start_date = payload.get("start_date") or dt.date.today()
+    if isinstance(start_date, str):
+        start_date = dt.date.fromisoformat(start_date)
+
+    interval = payload.get("interval") or "monthly"
+    if interval not in _VALID_INTERVALS:
+        raise RepositoryError(f"未知周期：{interval}")
+
+    periods = int(payload.get("periods") or 0)
+    if periods < 0:
+        raise RepositoryError("总期数不能为负数")
+
+    executed_count = int(payload.get("executed_count") or 0)
+    if executed_count < 0:
+        raise RepositoryError("已执行期数不能为负数")
+    if periods > 0 and executed_count > periods:
+        raise RepositoryError("已执行期数不能大于总期数")
+
+    next_date = payload.get("next_date")
+    if next_date:
+        if isinstance(next_date, str):
+            next_date = dt.date.fromisoformat(next_date)
+    else:
+        next_date = start_date
+
+    party_id = payload.get("party_id")
+    if party_id and repos.parties.get(party_id) is None:
+        party_id = None
+
+    data: dict = {
+        "name": name,
+        "tx_type": tx_type,
+        "account_id": account_id,
+        "to_account_id": to_account_id,
+        "amount_minor": amount_minor,
+        "currency": currency,
+        "interval": interval,
+        "start_date": start_date,
+        "next_date": next_date,
+        "periods": periods,
+        "executed_count": executed_count,
+        "last_executed_at": payload.get("last_executed_at"),
+        "category": payload.get("category") or default_category(repos, tx_type),
+        "party_id": party_id,
+        "note": payload.get("note") or "",
+        "status": payload.get("status") or "active",
+    }
+    tag_ids = payload.get("tag_ids")
+    if tag_ids is not None:
+        data["tag_ids"] = tag_ids
+    return data
+

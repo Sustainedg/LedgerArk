@@ -61,10 +61,12 @@ InstrumentKindCode = Annotated[str, Field(min_length=1, max_length=16)]
 #: 持仓成本结转方法（须与 ``domain.cost_basis.METHODS`` 的键一致）
 CostMethod = Literal["wavg", "fifo"]
 ReturnMethod = Literal["cumulative", "xirr", "twr"]
-Interval = Literal["monthly", "biweekly", "quarterly"]
+Interval = Literal["monthly", "biweekly", "quarterly", "weekly", "yearly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
 InstallmentKind = Literal["payment", "depreciation"]
+RecurringTxType = Literal["expense", "income", "transfer"]
+RecurringStatus = Literal["active", "paused", "done"]
 Theme = Literal["light", "dark"]
 GainColor = Literal["green", "red"]
 #: 可切换的数据库驱动。加新库时先扩这里，再补 db/dialects 的后端实现。
@@ -475,6 +477,60 @@ class InstallmentPatch(PatchModel):
 class PayPeriodIn(CamelModel):
     """记一期 / 计提一期的请求体（分期与折旧共用）。"""
     period: int = Field(ge=1, description="要记账的期数序号")
+
+
+# ==================================================================
+# 定期交易计划
+# ==================================================================
+class RecurringIn(CamelModel):
+    name: str = Field(min_length=1, max_length=64)
+    tx_type: RecurringTxType = "expense"
+    account_id: OptionalId = None
+    to_account_id: OptionalId = None
+    amount: Decimal = Decimal("0")
+    currency: CurrencyCode = "CNY"
+    interval: Interval = "monthly"
+    start_date: dt.date = Field(default_factory=dt.date.today)
+    next_date: dt.date | None = None
+    periods: int = Field(default=0, ge=0, description="0 = 无限期")
+    executed_count: int = Field(default=0, ge=0)
+    category: str = Field(default="", max_length=32)
+    party_id: OptionalId = None
+    tag_ids: list[str] = Field(default_factory=list)
+    note: str = ""
+    status: RecurringStatus = "active"
+
+    @field_validator("amount")
+    @classmethod
+    def _positive_amount(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("每期金额必须大于 0")
+        return value
+
+    @model_validator(mode="after")
+    def _transfer_requires_to_account(self) -> "RecurringIn":
+        if self.tx_type == "transfer" and not self.to_account_id:
+            raise ValueError("转账类型必须指定转入账户（toAccountId）")
+        return self
+
+
+class RecurringPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    tx_type: RecurringTxType | None = None
+    account_id: OptionalId = None
+    to_account_id: OptionalId = None
+    amount: Decimal | None = None
+    currency: CurrencyCode | None = None
+    interval: Interval | None = None
+    start_date: dt.date | None = None
+    next_date: dt.date | None = None
+    periods: int | None = Field(default=None, ge=0)
+    executed_count: int | None = Field(default=None, ge=0)
+    category: str | None = Field(default=None, max_length=32)
+    party_id: OptionalId = None
+    tag_ids: list[str] | None = None
+    note: str | None = None
+    status: RecurringStatus | None = None
 
 
 class WallpaperIn(CamelModel):

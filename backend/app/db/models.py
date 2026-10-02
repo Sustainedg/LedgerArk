@@ -89,6 +89,23 @@ installment_tags = Table(
     ),
 )
 
+recurring_tags = Table(
+    "recurring_tags",
+    Base.metadata,
+    Column(
+        "recurring_id",
+        String(32),
+        ForeignKey("recurring_plans.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "tag_id",
+        String(32),
+        ForeignKey("tags.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
 
 # ------------------------------------------------------------------
 # 用户
@@ -471,6 +488,9 @@ class Transaction(TimestampMixin, Base):
     installment_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("installments.id", ondelete="SET NULL"), nullable=True
     )
+    recurring_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("recurring_plans.id", ondelete="SET NULL"), nullable=True
+    )
     period_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #: 软删除时间戳（NULL = 正常；非 NULL = 已进回收站，所有读取路径都必须过滤掉）
     deleted_at: Mapped[dt.datetime | None] = mapped_column(
@@ -486,6 +506,7 @@ class Transaction(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_transactions_account_date", "account_id", "date"),
         Index("ix_transactions_installment", "installment_id"),
+        Index("ix_transactions_recurring", "recurring_id"),
     )
 
 
@@ -549,6 +570,68 @@ class Installment(TimestampMixin, Base):
     )
 
     tags: Mapped[list[Tag]] = relationship(secondary=installment_tags, lazy="selectin")
+
+
+class RecurringPlan(TimestampMixin, Base):
+    """定期交易计划。
+
+    **不复用 ``installments``**：那张表的 ``total_amount_minor`` / ``periods`` /
+    ``paid_periods`` 语义是「总额均摊进度」，定期交易没有总额、每期金额固定；
+    复用会让 ``kind`` 承担过多语义分派。
+
+    设计文档：``docs/说明文档/专项设计/定期交易模块设计.md``
+    """
+
+    __tablename__ = "recurring_plans"
+
+    id: Mapped[str] = StrId("rec_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    # ── 交易类型与记账腿 ──
+    #: expense | income | transfer
+    tx_type: Mapped[str] = mapped_column(String(12), nullable=False, default="expense")
+    #: 支出 / 收入的对方账户；转账的转出账户
+    account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 转账的转入账户（仅 ``tx_type == "transfer"`` 时有意义）
+    to_account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # ── 金额 ──
+    #: 每期固定金额（最小单位）。**没有「总额」概念**，每期金额就是执行金额。
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
+
+    # ── 排期 ──
+    #: monthly | biweekly | quarterly | weekly | yearly
+    #: （weekly / yearly 由 Phase 1 在 ``domain/plans.py`` 新增）
+    interval: Mapped[str] = mapped_column(String(12), nullable=False, default="monthly")
+    start_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    #: 下次执行日 —— 排期引擎（``domain.plans.calculate_next_date``）推算，调度器据此判到期
+    next_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    #: 总期数；**0 = 无限期**，直到用户手动停用
+    periods: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    executed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: 上次执行日（NULL = 从未执行过）
+    last_executed_at: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+
+    # ── 记账属性 ──
+    #: 🚨 与 ``Transaction.category`` / ``Installment.category`` 同列，**必须等宽 32**：
+    #: 「分类 = 账户」之后这里存的是账户主键，多用户版会加域成 ``<base>__u_<uid>``。
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
+    party_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    # ── 状态 ──
+    #: active（到期自动执行）| paused（不自动执行，可手动触发）| done（已完成）
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="active")
+
+    tags: Mapped[list[Tag]] = relationship(secondary=recurring_tags, lazy="selectin")
 
 
 # ------------------------------------------------------------------

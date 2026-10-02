@@ -23,11 +23,13 @@ from ..db.models import (
     Party,
     PeriodClosing,
     Reconciliation,
+    RecurringPlan,
     Setting,
     Tag,
     Transaction,
     installment_tags,
     party_tags,
+    recurring_tags,
     transaction_tags,
 )
 from .base import BaseRepository, NotFound, RepositoryError
@@ -558,6 +560,20 @@ class InstallmentRepository(TaggedRepository):
     default_order_desc = True
 
 
+class RecurringPlanRepository(TaggedRepository):
+    model = RecurringPlan
+    default_order = "next_date"
+    default_order_desc = False
+
+    def due_plans(self, ref_date: dt.date | None = None) -> list[RecurringPlan]:
+        """返回所有 active 且 next_date <= ref_date 的计划。"""
+        ref = ref_date or dt.date.today()
+        return [
+            p for p in self.list()
+            if p.status == "active" and p.next_date <= ref
+        ]
+
+
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
 # ------------------------------------------------------------------
@@ -862,6 +878,7 @@ class Repositories:
         self.transactions = TransactionRepository(session, database, user_id)
         self.reconciliations = ReconciliationRepository(session, database, user_id)
         self.installments = InstallmentRepository(session, database, user_id)
+        self.recurring = RecurringPlanRepository(session, database, user_id)
         self.journal = JournalRepository(session, database, user_id)
         self.closings = PeriodClosingRepository(session, database, user_id)
         self.fx_rates = FxRateRepository(session, database, user_id)
@@ -882,6 +899,7 @@ __all__ = [
     "TransactionRepository",
     "ReconciliationRepository",
     "InstallmentRepository",
+    "RecurringPlanRepository",
     "JournalRepository",
     "PeriodClosingRepository",
     "FxRateRepository",

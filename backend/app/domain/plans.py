@@ -5,10 +5,15 @@
 
 对应原前端 ``instSchedule``：把总额（含手续费）按 ``periods`` 均摊，
 尾期用「总额 - 已分摊部分」兜底，保证各期之和严格等于总额。
+
+2026-10-02 扩展：新增 ``ScheduleContext`` 协议和 ``calculate_next_date`` 纯函数，
+供定期交易模块（recurring）按周期推算下一次执行日。同时扩展 ``_add_periods``
+支持 ``weekly`` 和 ``yearly`` 两种周期。
 """
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import dataclass
 from decimal import Decimal
 
 from .cycles import make_date
@@ -18,11 +23,15 @@ from .money import from_micro, from_minor, round2, to_decimal
 MONTHLY = "monthly"
 BIWEEKLY = "biweekly"
 QUARTERLY = "quarterly"
+WEEKLY = "weekly"
+YEARLY = "yearly"
 
 INTERVAL_LABELS = {
     MONTHLY: "按月",
     BIWEEKLY: "按双周",
     QUARTERLY: "按季",
+    WEEKLY: "按周",
+    YEARLY: "按年",
 }
 
 
@@ -30,9 +39,33 @@ def _add_periods(start: dt.date, periods: int, mode: str) -> dt.date:
     """从起始日推进 ``periods`` 期后的日期（与原 ``addPeriods`` 语义一致）。"""
     if mode == BIWEEKLY:
         return start + dt.timedelta(days=14 * periods)
+    if mode == WEEKLY:
+        return start + dt.timedelta(days=7 * periods)
     if mode == QUARTERLY:
         return make_date(start.year, start.month - 1 + 3 * periods, start.day)
+    if mode == YEARLY:
+        return make_date(start.year + periods, start.month - 1, start.day)
     return make_date(start.year, start.month - 1 + periods, start.day)
+
+
+@dataclass(frozen=True)
+class ScheduleContext:
+    """排期引擎的唯一输入——无论什么业务，只要给我这个上下文，我就能算出下一个日期。
+
+    分期/折旧和定期交易都用同一个排期引擎，但它们的 ORM 模型不同。
+    本协议把"排期所需的最小信息集"抽出来，让 ``calculate_next_date`` 不碰任何 ORM。
+    """
+    cycle: str
+    next_date: dt.date
+    start_date: dt.date
+
+
+def calculate_next_date(ctx: ScheduleContext) -> dt.date:
+    """纯函数：从当前执行日推算下一次执行日。
+
+    内部复用 ``_add_periods``，处理月末对齐、季度/年度跨年等边界情况。
+    """
+    return _add_periods(ctx.next_date, 1, ctx.cycle)
 
 
 def schedule(plan) -> list[dict]:

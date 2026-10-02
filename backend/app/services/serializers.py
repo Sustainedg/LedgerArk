@@ -18,6 +18,7 @@ from ..db.models import (
     Party,
     PeriodClosing,
     Reconciliation,
+    RecurringPlan,
     Setting,
     Tag,
     Transaction,
@@ -296,6 +297,29 @@ def installment_out(row: Installment) -> dict:
         "status": row.status,
         "kind": row.kind or "payment",
         "contraAccountId": row.contra_account_id,
+    }
+
+
+def recurring_out(row: RecurringPlan) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "txType": row.tx_type,
+        "accountId": row.account_id,
+        "toAccountId": row.to_account_id,
+        "amount": _num(from_minor(row.amount_minor)),
+        "currency": row.currency,
+        "interval": row.interval,
+        "startDate": _day(row.start_date),
+        "nextDate": _day(row.next_date),
+        "periods": row.periods,
+        "executedCount": row.executed_count,
+        "lastExecutedAt": _day(row.last_executed_at) if row.last_executed_at else None,
+        "category": row.category,
+        "partyId": row.party_id,
+        "note": row.note,
+        "status": row.status,
+        "tagIds": [t.id for t in row.tags],
     }
 
 

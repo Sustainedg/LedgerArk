@@ -38,6 +38,7 @@ from .routers import (
     modules,
     positions,
     reconciliations,
+    recurring,
     settings_stats,
     state,
     taxonomy,
@@ -89,8 +90,14 @@ async def lifespan(app: FastAPI):
         log.info("已应用轻量迁移 | %s", ddl)
     with db.transaction() as session:
         _bootstrap(session)
+    # 启动定期交易调度器（recurring 模块关停时调度器内部会跳过执行）
+    from .modules.recurring.services.scheduler import start_scheduler
+    start_scheduler()
     log.info("后端已就绪 | %s", db.describe()["url"])
     yield
+    # 关闭定期交易调度器
+    from .modules.recurring.services.scheduler import shutdown_scheduler
+    shutdown_scheduler()
     db.engine.dispose()
     log.info("数据库连接已释放")
 
@@ -164,6 +171,7 @@ module_runtime.bind(app, {
     "investment": investment.router,
     "installment": installment.router,
     "depreciation": depreciation.router,
+    "recurring": recurring.router,
     "ai_panel": ai_panel.router,
 })
 for _module_id in module_ids():
