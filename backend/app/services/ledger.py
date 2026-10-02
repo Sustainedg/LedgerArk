@@ -1459,6 +1459,7 @@ def reset_to_demo(repos: Repositories) -> dict:
         "wallpaper_custom": setting.wallpaper_custom,
         "wallpaper_opacity": setting.wallpaper_opacity,
         "wallpaper_blur": setting.wallpaper_blur,
+        "sidebar_collapsed": setting.sidebar_collapsed,
     }
     _wipe_ledger(repos)
     repos.settings.update(repos.settings.get_singleton(), preserved)

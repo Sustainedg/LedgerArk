@@ -157,7 +157,9 @@
   #app{
     display:grid;grid-template-columns:240px 1fr;
     min-height:100vh;
+    transition:grid-template-columns .2s ease;
   }
+  #app.sidebar-collapsed{grid-template-columns:60px 1fr}
   .sidebar{
     background:var(--glass-bg);
     backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
@@ -166,13 +168,30 @@
     position:sticky;top:0;height:100vh;
     display:flex;flex-direction:column;gap:8px;
     z-index:5;
+    overflow:hidden;
+    transition:padding .2s ease;
   }
+  .sidebar-collapsed .sidebar{padding:20px 8px}
   .brand{
     display:flex;align-items:center;gap:12px;
     padding:6px 8px 16px;
     margin-bottom:8px;
     border-bottom:1px solid var(--border);
+    position:relative;
   }
+  .sidebar-toggle{
+    margin-left:auto;
+    width:26px;height:26px;border-radius:8px;border:0;
+    background:transparent;color:var(--muted);cursor:pointer;
+    display:grid;place-items:center;
+    transition:var(--t1);
+    flex:0 0 26px;
+  }
+  .sidebar-toggle:hover{background:var(--panel-2);color:var(--text)}
+  .sidebar-toggle svg{width:16px;height:16px}
+  .sidebar-collapsed .sidebar-toggle{transform:rotate(180deg)}
+  .sidebar-collapsed .brand-text{display:none}
+  .sidebar-collapsed .brand{justify-content:center;padding:6px 0 16px}
   .brand-logo{
     width:40px;height:40px;border-radius:12px;
     background:var(--accent-grad);
@@ -221,6 +240,12 @@
   .nav a[draggable="true"]{cursor:grab}
   .nav a[draggable="true"]:active{cursor:grabbing}
   .nav a.dragging{opacity:.35}
+
+  .sidebar-collapsed .nav :is(button,a) span:not(.badge){display:none}
+  .sidebar-collapsed .nav :is(button,a){justify-content:center;padding:10px 8px}
+  .sidebar-collapsed .nav :is(button,a) svg{flex:0 0 20px;width:20px;height:20px}
+  .sidebar-collapsed .nav .badge{display:none}
+  .sidebar-collapsed .nav-bottom{padding-top:8px}
 
   .main{display:flex;flex-direction:column;min-width:0}
   .topbar{

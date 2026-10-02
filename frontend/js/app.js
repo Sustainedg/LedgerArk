@@ -58,6 +58,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   bind('#btn-quick-add', 'click', () => openTxForm());
 
+  bind('#btn-sidebar-toggle', 'click', async () => {
+    const collapsed = !document.getElementById('app').classList.contains('sidebar-collapsed');
+    document.getElementById('app').classList.toggle('sidebar-collapsed', collapsed);
+    try {
+      await API.updateSettings({ sidebarCollapsed: collapsed });
+      DB.settings.sidebarCollapsed = collapsed;
+    } catch (err) { handleError(err); }
+  });
+
   /* JSON 导入与壁纸上传 */
   document.addEventListener('change', e => {
     const t = e.target;
@@ -143,6 +152,9 @@ export async function init() {
     window.addEventListener('hashchange', onRouteEvent);
 
     renderShell();
+    if (DB.settings.sidebarCollapsed) {
+      document.getElementById('app').classList.add('sidebar-collapsed');
+    }
     watchLogout();
     initGlobalChat();
     await requestRender();

@@ -565,6 +565,8 @@ class SettingsPatch(PatchModel):
     #: 服务端只做去重与长度夹取，**不校验 id 合法性** —— 视图是前端的概念，
     #: 后端跟着校验就得在前端每加一个视图时同步改一次，得不偿失。
     nav_order: list[str] | None = Field(default=None, max_length=32)
+    #: 左侧菜单栏折叠状态。不传 = 不改；True = 折叠（只显示图标）；False = 展开
+    sidebar_collapsed: bool | None = None
 
     #: —— AI 动态分析面板 ——
     #: 模块自定义名称

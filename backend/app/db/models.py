@@ -184,6 +184,10 @@ class Setting(TimestampMixin, Base):
     #: 这样以后加 / 删视图不必同时改后端。
     nav_order: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
+    #: 左侧菜单栏是否折叠（true = 只显示图标，false = 展开）。可空：老库 ADD COLUMN 后为 NULL，
+    #: 读取与序列化两处都用 ``bool(...)`` 兜底成 False。
+    sidebar_collapsed: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+
     #: —— AI 动态分析面板（modules/ai_panel）——
     #: 模块自定义名称（默认 "AI 分析"，用户可改为 "我的核心数据" / "销售大屏" 等）
     ai_panel_name: Mapped[str] = mapped_column(String(32), nullable=False, default="AI 分析")
@@ -242,6 +246,7 @@ class Setting(TimestampMixin, Base):
             "gain_color": "green",
             # None = 从未排过（不是「空顺序」），前端据此按 VIEWS 声明顺序渲染
             "nav_order": None,
+            "sidebar_collapsed": False,
             # —— AI 动态分析面板 ——
             "ai_panel_name": "AI 分析",
             "ai_panel_layout": None,
