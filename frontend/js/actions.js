@@ -29,6 +29,7 @@ import { applyAccent, applyGainColor, applyTheme } from './core/theme.js';
 import { openAccountForm } from './forms/account.js';
 import { openInstForm } from './forms/installment.js';
 import { openDeprForm } from './forms/depreciation.js';
+import { openRecForm } from './forms/recurring.js';
 import { openInstrumentForm, openInstrumentKindForm } from './forms/instrument.js';
 import { openGroupForm, openPartyForm, openTagForm } from './forms/taxonomy.js';
 import { openTxForm } from './forms/tx-form.js';
@@ -280,6 +281,27 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     },
     'depr-toggle': async () => {
     return guard(async () => { await API.toggleDepreciation(id); await reload(); toast('已更新', 'success'); });
+    },
+    /* ---------- 定期交易 ---------- */
+    'new-rec': async () => openRecForm(),
+    'edit-rec': async () => openRecForm(id),
+    'del-rec': async () => {
+    if (!confirm('确定删除该定期交易计划？已记的流水不会被自动删除。')) return;
+    return guard(async () => { await API.deleteRecurring(id); await reload(); toast('已删除', 'success'); });
+    },
+    'rec-execute': async () => {
+    return guard(async () => {
+      await API.executeRecurring(id);
+      await reload();
+      toast('已执行一期', 'success');
+    });
+    },
+    'rec-skip': async () => {
+    if (!confirm('确定跳过本期？下次执行日期将顺延。')) return;
+    return guard(async () => { await API.skipRecurring(id); await reload(); toast('已跳过本期', 'success'); });
+    },
+    'rec-toggle': async () => {
+    return guard(async () => { await API.toggleRecurring(id); await reload(); toast('已更新', 'success'); });
     },
     /* ---------- 分组 / 标签 / 对象 / 币种 ---------- */
     'add-group': async () => openGroupForm(),

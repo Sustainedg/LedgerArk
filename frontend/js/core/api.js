@@ -243,6 +243,16 @@ export const API = (() => {
     accrueDepreciation: (id, period) => post(`/api/depreciations/${id}/accrue`, { period }),
     toggleDepreciation: (id) => post(`/api/depreciations/${id}/toggle`),
 
+    /* ---------- 定期交易 ---------- */
+    recurring: (params) => get('/api/recurring', params),
+    recurringPlan: (id) => get(`/api/recurring/${id}`),
+    createRecurring: (body) => post('/api/recurring', body),
+    updateRecurring: (id, body) => patch(`/api/recurring/${id}`, body),
+    deleteRecurring: (id) => del(`/api/recurring/${id}`),
+    executeRecurring: (id) => post(`/api/recurring/${id}/execute`),
+    toggleRecurring: (id) => post(`/api/recurring/${id}/toggle`),
+    skipRecurring: (id) => post(`/api/recurring/${id}/skip`),
+
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),
     /* 完成一次「账单周期对账」：落逐笔核对标记 + 建/更新本期对账记录（幂等） */

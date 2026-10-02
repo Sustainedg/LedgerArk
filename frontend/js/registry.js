@@ -27,6 +27,7 @@ import {
     setINSTS,
     setDEPRS,
     setINVESTMENT,
+    setRECURRING,
     setRECONS,
     setRECON_BOARD,
     setSTATS,
@@ -38,6 +39,7 @@ import { renderDashboard } from './views/dashboard.js';
 import { renderFx } from './views/fx.js';
 import { renderInstallments } from './views/installments.js';
 import { renderDepreciations } from './views/depreciations.js';
+import { renderRecurring } from './views/recurring.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
@@ -322,6 +324,12 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setDEPRS(await API.depreciations()),
     render: renderDepreciations,
+  },
+  recurring: {
+    guard: () => moduleEnabled('recurring'),
+    fallback: 'dashboard',
+    load: async () => setRECURRING(await API.recurring()),
+    render: renderRecurring,
   },
   ai_panel: {
     guard: () => moduleEnabled('ai_panel'),
