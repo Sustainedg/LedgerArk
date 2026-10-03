@@ -109,11 +109,12 @@
 | `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
 
 > ⚠️ `parse_date` 之前在 `routers/transactions.py`、`routers/journal.py`、
-> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**9 处调用**：
-> `transactions` 2 / `journal` 3 / `settings_stats` 4）。
-> 复核走 `tests/check_doc_counts.py`（它显式排除 `def` 与 import 行）；
-> **裸 `grep -rc "parse_date("` 会数到 10** —— 多出来的那 1 是 `deps.py` 里的
-> **定义行**（`def parse_date(value…` 自己带括号），不是调用点，别被它带走。
+> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**11 处调用**：
+> `transactions` 4 / `journal` 3 / `settings_stats` 4）。
+> 复核走 `tests/check_doc_counts.py`（它显式排除 `def` 与 import 行，且按
+> `line.count("parse_date(")` 数同一行里的多次调用）；
+> **裸 `grep -rc "parse_date("` 会数到 10** —— 它数的是**行**而非调用点，
+> 多出来的那 1 是 `deps.py` 里的**定义行**（`def parse_date(value…` 自己带括号），不是调用点，别被它带走。
 > **例外**：`services/ledger.py::_to_date(value, strict=False)` 只服务
 > `import_state` 的脏日期（宽松解析），不要拿它做接口入参校验。
 

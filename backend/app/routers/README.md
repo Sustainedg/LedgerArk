@@ -30,6 +30,7 @@
 | `transactions.py` | `router` | `/api/transactions` · transactions |
 | `installment.py` | `router` | `/api/installments` · installments（**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
 | `depreciation.py` | `router` | `/api/depreciations` · depreciations（**可关停** —— `config.yaml` 的 `modules.depreciation`） |
+| `recurring.py` | `router` | `/api/recurring` · recurring（**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
 | `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies` / `instrument_kinds`**（5 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies`、`/api/instrument-kinds` |
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
@@ -49,11 +50,11 @@
 
 ---
 
-## 接口总览（路径 81 条 / 操作 114 个）
+## 接口总览（路径 89 条 / 操作 125 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-09-30，实测 81 / 114**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-10-04，实测 89 / 125**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -78,25 +79,30 @@
 > `DELETE /api/ai_panel/panels/{id}/widget_pool`、
 > `DELETE /api/ai_panel/panels/{id}/widget_pool/{widget_id}`、
 > `POST /api/ai_panel/widget_data`。
+> 81 / 114 → 89 / 125 是**定期交易模块**：`recurring.py` 的 5 条路径 / 8 个操作
+> （`GET` + `POST /api/recurring`、`GET` / `PATCH` / `DELETE /api/recurring/{id}`、
+> `POST /api/recurring/{id}/pause`、`POST /api/recurring/{id}/resume`、
+> `POST /api/recurring/{id}/skip`）—— 排期引擎 + 后台调度器全量落地。
 > ⚠️ 这一节的路径名 2026-09-30 逐条对过 `routers/ai_panel.py` —— 旧版这里写的
 > `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
 > **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
-> ⚠️ **这两个数是「全模块开启态」**：**四个**可关停模块（投资 / 分期 / 折旧 / AI 分析）任一关停
-> 都会让对应路径从运行期路由表里整段摘掉。逐组合实测（2026-09-30）：
+> ⚠️ **这两个数是「全模块开启态」**：**五个**可关停模块（投资 / 分期 / 折旧 / 定期 / AI 分析）任一关停
+> 都会让对应路径从运行期路由表里整段摘掉。逐组合实测（2026-10-04）：
 >
 > | 关停 | 实测得到 |
 > | --- | --- |
-> | 投资（2 条路径 / 2 个操作） | 79 / 112 |
-> | 分期（5 条 / 8 个） | 76 / 106 |
-> | 折旧（4 条 / 7 个） | 77 / 107 |
-> | AI 分析（9 条 / 11 个） | 72 / 103 |
-> | **四个全关** | 61 / 86 |
+> | 投资（2 条路径 / 2 个操作） | 87 / 123 |
+> | 分期（5 条 / 8 个） | 84 / 117 |
+> | 折旧（4 条 / 7 个） | 85 / 118 |
+> | 定期（5 条 / 8 个） | 84 / 117 |
+> | AI 分析（9 条 / 11 个） | 80 / 114 |
+> | **五个全关** | 64 / 89 |
 >
 > 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 > 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（AI 面板落地之前），现在它只在
-> 「关掉 AI 分析」时出现 —— 在**总览位置**看到它就是漂移，别拿这张表把它解释过去。
+> 「关掉 AI 分析 + 定期」时出现 —— 在**总览位置**看到它就是漂移，别拿这张表把它解释过去。
 > 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
 > `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
@@ -242,6 +248,28 @@
 | PATCH / DELETE | `/api/depreciations/{id}` | 修改 / 删除（已计提流水保留） |
 | POST | `/api/depreciations/{id}/accrue` | 计提一期（入参 `{period}`） |
 | POST | `/api/depreciations/{id}/toggle` | 切换进行中 / 已提完 |
+
+### recurring · 定期交易（可关停）
+
+> 排期引擎 + 后台调度器全量落地。计划存 `recurring_plans` 表，每期到点自动生成一笔
+> 流水（类型由 `tx_type` 决定），生成后 `next_date` 按 `interval` 前推、`executed_count` +1。
+> `periods=0` 表示无限期；`status=done` 表示已跑完所有期数。调度器在 `main.py` 的
+> `lifespan` 里启动 / 关闭，模块关停时调度器内部会跳过执行（不报错、不生成流水）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/recurring` | 定期计划列表（含已执行次数 / 下次执行日 / 状态） |
+| GET | `/api/recurring/{id}` | 详情 |
+| POST | `/api/recurring` | 新增（201）：`tx_type`（expense/income/transfer）、`amount_minor`（每期固定金额）、`interval`（daily/weekly/monthly/yearly）、`next_date`、`periods`（0=无限期） |
+| PATCH | `/api/recurring/{id}` | 修改（改金额 / 间隔 / 下次执行日 / 期数） |
+| DELETE | `/api/recurring/{id}` | 删除计划（已生成的流水保留） |
+| POST | `/api/recurring/{id}/pause` | 暂停计划（`status` → `paused`，调度器跳过） |
+| POST | `/api/recurring/{id}/resume` | 恢复计划（`status` → `active`） |
+| POST | `/api/recurring/{id}/skip` | 跳过本期：`next_date` 前推一期、`executed_count` +1，但不生成流水 |
+
+> ⚠️ **关停时上面每一条路径都 404**（随 `modules.recurring` 一起从运行期路由表里摘掉）。
+> 关掉之后：侧栏没有入口、调度器不再执行任何计划，但**已存在的计划与已生成的流水原样保留**，
+> 重新启用后一切复原。
 
 ### reconciliations · 对账
 

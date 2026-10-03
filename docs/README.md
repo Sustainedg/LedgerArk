@@ -53,11 +53,12 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 模块 | 内容 |
 | --- | --- | --- |
-| [模块/README.md](模块/README.md) | — | 模块层总览：五个模块清单、关系图、三条硬约束、四道闸、接口口径对照 |
+| [模块/README.md](模块/README.md) | — | 模块层总览：六个模块清单、关系图、三条硬约束、四道闸、接口口径对照 |
 | [模块/个人记账模块.md](模块/个人记账模块.md) | `personal`（常驻） | 分类树与目录常量、统计聚合（含**两个口径与那条恒等式**）、账单周期对账（**三条口径**）、仪表盘 / 统计 / 流水读模型、对账写操作、播种防覆盖判据的演进 |
 | [模块/投资模块.md](模块/投资模块.md) | `investment` | **范围解析**（需求假设了不存在的属性 ⇒ 由买入流水派生归属、`any` 规则与披露）、**资金流分类表**（三条不报错但算错的坑）、**恒等式自校验**、三种收益率（XIRR 两个防御分支）、聚合接口与明细表子路径 |
 | [模块/分期模块.md](模块/分期模块.md) | `installment` | 三个专属写操作逐步实现、**「先下沉共用再各搬专属」的顺序**、共用部分归属清单、排期算法与尾期兜底、加域标签坑 |
 | [模块/折旧模块.md](模块/折旧模块.md) | `depreciation` | 与分期的**唯一差别在记账腿**（备抵科目）、计提一期七步、备抵科目骨架、摊销流水复用 `expense` 不新增交易类型 |
+| [模块/定期交易模块.md](模块/定期交易模块.md) | `recurring` | 排期引擎抽象（`ScheduleContext` 协议）、APScheduler 调度、三类计划（支出 / 收入 / 转账）、状态机与执行语义 |
 | [模块/AI分析面板模块.md](模块/AI分析面板模块.md) | `ai_panel` | 五步数据流、**协议+注入**（本模块存在的原因）、Widget 有限枚举与 JSON 容错、Prompt 模板、**出网代理策略踩坑记录**、组件 id 自愈与「点了没反应」判据 |
 
 ### 功能层文档（每层一个 README）
@@ -77,15 +78,16 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑩ 功能模块层 `modules/installment/` | [backend/app/modules/installment/README.md](../backend/app/modules/installment/README.md) |
 | ⑪ 功能模块层 `modules/depreciation/` | [backend/app/modules/depreciation/README.md](../backend/app/modules/depreciation/README.md) |
 | ⑫ 功能模块层 `modules/ai_panel/` | [backend/app/modules/ai_panel/README.md](../backend/app/modules/ai_panel/README.md) |
+| ⑬ 功能模块层 `modules/recurring/` | [backend/app/modules/recurring/README.md](../backend/app/modules/recurring/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 
-> ⑧–⑫ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
-> 东西（个人消费记账 / 投资 / 分期 / 折旧 / AI 分析），依赖方向严格单向 `modules/** → 核心六层`，
+> ⑧–⑬ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
+> 东西（个人消费记账 / 投资 / 分期 / 折旧 / 定期交易 / AI 分析），依赖方向严格单向 `modules/** → 核心六层`，
 > 且**模块之间两两不许横穿** —— 两条约束都由 `backend/setup.cfg` 的 import-linter 契约锁死，
 > 细节见 [`说明文档/模块化架构.md`](说明文档/架构/模块化架构.md) §六。
 >
 > `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完，并**各自有 README**
-> （模块层现共五份）：**专属**写操作各住自己的 `services/plans.py`，两家**共用**的计划 CRUD
+> （模块层现共六份，`recurring` 随定期交易模块一并补齐）：**专属**写操作各住自己的 `services/plans.py`，两家**共用**的计划 CRUD
 > 下沉在核心 `services/plans.py`（顺序必须是「先下沉共用、再各搬专属」）。路由位置与
 > 可关停开关见 [`模块化架构.md`](说明文档/架构/模块化架构.md) §7.4 / §7.5。
 
@@ -93,20 +95,19 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 ## 待开发（**尚未实施**，落地前请先回读）
 
-**当前 1 篇** —— 下面这篇是**部分实施**的规划稿：Phase 1–2 已落地，Phase 3–6 没有。
-想动手前先跑一遍它自己写明的判据（全后端 `recurring` 引用数应为 0）。
-
-| 文档 | 状态 | 内容 |
-| --- | --- | --- |
-| [待开发/定期交易模块设计.md](待开发/定期交易模块设计.md) | **部分实施**（v1.0 / 2026-10-02） | 新增 `recurring` 模块：按周期重复生成普通流水（房租 / 通勤 / 工资 / 定存转账）。与分期、折旧不同 —— 没有「总额」概念、不均摊、无进度概念。已落地：排期引擎加 `weekly`/`yearly` + `RecurringPlan` 表；**未落地**：仓储 / 服务 / 路由 / 调度器 ⇒ **表建了但永远为空，接口读不到** |
+**当前 0 篇** —— 本层最后一份规划稿（定期交易模块设计）已随功能落地迁至
+[`说明文档/专项设计/定期交易模块设计.md`](说明文档/专项设计/定期交易模块设计.md)，
+目录仅保留占位 README。
 
 > 这一层保留目录（配一份索引 README）而不是整层退役，是为了下面这些链接不断 ——
 > 将来有新规划稿时直接往里放，不用先改一圈索引。
 
-> 📌 **本层曾列过、现已删除的三篇**，别照着旧版本索引去找它们：
+> 📌 **本层曾列过、现已删除或迁出的文档**，别照着旧版本索引去找它们：
 > - `AI动态分析面板设计.md` —— 设计稿随功能一起落地，现行约定看
 >   [`模块/AI分析面板模块.md`](模块/AI分析面板模块.md) 与
 >   [backend/app/modules/ai_panel/README.md](../backend/app/modules/ai_panel/README.md)；
+> - `定期交易模块设计.md` —— 2026-10-02 随 Phase 1–6 全部落地**迁至专项设计层**，
+>   现行约定看 [`模块/定期交易模块.md`](模块/定期交易模块.md)；
 > - `存量数据迁移到多用户.md` —— 设计稿已删，但**「存量迁移尚未实施」这件事仍然成立**
 >   （老库 `NULL` 行对已登录用户不可见），结论见
 >   [业务模型/多用户.md](说明文档/业务模型/多用户.md)；
@@ -139,7 +140,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（70 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（72 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [frontend/README.md](README.md)。
 
 | 文档 | 内容 |
@@ -147,7 +148,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [../frontend/README.md](README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [说明文档/前端架构.md](说明文档/架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**254 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**251 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 

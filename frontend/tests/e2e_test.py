@@ -451,7 +451,7 @@ VIEWS = [
 #: 「模块管理」，于是用例看着绿、实际根本没测到「投资设置」那套 UI（投资设置现在
 #: 是模块卡片上的齿轮弹窗，见 §3d ⑤）。`profile` 才是还没被别的用例覆盖的真标签。
 TABS = ["profile", "appearance", "currency", "taxonomy", "storage", "modules",
-        "closing", "trash", "journal"]
+        "trash", "journal"]
 
 #: 「投资」取代了原来的「持仓」页 —— 侧栏里**不再**有「持仓」这一项。
 #: 少了这条断言，某天有人把 VIEWS 改回 positions，八个视图的循环照样全绿。
@@ -650,7 +650,7 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 9 项（设置已移出主菜单）", first["nav"] == 9, f"实际 {first['nav']}")
+            check("主菜单渲染出 10 项（设置已移出主菜单）", first["nav"] == 10, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」",
                   first["navBottom"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottom']} 项 / 「{first['navBottomLbl']}」")
@@ -668,10 +668,10 @@ async def run(args) -> None:
             # `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
             # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
             # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。
-            # 所以声明顺序的尾巴是 `… depreciations, stats, ai_panel_default`。
+            # 所以声明顺序的尾巴是 `… depreciations, recurring, stats, ai_panel_default`。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
-                                    "installments", "depreciations", "stats",
+                                    "installments", "depreciations", "recurring", "stats",
                                     "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))

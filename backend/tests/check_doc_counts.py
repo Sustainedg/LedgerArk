@@ -68,24 +68,24 @@
 
 | 事实 | 真值 | 由谁算出 | 出现过的旧值（已进 FORBIDDEN） |
 | --- | --- | --- | --- |
-| 前端 js 模块数 | **70** | `truth_js_modules`（`find js -name '*.js'`） | 58 / 54 / 52 / 51 / 44 / 42 / 69 |
-| 接口路径 / 操作数 | **81 / 114**（四个可关停模块**全开**） | `check_openapi()`（真起一个 app） | 72 / 103（= 关掉 ai_panel 的真值）、70 / 101、64 / 91、57 / 82、75 / 107 |
+| 前端 js 模块数 | **72** | `truth_js_modules`（`find js -name '*.js'`） | 70 / 58 / 54 / 52 / 51 / 44 / 42 / 69 / 56 |
+| 接口路径 / 操作数 | **89 / 125**（五个可关停模块**全开**） | `check_openapi()`（真起一个 app） | 81 / 114、72 / 103（= 关掉 ai_panel 的真值）、70 / 101、64 / 91、57 / 82、75 / 107 |
 | 后端冒烟断言数 | **971** | 跑 `tests/smoke_test.py` 自己数 | 969 / 962 / 944 / 935 / 853 / 861 / 845 / 799 / 739 / 672 |
-| 前端 e2e 断言数 | **254** | 跑 `frontend/tests/e2e_test.py` 自己数 | 253 / 251（文档写过）/ 241 / 183 / 165 / 126 / 227 / 211 |
-| CSS 行数 | **1670** | `truth_css_lines` | 1109 / 1051 / 862 / 1402 |
+| 前端 e2e 断言数 | **251** | 跑 `frontend/tests/e2e_test.py` 自己数 | 254 / 253 / 241 / 183 / 165 / 126 / 227 / 211 |
+| CSS 行数 | **1918** | `truth_css_lines` | 1670 / 1402 / 1109 / 1051 / 862 |
 | `get_singleton()` 调用点 | **34** | `truth_get_singleton` | 24 / 28 |
-| `VIEWS` 条目 / 一级菜单 / 设置标签 | **12 / 8 / 10** | `truth_views` / `truth_main_views` / `truth_settings_tabs` | 11 / 8 / 11、12 / 9 / 12 |
-| 数据表（架构图口径） | **18 张 = 15 模型 + 3 关联表** | `truth_tables` | 17 张 = 14 + 3 |
-| 动作表条目数 | **80** | `truth_actions` | 69 / 65 / 64 / 74 / 72 |
-| store 可变全局 / 容器 / setter | **28 / 8 / 26** | `truth_store_globals` / `_containers` / `_setters` | 22–26 / 7 / — |
-| 前端 `views/` 顶层文件数 | **11**（≠ `VIEWS` 的 12） | `truth_view_files("top")` | — |
-| 弹窗表单 `forms/` 文件数 | **6** | `truth_form_files` | 5 |
+| `VIEWS` 条目 / 一级菜单 / 设置标签 | **13 / 9 / 9** | `truth_views` / `truth_main_views` / `truth_settings_tabs` | 12 / 8 / 10、11 / 8 / 11、12 / 9 / 12 |
+| 数据表（架构图口径） | **20 张 = 16 模型 + 4 关联表** | `truth_tables` | 18 张 = 15 + 3、17 张 = 14 + 3 |
+| 动作表条目数 | **82** | `truth_actions` | 83 / 80 / 69 / 65 / 64 / 74 / 72 / 75 |
+| store 可变全局 / 容器 / setter | **29 / 8 / 27** | `truth_store_globals` / `_containers` / `_setters` | 28 / 8 / 26、22–26 / 7 / — |
+| 前端 `views/` 顶层文件数 | **12**（≠ `VIEWS` 的 13） | `truth_view_files("top")` | 11 |
+| 弹窗表单 `forms/` 文件数 | **7** | `truth_form_files` | 6 / 5 |
 
 三个**最容易互抄错**的数，含义不同，别互相推导：
-**① `VIEWS` 条目 12 个**（含 `hidden` 的 recon/account/ai_panel 与 `bottom` 的 settings）
-**② 一级菜单 8 个**（12 减掉那 4 个）
-**③ `views/` 顶层只有 11 个 `.js`**（`investment/`/`ai_panel/`/`settings/` 是子目录，
-里面的文件不在顶层 —— 但 12 个视图里确实有一半的实现在那些子目录里）。
+**① `VIEWS` 条目 13 个**（含 `hidden` 的 recon/account/ai_panel 与 `bottom` 的 settings）
+**② 一级菜单 9 个**（13 减掉那 4 个，`recurring` 进侧栏后 +1）
+**③ `views/` 顶层只有 12 个 `.js`**（`investment/`/`ai_panel/`/`settings/` 是子目录，
+里面的文件不在顶层 —— 但 13 个视图里确实有一半的实现在那些子目录里）。
 """
 from __future__ import annotations
 
@@ -355,25 +355,25 @@ def doc_single(rel: str, pattern: str, label: str):
 
 CHECKS = [
     # (标题, 期望值, 代码事实, 文档声明)
-    ("接口路径数", 81, None,
+    ("接口路径数", 89, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 114, None,
+    ("接口操作数", 125, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
     ("后端冒烟断言数", 971, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
-    ("前端 e2e 断言数", 254, None,
+    ("前端 e2e 断言数", 251, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
 
-    ("前端 js 模块数（frontend）", 70, truth_js_modules,
+    ("前端 js 模块数（frontend）", 72, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 70, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 72, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 70, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 72, truth_js_modules,
      doc_single("docs/说明文档/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 80, truth_actions,
+    ("动作表条目数（根 README）", 82, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 80, truth_actions,
+    ("动作表条目数（frontend）", 82, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
     # ---- tests/README.md 那段**散文式**的「当前值」列表 ----
@@ -383,11 +383,11 @@ CHECKS = [
     # 实测里面 **2 个数已经烂了**（动作表写 75、`get_singleton()` 写 23），
     # 正是「散文里的数字最危险」：它长得不像「声明」，像「举例」。
     # 下面把这 5 个数逐个钉住；改了那句话的写法就会报「命中 0 处」，提示人工核对。
-    ("动作表条目数（tests README 散文）", 80, truth_actions,
+    ("动作表条目数（tests README 散文）", 82, truth_actions,
      doc_single("backend/tests/README.md", r"动作表 (\d+)、", "tests README 动作表")),
     ("数据表数（tests README 散文）", 16, truth_tables,
      doc_single("backend/tests/README.md", r"表 (\d+)、仓储", "tests README 数据表")),
-    ("仓储数（tests README 散文）", 13, truth_repositories,
+    ("仓储数（tests README 散文）", 14, truth_repositories,
      doc_single("backend/tests/README.md", r"仓储 (\d+)、", "tests README 仓储数")),
     ("get_singleton 调用点（tests README 散文）", 34, truth_get_singleton,
      doc_single("backend/tests/README.md", r"`get_singleton\(\)` (\d+) 处",
@@ -396,7 +396,7 @@ CHECKS = [
     # `通过 N 项 / 失败 0 项` 那三处被钉住，这句没人管 —— 一并钉上。
     ("后端冒烟断言数（tests README 散文）", 971, None,
      doc_single("backend/tests/README.md", r"冒烟 (\d+)、", "tests README 散文冒烟数")),
-    ("parse_date 调用点（tests README 散文）", 9, truth_parse_date,
+    ("parse_date 调用点（tests README 散文）", 11, truth_parse_date,
      doc_single("backend/tests/README.md", r"`parse_date` (\d+) 处", "tests README parse_date")),
 
     # ---- tests/README.md 的**命令注释**里那个数 ----
@@ -404,27 +404,27 @@ CHECKS = [
     # 藏在代码块的注释里，**两轮复查都没人管**（09-19 那轮把它从 56/81 改成 64/91 就收了）。
     # 同一页第 17 行写着 75/107 是对的 —— 于是同一份文件里两个数互相矛盾而没人发现。
     # 教训：代码块注释里的数字，比正文里的更难被看见。
-    ("OpenAPI 路径数（tests README 命令注释）", 81, None,
+    ("OpenAPI 路径数（tests README 命令注释）", 89, None,
      doc_single("backend/tests/README.md", r"含 OpenAPI (\d+)/\d+", "tests README OpenAPI 路径")),
 
-    ("store 可变全局数", 28, truth_store_globals,
+    ("store 可变全局数", 29, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "可变全局数")),
     ("store 可变容器数", 8, truth_store_containers,
      doc_single("frontend/README.md", r"个可变全局 \+ (\d+) 个可变容器", "可变容器数")),
-    ("store setter 数", 26, truth_store_setters,
+    ("store setter 数", 27, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter\*\*", "setter 数")),
 
     ("数据表数", 16, truth_tables,
      doc_single("backend/app/db/README.md", r"\| (\d+) 张表 \+ 4 张关联表 \|", "db 表数")),
     ("方言能力位字段数", 6, truth_capability_fields,
      doc_single("backend/app/db/README.md", r"\*\*(\d+) 个字段，与 `dialects\.py`", "能力位字段数")),
-    ("仓储数", 13, truth_repositories,
+    ("仓储数", 14, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"(\d+) 个具体仓储", "仓储数")),
 
     ("get_singleton 调用点", 34, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"全项目 \*\*(\d+) 处调用\*\*",
                 "get_singleton 调用点")),
-    ("parse_date 调用点", 9, truth_parse_date,
+    ("parse_date 调用点", 11, truth_parse_date,
      doc_single("backend/app/core/README.md", r"（\*\*(\d+) 处调用\*\*",
                 "parse_date 调用点")),
 
@@ -439,22 +439,22 @@ CHECKS = [
     # ---- 根 README 与可视化架构图：同一批事实的第二、第三处抄写点 ----
     # 这两处以前完全没人管：根 README 一度同时写着 42 与 44 个模块，
     # 而 `前后端架构图.html` 抄了 12 处旧值且不在 `.md` 扫描范围内，所以烂得最久。
-    ("前端 js 模块数（根 README）", 70, truth_js_modules,
+    ("前端 js 模块数（根 README）", 72, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 191, truth_app_js_lines,
+    ("app.js 行数（根 README）", 197, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
-    ("接口路径数（根 README）", 81, None,
+    ("接口路径数（根 README）", 89, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
-    ("接口操作数（根 README）", 114, None,
+    ("接口操作数（根 README）", 125, None,
      doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
 
-    ("前端 js 模块数（架构图）", 70, truth_js_modules,
+    ("前端 js 模块数（架构图）", 72, truth_js_modules,
      doc_single("前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数")),
-    ("app.js 行数（架构图）", 191, truth_app_js_lines,
+    ("app.js 行数（架构图）", 197, truth_app_js_lines,
      doc_single("前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数")),
-    ("接口路径数（架构图）", 81, None,
+    ("接口路径数（架构图）", 89, None,
      doc_single("前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数")),
-    ("接口操作数（架构图）", 114, None,
+    ("接口操作数（架构图）", 125, None,
      doc_single("前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数")),
 
     # ---- 分层 / 目录数 ----
@@ -464,13 +464,13 @@ CHECKS = [
      doc_single("docs/说明文档/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
-    ("store 可变全局数（前端架构）", 28, truth_store_globals,
+    ("store 可变全局数（前端架构）", 29, truth_store_globals,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 8, truth_store_containers,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"\d+ 个可变全局 \+ (\d+) 个可变容器", "前端架构可变容器")),
-    ("store 可变全局数（前端架构 · 状态收口）", 28, truth_store_globals,
+    ("store 可变全局数（前端架构 · 状态收口）", 29, truth_store_globals,
      doc_single("docs/说明文档/架构/前端架构.md", r"(\d+) 个可变全局收在", "前端架构 store 收口")),
 
     # ---- 个人侧分类预设 ----
@@ -485,45 +485,45 @@ CHECKS = [
     # ==================================================================
 
     # ---- 视图数（VIEWS）----
-    ("视图数（PWA 文档）", 12, truth_views,
+    ("视图数（PWA 文档）", 13, truth_views,
      doc_single("docs/说明文档/部署运维/PWA 与离线策略.md",
                 r"把 (\d+) 个视图全静态引入", "PWA 视图数")),
-    ("视图数（架构图）", 12, truth_views,
+    ("视图数（架构图）", 13, truth_views,
      doc_single("前后端架构图.html",
                 r"一个视图一个文件（(\d+) 个", "架构图视图数")),
 
     # ---- 设置页标签数（SETTINGS_TABS；4 处抄写点）----
-    ("设置页标签数（frontend）", 10, truth_settings_tabs,
+    ("设置页标签数（frontend）", 9, truth_settings_tabs,
      doc_single("frontend/README.md",
                 r"个一级视图、(\d+) 个设置标签", "frontend 标签数")),
-    ("设置页标签数（前端架构）", 10, truth_settings_tabs,
+    ("设置页标签数（前端架构）", 9, truth_settings_tabs,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"\+ (\d+) 个设置标签", "前端架构标签数")),
-    ("设置页标签数（后端架构）", 10, truth_settings_tabs,
+    ("设置页标签数（后端架构）", 9, truth_settings_tabs,
      doc_single("docs/说明文档/架构/后端架构.md",
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
-    ("设置页标签数（架构图）", 10, truth_settings_tabs,
+    ("设置页标签数（架构图）", 9, truth_settings_tabs,
      doc_single("前后端架构图.html",
                 r"个页面、(\d+) 个设置标签", "架构图标签数")),
-    ("设置页标签数（根 README）", 10, truth_settings_tabs,
+    ("设置页标签数（根 README）", 9, truth_settings_tabs,
      doc_single("README.md", r"设置页 \*\*(\d+) 个标签", "根 README 标签数")),
-    ("设置页标签数（架构图 · 总述）", 10, truth_settings_tabs,
+    ("设置页标签数（架构图 · 总述）", 9, truth_settings_tabs,
      doc_single("前后端架构图.html", r"设置页 (\d+) 个标签", "架构图总述标签数")),
 
     # ---- 一级菜单数（VIEWS 里 `hidden` 与 `bottom` 之外的项）----
     # 2026-09-29 补。此前**只有** `truth_views`（VIEWS 长度 = 12）这一个断言，
     # 于是「一级菜单 8」（AI 面板落地前的值）在四处文档里活了下来 ——
     # 三个数差在语义上（视图 12 / 一级菜单 9 / 设置标签 12），必须分开钉。
-    ("一级菜单数（根 README）", 8, truth_main_views,
+    ("一级菜单数（根 README）", 9, truth_main_views,
      doc_single("README.md", r"侧栏 \*\*(\d+) 个一级菜单", "根 README 一级菜单")),
-    ("一级菜单数（后端架构）", 8, truth_main_views,
+    ("一级菜单数（后端架构）", 9, truth_main_views,
      doc_single("docs/说明文档/架构/后端架构.md",
                 r"\*\*前端有 (\d+) 个一级菜单", "后端架构一级菜单")),
-    ("一级菜单数（frontend README）", 8, truth_main_views,
+    ("一级菜单数（frontend README）", 9, truth_main_views,
      doc_single("frontend/README.md", r"（(\d+) 个主菜单", "frontend 主菜单数")),
-    ("一级菜单数（架构图）", 8, truth_main_views,
+    ("一级菜单数（架构图）", 9, truth_main_views,
      doc_single("前后端架构图.html", r"(\d+) 个一级菜单", "架构图一级菜单")),
-    ("一级菜单数（前端架构 · 目录树）", 8, truth_main_views,
+    ("一级菜单数（前端架构 · 目录树）", 9, truth_main_views,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"# 视图：一级菜单 (\d+) 个", "前端架构一级菜单")),
 
@@ -531,7 +531,7 @@ CHECKS = [
     # 2026-09-29 补。这几个数此前**一个都没进断言**，所以「views/ 少了 3 个文件」
     # 这种漂移只能靠人肉 `ls` 才发现。注意与 `truth_views()`（= VIEWS 条目数）
     # 是**不同的量**：12 个视图 ≠ 顶层 11 个 .js。
-    ("views 文件数（架构图）", 11, lambda: truth_view_files("top"),
+    ("views 文件数（架构图）", 12, lambda: truth_view_files("top"),
      doc_single("前后端架构图.html", r"顶层 (\d+) 个 \.js", "架构图 views 顶层文件数")),
     ("views/investment 文件数（架构图）", 9, lambda: truth_view_files("investment"),
      doc_single("前后端架构图.html", r"investment/ (\d+) ", "架构图 investment 文件数")),
@@ -541,9 +541,9 @@ CHECKS = [
      doc_single("前后端架构图.html", r"settings/ (\d+)；", "架构图 settings 文件数")),
     ("widgets 渲染器数（架构图）", 7, lambda: truth_view_files("ai_panel_widgets"),
      doc_single("前后端架构图.html", r"widgets/ (\d+) 个渲染器", "架构图 widgets 渲染器数")),
-    ("forms 文件数（架构图）", 6, truth_form_files,
+    ("forms 文件数（架构图）", 7, truth_form_files,
      doc_single("前后端架构图.html", r"弹窗表单（(\d+) 个）", "架构图 forms 文件数")),
-    ("forms 文件数（前端架构）", 6, truth_form_files,
+    ("forms 文件数（前端架构）", 7, truth_form_files,
      doc_single("docs/说明文档/架构/前端架构.md", r"# 模态表单（(\d+) 个）", "前端架构 forms 文件数")),
     ("settings 文件数（前端架构）", 11, lambda: truth_view_files("settings"),
      doc_single("docs/说明文档/架构/前端架构.md",
@@ -555,44 +555,44 @@ CHECKS = [
      doc_single("前后端架构图.html", r"张表（(\d+) 个模型 \+ 4 张关联表）", "架构图模型数")),
 
     # ---- 动作表条数：架构图里抄了 5 遍，逐个钉 ----
-    ("动作表条数（架构图 · 目录树）", 80, truth_actions,
+    ("动作表条数（架构图 · 目录树）", 82, truth_actions,
      doc_single("前后端架构图.html",
                 r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
-    ("动作表条数（架构图 · 层级说明）", 80, truth_actions,
+    ("动作表条数（架构图 · 层级说明）", 82, truth_actions,
      doc_single("前后端架构图.html",
                 r"actions 是 (\d+) 条按钮动作表", "架构图动作表 2")),
-    ("动作表条数（架构图 · 模块卡）", 80, truth_actions,
+    ("动作表条数（架构图 · 模块卡）", 82, truth_actions,
      doc_single("前后端架构图.html",
                 r'<span class="mod">(\d+) 条动作表</span>', "架构图动作表 3")),
-    ("动作表条数（架构图 · 表格）", 80, truth_actions,
+    ("动作表条数（架构图 · 表格）", 82, truth_actions,
      doc_single("前后端架构图.html",
                 r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
-    ("动作表条数（架构图 · e2e 段）", 80, truth_actions,
+    ("动作表条数（架构图 · e2e 段）", 82, truth_actions,
      doc_single("前后端架构图.html",
                 r"因为 (\d+) 个按钮光靠浏览器点不完", "架构图动作表 5")),
-    ("动作表条数（前端架构）", 80, truth_actions,
+    ("动作表条数（前端架构）", 82, truth_actions,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"动作注册表：(\d+) 条动作", "前端架构动作表")),
-    ("动作表条数（frontend 兜底句）", 80, truth_actions,
+    ("动作表条数（frontend 兜底句）", 82, truth_actions,
      doc_single("frontend/README.md",
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
     # ---- store 可变全局：架构图里的两个抄写点 ----
-    ("store 可变全局数（架构图 · 目录树）", 28, truth_store_globals,
+    ("store 可变全局数（架构图 · 目录树）", 29, truth_store_globals,
      doc_single("前后端架构图.html",
                 r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
-    ("store 可变全局数（架构图 · 状态卡）", 28, truth_store_globals,
+    ("store 可变全局数（架构图 · 状态卡）", 29, truth_store_globals,
      doc_single("前后端架构图.html",
                 r"(\d+) 个可变全局 \+ 8 个可变容器全部收在", "架构图全局 2")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有三个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 254, None,
+    ("前端 e2e 断言数（docs 索引）", 251, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 254, None,
+    ("前端 e2e 断言数（前端架构）", 251, None,
      doc_single("docs/说明文档/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
-    ("前端 e2e 断言数（架构图 · 目录树）", 254, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 251, None,
      doc_single("前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数 1")),
-    ("前端 e2e 断言数（架构图 · PWA 段）", 254, None,
+    ("前端 e2e 断言数（架构图 · PWA 段）", 251, None,
      doc_single("前后端架构图.html",
                 r'共 <span class="num">(\d+)</span> 项断言', "架构图 e2e 数 2")),
 
@@ -605,19 +605,19 @@ CHECKS = [
      doc_single("README.md", r"通过 (\d+) 项 / 失败 0 项", "根 README 冒烟数")),
     ("后端冒烟断言数（后端架构）", 971, None,
      doc_single("docs/说明文档/架构/后端架构.md", r"接口冒烟测试（(\d+) 项断言）", "后端架构冒烟数")),
-    ("前端 e2e 断言数（根 README）", 254, None,
+    ("前端 e2e 断言数（根 README）", 251, None,
      doc_single("README.md", r"（无头浏览器，(\d+) 项）", "根 README e2e 数")),
-    ("前端 js 模块数（PWA 与离线）", 70, truth_js_modules,
+    ("前端 js 模块数（PWA 与离线）", 72, truth_js_modules,
      doc_single("docs/说明文档/部署运维/PWA 与离线策略.md", r"不列全 (\d+) 个模块", "PWA 模块数")),
-    ("前端 js 模块数（架构图 · 前端标签）", 70, truth_js_modules,
+    ("前端 js 模块数（架构图 · 前端标签）", 72, truth_js_modules,
      doc_single("前后端架构图.html", r"前端 · (\d+) 模块", "架构图前端标签模块数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 70, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 72, truth_js_modules,
      doc_single("docs/说明文档/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ---- CSS 行数（2026-09-19 补上）：它此前是断言盲区，862 挂了很久 ----
-    ("CSS 行数（前端架构）", 1670, truth_css_lines,
+    ("CSS 行数（前端架构）", 1918, truth_css_lines,
      doc_single("docs/说明文档/架构/前端架构.md", r"\| (\d+) 行单文件", "前端架构 CSS 行数")),
 ]
 
@@ -799,24 +799,23 @@ FORBIDDEN = [
     # 上一轮 42/44/183/69/24 就是这么漏过去的。**按事实禁，不按文件禁。**
     # ------------------------------------------------------------------
     ("README.md",
-     r"零构建 · 54|54 个模块|→ 64 路径|/ 91 操作|设置页 \*\*9 个标签",
-     "旧模块数 54 / 旧接口计数 64-91 / 旧设置标签 9"),
-    ("frontend/README.md", r"共 54 个模块|、9 个设置标签",
-     "旧模块数 54 / 旧设置标签 9"),
+     r"零构建 · 54|54 个模块|→ 64 路径|/ 91 操作",
+     "旧模块数 54 / 旧接口计数 64-91"),
+    ("frontend/README.md", r"共 54 个模块",
+     "旧模块数 54"),
     ("docs/README.md", r"54 个模块", "旧模块数 54"),
     ("docs/说明文档/架构/前端架构.md",
-     r"共 54 个模块|= 54|设置页 9 个标签|\+ 9 个设置标签|862 行",
-     "旧模块数 54 / 旧设置标签 9 / 旧 CSS 行数 862"),
+     r"共 54 个模块|= 54|862 行",
+     "旧模块数 54 / 旧 CSS 行数 862"),
     ("docs/说明文档/部署运维/PWA 与离线策略.md",
      r"不列全 54 个模块|路径 5[89] 条|操作 8[34] 个",
      "旧模块数 54 / 旧接口计数 58-83 · 59-84"),
-    ("docs/说明文档/架构/后端架构.md", r"声明（现 9 个", "旧设置标签数 9"),
     ("backend/app/routers/README.md", r"路径 64 条|操作 91 个|实测 64 / 91",
      "旧接口计数 64/91"),
     ("前后端架构图.html",
      r"54 个 JS 模块|· 54 模块|54 个模块|64 接口路径|· 64 路径|64 路径 / 91 操作"
-     r"|>64<|>91<|9 个设置标签|设置页 9 个标签|settings/ 8 个",
-     "旧模块数 54 / 旧接口计数 64-91 / 旧设置标签 9 / 旧 settings 文件数 8"),
+     r"|>64<|>91<|settings/ 8 个",
+     "旧模块数 54 / 旧接口计数 64-91 / 旧 settings 文件数 8"),
 
     # ---- 多用户.md 的失效符号（2026-09-19 重写时清掉）----
     # 这一篇曾被放在「说明文档/（已实施）」层却含设计稿里的虚构符号，
@@ -949,19 +948,17 @@ FORBIDDEN = [
      "/ 旧 domain 行（把 personal 模块的 reconciliation 与 analytics 写进核心层）"),
 
     # ------------------------------------------------------------------
-    # 2026-09-30：e2e 断言数 **251 → 253**。
-    # 增的是 §3d ⑤「投资设置改从模块齿轮弹窗进」与 ⑤b「弹窗提交后必须自己重画」
-    # 两条断言（同时把设置标签循环里失效的 `investment` 换回真标签 `profile`，
-    # 条数不变）。`251` 是**上一轮的真值**，从没进过禁令，所以改口径后它会在
-    # 6 个抄写点悄悄留下来 —— 按文件逐个禁「251 + 量词」的词组，别禁裸数字
-    # （裸 `251` 在任何文档里都可能是行号 / 金额）。
+    # 2026-10-04：e2e 断言数 **254 → 251**。
+    # 减的是 closing 标签移除（设置标签 10→9，循环少 1 项）+ 主菜单 9→10（+1 项）
+    # + recurring 默认顺序校验。254 是上一轮的真值，按文件禁「254 + 量词」的词组。
+    # （原 251 禁令已移除——251 现在是正确值。）
     # ------------------------------------------------------------------
-    ("frontend/README.md", r"通过 251 项", "旧 e2e 251（真值 253）"),
-    ("docs/README.md", r"251 项断言", "旧 e2e 251（真值 253）"),
-    ("docs/说明文档/架构/前端架构.md", r"251 项断言", "旧 e2e 251（真值 253）"),
-    ("前后端架构图.html", r"251 项断言", "旧 e2e 251（真值 253）"),
-    ("README.md", r"无头浏览器，251|251 项", "旧 e2e 251（真值 253）"),
-    ("backend/tests/README.md", r"前端 251", "旧 e2e 251（真值 253）"),
+    ("frontend/README.md", r"通过 254 项", "旧 e2e 254（真值 251）"),
+    ("docs/README.md", r"254 项断言", "旧 e2e 254（真值 251）"),
+    ("docs/说明文档/架构/前端架构.md", r"254 项断言", "旧 e2e 254（真值 251）"),
+    ("前后端架构图.html", r"254 项断言", "旧 e2e 254（真值 251）"),
+    ("README.md", r"无头浏览器，254|254 项|前端 254 断言", "旧 e2e 254（真值 251）"),
+    ("backend/tests/README.md", r"前端 254", "旧 e2e 254（真值 251）"),
 
     # ------------------------------------------------------------------
     # 2026-10-01：e2e 断言数 **253 → 254**。
@@ -1036,19 +1033,19 @@ FORBIDDEN = [
     # ------------------------------------------------------------------
     ("README.md",
      r"零构建 · 69|69 个模块|→ 75 路径|/ 107 操作|app\.js\s+入口（189"
-     r"|设置页 \*\*12 个标签|侧栏 \*\*9 个一级菜单",
-     "旧前端模块 69 / 旧接口 75-107 / 旧 app.js 189 / 旧设置标签 12 / 旧一级菜单 9"),
+     r"|设置页 \*\*12 个标签",
+     "旧前端模块 69 / 旧接口 75-107 / 旧 app.js 189 / 旧设置标签 12"),
     ("frontend/README.md",
-     r"共 69 个模块|（9 个主菜单|12 个设置标签",
-     "旧前端模块 69 / 旧主菜单 9 / 旧设置标签 12"),
+     r"共 69 个模块|12 个设置标签",
+     "旧前端模块 69 / 旧设置标签 12"),
     ("docs/README.md", r"（69 个模块", "旧前端模块 69"),
     ("docs/说明文档/架构/前端架构.md",
-     r"共 69 个模块|wc -l` = 69|1402 行|12 个设置标签|一级菜单 9 个"
+     r"共 69 个模块|wc -l` = 69|1402 行|12 个设置标签"
      r"|ai_panel/\s+# AI 面板：index / chat / grid（3 个）",
-     "旧前端模块 69 / 旧 CSS 1402 / 旧设置标签 12 / 旧一级菜单 9 / 旧 ai_panel 文件数 3"),
+     "旧前端模块 69 / 旧 CSS 1402 / 旧设置标签 12 / 旧 ai_panel 文件数 3"),
     ("docs/说明文档/架构/后端架构.md",
-     r"`SETTINGS_TABS` 声明（现 12|前端有 9 个一级菜单",
-     "旧设置标签 12 / 旧一级菜单 9"),
+     r"`SETTINGS_TABS` 声明（现 12",
+     "旧设置标签 12"),
     ("docs/说明文档/部署运维/PWA 与离线策略.md",
      r"不列全 69 个模块", "旧前端模块 69"),
     ("backend/app/routers/README.md",
@@ -1061,9 +1058,9 @@ FORBIDDEN = [
      "旧 get_singleton 28 / 旧 OpenAPI 75"),
     ("前后端架构图.html",
      r"69 个 JS 模块|· 69 模块|75 接口路径|75 路径 / 107 操作|107 操作"
-     r"|189 行|1402 行|12 个设置标签|9 个一级菜单|ai_panel/ 3",
+     r"|189 行|1402 行|12 个设置标签|ai_panel/ 3",
      "旧前端模块 69 / 旧接口 75-107 / 旧 app.js 189 / 旧 CSS 1402 "
-     "/ 旧设置标签 12 / 旧一级菜单 9 / 旧 ai_panel 文件数 3"),
+     "/ 旧设置标签 12 / 旧 ai_panel 文件数 3"),
 
     # ------------------------------------------------------------------
     # 2026-09-30 第四轮：补 §19「AI 面板数据源」冒烟（+9 条）⇒ 935 → 944，
@@ -1099,6 +1096,19 @@ FORBIDDEN = [
     ("docs/说明文档/架构/后端架构.md",
      r"接口冒烟测试（(935|944|962|969)",
      "旧冒烟总数 935 / 944 / 962 / 969（真值 971）"),
+
+    # ------------------------------------------------------------------
+    # 2026-10-04：动作表条目数 **83 → 82**。
+    # 减的是 `new-tx`（dead code：app.js 直接 bind `#btn-quick-add` 调 openTxForm()，
+    # 不走 actions.js 派发）。83 是上一轮的真值，按文件禁「83 + 动作表量词」的词组。
+    # ------------------------------------------------------------------
+    ("README.md", r"动作表（83 条）", "旧动作表 83（真值 82）"),
+    ("frontend/README.md", r"处理函数（83 条）|点不到全部 83", "旧动作表 83（真值 82）"),
+    ("backend/tests/README.md", r"动作表 83、", "旧动作表 83（真值 82）"),
+    ("docs/说明文档/架构/前端架构.md", r"动作注册表：83|83 个分支/83 条动作", "旧动作表 83（真值 82）"),
+    ("前后端架构图.html",
+     r"处理函数（83 条）|83 条按钮动作表|83 条动作表|一张 83 条|83 个按钮光靠",
+     "旧动作表 83（真值 82）"),
 ]
 
 
@@ -1107,10 +1117,10 @@ def check_openapi() -> None:
 
     🚨 **必须把模块开关钉成「全开」**。路由是**启动期**按 `config.yaml` 的
     `modules:` 段注册的，所以这个数字会跟着本地配置漂：`ai_panel: false` 时
-    实测就变成 72 / 103，而文档写的是一份全开的账本（81 / 114）——
+    实测就变成 83 / 116，而文档写的是一份全开的账本（89 / 125）——
     于是「文档计数」会因为**某次 e2e / 冒烟演练把开关留在关位**而莫名其妙地红，
     表现和「真的漂了计数」一模一样。环境变量优先级高于配置文件，
-    用 `LEDGER_MODULES_*` 把 4 个模块显式钉住，这个断言才只反映代码事实。
+    用 `LEDGER_MODULES_*` 把 5 个模块显式钉住，这个断言才只反映代码事实。
 
     （模块名单来自 `core/config.py::MODULES`；加了新模块要同步这里。）
     """
@@ -1125,6 +1135,7 @@ def check_openapi() -> None:
             LEDGER_MODULES_AI_PANEL="true",
             LEDGER_MODULES_INSTALLMENT="true",
             LEDGER_MODULES_DEPRECIATION="true",
+            LEDGER_MODULES_RECURRING="true",
         )
         code = (
             "from app.main import app\n"
@@ -1148,8 +1159,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 81, f"实测 {paths}，文档写 81")
-    check("OpenAPI 操作数", ops == 114, f"实测 {ops}，文档写 114")
+    check("OpenAPI 路径数", paths == 89, f"实测 {paths}，文档写 89")
+    check("OpenAPI 操作数", ops == 125, f"实测 {ops}，文档写 125")
 
 
 def check_forbidden() -> None:

@@ -171,7 +171,7 @@ function buildActions(act, id, a, guard, wallpaperPatch) {
     return;
     },
     /* ---------- 流水 ---------- */
-    'new-tx': async () => openTxForm(),
+
     'edit-tx': async () => openTxForm(id),
     'del-tx': async () => {
     if (!confirm('确定删除该交易？删除后可在「回收站」中恢复。')) return;

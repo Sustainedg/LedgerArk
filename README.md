@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 70 模块 | SQLite ⇄ PostgreSQL | 后端 971 + 前端 254 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 72 模块 | SQLite ⇄ PostgreSQL | 后端 971 + 前端 251 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 70 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 72 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -126,15 +126,16 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 📊 | **统计分析** | 收支趋势、分类占比、净资产曲线 |
 | 🔒 | **月末结账** | 封存账期防止回溯修改，损益自动结转 |
 | 🤖 | **AI 动态分析面板** | 自然语言生成数据分析组件，支持多面板、Chart.js 图表、可关停模块 |
+| 🔁 | **定期交易** | 按周期自动生成流水（房租 / 通勤 / 工资）：排期引擎 + APScheduler 调度，可关停模块 |
 | 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **8 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧** / 统计）+ 底部独立一组「设置」
-（拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **10 个标签**。
+侧栏 **9 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易** / 统计）+ 底部独立一组「设置」
+（拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **9 个标签**。
 > 「投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
 > 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
-> 「投资」「分期」「折旧」「AI 分析」四个都是**可关停模块**（设置页「模块管理」热切换，
+> 「投资」「分期」「折旧」「定期交易」「AI 分析」五个都是**可关停模块**（设置页「模块管理」热切换，
 > 或改 `config.yaml` 的 `modules:` 段），关停时四道闸同时落。
 > **AI 分析**的侧栏入口是**动态生成**的（支持多面板），不在固定菜单里。
 > 投资设置支持**涨跌颜色**切换（红涨/绿涨，适配中外市场惯例）。
@@ -148,18 +149,19 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 81 路径 / 114 操作
+│   │   ├── routers/        HTTP 边界        → 89 路径 / 125 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
 │   │   ├── db/             引擎 · 方言 · ORM 模型
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/        功能模块层（常驻 + 四个可关停模块）
+│   │   └── modules/        功能模块层（常驻 + 五个可关停模块）
 │   │       ├── personal/   个人记账（对账 / 统计 / 分类树）
 │   │       ├── investment/ 投资（可关停）
 │   │       ├── installment/  分期（可关停；专属写操作 + README）
 │   │       ├── depreciation/ 折旧（可关停；同上）
+│   │       ├── recurring/   定期交易（可关停；排期 + 调度器）
 │   │       └── ai_panel/   AI 动态分析面板（可关停）
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
@@ -171,11 +173,11 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 70 个模块，按 core / ui / views / forms 分层
-│   │   ├── app.js          入口（191 行）
-│   │   ├── actions.js      动作表（80 条）
+│   ├── js/                 72 个模块，按 core / ui / views / forms 分层
+│   │   ├── app.js          入口（197 行）
+│   │   ├── actions.js      动作表（82 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，254 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，251 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 说明文档/            已实施：架构 / 模型说明
@@ -213,7 +215,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 971 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 失败
+python frontend/tests/e2e_test.py                        # 预期：251 项 / 0 失败
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -276,10 +278,10 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 | `docs/说明文档/业务模型/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/说明文档/专项设计/分期与折旧重构设计.md` | 分期 / 折旧两个**可关停模块**的由来与落点（**已实施**，设计稿文体） |
-| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；**当前 1 篇**：`定期交易模块设计.md`） |
+| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；**当前 0 篇** —— 定期交易设计已落地并迁至 `说明文档/专项设计/`） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `ai_panel`） |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel`） |
 
 ---
 
