@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 70 模块 | SQLite ⇄ PostgreSQL | 后端 969 + 前端 254 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 70 模块 | SQLite ⇄ PostgreSQL | 后端 971 + 前端 254 断言 |
 
 <br>
 
@@ -164,7 +164,7 @@ LedgerArk/
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（969 断言）
+│   └── tests/              接口级冒烟测试（971 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
@@ -210,7 +210,7 @@ LedgerArk/
 ```bash
 # 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-python tests/smoke_test.py                               # 预期：通过 969 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 971 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
 python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 失败
@@ -226,8 +226,8 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **969**；
-> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **953**（`envLock` 接管时配置文件改不动，
+> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **971**；
+> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **955**（`envLock` 接管时配置文件改不动，
 > §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
 > 两种都是「全绿」，数字不同是**跑法**不同，不是回归。
 

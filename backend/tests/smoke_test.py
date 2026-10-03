@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import calendar
+import io
 import json
 import os
 import pathlib
@@ -36,6 +37,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+import zipfile
 
 #: 仓库内的后端目录（本文件位于 backend/tests/）
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -303,6 +306,61 @@ def _raw(method: str, path: str, body=None, auth: bool = True):
     except json.JSONDecodeError:
         parsed = payload
     return status, parsed
+
+
+def _export_zip():
+    """取导出包（zip 二进制）。
+
+    🚨 **不能用 ``call()``**：它按 JSON 解析响应，而备份自「改为 zip 压缩包」之后
+    返回的是二进制 —— ``json.loads`` 失败会把响应降级成 ``str``，于是后面所有
+    ``.get(...)`` 都炸成 ``AttributeError``，把「测试没跟上格式变更」伪装成
+    「接口坏了」（实测就是这么误导的）。取包 / 读包内成员统一走这两个辅助。
+    """
+    req = urllib.request.Request(
+        BASE + "/api/state/export", method="GET",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    with _OPENER.open(req, timeout=60) as resp:
+        return resp.status, resp.read()
+
+
+def _zip_json(zip_bytes: bytes, name: str):
+    """从导出包里取出某个成员并按 JSON 解析。"""
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        return json.loads(zf.read(name))
+
+
+def _upload(path: str, data: bytes, filename: str, field: str = "file"):
+    """multipart/form-data 上传单个文件，返回 ``(status, parsed)``。
+
+    导入接口收的是 ``UploadFile``，旧写法把 zip 当 JSON body 发出去只会拿到 422。
+    """
+    boundary = "----smoke" + uuid.uuid4().hex
+    body = b"".join([
+        f"--{boundary}\r\n".encode(),
+        f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'.encode(),
+        b"Content-Type: application/zip\r\n\r\n",
+        data,
+        f"\r\n--{boundary}--\r\n".encode(),
+    ])
+    req = urllib.request.Request(
+        BASE + path, data=body, method="POST",
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Authorization": f"Bearer {TOKEN}",
+        },
+    )
+    try:
+        with _OPENER.open(req, timeout=60) as resp:
+            status, payload = resp.status, resp.read().decode()
+    except urllib.error.HTTPError as exc:
+        status, payload = exc.code, exc.read().decode()
+    except Exception as exc:  # noqa: BLE001
+        return None, str(exc)
+    try:
+        return status, json.loads(payload)
+    except json.JSONDecodeError:
+        return status, payload
 
 
 def _auth() -> dict:
@@ -2676,14 +2734,41 @@ else:
 # ==================================================================
 section("13. 导出 / 导入")
 # ==================================================================
-_, exported = call("GET", "/api/state/export", expect=200)
-check("导出含格式标记", exported.get("format") == "ledger-json")
-exported_tx = len(exported.get("transactions", []))
+# 账户数要比「导入前后是否一致」，**必须用同一个口径**：导出包的 accounts.json 走
+# `build_state(with_holdings=True)`，含持仓影子科目；而 /api/state 只下发资金账户。
+# 拿导出的账户数直接去比导入后的 /api/state，会稳定地差出一批持仓科目
+# （实测 80 vs 68）—— 那是口径差，不是数据丢失。基准统一取导入前的 /api/state。
+_pre_accounts = len(call("GET", "/api/state", expect=200)[1]["accounts"])
+
+# 🚨 **备份已经是 zip 压缩包**（``services/backup.py``，format=``ledger-zip``），
+#    不再是旧的单 JSON：导出返回二进制、导入收 multipart 上传。
+#    所以这一段既不能用 ``call()`` 取包（二进制会被降级成 str），
+#    也不能把包当 JSON body 发回去（只会拿到 422）。
+_zip_status, zip_bytes = _export_zip()
+check("导出返回 zip 压缩包", _zip_status == 200 and zip_bytes[:4] == b"PK\x03\x04",
+      f"status={_zip_status} magic={zip_bytes[:4]!r}")
+manifest = _zip_json(zip_bytes, "manifest.json")
+check("备份格式标记为 ledger-zip", manifest.get("format") == "ledger-zip",
+      str(manifest.get("format")))
+with zipfile.ZipFile(io.BytesIO(zip_bytes)) as _zf:
+    _members = set(_zf.namelist())
+    _tx_lines = [ln for ln in _zf.read("transactions.jsonl").decode("utf-8").splitlines()
+                 if ln.strip()]
+exported_accounts = (_zip_json(zip_bytes, "accounts.json").get("accounts") or [])
+backup_config = _zip_json(zip_bytes, "config.json")
+check("包内含清单承诺的成员",
+      {"manifest.json", "config.json", "accounts.json",
+       "transactions.jsonl", "reconciliations.json"} <= _members,
+      str(sorted(_members)))
+check("包内每个成员都带校验和（导入时会逐个核对）",
+      all("checksum" in v for v in (manifest.get("files") or {}).values()),
+      str(sorted((manifest.get("files") or {}).keys())))
 check("导出含标的类型目录（不导出的话，导入后股票 / 基金全退化成现金）",
-      isinstance(exported.get("instrumentKinds"), list)
-      and {"bond", "fund", "stock", "future"} <= {k["code"] for k in exported["instrumentKinds"]},
-      str(exported.get("instrumentKinds")))
-print(f"  导出 {len(exported.get('accounts', []))} 账户 / {exported_tx} 流水")
+      isinstance(backup_config.get("instrumentKinds"), list)
+      and {"bond", "fund", "stock", "future"} <= {k["code"] for k in backup_config["instrumentKinds"]},
+      str(backup_config.get("instrumentKinds")))
+exported_tx = len(_tx_lines)
+print(f"  导出 {len(exported_accounts)} 账户 / {exported_tx} 流水 · zip {len(zip_bytes)} 字节")
 
 # 造一个「导出之后才出现的类型」：整库覆盖导入时必须被清掉。
 # 不清的话它会残留下来 —— 上一份账本的自定义类型与刚导进来的币种对不上，
@@ -2691,13 +2776,16 @@ print(f"  导出 {len(exported.get('accounts', []))} 账户 / {exported_tx} 流�
 call("POST", "/api/instrument-kinds", {"code": "stale", "name": "导出后才建的", "sort": 99},
      expect=201)
 
-_, imported = call("POST", "/api/state/import", exported, expect=200)
+_imp_status, imported = _upload("/api/state/import", zip_bytes, "ledger-backup.zip")
+check("导入成功", _imp_status == 200 and imported.get("imported") is True,
+      f"status={_imp_status} body={str(imported)[:140]}")
 check("导入成功", imported.get("imported") is True)
 _, after = call("GET", "/api/state", expect=200)
 check("导入后流水数量一致",
       len(after["transactions"]) == exported_tx,
       f"{len(after['transactions'])} vs {exported_tx}")
-check("导入后账户数量一致", len(after["accounts"]) == len(exported["accounts"]))
+check("导入后账户数量一致", len(after["accounts"]) == _pre_accounts,
+      f"{len(after['accounts'])} vs 导入前 {_pre_accounts}")
 _, after_kinds = call("GET", "/api/instrument-kinds", expect=200)
 check("导入后目录与备份一致（导出后才建的类型被清掉，而不是残留）",
       "stale" not in {k["code"] for k in after_kinds},
@@ -2850,13 +2938,14 @@ check("confirm=false 同样被拒", True)
 #    后果不是报错，而是 §16 的「切换驱动真写盘」整段被静默跳过、§17 的
 #    「配置文件真被改写」也走 else 分支 —— 一屏绿灯，核心断言一条没跑。
 #
-# 📌 两个数（969 / 953）的来历，别混：
-#    · **默认自起**：969。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
+# 📌 两个数（971 / 955）的来历，别混：
+#    · **默认自起**：971。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
 #      2026-09-30 先后补了 §19「AI 面板数据源」+9 条（935 → 944）、
 #      §10b「折旧计划」/ §10 的分类兜底与系统标签（944 → 962，含 `call(expect=)`
 #      自带的状态码断言），以及 §10b 的**四个跨端点 `require_plan_kind` 方向** +
-#      「分期列表只含分期计划」（962 → 969）。
-#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：953。
+#      「分期列表只含分期计划」（962 → 969），以及 2026-10-03 §13「导出 / 导入」
+#      跟上备份改 zip 的新契约（导出取二进制、导入走 multipart）⇒ 969 → 971。
+#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：955。
 #      这 16 条**本来就该跳过** —— 环境变量接管时配置文件改不动，硬跑会去改真实 config.yaml。
 #    两者差 16 不是巧合：跳的是同一段（§16 的写盘块 + §17 的 2 条）。**以自己实测的数为准。**
 cfg_path = str(dbinfo.get("configPath", ""))
@@ -2917,8 +3006,10 @@ _, pre_trash = call("GET", "/api/transactions/trash", expect=200)
 tx_all_before = tx_before + int((pre_trash or {}).get("total") or 0)
 # 预期账户数要按**含持仓科目**的那份快照算：清库会把持仓科目一并删掉，
 # 而 /api/state 是不下发持仓科目的（账户页只列资金账户）—— 拿它当基准会少算。
-_, pre_export = call("GET", "/api/state/export", expect=200)
-real_before = len([a for a in pre_export["accounts"] if not a.get("isSystem")])
+# 这份快照只能从导出包里取（zip 内的 accounts.json 含持仓科目）。
+_, pre_zip = _export_zip()
+real_before = len([a for a in (_zip_json(pre_zip, "accounts.json").get("accounts") or [])
+                   if not a.get("isSystem")])
 _, purged = call("POST", "/api/db/purge", {"confirm": True}, expect=200)
 check("清库成功", purged.get("purged") is True)
 removed = purged.get("removed") or {}

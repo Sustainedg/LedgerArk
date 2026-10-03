@@ -103,7 +103,7 @@ backend/
 ├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
 │                          #   功能模块之间不得互相 import）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（969 项断言；默认自起临时实例）
+    └── smoke_test.py      # 接口冒烟测试（971 项断言；默认自起临时实例）
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
@@ -120,7 +120,7 @@ backend/
 
 ```bash
 cd backend
-python tests/smoke_test.py                # 预期：通过 969 项 / 失败 0 项
+python tests/smoke_test.py                # 预期：通过 971 项 / 失败 0 项
 python tests/smoke_test.py --keep         # 想留着临时目录排查时加它
 python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已在跑的服务
 ```
@@ -136,8 +136,8 @@ python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已�
 > 早先那条「判据是 `"tmp" in configPath`、所以目录名要带小写 `tmp`」的说法已废弃 ——
 > 系统临时目录是 `...\Temp\...`，`temp` 里并没有 `tmp`，真临时库也会被误拒。
 
-> **总数随「起服务的方式」变**（差 16 条）：默认自起 = **969**；附加到一个用
-> `LEDGER_DB_URL` 起的服务 = **953**（`envLock` 接管时配置文件改不动，§16「切换驱动
+> **总数随「起服务的方式」变**（差 16 条）：默认自起 = **971**；附加到一个用
+> `LEDGER_DB_URL` 起的服务 = **955**（`envLock` 接管时配置文件改不动，§16「切换驱动
 > 真写盘」与 §17 的两条「配置文件真被改写」会跳过）。两种都全绿，
 > 数字不同是**跑法**不同，不是回归。
 
