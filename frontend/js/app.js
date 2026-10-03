@@ -68,7 +68,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   /* JSON 导入与壁纸上传 */
-  document.addEventListener('change', e => {
+  document.addEventListener('change', async e => {
     const t = e.target;
     if (!(t instanceof HTMLInputElement)) return;
     if (t.type !== 'file' || !t.dataset.act) return;
