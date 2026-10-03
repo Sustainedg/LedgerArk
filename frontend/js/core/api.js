@@ -226,6 +226,23 @@ export const API = (() => {
     restoreTransactions: (body) => post('/api/transactions/batch-restore', body),
     /* 彻底删除，不可恢复；传 { ids } 或 { all: true } */
     purgeTransactions: (body) => post('/api/transactions/batch-purge', body),
+    /* 导出流水（format=json|csv），返回 Blob */
+    exportTransactions: async (params) => {
+      const token = getToken();
+      const init = { headers: { 'Accept': 'application/json' } };
+      if (token) init.headers['Authorization'] = `Bearer ${token}`;
+      const resp = await fetch(BASE + '/api/transactions/export' + qs(params), init);
+      if (!resp.ok) {
+        const text = await resp.text();
+        let detail = text;
+        try { detail = JSON.parse(text).detail || text; } catch {}
+        throw new ApiError(detail, resp.status, '/api/transactions/export');
+      }
+      return resp.blob();
+    },
+    /* 导入流水（format=json|csv），传 { items: [...] } */
+    importTransactions: (body, format = 'json') =>
+      post(`/api/transactions/import?format=${format}`, body),
 
     /* ---------- 分组 / 标签 / 对象 / 币种 ---------- */
     groups: () => get('/api/groups'),

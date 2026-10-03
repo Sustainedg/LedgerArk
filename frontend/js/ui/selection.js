@@ -45,7 +45,7 @@ export const selSet = scope => SEL_SETS[scope] || TX_SEL;
 export function selBarHTML(scope, allLabel) {
   const n = selSet(scope).size;
   const isTx = scope === 'tx';
-  return `<div class="selbar" data-selbar="${scope}">
+  return `<div class="selbar" data-selbar="${scope}" style="${n === 0 ? 'display:none' : ''}">
     <label class="chk"><input type="checkbox" data-sel-all="${scope}"> ${escapeHtml(allLabel)}</label>
     <span class="muted small">已选 <strong data-sel-count="${scope}">${n}</strong> 笔</span>
     <div class="row" style="gap:6px;margin-left:auto">
@@ -63,6 +63,8 @@ export function syncSelUi(scope) {
   const ids = PAGE_IDS[scope] || [];
   const bar = document.querySelector(`[data-selbar="${scope}"]`);
   if (!bar) return;
+
+  bar.style.display = sel.size > 0 ? '' : 'none';
 
   bar.querySelectorAll(`[data-sel-count="${scope}"]`).forEach(el => { el.textContent = sel.size; });
   bar.querySelectorAll('[data-needs-sel]').forEach(b => { b.disabled = sel.size === 0; });

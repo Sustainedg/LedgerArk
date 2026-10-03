@@ -19,7 +19,7 @@ import { catOptHTML, optAccounts, optParties } from '../ui/form-controls.js';
 import { selBarHTML, syncSelUi } from '../ui/selection.js';
 import { txRow } from '../ui/tx-common.js';
 
-export const TX_PAGE_SIZE = 50;
+export const TX_PAGE_SIZE = 20;
 
 export function txQuery() {
   return {
@@ -29,7 +29,7 @@ export function txQuery() {
   };
 }
 
-/** 只含筛选条件的请求体，供「删除筛选结果」复用同一套条件（不带分页）。 */
+/** 只含筛选条件的请求体，供导出复用同一套条件（不带分页）。 */
 
 export function txFilterBody() {
   return {
@@ -45,25 +45,30 @@ export function txFilterBody() {
   };
 }
 
+function hasActiveFilter() {
+  return !!(TX_FILTER.type || TX_FILTER.accountId || TX_FILTER.currency ||
+    TX_FILTER.partyId || TX_FILTER.category || TX_FILTER.q ||
+    TX_FILTER.from || TX_FILTER.to || TX_FILTER.tagIds.length);
+}
+
 export function renderTx(view) {
   TX_SEL.clear();
-  // 已结账的期间是封存的：这些月份连新增都会被后端 400 顶回来，
-  // 与其等用户填完表再报错，不如在列表顶上先说清楚。
-  const closed = (DB.closedPeriods || []);
-  const lockHint = closed.length
-    ? `<div class="badge warn" style="font-size:12px;padding:6px 10px;margin-bottom:12px">
-         <span>🔒</span> ${closed.length} 个期间已结账（${closed.slice(-3).map(escapeHtml).join('、')}${closed.length > 3 ? ' 等' : ''}），
-         这些月份的流水已锁定，需改动请先反结账
-         <button class="btn sm" style="margin-left:8px" data-act="goto-closing">去月末结账</button>
-       </div>`
-    : '';
   view.innerHTML = `
-    ${lockHint}
-    <div class="between" style="margin-bottom:14px">
-      <div class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围筛选。</div>
-      <button class="btn primary" data-act="new-tx">记一笔</button>
+    <div class="between" style="margin-bottom:10px">
+      <div class="row" style="gap:8px;align-items:center">
+        <button class="btn sm" id="flt-toggle">筛选 ▸</button>
+        <span class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围筛选。</span>
+      </div>
+      <div class="row" style="gap:6px">
+        <select class="select sm" id="tx-export-fmt" style="width:auto">
+          <option value="json">JSON</option>
+          <option value="csv">CSV</option>
+        </select>
+        <button class="btn" data-act="tx-export" title="导出流水">导出</button>
+        <button class="btn" data-act="tx-import" title="导入流水">导入</button>
+      </div>
     </div>
-    <div class="filter-bar">
+    <div class="filter-bar" id="flt-bar" style="display:none">
       <div class="field compact">
         <label>类型</label>
         <select class="select" id="flt-type">
@@ -109,9 +114,6 @@ export function renderTx(view) {
         <input class="input" id="flt-q" placeholder="备注 / 标签 / 交易对象">
       </div>
       <button class="btn" id="flt-reset">重置</button>
-      <button class="btn danger" data-act="tx-del-filtered" title="删除当前筛选条件下的全部流水（进回收站）">
-        删除筛选结果
-      </button>
     </div>
 
     <div id="tx-summary"></div>
@@ -127,6 +129,18 @@ export function renderTx(view) {
   $('#flt-to').value = TX_FILTER.to;
   $('#flt-q').value = TX_FILTER.q;
 
+  const fltToggle = $('#flt-toggle');
+  const fltBar = $('#flt-bar');
+  if (hasActiveFilter()) {
+    fltBar.style.display = '';
+    fltToggle.textContent = '筛选 ▾';
+  }
+  fltToggle.addEventListener('click', () => {
+    const shown = fltBar.style.display !== 'none';
+    fltBar.style.display = shown ? 'none' : '';
+    fltToggle.textContent = shown ? '筛选 ▸' : '筛选 ▾';
+  });
+
   ['flt-type', 'flt-acc', 'flt-cur', 'flt-party', 'flt-cat', 'flt-from', 'flt-to', 'flt-q'].forEach(id => {
     $('#' + id).addEventListener('input', debounce(async () => {
       TX_FILTER.type = $('#flt-type').value;
@@ -138,7 +152,6 @@ export function renderTx(view) {
       TX_FILTER.to = $('#flt-to').value;
       TX_FILTER.q = $('#flt-q').value.trim();
       TX_FILTER.page = 0;
-      // 换筛选条件后原来的勾选可能已经不在结果里，清空避免删到看不见的行
       TX_SEL.clear();
       await refreshTxList();
     }, 220));
@@ -160,7 +173,6 @@ export async function refreshTxList() {
     setTXPAGE(await API.transactions(txQuery()));
     paintTxSummary();
     paintTxList();
-    // 筛选 / 翻页写进地址栏（原地改写，不占历史）：链接可复制、刷新可复现
     syncRoute(true);
   } catch (err) { handleError(err); }
 }
@@ -200,7 +212,6 @@ export function paintTxList() {
   list.innerHTML = h;
   syncSelUi('tx');
   if (TXPAGE.pages > 1) {
-    // 翻页后本页内容全变，勾选一并清掉（勾选只作用于当前页）
     $('#tx-prev').onclick = async () => { TX_FILTER.page--; TX_SEL.clear(); await refreshTxList(); };
     $('#tx-next').onclick = async () => { TX_FILTER.page++; TX_SEL.clear(); await refreshTxList(); };
   }

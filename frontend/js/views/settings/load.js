@@ -13,7 +13,7 @@ import { API } from '../../core/api.js';
 import {
     JR_FILTER,
     SET_TAB,
-    setCLOSINGS,
+
     setDBINFO,
     setJRPAGE,
     setJRTRIAL,
@@ -27,8 +27,7 @@ export async function loadSettingsTabData() {
   } else if (SET_TAB === 'journal') {
     setJRPAGE(await API.journalEntries(JR_FILTER));
     setJRTRIAL(await API.trialBalance({}));
-  } else if (SET_TAB === 'closing') {
-    setCLOSINGS(await API.closings());
+
   } else if (SET_TAB === 'storage') {
     // 每次进标签都重取：用户可能在服务运行期间手改了 config.yaml，
     // 「待生效驱动 / 需要重启」必须反映磁盘现状，不能吃缓存。

@@ -64,7 +64,7 @@ export const SETTINGS_TABS = [
   { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
   { t: 'storage', lbl: '存储与数据', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
-  { t: 'closing', lbl: '月末结账', grp: 'ledger' },
+
   { t: 'trash', lbl: '回收站', grp: 'ledger' },
   { t: 'journal', lbl: '凭证', grp: 'ledger' },
 ];

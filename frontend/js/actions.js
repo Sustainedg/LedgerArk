@@ -41,7 +41,7 @@ import {
     actInvestUnsetGroups,
   } from './views/investment/settings.js';
 import { openCompleteReconDialog, openFirstDiffBoard, openReconBoard } from './views/recon.js';
-import { openClosingSheet } from './views/settings/closing.js';
+
 import { dbLabel, openDbPurgeDialog, openDbSwitchDialog } from './views/settings/storage.js';
 import { txFilterBody } from './views/tx.js';
 
@@ -64,6 +64,20 @@ import { txFilterBody } from './views/tx.js';
    metaData.root，前端据此定位，不硬编码五个根 id。 */
 const rootIdOfNature = nature =>
   (DB.accounts.find(a => a.nature === nature && (a.metaData || {}).root) || {}).id || '';
+
+function parseCsv(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map(h => h.trim());
+  return lines.slice(1).map(line => {
+    const values = line.split(',').map(v => v.trim());
+    const obj = {};
+    headers.forEach((h, i) => {
+      obj[h] = values[i] || '';
+    });
+    return obj;
+  });
+}
 
 function buildActions(act, id, a, guard, wallpaperPatch) {
   const _h1 = async () => {
@@ -182,18 +196,48 @@ TX_SEL.clear(); syncSelUi('tx'); return;
       toast(`已删除 ${r.deleted} 笔，可在回收站恢复`, 'success');
     });
     },
-    'tx-del-filtered': async () => {
-    // 交给后端按同一套筛选条件匹配 —— 命中的是「全部符合条件」的流水，不只是当前页
-    const n = TXPAGE ? TXPAGE.total : 0;
-    if (!n) return toast('当前筛选没有匹配的流水', 'info');
-    const pageNote = TXPAGE.pages > 1 ? `（跨全部 ${TXPAGE.pages} 页，不只是本页）` : '';
-    if (!confirm(`即将删除当前筛选条件下的全部 ${n} 笔流水${pageNote}。\n\n它们不再计入余额与统计，可在「回收站」中恢复。\n确定继续？`)) return;
+
+    /* ---------- 流水：导出 ---------- */
+    'tx-export': async () => {
+    const fmt = ($('#tx-export-fmt') || {}).value || 'json';
     return guard(async () => {
-      const r = await API.batchDeleteTransactions({ filter: txFilterBody() });
-      TX_SEL.clear();
-      await reload();
-      toast(`已删除 ${r.deleted} 笔，可在回收站恢复`, 'success');
+      const blob = await API.exportTransactions({ ...txFilterBody(), format: fmt });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `transactions.${fmt}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast(`已导出 ${fmt.toUpperCase()} 文件`, 'success');
     });
+    },
+    /* ---------- 流水：导入 ---------- */
+    'tx-import': async () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,.csv';
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      const fmt = file.name.endsWith('.csv') ? 'csv' : 'json';
+      try {
+        const text = await file.text();
+        let items;
+        if (fmt === 'json') {
+          items = JSON.parse(text);
+          if (!Array.isArray(items)) { toast('JSON 文件应为数组格式', 'error'); return; }
+        } else {
+          items = parseCsv(text);
+        }
+        return guard(async () => {
+          const r = await API.importTransactions({ items }, fmt);
+          await reload();
+          const msg = `已导入 ${r.created} 笔流水` + (r.errors.length ? `，${r.errors.length} 笔失败` : '');
+          toast(msg, r.errors.length ? 'info' : 'success');
+        });
+      } catch (err) { handleError(err); }
+    };
+    input.click();
     },
     /* ---------- 回收站 ---------- */
     'trash-sel-clear': async () => {
@@ -348,25 +392,7 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
       toast('已删除', 'success');
     });
     },
-    /* ---------- 月末结账 ---------- */
-    'goto-closing': async () => {
-await navTo('settings', { tab: 'closing' }); return;
-    },
-    'closing-sheet': async () => openClosingSheet(act.dataset.period),
-    'closing-other': async () => {
-    const v = ($('#cl-period')?.value || '').trim();
-    if (!v) return toast('请先选择要结账的月份', 'info');
-    return openClosingSheet(v);
-    },
-    'closing-reopen': async () => {
-    const period = act.dataset.period;
-    if (!confirm(`确定反结账 ${period}？\n\n将撤销该期间的结转凭证并解除封存，之后该期间的流水可以再修改。`)) return;
-    return guard(async () => {
-      await API.reopenPeriod(period);
-      await reload();
-      toast(`${period} 已反结账`, 'success');
-    });
-    },
+
     /* ---------- 数据管理 ---------- */
     'export-json': async () => {
     return guard(async () => {

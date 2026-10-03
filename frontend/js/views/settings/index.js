@@ -4,12 +4,12 @@
 import { getUser } from '../../core/auth.js';
 import { SETTINGS_TABS } from '../../core/catalog.js';
 import { $, num } from '../../core/dom.js';
-import { todayStr } from '../../core/format.js';
+
 import { syncRoute, tabHref } from '../../core/router.js';
-import { CLOSINGS, DB, SET_TAB, moduleEnabled, setSET_TAB } from '../../core/store.js';
+import { DB, SET_TAB, moduleEnabled, setSET_TAB } from '../../core/store.js';
 import { renderJournal } from '../../views/journal.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
-import { mountSetClosing } from '../../views/settings/closing.js';
+
 import { mountSetCurrency } from '../../views/settings/currency.js';
 import { mountSetModules } from '../../views/settings/modules.js';
 import { mountSetProfile } from '../../views/settings/profile.js';
@@ -53,12 +53,7 @@ export const visibleTabs = () => SETTINGS_TABS.filter(x => {
 /** 标签上的计数徽标。0 / 空值不显示 —— 常驻红点会变成噪音。 */
 export function settingsTabBadge(t) {
   if (t === 'trash') return num((DB.counts || {}).trashed);
-  if (t === 'closing') {
-    // 只催「已经过完、且有账没结」的月份；当月还在记，不该提示
-    const c = CLOSINGS;
-    const today = (c && c.today) || todayStr();
-    return ((c && c.items) || []).filter(i => !i.closed && i.periodEnd < today).length;
-  }
+
   return 0;
 }
 
@@ -100,7 +95,7 @@ export function mountSettingsTab() {
     case 'taxonomy': return mountSetTaxonomy(body);
     case 'storage': return mountSetStorage(body);
     case 'modules': return mountSetModules(body);
-    case 'closing': return mountSetClosing(body);
+
     // 回收站 / 凭证沿用原来的渲染函数，只是容器从整页换成标签面板
     case 'trash': return renderTrash(body);
     case 'journal': return renderJournal(body);
