@@ -23,7 +23,7 @@ export function renderDashboard(view) {
     <div class="card" style="margin-bottom:14px;border-left:3px solid var(--warn)">
       <div class="card-h">
         <h3>今天要处理（${todos.length}）</h3>
-        <button class="btn sm right" data-act="export-json">导出 JSON 备份</button>
+        <button class="btn sm right" data-act="export-json">导出备份</button>
       </div>
       <div class="col" style="gap:8px">
         ${todos.slice(0, 6).map(it => {
@@ -55,10 +55,10 @@ export function renderDashboard(view) {
       <span style="font-size:18px">⚠️</span>
       <div style="flex:1">
         <strong>数据已积累 ${al.transactionCount} 条，建议定期导出备份</strong>
-        <div class="muted small">账本已托管在服务端数据库中，仍建议定期导出 JSON 作为冷备。</div>
+        <div class="muted small">账本已托管在服务端数据库中，仍建议定期导出备份作为冷备。</div>
       </div>
       <button class="btn sm" data-act="export-json">立即导出</button>
-      <label class="btn sm" style="cursor:pointer"><input type="file" accept=".json" data-act="import-json" style="display:none">导入</label>
+      <label class="btn sm" style="cursor:pointer"><input type="file" accept=".zip,.json" data-act="import-json" style="display:none">导入</label>
     </div>` : '';
 
   view.innerHTML = `

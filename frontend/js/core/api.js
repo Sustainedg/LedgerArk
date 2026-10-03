@@ -137,7 +137,39 @@ export const API = (() => {
 
     /* ---------- 状态 ---------- */
     state: () => get('/api/state'),
-    exportState: () => get('/api/state/export'),
+    exportState: async () => {
+      const init = { headers: { 'Accept': 'application/zip' } };
+      const token = getToken();
+      if (token) init.headers['Authorization'] = `Bearer ${token}`;
+      const resp = await fetch(BASE + '/api/state/export', init);
+      if (!resp.ok) {
+        const text = await resp.text();
+        let detail = text;
+        try { detail = JSON.parse(text).detail || text; } catch {}
+        throw new ApiError(detail || resp.statusText, resp.status, '/api/state/export');
+      }
+      return resp.blob();
+    },
+    importStateFile: async (file) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      const init = {
+        method: 'POST',
+        headers: { 'Accept': 'application/json' },
+        body: fd,
+      };
+      const token = getToken();
+      if (token) init.headers['Authorization'] = `Bearer ${token}`;
+      const resp = await fetch(BASE + '/api/state/import', init);
+      const text = await resp.text();
+      let data = null;
+      if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+      if (!resp.ok) {
+        const detail = (data && (data.detail || data.message)) || resp.statusText || '导入失败';
+        throw new ApiError(typeof detail === 'string' ? detail : JSON.stringify(detail), resp.status, '/api/state/import');
+      }
+      return data;
+    },
     importState: (payload) => post('/api/state/import', payload),
     resetDemo: () => post('/api/state/reset-demo'),
     clearAll: () => post('/api/state/clear'),

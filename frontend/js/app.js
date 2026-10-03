@@ -75,21 +75,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (t.dataset.act === 'import-json') {
       const f = t.files[0]; if (!f) return;
-      const r = new FileReader();
-      r.onload = async () => {
-        try {
-          const obj = JSON.parse(r.result);
-          if (!obj || !Array.isArray(obj.accounts)) throw new Error('JSON 缺少 accounts 字段');
-          if (!confirm('将覆盖当前所有数据，确定导入？')) { t.value = ''; return; }
-          await API.importState(obj);
-          await reload();
-          toast('导入成功', 'success');
-        } catch (err) {
-          handleError(err);
-          toast('导入失败：' + (err.message || err), 'error');
-        } finally { t.value = ''; }
-      };
-      r.readAsText(f);
+      if (!confirm('将覆盖当前所有数据，确定导入？')) { t.value = ''; return; }
+      try {
+        await API.importStateFile(f);
+        await reload();
+        toast('导入成功', 'success');
+      } catch (err) {
+        handleError(err);
+        toast('导入失败：' + (err.message || err), 'error');
+      } finally { t.value = ''; }
       return;
     }
 

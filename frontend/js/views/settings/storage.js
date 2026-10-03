@@ -108,12 +108,12 @@ export function mountSetStorage(body) {
       <div class="card">
         <div class="card-h"><h3>备份与恢复</h3></div>
         <div class="muted small" style="margin-bottom:10px">
-          导出的 JSON 是完整账本（账户 / 流水 / 币种 / 标签 / 分期 / 对账 / 结账记录），
-          可在任意机器上导入还原。
+          导出的备份包是完整账本（账户 / 流水 / 币种 / 标签 / 分期 / 对账 / 结账记录），
+          可在任意机器上导入还原。支持 .zip 和 .json 两种格式。
         </div>
         <div class="col" style="gap:8px">
-          <button class="btn" data-act="export-json">导出 JSON 备份</button>
-          <label class="btn" style="cursor:pointer"><input type="file" accept=".json" data-act="import-json" style="display:none">导入 JSON 备份</label>
+          <button class="btn" data-act="export-json">导出备份</button>
+          <label class="btn" style="cursor:pointer"><input type="file" accept=".zip,.json" data-act="import-json" style="display:none">导入备份</label>
         </div>
         <div class="sep"></div>
         <div class="muted small">

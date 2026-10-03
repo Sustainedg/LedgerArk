@@ -370,11 +370,10 @@ await navTo('settings', { tab: 'closing' }); return;
     /* ---------- 数据管理 ---------- */
     'export-json': async () => {
     return guard(async () => {
-      const data = await API.exportState();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const blob = await API.exportState();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = `ledger-backup-${todayStr()}.json`;
+      link.download = `ledger-backup-${todayStr()}.zip`;
       link.click();
       URL.revokeObjectURL(link.href);
       toast('已导出', 'success');
