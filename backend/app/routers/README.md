@@ -152,11 +152,20 @@
 
 ### state · 账本状态
 
+> 🚨 四个写接口（`import` / `import_json` / `reset-demo` / `clear`）都叠了
+> `Depends(get_current_user)` —— 它们是「整体覆盖账本」级别，**必须知道是谁的账本**。
+> 只靠 `get_repos` 时，令牌缺失 / 解析失败会静默降级成 `user_id=None` 且照常执行：
+> 在 `currencies` / `period_closings` 这类把 `user_id` 并入复合主键的表上
+> `IntegrityError` → **500**（前端只把 401 当「令牌失效 → 重登」，于是显示成
+> 「连不上后端」），在其余表上更糟 —— 静默写出一批不属于任何人的数据。
+> 口径见 `docs/说明文档/业务模型/多用户.md` §4.4。
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/state` | 全量快照（含计算后的余额与净资产）——**前端首屏与每次变更后都拉它** |
-| GET | `/api/state/export` | 导出整份账本 JSON |
-| POST | `/api/state/import` | 导入账本 JSON |
+| GET | `/api/state/export` | 导出整份账本 —— **zip 压缩包**（`services/backup.py`，`format=ledger-zip`），**不是 JSON** |
+| POST | `/api/state/import` | 导入备份，**multipart 上传**（`file` 字段）；按后缀 / 魔数自动区分 zip 与旧版 JSON，整体覆盖 |
+| POST | `/api/state/import_json` | 导入旧版 JSON 备份（请求体直接是 JSON），整体覆盖 |
 | POST | `/api/state/reset-demo` | 重置为示例数据 |
 | POST | `/api/state/clear` | ⚠️ **清空账本** |
 

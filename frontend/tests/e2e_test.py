@@ -107,10 +107,17 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def http_json(method: str, url: str, body=None, timeout=20, token: str | None = None):
-    """打后端接口。`token` 用来带身份 —— 多用户之后**写接口一律需要它**
-    （匿名调 `/api/state/reset-demo` 会 500：`NOT NULL constraint failed:
-    currencies.user_id`），只读接口不带也能返回数据（`scope()` 只在 user_id
-    非空时过滤），所以早先不带 token 的写法是「悄悄跑在一座空库上」。"""
+    """打后端接口。`token` 用来带身份 —— 多用户之后**写接口一律需要它**。
+
+    2026-10-03 之前，匿名调 `/api/state/reset-demo` 是以 **500** 收场的
+    （`NOT NULL constraint failed: currencies.user_id`）：`get_repos` 在令牌缺失 /
+    解析失败时把 `user_id` 置空却照常放行，写操作于是在复合主键上撞墙。
+    现在这四个「整体覆盖账本」的写接口（`import` / `import_json` / `reset-demo` /
+    `clear`）都叠了 `get_current_user`，匿名调用稳定返回 **401**（前端据此清 token
+    回到登录页），不再有 500。
+
+    只读接口不带 token 仍能返回数据（`scope()` 只在 user_id 非空时过滤），
+    所以不带 token 的写法是「悄悄跑在一座空库上」。"""
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
     if token:
