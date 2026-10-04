@@ -221,17 +221,37 @@ class CloudreveProvider(StorageProvider):
         return raw.get("data") or {}
 
     # ---------- 文件操作（云盘管理页面） ----------
+    @staticmethod
+    def _normalize_file_obj(f: dict) -> dict:
+        """把 Cloudreve v4 的文件对象归一成前端期望的格式。
+
+        v4 返回 ``type`` 为整数（0=文件, 1=目录），URI 字段名为 ``path``；
+        前端期望 ``is_dir`` 布尔与 ``uri`` 字段。
+        """
+        return {
+            "id": f.get("id", ""),
+            "name": f.get("name", ""),
+            "uri": f.get("path", ""),
+            "is_dir": f.get("type", 0) == 1,
+            "size": f.get("size", 0),
+            "created_at": f.get("created_at", ""),
+            "updated_at": f.get("updated_at", ""),
+        }
+
     def list_files(self, uri: str = "cloudreve://my/", page: int = 1,
                    page_size: int = 50) -> dict:
         """列出目录下的文件和子目录。
 
         ``GET /api/v4/file?uri=...&page=...&page_size=...``
-        返回 ``{"objects": [...], "parent": {...}, ...}``。
+        返回归一化后的 ``{"objects": [...], "parent": {...}, ...}``。
         """
         resp = self._request("GET", "/file", params={
             "uri": uri, "page": page, "page_size": page_size,
         })
-        return self._check(resp)
+        raw = self._check(resp)
+        if isinstance(raw, dict) and "files" in raw:
+            raw["objects"] = [self._normalize_file_obj(f) for f in raw["files"]]
+        return raw
 
     def upload_file(self, uri: str, content: bytes,
                     content_type: str = "application/octet-stream") -> dict:
