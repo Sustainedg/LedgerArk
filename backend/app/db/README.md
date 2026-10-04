@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、**`LIGHT_WIDTHS`**、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移（补列 + **列宽对齐** + 补索引）/ 健康检查 / **试连目标库** |
-| `models.py` | 16 张表 + 4 张关联表 | ORM 模型 |
+| `models.py` | 19 张表 + 4 张关联表 | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 

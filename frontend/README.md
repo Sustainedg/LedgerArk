@@ -16,9 +16,9 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 72 个模块
+js/                   共 75 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作表：`data-act` → 处理函数（82 条）
+  actions.js          动作表：`data-act` → 处理函数（96 条）
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -78,7 +78,7 @@ app → registry / actions → views → forms → ui → core
 
 ## 状态
 
-**29 个可变全局 + 8 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**31 个可变全局 + 8 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -98,7 +98,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 29 个可变全局只有 **27 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
+实测 31 个可变全局只有 **29 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。
@@ -162,7 +162,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：9 个一级视图、9 个设置标签、深链刷新、**侧栏结构与拖动排序**（9 个主菜单 + 底部独立一组
+覆盖：9 个一级视图、9 个设置标签、深链刷新、**侧栏结构与拖动排序**（10 个主菜单 + 底部独立一组
 「设置」、底部那几行状态信息确已移除、合成 DragEvent 拖动后顺序变化 → 落库 `settings.navOrder`
 → **整页刷新后仍是新顺序**、`navOrder` 只含部分 id 时未排过的视图补在后面、清空后回落默认顺序）、
 **侧栏折叠**（点击折叠按钮 → 侧栏缩为图标-only → 刷新后仍保持折叠状态）、
@@ -170,7 +170,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 **新增科目的性质 tab 动线**（五个 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、
 换到「支出」后资金字段是否整块收起、标题是否跟着变成「新增分类」、保存后是否成为正式分类），
 外加一条**静态校验**——模板里用到的 `data-act` 必须在动作表里有对应项
-（浏览器点不到全部 82 个动作，全靠这条兜底）。
+（浏览器点不到全部 96 个动作，全靠这条兜底）。
 
 > 验「刷新后还在」这类断言必须用 `hard_reload()`（`Page.reload`）而不是 `visit()`：
 > 后者走 `Page.navigate`，**目标 URL 与当前 URL 只差一个 hash 时是同文档导航**，

@@ -50,11 +50,11 @@
 
 ---
 
-## 接口总览（路径 89 条 / 操作 125 个）
+## 接口总览（路径 103 条 / 操作 144 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-04，实测 89 / 125**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-10-04，实测 103 / 144**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -83,6 +83,8 @@
 > （`GET` + `POST /api/recurring`、`GET` / `PATCH` / `DELETE /api/recurring/{id}`、
 > `POST /api/recurring/{id}/pause`、`POST /api/recurring/{id}/resume`、
 > `POST /api/recurring/{id}/skip`）—— 排期引擎 + 后台调度器全量落地。
+> 89 / 125 → 103 / 144 是**待办与提醒模块**：`todo.py` 的 14 条路径 / 19 个操作
+> （任务 CRUD 8 条 + 通知 4 条 + 规则引擎 6 条，含 complete/cancel/reopen/enable/disable/test）。
 > ⚠️ 这一节的路径名 2026-09-30 逐条对过 `routers/ai_panel.py` —— 旧版这里写的
 > `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
 > **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。

@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 72 模块 | SQLite ⇄ PostgreSQL | 后端 971 + 前端 251 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 75 模块 | SQLite ⇄ PostgreSQL | 后端 971 + 前端 251 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 72 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 75 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -131,7 +131,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **9 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易** / 统计）+ 底部独立一组「设置」
+侧栏 **10 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易** / 统计）+ 底部独立一组「设置」
 （拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **9 个标签**。
 > 「投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
 > 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
@@ -149,7 +149,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 89 路径 / 125 操作
+│   │   ├── routers/        HTTP 边界        → 103 路径 / 144 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -173,9 +173,9 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 72 个模块，按 core / ui / views / forms 分层
-│   │   ├── app.js          入口（197 行）
-│   │   ├── actions.js      动作表（82 条）
+│   ├── js/                 75 个模块，按 core / ui / views / forms 分层
+│   │   ├── app.js          入口（296 行）
+│   │   ├── actions.js      动作表（96 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，251 项）
 ├── docs/                   文档中心（索引见 docs/README.md）
