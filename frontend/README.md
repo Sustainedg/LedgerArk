@@ -78,7 +78,7 @@ app → registry / actions → views → forms → ui → core
 
 ## 状态
 
-**31 个可变全局 + 8 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**31 个可变全局 + 7 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`

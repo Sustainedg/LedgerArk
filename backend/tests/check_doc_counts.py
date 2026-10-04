@@ -100,12 +100,27 @@ def truth_store_setters() -> int:
 
 
 def truth_store_containers() -> int:
-    """可变容器（`new Set` / `new Map` / `{}` / `[]`）——**不含** `WORTH_NATURES` 这类
-    只读查找表。判据与 `frontend/README.md`「状态」一节的表一致。"""
+    """可变容器（`new Set` / `new Map` / `{}` / `[]`）——**不含只读查找表**。
+
+    🚨 **`readonly` 里必须逐个列全只读表，漏一个就虚增**。这两个都是
+    **字面量常量数组、全项目只被 `.includes()` 读**，从不被改：
+
+    - `WORTH_NATURES`（`['asset', 'liability']`）
+    - `NON_FUNDING_ASSET_TYPES`（`['prepaid', 'fixed', 'intangible']`）
+
+    ⚠️ 后者是**后加的**，而当时只把 `WORTH_NATURES` 排除了 ⇒ 容器数从 **7 虚增到 8**，
+    还顺着这个错值改了 `frontend/README.md` / `前端架构.md` / `store.js` 注释三处文档。
+    **是架构图那处「7 个可变容器」对，文档错。** 真值 = 7：
+    `TX_SEL` / `TRASH_SEL` / `RECON_SEL`（3 个 `Set`）+ `PAGE_IDS` /
+    `INVEST_KIND_FILTER` / `TX_FILTER` / `STAT_FILTER`（4 个可变对象）。
+
+    判据：**「全项目只读」= 该名字除定义行外，只出现在 `.includes(...)` 一类只读调用里。**
+    加新容器时若拿不准，先 `grep` 它的名字看有没有赋值点。
+    """
     src = read("frontend/js/core/store.js")
     hits = re.findall(r"^export const ([A-Za-z_$][\w$]*)\s*=\s*(?:new (?:Set|Map)\(|\[|\{)",
                       src, re.M)
-    readonly = {"WORTH_NATURES"}
+    readonly = {"WORTH_NATURES", "NON_FUNDING_ASSET_TYPES"}
     return len([h for h in hits if h not in readonly])
 
 
@@ -277,7 +292,7 @@ CHECKS = [
 
     ("store 可变全局数", 31, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "frontend store 全局")),
-    ("store 可变容器数", 8, truth_store_containers,
+    ("store 可变容器数", 7, truth_store_containers,
      doc_single("frontend/README.md", r"\d+ 个可变全局 \+ (\d+) 个可变容器", "frontend store 容器")),
     ("store setter 数", 29, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter", "frontend store setter")),
@@ -321,7 +336,7 @@ CHECKS = [
     ("store 可变全局数（前端架构）", 31, truth_store_globals,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
-    ("store 可变容器数（前端架构）", 8, truth_store_containers,
+    ("store 可变容器数（前端架构）", 7, truth_store_containers,
      doc_single("docs/说明文档/架构/前端架构.md",
                 r"\d+ 个可变全局 \+ (\d+) 个可变容器", "前端架构可变容器")),
 
