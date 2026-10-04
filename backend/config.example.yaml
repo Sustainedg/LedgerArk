@@ -1,7 +1,8 @@
 # ============================================================
-# LedgerArk · 后端配置
+# LedgerArk · 后端配置（模板）
 # ------------------------------------------------------------
-# 优先级：环境变量 > 本文件 > 代码默认值
+# 复制本文件为 config.yaml 并填入真实值；config.yaml 已在 .gitignore 中，
+# 不会被提交。优先级：环境变量 > config.yaml > 代码默认值
 # 环境变量：
 #   LEDGER_DB_URL      直接给出完整 SQLAlchemy 连接串，优先级最高
 #   LEDGER_DB_DRIVER   仅切换驱动（sqlite | postgresql）
@@ -133,8 +134,8 @@ storage:
   # v4 认证：POST /api/v4/session/token {email, password} → access_token
   cloudreve:
     # Cloudreve 服务端点，如 https://cloud.example.com
-    base_url: ""
+    base_url: https://cloud.example.com
     # Cloudreve 登录邮箱
-    email: ""
+    email: your-email@example.com
     # Cloudreve 登录密码
-    password: ""
+    password: your-password-here

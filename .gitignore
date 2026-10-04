@@ -37,6 +37,10 @@ logs/
 .env.*
 !.env.example
 
+# ---- 后端本地配置（含真实凭据：Cloudreve 账号、JWT secret）----
+# 模板见 backend/config.example.yaml；本文件由各部署自行填写，不入库
+backend/config.yaml
+
 # ---- 编辑器 / 工具 ----
 .idea/
 .vscode/
