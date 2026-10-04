@@ -227,6 +227,9 @@ class Setting(TimestampMixin, Base):
     #: 多面板列表（每个面板含 id/name/icon/layout/widgets/widgetPool/globalTimeRange）
     ai_panel_panels: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
+    #: 站内信通知开关（todo 模块）
+    todo_notify_in_app: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
     @classmethod
     def defaults(cls) -> dict:
         return {
@@ -263,6 +266,7 @@ class Setting(TimestampMixin, Base):
             "ai_panel_widget_pool": None,
             "ai_panel_global_time_range": "6m",
             "ai_panel_panels": None,
+            "todo_notify_in_app": True,
         }
 
 
@@ -740,3 +744,66 @@ class FxRate(Base):
     rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
 
     __table_args__ = (Index("uq_fx_rates_currency_date", "currency", "date", unique=True),)
+
+# ------------------------------------------------------------------
+# 待办任务与通知（todo 模块）
+# ------------------------------------------------------------------
+class Todo(TimestampMixin, Base):
+    """待办任务。手动创建与规则派生统一存储，source 字段区分来源。
+
+    设计文档：``docs/待开发/todo模块设计.md``
+    """
+
+    __tablename__ = "todos"
+
+    id: Mapped[str] = StrId("todo_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+
+    # ── 内容 ──
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    #: 1=紧急 2=普通 3=低
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: 截止日（手动任务可设；派生任务由规则决定，时间类有值，阈值/频次类为 NULL）
+    due_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+
+    # ── 来源 ──
+    #: manual=手动创建 | rule=规则派生
+    source: Mapped[str] = mapped_column(String(8), nullable=False, default="manual")
+    #: 派生任务的来源规则 ID（source="manual" 时为 NULL）
+    source_rule_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    #: 派生任务的去重键（source="manual" 时为 NULL）
+    dedup_key: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+
+    # ── 关联实体（「立即处理」按钮跳转目标）──
+    #: account | category | installment | recurring | closing | none
+    ref_type: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    ref_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    # ── 状态 ──
+    #: open=待处理 | done=已完成 | cancelled=已取消
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="open")
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Notification(TimestampMixin, Base):
+    """站内信通知。任务创建 / 到期时产生，用户在通知列表查看。
+
+    第一期只有站内信一种通道，不引入 channel 字段。
+    后置邮件 / Web Push 时再加 channel 列做区分。
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = StrId("ntf_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+
+    #: 关联任务
+    todo_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("todos.id", ondelete="CASCADE"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    read_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)

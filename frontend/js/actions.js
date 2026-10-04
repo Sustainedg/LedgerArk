@@ -30,6 +30,7 @@ import { openAccountForm } from './forms/account.js';
 import { openInstForm } from './forms/installment.js';
 import { openDeprForm } from './forms/depreciation.js';
 import { openRecForm } from './forms/recurring.js';
+import { openTodoForm } from './forms/todo.js';
 import { openInstrumentForm, openInstrumentKindForm } from './forms/instrument.js';
 import { openGroupForm, openPartyForm, openTagForm } from './forms/taxonomy.js';
 import { openTxForm } from './forms/tx-form.js';
@@ -346,6 +347,22 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     },
     'rec-toggle': async () => {
     return guard(async () => { await API.toggleRecurring(id); await reload(); toast('已更新', 'success'); });
+    },
+    /* ---------- 待办任务 ---------- */
+    'new-todo': async () => openTodoForm(),
+    'edit-todo': async () => openTodoForm(id),
+    'del-todo': async () => {
+    if (!confirm('确定删除该待办任务？')) return;
+    return guard(async () => { await API.deleteTodoTask(id); await reload(); toast('已删除', 'success'); });
+    },
+    'todo-complete': async () => {
+    return guard(async () => { await API.completeTodoTask(id); await reload(); toast('已完成', 'success'); });
+    },
+    'todo-cancel': async () => {
+    return guard(async () => { await API.cancelTodoTask(id); await reload(); toast('已取消', 'success'); });
+    },
+    'todo-reopen': async () => {
+    return guard(async () => { await API.reopenTodoTask(id); await reload(); toast('已重新激活', 'success'); });
     },
     /* ---------- 分组 / 标签 / 对象 / 币种 ---------- */
     'add-group': async () => openGroupForm(),

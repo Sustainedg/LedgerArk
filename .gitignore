@@ -53,7 +53,7 @@ run_server.sh
 coding_memory/
 context/
 prompt_attachment/
-todo/
+/todo/
 BACKLOG.md
 docs/SOP.md
 docs/decisions/

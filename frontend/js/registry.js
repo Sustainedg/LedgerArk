@@ -28,6 +28,7 @@ import {
     setDEPRS,
     setINVESTMENT,
     setRECURRING,
+    setTODO_TASKS,
     setRECONS,
     setRECON_BOARD,
     setSTATS,
@@ -40,6 +41,7 @@ import { renderFx } from './views/fx.js';
 import { renderInstallments } from './views/installments.js';
 import { renderDepreciations } from './views/depreciations.js';
 import { renderRecurring } from './views/recurring.js';
+import { renderTodo } from './views/todo.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
@@ -330,6 +332,12 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setRECURRING(await API.recurring()),
     render: renderRecurring,
+  },
+  todo: {
+    guard: () => moduleEnabled('todo'),
+    fallback: 'dashboard',
+    load: async () => setTODO_TASKS(await API.todoTasks()),
+    render: renderTodo,
   },
   ai_panel: {
     guard: () => moduleEnabled('ai_panel'),

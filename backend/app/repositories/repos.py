@@ -20,12 +20,14 @@ from ..db.models import (
     InstrumentKind,
     JournalEntry,
     JournalLine,
+    Notification,
     Party,
     PeriodClosing,
     Reconciliation,
     RecurringPlan,
     Setting,
     Tag,
+    Todo,
     Transaction,
     installment_tags,
     party_tags,
@@ -574,6 +576,39 @@ class RecurringPlanRepository(TaggedRepository):
         ]
 
 
+class TodoRepository(BaseRepository):
+    """待办任务仓储。手动任务与规则派生任务统一存储。"""
+
+    model = Todo
+    default_order = "created_at"
+    default_order_desc = True
+
+    def open_todos(self) -> list[Todo]:
+        """所有 status=open 的任务，按优先级升序（紧急在前）。"""
+        rows = [t for t in self.list() if t.status == "open"]
+        rows.sort(key=lambda t: (t.priority, t.created_at))
+        return rows
+
+    def existing_dedup_keys(self) -> set[str]:
+        """已存在的 open/cancelled 任务的 dedup_key 集合（用于去重判定）。"""
+        return {
+            t.dedup_key for t in self.list()
+            if t.dedup_key and t.status in ("open", "cancelled")
+        }
+
+
+class NotificationRepository(BaseRepository):
+    """站内信通知仓储。"""
+
+    model = Notification
+    default_order = "created_at"
+    default_order_desc = True
+
+    def unread_count(self) -> int:
+        """未读通知数。"""
+        return self.count(filters=[Notification.is_read.is_(False)])
+
+
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
 # ------------------------------------------------------------------
@@ -882,6 +917,8 @@ class Repositories:
         self.journal = JournalRepository(session, database, user_id)
         self.closings = PeriodClosingRepository(session, database, user_id)
         self.fx_rates = FxRateRepository(session, database, user_id)
+        self.todos = TodoRepository(session, database, user_id)
+        self.notifications = NotificationRepository(session, database, user_id)
 
 
 __all__ = [
@@ -903,4 +940,6 @@ __all__ = [
     "JournalRepository",
     "PeriodClosingRepository",
     "FxRateRepository",
+    "TodoRepository",
+    "NotificationRepository",
 ]

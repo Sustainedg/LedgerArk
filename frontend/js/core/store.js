@@ -63,6 +63,7 @@ export let INSTS = null;   // GET /api/installments     含还款计划的分期
 export let DEPRS = null;   // GET /api/depreciations    含计提计划的折旧列表
 
 export let RECURRING = null; // GET /api/recurring       定期交易计划列表
+export let TODO_TASKS = null; // GET /api/todo/tasks    待办任务列表
 
 /** GET /api/investment —— **投资模块**读模型（范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现）。
  *
@@ -335,6 +336,7 @@ export function setRECONS(v) { RECONS = v; }
 export function setINSTS(v) { INSTS = v; }
 export function setDEPRS(v) { DEPRS = v; }
 export function setRECURRING(v) { RECURRING = v; }
+export function setTODO_TASKS(v) { TODO_TASKS = v; }
 export function setINVESTMENT(v) {
   INVESTMENT = v;
   // 明细表是同一份数据的另一个出口（按页取），快照一换就必须重取 ——

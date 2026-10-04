@@ -15,12 +15,14 @@ from ..db.models import (
     AccountGroup,
     Currency,
     Installment,
+    Notification,
     Party,
     PeriodClosing,
     Reconciliation,
     RecurringPlan,
     Setting,
     Tag,
+    Todo,
     Transaction,
 )
 from ..domain import balances as balances_domain
@@ -118,6 +120,7 @@ def settings_out(row: Setting) -> dict:
         "aiPanelLocalApiKey": row.ai_panel_local_api_key,
         "aiPanelLocalModel": row.ai_panel_local_model,
         "aiPanelLocalBaseUrl": row.ai_panel_local_base_url,
+        "todoNotifyInApp": bool(row.todo_notify_in_app),
     }
 
 
@@ -351,6 +354,39 @@ def decimal_payload(value):
     return value
 
 
+# ------------------------------------------------------------------
+# 待办任务 / 通知（todo 模块）
+# ------------------------------------------------------------------
+def todo_out(row: Todo) -> dict:
+    return {
+        "id": row.id,
+        "title": row.title,
+        "priority": row.priority,
+        "note": row.note,
+        "dueDate": _day(row.due_date),
+        "source": row.source,
+        "sourceRuleId": row.source_rule_id,
+        "refType": row.ref_type,
+        "refId": row.ref_id,
+        "status": row.status,
+        "completedAt": _ts(row.completed_at),
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
+def notification_out(row: Notification) -> dict:
+    return {
+        "id": row.id,
+        "todoId": row.todo_id,
+        "title": row.title,
+        "body": row.body,
+        "isRead": row.is_read,
+        "readAt": _ts(row.read_at),
+        "createdAt": _ts(row.created_at),
+    }
+
+
 __all__ = [
     "account_out",
     "currency_out",
@@ -364,6 +400,8 @@ __all__ = [
     "reconciliation_out",
     "settings_out",
     "tag_out",
+    "todo_out",
+    "notification_out",
     "transaction_out",
     "trash_transaction_out",
 ]

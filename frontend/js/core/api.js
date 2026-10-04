@@ -302,6 +302,21 @@ export const API = (() => {
     toggleRecurring: (id) => post(`/api/recurring/${id}/toggle`),
     skipRecurring: (id) => post(`/api/recurring/${id}/skip`),
 
+    /* ---------- 待办任务 ---------- */
+    todoTasks: (params) => get('/api/todo/tasks', params),
+    todoTask: (id) => get(`/api/todo/tasks/${id}`),
+    createTodoTask: (body) => post('/api/todo/tasks', body),
+    updateTodoTask: (id, body) => patch(`/api/todo/tasks/${id}`, body),
+    completeTodoTask: (id) => post(`/api/todo/tasks/${id}/complete`),
+    cancelTodoTask: (id) => post(`/api/todo/tasks/${id}/cancel`),
+    reopenTodoTask: (id) => post(`/api/todo/tasks/${id}/reopen`),
+    deleteTodoTask: (id) => del(`/api/todo/tasks/${id}`),
+    /* ---------- 通知 ---------- */
+    todoNotifications: (params) => get('/api/todo/notifications', params),
+    todoUnreadCount: () => get('/api/todo/notifications/unread_count'),
+    markTodoNotificationRead: (id) => patch(`/api/todo/notifications/${id}/read`),
+    markAllTodoNotificationsRead: () => post('/api/todo/notifications/read_all'),
+
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),
     /* 完成一次「账单周期对账」：落逐笔核对标记 + 建/更新本期对账记录（幂等） */

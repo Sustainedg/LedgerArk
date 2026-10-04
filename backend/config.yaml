@@ -94,11 +94,16 @@ modules:
   # 关掉之后：没有一级菜单入口，`#/ai_panel/**` 回退总览，
   # 设置页的「AI 分析」标签也一并消失。
   ai_panel: true
+  # 待办提醒模块（modules/todo）：手动任务 + 规则派生（阈值/频次/时间）+ 站内信通知。
+  # 路由在 routers/todo.py，domain + services 在 modules/todo/。
+  # 关掉之后：没有一级菜单入口，`#/todo/**` 回退总览，
+  # 设置页的「待办提醒」标签也一并消失；任务与规则数据全部保留。
+  todo: true
 
-# 这份清单必须与 `app/core/config.py::MODULES` 的 4 张卡片一一对应
+# 这份清单必须与 `app/core/config.py::MODULES` 的 6 张卡片一一对应
 # （少了哪一项，设置页「模块管理」里就看不见那个开关）。
 # 本节列出的顺序与 MODULES 的声明顺序一致：investment / installment /
-# depreciation / ai_panel。
+# depreciation / ai_panel / todo。
 
 # ============================================================
 # 认证配置

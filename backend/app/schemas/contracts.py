@@ -721,3 +721,27 @@ class UserCreateIn(CamelModel):
 
 class UserStatusPatch(CamelModel):
     is_active: bool
+
+# ==================================================================
+# 待办任务（todo 模块）
+# ==================================================================
+TodoPriority = Literal[1, 2, 3]
+TodoRefType = Literal["account", "category", "installment", "recurring", "closing", "none"]
+
+
+class TodoCreate(CamelModel):
+    title: str = Field(min_length=1, max_length=200)
+    priority: TodoPriority = 2
+    note: str = Field(default="", max_length=2000)
+    due_date: dt.date | None = None
+    ref_type: TodoRefType = "none"
+    ref_id: OptionalId = None
+
+
+class TodoPatch(PatchModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    priority: TodoPriority | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    due_date: dt.date | None = None
+    ref_type: TodoRefType | None = None
+    ref_id: OptionalId = None

@@ -42,6 +42,7 @@ from .routers import (
     settings_stats,
     state,
     taxonomy,
+    todo,
     transactions,
     users,
 )
@@ -173,6 +174,7 @@ module_runtime.bind(app, {
     "depreciation": depreciation.router,
     "recurring": recurring.router,
     "ai_panel": ai_panel.router,
+    "todo": todo.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):
