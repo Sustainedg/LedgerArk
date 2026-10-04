@@ -316,6 +316,14 @@ export const API = (() => {
     todoUnreadCount: () => get('/api/todo/notifications/unread_count'),
     markTodoNotificationRead: (id) => patch(`/api/todo/notifications/${id}/read`),
     markAllTodoNotificationsRead: () => post('/api/todo/notifications/read_all'),
+    /* ---------- 待办规则 ---------- */
+    todoRules: () => get('/api/todo/rules'),
+    createTodoRule: (body) => post('/api/todo/rules', body),
+    updateTodoRule: (id, body) => patch(`/api/todo/rules/${id}`, body),
+    enableTodoRule: (id) => post(`/api/todo/rules/${id}/enable`),
+    disableTodoRule: (id) => post(`/api/todo/rules/${id}/disable`),
+    deleteTodoRule: (id) => del(`/api/todo/rules/${id}`),
+    testTodoRule: (id) => post(`/api/todo/rules/${id}/test`),
 
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),

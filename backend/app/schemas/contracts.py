@@ -745,3 +745,70 @@ class TodoPatch(PatchModel):
     due_date: dt.date | None = None
     ref_type: TodoRefType | None = None
     ref_id: OptionalId = None
+
+# ==================================================================
+# 待办规则（todo 模块 · 规则引擎）
+# ==================================================================
+class ThresholdParamsSchema(CamelModel):
+    account_id: str
+    operator: Literal["lt", "gt", "lte", "gte"]
+    threshold_minor: int
+    currency: str
+
+
+class FrequencyParamsSchema(CamelModel):
+    category: str | None = None
+    tx_type: Literal["expense", "income"] | None = None
+    window: Literal["week", "month", "quarter", "year"]
+    metric: Literal["count", "amount"]
+    operator: Literal["gt", "gte"]
+    threshold: int
+
+
+class ScheduleParamsSchema(CamelModel):
+    source_type: Literal["installment", "recurring", "closing"]
+    lead_days: int | None = None
+    overdue_only: bool = False
+
+
+class TaskTemplateSchema(CamelModel):
+    title: str = Field(max_length=200)
+    priority: TodoPriority = 2
+
+
+_RULE_PARAMS_SCHEMAS = {
+    "threshold": ThresholdParamsSchema,
+    "frequency": FrequencyParamsSchema,
+    "schedule": ScheduleParamsSchema,
+}
+
+
+class TodoRuleCreate(CamelModel):
+    name: str = Field(min_length=1, max_length=64)
+    condition_type: Literal["threshold", "frequency", "schedule"]
+    params: dict[str, Any]
+    template: TaskTemplateSchema
+
+    @model_validator(mode="after")
+    def _validate_params_by_type(self) -> "TodoRuleCreate":
+        """根据 condition_type 强校验 params 结构，脏 JSON 直接 422。"""
+        schema = _RULE_PARAMS_SCHEMAS[self.condition_type]
+        schema(**self.params)
+        return self
+
+
+class TodoRulePatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    condition_type: Literal["threshold", "frequency", "schedule"] | None = None
+    params: dict[str, Any] | None = None
+    template: TaskTemplateSchema | None = None
+
+    @model_validator(mode="after")
+    def _validate_params_if_present(self) -> "TodoRulePatch":
+        """更新 params 时必须同时提供 condition_type，并校验结构。"""
+        if self.params is not None and self.condition_type is None:
+            raise ValueError("更新 params 时必须同时提供 condition_type")
+        if self.condition_type is not None and self.params is not None:
+            schema = _RULE_PARAMS_SCHEMAS[self.condition_type]
+            schema(**self.params)
+        return self

@@ -71,6 +71,9 @@ from .contracts import (
     # 待办任务
     TodoCreate,
     TodoPatch,
+    # 待办规则
+    TodoRuleCreate,
+    TodoRulePatch,
 )
 
 __all__ = [
@@ -131,4 +134,6 @@ __all__ = [
     "UserStatusPatch",
     "TodoCreate",
     "TodoPatch",
+    "TodoRuleCreate",
+    "TodoRulePatch",
 ]

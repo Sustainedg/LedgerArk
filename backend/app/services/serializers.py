@@ -10,6 +10,8 @@ import datetime as dt
 from decimal import Decimal
 from typing import Mapping, Sequence
 
+from pydantic.alias_generators import to_camel
+
 from ..db.models import (
     Account,
     AccountGroup,
@@ -23,6 +25,7 @@ from ..db.models import (
     Setting,
     Tag,
     Todo,
+    TodoRule,
     Transaction,
 )
 from ..domain import balances as balances_domain
@@ -387,6 +390,21 @@ def notification_out(row: Notification) -> dict:
     }
 
 
+def todo_rule_out(row: TodoRule) -> dict:
+    params_camel = {to_camel(k): v for k, v in row.params.items()}
+    return {
+        "id": row.id,
+        "name": row.name,
+        "conditionType": row.condition_type,
+        "params": params_camel,
+        "template": row.template,
+        "enabled": row.enabled,
+        "lastEvaluatedAt": _ts(row.last_evaluated_at),
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
 __all__ = [
     "account_out",
     "currency_out",
@@ -401,6 +419,7 @@ __all__ = [
     "settings_out",
     "tag_out",
     "todo_out",
+    "todo_rule_out",
     "notification_out",
     "transaction_out",
     "trash_transaction_out",

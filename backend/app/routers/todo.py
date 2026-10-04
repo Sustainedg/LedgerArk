@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, Query
 
 from ..core.deps import get_repos, patch_payload
 from ..repositories.repos import Repositories
-from ..schemas import TodoCreate, TodoPatch
+from ..schemas import TodoCreate, TodoPatch, TodoRuleCreate, TodoRulePatch
 from ..modules.todo.services import tasks as task_service
 from ..modules.todo.services import notify as notify_service
+from ..modules.todo.services import rules as rule_service
 
 router = APIRouter(prefix="/api/todo", tags=["todo"])
 
@@ -94,3 +95,44 @@ def mark_read(notification_id: str, repos: Repositories = Depends(get_repos)) ->
 @router.post("/notifications/read_all", summary="全部已读")
 def mark_all_read(repos: Repositories = Depends(get_repos)) -> dict:
     return notify_service.mark_all_read(repos)
+
+# ------------------------------------------------------------------
+# 规则（规则引擎）
+# ------------------------------------------------------------------
+@router.get("/rules", summary="规则列表")
+def list_rules(repos: Repositories = Depends(get_repos)) -> list[dict]:
+    return rule_service.list_rules(repos)
+
+
+@router.post("/rules", status_code=201, summary="创建规则")
+def create_rule(payload: TodoRuleCreate, repos: Repositories = Depends(get_repos)) -> dict:
+    return rule_service.create_rule(repos, payload.model_dump(by_alias=False))
+
+
+@router.patch("/rules/{rule_id}", summary="更新规则")
+def update_rule(
+    rule_id: str,
+    payload: TodoRulePatch,
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return rule_service.update_rule(repos, rule_id, patch_payload(payload))
+
+
+@router.post("/rules/{rule_id}/enable", summary="启用规则")
+def enable_rule(rule_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    return rule_service.enable_rule(repos, rule_id)
+
+
+@router.post("/rules/{rule_id}/disable", summary="禁用规则")
+def disable_rule(rule_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    return rule_service.disable_rule(repos, rule_id)
+
+
+@router.delete("/rules/{rule_id}", summary="删除规则")
+def delete_rule(rule_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    return rule_service.delete_rule(repos, rule_id)
+
+
+@router.post("/rules/{rule_id}/test", summary="试运行（返回会派生的任务，不落库）")
+def test_rule(rule_id: str, repos: Repositories = Depends(get_repos)) -> list[dict]:
+    return rule_service.test_rule(repos, rule_id)

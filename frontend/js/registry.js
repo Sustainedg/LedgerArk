@@ -29,6 +29,7 @@ import {
     setINVESTMENT,
     setRECURRING,
     setTODO_TASKS,
+    setTODO_RULES,
     setRECONS,
     setRECON_BOARD,
     setSTATS,
@@ -336,7 +337,10 @@ export const VIEW_RENDERERS = {
   todo: {
     guard: () => moduleEnabled('todo'),
     fallback: 'dashboard',
-    load: async () => setTODO_TASKS(await API.todoTasks()),
+    load: async () => {
+      setTODO_TASKS(await API.todoTasks());
+      setTODO_RULES(await API.todoRules());
+    },
     render: renderTodo,
   },
   ai_panel: {

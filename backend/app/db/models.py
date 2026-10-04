@@ -807,3 +807,31 @@ class Notification(TimestampMixin, Base):
 
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     read_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+class TodoRule(TimestampMixin, Base):
+    """用户自定义的派生规则——条件满足时自动生成 todo 任务。
+
+    三类条件（threshold / frequency / schedule）由 ``condition_type`` 判别，
+    各类专属参数存 ``params`` JSON。派生任务模板存 ``template`` JSON。
+    """
+
+    __tablename__ = "todo_rules"
+
+    id: Mapped[str] = StrId("tr_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    # ── 条件 ──
+    #: threshold | frequency | schedule（判别符，决定 params 的结构）
+    condition_type: Mapped[str] = mapped_column(String(12), nullable=False)
+    #: 各类型的专属参数（JSON，结构见设计文档 §4.2）
+    params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+    # ── 派生任务模板 ──
+    #: title 模板（含占位符）+ 优先级。action 跳转目标由 condition_type 自动推导
+    template: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+    # ── 状态 ──
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: 上次评估时间（调度器每次扫描后刷新，用于节流）
+    last_evaluated_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)

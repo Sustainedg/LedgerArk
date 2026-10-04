@@ -28,6 +28,7 @@ from ..db.models import (
     Setting,
     Tag,
     Todo,
+    TodoRule,
     Transaction,
     installment_tags,
     party_tags,
@@ -609,6 +610,18 @@ class NotificationRepository(BaseRepository):
         return self.count(filters=[Notification.is_read.is_(False)])
 
 
+class TodoRuleRepository(BaseRepository):
+    """待办规则仓储。"""
+
+    model = TodoRule
+    default_order = "created_at"
+    default_order_desc = True
+
+    def enabled_rules(self) -> list[TodoRule]:
+        """所有 enabled=True 的规则，按创建时间排序。"""
+        return [r for r in self.list() if r.enabled]
+
+
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
 # ------------------------------------------------------------------
@@ -919,6 +932,7 @@ class Repositories:
         self.fx_rates = FxRateRepository(session, database, user_id)
         self.todos = TodoRepository(session, database, user_id)
         self.notifications = NotificationRepository(session, database, user_id)
+        self.todo_rules = TodoRuleRepository(session, database, user_id)
 
 
 __all__ = [
@@ -942,4 +956,5 @@ __all__ = [
     "FxRateRepository",
     "TodoRepository",
     "NotificationRepository",
+    "TodoRuleRepository",
 ]

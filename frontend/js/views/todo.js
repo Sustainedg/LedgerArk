@@ -1,12 +1,13 @@
 /* ============================================================
- * 视图：待办与提醒（手动任务列表）。
+ * 视图：待办与提醒（任务列表 + 规则配置）。
  *
- * Phase 1 范围：手动任务的增删改查 + 状态流转。
- * 规则引擎（Phase 2）生成的派生任务在此只读展示，不可编辑。
+ * Phase 2：标签切换（任务 / 规则），规则引擎 CRUD + 试运行。
  * ============================================================ */
 import { $, escapeHtml } from '../core/dom.js';
 import { fmtDate } from '../core/format.js';
-import { TODO_TASKS } from '../core/store.js';
+import { TODO_TASKS, TODO_RULES } from '../core/store.js';
+
+let _tab = 'tasks';
 
 const PRIORITY_BADGES = {
   1: '<span class="badge info">低</span>',
@@ -18,6 +19,17 @@ const STATUS_BADGES = {
   done: '<span class="badge success">已完成</span>',
   cancelled: '<span class="badge">已取消</span>',
 };
+
+const COND_LABELS = {
+  threshold: '阈值',
+  frequency: '频次',
+  schedule: '时间',
+};
+
+const EDIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>';
+const DEL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+
+/* ── 任务列表 ── */
 
 function todoCardHTML(t) {
   const isManual = t.source === 'manual';
@@ -34,8 +46,8 @@ function todoCardHTML(t) {
       </div>
       <div class="row" style="gap:4px">
         ${statusBadge}
-        ${isManual && t.status === 'open' ? `<button class="iconbtn" data-act="edit-todo" data-id="${t.id}" title="编辑"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>` : ''}
-        <button class="iconbtn" data-act="del-todo" data-id="${t.id}" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+        ${isManual && t.status === 'open' ? `<button class="iconbtn" data-act="edit-todo" data-id="${t.id}" title="编辑">${EDIT_ICON}</button>` : ''}
+        <button class="iconbtn" data-act="del-todo" data-id="${t.id}" title="删除">${DEL_ICON}</button>
       </div>
     </div>
 
@@ -48,7 +60,7 @@ function todoCardHTML(t) {
   </div>`;
 }
 
-function sectionHTML(title, list, emptyHint) {
+function sectionHTML(title, list) {
   if (!list.length) return '';
   return `<div style="margin-bottom:18px">
     <div class="muted small" style="margin-bottom:8px;font-weight:600">${title}（${list.length}）</div>
@@ -56,27 +68,77 @@ function sectionHTML(title, list, emptyHint) {
   </div>`;
 }
 
-export function renderTodo(view) {
-  view.innerHTML = `
-    <div class="between" style="margin-bottom:14px">
-      <div class="muted small">管理待办任务与提醒。可手动创建任务，规则引擎生成的任务会自动出现在列表中。</div>
-      <button class="btn primary" data-act="new-todo">新增待办</button>
-    </div>
-    <div id="todo-list"></div>
-  `;
-
+function renderTasksTab() {
   const tasks = TODO_TASKS || [];
+  if (!tasks.length) {
+    $('#todo-content').innerHTML = '<div class="empty">还没有待办任务，<a data-act="new-todo" style="cursor:pointer">立即新增</a></div>';
+    return;
+  }
   const open = tasks.filter(t => t.status === 'open');
   const done = tasks.filter(t => t.status === 'done');
   const cancelled = tasks.filter(t => t.status === 'cancelled');
-
-  if (!tasks.length) {
-    $('#todo-list').innerHTML = '<div class="empty">还没有待办任务，<a data-act="new-todo" style="cursor:pointer">立即新增</a></div>';
-    return;
-  }
-
-  $('#todo-list').innerHTML =
+  $('#todo-content').innerHTML =
     sectionHTML('待办', open) +
     sectionHTML('已完成', done) +
     sectionHTML('已取消', cancelled);
 }
+
+/* ── 规则列表 ── */
+
+function ruleCardHTML(r) {
+  const condLabel = COND_LABELS[r.conditionType] || r.conditionType;
+  const enabledBadge = r.enabled
+    ? '<span class="badge info">启用</span>'
+    : '<span class="badge">禁用</span>';
+  const priBadge = PRIORITY_BADGES[r.template?.priority || 2] || '';
+
+  return `<div class="card">
+    <div class="between" style="margin-bottom:8px">
+      <div>
+        <div style="font-weight:700;font-size:15px">${escapeHtml(r.name)}</div>
+        <div class="muted small">${enabledBadge} <span class="badge">${condLabel}</span> ${priBadge}</div>
+      </div>
+      <div class="row" style="gap:4px">
+        <button class="iconbtn" data-act="test-todo-rule" data-id="${r.id}" title="试运行"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg></button>
+        <button class="iconbtn" data-act="edit-todo-rule" data-id="${r.id}" title="编辑">${EDIT_ICON}</button>
+        <button class="iconbtn" data-act="del-todo-rule" data-id="${r.id}" title="删除">${DEL_ICON}</button>
+      </div>
+    </div>
+
+    <div class="muted small" style="margin-bottom:6px">标题模板：${escapeHtml(r.template?.title || '')}</div>
+    <div class="muted small" style="margin-bottom:8px">参数：<code>${escapeHtml(JSON.stringify(r.params))}</code></div>
+
+    <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">
+      ${r.enabled ? `<button class="btn sm" data-act="disable-todo-rule" data-id="${r.id}">禁用</button>` : `<button class="btn sm primary" data-act="enable-todo-rule" data-id="${r.id}">启用</button>`}
+    </div>
+  </div>`;
+}
+
+function renderRulesTab() {
+  const rules = TODO_RULES || [];
+  if (!rules.length) {
+    $('#todo-content').innerHTML = '<div class="empty">还没有规则，<a data-act="new-todo-rule" style="cursor:pointer">立即新增</a></div>';
+    return;
+  }
+  $('#todo-content').innerHTML = `<div class="grid grid-2">${rules.map(ruleCardHTML).join('')}</div>`;
+}
+
+/* ── 外壳 ── */
+
+export function renderTodo(view) {
+  view.innerHTML = `
+    <div class="tabs" style="margin-bottom:14px">
+      <button class="${_tab === 'tasks' ? 'active' : ''}" data-act="todo-tab-tasks">任务</button>
+      <button class="${_tab === 'rules' ? 'active' : ''}" data-act="todo-tab-rules">规则</button>
+    </div>
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">${_tab === 'tasks' ? '管理待办任务。可手动创建，规则引擎生成的任务也会出现在列表中。' : '配置自动派生规则。条件满足时自动生成待办任务。'}</div>
+      <button class="btn primary" data-act="${_tab === 'tasks' ? 'new-todo' : 'new-todo-rule'}">${_tab === 'tasks' ? '新增待办' : '新增规则'}</button>
+    </div>
+    <div id="todo-content"></div>
+  `;
+  if (_tab === 'tasks') renderTasksTab();
+  else renderRulesTab();
+}
+
+export function setTodoTab(tab) { _tab = tab; }
