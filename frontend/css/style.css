@@ -1927,3 +1927,79 @@ html.boot-auth #boot{
   display: flex;
   justify-content: flex-end;
 }
+/* ============================================================
+ * 云存储 · 文件浏览器
+ * ============================================================ */
+.cloud-drive .drive-breadcrumb {
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  background: var(--bg-alt, #f5f5f5);
+  border-radius: 6px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.cloud-drive .crumb-item {
+  cursor: pointer;
+  color: var(--accent, #6366f1);
+  transition: opacity 0.15s;
+}
+.cloud-drive .crumb-item:hover {
+  opacity: 0.7;
+  text-decoration: underline;
+}
+.cloud-drive .crumb-sep {
+  color: var(--text-muted, #999);
+  margin: 0 2px;
+}
+.drive-table {
+  border-collapse: collapse;
+}
+.drive-table th {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #888);
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+.drive-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  font-size: 13px;
+  vertical-align: middle;
+}
+.drive-table tr:hover td {
+  background: var(--bg-alt, #f9f9f9);
+}
+.drive-table .cell-icon {
+  font-size: 18px;
+  text-align: center;
+  width: 32px;
+}
+.drive-table .cell-name .file-link {
+  color: var(--accent, #6366f1);
+  cursor: pointer;
+  font-weight: 500;
+}
+.drive-table .cell-name .file-link:hover {
+  text-decoration: underline;
+}
+.drive-table .cell-name .file-name {
+  color: var(--text, #333);
+}
+.drive-table .cell-size {
+  color: var(--text-muted, #888);
+  font-size: 12px;
+}
+.drive-table .cell-date {
+  color: var(--text-muted, #888);
+  font-size: 12px;
+}
+.drive-table .cell-actions {
+  white-space: nowrap;
+  display: flex;
+  gap: 4px;
+}

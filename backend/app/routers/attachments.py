@@ -15,13 +15,14 @@
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import RedirectResponse
 
 from ..core.deps import get_repos
 from ..repositories.repos import Repositories
 from ..schemas import AttachmentBindIn, StorageConfigIn, StorageTestIn
 from ..services import attachments as attachments_service
+from ..services.storage_providers import CloudreveProvider, get_storage_provider
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
@@ -143,3 +144,113 @@ def test_storage_connection(payload: StorageTestIn) -> dict:
     返回 ``{"ok": bool, "message": str | None, "error": str | None}``。
     """
     return attachments_service.test_storage_connection(payload.model_dump(by_alias=False))
+
+# ==================================================================
+# 云盘管理（简易文件浏览器）
+# ==================================================================
+# 与上面的附件接口不同：这里是**管理工具**，文件流经过后端中转。
+# 红线 1（文件流不经后端）仅约束附件存储场景；云盘管理页面需要后端
+# 持有 Cloudreve token，前端无法直传，故放宽限制。
+@router.get("/drive/files", summary="列出 Cloudreve 目录下的文件")
+def drive_list_files(
+    uri: str = Query("cloudreve://my/", max_length=512, description="目录 URI"),
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(50, ge=1, le=200, alias="pageSize", description="每页条数"),
+) -> dict:
+    """列出 Cloudreve 目录下的文件和子目录。"""
+    provider = CloudreveProvider()
+    try:
+        return {"ok": True, "data": provider.list_files(uri, page, page_size)}
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc), "data": None}
+
+
+@router.post("/drive/upload", summary="上传文件到 Cloudreve")
+async def drive_upload_file(
+    file: UploadFile = File(..., description="要上传的文件"),
+    uri: str = Query("cloudreve://my/", max_length=512, description="目标目录 URI"),
+) -> dict:
+    """上传文件到 Cloudreve 指定目录。
+
+    文件流经后端中转（管理工具场景，非附件存储）。
+    ``uri`` 是目标**目录** URI，文件名从上传文件名取，自动拼接。
+    """
+    provider = CloudreveProvider()
+    target_uri = uri.rstrip("/") + "/" + (file.filename or "unnamed")
+    content = await file.read()
+    try:
+        data = provider.upload_file(target_uri, content, file.content_type or "application/octet-stream")
+        return {"ok": True, "data": data}
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc), "data": None}
+
+
+@router.post("/drive/download-url", summary="获取文件下载链接")
+def drive_download_url(payload: dict = Body(...)) -> dict:
+    """获取一个或多个文件的临时下载 / 预览链接。
+
+    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``
+    """
+    provider = CloudreveProvider()
+    uris = payload.get("uris") or []
+    if not uris:
+        return {"ok": False, "error": "uris 不能为空", "data": None}
+    try:
+        data = provider.get_download_url(uris)
+        return {"ok": True, "data": data}
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc), "data": None}
+
+
+@router.delete("/drive/files", summary="删除 Cloudreve 文件")
+def drive_delete_files(payload: dict = Body(...)) -> dict:
+    """删除一个或多个文件 / 目录。
+
+    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``
+    """
+    provider = CloudreveProvider()
+    uris = payload.get("uris") or []
+    if not uris:
+        return {"ok": False, "error": "uris 不能为空", "data": None}
+    try:
+        data = provider.delete_files(uris)
+        return {"ok": True, "data": data}
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc), "data": None}
+
+
+@router.post("/drive/rename", summary="重命名 Cloudreve 文件")
+def drive_rename_file(payload: dict = Body(...)) -> dict:
+    """重命名文件 / 目录。
+
+    请求体：``{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}``
+    """
+    provider = CloudreveProvider()
+    uri = payload.get("uri")
+    new_name = payload.get("newName") or payload.get("new_name")
+    if not uri or not new_name:
+        return {"ok": False, "error": "uri 和 newName 不能为空", "data": None}
+    try:
+        data = provider.rename_file(uri, new_name)
+        return {"ok": True, "data": data}
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc), "data": None}
+
+
+@router.post("/drive/mkdir", summary="在 Cloudreve 创建文件夹")
+def drive_mkdir(payload: dict = Body(...)) -> dict:
+    """创建文件夹。
+
+    请求体：``{"uri": "cloudreve://my/新文件夹/"}``
+    """
+    provider = CloudreveProvider()
+    uri = payload.get("uri")
+    if not uri:
+        return {"ok": False, "error": "uri 不能为空", "data": None}
+    if not uri.endswith("/"):
+        uri += "/"
+    try:
+        data = provider.create_directory(uri)
+        return {"ok": True, "data": data}
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc), "data": None}

@@ -198,6 +198,92 @@ class CloudreveProvider(StorageProvider):
             raise ValueError("登录响应中缺少 access_token")
         return access_token
 
+    def _request(self, method: str, path: str, token: str = None,
+                 **kwargs) -> requests.Response:
+        """发送已认证的 API 请求。
+
+        ``token`` 省略时自动登录获取。``kwargs`` 透传给 ``requests.request``。
+        """
+        if token is None:
+            token = self._login()
+        url = self._api_url(path)
+        headers = kwargs.pop("headers", {})
+        headers["Authorization"] = f"Bearer {token}"
+        kwargs.setdefault("timeout", self.TIMEOUT)
+        return requests.request(method, url, headers=headers, **kwargs)
+
+    @staticmethod
+    def _check(resp: requests.Response) -> dict:
+        """解析 Cloudreve 响应，``code != 0`` 时抛 ``ValueError``。"""
+        raw = resp.json()
+        if raw.get("code") != 0:
+            raise ValueError(raw.get("msg") or "Cloudreve API 错误")
+        return raw.get("data") or {}
+
+    # ---------- 文件操作（云盘管理页面） ----------
+    def list_files(self, uri: str = "cloudreve://my/", page: int = 1,
+                   page_size: int = 50) -> dict:
+        """列出目录下的文件和子目录。
+
+        ``GET /api/v4/file?uri=...&page=...&page_size=...``
+        返回 ``{"objects": [...], "parent": {...}, ...}``。
+        """
+        resp = self._request("GET", "/file", params={
+            "uri": uri, "page": page, "page_size": page_size,
+        })
+        return self._check(resp)
+
+    def upload_file(self, uri: str, content: bytes,
+                    content_type: str = "application/octet-stream") -> dict:
+        """上传文件（PUT 原始二进制流）。
+
+        ``PUT /api/v4/file/content?uri=...``
+        ``content`` 是原始字节，``uri`` 是目标完整路径（含文件名）。
+        """
+        resp = self._request(
+            "PUT", "/file/content",
+            params={"uri": uri}, data=content,
+            headers={"Content-Type": content_type},
+        )
+        return self._check(resp)
+
+    def get_download_url(self, uris: list[str]) -> list:
+        """获取文件下载 / 预览链接。
+
+        ``POST /api/v4/file/url`` body ``{"uris": [...]}``
+        返回下载链接列表。
+        """
+        resp = self._request("POST", "/file/url", json={"uris": uris})
+        return self._check(resp)
+
+    def delete_files(self, uris: list[str]) -> dict:
+        """删除文件 / 目录。
+
+        ``DELETE /api/v4/file`` body ``{"uris": [...]}``
+        """
+        resp = self._request("DELETE", "/file", json={"uris": uris})
+        return self._check(resp)
+
+    def rename_file(self, uri: str, new_name: str) -> dict:
+        """重命名文件 / 目录。
+
+        ``POST /api/v4/file/rename`` body ``{"uri": "...", "new_name": "..."}``
+        """
+        resp = self._request("POST", "/file/rename", json={
+            "uri": uri, "new_name": new_name,
+        })
+        return self._check(resp)
+
+    def create_directory(self, uri: str) -> dict:
+        """创建文件夹。
+
+        ``POST /api/v4/file/create`` body ``{"uri": "...", "type": "folder"}``
+        """
+        resp = self._request("POST", "/file/create", json={
+            "uri": uri, "type": "folder",
+        })
+        return self._check(resp)
+
     # ---------- 上传 ----------
     def get_upload_instruction(self, filename: str, content_type: str) -> dict:
         """签发上传指令（待填充）。

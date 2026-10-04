@@ -46,6 +46,7 @@ import {
     actInvestUnsetGroups,
   } from './views/investment/settings.js';
 import { openCompleteReconDialog, openFirstDiffBoard, openReconBoard } from './views/recon.js';
+import { handleDriveAction } from './views/clouddrive.js';
 
 import { dbLabel, openDbPurgeDialog, openDbSwitchDialog } from './views/settings/storage.js';
 import { txFilterBody } from './views/tx.js';
@@ -564,6 +565,14 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
       toast(r.restartRequired ? '配置已保存，重启后端后生效' : '配置已保存', 'success');
     });
     },
+    /* ---------- 云存储文件管理（云盘页面） ---------- */
+    'drive-open': async () => handleDriveAction(act, id),
+    'drive-refresh': async () => handleDriveAction(act, id),
+    'drive-view': async () => handleDriveAction(act, id),
+    'drive-delete': async () => handleDriveAction(act, id),
+    'drive-rename': async () => handleDriveAction(act, id),
+    'drive-mkdir-btn': async () => handleDriveAction(act, id),
+    'drive-upload-input': async () => handleDriveAction(act, id),
     /* ---------- 模块管理（设置页「模块管理」标签） ---------- */
     'module-toggle': async () => {
     const name = act.dataset.module;
@@ -685,4 +694,13 @@ document.addEventListener('click', async e => {
 
   const handler = buildActions(act, id, a, guard, wallpaperPatch)[a];
   if (handler) return await handler();
+});
+/* 文件选择框的 change 事件不走 click 委托 —— 用户选完文件后才触发，
+   此时 input.files 有值，交给 handleDriveAction 处理上传。 */
+document.addEventListener('change', async e => {
+  const act = e.target.closest('[data-act]');
+  if (!act) return;
+  const a = act.dataset.act;
+  if (a !== 'drive-upload-input') return;
+  try { await handleDriveAction(act, act.dataset.id); } catch (err) { handleError(err); }
 });

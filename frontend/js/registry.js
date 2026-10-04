@@ -46,6 +46,7 @@ import { renderTodo } from './views/todo.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
+import { renderClouddrive, loadClouddrive } from './views/clouddrive.js';
 import { renderSettings } from './views/settings/index.js';
 import { loadSettingsTabData } from './views/settings/load.js';
 import { renderStats } from './views/stats.js';
@@ -356,6 +357,10 @@ export const VIEW_RENDERERS = {
   stats: {
     load: async () => setSTATS(await API.stats({ period: STAT_FILTER.period })),
     render: renderStats,
+  },
+  clouddrive: {
+    load: loadClouddrive,
+    render: renderClouddrive,
   },
   settings: {
     load: loadSettingsTabData,

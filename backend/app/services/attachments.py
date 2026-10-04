@@ -245,19 +245,25 @@ def test_storage_connection(payload: dict) -> dict:
 
     前端把表单里填的 ``base_url`` / ``email`` / ``password`` 带过来，后端用这些值
     实例化一个临时 ``CloudreveProvider`` 做连通性检查（实际执行 v4 登录）。
-    省略的字段回退到当前配置的值 —— 这样「已保存配置的回显测试」与「未保存的
+    省略的字段回退到**磁盘配置**的值 —— 这样「已保存配置的回显测试」与「未保存的
     草稿测试」走同一条路径。
+
+    ⚠️ 回退必须读磁盘（``Settings.load``）而非 ``settings`` 内存快照：
+    保存配置只写了 config.yaml，``settings`` 是启动时载入的内存快照、不会跟着更新。
+    如果回退到 ``settings``，刚保存了新密码就点测试连接，拿到的还是旧密码（空串），
+    必然登录失败。
     """
+    live = Settings.load(settings.config_path)
     base_url = payload.get("base_url")
     email = payload.get("email")
     password = payload.get("password")
 
     if base_url is None:
-        base_url = settings.storage_cloudreve_base_url
+        base_url = live.storage_cloudreve_base_url
     if email is None:
-        email = settings.storage_cloudreve_email
+        email = live.storage_cloudreve_email
     if password is None:
-        password = settings.storage_cloudreve_password
+        password = live.storage_cloudreve_password
 
     provider = CloudreveProvider(base_url=base_url, email=email, password=password)
     return provider.test_connection()
