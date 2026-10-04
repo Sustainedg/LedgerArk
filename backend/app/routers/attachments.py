@@ -18,7 +18,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import RedirectResponse
 
-from ..core.deps import get_repos
+from ..core.deps import get_current_user, get_repos
+from ..db.models import User
 from ..repositories.repos import Repositories
 from ..schemas import AttachmentBindIn, StorageConfigIn, StorageTestIn
 from ..services import attachments as attachments_service
@@ -34,6 +35,7 @@ router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 def get_upload_token(
     # ⚠️ query 参数必须显式 alias 成 camelCase：前端发来的 ?contentType=
     # 裸写 content_type 会被静默忽略，前端拿不到正确的上传指令。
+    _user: User = Depends(get_current_user),
     filename: str = Query(..., min_length=1, max_length=255, description="文件名"),
     content_type: str = Query(
         None,
@@ -66,6 +68,7 @@ def get_upload_token(
 @router.post("/bind", status_code=201, summary="登记附件元数据（直传成功后回调）")
 def bind_attachment(
     payload: AttachmentBindIn,
+    _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     """接收前端直传成功后的结果，持久化到数据库。
@@ -82,6 +85,7 @@ def bind_attachment(
 @router.get("/{attachment_id}/view", summary="获取预览地址（302 重定向到网盘）")
 def view_attachment(
     attachment_id: str,
+    _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> RedirectResponse:
     """获取真实的预览地址，通过 HTTP 302 重定向到 Provider 生成的 URL。
@@ -101,6 +105,7 @@ def list_attachments(
     # ⚠️ camelCase alias，与 reconciliations 路由同一写法
     ref_type: str = Query(..., alias="refType", max_length=32, description="业务实体类型"),
     ref_id: str = Query(..., alias="refId", max_length=32, description="业务实体 ID"),
+    _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> list[dict]:
     """列出某业务实体的全部附件（自动叠加软删除与 user_id 作用域）。"""
@@ -113,6 +118,7 @@ def list_attachments(
 @router.delete("/{attachment_id}", summary="软删除附件")
 def delete_attachment(
     attachment_id: str,
+    _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     """软删除附件（置 ``deleted_at``，不物理删除网盘文件）。
@@ -125,7 +131,7 @@ def delete_attachment(
 # 存储配置管理（设置页「存储与数据」标签）
 # ------------------------------------------------------------------
 @router.put("/storage-config", summary="保存云存储配置（写 config.yaml，重启后生效）")
-def save_storage_config(payload: StorageConfigIn) -> dict:
+def save_storage_config(payload: StorageConfigIn, _user: User = Depends(get_current_user)) -> dict:
     """保存云存储配置到 ``config.yaml``，**当前进程不跟着换**（重启后生效）。
 
     与 ``PUT /api/db/driver`` 同一模式：只改配置文件，``settings`` 内存快照
@@ -137,7 +143,7 @@ def save_storage_config(payload: StorageConfigIn) -> dict:
 
 
 @router.post("/storage-test", summary="测试云存储连接（不写配置）")
-def test_storage_connection(payload: StorageTestIn) -> dict:
+def test_storage_connection(payload: StorageTestIn, _user: User = Depends(get_current_user)) -> dict:
     """用表单里的 ``baseUrl`` / ``email`` / ``password`` 测试 Cloudreve 连通性。
 
     **不写配置、不传文件**。省略的字段回退到当前配置的值。
@@ -153,6 +159,7 @@ def test_storage_connection(payload: StorageTestIn) -> dict:
 # 持有 Cloudreve token，前端无法直传，故放宽限制。
 @router.get("/drive/files", summary="列出 Cloudreve 目录下的文件")
 def drive_list_files(
+    _user: User = Depends(get_current_user),
     uri: str = Query("cloudreve://my/", max_length=512, description="目录 URI"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(50, ge=1, le=200, alias="pageSize", description="每页条数"),
@@ -167,6 +174,7 @@ def drive_list_files(
 
 @router.post("/drive/upload", summary="上传文件到 Cloudreve")
 async def drive_upload_file(
+    _user: User = Depends(get_current_user),
     file: UploadFile = File(..., description="要上传的文件"),
     uri: str = Query("cloudreve://my/", max_length=512, description="目标目录 URI"),
 ) -> dict:
@@ -186,7 +194,7 @@ async def drive_upload_file(
 
 
 @router.post("/drive/download-url", summary="获取文件下载链接")
-def drive_download_url(payload: dict = Body(...)) -> dict:
+def drive_download_url(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """获取一个或多个文件的临时下载 / 预览链接。
 
     请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``
@@ -203,7 +211,7 @@ def drive_download_url(payload: dict = Body(...)) -> dict:
 
 
 @router.delete("/drive/files", summary="删除 Cloudreve 文件")
-def drive_delete_files(payload: dict = Body(...)) -> dict:
+def drive_delete_files(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """删除一个或多个文件 / 目录。
 
     请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``
@@ -220,7 +228,7 @@ def drive_delete_files(payload: dict = Body(...)) -> dict:
 
 
 @router.post("/drive/rename", summary="重命名 Cloudreve 文件")
-def drive_rename_file(payload: dict = Body(...)) -> dict:
+def drive_rename_file(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """重命名文件 / 目录。
 
     请求体：``{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}``
@@ -238,7 +246,7 @@ def drive_rename_file(payload: dict = Body(...)) -> dict:
 
 
 @router.post("/drive/mkdir", summary="在 Cloudreve 创建文件夹")
-def drive_mkdir(payload: dict = Body(...)) -> dict:
+def drive_mkdir(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """创建文件夹。
 
     请求体：``{"uri": "cloudreve://my/新文件夹/"}``

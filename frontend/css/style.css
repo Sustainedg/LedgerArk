@@ -101,12 +101,10 @@
     --shadow-sm:0 1px 2px rgba(0,0,0,.4),0 6px 16px -8px rgba(0,0,0,.5);
     --shadow:0 2px 6px rgba(0,0,0,.4),0 16px 36px -16px rgba(0,0,0,.6);
     --shadow-lg:0 8px 30px rgba(0,0,0,.5),0 30px 70px -20px rgba(0,0,0,.7);
+    /* 原生控件（select / option / 没写 class 的 input）在本主题下按深色渲染。
+       必须写在这里：配色只跟 data-theme 走，**不看系统偏好** —— 理由见下方 `html` 那条。 */
+    color-scheme:dark;
   }
-  /* 深色模式下让 select / option 用深色原生渲染：
-     html 上的 color-scheme:light dark 让浏览器跟系统偏好，
-     但我们的深色模式是 data-theme 属性切换的，不走系统偏好 ——
-     所以必须在 [data-theme=dark] 下显式覆盖。 */
-  [data-theme="dark"] select,.select{color-scheme:dark}
 
   /* 红涨绿跌（中国/亚洲市场惯例）：交换 gain/loss 的指向 */
   [data-gain-color="red"]{
@@ -123,7 +121,15 @@
    * ============================================================ */
   *{box-sizing:border-box}
   html,body{margin:0;height:100%}
-  html{color-scheme:light dark}
+  /* ⚠️ color-scheme 只认 data-theme，**不认系统偏好**。
+     这里写 `light dark` 会让浏览器按宿主系统偏好渲染原生控件：
+     系统开了暗色而页面用的是浅色主题时，**没写 `.input` / `.select` class 的
+     裸 input** 会被渲染成黑底 —— 而文字是 `color:inherit` 继承来的深色
+     （`--text`），于是「黑底 + 深色字」，什么也看不清。
+     踩过的实例：`views/settings/storage.js` 的 Cloudreve 三个输入框
+     （端点 / 邮箱 / 密码）曾经漏写 class，在浅色主题 + 系统暗色偏好下就是黑的。
+     所以：默认固定 light，深色由 `[data-theme="dark"]` 覆盖。 */
+  html{color-scheme:light}
   body{
     font-family:var(--font);
     color:var(--text);
@@ -322,7 +328,7 @@
   @media (max-width:1100px){.grid-4{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:repeat(2,1fr)}}
   @media (max-width:680px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}#app{grid-template-columns:1fr}.sidebar{display:none}}
   .field{display:flex;flex-direction:column;gap:6px}
-  .field label{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px}
+  .field label,.field > .k{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px}
   .sep{height:1px;background:var(--border);margin:10px 0}
   .muted{color:var(--muted)}
   .small{font-size:12px}

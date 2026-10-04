@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | 17 个具体仓储（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **18 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -55,6 +55,10 @@
 | `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
+| `TodoRepository` | `todos` | 待办任务（手动 + 规则派生同表）：继承基类的 `create` / `list` / `update` / `delete` / `get_or_404`，另加 **`open_todos()`**（`status=open` 且按 `priority` 升序 —— 紧急在前）与 **`existing_dedup_keys()`**（返回 `status ∈ (open, cancelled)` 的既有 `dedup_key` 集合，**规则引擎去重的唯一数据来源**；状态口径与 `modules/todo/domain/task.py::should_skip_dedup` 同源，别在这里另写一份） |
+| `NotificationRepository` | `notifications` | 站内信：`unread_count()`（未读数，侧栏红点用）。⚠️ 与 `Todo` 是 `ondelete="CASCADE"` 外键，任务删了通知跟着走 |
+| `TodoRuleRepository` | `todo_rules` | 待办规则：`enabled_rules()`（`enabled=True`，按创建时间排序 —— 扫描时的遍历顺序） |
+| `AttachmentRepository` | `attachments` | 附件元数据：`scope()` **默认追加 `deleted_at IS NULL`**（软删除，与 `TransactionRepository` 同一模式）+ `list_by_ref(ref_type, ref_id)`（按业务实体查，自动叠加软删除与 `user_id` 作用域）。⚠️ `(ref_type, ref_id)` 是**多态关联、不建外键**，这里不做存在性校验 —— 那是服务层按 `ref_type` 分派到对应仓储的事 |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
@@ -63,12 +67,18 @@
 > `app/routers/` 12（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 1）、
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
 > `journaling` 1 / `state` 1）、`app/modules/personal/services/` 3（`seed` 2 / **`state` 1**）、
-> `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）。
+> `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）、
+> `app/modules/todo/services/` 1（`notify.py` 写通知时取当前用户设置）。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
 > 20 那一版的明细写「`services` 17 + `routers` 2 + `modules/personal/services/seed` 1」，
 > 恰好漏掉 `modules/personal/services/state.py` 那一处，总数、明细与它推荐的复核命令
 > 三者互不闭合。**改这里的计数请重新 `grep` 一遍，别按旧值加增量。**
+>
+> ⚠️ 2026-10-04 复核：**总数仍是 35，但明细变了** —— `routers` 从 2 涨到 12
+> （`ai_panel` 一个模块就占 10 处），`services` 从 17 降到 17 但构成变了，
+> 并新增 `modules/todo` 那一处。**总数对、明细错**是更隐蔽的一种漂移：
+> 只核对总数的检查照样绿，所以明细必须与总数一起改。
 
 > `lines_by_account()` / `lines_with_account()` 返回的 `base_amount_minor` 带符号（**借正贷负**）。
 > 要变成「科目余额」还得乘上 `domain.double_entry.balance_direction(nature)` —— 仓储层不替你做这个判断。

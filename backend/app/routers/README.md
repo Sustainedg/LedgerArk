@@ -43,6 +43,8 @@
 | `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `POST /widget_data` 刷新单组件；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
+| `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：直传凭证 / 元数据登记 / 预览 302 / 软删除 + **Cloudreve 文件浏览器** 5 条 drive 端点 + 存储配置与连通性测试。🚨 **文件流绝不经过本路由** —— 核心三接口是「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」；`view` 走 302 重定向到网盘，前端拿不到文件内容。**核心路由**、**不可关停**） |
+| `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -50,11 +52,11 @@
 
 ---
 
-## 接口总览（路径 103 条 / 操作 144 个）
+## 接口总览（路径 115 条 / 操作 157 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-04，实测 103 / 144**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-10-04，实测 115 / 157**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -81,26 +83,35 @@
 > `POST /api/ai_panel/widget_data`。
 > 81 / 114 → 89 / 125 是**定期交易模块**：`recurring.py` 的 5 条路径 / 8 个操作
 > （`GET` + `POST /api/recurring`、`GET` / `PATCH` / `DELETE /api/recurring/{id}`、
-> `POST /api/recurring/{id}/pause`、`POST /api/recurring/{id}/resume`、
+> `POST /api/recurring/{id}/execute`、`POST /api/recurring/{id}/toggle`、
 > `POST /api/recurring/{id}/skip`）—— 排期引擎 + 后台调度器全量落地。
+> ⚠️ 这里曾长期写着 pause / resume 两个端点名，**它们不存在** ——
+> 真实实现是把「暂停 / 恢复」合成一个 `toggle`（`status` 在 `active` / `paused` 间切），
+> 「立刻执行一期」是独立的 `execute`。`api_diff.py` 把它当「文档有、代码无」抓出来了。
 > 89 / 125 → 103 / 144 是**待办与提醒模块**：`todo.py` 的 14 条路径 / 19 个操作
 > （任务 CRUD 8 条 + 通知 4 条 + 规则引擎 6 条，含 complete/cancel/reopen/enable/disable/test）。
+> 103 / 144 → 115 / 157 是**对象存储（附件）**：`attachments.py` 的 12 条路径 / 13 个操作
+> （直传凭证 / 元数据登记 / 预览 302 / 软删除 4 条 + **Cloudreve 文件浏览器** 5 条
+> + 存储配置与连通性测试 2 条 + 按业务实体列附件 1 条）。
 > ⚠️ 这一节的路径名 2026-09-30 逐条对过 `routers/ai_panel.py` —— 旧版这里写的
 > `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
 > **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
-> ⚠️ **这两个数是「全模块开启态」**：**五个**可关停模块（投资 / 分期 / 折旧 / 定期 / AI 分析）任一关停
-> 都会让对应路径从运行期路由表里整段摘掉。逐组合实测（2026-10-04）：
+> ⚠️ **这两个数是「全模块开启态」**：**六个**可关停模块（投资 / 分期 / 折旧 / 定期 /
+> AI 分析 / 待办提醒）任一关停都会让对应路径从运行期路由表里整段摘掉。
+> 逐组合实测（2026-10-04，临时库 + 独立实例，**不碰 `config.yaml`** ——
+> 用 `LEDGER_MODULES_<ID>=false` 环境变量起实例，见 `core/config.py::Settings.load`）：
 >
 > | 关停 | 实测得到 |
 > | --- | --- |
-> | 投资（2 条路径 / 2 个操作） | 87 / 123 |
-> | 分期（5 条 / 8 个） | 84 / 117 |
-> | 折旧（4 条 / 7 个） | 85 / 118 |
-> | 定期（5 条 / 8 个） | 84 / 117 |
-> | AI 分析（9 条 / 11 个） | 80 / 114 |
-> | **五个全关** | 64 / 89 |
+> | 投资（2 条路径 / 2 个操作） | 113 / 155 |
+> | 分期（5 条 / 8 个） | 110 / 149 |
+> | 折旧（4 条 / 7 个） | 111 / 150 |
+> | 定期（5 条 / 8 个） | 110 / 149 |
+> | AI 分析（9 条 / 11 个） | 106 / 146 |
+> | 待办提醒（14 条 / 19 个） | 101 / 138 |
+> | **六个全关** | 76 / 102 |
 >
 > 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 > 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（AI 面板落地之前），现在它只在
@@ -209,9 +220,17 @@
 | POST | `/api/transactions` | 新增（201） |
 | PATCH | `/api/transactions/{id}` | 修改 |
 | DELETE | `/api/transactions/{id}` | 删除（**软删除**：置 `deleted_at` 进回收站） |
+| GET | `/api/transactions/export` | **导出筛选结果**（`format=json` 默认 / `csv`）。**筛选参数与列表接口同一套**（`type` / `accountId` / `tagIds` / `partyId` / `currency` / `category` / `q` / **`from`** / **`to`**）⇒ 导出「当前看到的」而不是「全部」。⚠️ 区间两端是 `?from=` / `?to=`，**不是** `dateFrom` / `dateTo`（列表接口用后者，这里是 `Query(alias="from"/"to")`）——两处口径不一致，别照抄 |
+| POST | `/api/transactions/import` | **导入流水**（`format=json` / `csv`，请求体 `{items: [...]}` 或直接数组）。⚠️ **逐条独立处理、允许部分失败**：返回 `{created, errors[]}`，**不会因为一条坏数据回滚整批** |
 
-> ⚠️ `/trash` 与 `/batch-*` **必须声明在 `/{tx_id}` 之前**，否则 `trash` 会被当成
-> 流水 id 匹配到详情路由，静默返回 404。
+> ⚠️ `/trash`、`/batch-*`、`/export`、`/import` **必须声明在 `/{tx_id}` 之前**，否则
+> `trash` 会被当成流水 id 匹配到详情路由，静默返回 404。
+
+> ⚠️ **两个「导入导出」不是一回事，别搞混**：
+> - 这一组是**流水级**的（表格视图的「导出 CSV」「导入流水」按钮），走 JSON / CSV；
+> - `/api/state/export` 与 `/api/state/import` 是**整本账**的备份（zip 压缩包，含设置 /
+>   科目 / 分期 / 定期计划 / 对账 / 分录），走 `services/backup.py`。
+> 前者在 `transactions.py`、后者在 `state.py`，字段完全不重叠。
 
 > 🚨 **买入 / 卖出的入参形状与其他类型不同**：只收 `accountId`（**资金账户** ——
 > 买入的付款方 / 卖出的收款方）+ `instrument`（**标的代码，可手输**）+ `qty` / `price` / `amount`。
@@ -265,13 +284,111 @@
 | POST | `/api/recurring` | 新增（201）：`tx_type`（expense/income/transfer）、`amount_minor`（每期固定金额）、`interval`（daily/weekly/monthly/yearly）、`next_date`、`periods`（0=无限期） |
 | PATCH | `/api/recurring/{id}` | 修改（改金额 / 间隔 / 下次执行日 / 期数） |
 | DELETE | `/api/recurring/{id}` | 删除计划（已生成的流水保留） |
-| POST | `/api/recurring/{id}/pause` | 暂停计划（`status` → `paused`，调度器跳过） |
-| POST | `/api/recurring/{id}/resume` | 恢复计划（`status` → `active`） |
+| POST | `/api/recurring/{id}/toggle` | **暂停 / 恢复**（`status` 在 `active` ⇄ `paused` 间切换，调度器只跑 `active`）。⚠️ 曾经这里写着 pause 与 resume 两条独立端点，**它们不存在** —— 真实实现是这一个 `toggle` |
+| POST | `/api/recurring/{id}/execute` | **立刻执行一期**（不等 `next_date`，手动补跑）。与 `skip` 的区别：`skip` 只前推日期不生成流水，`execute` 真的记一笔 |
 | POST | `/api/recurring/{id}/skip` | 跳过本期：`next_date` 前推一期、`executed_count` +1，但不生成流水 |
 
 > ⚠️ **关停时上面每一条路径都 404**（随 `modules.recurring` 一起从运行期路由表里摘掉）。
 > 关掉之后：侧栏没有入口、调度器不再执行任何计划，但**已存在的计划与已生成的流水原样保留**，
 > 重新启用后一切复原。
+
+### todo · 待办与提醒（可关停）
+
+> 2026-09-30 落地。服务层在 `modules/todo/services/`，本路由只做入参校验 + 调服务 + 序列化。
+> **14 条路径 / 19 个操作**，分三组：任务 8 条、通知 4 条、规则 7 条。
+> 模块细节（规则引擎、去重口径、状态机、三个定时 job）见
+> [modules/todo/README.md](../modules/todo/README.md)。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/todo/tasks` | 任务列表。`status` / `source` 可选筛选（`source` 区分 `manual` 手动 / `rule` 规则派生） |
+| GET | `/api/todo/tasks/{id}` | 任务详情 |
+| POST | `/api/todo/tasks` | 新建**手动**任务（201，`TodoCreate`） |
+| PATCH | `/api/todo/tasks/{id}` | 修改（`TodoPatch`） |
+| DELETE | `/api/todo/tasks/{id}` | 删除任务 |
+| POST | `/api/todo/tasks/{id}/complete` | 标记完成（`open` → `done`） |
+| POST | `/api/todo/tasks/{id}/cancel` | 取消（`open` → `cancelled`） |
+| POST | `/api/todo/tasks/{id}/reopen` | 重新激活（→ `open`）。⚠️ **仅手动任务允许** —— 派生任务（`source=rule`）的条件是否满足由规则引擎判定，改成 400 |
+| GET | `/api/todo/notifications` | 站内信列表。`limit` 1–200（默认 50）。⚠️ 筛未读要用 `?unread_only=true`（**snake_case**）—— 这个参数**漏了** `Query(alias=...)`，与本文件别处的 camelCase 口径不一致。目前前端只传 `limit`（`app.js` 的 `todoNotifications({limit: 20})`）所以没暴露，改代码时按 `?unreadOnly=` 发会被静默忽略、返回全部 |
+| GET | `/api/todo/notifications/unread_count` | 未读数（侧栏 / 顶栏红点用） |
+| PATCH | `/api/todo/notifications/{id}/read` | 标记已读 |
+| POST | `/api/todo/notifications/read_all` | 全部已读 |
+| GET | `/api/todo/rules` | 规则列表（含 `lastEvaluatedAt` —— 上次扫描时间） |
+| POST | `/api/todo/rules` | 新建规则（201，`TodoRuleCreate`）。三类条件：`threshold` 阈值 / `frequency` 频次 / `schedule` 时间 |
+| PATCH | `/api/todo/rules/{id}` | 修改（`TodoRulePatch`） |
+| DELETE | `/api/todo/rules/{id}` | 删除规则（**已派生的任务保留**，它们 `dedup_key` 还在但规则已不存在） |
+| POST | `/api/todo/rules/{id}/enable` | 启用 |
+| POST | `/api/todo/rules/{id}/disable` | 禁用（比删除轻：仍留在列表里、只是不再参与扫描） |
+| POST | `/api/todo/rules/{id}/test` | **试运行**：返回这条规则现在会派生的任务，**不落库**、不发通知。用户改完条件先试一下再保存 |
+
+> ⚠️ **三条动作端点（`complete` / `cancel` / `reopen`）共享同一个 `domain.task.transition`**，
+> 非法流转（比如对 `done` 的任务再 `complete`）抛 `ValueError` → 400。别在路由层各写一套 if。
+>
+> ⚠️ **关停时上面每一条路径都 404**（随 `modules.todo` 一起摘掉）。关掉之后：侧栏没有入口、
+> **三个后台 job 停止执行**（规则不再派生、到期任务不再提醒），但**任务 / 规则 / 通知数据全部保留**，
+> 重新启用后立即恢复扫描。已读通知的 90 天清理任务也一并停掉。
+
+### attachments · 附件与对象存储
+
+> 🚨 **本组的红线：文件流绝不经过后端路由。** 三个核心接口是
+> 「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」：
+>
+> | 步骤 | 端点 | 后端碰文件吗 |
+> | --- | --- | --- |
+> | 1 | `GET /upload-token` | ❌ 只签发一份「上传说明书」（URL + method + headers + formFields） |
+> | 2 | 前端直传网盘 | — 文件**从浏览器直接去网盘**，不过后端 |
+> | 3 | `POST /bind` | ❌ 只收元数据（`fileKey` / 名称 / 大小 / 关联实体） |
+> | 4 | `GET /{id}/view` | ❌ **302 重定向**到网盘预览 URL，文件同样不过后端 |
+>
+> 这么设计的理由：附件（图片、扫描件、账单）体积大，走后端中转要占带宽、要占连接、
+> 还要处理超时与断点，重启一次就全断。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/attachments` | 按业务实体列附件。必传 `refType`（`avatar` / `settings` / `transaction`…）与 `refId` |
+| GET | `/api/attachments/upload-token` | 签发直传指令。必传 `filename`，`contentType` 可省（由网盘推断） |
+| POST | `/api/attachments/bind` | 直传成功后登记元数据（`AttachmentBindIn`），不收文件内容 |
+| GET | `/api/attachments/{id}/view` | **302** 跳转到预览地址。按**这条附件当初落库时的** `provider` 实例化 StorageProvider（不是当前配置）⇒ 切了存储商后老附件仍能打开 |
+| DELETE | `/api/attachments/{id}` | **软删除**（置 `deleted_at`）。⚠️ **不删网盘上的物理文件** —— 外部文件的清理要走专门任务，第一期不实现 |
+| PUT | `/api/attachments/storage-config` | 保存云存储配置到 `config.yaml`，**当前进程不跟着换**（重启后生效，与 `PUT /api/db/driver` 同一模式）。`password` 传空串 = 清空、省略 = 不动 |
+| POST | `/api/attachments/storage-test` | 用表单里的 `baseUrl` / `email` / `password` 测连通性。**不写配置、不传文件**；省略的字段回退到当前配置 |
+
+### attachments / drive · Cloudreve 文件浏览器
+
+> 前端「云存储」页（`#/clouddrive`）的 6 条端点。除 upload 外全部是 `dict` 请求体
+> （**不共用 Pydantic 模型** —— 路径与字段都随 Cloudreve v4 的实际形态走，
+> 共用模型反而会绑住改版）。统一用 `uri` 定位文件，格式 `cloudreve://<挂载点>/<路径>`。
+>
+> 🚨 **与上一节的红线相反：这里的文件流确实经过后端中转。**
+> 红线 1 只约束「附件存储」场景（业务实体挂图 / 挂扫描件）；云盘管理页需要后端持有
+> Cloudreve token 才能代前端调 API，前端无法直传，所以这一组**刻意放宽**。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/attachments/drive/files` | 列目录。`uri` 省略则从 `cloudreve://my/` 列起；`page` ≥1、`pageSize` 1–200（默认 50） |
+| POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 本组**唯一带 `async def`** 的附件端点（要 `await file.read()`） |
+| POST | `/api/attachments/drive/download-url` | 取临时下载 / 预览链接：`{"uris": ["cloudreve://my/文件.pdf", ...]}` |
+| POST | `/api/attachments/drive/rename` | 重命名文件 / 目录：`{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}` |
+| POST | `/api/attachments/drive/mkdir` | 新建文件夹：`{"uri": "cloudreve://my/新文件夹/"}` |
+| DELETE | `/api/attachments/drive/files` | 删除一个或多个文件 / 目录：`{"uris": [...]}` |
+
+> ⚠️ **这一组全部 `except Exception` 并返回 `{ok: false, error, data: null}`**，不抛 500 ——
+> 它们的调用方是设置页的连通性卡片，用户要看到的是「密码错了 / 连不上」而不是
+> 「连不上后端」。所以这里**不要**照抄 `main.py` 的 `repository_error_handler` 模式。
+>
+> ⚠️ **这一组是全站唯一走 `requests` 的出网路径**（`storage_providers.py` 调
+> `requests.request(...)` / `requests.post(...)`，**模块级函数、没有 Session**）。
+> 后果有两个：① 每次调用都新建 TCP 连接，列表页翻页会明显慢；
+> ② `requests` 与 `httpx` 一样**默认采信 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量**，
+> 而本机（桌面端 / 沙箱）把它设成「回环端口上的短命代理」，后端进程继承后
+> 连局域网内的 Cloudreve（`192.168.x.x` / `127.0.0.1`）也一起报 `ConnectionError`，
+> 而 `nc` 一下是通的。⚠️ **`services/ai_panel/services/llm.py` 已经按目标 host 收口
+> （`trust_env_for()`：回环 / 私网 / 链路本地 ⇒ 直连），云存储这条还没有** ——
+> 两边判据分叉了，属已知的待收口项。现象与修法见
+> [modules/ai_panel/README.md](../modules/ai_panel/README.md) 的出网一节。
+>
+> ⚠️ 本组**不可关停**，也不随存储引擎切换而消失 —— 引擎是 `local` 时只有前 7 条可用，
+> drive 那 6 条仍会注册（调用时报「未配置 Cloudreve」）。
 
 ### reconciliations · 对账
 

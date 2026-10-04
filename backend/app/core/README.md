@@ -27,7 +27,27 @@
 | `deps.py` | `get_session`、`get_repos`、`get_current_user`、`require_admin`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** + **认证 / 管理员两道闸** |
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `security.py` | `hash_password`、`verify_password`、`create_access_token`、`decode_token` | 认证安全：**pbkdf2_sha256** 口令哈希（bcrypt 仅用于校验历史哈希）+ JWT 签发 / 校验（注册 / 登录 / `/api/auth/me` 用） |
+| `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(name, fn, trigger)`、`remove_job(name)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` 两个模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例** |
 | `__init__.py` | — | 层说明 |
+
+### scheduler.py · 全局调度器
+
+**一个** `BackgroundScheduler` 单例，模块级私有（`_scheduler`），由 `main.py` 的 `lifespan`
+调 `start_scheduler()` / `shutdown_scheduler()` 起停 —— 两者都是**幂等**的
+（已起 / 已停时直接 return，重复调用不报错）。
+
+> 🚨 **调度器始终运行，模块关停时线程不停。** 这是刻意设计：真正的「关停」由
+> **每个 job 内部第一件事**检查 `settings.module_enabled(<模块>)` 决定跳过执行 ——
+> `modules/recurring/services/scheduler.py` 与 `modules/todo/services/scheduler.py` 都是
+> 这个写法。重新启用模块后 job 立刻恢复扫描，不用重启后端。
+> **别在 `start_scheduler()` 里按模块开关挑 job** —— 那会让「关停 → 启用」必须重启后端，
+> 破坏设置页「模块管理」热切换的承诺。
+
+`add_job(name, fn, trigger)` 是模块注册 job 的唯一入口（`name` 全局唯一，重复注册会顶掉前一个）；
+`remove_job(name)` 目前**没有调用点**（`xref 0`），保留是因为注册与注销成对才不容易漏。
+
+模块自己不在 `main.py` 里注册 —— 它们在 `lifespan` 阶段调 `add_job`，
+这样「加一个带定时任务的功能模块」不需要改组装根。
 
 ### config.py
 

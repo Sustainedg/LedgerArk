@@ -100,6 +100,11 @@ export function mountSetStorage(body) {
   const isCloudreve = stEngine === 'cloudreve';
   const engineLabel = e => e === 'cloudreve' ? 'Cloudreve 网盘' : '本地存储';
 
+  /* ⚠️ 下面 Cloudreve 那三个 input 必须带 `class="input"`：
+     裸 input 不会继承面板配色（`.input` 才带 background/color），
+     而系统开了暗色偏好时浏览器会把裸 input 渲染成**黑底**，
+     页面是浅色主题时就是「黑底 + 深色字」，一个字也看不清。
+     根因与兜底见 `css/style.css` 里 `html{color-scheme:...}` 那条。 */
   body.innerHTML = `
     ${info.restartRequired ? `
       <div class="notice warn" style="margin-bottom:14px">
@@ -212,15 +217,15 @@ export function mountSetStorage(body) {
       <div class="col" style="gap:10px">
         <label class="field">
           <span class="k">端点地址</span>
-          <input type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
+          <input class="input" type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
         </label>
         <label class="field">
           <span class="k">登录邮箱</span>
-          <input type="email" id="storage-email" value="${escapeHtml(cr.email || '')}" placeholder="user@example.com">
+          <input class="input" type="email" id="storage-email" value="${escapeHtml(cr.email || '')}" placeholder="user@example.com">
         </label>
         <label class="field">
           <span class="k">登录密码</span>
-          <input type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
+          <input class="input" type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
         </label>
         <div class="row" style="gap:8px">
           <button class="btn sm" data-act="storage-test">测试连接</button>

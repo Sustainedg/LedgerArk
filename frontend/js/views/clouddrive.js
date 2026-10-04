@@ -9,11 +9,30 @@ import { $, escapeHtml } from '../core/dom.js';
 import { fmtBytes } from '../core/format.js';
 import { handleError, toast } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
-import { DBINFO } from '../core/store.js';
+import { DBINFO, setDBINFO } from '../core/store.js';
 
 let currentUri = 'cloudreve://my/';
 let fileList = null;
 let loading = false;
+
+/* ------------------------------------------------------------
+ * 存储引擎信息（`DBINFO.storage`）本来只由「设置 → 存储与数据」标签取回。
+ * 但云存储视图**可以直接进来**（菜单点击、刷新后地址栏停在 #/clouddrive、
+ * 收藏夹子链接），这时设置页从没打开过、`DBINFO` 还是 null ——
+ * `isCloudreveEnabled()` 的 `(DBINFO && DBINFO.storage) || {}` 会得到空对象，
+ * engine 取默认值 'local'，于是页面把「已配置的 Cloudreve」错误地渲染成
+ * **「Cloudreve 网盘尚未启用」**；等用户去设置页走一趟把 DBINFO 填上再回来，
+ * 又正常了 —— 一个「不报错、不白屏、只是内容不对」的静默降级。
+ *
+ * 所以这里自己兜一次取数。取到了就写回 store（设置页也复用同一份，
+ * 不重复请求）；**取不到就让它抛** —— 交给 `render()` 的 catch 显示
+ * 「加载失败：…」，而不是伪装成「未启用」（后者会把「后端连不上」
+ * 误导成「配置不对」，用户会去设置页白改一通）。
+ * ------------------------------------------------------------ */
+async function ensureStorageInfo() {
+  if (DBINFO && DBINFO.storage) return;
+  setDBINFO(await API.dbInfo());
+}
 
 function isCloudreveEnabled() {
   const st = (DBINFO && DBINFO.storage) || {};
@@ -141,6 +160,8 @@ export function renderClouddrive(view) {
 
 /* ---------- 数据加载 ---------- */
 export async function loadClouddrive() {
+  // 必须**先**把引擎信息拿到再判断，否则刷新后直接进本页会被误判成「未启用」
+  await ensureStorageInfo();
   if (!isCloudreveEnabled()) { fileList = null; return; }
   loading = true;
   try {

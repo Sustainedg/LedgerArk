@@ -34,6 +34,11 @@ app/
     ├── recurring/     # 定期交易模块（**可关停**：`modules.recurring`）
     │   ├── README.md  # 职责边界 / 排期引擎 / 调度器
     │   └── services/  # plans（CRUD / 暂停 / 恢复 / 跳过）、scheduler（后台调度）
+    ├── todo/          # 待办与提醒模块（**可关停**：`modules.todo`）
+    │   ├── README.md  # 三类规则 / dedup_key 去重 / 状态机 / 三个定时 job
+    │   ├── domain/    # task（状态机纯函数）、rules（三类条件的评估纯函数）
+    │   └── services/  # tasks（任务 CRUD）、rules（规则 CRUD + 扫描落库）、
+    │                  # notify（站内信）、scheduler（三个后台 job）
     └── ai_panel/      # AI 动态分析面板（**可关停**：`modules.ai_panel`）
         ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
         ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
@@ -41,7 +46,8 @@ app/
 ```
 
 > **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
-> 五个**可关停功能模块**的路由文件分别是 `routers/{investment,installment,depreciation,recurring,ai_panel}.py`，
+> **六个**可关停功能模块的路由文件分别是
+> `routers/{investment,installment,depreciation,recurring,ai_panel,todo}.py`，
 > 但它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），**不在核心路由元组里**。
 > `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完：**专属**写操作
 > 各自住自己的 `services/plans.py`，两家**共用**的计划 CRUD（`prepare_plan` /
@@ -54,7 +60,8 @@ app/
 > [modules/investment/README.md](modules/investment/README.md)、
 > [modules/installment/README.md](modules/installment/README.md)、
 > [modules/depreciation/README.md](modules/depreciation/README.md)、
-> [modules/recurring/README.md](modules/recurring/README.md) 与
+> [modules/recurring/README.md](modules/recurring/README.md)、
+> [modules/todo/README.md](modules/todo/README.md) 与
 > [modules/ai_panel/README.md](modules/ai_panel/README.md)。
 >
 > ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
@@ -84,11 +91,11 @@ app/
 ```python
 for router_module in (meta, state, accounts, transactions,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth, users):
+                      positions, auth, users, attachments):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）：经 module_runtime 注册，开关在 config.yaml 的 modules 段
-# ⚠️ 五个可关停模块都要在这里登记 —— 漏一个，那个模块的开关就点了没反应
+# ⚠️ 六个可关停模块都要在这里登记 —— 漏一个，那个模块的开关就点了没反应
 #    （`core/config.py::MODULES` 有它、前端有菜单，但路由从没被 bind 进去）。
 module_runtime.bind(app, {
     "investment": investment.router,
@@ -96,6 +103,7 @@ module_runtime.bind(app, {
     "depreciation": depreciation.router,
     "recurring": recurring.router,
     "ai_panel": ai_panel.router,
+    "todo": todo.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

@@ -477,10 +477,19 @@ def static_checks() -> None:
         # 只看 data-act 这个属性值的内部：
         #   静态  data-act="tx-sel-clear"
         #   动态  data-act="${isTx ? 'tx-sel-clear' : 'trash-sel-clear'}"
-        # 按整行扫会把同一行的 class="${x ? 'active' : ''}" 也误当成 action
+        # 按整行扫会把同一行的 class="${x ? 'active' : ''}" 也误当成 action。
+        #
+        # 🚨 **动态值里不能把「所有单引号字面量」都当 action** —— 三元表达式
+        # `data-act="${_tab === 'tasks' ? 'new-todo' : 'new-todo-rule'}"` 里
+        # `'tasks'` 是**比较用的分支变量**，不是 action 名。收进来会报
+        # 「模板用到的 action 未实现：tasks」，而代码里根本没有这个按钮 ——
+        # 一条假阳性会让整条校验失去牙齿（真漏实现时也会被当成老熟人忽略）。
+        # 判据：**单引号字面量出现在 `===` 右侧的，是分支变量，跳过。**
         for m in re.finditer(r"""data-act=\\?"(.*?)\\?""" + '"', t):
             seg = m.group(1)
-            used |= set(re.findall(r"'([a-z][a-z0-9-]+)'", seg))
+            # 先抹掉三元 / 比较表达式里 `=== 'x'` 的那个 'x'
+            cleaned = re.sub(r"===\s*'([a-z][a-z0-9-]*)'", " ", seg)
+            used |= set(re.findall(r"'([a-z][a-z0-9-]+)'", cleaned))
             if re.fullmatch(r"[a-z][a-z0-9-]*", seg):
                 used.add(seg)
         exempt |= set(re.findall(r"""\[data-act=\\?["']([a-z][a-z0-9-]+)""", t))
@@ -650,7 +659,7 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 10 项（设置已移出主菜单）", first["nav"] == 10, f"实际 {first['nav']}")
+            check("主菜单渲染出 12 项（设置已移出主菜单，新增 todo 与云存储）", first["nav"] == 12, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」",
                   first["navBottom"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottom']} 项 / 「{first['navBottomLbl']}」")
@@ -671,8 +680,8 @@ async def run(args) -> None:
             # 所以声明顺序的尾巴是 `… depreciations, recurring, stats, ai_panel_default`。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
-                                    "installments", "depreciations", "recurring", "stats",
-                                    "ai_panel_default"],
+                                    "installments", "depreciations", "recurring", "todo",
+                                    "stats", "clouddrive", "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
@@ -1118,6 +1127,63 @@ async def run(args) -> None:
                 check(f"{route} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
                 check(f"{route} 命中「{label}」", label in r.get("title", ""), r.get("title", ""))
                 check(f"{route} 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
+
+            # ---- 4b. 云存储页的「引擎判定」必须自己取数 ----
+            # 由来：`DBINFO` 原本只由「设置 → 存储与数据」标签填充，而云存储视图
+            # **可以直接进来**（刷新后地址栏停在 `#/clouddrive`）。刷新 = 整页加载，
+            # 那时 `DBINFO` 还是 null ⇒ 页面把「已配置的 Cloudreve」错误地渲染成
+            # 「Cloudreve 网盘尚未启用」；去设置页走一趟再回来又正常了 ——
+            # 「不报错、不白屏、只是内容不对」，所以「无 JS 异常」那类断言抓不到它。
+            #
+            # ⚠️ 必须绕一道 `about:blank`：从上一个 hash 路由直接 `Page.navigate` 过去
+            # 只差一个 hash，Chromium 走**同文档导航、页面不重载**，`DBINFO` 还在内存里
+            # ⇒ 这条断言会**假绿**（写这条用例时第一版验证脚本正是这么被骗过去的）。
+            _cd_st, _cd_info = http_json("GET", base + "/api/db/info", token=token)
+            _cd_engine = ((_cd_info or {}).get("storage") or {}).get("engine")
+            await cdp.cmd("Page.navigate", {"url": "about:blank"})
+            await asyncio.sleep(0.5)
+            await cdp.cmd("Page.navigate", {"url": base + "/#/clouddrive"})
+            await _wait_render(cdp, "云存储")
+            _cd = json.loads(await cdp.eval(
+                "JSON.stringify({hasDrive: !!document.querySelector('.cloud-drive'),"
+                " text: (document.querySelector('#view') || {}).innerText || ''})"))
+            if _cd_engine == "cloudreve":
+                check("#/clouddrive 整页加载后走「已启用」分支（不误报「尚未启用」）",
+                      _cd["hasDrive"] and "尚未启用" not in _cd["text"],
+                      f"engine={_cd_engine} / hasDrive={_cd['hasDrive']}")
+            else:
+                check("#/clouddrive 整页加载后按配置显示「尚未启用」（engine 非 cloudreve）",
+                      "尚未启用" in _cd["text"], f"engine={_cd_engine}")
+
+            # ---- 4c. 原生控件的配色只认 data-theme，不认系统偏好 ----
+            # `html{color-scheme}` 曾写成 `light dark`：宿主系统开暗色偏好时，浏览器
+            # 会把**没写 `.input` class 的裸 input** 渲染成黑底，而文字是 `color:inherit`
+            # 继承来的深色 ⇒ 浅色主题下「黑底 + 深色字」，一个字也看不清
+            # （踩过的实例：设置页 Cloudreve 端点 / 邮箱 / 密码三个框）。
+            # 这里显式把宿主偏好设成 dark 来复现那个条件，再读**计算样式**。
+            await cdp.cmd("Page.navigate", {"url": "about:blank"})
+            await asyncio.sleep(0.5)
+            await cdp.cmd("Emulation.setEmulatedMedia",
+                          {"features": [{"name": "prefers-color-scheme", "value": "dark"}]})
+            await visit(cdp, base, "#/settings/storage", "设置")
+            _fx = json.loads(await cdp.eval(
+                "JSON.stringify((function () {"
+                "  const i = document.querySelector('#storage-base-url');"
+                "  if (!i) return {missing: true};"
+                "  const cs = getComputedStyle(i);"
+                "  const n = (cs.backgroundColor.match(/\\d+/g) || ['255','255','255']).slice(0,3).map(Number);"
+                "  return {theme: document.documentElement.getAttribute('data-theme'),"
+                "          inputs: document.querySelectorAll('.field input.input').length,"
+                "          bg: cs.backgroundColor,"
+                "          luma: Math.round(0.2126*n[0] + 0.7152*n[1] + 0.0722*n[2])};"
+                "})())"))
+            check("Cloudreve 三个输入框都带 .input（裸 input 会跟系统偏好变黑）",
+                  _fx.get("inputs") == 3, f"实际 {_fx.get('inputs')} 个")
+            check("系统偏好=dark 且页面为浅色主题时，输入框仍是浅色底",
+                  _fx.get("theme") == "light" and (_fx.get("luma") or 0) >= 150,
+                  f"theme={_fx.get('theme')} bg={_fx.get('bg')} luma={_fx.get('luma')}")
+            # 还原宿主偏好，免得给后面的用例留下一个非默认的媒体环境
+            await cdp.cmd("Emulation.setEmulatedMedia", {"features": []})
 
             section("5. 关键交互")
             await visit(cdp, base, "#/dashboard", "总览")
