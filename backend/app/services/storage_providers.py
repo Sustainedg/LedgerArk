@@ -18,8 +18,9 @@ from __future__ import annotations
 import abc
 import json
 import logging
-import urllib.error
-import urllib.request
+import re
+
+import requests
 
 from ..core.config import settings
 
@@ -119,7 +120,7 @@ class CloudreveProvider(StorageProvider):
     认证流程（v4 API）::
 
         POST {base_url}/api/v4/session/token
-            body: {"email": "...", "password": "..."}
+            body: {"email": "...", "password": "...", "captcha": "", "ticket": ""}
             -> {"code": 0, "data": {"token": {"access_token": "...", ...}}}
 
     后续请求带 ``Authorization: Bearer {access_token}``。
@@ -133,12 +134,35 @@ class CloudreveProvider(StorageProvider):
     name = "cloudreve"
     #: Cloudreve v4 API 前缀
     API_PREFIX = "/api/v4"
+    #: 请求超时（秒）
+    TIMEOUT = 10
 
     def __init__(self, base_url: str = "", email: str = "",
                  password: str = "") -> None:
-        self.base_url: str = (base_url or settings.storage_cloudreve_base_url).rstrip("/")
+        self.base_url: str = self._normalize_base_url(base_url or settings.storage_cloudreve_base_url)
         self.email: str = email or settings.storage_cloudreve_email
         self.password: str = password or settings.storage_cloudreve_password
+
+    @staticmethod
+    def _normalize_base_url(url: str) -> str:
+        """规范化 base_url：去尾部斜杠、补 http(s) 前缀、去多余 /api/v4 后缀。
+
+        用户可能在配置里填 ``https://cloud.example.com`` 或
+        ``https://cloud.example.com/api/v4`` —— 统一输出前者，
+        拼接时再补 ``API_PREFIX``。
+        """
+        url = (url or "").strip().rstrip("/")
+        if not url:
+            return ""
+        if not url.startswith("http://") and not url.startswith("https://"):
+            url = "https://" + url
+        url = re.sub(r"/api/v4/?$", "", url)
+        url = re.sub(r"/api/?$", "", url)
+        return url.rstrip("/")
+
+    def _api_url(self, path: str) -> str:
+        """拼接完整 API URL：``{base_url}/api/v4/{path}``。"""
+        return f"{self.base_url}{self.API_PREFIX}/{path.lstrip('/')}"
 
     # ---------- 认证 ----------
     def _login(self) -> str:
@@ -146,18 +170,26 @@ class CloudreveProvider(StorageProvider):
 
         调用 ``POST /api/v4/session/token``。失败时抛 ``ValueError``，
         由调用方（``test_connection`` / ``get_upload_instruction`` 等）捕获。
+
+        ``captcha`` / ``ticket`` 发空串 —— Cloudreve 站点未启用验证码时
+        直接放行；启用了则返回 40026 错误码，调用方可据此提示用户。
         """
         if not self.base_url:
             raise ValueError("Cloudreve base_url 未配置")
         if not self.email or not self.password:
             raise ValueError("Cloudreve 登录邮箱或密码未配置")
-        url = self.base_url + self.API_PREFIX + "/session/token"
-        body = json.dumps({"email": self.email, "password": self.password}).encode()
-        req = urllib.request.Request(url, data=body, method="POST")
-        req.add_header("Content-Type", "application/json")
-        req.add_header("Accept", "application/json")
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            raw = json.loads(resp.read())
+        url = self._api_url("/session/token")
+        body = {
+            "email": self.email,
+            "password": self.password,
+            "captcha": "",
+            "ticket": "",
+        }
+        resp = requests.post(
+            url, json=body, timeout=self.TIMEOUT,
+            headers={"Content-Type": "application/json"},
+        )
+        raw = resp.json()
         if raw.get("code") != 0:
             raise ValueError(raw.get("msg") or "登录失败")
         token = (raw.get("data") or {}).get("token") or {}
@@ -170,9 +202,9 @@ class CloudreveProvider(StorageProvider):
     def get_upload_instruction(self, filename: str, content_type: str) -> dict:
         """签发上传指令（待填充）。
 
-        v4 上传流程：登录 → ``POST /api/v4/file/create`` 创建上传会话 →
-        返回直传 URL + 表单字段 → 前端直传 → 回调完成。
-        具体实现需按 Cloudreve v4 的 ``CreateFileService`` 请求体填充。
+        v4 上传流程：登录 → ``PUT /api/v4/file/content?uri=...`` 直传文件流 →
+        返回文件元数据。具体实现需按 Cloudreve v4 的 ``Update file content``
+        端点填充。
         """
         if not self.base_url:
             raise ValueError(
@@ -180,7 +212,7 @@ class CloudreveProvider(StorageProvider):
             )
         raise NotImplementedError(
             "CloudreveProvider.get_upload_instruction 待填充："
-            "请按 Cloudreve v4 API 实现 POST /api/v4/file/create 上传流程"
+            "请按 Cloudreve v4 API 实现 PUT /api/v4/file/content 上传流程"
         )
 
     # ---------- 预览 ----------
@@ -202,7 +234,7 @@ class CloudreveProvider(StorageProvider):
         """连通性检查：用 email + password 登录 Cloudreve v4。
 
         调用 ``POST /api/v4/session/token``，能拿到 ``access_token`` 即说明
-        ``base_url`` 可达且凭据有效。用标准库 ``urllib``，超时 10 秒。
+        ``base_url`` 可达且凭据有效。超时 10 秒。
         """
         if not self.base_url:
             return {"ok": False, "error": "Cloudreve base_url 未配置", "message": None}
@@ -215,21 +247,16 @@ class CloudreveProvider(StorageProvider):
                 "message": f"Cloudreve 连接正常，登录成功（{self.base_url}）",
                 "error": None,
             }
-        except urllib.error.HTTPError as exc:
-            # 401/403 = 凭据错误，404 = 端点不存在，其他 = 服务端问题
-            detail = ""
-            try:
-                detail = json.loads(exc.read()).get("msg") or ""
-            except Exception:                       # noqa: BLE001
-                pass
-            msg = detail or exc.reason
-            return {"ok": False, "error": f"HTTP {exc.code}：{msg}", "message": None}
-        except urllib.error.URLError as exc:
-            return {"ok": False, "error": f"无法连接：{exc.reason}", "message": None}
-        except (TimeoutError, OSError) as exc:
-            return {"ok": False, "error": f"连接超时或失败：{exc}", "message": None}
+        except requests.exceptions.Timeout:
+            return {"ok": False, "error": "连接超时（10 秒）", "message": None}
+        except requests.exceptions.SSLError as exc:
+            return {"ok": False, "error": f"SSL 证书验证失败：{exc}", "message": None}
+        except requests.exceptions.ConnectionError as exc:
+            return {"ok": False, "error": f"无法连接：{exc}", "message": None}
         except ValueError as exc:
             return {"ok": False, "error": str(exc), "message": None}
+        except Exception as exc:                     # noqa: BLE001
+            return {"ok": False, "error": f"未知错误：{type(exc).__name__}: {exc}", "message": None}
 
 
 # ------------------------------------------------------------------

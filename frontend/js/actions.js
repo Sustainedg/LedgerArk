@@ -525,7 +525,12 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     'storage-test': async () => {
     const baseUrl = ($('#storage-base-url') || {}).value || '';
     const email = ($('#storage-email') || {}).value || '';
-    const password = ($('#storage-password') || {}).value || '';
+    const passwordInput = ($('#storage-password') || {}).value || '';
+    const st = (DBINFO && DBINFO.storage) || {};
+    const cr = st.cloudreve || {};
+    /* 密码脱敏回显：输入框值 === 脱敏显示值 → 用户没改 → 传 undefined
+       （让后端用已保存的真实密码测试），否则传输入框值（新密码）。 */
+    const password = passwordInput === (cr.password || '') ? undefined : passwordInput;
     act.disabled = true;
     const label = act.textContent;
     act.textContent = '测试中…';
