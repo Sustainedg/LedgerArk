@@ -127,7 +127,7 @@ export const API = (() => {
     dbPurge: () => post('/api/db/purge', { confirm: true }),
     /* 云存储配置：保存（写 config.yaml，重启后生效）与测试连接（不写配置）。
        ⚠️ 与 dbSwitchDriver 同一模式：只改配置文件，当前进程不跟着换。
-       apiKey 传空串 = 清空，省略 = 不动（后端按 None / "" 区分）。 */
+       password 传空串 = 清空，省略 = 不动（后端按 None / "" 区分）。 */
     storageConfig: (body) => put('/api/attachments/storage-config', body),
     storageTest: (body) => post('/api/attachments/storage-test', body),
     /* 功能模块开关（设置页「模块管理」标签）。

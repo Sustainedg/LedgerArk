@@ -848,10 +848,11 @@ class StorageConfigIn(CamelModel):
     """保存云存储配置的入参（``PUT /api/attachments/storage-config``）。
 
     与 ``write_storage`` 同一语义：``None``（省略）= 不改这个键，
-    空串 = 清空。``api_key`` 是敏感值，前端传空串表示「清空密钥」，
+    空串 = 清空。``password`` 是敏感值，前端传空串表示「清空密码」，
     省略表示「不动」—— 调用方需区分这两种语义。
 
-    写入只改 ``config.yaml``，**当前进程不跟着换**（重启后生效），
+    Cloudreve v4 通过邮箱 + 密码登录（``POST /api/v4/session/token``），
+    不使用 API Key。写入只改 ``config.yaml``，**当前进程不跟着换**（重启后生效），
     与 ``DatabaseSwitchIn`` 同一模式。
     """
 
@@ -861,17 +862,20 @@ class StorageConfigIn(CamelModel):
     engine: str | None = Field(default=None, min_length=1, max_length=32)
     #: Cloudreve 端点。省略 = 不改；空串 = 清空。
     base_url: str | None = Field(default=None, max_length=512)
-    #: Cloudreve API Key。省略 = 不改；空串 = 清空。
-    api_key: str | None = Field(default=None, max_length=256)
+    #: Cloudreve 登录邮箱。省略 = 不改；空串 = 清空。
+    email: str | None = Field(default=None, max_length=256)
+    #: Cloudreve 登录密码。省略 = 不改；空串 = 清空。
+    password: str | None = Field(default=None, max_length=256)
 
 
 class StorageTestIn(CamelModel):
     """测试云存储连接的入参（``POST /api/attachments/storage-test``）。
 
-    前端把表单里填的 ``baseUrl`` / ``apiKey`` 带过来，后端用这些值
+    前端把表单里填的 ``baseUrl`` / ``email`` / ``password`` 带过来，后端用这些值
     实例化一个临时 Provider 做连通性检查。**不写配置、不传文件**。
     省略的字段回退到当前配置的值。
     """
 
     base_url: str | None = Field(default=None, max_length=512)
-    api_key: str | None = Field(default=None, max_length=256)
+    email: str | None = Field(default=None, max_length=256)
+    password: str | None = Field(default=None, max_length=256)

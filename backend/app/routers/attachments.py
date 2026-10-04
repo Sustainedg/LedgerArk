@@ -130,14 +130,14 @@ def save_storage_config(payload: StorageConfigIn) -> dict:
     与 ``PUT /api/db/driver`` 同一模式：只改配置文件，``settings`` 内存快照
     不会变。返回更新后的 storage 快照（含 ``restartRequired``）。
 
-    ``apiKey`` 是敏感值：传空串 = 清空，省略 = 不动。
+    ``password`` 是敏感值：传空串 = 清空，省略 = 不动。
     """
     return attachments_service.save_storage_config(payload.model_dump(by_alias=False))
 
 
 @router.post("/storage-test", summary="测试云存储连接（不写配置）")
 def test_storage_connection(payload: StorageTestIn) -> dict:
-    """用表单里的 ``baseUrl`` / ``apiKey`` 测试 Cloudreve 连通性。
+    """用表单里的 ``baseUrl`` / ``email`` / ``password`` 测试 Cloudreve 连通性。
 
     **不写配置、不传文件**。省略的字段回退到当前配置的值。
     返回 ``{"ok": bool, "message": str | None, "error": str | None}``。

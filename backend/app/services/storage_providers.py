@@ -114,53 +114,81 @@ class LocalProvider(StorageProvider):
 # Cloudreve 网盘
 # ------------------------------------------------------------------
 class CloudreveProvider(StorageProvider):
-    """Cloudreve 网盘适配器骨架。
+    """Cloudreve v4 网盘适配器。
 
-    对接 Cloudreve 的上传 / 下载 API。端点与密钥从配置读取
-    （``storage.cloudreve.base_url`` / ``storage.cloudreve.api_key``），
-    具体请求逻辑由用户后续填充。
+    认证流程（v4 API）::
 
-    Cloudreve API 参考（伪代码占位，用户按实际版本调整）::
+        POST {base_url}/api/v4/session/token
+            body: {"email": "...", "password": "..."}
+            -> {"code": 0, "data": {"token": {"access_token": "...", ...}}}
 
-        # 签发上传凭证
-        POST {base_url}/api/v3/file/upload
-            -> { "sessionID": "...", "uploadURL": "...", ... }
+    后续请求带 ``Authorization: Bearer {access_token}``。
+    token 有过期时间，本 Provider 每次调用都重新登录（简化实现，
+    避免在无状态服务端维护 token 缓存）。
 
-        # 生成临时下载链接
-        GET {base_url}/api/v3/file/download/{file_key}
-            -> { "url": "https://..." }
+    上传 / 下载的具体端点逻辑待填充（get_upload_instruction /
+    get_preview_url 仍为 NotImplementedError 占位）。
     """
 
     name = "cloudreve"
+    #: Cloudreve v4 API 前缀
+    API_PREFIX = "/api/v4"
 
-    def __init__(self, base_url: str = "", api_key: str = "") -> None:
-        self.base_url: str = base_url or settings.storage_cloudreve_base_url
-        self.api_key: str = api_key or settings.storage_cloudreve_api_key
+    def __init__(self, base_url: str = "", email: str = "",
+                 password: str = "") -> None:
+        self.base_url: str = (base_url or settings.storage_cloudreve_base_url).rstrip("/")
+        self.email: str = email or settings.storage_cloudreve_email
+        self.password: str = password or settings.storage_cloudreve_password
 
+    # ---------- 认证 ----------
+    def _login(self) -> str:
+        """用 email + password 登录，返回 ``access_token``。
+
+        调用 ``POST /api/v4/session/token``。失败时抛 ``ValueError``，
+        由调用方（``test_connection`` / ``get_upload_instruction`` 等）捕获。
+        """
+        if not self.base_url:
+            raise ValueError("Cloudreve base_url 未配置")
+        if not self.email or not self.password:
+            raise ValueError("Cloudreve 登录邮箱或密码未配置")
+        url = self.base_url + self.API_PREFIX + "/session/token"
+        body = json.dumps({"email": self.email, "password": self.password}).encode()
+        req = urllib.request.Request(url, data=body, method="POST")
+        req.add_header("Content-Type", "application/json")
+        req.add_header("Accept", "application/json")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = json.loads(resp.read())
+        if raw.get("code") != 0:
+            raise ValueError(raw.get("msg") or "登录失败")
+        token = (raw.get("data") or {}).get("token") or {}
+        access_token = token.get("access_token")
+        if not access_token:
+            raise ValueError("登录响应中缺少 access_token")
+        return access_token
+
+    # ---------- 上传 ----------
     def get_upload_instruction(self, filename: str, content_type: str) -> dict:
-        # TODO: 调用 Cloudreve API 签发上传凭证
-        #
-        # 1. 请求 {base_url}/api/v3/file/upload 获取上传会话
-        #    headers = {"Authorization": f"Bearer {self.api_key}"}
-        # 2. 组装返回 {url, method, headers, form_fields, file_key}
-        #
-        # 伪代码占位，用户后续填密钥与具体请求逻辑
+        """签发上传指令（待填充）。
+
+        v4 上传流程：登录 → ``POST /api/v4/file/create`` 创建上传会话 →
+        返回直传 URL + 表单字段 → 前端直传 → 回调完成。
+        具体实现需按 Cloudreve v4 的 ``CreateFileService`` 请求体填充。
+        """
         if not self.base_url:
             raise ValueError(
                 "Cloudreve base_url 未配置；请在 config.yaml 的 storage.cloudreve.base_url 填入端点"
             )
         raise NotImplementedError(
             "CloudreveProvider.get_upload_instruction 待填充："
-            "请按 Cloudreve API 版本实现上传凭证签发逻辑"
+            "请按 Cloudreve v4 API 实现 POST /api/v4/file/create 上传流程"
         )
 
+    # ---------- 预览 ----------
     def get_preview_url(self, file_key: str) -> str:
-        # TODO: 调用 Cloudreve API 生成临时下载链接
-        #
-        # 1. 请求 {base_url}/api/v3/file/download/{file_key}
-        # 2. 返回响应中的临时签名 URL
-        #
-        # 伪代码占位
+        """生成预览 / 下载链接（待填充）。
+
+        v4 下载流程：登录 → ``POST /api/v4/file/url`` 获取下载 URL。
+        """
         if not self.base_url:
             raise ValueError(
                 "Cloudreve base_url 未配置；请在 config.yaml 的 storage.cloudreve.base_url 填入端点"
@@ -169,38 +197,39 @@ class CloudreveProvider(StorageProvider):
             f"CloudreveProvider.get_preview_url 待填充（file_key={file_key}）"
         )
 
+    # ---------- 连通性检查 ----------
     def test_connection(self) -> dict:
-        """连通性检查：请求 Cloudreve 的公共状态端点 ``/api/v3/site/status``。
+        """连通性检查：用 email + password 登录 Cloudreve v4。
 
-        该端点无需认证，返回站点基本信息。能拿到 200 即说明 ``base_url`` 可达。
-        若填了 ``api_key``，额外带上 ``Authorization`` 头，便于将来扩展为
-        需认证的端点检查（如验证令牌是否有效）。
-
-        用标准库 ``urllib``，不引入额外依赖。超时 10 秒。
+        调用 ``POST /api/v4/session/token``，能拿到 ``access_token`` 即说明
+        ``base_url`` 可达且凭据有效。用标准库 ``urllib``，超时 10 秒。
         """
         if not self.base_url:
             return {"ok": False, "error": "Cloudreve base_url 未配置", "message": None}
-        url = self.base_url.rstrip("/") + "/api/v3/site/status"
+        if not self.email or not self.password:
+            return {"ok": False, "error": "Cloudreve 登录邮箱或密码未配置", "message": None}
         try:
-            req = urllib.request.Request(url, method="GET")
-            req.add_header("Accept", "application/json")
-            if self.api_key:
-                req.add_header("Authorization", f"Bearer {self.api_key}")
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                status = getattr(resp, "status", resp.getcode())
-                if 200 <= status < 300:
-                    return {
-                        "ok": True,
-                        "message": f"Cloudreve 连接正常（{self.base_url}）",
-                        "error": None,
-                    }
-                return {"ok": False, "error": f"HTTP {status}", "message": None}
+            token = self._login()
+            return {
+                "ok": True,
+                "message": f"Cloudreve 连接正常，登录成功（{self.base_url}）",
+                "error": None,
+            }
         except urllib.error.HTTPError as exc:
-            return {"ok": False, "error": f"HTTP {exc.code}：{exc.reason}", "message": None}
+            # 401/403 = 凭据错误，404 = 端点不存在，其他 = 服务端问题
+            detail = ""
+            try:
+                detail = json.loads(exc.read()).get("msg") or ""
+            except Exception:                       # noqa: BLE001
+                pass
+            msg = detail or exc.reason
+            return {"ok": False, "error": f"HTTP {exc.code}：{msg}", "message": None}
         except urllib.error.URLError as exc:
             return {"ok": False, "error": f"无法连接：{exc.reason}", "message": None}
         except (TimeoutError, OSError) as exc:
             return {"ok": False, "error": f"连接超时或失败：{exc}", "message": None}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "message": None}
 
 
 # ------------------------------------------------------------------

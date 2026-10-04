@@ -158,17 +158,17 @@ def delete_attachment(repos: Repositories, attachment_id: str) -> dict:
 # 与 database.switch_driver 同一模式：只改 config.yaml，**当前进程不跟着换**
 # （重启后生效）。settings 是启动时载入的内存快照，write_storage 改的是磁盘，
 # 两者不一致时前端显示「待重启」。
-def _mask_api_key(key: str) -> str:
-    """脱敏 API Key：只回前端「有没有设」与「前几位」，不回完整密钥。
+def _mask_secret(value: str) -> str:
+    """脱敏敏感值（密码等）：只回前端「有没有设」与「前几位」，不回完整值。
 
-    设置页要显示「已设置 / 未设置」并让用户判断要不要改，但完整密钥
-    不该出现在 HTTP 响应里。返回前 4 位 + ``****`` 仅供用户辨认是哪一把 key。
+    设置页要显示「已设置 / 未设置」并让用户判断要不要改，但完整密码
+    不该出现在 HTTP 响应里。返回前 4 位 + ``****`` 仅供用户辨认。
     """
-    if not key:
+    if not value:
         return ""
-    if len(key) <= 4:
+    if len(value) <= 4:
         return "****"
-    return key[:4] + "****"
+    return value[:4] + "****"
 
 
 def _storage_snapshot() -> dict:
@@ -184,8 +184,10 @@ def _storage_snapshot() -> dict:
         "restartRequired": live.storage_engine != settings.storage_engine,
         "cloudreve": {
             "baseUrl": live.storage_cloudreve_base_url,
-            "apiKey": _mask_api_key(live.storage_cloudreve_api_key),
-            "hasApiKey": bool(live.storage_cloudreve_api_key),
+            "email": live.storage_cloudreve_email,
+            "hasEmail": bool(live.storage_cloudreve_email),
+            "password": _mask_secret(live.storage_cloudreve_password),
+            "hasPassword": bool(live.storage_cloudreve_password),
         },
         "availableEngines": list(available_engines()),
     }
@@ -199,7 +201,8 @@ def save_storage_config(payload: dict) -> dict:
         {
             "engine": "cloudreve",     # None = 不改
             "base_url": "https://...",  # None = 不改；"" = 清空
-            "api_key": "sk_xxx",        # None = 不改；"" = 清空
+            "email": "user@example.com", # None = 不改；"" = 清空
+            "password": "xxxx",        # None = 不改；"" = 清空
         }
 
     与 ``switch_driver`` 同一模式：只写配置文件，**当前进程不跟着换**
@@ -208,7 +211,8 @@ def save_storage_config(payload: dict) -> dict:
     """
     engine = payload.get("engine")
     base_url = payload.get("base_url")
-    api_key = payload.get("api_key")
+    email = payload.get("email")
+    password = payload.get("password")
 
     # 校验 engine
     if engine is not None:
@@ -223,14 +227,15 @@ def save_storage_config(payload: dict) -> dict:
         write_storage(
             engine=engine,
             cloudreve_base_url=base_url,
-            cloudreve_api_key=api_key,
+            cloudreve_email=email,
+            cloudreve_password=password,
         )
     except Exception as exc:                       # noqa: BLE001
         raise ValueError(f"写入配置文件失败：{type(exc).__name__}: {exc}") from exc
 
     log.info(
-        "存储配置已保存 | engine=%s base_url=%s api_key=%s",
-        engine, base_url is not None, api_key is not None,
+        "存储配置已保存 | engine=%s base_url=%s email=%s password=%s",
+        engine, base_url is not None, email is not None, password is not None,
     )
     return _storage_snapshot()
 
@@ -238,18 +243,21 @@ def save_storage_config(payload: dict) -> dict:
 def test_storage_connection(payload: dict) -> dict:
     """测试 Cloudreve 连接（不写配置、不传文件）。
 
-    前端把表单里填的 ``base_url`` / ``api_key`` 带过来，后端用这些值
-    实例化一个临时 ``CloudreveProvider`` 做连通性检查。省略的字段
-    回退到当前配置的值 —— 这样「已保存配置的回显测试」与「未保存的
+    前端把表单里填的 ``base_url`` / ``email`` / ``password`` 带过来，后端用这些值
+    实例化一个临时 ``CloudreveProvider`` 做连通性检查（实际执行 v4 登录）。
+    省略的字段回退到当前配置的值 —— 这样「已保存配置的回显测试」与「未保存的
     草稿测试」走同一条路径。
     """
     base_url = payload.get("base_url")
-    api_key = payload.get("api_key")
+    email = payload.get("email")
+    password = payload.get("password")
 
     if base_url is None:
         base_url = settings.storage_cloudreve_base_url
-    if api_key is None:
-        api_key = settings.storage_cloudreve_api_key
+    if email is None:
+        email = settings.storage_cloudreve_email
+    if password is None:
+        password = settings.storage_cloudreve_password
 
-    provider = CloudreveProvider(base_url=base_url, api_key=api_key)
+    provider = CloudreveProvider(base_url=base_url, email=email, password=password)
     return provider.test_connection()

@@ -177,9 +177,11 @@ _DEFAULTS: dict[str, Any] = {
         # 存储引擎：local（开发 fallback） | cloudreve | s3 | minio …
         "engine": "local",
         # Cloudreve 网盘配置（engine=cloudreve 时使用）
+        # v4 认证：POST /api/v4/session/token {email, password} → access_token
         "cloudreve": {
             "base_url": "",
-            "api_key": "",
+            "email": "",
+            "password": "",
         },
     },
 }
@@ -454,8 +456,12 @@ class Settings:
         return str(self.storage.get("cloudreve", {}).get("base_url", "")).strip()
 
     @property
-    def storage_cloudreve_api_key(self) -> str:
-        return str(self.storage.get("cloudreve", {}).get("api_key", "")).strip()
+    def storage_cloudreve_email(self) -> str:
+        return str(self.storage.get("cloudreve", {}).get("email", "")).strip()
+
+    @property
+    def storage_cloudreve_password(self) -> str:
+        return str(self.storage.get("cloudreve", {}).get("password", "")).strip()
 
 
 # ------------------------------------------------------------------
@@ -712,7 +718,8 @@ def _insert_scalar(lines: list[str], start: int, end: int,
 
 
 def _rewrite_storage(text: str, *, engine: str | None,
-                     base_url: str | None, api_key: str | None) -> str:
+                     base_url: str | None, email: str | None,
+                     password: str | None) -> str:
     """外科式改写 ``storage`` 段，保留全部注释与排版。"""
     lines = text.splitlines(keepends=True)
     storage_index, child_indent = _find_block(lines, "storage")
@@ -727,7 +734,8 @@ def _rewrite_storage(text: str, *, engine: str | None,
         lines.append(f"  engine: {engine or 'local'}\n")
         lines.append("  cloudreve:\n")
         lines.append(f"    base_url: {base_url or ''}\n")
-        lines.append(f"    api_key: {api_key or ''}\n")
+        lines.append(f"    email: {email or ''}\n")
+        lines.append(f"    password: {password or ''}\n")
         return "".join(lines)
 
     end = _block_end(lines, storage_index)
@@ -754,7 +762,7 @@ def _rewrite_storage(text: str, *, engine: str | None,
                 break
             break
 
-    if base_url is None and api_key is None:
+    if base_url is None and email is None and password is None:
         return "".join(lines)  # 只改 engine，无需碰 cloudreve 子段
 
     if cloudreve_index < 0:
@@ -766,16 +774,18 @@ def _rewrite_storage(text: str, *, engine: str | None,
         end += 1
 
     cloudreve_end = _block_end(lines, cloudreve_index)
-    if base_url is not None:
+
+    def _set_or_insert(key: str, value: str | None) -> None:
+        if value is None:
+            return
         if not _set_scalar_in_range(lines, cloudreve_index + 1, cloudreve_end,
-                                    cloudreve_indent, "base_url", base_url):
+                                    cloudreve_indent, key, value):
             _insert_scalar(lines, cloudreve_index + 1, cloudreve_end,
-                           cloudreve_indent, "base_url", base_url)
-    if api_key is not None:
-        if not _set_scalar_in_range(lines, cloudreve_index + 1, cloudreve_end,
-                                    cloudreve_indent, "api_key", api_key):
-            _insert_scalar(lines, cloudreve_index + 1, cloudreve_end,
-                           cloudreve_indent, "api_key", api_key)
+                           cloudreve_indent, key, value)
+
+    _set_or_insert("base_url", base_url)
+    _set_or_insert("email", email)
+    _set_or_insert("password", password)
 
     return "".join(lines)
 
@@ -784,7 +794,8 @@ def write_storage(
     *,
     engine: str | None = None,
     cloudreve_base_url: str | None = None,
-    cloudreve_api_key: str | None = None,
+    cloudreve_email: str | None = None,
+    cloudreve_password: str | None = None,
     path: Path | None = None,
 ) -> Path:
     """把 ``storage`` 段写回配置文件，**保留全部注释与排版**。
@@ -793,15 +804,16 @@ def write_storage(
     （重启后生效）。``None`` 参数表示「不改这个键」—— 前端可以只改
     engine 而不动 cloudreve 配置。
 
-    ``cloudreve_api_key`` 是敏感值：前端传空串表示「清空」，传 ``None``
-    （省略）表示「不动」。调用方需区分这两种语义。
+    ``cloudreve_email`` / ``cloudreve_password`` 是敏感值：前端传空串表示
+    「清空」，传 ``None``（省略）表示「不动」。调用方需区分这两种语义。
     """
     target = path or settings.config_path
     updated = _rewrite_storage(
         target.read_text(encoding="utf-8") if target.exists() else "",
         engine=engine,
         base_url=cloudreve_base_url,
-        api_key=cloudreve_api_key,
+        email=cloudreve_email,
+        password=cloudreve_password,
     )
 
     def _verify(data: dict) -> bool:
@@ -813,7 +825,9 @@ def write_storage(
         cr = storage.get("cloudreve") or {}
         if cloudreve_base_url is not None and cr.get("base_url") != cloudreve_base_url:
             return False
-        if cloudreve_api_key is not None and cr.get("api_key") != cloudreve_api_key:
+        if cloudreve_email is not None and cr.get("email") != cloudreve_email:
+            return False
+        if cloudreve_password is not None and cr.get("password") != cloudreve_password:
             return False
         return True
 

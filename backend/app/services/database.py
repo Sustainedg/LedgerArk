@@ -53,18 +53,18 @@ def _module_available(name: str | None) -> bool:
         return False
 
 
-def _mask_api_key(key: str) -> str:
-    """脱敏 API Key：只回前端「有没有设」与「前几位」，不回完整密钥。
+def _mask_secret(value: str) -> str:
+    """脱敏敏感值（密码等）：只回前端「有没有设」与「前几位」，不回完整值。
 
-    设置页要显示「已设置 / 未设置」并让用户判断要不要改，但完整密钥
+    设置页要显示「已设置 / 未设置」并让用户判断要不要改，但完整密码
     不该出现在 HTTP 响应里 —— 哪怕是本机-only 部署，浏览器扩展 /
-    网络面板都能截到。返回前 4 位 + ``****`` 仅供用户辨认是哪一把 key。
+    网络面板都能截到。返回前 4 位 + ``****`` 仅供用户辨认。
     """
-    if not key:
+    if not value:
         return ""
-    if len(key) <= 4:
+    if len(value) <= 4:
         return "****"
-    return key[:4] + "****"
+    return value[:4] + "****"
 
 
 def _fresh(settings: Settings) -> Settings:
@@ -191,15 +191,18 @@ def snapshot(settings: Settings, database) -> dict:
         # ---- 对象存储（附件机制）----
         # 与驱动同一模式：``engine`` 是磁盘配置（下次启动会用），
         # ``runningEngine`` 是当前进程在用的，两者不一致 → restartRequired。
-        # ``apiKey`` 脱敏返回（见 ``_mask_api_key``），前端据此判断「已设 / 未设」。
+        # ``password`` 脱敏返回（见 ``_mask_secret``），前端据此判断「已设 / 未设」。
+        # ``email`` 非敏感，直接回显（用户需要知道哪个账号已配置）。
         "storage": {
             "engine": live.storage_engine,
             "runningEngine": settings.storage_engine,
             "restartRequired": live.storage_engine != settings.storage_engine,
             "cloudreve": {
                 "baseUrl": live.storage_cloudreve_base_url,
-                "apiKey": _mask_api_key(live.storage_cloudreve_api_key),
-                "hasApiKey": bool(live.storage_cloudreve_api_key),
+                "email": live.storage_cloudreve_email,
+                "hasEmail": bool(live.storage_cloudreve_email),
+                "password": _mask_secret(live.storage_cloudreve_password),
+                "hasPassword": bool(live.storage_cloudreve_password),
             },
             "availableEngines": list(available_engines()),
         },

@@ -200,8 +200,11 @@ export function mountSetStorage(body) {
           ? '<span class="badge accent">Cloudreve 网盘</span>'
           : '<span class="badge">本地存储</span>')}
         ${sheetRow('运行中引擎', escapeHtml(engineLabel(stRunning)))}
-        ${sheetRow('API Key', cr.hasApiKey
-          ? `<code>${escapeHtml(cr.apiKey)}</code> <span class="badge">已设置</span>`
+        ${sheetRow('登录邮箱', cr.hasEmail
+          ? `<code>${escapeHtml(cr.email)}</code>`
+          : '<span class="muted">未设置</span>')}
+        ${sheetRow('登录密码', cr.hasPassword
+          ? `<code>${escapeHtml(cr.password)}</code> <span class="badge">已设置</span>`
           : '<span class="muted">未设置</span>')}
       </div>
       <div class="sep"></div>
@@ -212,8 +215,12 @@ export function mountSetStorage(body) {
           <input type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
         </label>
         <label class="field">
-          <span class="k">API Key</span>
-          <input type="password" id="storage-api-key" value="${escapeHtml(cr.apiKey || '')}" placeholder="${cr.hasApiKey ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
+          <span class="k">登录邮箱</span>
+          <input type="email" id="storage-email" value="${escapeHtml(cr.email || '')}" placeholder="user@example.com">
+        </label>
+        <label class="field">
+          <span class="k">登录密码</span>
+          <input type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
         </label>
         <div class="row" style="gap:8px">
           <button class="btn sm" data-act="storage-test">测试连接</button>

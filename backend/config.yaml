@@ -130,8 +130,11 @@ storage:
   # 存储引擎：local（开发 fallback） | cloudreve
   engine: local
   # Cloudreve 网盘配置（engine=cloudreve 时使用）
+  # v4 认证：POST /api/v4/session/token {email, password} → access_token
   cloudreve:
     # Cloudreve 服务端点，如 https://cloud.example.com
     base_url: ""
-    # Cloudreve API Key / 用户令牌
-    api_key: ""
+    # Cloudreve 登录邮箱
+    email: ""
+    # Cloudreve 登录密码
+    password: ""
