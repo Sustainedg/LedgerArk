@@ -751,7 +751,7 @@ class FxRate(Base):
 class Todo(TimestampMixin, Base):
     """待办任务。手动创建与规则派生统一存储，source 字段区分来源。
 
-    设计文档：``docs/待开发/todo模块设计.md``
+    设计说明：``docs/说明文档/专项设计/todo模块设计.md`` §3.1
     """
 
     __tablename__ = "todos"
@@ -824,7 +824,7 @@ class TodoRule(TimestampMixin, Base):
     # ── 条件 ──
     #: threshold | frequency | schedule（判别符，决定 params 的结构）
     condition_type: Mapped[str] = mapped_column(String(12), nullable=False)
-    #: 各类型的专属参数（JSON，结构见设计文档 §4.2）
+    #: 各类型的专属参数（JSON，结构见 docs/说明文档/专项设计/todo模块设计.md §4.2）
     params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     # ── 派生任务模板 ──

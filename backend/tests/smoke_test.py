@@ -2938,14 +2938,16 @@ check("confirm=false 同样被拒", True)
 #    后果不是报错，而是 §16 的「切换驱动真写盘」整段被静默跳过、§17 的
 #    「配置文件真被改写」也走 else 分支 —— 一屏绿灯，核心断言一条没跑。
 #
-# 📌 两个数（971 / 955）的来历，别混：
-#    · **默认自起**：971。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
+# 📌 两个数（980 / 964）的来历，别混：
+#    · **默认自起**：980。判据修对后 §16/§17 全跑（此前被 `tmp` 判据静默砍掉 16 条）。
 #      2026-09-30 先后补了 §19「AI 面板数据源」+9 条（935 → 944）、
 #      §10b「折旧计划」/ §10 的分类兜底与系统标签（944 → 962，含 `call(expect=)`
 #      自带的状态码断言），以及 §10b 的**四个跨端点 `require_plan_kind` 方向** +
 #      「分期列表只含分期计划」（962 → 969），以及 2026-10-03 §13「导出 / 导入」
 #      跟上备份改 zip 的新契约（导出取二进制、导入走 multipart）⇒ 969 → 971。
-#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：955。
+#      2026-10-05 补 §20「用户管理：删除用户的级联清理」+9 条（971 → 980）——
+#      该路径此前**零覆盖**，而它的级联清单漏了 5 张表 ⇒ 建过待办的用户删不掉（500）。
+#    · **`envLock` 接管**（服务是用 `LEDGER_DB_URL` 起的）：964。
 #      这 16 条**本来就该跳过** —— 环境变量接管时配置文件改不动，硬跑会去改真实 config.yaml。
 #    两者差 16 不是巧合：跳的是同一段（§16 的写盘块 + §17 的 2 条）。**以自己实测的数为准。**
 cfg_path = str(dbinfo.get("configPath", ""))
@@ -3392,6 +3394,68 @@ _st, _unk_w = call("POST", "/api/ai_panel/widget_data",
 check("未知 widgetType ⇒ 200 + ok=false + errors[]（不是 500）",
       _st == 200 and isinstance(_unk_w, dict) and _unk_w.get("ok") is False,
       f"http={_st} {str(_unk_w)[:100]}")
+
+
+# ==================================================================
+section("20. 用户管理：删除用户时的级联清理")
+# ==================================================================
+# **为什么补这一节**：`DELETE /api/users/{id}` 此前**零测试覆盖**，而它有一份
+# **手写的 12 张表**级联清单。后来加了 todo / 附件那批表（`todos` / `todo_rules` /
+# `notifications` / `recurring_plans` / `attachments`，共 5 张带 `user_id`），
+# 没人回来补清单 —— 于是那些表的 `user_id` 外键（都**没有** `ondelete="CASCADE"`）
+# 让 `session.delete(user)` 撞 `FOREIGN KEY constraint failed`，
+# `DELETE /api/users/{id}` 直接 **500**：**建过待办的用户从此删不掉。**
+#
+# 最阴的地方是它**只对建过那些数据的用户发作** —— 全新用户能正常删，
+# 于是「昨天还能删」会把人往错方向带。所以本节刻意**先造出那些数据再删**，
+# 把这个前置条件写进回归里：只测「空用户能删」等于没测。
+#
+# ⚠️ 归属：子用户的那几个写接口按「当前登录用户」归属，所以要临时切 `TOKEN`。
+_admin_token_backup = TOKEN
+_sub_username = f"smoke_sub_{uuid.uuid4().hex[:6]}"
+_st, _sub = call("POST", "/api/users",
+                 {"username": _sub_username, "password": "sub12345678",
+                  "displayName": "级联测试用户"})
+# ⚠️ 返回是 `{user: {...}}` 不是裸对象；且**状态码是 200 不是 201**
+# （`routers/README.md` 的 users 表格把它写成 201 —— 以实测为准）。
+_sub_id = ((_sub or {}).get("user") or {}).get("id") if isinstance(_sub, dict) else None
+check("管理员能建用户", _st == 200 and bool(_sub_id), f"http={_st} {str(_sub)[:140]}")
+
+if _sub_id:
+    _st, _sub_login = _raw("POST", "/api/auth/login",
+                           {"username": _sub_username, "password": "sub12345678"},
+                           auth=False)
+    check("新建用户能登录", _st == 200 and bool((_sub_login or {}).get("token")), f"http={_st}")
+    TOKEN = (_sub_login or {}).get("token") or TOKEN
+
+    # 把那 5 张表里的关键几张都造出数据 —— 少造一张就少覆盖一条外键
+    call("POST", "/api/todo/tasks", {"title": "级联测试任务", "priority": 2}, expect=201)
+    call("POST", "/api/todo/rules",
+         {"name": "级联测试规则", "conditionType": "threshold",
+          "params": {"accountId": "acc", "operator": "lt",
+                     "thresholdMinor": 100, "currency": "CNY"},
+          "template": {"title": "t", "priority": 2}}, expect=201)
+    call("POST", "/api/attachments/bind",
+         {"fileKey": "cascade.png", "fileName": "cascade.png",
+          "provider": "local", "refType": "settings", "refId": "x"}, expect=201)
+
+    TOKEN = _admin_token_backup
+    _st, _del = call("DELETE", f"/api/users/{_sub_id}")
+    check("建过待办 / 规则 / 附件的用户仍能删掉（曾经 500：FOREIGN KEY constraint failed）",
+          _st == 200, f"http={_st} {str(_del)[:160]}")
+
+    _st, _users_after = call("GET", "/api/users", expect=200)
+    # 同样注意结构：`{"users": [...]}`，不是裸数组
+    _remaining = ((_users_after or {}).get("users") or []) if isinstance(_users_after, dict) else []
+    check("已删除的用户不再出现在用户列表里",
+          not any((u or {}).get("id") == _sub_id for u in _remaining),
+          str(_remaining)[:160])
+
+    # 数据是否真的清空：拿已删用户的旧令牌去认领，应因「用户不存在」被拒
+    TOKEN = (_sub_login or {}).get("token") or TOKEN
+    _st, _ = call("GET", "/api/todo/tasks")
+    check("已删用户的旧令牌不再有效（401）", _st == 401, f"http={_st}")
+    TOKEN = _admin_token_backup
 
 
 # ==================================================================

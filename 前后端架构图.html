@@ -307,7 +307,7 @@
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，15 个）
     │   ├── api.js        ★ 唯一数据出入口
-    │   ├── store.js      ★ 运行期状态（27 个可变全局 + 3 个可变容器）
+    │   ├── store.js      ★ 运行期状态（31 个可变全局 + 7 个可变容器）
     │   ├── session.js      会话加载：取数 → 应用主题 → 重绘
     │   ├── catalog.js     视图目录（纯数据：菜单与标签）
     │   ├── router.js      hash 路由 + 视图路由表
@@ -316,9 +316,9 @@
     │   ├── pwa.js        Service Worker 注册
     │   └── dom / format / image / notify / modal / theme
     ├── ui/               跨视图复用的展示片段（4 个）
-    ├── views/            一个视图一个文件（45 个 = 顶层 17 个 .js
+    ├── views/            一个视图一个文件（45 个 = 顶层 14 个 .js
     │                     + investment/ 9 + ai_panel/ 4 + ai_panel/widgets/ 7
-    │                     + settings/ 8）
+    │                     + settings/ 11）
     └── forms/            弹窗表单（9 个）</pre>
     </div>
 
@@ -347,15 +347,15 @@
 
     <div class="layer fe-views">
       <div class="lname">views/ <span style="font-weight:400;font-size:12px;opacity:.85">· 一个页面一个文件</span></div>
-      <div class="lresp">总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储 / AI 分析（另有隐藏的 recon / account / ai_panel 只参与标题与面包屑），以及回收站与凭证（收在设置页标签里），设置页再拆 8 个标签文件。</div>
+      <div class="lresp">总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储 / AI 分析（另有隐藏的 recon / account / ai_panel 只参与标题与面包屑），以及回收站与凭证（收在设置页标签里），设置页再拆 11 个文件（9 个标签 + <code>index.js</code> / <code>load.js</code> 两个装配文件）。</div>
       <div class="mods"><span class="mod">dashboard</span><span class="mod">accounts</span><span class="mod">investment/</span><span class="mod">tx</span><span class="mod">fx</span><span class="mod">installments</span><span class="mod">depreciations</span><span class="mod">recurring</span><span class="mod">todo</span><span class="mod">stats</span><span class="mod">clouddrive</span><span class="mod">ai_panel/</span><span class="mod">trash</span><span class="mod">journal</span><span class="mod">recon</span><span class="mod">account</span><span class="mod">settings/</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
 
     <div class="layer fe-forms">
       <div class="lname">forms/ <span style="font-weight:400;font-size:12px;opacity:.85">· 弹窗表单</span></div>
-      <div class="lresp">记一笔、建账户、建标的、分期、分类维护——只管收集输入，提交交给 api.js。</div>
-      <div class="mods"><span class="mod">tx-form</span><span class="mod">account</span><span class="mod">instrument</span><span class="mod">installment</span><span class="mod">taxonomy</span></div>
+      <div class="lresp">记一笔、建账户、建标的、分期、折旧、定期交易、待办与待办规则、分类维护——只管收集输入，提交交给 api.js。</div>
+      <div class="mods"><span class="mod">tx-form</span><span class="mod">account</span><span class="mod">instrument</span><span class="mod">installment</span><span class="mod">depreciation</span><span class="mod">recurring</span><span class="mod">todo</span><span class="mod">todo_rule</span><span class="mod">taxonomy</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
 
@@ -390,7 +390,7 @@
 
     <div class="card">
       <h3>状态管理：为什么必须写 <code>setXxx()</code></h3>
-      <p style="margin:0 0 8px;font-size:13.5px">27 个可变全局 + 3 个可变容器（<code>TX_SEL</code> / <code>TRASH_SEL</code> / <code>RECON_SEL</code>，都是 <code>Set</code>）全部收在 <code>core/store.js</code>。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
+      <p style="margin:0 0 8px;font-size:13.5px"><span class="num">31</span> 个可变全局 + <span class="num">7</span> 个可变容器（<code>TX_SEL</code> / <code>TRASH_SEL</code> / <code>RECON_SEL</code> 三个 <code>Set</code>，加 <code>PAGE_IDS</code> 与 <code>INVEST_KIND_FILTER</code> / <code>TX_FILTER</code> / <code>STAT_FILTER</code> 三个筛选对象）全部收在 <code>core/store.js</code>，配套 <span class="num">29</span> 个 setter。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
       <div class="plain"><b class="lab">原因</b>ESM（浏览器原生模块）的 <code>import</code> 绑定是<strong>只读</strong>的——别的模块拿到的是一扇只能看不能改的窗户。这不是我们定的规矩，是<strong>语言本身强制的</strong>。所以新增状态时，变量和 setter 必须成对出现。</div>
       <div class="plain tip"><b class="lab">例外</b>有 4 个筛选对象<strong>刻意不给 setter</strong>：<code>JR_FILTER</code> / <code>FX_FILTER</code> / <code>TX_FILTER</code> / <code>STAT_FILTER</code>。它们走<strong>就地改属性</strong>（<code>TX_FILTER.period = …</code>）而不是整体重新赋值——因为重设会连带清掉分页、重绘成本高，而筛选条件本来就是「往同一个对象上打补丁」。<strong>唯一要求：调用方记得 <code>requestRender()</code></strong>。</div>
       <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">⚠️ 踩过的坑：赋值<strong>不能</strong>写成 <code>if (x) FOO = 1;</code> 这种行内形式。批量替换会漏掉它，而 ESM 只在<strong>运行到那一行</strong>时才报错，静态检查抓不到——曾经有 4 处这样的漏网，全靠补了真实点击的测试才揪出来。</p>
@@ -444,7 +444,7 @@
       <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 115 路径 / 157 操作</span></div>
       <div class="lresp">「前台接待」：校验入参、组装响应，<strong>不含业务规则</strong>。字段统一 camelCase。</div>
       <div class="mods">
-        <span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">positions</span><span class="mod">installments</span>
+        <span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">positions</span><span class="mod">installment</span>
         <span class="mod">reconciliations</span><span class="mod">fx_rates</span><span class="mod">journal</span><span class="mod">attachments</span>
         <span class="mod">database</span><span class="mod">meta</span><span class="mod">state</span><span class="mod">modules</span>
         <span class="mod">taxonomy×5</span><span class="mod">settings_stats×3</span>
@@ -469,11 +469,10 @@
 
     <div class="layer domain">
       <div class="lname">domain/ <span style="font-weight:400;font-size:12px;opacity:.85">· 纯函数 · 无副作用</span></div>
-      <div class="lresp">「计算器」：同样的输入必得同样输出，不碰数据库，所以最容易测试。<strong>严禁 import db / repositories</strong>。</div>
+      <div class="lresp">「计算器」：同样的输入必得同样输出，不碰数据库，所以最容易测试。<strong>严禁 import db / repositories</strong>。全 9 个文件（个人记账特有的 <code>analytics</code> / <code>reconciliation</code> 归 <code>modules/personal/domain/</code>，排期内核是 <code>plans.py</code>）。</div>
       <div class="mods">
         <span class="mod">double_entry</span><span class="mod">cost_basis</span><span class="mod">money</span>
-        <span class="mod">cycles</span><span class="mod">catalog</span><span class="mod">reconciliation</span>
-        <span class="mod">analytics</span><span class="mod">installments</span><span class="mod">closing</span><span class="mod">balances</span>
+        <span class="mod">cycles</span><span class="mod">catalog</span><span class="mod">closing</span><span class="mod">balances</span>
         <span class="mod">plans</span><span class="mod">hierarchy</span>
       </div>
     </div>
@@ -515,10 +514,10 @@
       <table class="tbl">
         <thead><tr><th style="width:80px">层</th><th style="width:120px">目录</th><th>关键模块（职责）</th></tr></thead>
         <tbody>
-          <tr><td class="k" style="color:var(--routers)">路由</td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水 · <b>positions 持仓读模型</b> · <b>investment 投资模块（可关停）</b> · installments 分期（可关停） · <b>depreciations 折旧（可关停）</b> · <b>recurring 定期交易（可关停）</b> · <b>todo 待办提醒（可关停）</b> · reconciliations 对账 · fx_rates 汇率 · journal 分录 · <b>attachments 附件（云盘上传）</b> · database 数据库设置 · modules <b>模块管理（热切换）</b> · meta 元信息 · state 状态 · auth 认证 · users 用户管理 · <b>ai_panel AI 面板（可关停）</b> · taxonomy（分组/标签/对象/币种/标的类型 5 个子路由） · settings_stats（设置/分析/结账 3 个）</td></tr>
+          <tr><td class="k" style="color:var(--routers)">路由</td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水 · <b>positions 持仓读模型</b> · <b>investment 投资模块（可关停）</b> · installment 分期（可关停） · <b>depreciation 折旧（可关停）</b> · <b>recurring 定期交易（可关停）</b> · <b>todo 待办提醒（可关停）</b> · reconciliations 对账 · fx_rates 汇率 · journal 分录 · <b>attachments 附件（云盘上传）</b> · database 数据库设置 · modules <b>模块管理（热切换）</b> · meta 元信息 · state 状态 · auth 认证 · users 用户管理 · <b>ai_panel AI 面板（可关停）</b> · taxonomy（分组/标签/对象/币种/标的类型 5 个子路由） · settings_stats（设置/分析/结账 3 个）</td></tr>
           <tr><td class="k" style="color:var(--services)">业务</td><td><code>services/</code></td><td>ledger 核心记账 · balances <b>余额唯一出口</b> · state 核心读操作（全量快照） · <b>positions 持仓聚合</b> · <b>asset_mix 资产构成归组（账户详情与投资分析共用出口）</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · plans 排期服务（分期/折旧共用） · <b>attachments 附件读写</b> · <b>backup 备份/导出</b> · <b>storage_providers 云存储驱动（local / Cloudreve）</b> · serializers 金额转浮点 · seed 播种 · database 驱动管理 · modules 模块开关快照/落盘</td></tr>
           <tr><td class="k" style="color:var(--domain)">纯函数</td><td><code>domain/</code></td><td>double_entry 构建分录 · <b>cost_basis 成本结转（wavg/fifo）</b> · money 金额精度 · cycles 账期 · catalog <b>核心常量</b> · <b>plans 期间排期内核（分期/折旧共用）</b> · hierarchy 科目层级 · closing 结账 · balances 余额计算</td></tr>
-          <tr><td class="k" style="color:var(--repos)">数据</td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库（19 个）</td></tr>
+          <tr><td class="k" style="color:var(--repos)">数据</td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库（<b>18 个</b> + <code>TaggedRepository</code> 中间基类）</td></tr>
           <tr><td class="k" style="color:var(--db)">存储</td><td><code>db/</code></td><td>engine <code>Database</code> 门面/轻量迁移/探测 · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
           <tr><td class="k" style="color:var(--core)">核心</td><td><code>core/</code></td><td>config <b>配置唯一入口 + 可关停模块唯一清单 MODULES</b> · deps <b>依赖注入 / 日期解析唯一出口</b> · modules_runtime <b>模块热切换</b> · security 密码哈希 + JWT · session_commit 提交时机 · scheduler <b>后台定时任务（提醒/定期交易触发）</b></td></tr>
           <tr><td class="k" style="color:var(--schemas)">契约</td><td><code>schemas/</code></td><td>contracts camelCase 字段别名 / <code>DbDriver</code> 等枚举</td></tr>
@@ -604,7 +603,7 @@
 
     <div class="card">
       <h3>三条依赖铁律（谁违规谁报错）</h3>
-      <div class="plain"><b class="lab">✅ 实测现状</b>2026-10-04 跑 <code>lint-imports</code>（115 文件 / 434 依赖）：<strong>两条契约均 KEPT（2 kept, 0 broken）</strong>。原先的 2 处破损已修复：<code>services/backup.py</code> → personal.seed 的延迟导入已登记豁免；三个计划类模块经核心层间接摸到 personal 的链路，已在 <code>modules-no-cross</code> 的 <code>ignore_imports</code> 里豁免那几跳（核心层兜圈而非模块互依）。</div>
+      <div class="plain"><b class="lab">✅ 实测现状</b>2026-10-04 跑 <code>lint-imports</code>（115 文件 / 437 依赖）：<strong>两条契约均 KEPT（2 kept, 0 broken）</strong>。原先的 2 处破损已修复：<code>services/backup.py</code> → personal.seed 的延迟导入已登记豁免；三个计划类模块经核心层间接摸到 personal 的链路，已在 <code>modules-no-cross</code> 的 <code>ignore_imports</code> 里豁免那几跳（核心层兜圈而非模块互依）。</div>
       <div class="plain"><b class="lab">原先 2 处破损的修法</b>① <code>services/backup.py</code> → personal 的 <code>seed</code>：与 ledger/seed 那 3 条豁免同类，是函数体内延迟导入，已照旧在 <code>core-no-modules</code> 加 <code>ignore_imports</code> 登记；② <strong>三个计划类模块</strong>（installment / recurring / depreciation）经<strong>核心层间接</strong>摸到 personal：<code>模块 → services.plans/ledger → services.journaling → services.seed → personal.seed</code>——<strong>这不是模块直接 import 模块</strong>，而是「先下到核心层、再从核心层漏回 personal」，已在 <code>modules-no-cross</code> 的 <code>ignore_imports</code> 里豁免核心层 → personal 的那几跳，断开间接链而不放过真正的模块互依。</div>
       <table class="tbl">
         <thead><tr><th style="width:44px">#</th><th style="width:290px">铁律</th><th>谁在拦 · 违规的表现</th></tr></thead>
@@ -801,12 +800,13 @@
         <tbody>
           <tr><td><code>accounts</code></td><td>真实账户 + <b>持仓科目</b> + 系统科目（用 <code>nature</code> 区分资产/负债/权益/收入/支出/fx）；持仓科目靠 <code>meta_data.holding</code> 识别</td></tr>
           <tr><td><code>transactions</code></td><td>流水主表，含 <code>deleted_at</code> / <code>reconciled_at</code> 等轻量补列</td></tr>
+          <tr><td><code>reconciliations</code></td><td>账户对账记录（对账周期 + 逐笔核对结果，挂在账户上）</td></tr>
           <tr><td><code>journal_entries</code> / <code>journal_lines</code></td><td>复式记账的凭证与借贷行——<b>余额由它们反推</b></td></tr>
           <tr><td><code>fx_rates</code></td><td>日表中间价（汇率与证券单价同表）；汇率的唯一出口</td></tr>
           <tr><td><code>period_closings</code></td><td>月末结账封存记录</td></tr>
           <tr><td><code>installments</code> / <code>recurring_plans</code> / <code>todo_rules</code> / <code>todos</code></td><td>分期计划 / 定期交易规则 / 待办规则 / 待办任务（后两张属 <code>todo</code> 可关停模块）</td></tr>
-          <tr><td><code>attachments</code> / <code>notifications</code> / <code>users</code> / <code>settings</code></td><td>云盘附件 / 站内提醒 / 用户（每用户一行设置）/ 通知与账号</td></tr>
-          <tr><td><code>currencies</code> / <code>groups</code> / <code>tags</code> / <code>parties</code></td><td>标的 / 分组 / 标签 / 交易对象基础目录（<code>currencies</code> 表名未改，但语义已是「标的注册表」）</td></tr>
+          <tr><td><code>attachments</code> / <code>notifications</code> / <code>users</code> / <code>settings</code></td><td>云盘附件 / 站内提醒（站内信）/ 账号 / 每用户一行设置</td></tr>
+          <tr><td><code>currencies</code> / <code>account_groups</code> / <code>tags</code> / <code>parties</code></td><td>标的 / 账户分组 / 标签 / 交易对象基础目录（<code>currencies</code> 表名未改，但语义已是「标的注册表」）</td></tr>
           <tr><td><code>instrument_kinds</code></td><td><b>标的类型目录</b>（设置页可增删改），取代了写死的 <code>SECURITY_KINDS</code></td></tr>
         </tbody>
       </table>

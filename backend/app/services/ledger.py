@@ -1595,6 +1595,21 @@ def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
 
     已结账期间必须一并清掉：流水没了，期间记录却留着的话，
     用户会莫名其妙地被「该期间已结账」挡住 —— 而那些月份可能已经没有任何数据。
+
+    🚨 **已知缺口（2026-10-05 记录，未修，别单独修一半）**：下面清的是
+    「账本」口径的表，**后加的 5 张 per-user 表没有跟上** ——
+    `recurring_plans` / `todos` / `todo_rules` / `notifications` / `attachments`。
+    后果：`clear_all`（清空全部数据）/ `reset_to_demo`（重置为示例）/
+    `purge_ledger`（清除账本数据）/ 两条 `import_*` 之后，**这 5 张表的数据仍在**
+    —— 与它们各自「清空 / 回到出厂状态」的承诺矛盾。
+
+    ⚠️ **为什么不能只在这里补 `repos.todos.clear()` 就完事**：`import_state()` 与
+    `backup.import_state_zip()` 都调本函数，而**备份载荷里根本不含这 5 张表**
+    （见 `backup.py::export_state_zip`）。先清后无 —— 导入会**把用户的待办 /
+    定期计划永久删掉且无法恢复**。比「残留旧数据」严重得多。
+    正确的修复顺序是**两件事一起做**：① 备份纳入（至少 `todos` / `todo_rules` /
+    `recurring_plans` / `notifications`，并为老包保留向后兼容）；
+    ② 再在这里补清。只做 ② 会丢数据。
     """
     repos.closings.clear()
     repos.journal.clear_lines()

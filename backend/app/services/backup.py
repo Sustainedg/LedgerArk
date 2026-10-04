@@ -88,7 +88,16 @@ def _journal_line_out(line) -> dict:
 
 
 def export_state_zip(repos: Repositories) -> bytes:
-    """导出整份账本为 zip 压缩包。"""
+    """导出整份账本为 zip 压缩包。
+
+    🚨 **已知缺口（2026-10-05 记录，未修）**：载荷**不含**后加的 4 张 per-user 表
+    —— `todos` / `todo_rules` / `notifications` / `attachments`。
+    导出「整份账本」却丢待办与规则，属于数据缺口；而它与
+    `ledger.py::_wipe_ledger()` 是**一对**：那边也没清这几张表（详见该函数的说明）。
+    ⚠️ 两者必须**一起修**：只让 `_wipe_ledger` 去清、而这里仍不导出，
+    会让「导入备份」变成「静默删掉用户的待办且无法恢复」。
+    附件元数据是否纳入需要产品判断（文件本体在外部网盘，备份了元数据也恢复不出文件）。
+    """
     from .state import build_state
 
     state = build_state(repos, with_holdings=True)

@@ -12,18 +12,17 @@
 
 ---
 
-## 当前：1 篇
+## 当前：0 篇
 
-| 文档 | 讲什么 | 判据（确认尚未落地） |
+本层目前**没有**未实施的规划稿 —— 最后一份 `todo模块设计.md` 已随功能落地迁出。
+
+### 已删除 / 迁出的文档（留档去向）
+
+本层曾有的五篇现已删除 / 迁出：
+
+| 已删除 / 迁出 | 原因 | 结论去哪看 |
 | --- | --- | --- |
-| [`todo模块设计.md`](todo模块设计.md) | 待办/提醒独立模块设计：任务状态机 + 规则引擎（阈值/频次/时间三类）+ 站内信通知 | 后端 `modules/todo/` 目录、`routers/todo.py`、models 中 Todo/TodoRule/Notification 表、`config.py::MODULES` 中 todo 条目、前端 `views/todo/` 目录均不存在（2026-10-04 验证） |
-
-### 已删除的文档（留档去向）
-
-本层曾有的四篇现已删除 / 迁出：
-
-| 已删除 | 删除原因 | 结论去哪看 |
-| --- | --- | --- |
+| `todo模块设计.md` | 2026-10-05 判据被违反，随功能落地**迁至专项设计层**，并同日改写为实施说明（后端 `modules/todo/` 9 个 py、`routers/todo.py` 14 路径 / 19 操作、`todos`/`todo_rules`/`notifications` 三张表、`config.py::MODULES` 第 6 张卡片、前端 `views/todo.js` 全部到位） | [`../说明文档/专项设计/todo模块设计.md`](../说明文档/专项设计/todo模块设计.md)、[`../../backend/app/modules/todo/README.md`](../../backend/app/modules/todo/README.md) |
 | `定期交易模块设计.md` | 设计稿随功能一起落地（排期引擎 + 仓储 + 服务 + 路由 + 调度器全量实施） | [`../说明文档/专项设计/定期交易模块设计.md`](../说明文档/专项设计/定期交易模块设计.md)、[`../../backend/app/modules/recurring/README.md`](../../backend/app/modules/recurring/README.md) |
 | `beancount-import-feasibility.md` + `ledger.bean` | 导入 Beancount 账本的**可行性评估**（参考样本是一份真实 `.bean` 文件）。全后端 `beancount` 引用数为 0，功能未实施 | 无（评估本身随文档删除） |
 | `AI动态分析面板设计.md` | 设计稿随功能一起落地 | [`../模块/AI分析面板模块.md`](../模块/AI分析面板模块.md)、[`../../backend/app/modules/ai_panel/README.md`](../../backend/app/modules/ai_panel/README.md) |

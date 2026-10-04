@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 75 模块 | SQLite ⇄ PostgreSQL | 后端 971 + 前端 254 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 76 模块 | SQLite ⇄ PostgreSQL | 后端 980 + 前端 254 断言 |
 
 <br>
 
@@ -169,7 +169,7 @@ LedgerArk/
 │   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（971 断言）
+│   └── tests/              接口级冒烟测试（980 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
@@ -215,7 +215,7 @@ LedgerArk/
 ```bash
 # 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-python tests/smoke_test.py                               # 预期：通过 971 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 980 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
 python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 失败（当前实测 251/3，3 项为既有债务）
@@ -231,8 +231,8 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **971**；
-> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **955**（`envLock` 接管时配置文件改不动，
+> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **980**；
+> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **964**（`envLock` 接管时配置文件改不动，
 > §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
 > 两种都是「全绿」，数字不同是**跑法**不同，不是回归。
 
@@ -281,10 +281,11 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 | `docs/说明文档/业务模型/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/说明文档/专项设计/分期与折旧重构设计.md` | 分期 / 折旧两个**可关停模块**的由来与落点（**已实施**，设计稿文体） |
-| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；**当前 0 篇** —— 定期交易设计已落地并迁至 `说明文档/专项设计/`） |
+| `docs/说明文档/专项设计/todo模块设计.md` | **待办与提醒模块**（`todo`）：任务状态机 + 规则引擎（阈值 / 频次 / 时间）+ 站内信通知 + 调度器下沉核心层（**已实施**；文末两节记着未落地部分与收尾复查抓到的 5 个问题） |
+| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿 / 评估（在里面的都别当现状读；**当前 0 篇** —— 最后一份 `todo模块设计.md` 已落地并迁至 `说明文档/专项设计/`） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel`） |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel` / `todo`） |
 
 ---
 

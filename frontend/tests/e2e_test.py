@@ -415,14 +415,29 @@ async def hard_reload(cdp: Cdp, expect_title: str = "", timeout=25) -> dict:
     也不会重取。想验证「顺序真的存在后端」就必须让前端重新拉一次 `/api/state`，
     否则断言看到的是浏览器内存里那份（乐观更新过的）值，**会假绿**。
     e2e 里凡是「刷新后还在 / 重开还有」这类断言，都用这个而不是 `visit`。
+
+    ⚠️ 传 `require_nav=True` 给 `_wait_render`：整页刷新会**重建侧栏**，而
+    「刷新后菜单顺序还对不对」这类断言紧接着就要读它 —— 不等就会偶发读到空侧栏。
     """
     await cdp.eval("window.__feErrs = [];")
     await cdp.cmd("Page.reload", {"ignoreCache": True})
-    return await _wait_render(cdp, expect_title, timeout)
+    return await _wait_render(cdp, expect_title, timeout, require_nav=True)
 
 
-async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25) -> dict:
-    """轮询到「视图有内容且不在『加载中』」为止（标题命中则提前结束）。"""
+async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25,
+                       require_nav: bool = False) -> dict:
+    """轮询到「视图有内容且不在『加载中』」为止（标题命中则提前结束）。
+
+    ``require_nav=True`` 时额外要求**侧栏已渲染出菜单项**（`#nav a` 非空）。
+
+    🚨 **为什么硬刷新必须带上它**：原来的判据只看视图区（`#view` 的 `len > 80`），
+    而侧栏与视图是**两段独立渲染**——存在「视图已经画好、`#nav` 还是空的」窗口。
+    §1b「拖动排序」在 `hard_reload()` 之后紧接着读 `nav_ids()`，撞上这个窗口就读到
+    `[]`，断言 `again == after` 假红（实测偶发一次：254 → 253）。
+    **这类假红比真红更坏**：下一次真出现「侧栏渲染失败」时，人会当成老熟人忽略。
+    ⚠️ 它只影响「等不等」，不影响断言严格性 —— 侧栏真渲染不出来时这里会等到超时，
+    断言照样失败（正确行为），只是慢一点。
+    """
     deadline = time.time() + timeout
     last = {}
     while time.time() < deadline:
@@ -433,6 +448,8 @@ async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25) -> dict:
         except Exception:  # noqa: BLE001
             continue
         if last.get("len", 0) > 80 and "加载中" not in last.get("text", ""):
+            if require_nav and not last.get("nav", 0):
+                continue
             if not expect_title or expect_title in last.get("title", ""):
                 break
     return last
