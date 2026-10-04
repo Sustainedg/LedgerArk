@@ -12,8 +12,9 @@ import { initPWA } from './core/pwa.js';
 import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
 import { loadState, reload } from './core/session.js';
-import { DB, ROUTE_HASH, setMETA, setROUTE_HASH } from './core/store.js';
+import { DB, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
 import { applyTheme } from './core/theme.js';
+import { fmtDateTime } from './core/format.js';
 import { openTxForm } from './forms/tx-form.js';
 import { render, renderShell } from './registry.js';
 import { initGlobalChat } from './views/ai_panel/global-chat.js';
@@ -57,6 +58,26 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   bind('#btn-quick-add', 'click', () => openTxForm());
+
+  /* 通知铃铛 */
+  const bell = $('#btn-bell');
+  const panel = $('#notif-panel');
+  if (bell && panel) {
+    bell.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (panel.style.display === 'none') {
+        await renderNotifPanel();
+        panel.style.display = '';
+      } else {
+        panel.style.display = 'none';
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (panel.style.display !== 'none' && !panel.contains(e.target) && e.target !== bell && !bell.contains(e.target)) {
+        panel.style.display = 'none';
+      }
+    });
+  }
 
   bind('#btn-sidebar-toggle', 'click', async () => {
     const collapsed = !document.getElementById('app').classList.contains('sidebar-collapsed');
@@ -151,6 +172,7 @@ export async function init() {
     }
     watchLogout();
     initGlobalChat();
+    refreshBellBadge();
     await requestRender();
   } catch (err) {
     /* 401 = token 失效，清除并检测是否需要初始化 */
@@ -193,5 +215,82 @@ function watchLogout() {
   inject();
   new MutationObserver(inject).observe(navBottom, { childList: true });
 }
+
+/* ============================================================
+ * 通知铃铛：面板渲染 + 角标更新
+ * ============================================================ */
+async function renderNotifPanel() {
+  const panel = $('#notif-panel');
+  if (!panel) return;
+  try {
+    const [notifs, unread] = await Promise.all([
+      API.todoNotifications({ limit: 20 }),
+      API.todoUnreadCount(),
+    ]);
+    const count = unread?.count || 0;
+    updateBellBadge(count);
+    if (!notifs.length) {
+      panel.innerHTML = '<div class="empty" style="padding:20px;text-align:center">暂无通知</div>';
+      return;
+    }
+    panel.innerHTML = notifs.map(n => `
+      <div class="notif-item ${n.isRead ? '' : 'unread'}" data-notif-id="${n.id}">
+        <div class="notif-dot"></div>
+        <div style="flex:1;min-width:0">
+          <div class="notif-title">${escapeHtml(n.title)}</div>
+          ${n.body ? `<div class="notif-body">${escapeHtml(n.body)}</div>` : ''}
+          <div class="notif-time">${n.createdAt ? fmtDateTime(n.createdAt) : ''}</div>
+        </div>
+      </div>
+    `).join('') + `
+      <div class="notif-footer">
+        <a data-act="todo-mark-all-read" style="cursor:pointer;color:var(--accent)">全部已读</a>
+        <a data-act="todo-view-all" style="cursor:pointer;color:var(--accent)">查看全部</a>
+      </div>
+    `;
+    panel.querySelectorAll('.notif-item').forEach(item => {
+      item.addEventListener('click', async () => {
+        const id = item.dataset.notifId;
+        if (!item.classList.contains('unread')) return;
+        try { await API.markTodoNotificationRead(id); } catch { /* ignore */ }
+        item.classList.remove('unread');
+        const c = await API.todoUnreadCount();
+        updateBellBadge(c?.count || 0);
+      });
+    });
+    const markAll = panel.querySelector('[data-act="todo-mark-all-read"]');
+    if (markAll) markAll.addEventListener('click', async () => {
+      try { await API.markAllTodoNotificationsRead(); } catch { /* ignore */ }
+      panel.querySelectorAll('.notif-item').forEach(i => i.classList.remove('unread'));
+      updateBellBadge(0);
+    });
+    const viewAll = panel.querySelector('[data-act="todo-view-all"]');
+    if (viewAll) viewAll.addEventListener('click', () => {
+      panel.style.display = 'none';
+      setUrl('todo');
+    });
+  } catch { /* 静默失败 */ }
+}
+
+function updateBellBadge(count) {
+  const badge = $('#bell-badge');
+  if (!badge) return;
+  if (count > 0) {
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.style.display = '';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+async function refreshBellBadge() {
+  if (!MODULES?.todo) return;
+  try {
+    const r = await API.todoUnreadCount();
+    updateBellBadge(r?.count || 0);
+  } catch { /* 静默 */ }
+}
+
+export { updateBellBadge, refreshBellBadge };
 
 init();

@@ -1,55 +1,31 @@
-"""定期交易后台调度器。
+"""定期交易后台调度（注册到 core.scheduler 全局调度器）。
 
-使用 APScheduler 的 BackgroundScheduler，每天凌晨 1:00 扫描所有 active 且
-``next_date <= today`` 的定期交易计划，逐个执行一期。
+每天凌晨 01:00 扫描所有 active 且 ``next_date <= today`` 的定期交易计划，逐个执行一期。
 
-调度器需尊重模块开关：recurring 模块关停时调度器不执行（但调度器本身仍在运行，
-只是 ``_execute_due_plans`` 内部会检查模块是否启用）。
+调度器需尊重模块开关：recurring 模块关停时 job 内部跳过执行。
 """
 from __future__ import annotations
 
 import datetime as dt
 import logging
 
-from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+
+from ....core.scheduler import add_job
 
 log = logging.getLogger("ledger.recurring.scheduler")
 
-_scheduler: BackgroundScheduler | None = None
 
-
-def start_scheduler() -> None:
-    """在 FastAPI lifespan 中启动调度器。"""
-    global _scheduler
-    if _scheduler is not None:
-        return
-    _scheduler = BackgroundScheduler()
-    _scheduler.start()
-    _scheduler.add_job(
-        _execute_due_plans,
-        CronTrigger(hour=1, minute=0),
-        id="recurring_execute",
-        replace_existing=True,
-    )
-    log.info("定期交易调度器已启动")
-
-
-def shutdown_scheduler() -> None:
-    """在 FastAPI lifespan 中关闭调度器。"""
-    global _scheduler
-    if _scheduler is None:
-        return
-    _scheduler.shutdown(wait=False)
-    _scheduler = None
-    log.info("定期交易调度器已关闭")
+def register_jobs() -> None:
+    """往全局调度器注册定期交易的 job。"""
+    add_job("recurring_execute", _execute_due_plans, CronTrigger(hour=1, minute=0))
 
 
 def _execute_due_plans() -> None:
     """扫描所有 active 且 next_date <= today 的定期计划，逐个执行。"""
-    from ...db.engine import db
-    from ...repositories.repos import Repositories
-    from ...core.config import settings
+    from ....db.engine import db
+    from ....repositories.repos import Repositories
+    from ....core.config import settings
     from .plans import execute_recurring_period
 
     if not settings.module_enabled("recurring"):
@@ -57,7 +33,7 @@ def _execute_due_plans() -> None:
         return
 
     today = dt.date.today()
-    executed = 0
+    executed = +0
     failed = 0
 
     with db.transaction() as session:

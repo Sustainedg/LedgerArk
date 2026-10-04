@@ -91,13 +91,15 @@ async def lifespan(app: FastAPI):
         log.info("已应用轻量迁移 | %s", ddl)
     with db.transaction() as session:
         _bootstrap(session)
-    # 启动定期交易调度器（recurring 模块关停时调度器内部会跳过执行）
-    from .modules.recurring.services.scheduler import start_scheduler
+    # 启动全局调度器，各模块往它注册自己的定时 job
+    from .core.scheduler import start_scheduler, shutdown_scheduler
     start_scheduler()
+    from .modules.recurring.services.scheduler import register_jobs as register_recurring_jobs
+    register_recurring_jobs()
+    from .modules.todo.services.scheduler import register_jobs as register_todo_jobs
+    register_todo_jobs()
     log.info("后端已就绪 | %s", db.describe()["url"])
     yield
-    # 关闭定期交易调度器
-    from .modules.recurring.services.scheduler import shutdown_scheduler
     shutdown_scheduler()
     db.engine.dispose()
     log.info("数据库连接已释放")

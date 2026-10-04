@@ -123,7 +123,7 @@ def settings_out(row: Setting) -> dict:
         "aiPanelLocalApiKey": row.ai_panel_local_api_key,
         "aiPanelLocalModel": row.ai_panel_local_model,
         "aiPanelLocalBaseUrl": row.ai_panel_local_base_url,
-        "todoNotifyInApp": bool(row.todo_notify_in_app),
+        "todoNotifyInApp": row.todo_notify_in_app is not False,
     }
 
 

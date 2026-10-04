@@ -124,6 +124,8 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("settings", "ai_panel_panels", JSON()),
     # —— 定期交易模块（modules/recurring）——
     ("transactions", "recurring_id", String(32)),
+    # —— 待办模块（modules/todo）：站内信开关，默认 True ——
+    ("settings", "todo_notify_in_app", Boolean()),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——

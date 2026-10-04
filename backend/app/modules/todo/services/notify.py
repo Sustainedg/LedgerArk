@@ -64,7 +64,7 @@ def create_notification(
     受 ``Setting.todo_notify_in_app`` 开关控制：关闭时不产生通知。
     """
     setting = repos.settings.get_singleton()
-    if not setting.todo_notify_in_app:
+    if setting.todo_notify_in_app is False:
         return {"skipped": True}
 
     ntf = repos.notifications.create({

@@ -259,6 +259,17 @@
   .topbar h1{margin:0;font-size:18px;font-weight:800;letter-spacing:-.2px}
   .topbar .crumbs{color:var(--muted);font-size:12px}
   .topbar .actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .bell-badge{position:absolute;top:2px;right:2px;background:var(--exp);color:#fff;font-size:10px;font-weight:600;min-width:16px;height:16px;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:0 4px}
+  .notif-panel{position:absolute;top:56px;right:28px;width:360px;max-height:480px;overflow-y:auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.12);z-index:200;padding:12px}
+  .notif-panel .notif-item{padding:10px 12px;border-radius:10px;cursor:pointer;display:flex;gap:10px;align-items:flex-start}
+  .notif-panel .notif-item:hover{background:var(--panel-2)}
+  .notif-panel .notif-item.unread{background:var(--accent-soft)}
+  .notif-panel .notif-item .notif-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);margin-top:5px;flex-shrink:0}
+  .notif-panel .notif-item:not(.unread) .notif-dot{background:transparent}
+  .notif-panel .notif-item .notif-title{font-weight:600;font-size:13px}
+  .notif-panel .notif-item .notif-body{color:var(--text-2);font-size:12px;margin-top:2px}
+  .notif-panel .notif-item .notif-time{color:var(--text-3);font-size:11px;margin-top:4px}
+  .notif-panel .notif-footer{display:flex;justify-content:space-between;padding:8px 12px;border-top:1px solid var(--border);margin-top:8px}
   .view{padding:24px 28px 64px}
 
   /* ============================================================
