@@ -74,6 +74,10 @@ from .contracts import (
     # 待办规则
     TodoRuleCreate,
     TodoRulePatch,
+    # 附件（对象存储）
+    AttachmentBindIn,
+    StorageConfigIn,
+    StorageTestIn,
 )
 
 __all__ = [
@@ -136,4 +140,7 @@ __all__ = [
     "TodoPatch",
     "TodoRuleCreate",
     "TodoRulePatch",
+    "AttachmentBindIn",
+    "StorageConfigIn",
+    "StorageTestIn",
 ]

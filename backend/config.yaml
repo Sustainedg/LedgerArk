@@ -117,3 +117,21 @@ auth:
   algorithm: HS256
   # 令牌有效期（小时），默认 7 天
   token_expire_hours: 168
+# ============================================================
+# 对象存储配置（附件机制）
+# ------------------------------------------------------------
+# 附件上传遵循「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」，
+# 文件流不经过后端中转。见 app/services/storage_providers.py。
+#
+# engine 决定新上传走哪个 Provider；已落库附件按 Attachment.provider
+# 字段回溯到当时的 Provider，切了存储商之后老附件仍能正确预览。
+# ============================================================
+storage:
+  # 存储引擎：local（开发 fallback） | cloudreve
+  engine: local
+  # Cloudreve 网盘配置（engine=cloudreve 时使用）
+  cloudreve:
+    # Cloudreve 服务端点，如 https://cloud.example.com
+    base_url: ""
+    # Cloudreve API Key / 用户令牌
+    api_key: ""

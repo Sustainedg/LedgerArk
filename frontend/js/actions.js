@@ -496,6 +496,63 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     'db-purge': async () => {
     return openDbPurgeDialog();
     },
+    /* ---------- 云存储配置（设置页「存储与数据」标签） ---------- */
+    /* 与 db-switch 同一模式：只改 config.yaml，重启后生效。
+       ⚠️ apiKey 脱敏回显 —— 用户没改输入框时不能把脱敏值传回去，
+       否则会把真实密钥覆盖成 "sk_x****"。做法：输入框值等于脱敏显示值
+       时传 undefined（省略 = 不动），与后端 write_storage 的 None 语义对齐。 */
+    'storage-toggle': async () => {
+    const st = (DBINFO && DBINFO.storage) || {};
+    const cur = st.engine || 'local';
+    const next = cur === 'cloudreve' ? 'local' : 'cloudreve';
+    if (next === 'cloudreve') {
+      const baseUrl = ($('#storage-base-url') || {}).value || '';
+      if (!baseUrl.trim()) return toast('请先填写 Cloudreve 端点地址', 'info');
+    }
+    const label = next === 'cloudreve' ? 'Cloudreve 网盘' : '本地存储';
+    if (!confirm(`确认切换到${label}？\n\n切换只改写配置文件，重启后端后生效。`)) return;
+    return guard(async () => {
+      const r = await API.storageConfig({ engine: next });
+      DBINFO.storage = r;
+      await requestRender();
+      toast(`已写入配置：${label}。重启后端后生效`, 'success');
+    });
+    },
+    'storage-test': async () => {
+    const baseUrl = ($('#storage-base-url') || {}).value || '';
+    const apiKey = ($('#storage-api-key') || {}).value || '';
+    act.disabled = true;
+    const label = act.textContent;
+    act.textContent = '测试中…';
+    return guard(async () => {
+      try {
+        const r = await API.storageTest({ baseUrl, apiKey });
+        if (r.ok) {
+          toast(r.message || 'Cloudreve 连接正常', 'success');
+        } else {
+          toast(`连接失败：${r.error || '未知原因'}`, 'error');
+        }
+      } finally {
+        act.disabled = false;
+        act.textContent = label;
+      }
+    });
+    },
+    'storage-save': async () => {
+    const baseUrl = ($('#storage-base-url') || {}).value || '';
+    const apiKey = ($('#storage-api-key') || {}).value || '';
+    const st = (DBINFO && DBINFO.storage) || {};
+    const cr = st.cloudreve || {};
+    /* 输入框值 === 脱敏显示值 → 用户没改 → 传 undefined（不动）；
+       否则传输入框值（新值或空串=清空）。 */
+    const apiKeyToSend = apiKey === (cr.apiKey || '') ? undefined : apiKey;
+    return guard(async () => {
+      const r = await API.storageConfig({ baseUrl, apiKey: apiKeyToSend });
+      DBINFO.storage = r;
+      await requestRender();
+      toast(r.restartRequired ? '配置已保存，重启后端后生效' : '配置已保存', 'success');
+    });
+    },
     /* ---------- 模块管理（设置页「模块管理」标签） ---------- */
     'module-toggle': async () => {
     const name = act.dataset.module;

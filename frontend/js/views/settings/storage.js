@@ -91,6 +91,15 @@ export function mountSetStorage(body) {
   const pool = info.pool || {};
   const canSwitch = info.configWritable !== false;
 
+  // 云存储配置（由 database.snapshot 的 storage 字段带回，与 dbInfo 同一请求）
+  const st = info.storage || {};
+  const stEngine = st.engine || 'local';
+  const stRunning = st.runningEngine || 'local';
+  const stRestart = st.restartRequired || false;
+  const cr = st.cloudreve || {};
+  const isCloudreve = stEngine === 'cloudreve';
+  const engineLabel = e => e === 'cloudreve' ? 'Cloudreve 网盘' : '本地存储';
+
   body.innerHTML = `
     ${info.restartRequired ? `
       <div class="notice warn" style="margin-bottom:14px">
@@ -168,6 +177,50 @@ export function mountSetStorage(body) {
         </div>
         <div class="col" style="gap:10px">
           ${opts.map(o => dbOptionHTML(o, canSwitch)).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-h"><h3>云存储</h3><span class="muted small">附件存储引擎 · 重启后生效</span></div>
+      <div class="muted small" style="margin-bottom:10px">
+        附件（发票、合同等文件）可存储在 Cloudreve 网盘上，不占用本地空间。
+        切换存储引擎<b>只改写配置文件</b>，重启后端后才会生效。
+        已落库的附件按当初的存储商生成预览链接，切回本地存储后老附件仍能访问。
+      </div>
+      ${stRestart ? `
+      <div class="notice warn" style="margin-bottom:10px">
+        <strong>已改配置，等待重启。</strong>
+        配置文件里写的是 <strong>${escapeHtml(engineLabel(stEngine))}</strong>，
+        但当前进程仍用 <strong>${escapeHtml(engineLabel(stRunning))}</strong>。
+        重启后端之后才会真正切换。
+      </div>` : ''}
+      <div class="sheet">
+        ${sheetRow('当前引擎', isCloudreve
+          ? '<span class="badge accent">Cloudreve 网盘</span>'
+          : '<span class="badge">本地存储</span>')}
+        ${sheetRow('运行中引擎', escapeHtml(engineLabel(stRunning)))}
+        ${sheetRow('API Key', cr.hasApiKey
+          ? `<code>${escapeHtml(cr.apiKey)}</code> <span class="badge">已设置</span>`
+          : '<span class="muted">未设置</span>')}
+      </div>
+      <div class="sep"></div>
+      <div class="muted small" style="margin-bottom:8px">Cloudreve 网盘配置</div>
+      <div class="col" style="gap:10px">
+        <label class="field">
+          <span class="k">端点地址</span>
+          <input type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
+        </label>
+        <label class="field">
+          <span class="k">API Key</span>
+          <input type="password" id="storage-api-key" value="${escapeHtml(cr.apiKey || '')}" placeholder="${cr.hasApiKey ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
+        </label>
+        <div class="row" style="gap:8px">
+          <button class="btn sm" data-act="storage-test">测试连接</button>
+          <button class="btn sm primary" data-act="storage-save">保存配置</button>
+          <button class="btn sm ${isCloudreve ? 'warn' : 'primary'}" data-act="storage-toggle">
+            ${isCloudreve ? '切回本地存储' : '启用 Cloudreve'}
+          </button>
         </div>
       </div>
     </div>

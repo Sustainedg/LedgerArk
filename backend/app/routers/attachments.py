@@ -1,0 +1,145 @@
+# AI生成
+"""附件接口（对象存储）。
+
+红线 1：文件流**绝不**经过本路由。三个核心接口遵循
+「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」：
+
+    GET  /api/attachments/upload-token  签发直传指令（不接触文件流）
+    POST /api/attachments/bind          前端直传成功后登记元数据（不接触文件流）
+    GET  /api/attachments/{id}/view     302 重定向到 Provider 生成的预览 URL
+
+另补充两个 RESTful 接口完善契约：
+
+    GET    /api/attachments?refType=&refId=   按业务实体列附件
+    DELETE /api/attachments/{id}              软删除附件
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import RedirectResponse
+
+from ..core.deps import get_repos
+from ..repositories.repos import Repositories
+from ..schemas import AttachmentBindIn, StorageConfigIn, StorageTestIn
+from ..services import attachments as attachments_service
+
+router = APIRouter(prefix="/api/attachments", tags=["attachments"])
+
+
+# ------------------------------------------------------------------
+# 上传凭证（签发直传指令）
+# ------------------------------------------------------------------
+@router.get("/upload-token", summary="签发直传上传指令（前端据此直传网盘）")
+def get_upload_token(
+    # ⚠️ query 参数必须显式 alias 成 camelCase：前端发来的 ?contentType=
+    # 裸写 content_type 会被静默忽略，前端拿不到正确的上传指令。
+    filename: str = Query(..., min_length=1, max_length=255, description="文件名"),
+    content_type: str = Query(
+        None,
+        alias="contentType",
+        max_length=64,
+        description="MIME 类型（可省略，由网盘推断）",
+    ),
+) -> dict:
+    """生成上传凭证。
+
+    返回给前端的「上传说明书」::
+
+        {
+            "url": "https://...",        # 直传目标地址
+            "method": "POST",            # HTTP 方法
+            "headers": {...},            # 请求头（含鉴权）
+            "formFields": {...},         # 表单字段
+            "fileKey": "...",            # 预期文件 key（上传成功后带回 bind）
+            "provider": "cloudreve"      # 存储商（带回 bind）
+        }
+
+    前端按此说明书直传网盘，**文件流不经过本后端**（红线 1）。
+    """
+    return attachments_service.get_upload_token(filename, content_type or "")
+
+
+# ------------------------------------------------------------------
+# 绑定元数据（前端直传成功后回调）
+# ------------------------------------------------------------------
+@router.post("/bind", status_code=201, summary="登记附件元数据（直传成功后回调）")
+def bind_attachment(
+    payload: AttachmentBindIn,
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """接收前端直传成功后的结果，持久化到数据库。
+
+    **不接收文件内容**，只收元数据：``fileKey`` / 名称 / 大小 / 关联实体。
+    ``fileKey`` 是网盘返回的唯一文件 ID，前端从直传响应里拿到后带回。
+    """
+    return attachments_service.bind_attachment(repos, payload.model_dump(by_alias=False))
+
+
+# ------------------------------------------------------------------
+# 预览 / 下载（302 重定向）
+# ------------------------------------------------------------------
+@router.get("/{attachment_id}/view", summary="获取预览地址（302 重定向到网盘）")
+def view_attachment(
+    attachment_id: str,
+    repos: Repositories = Depends(get_repos),
+) -> RedirectResponse:
+    """获取真实的预览地址，通过 HTTP 302 重定向到 Provider 生成的 URL。
+
+    按这条附件**当初落库时的** ``provider`` 实例化 StorageProvider
+    （而非当前配置），切了存储商后老附件仍能正确预览（红线 3）。
+    """
+    url = attachments_service.get_preview_url(repos, attachment_id)
+    return RedirectResponse(url=url, status_code=302)
+
+
+# ------------------------------------------------------------------
+# 列表（按业务实体）
+# ------------------------------------------------------------------
+@router.get("", summary="按业务实体列附件")
+def list_attachments(
+    # ⚠️ camelCase alias，与 reconciliations 路由同一写法
+    ref_type: str = Query(..., alias="refType", max_length=32, description="业务实体类型"),
+    ref_id: str = Query(..., alias="refId", max_length=32, description="业务实体 ID"),
+    repos: Repositories = Depends(get_repos),
+) -> list[dict]:
+    """列出某业务实体的全部附件（自动叠加软删除与 user_id 作用域）。"""
+    return attachments_service.list_by_ref(repos, ref_type, ref_id)
+
+
+# ------------------------------------------------------------------
+# 软删除
+# ------------------------------------------------------------------
+@router.delete("/{attachment_id}", summary="软删除附件")
+def delete_attachment(
+    attachment_id: str,
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """软删除附件（置 ``deleted_at``，不物理删除网盘文件）。
+
+    外部网盘文件的清理需走专门的清理任务（第一期不实现）。
+    """
+    return attachments_service.delete_attachment(repos, attachment_id)
+
+# ------------------------------------------------------------------
+# 存储配置管理（设置页「存储与数据」标签）
+# ------------------------------------------------------------------
+@router.put("/storage-config", summary="保存云存储配置（写 config.yaml，重启后生效）")
+def save_storage_config(payload: StorageConfigIn) -> dict:
+    """保存云存储配置到 ``config.yaml``，**当前进程不跟着换**（重启后生效）。
+
+    与 ``PUT /api/db/driver`` 同一模式：只改配置文件，``settings`` 内存快照
+    不会变。返回更新后的 storage 快照（含 ``restartRequired``）。
+
+    ``apiKey`` 是敏感值：传空串 = 清空，省略 = 不动。
+    """
+    return attachments_service.save_storage_config(payload.model_dump(by_alias=False))
+
+
+@router.post("/storage-test", summary="测试云存储连接（不写配置）")
+def test_storage_connection(payload: StorageTestIn) -> dict:
+    """用表单里的 ``baseUrl`` / ``apiKey`` 测试 Cloudreve 连通性。
+
+    **不写配置、不传文件**。省略的字段回退到当前配置的值。
+    返回 ``{"ok": bool, "message": str | None, "error": str | None}``。
+    """
+    return attachments_service.test_storage_connection(payload.model_dump(by_alias=False))

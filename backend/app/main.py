@@ -27,6 +27,7 @@ from .repositories.base import RepositoryError
 from .routers import (
     accounts,
     ai_panel,
+    attachments,
     auth,
     database,
     depreciation,
@@ -150,7 +151,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 for router_module in (meta, state, accounts, transactions,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth, users):
+                      positions, auth, users, attachments):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）。开关落在 ``config.yaml`` 的 ``modules`` 段，

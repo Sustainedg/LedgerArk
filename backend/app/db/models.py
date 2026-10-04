@@ -835,3 +835,71 @@ class TodoRule(TimestampMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     #: 上次评估时间（调度器每次扫描后刷新，用于节流）
     last_evaluated_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+# ------------------------------------------------------------------
+# 附件（系统基础设施 · 对象存储）
+# ------------------------------------------------------------------
+class Attachment(TimestampMixin, Base):
+    """附件元数据登记。
+
+    红线 1：文件流**绝不**经过 FastAPI 后端中转。流程是
+    「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」，
+    本表只存元数据，不存文件内容。
+
+    红线 2：附件机制属于系统基础设施，下沉到核心层
+    （``app/services/attachments.py``），不写进 ``app/modules/``。
+
+    红线 3：表结构 Vendor-agnostic —— ``provider`` 记录实际存储引擎
+    （``cloudreve`` / ``local`` / ``s3`` / ``minio`` …），``file_key`` 是
+    外部网盘返回的唯一文件 ID 或 Object Key。切换存储商只需换一个
+    ``StorageProvider`` 实现，本表结构不动。
+
+    多态关联
+    --------
+    ``ref_type`` + ``ref_id`` 实现多态关联：一笔流水、一个待办、一张
+    单据都可以挂附件。不建外键约束 —— 多态关联无法用单一外键表达，
+    存在性校验由服务层按 ``ref_type`` 分派到对应仓储完成。
+    """
+
+    __tablename__ = "attachments"
+
+    id: Mapped[str] = StrId("att_")
+    user_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id"), nullable=True, index=True
+    )
+    #: 预留企业级多租户隔离字段。第一期个人记账不启用（恒为 NULL），
+    #: 企业版启用后按它过滤。**不建外键**：tenant 表尚未存在，建了反而
+    #: 让个人版启动时 create_all 失败。
+    tenant_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+    # ── 外部存储定位 ──
+    #: 外部网盘返回的唯一文件 ID 或 Object Key。由前端直传成功后带回，
+    #: 后端不参与生成 —— 这样换存储商时历史附件的 key 仍有效（只要迁移过去）。
+    file_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    #: 记录存储引擎（``cloudreve`` / ``local`` / ``s3`` / ``minio``）。
+    #: 与 ``core/config.py::STORAGE_ENGINE`` 的关系：配置项决定**新上传**
+    #: 走哪个 provider，本字段记录**这一条**当初用了哪个 —— 两者可以不同
+    #: （切了存储商之后老附件仍指向原来的 provider）。
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    # ── 文件元数据 ──
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(64), nullable=False, default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    # ── 多态关联 ──
+    #: 关联的业务实体类型：``transaction`` / ``todo`` / ``installment`` …
+    ref_type: Mapped[str] = mapped_column(String(32), nullable=False, default="transaction")
+    #: 关联的业务实体 ID。不建外键（多态关联无法用单一外键表达）。
+    ref_id: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    # ── 软删除 ──
+    #: NULL = 正常；非 NULL = 已删除。``AttachmentRepository.scope()`` 默认过滤。
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
+
+    __table_args__ = (
+        #: 按「业务实体 + 是否删除」查附件是最频繁的查询
+        Index("ix_attachments_ref", "ref_type", "ref_id"),
+    )

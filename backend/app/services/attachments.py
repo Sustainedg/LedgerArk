@@ -1,0 +1,255 @@
+# AI生成
+"""附件核心业务服务。
+
+红线 1：本模块只签发上传指令与登记元数据，**不接收任何文件流**。
+    流程是「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」。
+
+红线 2：本模块位于核心层 ``app/services/``，不依赖 ``app/modules/``，
+    由 import-linter 的 ``core-no-modules`` 契约守护。
+
+红线 3：``get_preview_url`` 按附件**当初落库时的** ``provider`` 实例化
+    StorageProvider，而非当前配置的 ``STORAGE_ENGINE`` —— 这样切了
+    存储商之后，老附件仍能正确生成预览链接。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+
+from ..core.config import Settings, settings, write_storage
+from ..repositories.repos import Repositories
+from .serializers import attachment_out
+from .storage_providers import (
+    CloudreveProvider,
+    StorageProvider,
+    available_engines,
+    get_storage_provider,
+)
+
+log = logging.getLogger("ledger.attachments")
+
+
+# ------------------------------------------------------------------
+# 上传凭证
+# ------------------------------------------------------------------
+def get_upload_token(filename: str, content_type: str) -> dict:
+    """生成上传凭证（签发直传指令）。
+
+    调用当前 ``STORAGE_ENGINE`` 配置的 Provider，返回给前端的「上传说明书」。
+    前端按此说明书直传网盘，**文件流不经过本后端**（红线 1）。
+
+    返回的 dict 在 Provider 原始指令基础上附 ``provider`` 字段，前端直传
+    成功后须把它原样带回 ``POST /api/attachments/bind``，以便后端记录这条
+    附件当初用了哪个存储商（切了存储商后老附件仍能正确预览，红线 3）。
+    """
+    provider = get_storage_provider()
+    instruction = provider.get_upload_instruction(filename, content_type)
+    # 约定字段齐全性兜底：Provider 实现可能只返回部分字段
+    instruction.setdefault("method", "POST")
+    instruction.setdefault("headers", {})
+    instruction.setdefault("form_fields", {})
+    # 记录这条上传用了哪个 provider，bind 时落库
+    instruction["provider"] = provider.name
+    return instruction
+
+
+# ------------------------------------------------------------------
+# 绑定元数据
+# ------------------------------------------------------------------
+def bind_attachment(repos: Repositories, payload: dict) -> dict:
+    """绑定附件元数据。
+
+    前端直传网盘成功后，把 ``file_key`` / 名称 / 大小等带回本接口，
+    后端据此在 ``attachments`` 表登记一条元数据。**不接收文件内容**。
+
+    ``payload`` 期望字段（snake_case，由路由层从 Pydantic schema 转来）::
+
+        {
+            "file_key": "...",        # 网盘返回的唯一文件 ID / Object Key
+            "provider": "cloudreve",  # 上传时用的存储商（缺省取当前配置）
+            "file_name": "发票.pdf",
+            "mime_type": "application/pdf",
+            "size_bytes": 12345,
+            "ref_type": "transaction",
+            "ref_id": "t_xxx",
+        }
+    """
+    file_key = payload.get("file_key")
+    if not file_key:
+        raise ValueError("file_key 不能为空")
+    ref_id = payload.get("ref_id")
+    if not ref_id:
+        raise ValueError("ref_id 不能为空")
+
+    # provider 缺省：前端没带回时取当前配置的引擎
+    provider = payload.get("provider") or settings.storage_engine
+
+    data = {
+        "file_key": file_key,
+        "provider": provider,
+        "file_name": payload.get("file_name", ""),
+        "mime_type": payload.get("mime_type", "application/octet-stream"),
+        "size_bytes": int(payload.get("size_bytes", 0)),
+        "ref_type": payload.get("ref_type", "transaction"),
+        "ref_id": ref_id,
+    }
+    row = repos.attachments.create(data)
+    log.info(
+        "附件已绑定 | id=%s provider=%s ref=%s/%s size=%s",
+        row.id, row.provider, row.ref_type, row.ref_id, row.size_bytes,
+    )
+    return attachment_out(row)
+
+
+# ------------------------------------------------------------------
+# 预览链接
+# ------------------------------------------------------------------
+def get_preview_url(repos: Repositories, attachment_id: str) -> str:
+    """获取附件预览 / 下载链接。
+
+    **按这条附件当初的 ``provider`` 实例化 StorageProvider**，而非当前
+    配置的 ``STORAGE_ENGINE``（红线 3）。切了存储商之后，老附件仍指向
+    原来的 provider，能正确生成预览链接。
+
+    路由层用本方法返回的 URL 做 302 重定向
+    （``GET /api/attachments/{id}/view``）。
+    """
+    row = repos.attachments.get_or_404(attachment_id, "附件")
+    provider = _provider_for(row.provider)
+    return provider.get_preview_url(row.file_key)
+
+
+def _provider_for(engine: str) -> StorageProvider:
+    """按指定引擎实例化 Provider（供 get_preview_url 按 attachment.provider 回溯）。"""
+    return get_storage_provider(engine)
+
+
+# ------------------------------------------------------------------
+# 查询
+# ------------------------------------------------------------------
+def list_by_ref(repos: Repositories, ref_type: str, ref_id: str) -> list[dict]:
+    """按业务实体列附件（自动叠加软删除与 user_id 作用域）。
+
+    ``ref_type`` / ``ref_id`` 构成多态关联：``("transaction", "t_xxx")``
+    指某笔流水的附件，``("todo", "todo_xxx")`` 指某个待办的附件。
+    """
+    rows = repos.attachments.list_by_ref(ref_type, ref_id)
+    return [attachment_out(r) for r in rows]
+
+
+# ------------------------------------------------------------------
+# 软删除
+# ------------------------------------------------------------------
+def delete_attachment(repos: Repositories, attachment_id: str) -> dict:
+    """软删除附件（置 ``deleted_at``，不物理删除）。
+
+    ⚠️ 本方法只登记删除标记，**不通知外部网盘删除文件**。外部文件的清理
+    需走专门的清理任务（按 ``deleted_at`` 扫描，调用 Provider 的删除接口），
+    避免误删后无法恢复。第一期不实现清理任务。
+    """
+    row = repos.attachments.get_or_404(attachment_id, "附件")
+    repos.attachments.update(row, {"deleted_at": dt.datetime.now()})
+    log.info("附件已软删除 | id=%s file_key=%s", row.id, row.file_key)
+    return {"id": attachment_id, "deleted": True}
+
+# ==================================================================
+# 存储配置管理（设置页「存储与数据」标签）
+# ==================================================================
+# 与 database.switch_driver 同一模式：只改 config.yaml，**当前进程不跟着换**
+# （重启后生效）。settings 是启动时载入的内存快照，write_storage 改的是磁盘，
+# 两者不一致时前端显示「待重启」。
+def _mask_api_key(key: str) -> str:
+    """脱敏 API Key：只回前端「有没有设」与「前几位」，不回完整密钥。
+
+    设置页要显示「已设置 / 未设置」并让用户判断要不要改，但完整密钥
+    不该出现在 HTTP 响应里。返回前 4 位 + ``****`` 仅供用户辨认是哪一把 key。
+    """
+    if not key:
+        return ""
+    if len(key) <= 4:
+        return "****"
+    return key[:4] + "****"
+
+
+def _storage_snapshot() -> dict:
+    """构建 storage 子快照（与 ``database.snapshot`` 中 ``storage`` 字段同形）。
+
+    读磁盘配置（``Settings.load``）而非内存快照 —— 刚写完配置文件后要
+    把磁盘真相回给前端，否则「保存了但显示没变」。
+    """
+    live = Settings.load(settings.config_path)
+    return {
+        "engine": live.storage_engine,
+        "runningEngine": settings.storage_engine,
+        "restartRequired": live.storage_engine != settings.storage_engine,
+        "cloudreve": {
+            "baseUrl": live.storage_cloudreve_base_url,
+            "apiKey": _mask_api_key(live.storage_cloudreve_api_key),
+            "hasApiKey": bool(live.storage_cloudreve_api_key),
+        },
+        "availableEngines": list(available_engines()),
+    }
+
+
+def save_storage_config(payload: dict) -> dict:
+    """保存云存储配置到 ``config.yaml``（重启后生效），返回更新后的 storage 快照。
+
+    ``payload`` 字段（snake_case，由路由层从 Pydantic schema 转来）::
+
+        {
+            "engine": "cloudreve",     # None = 不改
+            "base_url": "https://...",  # None = 不改；"" = 清空
+            "api_key": "sk_xxx",        # None = 不改；"" = 清空
+        }
+
+    与 ``switch_driver`` 同一模式：只写配置文件，**当前进程不跟着换**
+    （``settings`` 是启动时载入的内存快照）。返回的快照里 ``restartRequired``
+    会告诉前端「改了、还没重启」。
+    """
+    engine = payload.get("engine")
+    base_url = payload.get("base_url")
+    api_key = payload.get("api_key")
+
+    # 校验 engine
+    if engine is not None:
+        engine = engine.strip().lower()
+        known = available_engines()
+        if engine not in known:
+            raise ValueError(
+                f"未知存储引擎：{engine!r}（可选：{'、'.join(known)}）"
+            )
+
+    try:
+        write_storage(
+            engine=engine,
+            cloudreve_base_url=base_url,
+            cloudreve_api_key=api_key,
+        )
+    except Exception as exc:                       # noqa: BLE001
+        raise ValueError(f"写入配置文件失败：{type(exc).__name__}: {exc}") from exc
+
+    log.info(
+        "存储配置已保存 | engine=%s base_url=%s api_key=%s",
+        engine, base_url is not None, api_key is not None,
+    )
+    return _storage_snapshot()
+
+
+def test_storage_connection(payload: dict) -> dict:
+    """测试 Cloudreve 连接（不写配置、不传文件）。
+
+    前端把表单里填的 ``base_url`` / ``api_key`` 带过来，后端用这些值
+    实例化一个临时 ``CloudreveProvider`` 做连通性检查。省略的字段
+    回退到当前配置的值 —— 这样「已保存配置的回显测试」与「未保存的
+    草稿测试」走同一条路径。
+    """
+    base_url = payload.get("base_url")
+    api_key = payload.get("api_key")
+
+    if base_url is None:
+        base_url = settings.storage_cloudreve_base_url
+    if api_key is None:
+        api_key = settings.storage_cloudreve_api_key
+
+    provider = CloudreveProvider(base_url=base_url, api_key=api_key)
+    return provider.test_connection()

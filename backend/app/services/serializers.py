@@ -15,6 +15,7 @@ from pydantic.alias_generators import to_camel
 from ..db.models import (
     Account,
     AccountGroup,
+    Attachment,
     Currency,
     Installment,
     Notification,
@@ -405,8 +406,29 @@ def todo_rule_out(row: TodoRule) -> dict:
     }
 
 
+def attachment_out(row: Attachment) -> dict:
+    """附件元数据序列化（camelCase）。
+
+    不下发 ``deletedAt``：软删除的附件不会出现在列表里（``scope()`` 已过滤），
+    下发它只会让前端困惑「为什么有个删除时间但还能看到」。
+    """
+    return {
+        "id": row.id,
+        "fileKey": row.file_key,
+        "provider": row.provider,
+        "fileName": row.file_name,
+        "mimeType": row.mime_type,
+        "sizeBytes": row.size_bytes,
+        "refType": row.ref_type,
+        "refId": row.ref_id,
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
 __all__ = [
     "account_out",
+    "attachment_out",
     "currency_out",
     "decimal_payload",
     "group_out",

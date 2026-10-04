@@ -20,6 +20,7 @@ import importlib.util
 from ..core.config import Settings, write_driver
 from ..db.engine import probe_target, safe_url, sqlite_file_of
 from ..repositories.base import RepositoryError
+from .storage_providers import available_engines
 
 #: 可切换的驱动及其展示信息。加新库时先扩这里，再补 db/dialects 的后端实现。
 #: ``module`` 是该驱动所需的 Python 包（None = 标准库自带，永远可用）。
@@ -50,6 +51,20 @@ def _module_available(name: str | None) -> bool:
         return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError):
         return False
+
+
+def _mask_api_key(key: str) -> str:
+    """脱敏 API Key：只回前端「有没有设」与「前几位」，不回完整密钥。
+
+    设置页要显示「已设置 / 未设置」并让用户判断要不要改，但完整密钥
+    不该出现在 HTTP 响应里 —— 哪怕是本机-only 部署，浏览器扩展 /
+    网络面板都能截到。返回前 4 位 + ``****`` 仅供用户辨认是哪一把 key。
+    """
+    if not key:
+        return ""
+    if len(key) <= 4:
+        return "****"
+    return key[:4] + "****"
 
 
 def _fresh(settings: Settings) -> Settings:
@@ -172,6 +187,22 @@ def snapshot(settings: Settings, database) -> dict:
                            next_driver=next_driver, live_url=database.url)
             for entry in DRIVERS
         ],
+
+        # ---- 对象存储（附件机制）----
+        # 与驱动同一模式：``engine`` 是磁盘配置（下次启动会用），
+        # ``runningEngine`` 是当前进程在用的，两者不一致 → restartRequired。
+        # ``apiKey`` 脱敏返回（见 ``_mask_api_key``），前端据此判断「已设 / 未设」。
+        "storage": {
+            "engine": live.storage_engine,
+            "runningEngine": settings.storage_engine,
+            "restartRequired": live.storage_engine != settings.storage_engine,
+            "cloudreve": {
+                "baseUrl": live.storage_cloudreve_base_url,
+                "apiKey": _mask_api_key(live.storage_cloudreve_api_key),
+                "hasApiKey": bool(live.storage_cloudreve_api_key),
+            },
+            "availableEngines": list(available_engines()),
+        },
     }
 
 

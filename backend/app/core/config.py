@@ -170,6 +170,18 @@ _DEFAULTS: dict[str, Any] = {
     "avatar": {
         "storage_dir": "../data/avatars",
     },
+    #: 对象存储配置（附件机制，见 services/storage_providers.py）。
+    #: ``engine`` 决定新上传走哪个 Provider；各 Provider 的专属配置放子段。
+    #: 加新存储商时：① 新增 Provider 实现 ② 在此加子段 ③ 在 _PROVIDERS 注册。
+    "storage": {
+        # 存储引擎：local（开发 fallback） | cloudreve | s3 | minio …
+        "engine": "local",
+        # Cloudreve 网盘配置（engine=cloudreve 时使用）
+        "cloudreve": {
+            "base_url": "",
+            "api_key": "",
+        },
+    },
 }
 
 
@@ -422,6 +434,29 @@ class Settings:
             p = (BACKEND_DIR / p).resolve()
         return p
 
+    # ---------- 对象存储（附件机制） ----------
+    @property
+    def storage(self) -> dict[str, Any]:
+        return self.raw.get("storage", {})
+
+    @property
+    def storage_engine(self) -> str:
+        """当前启用的存储引擎（``local`` / ``cloudreve`` / ``s3`` …）。
+
+        决定**新上传**走哪个 Provider。已落库的附件按 ``Attachment.provider``
+        字段回溯到当时的 Provider，与本配置无关 —— 这样切了存储商之后老附件
+        仍能正确生成预览链接。
+        """
+        return str(self.storage.get("engine", "local")).strip().lower()
+
+    @property
+    def storage_cloudreve_base_url(self) -> str:
+        return str(self.storage.get("cloudreve", {}).get("base_url", "")).strip()
+
+    @property
+    def storage_cloudreve_api_key(self) -> str:
+        return str(self.storage.get("cloudreve", {}).get("api_key", "")).strip()
+
 
 # ------------------------------------------------------------------
 # 配置文件回写（`database.driver`）
@@ -631,6 +666,158 @@ def write_module(name: str, enabled: bool, path: Path | None = None) -> Path:
                       and name in (data["modules"] or {})
                       and bool((data["modules"] or {})[name]) == enabled),
     )
+
+
+# ------------------------------------------------------------------
+# 配置文件回写（`storage` 段）
+# ------------------------------------------------------------------
+#: 匹配 storage 段内的标量键行 ``key: value``（与 _module_line 同一模式）
+_STORAGE_KEY_LINE = re.compile(
+    r"^(?P<indent>\s*)(?P<key>[A-Za-z_][\w-]*)\s*:\s*(?P<value>[^#\r\n]*?)\s*(?P<comment>#.*)?$"
+)
+
+
+def _set_scalar_in_range(lines: list[str], start: int, end: int,
+                         indent: int, key: str, value: str) -> bool:
+    """在 ``lines[start:end]`` 范围内，改写缩进为 ``indent`` 的 ``key`` 行。
+
+    找到 → 原地改写并返回 True；找不到 → 返回 False（由调用方决定是否插入）。
+    """
+    pattern = _STORAGE_KEY_LINE
+    for i in range(start, end):
+        line = lines[i].rstrip("\n").rstrip("\r")
+        match = pattern.match(line)
+        if not match or match.group("key") != key:
+            continue
+        if len(match.group("indent")) != indent:
+            continue
+        tail = ("  " + match.group("comment")) if match.group("comment") else ""
+        newline = "\n" if lines[i].endswith("\n") else ""
+        lines[i] = f"{' ' * indent}{key}: {value}{tail}{newline}"
+        return True
+    return False
+
+
+def _insert_scalar(lines: list[str], start: int, end: int,
+                   indent: int, key: str, value: str) -> None:
+    """在段内最后一个键行之后插入 ``key: value``。"""
+    insert_at = start
+    key_line = re.compile(rf"^[ ]{{{indent}}}[A-Za-z_][\w-]*\s*:")
+    for i in range(start, end):
+        if key_line.match(lines[i]):
+            insert_at = i + 1
+    if insert_at > start and lines[insert_at - 1].strip() and not lines[insert_at - 1].endswith("\n"):
+        lines[insert_at - 1] = lines[insert_at - 1] + "\n"
+    lines.insert(insert_at, f"{' ' * indent}{key}: {value}\n")
+
+
+def _rewrite_storage(text: str, *, engine: str | None,
+                     base_url: str | None, api_key: str | None) -> str:
+    """外科式改写 ``storage`` 段，保留全部注释与排版。"""
+    lines = text.splitlines(keepends=True)
+    storage_index, child_indent = _find_block(lines, "storage")
+
+    if storage_index < 0:
+        # storage 段不存在 → 追加（极少见，配置文件被手删）
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] = lines[-1] + "\n"
+        if lines and lines[-1].strip():
+            lines.append("\n")
+        lines.append("storage:\n")
+        lines.append(f"  engine: {engine or 'local'}\n")
+        lines.append("  cloudreve:\n")
+        lines.append(f"    base_url: {base_url or ''}\n")
+        lines.append(f"    api_key: {api_key or ''}\n")
+        return "".join(lines)
+
+    end = _block_end(lines, storage_index)
+
+    # 1. 改 storage.engine
+    if engine is not None:
+        if not _set_scalar_in_range(lines, storage_index + 1, end, child_indent, "engine", engine):
+            _insert_scalar(lines, storage_index + 1, end, child_indent, "engine", engine)
+
+    # 2. 定位 cloudreve 子段
+    cloudreve_index = -1
+    cloudreve_indent = child_indent + 2
+    for i in range(storage_index + 1, end):
+        line = lines[i].rstrip("\n").rstrip("\r")
+        match = _STORAGE_KEY_LINE.match(line)
+        if match and match.group("key") == "cloudreve":
+            cloudreve_index = i
+            # 推断子项缩进
+            for j in range(i + 1, end):
+                if not lines[j].strip() or lines[j].lstrip().startswith("#"):
+                    continue
+                if lines[j][:1].isspace():
+                    cloudreve_indent = len(lines[j]) - len(lines[j].lstrip())
+                break
+            break
+
+    if base_url is None and api_key is None:
+        return "".join(lines)  # 只改 engine，无需碰 cloudreve 子段
+
+    if cloudreve_index < 0:
+        # cloudreve 子段不存在 → 在 storage 段内追加
+        cloudreve_index = end
+        if lines[end - 1].strip() and not lines[end - 1].endswith("\n"):
+            lines[end - 1] = lines[end - 1] + "\n"
+        lines.insert(cloudreve_index, f"{' ' * child_indent}cloudreve:\n")
+        end += 1
+
+    cloudreve_end = _block_end(lines, cloudreve_index)
+    if base_url is not None:
+        if not _set_scalar_in_range(lines, cloudreve_index + 1, cloudreve_end,
+                                    cloudreve_indent, "base_url", base_url):
+            _insert_scalar(lines, cloudreve_index + 1, cloudreve_end,
+                           cloudreve_indent, "base_url", base_url)
+    if api_key is not None:
+        if not _set_scalar_in_range(lines, cloudreve_index + 1, cloudreve_end,
+                                    cloudreve_indent, "api_key", api_key):
+            _insert_scalar(lines, cloudreve_index + 1, cloudreve_end,
+                           cloudreve_indent, "api_key", api_key)
+
+    return "".join(lines)
+
+
+def write_storage(
+    *,
+    engine: str | None = None,
+    cloudreve_base_url: str | None = None,
+    cloudreve_api_key: str | None = None,
+    path: Path | None = None,
+) -> Path:
+    """把 ``storage`` 段写回配置文件，**保留全部注释与排版**。
+
+    与 ``write_driver`` 同一模式：只改写磁盘配置，**当前进程不跟着换**
+    （重启后生效）。``None`` 参数表示「不改这个键」—— 前端可以只改
+    engine 而不动 cloudreve 配置。
+
+    ``cloudreve_api_key`` 是敏感值：前端传空串表示「清空」，传 ``None``
+    （省略）表示「不动」。调用方需区分这两种语义。
+    """
+    target = path or settings.config_path
+    updated = _rewrite_storage(
+        target.read_text(encoding="utf-8") if target.exists() else "",
+        engine=engine,
+        base_url=cloudreve_base_url,
+        api_key=cloudreve_api_key,
+    )
+
+    def _verify(data: dict) -> bool:
+        storage = data.get("storage")
+        if not isinstance(storage, dict):
+            return False
+        if engine is not None and storage.get("engine") != engine:
+            return False
+        cr = storage.get("cloudreve") or {}
+        if cloudreve_base_url is not None and cr.get("base_url") != cloudreve_base_url:
+            return False
+        if cloudreve_api_key is not None and cr.get("api_key") != cloudreve_api_key:
+            return False
+        return True
+
+    return _atomic_rewrite(target, updated, _verify)
 
 
 settings = Settings.load()

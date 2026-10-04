@@ -812,3 +812,66 @@ class TodoRulePatch(PatchModel):
             schema = _RULE_PARAMS_SCHEMAS[self.condition_type]
             schema(**self.params)
         return self
+
+# ==================================================================
+# 附件（对象存储）
+# ==================================================================
+#: 多态关联类型。**刻意不写死 Literal**：``ref_type`` 是开放集合
+#: （transaction / todo / installment / …），新业务实体挂附件时不必改契约层。
+#: 与 ``InstrumentKindCode`` 同一设计哲学。
+AttachmentRefType = Annotated[str, Field(min_length=1, max_length=32)]
+#: 存储商标识。同样不写死枚举（cloudreve / local / s3 / minio … 可扩展）。
+AttachmentProvider = Annotated[str, Field(min_length=1, max_length=32)]
+
+
+class AttachmentBindIn(CamelModel):
+    """前端直传网盘成功后，回调 bind 接口的入参。
+
+    红线 1：本 schema 只收元数据，**不收文件内容**。``file_key`` 是网盘
+    返回的唯一文件 ID / Object Key，前端直传成功后带回。
+    """
+
+    #: 网盘返回的唯一文件 ID / Object Key
+    file_key: str = Field(min_length=1, max_length=255)
+    #: 上传时用的存储商。缺省取当前 ``STORAGE_ENGINE`` 配置。
+    #: 前端从 ``upload-token`` 响应里原样带回 ``provider`` 字段即可。
+    provider: AttachmentProvider | None = None
+    file_name: str = Field(min_length=1, max_length=255)
+    mime_type: str = Field(default="application/octet-stream", max_length=64)
+    size_bytes: int = Field(default=0, ge=0)
+    #: 关联的业务实体类型（transaction / todo / installment …）
+    ref_type: AttachmentRefType = "transaction"
+    #: 关联的业务实体 ID
+    ref_id: str = Field(min_length=1, max_length=32)
+
+class StorageConfigIn(CamelModel):
+    """保存云存储配置的入参（``PUT /api/attachments/storage-config``）。
+
+    与 ``write_storage`` 同一语义：``None``（省略）= 不改这个键，
+    空串 = 清空。``api_key`` 是敏感值，前端传空串表示「清空密钥」，
+    省略表示「不动」—— 调用方需区分这两种语义。
+
+    写入只改 ``config.yaml``，**当前进程不跟着换**（重启后生效），
+    与 ``DatabaseSwitchIn`` 同一模式。
+    """
+
+    #: 存储引擎（local / cloudreve …）。省略 = 不改。
+    #: 合法值由 ``storage_providers.available_engines()`` 在服务层校验，
+    #: 不写死枚举（与 ``InstrumentKindCode`` 同一设计哲学）。
+    engine: str | None = Field(default=None, min_length=1, max_length=32)
+    #: Cloudreve 端点。省略 = 不改；空串 = 清空。
+    base_url: str | None = Field(default=None, max_length=512)
+    #: Cloudreve API Key。省略 = 不改；空串 = 清空。
+    api_key: str | None = Field(default=None, max_length=256)
+
+
+class StorageTestIn(CamelModel):
+    """测试云存储连接的入参（``POST /api/attachments/storage-test``）。
+
+    前端把表单里填的 ``baseUrl`` / ``apiKey`` 带过来，后端用这些值
+    实例化一个临时 Provider 做连通性检查。**不写配置、不传文件**。
+    省略的字段回退到当前配置的值。
+    """
+
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=256)

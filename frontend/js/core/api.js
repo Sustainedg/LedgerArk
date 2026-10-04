@@ -125,6 +125,11 @@ export const API = (() => {
     dbTest: (driver) => post('/api/db/test', { driver }),
     /* 清除账本数据：不可撤销，必须显式 confirm */
     dbPurge: () => post('/api/db/purge', { confirm: true }),
+    /* 云存储配置：保存（写 config.yaml，重启后生效）与测试连接（不写配置）。
+       ⚠️ 与 dbSwitchDriver 同一模式：只改配置文件，当前进程不跟着换。
+       apiKey 传空串 = 清空，省略 = 不动（后端按 None / "" 区分）。 */
+    storageConfig: (body) => put('/api/attachments/storage-config', body),
+    storageTest: (body) => post('/api/attachments/storage-test', body),
     /* 功能模块开关（设置页「模块管理」标签）。
        ⚠️ 与上面那组「数据库设定」的关键差别：切换驱动是「写配置 + 重启生效」，
        而这里是「写配置 + **本进程立即生效**」—— 后端会把该模块的路由从运行期

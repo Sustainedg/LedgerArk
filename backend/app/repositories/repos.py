@@ -14,6 +14,7 @@ from ..domain.catalog import HOLDING_FLAG
 from ..db.models import (
     Account,
     AccountGroup,
+    Attachment,
     Currency,
     FxRate,
     Installment,
@@ -623,6 +624,35 @@ class TodoRuleRepository(BaseRepository):
 
 
 # ------------------------------------------------------------------
+# 附件（系统基础设施 · 对象存储）
+# ------------------------------------------------------------------
+class AttachmentRepository(BaseRepository):
+    """附件元数据仓储。
+
+    软删除：``deleted_at IS NULL`` 默认过滤，与 ``TransactionRepository``
+    同一模式。多态关联 ``(ref_type, ref_id)`` 不建外键，存在性校验由服务层
+    按 ``ref_type`` 分派到对应仓储完成。
+    """
+
+    model = Attachment
+    default_order = "created_at"
+    default_order_desc = True
+
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        """默认只返回未删除的附件，叠加 user_id 过滤。"""
+        conditions = super().scope(include_deleted=include_deleted)
+        if not include_deleted:
+            conditions.append(Attachment.deleted_at.is_(None))
+        return conditions
+
+    def list_by_ref(self, ref_type: str, ref_id: str) -> list[Attachment]:
+        """按业务实体查附件（自动叠加软删除与 user_id 作用域）。"""
+        return self.list(
+            filters=[Attachment.ref_type == ref_type, Attachment.ref_id == ref_id]
+        )
+
+
+# ------------------------------------------------------------------
 # 会计分录（复式记账）
 # ------------------------------------------------------------------
 #: 凭证排序用的「单据时间」= 对应流水的 ``created_at``；没有对应流水的
@@ -933,6 +963,7 @@ class Repositories:
         self.todos = TodoRepository(session, database, user_id)
         self.notifications = NotificationRepository(session, database, user_id)
         self.todo_rules = TodoRuleRepository(session, database, user_id)
+        self.attachments = AttachmentRepository(session, database, user_id)
 
 
 __all__ = [
@@ -957,4 +988,5 @@ __all__ = [
     "TodoRepository",
     "NotificationRepository",
     "TodoRuleRepository",
+    "AttachmentRepository",
 ]
