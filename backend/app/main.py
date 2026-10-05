@@ -111,8 +111,8 @@ app = FastAPI(
     description=(
         "多币种记账 / 分期付款 / 对账 / 统计分析的后端服务。\n\n"
         "底层数据库支持 SQLite 与 PostgreSQL：可在「设置 · 数据库」里切换"
-        "（改写 `config.yaml`，**重启后生效**），"
-        "也可直接改 `config.yaml` 或用环境变量 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER`。"
+        "（改写 `config/config.yaml`，**重启后生效**），"
+        "也可直接改 `config/config.yaml` 或用环境变量 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER`。"
     ),
     version="2.0.0",
     lifespan=lifespan,

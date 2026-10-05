@@ -37,9 +37,11 @@ logs/
 .env.*
 !.env.example
 
-# ---- 后端本地配置（含真实凭据：Cloudreve 账号、JWT secret）----
-# 模板见 backend/config.example.yaml；本文件由各部署自行填写，不入库
-backend/config.yaml
+# ---- 本地配置（含真实凭据：Cloudreve 账号、JWT secret）----
+# 模板见 config/config.example.yaml；本文件由各部署自行填写，不入库。
+# 写成 /config/config.yaml（带前导斜杠）限定只忽略仓库根那一份，
+# 免得将来 backend/ 或别处再出现同名文件时被无声吞掉。
+config/config.yaml
 
 # ---- 编辑器 / 工具 ----
 .idea/

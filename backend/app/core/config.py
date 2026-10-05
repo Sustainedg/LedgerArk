@@ -2,7 +2,7 @@
 """应用配置加载。
 
 读取顺序（后者覆盖前者）：
-    代码默认值  ->  backend/config.yaml  ->  环境变量
+    代码默认值  ->  config/config.yaml  ->  环境变量
 
 本模块同时是**配置文件唯一的读写入口**：
 
@@ -32,19 +32,29 @@ CORE_DIR = Path(__file__).resolve().parent
 APP_DIR = CORE_DIR.parent
 BACKEND_DIR = APP_DIR.parent
 PROJECT_DIR = BACKEND_DIR.parent
+#: 仓库根下的配置目录（2026-10-05 从 backend/ 独立出来）。
+#: 把「跑的东西」和「配的东西」分开：backend/ 只剩代码与测试，
+#: 根目录一眼能分出后端 / 前端 / 数据 / 配置 / 文档。
+CONFIG_DIR = PROJECT_DIR / "config"
 
 
 def resolve_config_path() -> Path:
     """定位配置文件。
 
-    默认 ``backend/config.yaml``；``LEDGER_CONFIG_PATH`` 可指向别处。
+    默认 ``config/config.yaml``；``LEDGER_CONFIG_PATH`` 可指向别处。
     这个开关有两个用途：多套部署各用各的配置；以及让「切换数据库驱动」
     这类**会写文件**的操作能在临时配置上被隔离验证，不污染真实配置。
+
+    ⚠️ 本函数只决定「**读哪个文件**」。而配置文件里的相对路径
+    （``database.sqlite.path`` / ``avatar.storage_dir``）一律仍按
+    ``BACKEND_DIR`` 解析 —— 见 ``build_url_for``。两件事刻意不联动：
+    临时配置被换位置时，只有显式改写 ``sqlite.path`` 才会真的换库，
+    不会因为「配置文件搬了个家」就静默连到别处去。
     """
     raw = os.getenv("LEDGER_CONFIG_PATH")
     if raw and raw.strip():
         return Path(raw.strip()).expanduser().resolve()
-    return BACKEND_DIR / "config.yaml"
+    return CONFIG_DIR / "config.yaml"
 
 
 # ------------------------------------------------------------------
@@ -355,6 +365,14 @@ class Settings:
         raw_path = str(cfg.get("path") or "../data/ledger.db")
         db_path = Path(raw_path)
         if not db_path.is_absolute():
+            # ⚠️ 基准是 **BACKEND_DIR**（仓库的 backend/），**不是**配置文件所在目录。
+            # 配置搬到了 config/ 也没改这里 —— 相对路径的基准只有这一个。
+            #
+            # 为什么不能跟着配置文件走：冒烟/e2e 会把配置复制到临时目录再改这一行
+            # 来隔离测试库（`LEDGER_CONFIG_PATH`）。若基准变成「配置文件所在目录」，
+            # 临时配置就会把 `../data/ledger.db` 解析到系统 temp 旁边 —— 看似隔离，
+            # 实际造出一个谁也认不出的库；更糟的是漏改时它会**碰巧**仍指向真实账本。
+            # 固定基准 + 显式改写，是唯一不会静默弄错库的组合。
             db_path = (BACKEND_DIR / db_path).resolve()
         return f"sqlite+pysqlite:///{db_path}"
 

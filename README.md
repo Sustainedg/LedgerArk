@@ -64,7 +64,7 @@ python run.py --reload
 <details>
 <summary><b>换成 PostgreSQL</b></summary>
 
-改 `backend/config.yaml` 的 `database.driver: postgresql`，或直接用环境变量接管：
+改 `config/config.yaml` 的 `database.driver: postgresql`，或直接用环境变量接管：
 
 ```bash
 LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.0.1:5432/ledger" python run.py
@@ -166,8 +166,8 @@ LedgerArk/
 │   │       ├── depreciation/ 折旧（可关停；同上）
 │   │       ├── recurring/   定期交易（可关停；排期 + 调度器）
 │   │       └── ai_panel/   AI 动态分析面板（可关停）
-│   ├── config.yaml         配置（可被环境变量覆盖）
 │   ├── requirements.txt
+│   ├── setup.cfg           import-linter 依赖契约（`lint-imports` 在此目录跑）
 │   ├── run.py              启动脚本
 │   └── tests/              接口级冒烟测试（980 断言）
 ├── frontend/               前端（零构建，原生 ESM）
@@ -181,15 +181,24 @@ LedgerArk/
 │   │   ├── actions.js      动作表（106 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，254 项）
+├── config/                 配置（跑的东西与配的东西分开）
+│   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
+│   └── config.example.yaml 模板（入库；新部署复制它）
+├── data/                   数据文件（SQLite 账本 + 头像，不入库）
+│   ├── ledger.db
+│   └── avatars/
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
-│   ├── 说明文档/            已实施：架构 / 模型说明
-│   ├── 待开发/              未实施：设计稿 / 规划稿 / 评估
-│   └── 归档/                一次性过程记录
+│   ├── 架构/                架构设计 + 可视化架构图
+│   ├── 核心/                领域模型与账务规则
+│   ├── 模块/                各功能模块细则
+│   └── 待开发/              未实施：设计稿 / 规划稿 / 评估
 ├── run_server.sh            自重启启动包装脚本（崩溃后自动拉起，并清代理）
-├── docs/架构/前后端架构图.html        ★ 可视化架构图（新手友好）
-└── data/                   数据库文件（不入库）
+└── docs/架构/前后端架构图.html   ★ 可视化架构图（新手友好）
 ```
+
+> 根目录只有五个区：**`backend/` 后端 · `frontend/` 前端 · `data/` 数据 ·
+> `config/` 配置 · `docs/` 文档**。配置独立成目录后，`backend/` 里只剩代码与测试。
 
 ---
 
@@ -227,7 +236,7 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 
 > 🚨 **别再用「`cp config.yaml` 到临时目录再起服务」那套老流程 —— 会毁数据。**
 > `LEDGER_CONFIG_PATH` 只换**配置文件的位置**，而 `sqlite.path` 仍按 `BACKEND_DIR` 解析
-> （拼出来的永远是 `backend/data/ledger.db`）。不手工改那一行，你以为在测临时库，
+> （拼出来的永远是仓库根的 `data/ledger.db`）。不手工改那一行，你以为在测临时库，
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
@@ -255,7 +264,7 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 
 ## ⚙️ 配置
 
-配置优先级：**环境变量 > `backend/config.yaml` > 代码默认值**
+配置优先级：**环境变量 > `config/config.yaml` > 代码默认值**
 
 | 环境变量 | 作用 |
 | --- | --- |

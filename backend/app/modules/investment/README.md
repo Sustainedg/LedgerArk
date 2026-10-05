@@ -173,7 +173,7 @@ profit == realized + unrealized + income − expense − gl_fx
 | 入口 | 谁用 | 生效时机 |
 | --- | --- | --- |
 | 设置页 → **模块管理**（`GET` / `PUT /api/modules`） | 最终用户 | **立即**（运行期挂载 / 卸载路由） |
-| `backend/config.yaml` 的 `modules.investment` | 部署者 | **进程启动时**（手改文件后必须重启） |
+| `config/config.yaml` 的 `modules.investment` | 部署者 | **进程启动时**（手改文件后必须重启） |
 
 环境变量 `LEDGER_MODULES_INVESTMENT=false` 优先级最高（环境变量 > 文件 > 代码默认）；
 被它接管时设置页的开关会禁用并说明原因（写了重启后也会被覆盖）。

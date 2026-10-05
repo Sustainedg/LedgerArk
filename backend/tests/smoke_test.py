@@ -42,7 +42,8 @@ import zipfile
 
 #: 仓库内的后端目录（本文件位于 backend/tests/）
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
-CONFIG_SRC = BACKEND_DIR / "config.yaml"
+#: 真实配置在仓库根的 config/（2026-10-05 从 backend/ 独立出来）
+CONFIG_SRC = BACKEND_DIR.parent / "config" / "config.yaml"
 
 BASE = ""
 PASS, FAIL = [], []
@@ -106,7 +107,7 @@ def _throwaway_target(dbinfo: dict) -> tuple[bool, str]:
     """判断 `/api/db/info` 描述的那个库是不是**可丢弃**的。
 
     🚨 判据的唯一目的是「别把用户真实账本清了」，所以直接照这个不变式判：
-    **库文件不能是仓库 `backend/data/` 下那本**（真实账本固定在那里）。
+    **库文件不能落在仓库 `data/` 下**（真实账本固定在那里）。
 
     曾经用的是 `"tmp" in configPath`（并写进了 `tests/README.md` 的「怎么跑」）——
     那是**追着一个症状的名字跑**，而且自相矛盾：
@@ -115,9 +116,18 @@ def _throwaway_target(dbinfo: dict) -> tuple[bool, str]:
       · 它打印的建议命令用 `C:/Temp/smoke.db`，按它自己的判据同样被拒 —— 照抄必失败。
     实测：`LEDGER_DB_URL` 指向 `.../Temp/lk_envmode_*/ledger.db` 时被误拒。
     现在改成「不在仓库 data/ 下」+ 非 sqlite 时退回弱信号，理由见返回串（会打印出来）。
+
+    ⚠️ 受保护目录曾经写成 ``BACKEND_DIR / "data"``，而真实账本在 **仓库根的
+    ``data/``**（``sqlite.path`` = ``../data/ledger.db`` 按 ``BACKEND_DIR`` 解析）。
+    两者差一级目录 ⇒ ``backend/data/`` 根本不存在 ⇒ 这道闸**恒不命中**，
+    附加模式连上真实账本也会被放行，然后被末尾的清库接口真的清掉。
+    判据必须跟着「真实账本在哪」走，且两处都圈上（``backend/data/`` 是历史遗留，
+    仍可能是别人机器上的旧库位置）。
     """
     url = str(dbinfo.get("url") or "")
-    guarded = (BACKEND_DIR / "data").resolve()
+    # 仓库根 = 本文件 backend/tests/ 往上两级
+    project_dir = BACKEND_DIR.parent
+    guarded_dirs = [(project_dir / "data").resolve(), (BACKEND_DIR / "data").resolve()]
 
     if url.startswith("sqlite"):
         raw = url.split("///", 1)[-1]
@@ -126,8 +136,9 @@ def _throwaway_target(dbinfo: dict) -> tuple[bool, str]:
         except (OSError, ValueError):
             path = None
         if path is not None:
-            if path == guarded or guarded in path.parents:
-                return False, f"库文件就在仓库 data/ 下：{path}"
+            for guarded in guarded_dirs:
+                if path == guarded or guarded in path.parents:
+                    return False, f"库文件就在仓库 data/ 下：{path}"
             return True, f"库文件不在仓库 data/ 下：{path}"
 
     # 非 sqlite（postgres 等）：拿不到本地文件路径，只能退回「路径/URL 里含 tmp」这类弱信号。

@@ -822,7 +822,7 @@
           <tr><th style="width:130px">启动入口</th><td><code>backend/run.py</code>（uvicorn 拉起 <code>app/main.py</code> 的 <code>app</code>）</td></tr>
           <tr><th>lifespan</th><td><code>create_all()</code> → <code>sync_schema()</code> 轻量迁移 → <code>_bootstrap(session)</code> 播种基础目录；关闭时释放引擎</td></tr>
           <tr><th>前端托管</th><td><code>server.serve_static:true</code> 时挂载 <code>frontend</code> 目录，<b>放在最后</b>避免抢占 <code>/api</code>。前端是原生 ESM，必须经 HTTP 访问（<code>file://</code> 打开会因 CORS 失败）；分离部署时设 <code>window.LEDGER_API_BASE</code></td></tr>
-          <tr><th>配置优先级</th><td>代码默认值 → <code>backend/config.yaml</code> → 环境变量（<code>LEDGER_DB_URL/DRIVER/HOST/PORT/ECHO/CONFIG_PATH</code>）</td></tr>
+          <tr><th>配置优先级</th><td>代码默认值 → <code>config/config.yaml</code> → 环境变量（<code>LEDGER_DB_URL/DRIVER/HOST/PORT/ECHO/CONFIG_PATH</code>）</td></tr>
           <tr><th>端口</th><td>默认 8000，可 <code>LEDGER_PORT</code> / <code>config.yaml</code> 覆盖</td></tr>
           <tr><th>CORS</th><td><code>allow_origins = settings.cors_origins</code>（默认 <code>*</code>），本地可分离部署前端</td></tr>
           <tr><th>提交时机</th><td><b><code>SessionCommitMiddleware</code></b>：把提交从「响应发出之后」提前到「响应体发出之前」——否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据</td></tr>

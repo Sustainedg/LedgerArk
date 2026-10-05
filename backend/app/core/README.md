@@ -76,7 +76,7 @@
 
 | 函数 | 行为 |
 | --- | --- |
-| `resolve_config_path()` | 定位配置文件：`LEDGER_CONFIG_PATH` > `backend/config.yaml`（目录常量由 `__file__` 回溯） |
+| `resolve_config_path()` | 定位配置文件：`LEDGER_CONFIG_PATH` > `config/config.yaml`（目录常量由 `__file__` 回溯） |
 | `write_driver(driver)` | **外科手术式**改写：正则只替换 `database:` 块里的 `driver:` 那一行，其余注释 / 顺序 / 缩进原样保留；原子写（临时文件 + `replace`）+ 回读校验，校验不过自动还原 |
 | `write_module(name, enabled)` | 同一个套路，写的是 `modules:` 块里的 `<name>:` 那一行。**时间语义与驱动不同**：驱动是「写盘 + 重启才生效」，模块开关是「写盘 + **本进程立刻生效**」 |
 
@@ -172,7 +172,7 @@ ContextVar 传不回事件循环线程，所以会话借 **`scope`** 传递（�
 ```
 代码默认值（_DEFAULTS）
     ↓ 被覆盖
-backend/config.yaml
+config/config.yaml
     ↓ 被覆盖
 环境变量
 ```
@@ -183,7 +183,7 @@ backend/config.yaml
 | `LEDGER_DB_URL` | 整体连接串（优先级最高，直接跳过拼接，同样冻结切换） |
 | `LEDGER_DB_ECHO` | `database.echo` |
 | `LEDGER_HOST` / `LEDGER_PORT` | `server.host` / `server.port` |
-| `LEDGER_CONFIG_PATH` | 配置文件位置本身（默认 `backend/config.yaml`），**不冻结切换** |
+| `LEDGER_CONFIG_PATH` | 配置文件位置本身（默认 `config/config.yaml`），**不冻结切换** |
 
 ---
 
@@ -198,8 +198,14 @@ backend/config.yaml
 
 1. **目录层级敏感**
    `config.py` 顶部的 `CORE_DIR / APP_DIR / BACKEND_DIR / PROJECT_DIR` 是从
-   `__file__` 逐级回溯得到的。`config.yaml` 与 `frontend/` 都靠它定位，
-   **一旦移动 `core/` 的位置必须同步改这 4 行**，否则会静默找错文件（不报错，只是找不到配置/前端）。
+   `__file__` 逐级回溯得到的，`CONFIG_DIR = PROJECT_DIR / "config"` 由此拼出。
+   `config/config.yaml` 与 `frontend/` 都靠它定位，
+   **一旦移动 `core/` 的位置必须同步改这些行**，否则会静默找错文件（不报错，只是找不到配置/前端）。
+
+   ⚠️ **配置文件位置 ≠ 相对路径基准**（2026-10-05 拆出 `config/` 时确立）：
+   `CONFIG_DIR` 只决定「读哪个 yaml」；而 yaml 里的 `database.sqlite.path` 与
+   `avatar.storage_dir` 仍按 **`BACKEND_DIR`** 解析。两者刻意不联动 ——
+   理由与「冒烟测试为何必须显式改写 `sqlite.path`」见 `build_url_for()` 的注释。
 
 2. **`settings` 是导入期单例**
    进程内只加载一次。改了 `config.yaml` 必须重启服务。

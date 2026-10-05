@@ -36,7 +36,8 @@ import urllib.request
 from urllib.parse import urljoin
 
 BACKEND = pathlib.Path(__file__).resolve().parents[2] / "backend"
-CONFIG_SRC = BACKEND / "config.yaml"
+#: 真实配置在仓库根的 config/（2026-10-05 从 backend/ 独立出来）
+CONFIG_SRC = BACKEND.parent / "config" / "config.yaml"
 
 CHROME_ENV = "CHROME_PATH"
 

@@ -83,7 +83,6 @@ LEDGER_DB_DRIVER=postgresql python run.py
 ```
 backend/
 ├── run.py                 # 启动入口：解析参数 → 打印横幅 → 拉起 uvicorn
-├── config.yaml            # 运行配置
 ├── requirements.txt       # 依赖清单
 ├── app/                   # 应用包（见 app/README.md）
 │   ├── main.py            # 组装根：中间件 / 错误处理 / 路由装配 / 静态托管
@@ -110,6 +109,12 @@ backend/
 同样是「加东西改哪里」的入口 —— 五个模块**各自一份**：
 `app/modules/{personal,investment,installment,depreciation,ai_panel}/README.md`。
 
+> 📁 **配置不在 `backend/`**：运行配置在**仓库根的 `config/`**
+> （`config.yaml` = 本机真实值且不入库，`config.example.yaml` = 模板）。
+> 这样 `backend/` 只剩代码与测试，根目录一眼能分出后端 / 前端 / 数据 / 配置 / 文档。
+> 后端照常在 `backend/` 下跑（`python run.py`），配置文件位置由
+> `app/core/config.py::resolve_config_path()` 定位，也可用 `LEDGER_CONFIG_PATH` 覆盖。
+
 ---
 
 ## 测试
@@ -127,7 +132,7 @@ python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已�
 
 > 🚨 **别再用「`cp config.yaml` 到临时目录、再起服务」那套流程 —— 它会毁数据。**
 > 坑是静默的：`LEDGER_CONFIG_PATH` **只换配置文件的位置**，而 `sqlite.path` 是**相对
-> `BACKEND_DIR` 解析**的 ⇒ `build_db_url()` 拼出来的永远是 `backend/data/ledger.db`。
+> `BACKEND_DIR` 解析**的 ⇒ `build_db_url()` 拼出来的永远是仓库根的 `data/ledger.db`。
 > 不手工改那一行，你以为在测临时库，实际连的是真实账本，而脚本末尾会真的清库。
 > 现在脚本自己会改写临时配置里的 `sqlite.path` 与 `port` 并**回读校验**。
 

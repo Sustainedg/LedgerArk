@@ -23,7 +23,7 @@ from app.core.config import settings  # noqa: E402
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="LedgerArk 后端")
-    parser.add_argument("--host", default=None, help="监听地址（默认取 config.yaml）")
+    parser.add_argument("--host", default=None, help="监听地址（默认取 config/config.yaml）")
     parser.add_argument("--port", type=int, default=None, help="监听端口")
     parser.add_argument("--reload", action="store_true", help="开启热重载")
     parser.add_argument("--log-level", default="info")

@@ -83,15 +83,17 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 > 🚨 **别再用「先 `cp config.yaml` 到临时目录、再起服务」那套老流程 —— 它会毁数据。**
 > 坑是静默的：`LEDGER_CONFIG_PATH` **只换配置文件的位置**，而 `sqlite.path` 是**相对
-> `BACKEND_DIR` 解析**的（`build_db_url()` 拼出来的永远是 `backend/data/ledger.db`）。
+> `BACKEND_DIR` 解析**的（`build_db_url()` 拼出来的永远是仓库根的 `data/ledger.db`）。
 > 不手工改那一行的话，你以为在测临时库，实际连的是**真实账本**；而本脚本末尾会真的
 > 执行 `/api/state/clear` + `/api/db/purge`（**不可逆**）。
 > 现在这些都由脚本自己做：`_make_config()` 会改写临时配置里的 `sqlite.path` 与 `port`，
 > 并**回读校验**两处都真的写进去了。不需要任何手工准备。
 
 > 🚨 **附加模式（`--base`）有安全闸。** 脚本会先读 `/api/db/info` 确认目标库可丢弃，
-> 否则**直接退出、一个断言都不跑**。判据是「**库文件不在仓库 `backend/data/` 下**」
+> 否则**直接退出、一个断言都不跑**。判据是「**库文件不在仓库 `data/` 下**」
 > —— 也就是「不是那本真实账本」。
+> ⚠️ 这道闸曾经写成 `backend/data/`，而真实账本在**仓库根的 `data/`**（两者差一级目录），
+> 于是闸门恒不命中、连上真实账本也会放行。现已同时圈住两处。
 > 旧判据是 `"tmp" in configPath`，已废弃：Windows 的系统临时目录是 `...\Temp\...`，
 > `temp` 里**没有** `tmp`，真临时库也会被误拒；而它打印的建议命令用 `C:/Temp/smoke.db`，
 > 按它自己的判据同样被拒 —— 自相矛盾。
