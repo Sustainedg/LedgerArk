@@ -188,6 +188,8 @@ def _storage_snapshot() -> dict:
             "hasEmail": bool(live.storage_cloudreve_email),
             "password": _mask_secret(live.storage_cloudreve_password),
             "hasPassword": bool(live.storage_cloudreve_password),
+            "basePath": live.storage_cloudreve_base_path,
+            "baseUri": live.storage_cloudreve_base_uri,
         },
         "availableEngines": list(available_engines()),
     }
@@ -213,6 +215,7 @@ def save_storage_config(payload: dict) -> dict:
     base_url = payload.get("base_url")
     email = payload.get("email")
     password = payload.get("password")
+    base_path = payload.get("base_path")
 
     # 校验 engine
     if engine is not None:
@@ -229,13 +232,15 @@ def save_storage_config(payload: dict) -> dict:
             cloudreve_base_url=base_url,
             cloudreve_email=email,
             cloudreve_password=password,
+            cloudreve_base_path=base_path,
         )
     except Exception as exc:                       # noqa: BLE001
         raise ValueError(f"写入配置文件失败：{type(exc).__name__}: {exc}") from exc
 
     log.info(
-        "存储配置已保存 | engine=%s base_url=%s email=%s password=%s",
+        "存储配置已保存 | engine=%s base_url=%s email=%s password=%s base_path=%s",
         engine, base_url is not None, email is not None, password is not None,
+        base_path is not None,
     )
     return _storage_snapshot()
 

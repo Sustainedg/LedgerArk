@@ -203,6 +203,8 @@ def snapshot(settings: Settings, database) -> dict:
                 "hasEmail": bool(live.storage_cloudreve_email),
                 "password": _mask_secret(live.storage_cloudreve_password),
                 "hasPassword": bool(live.storage_cloudreve_password),
+                "basePath": live.storage_cloudreve_base_path,
+                "baseUri": live.storage_cloudreve_base_uri,
             },
             "availableEngines": list(available_engines()),
         },

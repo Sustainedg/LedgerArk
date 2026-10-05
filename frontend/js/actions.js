@@ -553,13 +553,15 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     const baseUrl = ($('#storage-base-url') || {}).value || '';
     const email = ($('#storage-email') || {}).value || '';
     const password = ($('#storage-password') || {}).value || '';
+    const basePath = ($('#storage-base-path') || {}).value || '';
     const st = (DBINFO && DBINFO.storage) || {};
     const cr = st.cloudreve || {};
     /* 输入框值 === 脱敏显示值 → 用户没改 → 传 undefined（不动）；
-       否则传输入框值（新值或空串=清空）。密码用脱敏值比对，邮箱直接比对。 */
+       否则传输入框值（新值或空串=清空）。密码用脱敏值比对，邮箱直接比对。
+       base_path 非敏感，直接传输入框值（空串=根目录）。 */
     const passwordToSend = password === (cr.password || '') ? undefined : password;
     return guard(async () => {
-      const r = await API.storageConfig({ baseUrl, email, password: passwordToSend });
+      const r = await API.storageConfig({ baseUrl, email, password: passwordToSend, basePath });
       DBINFO.storage = r;
       await requestRender();
       toast(r.restartRequired ? '配置已保存，重启后端后生效' : '配置已保存', 'success');

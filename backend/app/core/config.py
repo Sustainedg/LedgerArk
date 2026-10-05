@@ -182,6 +182,9 @@ _DEFAULTS: dict[str, Any] = {
             "base_url": "",
             "email": "",
             "password": "",
+            # 默认存储路径（相对路径，如 "附件" 或 "附件/账本"）。
+            # 空串 = 根目录；使用时拼成完整 URI cloudreve://my/<base_path>/
+            "base_path": "",
         },
     },
 }
@@ -463,6 +466,26 @@ class Settings:
     def storage_cloudreve_password(self) -> str:
         return str(self.storage.get("cloudreve", {}).get("password", "")).strip()
 
+    @property
+    def storage_cloudreve_base_path(self) -> str:
+        """默认存储路径（相对路径，如 ``附件`` 或 ``附件/账本``）。
+
+        空串 = 根目录。用户在设置页填写，存 config.yaml。
+        """
+        return str(self.storage.get("cloudreve", {}).get("base_path", "")).strip()
+
+    @property
+    def storage_cloudreve_base_uri(self) -> str:
+        """默认存储路径对应的完整 Cloudreve URI（确保以 ``/`` 结尾）。
+
+        把 ``base_path`` 拼到 ``cloudreve://my/`` 下，去掉多余斜杠。
+        空路径返回根目录 ``cloudreve://my/``。
+        """
+        clean = self.storage_cloudreve_base_path.strip("/").strip()
+        if not clean:
+            return "cloudreve://my/"
+        return f"cloudreve://my/{clean}/"
+
 
 # ------------------------------------------------------------------
 # 配置文件回写（`database.driver`）
@@ -719,7 +742,7 @@ def _insert_scalar(lines: list[str], start: int, end: int,
 
 def _rewrite_storage(text: str, *, engine: str | None,
                      base_url: str | None, email: str | None,
-                     password: str | None) -> str:
+                     password: str | None, base_path: str | None) -> str:
     """外科式改写 ``storage`` 段，保留全部注释与排版。"""
     lines = text.splitlines(keepends=True)
     storage_index, child_indent = _find_block(lines, "storage")
@@ -736,6 +759,7 @@ def _rewrite_storage(text: str, *, engine: str | None,
         lines.append(f"    base_url: {base_url or ''}\n")
         lines.append(f"    email: {email or ''}\n")
         lines.append(f"    password: {password or ''}\n")
+        lines.append(f"    base_path: {base_path or ''}\n")
         return "".join(lines)
 
     end = _block_end(lines, storage_index)
@@ -762,7 +786,7 @@ def _rewrite_storage(text: str, *, engine: str | None,
                 break
             break
 
-    if base_url is None and email is None and password is None:
+    if base_url is None and email is None and password is None and base_path is None:
         return "".join(lines)  # 只改 engine，无需碰 cloudreve 子段
 
     if cloudreve_index < 0:
@@ -786,6 +810,7 @@ def _rewrite_storage(text: str, *, engine: str | None,
     _set_or_insert("base_url", base_url)
     _set_or_insert("email", email)
     _set_or_insert("password", password)
+    _set_or_insert("base_path", base_path)
 
     return "".join(lines)
 
@@ -796,6 +821,7 @@ def write_storage(
     cloudreve_base_url: str | None = None,
     cloudreve_email: str | None = None,
     cloudreve_password: str | None = None,
+    cloudreve_base_path: str | None = None,
     path: Path | None = None,
 ) -> Path:
     """把 ``storage`` 段写回配置文件，**保留全部注释与排版**。
@@ -806,6 +832,7 @@ def write_storage(
 
     ``cloudreve_email`` / ``cloudreve_password`` 是敏感值：前端传空串表示
     「清空」，传 ``None``（省略）表示「不动」。调用方需区分这两种语义。
+    ``cloudreve_base_path`` 非敏感，但沿用同一语义以保持一致。
     """
     target = path or settings.config_path
     updated = _rewrite_storage(
@@ -814,6 +841,7 @@ def write_storage(
         base_url=cloudreve_base_url,
         email=cloudreve_email,
         password=cloudreve_password,
+        base_path=cloudreve_base_path,
     )
 
     def _verify(data: dict) -> bool:
@@ -828,6 +856,8 @@ def write_storage(
         if cloudreve_email is not None and cr.get("email") != cloudreve_email:
             return False
         if cloudreve_password is not None and cr.get("password") != cloudreve_password:
+            return False
+        if cloudreve_base_path is not None and cr.get("base_path") != cloudreve_base_path:
             return False
         return True
 

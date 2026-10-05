@@ -18,6 +18,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import RedirectResponse
 
+from ..core.config import settings
 from ..core.deps import get_current_user, get_repos
 from ..db.models import User
 from ..repositories.repos import Repositories
@@ -160,11 +161,13 @@ def test_storage_connection(payload: StorageTestIn, _user: User = Depends(get_cu
 @router.get("/drive/files", summary="列出 Cloudreve 目录下的文件")
 def drive_list_files(
     _user: User = Depends(get_current_user),
-    uri: str = Query("cloudreve://my/", max_length=512, description="目录 URI"),
+    uri: str | None = Query(None, max_length=512, description="目录 URI（省略=默认存储路径）"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(50, ge=1, le=200, alias="pageSize", description="每页条数"),
 ) -> dict:
     """列出 Cloudreve 目录下的文件和子目录。"""
+    if uri is None:
+        uri = settings.storage_cloudreve_base_uri
     provider = CloudreveProvider()
     try:
         return {"ok": True, "data": provider.list_files(uri, page, page_size)}
@@ -176,13 +179,15 @@ def drive_list_files(
 async def drive_upload_file(
     _user: User = Depends(get_current_user),
     file: UploadFile = File(..., description="要上传的文件"),
-    uri: str = Query("cloudreve://my/", max_length=512, description="目标目录 URI"),
+    uri: str | None = Query(None, max_length=512, description="目标目录 URI（省略=默认存储路径）"),
 ) -> dict:
     """上传文件到 Cloudreve 指定目录。
 
     文件流经后端中转（管理工具场景，非附件存储）。
     ``uri`` 是目标**目录** URI，文件名从上传文件名取，自动拼接。
     """
+    if uri is None:
+        uri = settings.storage_cloudreve_base_uri
     provider = CloudreveProvider()
     target_uri = uri.rstrip("/") + "/" + (file.filename or "unnamed")
     content = await file.read()

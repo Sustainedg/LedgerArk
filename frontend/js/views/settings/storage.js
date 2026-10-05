@@ -227,6 +227,13 @@ export function mountSetStorage(body) {
           <span class="k">登录密码</span>
           <input class="input" type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
         </label>
+        <label class="field">
+          <span class="k">默认存储路径</span>
+          <input class="input" type="text" id="storage-base-path" value="${escapeHtml(cr.basePath || '')}" placeholder="留空=根目录，如 附件 或 附件/账本">
+        </label>
+        <div class="muted small" style="margin-top:-4px">
+          进入云盘或上传附件时默认进入此目录（相对路径，无需带域名）。留空则进入根目录。
+        </div>
         <div class="row" style="gap:8px">
           <button class="btn sm" data-act="storage-test">测试连接</button>
           <button class="btn sm primary" data-act="storage-save">保存配置</button>

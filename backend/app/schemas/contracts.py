@@ -870,6 +870,9 @@ class StorageConfigIn(CamelModel):
     email: str | None = Field(default=None, max_length=256)
     #: Cloudreve 登录密码。省略 = 不改；空串 = 清空。
     password: str | None = Field(default=None, max_length=256)
+    #: 默认存储路径（相对路径，如 "附件" 或 "附件/账本"）。省略 = 不改；
+    #: 空串 = 清空（回到根目录）。非敏感值，前端直接回显、直接传。
+    base_path: str | None = Field(default=None, max_length=512)
 
 
 class StorageTestIn(CamelModel):

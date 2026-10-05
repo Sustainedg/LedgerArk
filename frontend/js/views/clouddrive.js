@@ -12,6 +12,7 @@ import { requestRender } from '../core/render-hook.js';
 import { DBINFO, setDBINFO } from '../core/store.js';
 
 let currentUri = 'cloudreve://my/';
+let currentUriInitialized = false;
 let fileList = null;
 let loading = false;
 
@@ -163,6 +164,13 @@ export async function loadClouddrive() {
   // 必须**先**把引擎信息拿到再判断，否则刷新后直接进本页会被误判成「未启用」
   await ensureStorageInfo();
   if (!isCloudreveEnabled()) { fileList = null; return; }
+  // 首次进入：用配置的默认存储路径（baseUri）作为初始目录，
+  // 而非硬编码根目录。后续用户在面包屑里导航后不再覆盖。
+  if (!currentUriInitialized) {
+    const cr = ((DBINFO && DBINFO.storage) || {}).cloudreve || {};
+    currentUri = cr.baseUri || 'cloudreve://my/';
+    currentUriInitialized = true;
+  }
   loading = true;
   try {
     const r = await API.driveList(currentUri, 1, 100);
@@ -186,6 +194,7 @@ export async function handleDriveAction(act, id) {
 
   if (a === 'drive-open') {
     currentUri = act.dataset.uri;
+    currentUriInitialized = true;
     await loadClouddrive();
     await requestRender();
     return;
@@ -287,4 +296,5 @@ export async function handleDriveAction(act, id) {
 
 export function driveNavigate(uri) {
   currentUri = uri;
+  currentUriInitialized = true;
 }
