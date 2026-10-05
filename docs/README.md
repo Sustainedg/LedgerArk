@@ -52,7 +52,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 模块 | 内容 |
 | --- | --- | --- |
-| [模块/README.md](模块/README.md) | — | 模块层总览：七个模块清单（1 常驻 + 6 可关停）、关系图、三条硬约束、关停五道闸、接口口径对照 |
+| [模块/README.md](模块/README.md) | — | 模块层总览：七个模块清单（1 常驻 + 6 可关停）、关系图、三条硬约束、关停四道闸、接口口径对照 |
 | [模块/个人记账模块.md](模块/个人记账模块.md) | `personal`（常驻） | 分类树与目录常量、统计聚合（含**两个口径与那条恒等式**）、账单周期对账（**三条口径**）、读模型、播种防覆盖判据的演进 |
 | [模块/投资模块.md](模块/投资模块.md) | `investment` | **范围解析**、**资金流分类表**、**恒等式自校验**、三种收益率（XIRR 两个防御分支）、聚合接口与明细表子路径 |
 | [模块/分期模块.md](模块/分期模块.md) | `installment` | 三个专属写操作逐步实现、**「先下沉共用再各搬专属」的顺序**、排期算法与尾期兜底、加域标签坑 |
@@ -137,12 +137,12 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
 `actions.js` / `app.js`（76 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
-细节与「加视图 / 加动作改哪里」见 [frontend/README.md](README.md)。
+细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
 | --- | --- |
-| [../frontend/README.md](README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
-| [说明文档/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
+| [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
+| [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
 前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**254 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
@@ -151,6 +151,8 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 ### 页面路由（hash 子链接）
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
+下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 15 项**
+（11 项进侧栏 + 1 项 `bottom`（设置）+ 3 项 `hidden`；AI 分析另由 `registry.js` 动态生成）。
 
 | 子链接 | 页面 |
 | --- | --- |
@@ -159,13 +161,16 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/investment/<子标签>` | 投资（**取代原「持仓」页**）：按设置里选中的分组圈定范围，七个子标签 = 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益。`#/positions` 是它的旧地址，由 `VIEW_ALIASES` 归一过来；**模块可关停**，关停时退总览 |
 | `#/tx?type=&accountId=&tagIds=&partyId=&currency=&category=&q=&from=&to=&page=` | 流水（筛选与翻页随链接走） |
 | `#/fx?period=month\|3m\|year\|all` | 汇兑 |
-| `#/installments` | 分期 |
+| `#/installments` | 分期（**模块可关停**，关停时退总览） |
 | `#/depreciations` | 折旧（资产成本分摊；**模块可关停**，关停时退总览） |
-| `#/account/<账号id>` | 账户详情 |
-| `#/ai_panel/<panelId>` | AI 分析面板（**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览） |
+| `#/recurring` | 定期交易（**模块可关停**，关停时退总览） |
+| `#/todo` | 待办提醒（**模块可关停**，关停时退总览） |
 | `#/stats?period=…` | 统计 |
-| `#/recon/<账号id>?on=<日期>` | 对账（对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
-| `#/settings/<标签>` | 设置，标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |
+| `#/clouddrive` | 云存储（云盘文件浏览器） |
+| `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
+| `#/recon/<账号id>?on=<日期>` | 对账（`hidden`；对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
+| `#/ai_panel_<panelId>` | AI 分析面板（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览） |
+| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |
 
 约定（改前端导航时务必遵守）：
 
@@ -204,35 +209,32 @@ LedgerArk/
    并且**禁止旧值回流**（脚本里的 `FORBIDDEN`：已经改对过的数再出现就报错）。
    `docs/待开发/`（未实施的设计稿）里的文档**不参与**该断言（不承诺与代码一致）。
    原 `docs/归档/` 整层已于 2026-10-05 移除。
-   参与断言的是**下面这 16 份**（本句一定对齐脚本的 docstring，改一处要改两处）：
+   参与断言的是**下面这 16 个文件**（15 份 `.md` + 1 份 `.html`；
+   本句一定对齐脚本的 docstring，改一处要改两处）：
 
    | # | 文档 | 为什么也要钉 |
    | --- | --- | --- |
-   | 1 | 根 [`README.md`](README.md) | 门面文档，曾同时写着 42 与 44 个模块 |
-   | 2 | [`架构/前后端架构图.html`](架构/前后端架构图.html) | **它是同一批数字的第三处抄写点**，此前因不在 `.md` 扫描范围内而烂得最久 |
-   | 3 | 本索引 | 模块数、e2e 断言数 |
-   | 4–8 | `说明文档/{后端架构, 前端架构, 分类与账户统一模型, 模块化架构, PWA 与离线策略}.md` | 计数 + 契约包数 + 分类预设数 + 视图数 + CSS 行数 |
-   | 9–12 | [`frontend/README.md`](README.md)、[`backend/tests/README.md`](README.md)、[`backend/README.md`](README.md)、[`backend/app/README.md`](README.md) | 模块/动作表/store 计数、冒烟断言数、后端运行手册、目录数 |
-   | 13–16 | `backend/app/{core, db, repositories, routers}/README.md` | `parse_date` / 表数 / 仓储数 / 接口路径与操作数 |
+   | 1–2 | 根 [`README.md`](../README.md)、[本索引](README.md) | 门面文档曾同时写着 42 与 44 个模块；本索引钉模块数与 e2e 断言数 |
+   | 3 | [`架构/前后端架构图.html`](架构/前后端架构图.html) | **同一批数字的第三处抄写点**，此前因不在 `.md` 扫描范围内而烂得最久 |
+   | 4–6 | `架构/{后端架构, 前端架构, 模块化架构}.md` | 功能层数 / store 计数 / 动作表 / 契约包数 / 设置标签数 |
+   | 7–8 | `核心/{分类与账户统一模型, PWA 与离线策略}.md` | 分类预设数 / 视图数 |
+   | 9–10 | [`../frontend/README.md`](../frontend/README.md)、[`../backend/tests/README.md`](../backend/tests/README.md) | js 模块数 / 动作表 / store 计数；冒烟与 e2e 断言数 |
+   | 11–16 | [`../backend/app/README.md`](../backend/app/README.md) + `../backend/app/{core, db, repositories, routers, services}/README.md` | app/ 目录数；`parse_date` / 表数 / 仓储数 / 接口路径与操作数 / 根科目数 |
 
-   > ⚠️ **覆盖率不是「说明文档 8 份全在表里」**。当前实际情况（逐条实测脚本得出）：
+   > ⚠️ **「16 个文件」不等于「全部 38 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档：
    >
-   > - **16 份**进 `CHECKS`（上表），**9 个文件只受 `FORBIDDEN` 保护、不进 `CHECKS`** ——
-   >   意思是「旧值回流会被拦，但没有任何人校对它的新数字」。**其中 2 份就在 `说明文档/` 里**：
-   >   `多用户.md`、`分期与折旧重构设计.md`（后者 2026-09-29 刚从
-   >   `待开发/` 搬来）。另外 7 个是代码/前端文件：`backend/app/main.py`、
-   >   `backend/app/services/README.md`、`frontend/index.html`、`frontend/js/core/catalog.js`、
-   >   `frontend/js/core/store.js`、`frontend/js/registry.js`、`frontend/manifest.webmanifest`。
-   >   完整清单与理由写在 `check_doc_counts.py` 的模块 docstring 里（那是唯一会被所有人读到的地方）。
-   > - 第三个原在这份名单里的 `收益率计算方式设计.md`（339 行）**已于 2026-10-02 删除**，
-   >   FORBIDDEN 条目一并清掉。它是**唯一**讲「收益率口径设置怎么从
-   >   `Setting.return_method` 一路走到前端下拉框」的文档（七层链路），
-   >   [`模块/投资模块.md`](模块/投资模块.md) 第五章只讲**算法**、不覆盖这条链路。
-   >   **功能仍在代码里** —— 删的是文档，不是机制。
-   > - **零覆盖里真正该补的**：`app/domain/README.md`、`app/schemas/README.md`、
-   >   `app/modules/personal/README.md`、`app/modules/investment/README.md` 四份层 README，
-   >   以及 `标的与持仓模型.md`。其余零覆盖的（`归档/` 5 份等）
-   >   属按设计豁免。
+   > - **16 个进 `CHECKS`**（上表）—— 数字写错当场变红。
+   > - **4 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
+   >   但没有任何人校对它的新数字」：`backend/app/modules/recurring/README.md`、
+   >   `docs/核心/核心账务系统.md`、`docs/模块/README.md`、`docs/模块/投资模块.md`。
+   >   ⚠️ 后三份正是**同一批数字的第二、第三处抄写点**，最容易落单。
+   > - **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   >   `backend/README.md`、`backend/app/{domain, schemas}/README.md`、
+   >   `backend/app/modules/{personal, investment, installment, depreciation, todo, ai_panel}/README.md`、
+   >   `docs/核心/{README, 多用户, 标的与持仓模型, Cloudreve网盘API集成}.md`、
+   >   `docs/模块/{个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, AI分析面板模块}.md`。
+   >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
+   > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿）与已移除的 `docs/归档/**`。
 
 ### 改造前的单体前端在哪（`legacy/` 已删除）
 
@@ -258,8 +260,8 @@ git archive c9ae2df legacy/ | tar -x -C /tmp/lark  # 或解到临时目录对照
 
 > 判据 3 有个自指的尾巴，值得记下来：**只要文档还在解释它，它就"不能删"；而删掉它，
 > 又必然要连这些解释一起删掉。** 所以这步只能一次做完 —— 删实体 + 删说明，
-> 只留本节一个锚点（`docs/归档/文档漂移复查-2026-09-19.md` 里那次「暂留」的结论，
-> 也是卡在这一条上）。
+> 只留本节一个锚点（当年在文档漂移复查里「暂留」过一次，正是卡在这一条上；
+> 那篇复查记录属 `docs/归档/`，整层已于 2026-10-05 移除，需要时从 git 历史取回）。
 >
 > 顺带修掉的旧错：原判据 1 写「≥ legacy 里 `[data-act]` 的去重项数」，但 `legacy/index.html`
 > 里 `data-act` 出现 **0 次**（它只有 `data-accent` / `data-theme` / `data-wallpaper`），

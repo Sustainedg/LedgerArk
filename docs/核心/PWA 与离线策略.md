@@ -97,7 +97,7 @@ SWR（先给缓存、后台更新）在前端项目里是更常见的写法，�
 > ⚠️ 这两条路由必须注册在 `app.mount("/", StaticFiles(...))` **之前**：
 > Starlette 按注册顺序匹配，挂在根上的 StaticFiles 会把后注册的路径一并吞掉。
 > 两者都带 `include_in_schema=False` —— 它们不是接口，
-> 也不该让 `routers/README.md` 那个「路径 81 条 / 操作 114 个」的实测值漂移。
+> 也不该让 `routers/README.md` 那个「路径 115 条 / 操作 157 个」的实测值漂移。
 
 ---
 

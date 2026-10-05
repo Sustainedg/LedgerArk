@@ -588,7 +588,7 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     // 而「随时可逆」恰恰是这个开关的设计重点。
     if (!next && !confirm(
       `停用「${cur.label}」模块？\n\n`
-      + '菜单入口与设置标签会立即消失（无需重启），接口也会一起下线。\n'
+      + '菜单入口与设置入口会立即消失（无需重启），接口也会一起下线。\n'
       + '账本数据不会删除，随时可以回到这里重新启用。')) return;
     return guard(async () => {
       await API.moduleToggle(name, next);

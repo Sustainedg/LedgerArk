@@ -36,7 +36,7 @@
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`SUMMARY_VERBS`、`base_minor`、`balance_direction`、`quantity_text`、`entry_summary`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 与 `kind_units` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入。**凭证摘要的唯一出口** `entry_summary`：备注优先，没填就按业务形态生成（`买入 1000 股 贵州茅台` / `转账 A → B` / 收支退回分类名）—— 摘要为空在会计上不合格，而买卖自带全部信息 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
-| **`plans.py`** | **`schedule`**（各期之和**严格等于**总额：尾期用「总额 − 已分摊」兜底）、`_add_periods`、`MONTHLY` / `BIWEEKLY` / `QUARTERLY`、`INTERVAL_LABELS` | **按期间循环记账的纯算法内核**：分期付款与折旧摊销共用「按期间排期 + 均摊推算」，算法与业务类型无关 —— 原 `modules/personal/domain/installments.py` 的 `schedule` 下沉到这里 |
+| **`plans.py`** | **`schedule`**（各期之和**严格等于**总额：尾期用「总额 − 已分摊」兜底）、`_add_periods`、`MONTHLY` / `BIWEEKLY` / `QUARTERLY` / `WEEKLY` / `YEARLY`、`INTERVAL_LABELS` | **按期间循环记账的纯算法内核**：分期付款与折旧摊销共用「按期间排期 + 均摊推算」，算法与业务类型无关 —— 原 `modules/personal/domain/installments.py` 的 `schedule` 下沉到这里 |
 | `__init__.py` | — | 层说明 |
 
 > **已迁移的文件**：

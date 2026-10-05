@@ -159,13 +159,14 @@ LedgerArk/
 │   │   ├── db/             引擎 · 方言 · ORM 模型
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/        功能模块层（personal 常驻 + 六个可关停模块）
-│   │       ├── personal/   个人记账（对账 / 统计 / 分类树）
+│   │   └── modules/        功能模块层（personal 常驻 + 六个可关停模块，见 docs/模块/）
+│   │       ├── personal/   个人记账（对账 / 统计 / 分类树）—— **常驻**
 │   │       ├── investment/ 投资（可关停）
-│   │       ├── installment/  分期（可关停；专属写操作 + README）
+│   │       ├── installment/  分期（可关停；专属写操作）
 │   │       ├── depreciation/ 折旧（可关停；同上）
 │   │       ├── recurring/   定期交易（可关停；排期 + 调度器）
-│   │       └── ai_panel/   AI 动态分析面板（可关停）
+│   │       ├── ai_panel/   AI 动态分析面板（可关停）
+│   │       └── todo/       待办与提醒（可关停；任务状态机 + 规则引擎 + 站内信）
 │   ├── requirements.txt
 │   ├── setup.cfg           import-linter 依赖契约（`lint-imports` 在此目录跑）
 │   ├── run.py              启动脚本
@@ -227,7 +228,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 980 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 失败（当前实测 251/3，3 项为既有债务）
+python frontend/tests/e2e_test.py                        # 总 254 项；当前实测 252 通过 / 2 失败（2 项为既有债务，见 frontend/README.md）
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -293,8 +294,8 @@ python frontend/tests/e2e_test.py                        # 预期：254 项 / 0 
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/待办提醒模块.md` | **待办与提醒模块**（`todo`）：任务状态机 + 规则引擎（阈值 / 频次 / 时间）+ 站内信 + 调度器（含 **10 条实测出的已知问题**） |
-| `docs/模块/README.md` | 七个模块清单（1 常驻 + 6 可关停）、关系图、两条 import 契约、关停五道闸、接口口径对照 |
-| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿（**当前 0 篇** —— 目录仅保留占位 README） |
+| `docs/模块/README.md` | 七个模块清单（1 常驻 + 6 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
+| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿（**当前 0 篇** —— 目录已空，git 不跟踪） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
 | `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel` / `todo`） |

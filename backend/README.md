@@ -98,7 +98,9 @@ backend/
 │       ├── investment/    #   投资（**可关停**）
 │       ├── installment/   #   分期（**可关停**）：专属写操作（记一期 / 结清 / 切换）
 │       ├── depreciation/  #   折旧（**可关停**）：专属写操作（计提一期 / 切换）
-│       └── ai_panel/      #   AI 动态分析面板（**可关停**）
+│       ├── recurring/     #   定期交易（**可关停**）：专属写操作 + 后台调度器
+│       ├── ai_panel/      #   AI 动态分析面板（**可关停**）
+│       └── todo/          #   待办与提醒（**可关停**）：任务 / 规则 / 站内信 + 后台调度
 ├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
 │                          #   功能模块之间不得互相 import）
 └── tests/
@@ -106,8 +108,8 @@ backend/
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
-同样是「加东西改哪里」的入口 —— 五个模块**各自一份**：
-`app/modules/{personal,investment,installment,depreciation,ai_panel}/README.md`。
+同样是「加东西改哪里」的入口 —— 七个模块**各自一份**：
+`app/modules/{personal,investment,installment,depreciation,recurring,ai_panel,todo}/README.md`。
 
 > 📁 **配置不在 `backend/`**：运行配置在**仓库根的 `config/`**
 > （`config.yaml` = 本机真实值且不入库，`config.example.yaml` = 模板）。

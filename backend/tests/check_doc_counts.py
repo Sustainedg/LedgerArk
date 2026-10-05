@@ -233,6 +233,41 @@ def truth_contract_packages() -> int:
     return len(re.findall(r"^    app\.\w+$", block.group(1), re.M))
 
 
+def truth_core_ignores() -> int:
+    """`core-no-modules` 契约 `ignore_imports` 里的**有效豁免条数**（缩进行，`;` 注释不计）。
+
+    它与 `truth_contract_packages` 是同一节里的两个数：那个数 `source_modules`（6 个包），
+    这个数 `ignore_imports`（豁免）。含义不同、会各自独立漂移，所以分开钉。
+
+    2026-10-05 新增 `services/backup.py:194` 那处豁免时，这个数从 3 涨到 4 ——
+    而 `模块化架构.md` §6.1 贴着的那段「逐字片段」没跟（§6.3 改了、§6.1 没改）。
+    这正是本项目栽过两次的老病：**配置加了豁免、逐字片段停在旧条数**，而 lint 照样绿。
+    """
+    src = read("backend/setup.cfg")
+    m = re.search(r"\[importlinter:contract:core-no-modules\](.*?)(?=\n\[|\Z)", src, re.S)
+    if not m:
+        raise ValueError("setup.cfg 里找不到 core-no-modules 契约（改名了？同步本函数与文档）")
+    block = re.search(r"ignore_imports =\n((?:[ \t]+\S.*\n?)+)", m.group(1))
+    if not block:
+        raise ValueError("core-no-modules 契约里找不到 ignore_imports（格式变了？）")
+    return len([ln for ln in block.group(1).splitlines()
+                if ln.strip() and not ln.lstrip().startswith(";")])
+
+
+def doc_core_ignores() -> int:
+    """`模块化架构.md` §6.1 那段逐字片段里抄的 `core-no-modules` 豁免条数。
+
+    刻意按「`app.services.X -> app.modules.Y`」这个**箭头形式**数，而不去抠中文的
+    「三条 / 四条」：中文数字正则一改就假绿，而「片段里少抄一行」恰是历史上真出过的错。
+    只扫第一个 ```ini 围栏（§6.1 的 setup.cfg 片段），不波及 §6.2 的独立性契约片段。
+    """
+    src = read("docs/架构/模块化架构.md")
+    m = re.search(r"```ini\n\[importlinter\](.*?)```", src, re.S)
+    if not m:
+        raise ValueError("模块化架构.md 里找不到 §6.1 的 ```ini 片段（写法变了？）")
+    return len(re.findall(r"app\.services\.\w+ -> app\.modules\.\w+\.\w+", m.group(1)))
+
+
 def truth_app_js_lines() -> int:
     """前端入口 `app.js` 的行数。"""
     return len(read("frontend/js/app.js").splitlines())
@@ -319,6 +354,7 @@ CHECKS = [
                 r"`SYSTEM_ACCOUNTS` 里的 \*\*(\d+) 个系统科目", "系统科目数")),
     ("import-linter 包数", 6, truth_contract_packages,
      doc_single("docs/架构/模块化架构.md", r"这 (\d+) 个包", "契约包数")),
+    ("core-no-modules 豁免条数", 4, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
     ("前端 js 模块数（根 README）", 76, truth_js_modules,

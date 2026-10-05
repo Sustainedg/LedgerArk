@@ -262,7 +262,7 @@
       <div class="box">
         <span class="tag" style="background:var(--fe-views)">前端 · 76 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 15 项（3 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>11 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储）<strong>+ AI 分析 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 12 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">296</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 15 项（3 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>11 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储）<strong>+ AI 分析 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 12 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">300</span> 行。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--routers)">后端 · 115 路径</span>
@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 76 个模块，入口只剩 296 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 76 个模块，入口只剩 300 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -302,7 +302,7 @@
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，254 项断言）
 └── js/  ← 76 个模块
-    ├── app.js            入口：启动、顶栏交互（296 行）
+    ├── app.js            入口：启动、顶栏交互（300 行）
     ├── actions.js        动作表：data-act → 处理函数（106 条）
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，15 个）
@@ -333,7 +333,7 @@
     </div>
 
     <div class="layer fe-app">
-      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 296 行</span></div>
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 300 行</span></div>
       <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -624,7 +624,7 @@
         <div class="g"><div><b>后端路由整段摘掉</b><span><code>core/modules_runtime.py</code> 把模块路由<strong>从运行期路由表里真删</strong>，并把 OpenAPI 缓存置空。挂一条永远返回 404 的路由，<code>/docs</code> 里照样会列出来——「说关了、其实还在」是最难查的半关停。</span></div></div>
         <div class="g"><div><b>侧栏入口不渲染</b><span><code>core/catalog.js</code> 的 <code>VIEWS</code> 项带 <code>module</code> 字段，关停的模块直接过滤掉。</span></div></div>
         <div class="g"><div><b>老链接回退总览</b><span><code>registry.js</code> 里每个模块视图都带 <code>guard</code>；不满足条件时回退，而不是白屏。</span></div></div>
-        <div class="g"><div><b>设置入口一并消失</b><span>六个可关停模块的设置都收在「模块管理」标签的卡片里（卡片列表由后端 <code>core/config.py</code> 的 <code>MODULES</code> 单一清单下发），关停后卡片不再出现。</span></div></div>
+        <div class="g"><div><b>设置入口一并消失</b><span>模块自己的设置（投资 / AI 分析的齿轮弹窗）收在「模块管理」的卡片里（卡片列表由后端 <code>core/config.py</code> 的 <code>MODULES</code> 单一清单下发），关停后那道齿轮不再渲染；<b>卡片本身保留</b>，用于随时重新启用。其余模块本就没有独立设置入口。</span></div></div>
         <div class="g"><div><b>AI 分析额外多一道</b><span>它的聊天入口是<strong>任何页面都可见的全局悬浮头像</strong>，不在侧栏里——所以还多一道「关停则头像不渲染」。</span></div></div>
       </div>
       <div class="plain tip"><b class="lab">热切换</b>点开关<strong>不必重启</strong>：一边写进配置文件（重启后仍记得），一边由 <code>module_runtime</code> 在运行期立即挂/卸路由。所以「关掉再打开」能原地复原——实现上有个坑：重挂只能追加路由，而 <code>main.py</code> 末尾把静态前端挂在根路径上会吞掉后注册的路径，直接 append 会让模块<strong>开回来之后 404</strong>，所以必须按声明顺序插回原位。</div>
@@ -860,7 +860,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 76 个模块的前提。实测口径：后端冒烟 <strong>980 项 / 失败 0</strong>，前端 e2e <strong>254 项 / 失败 0</strong>（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 76 个模块的前提。实测口径：后端冒烟 <strong>980 项 / 失败 0</strong>，前端 e2e <strong>254 项</strong>（2026-10-05 实测 <strong>252 通过 / 2 失败</strong> —— 两条既有债务，见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 
@@ -891,7 +891,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-04 实测：后端 <strong>115 路径 / 157 操作</strong>（6 个可关停模块全开），前端 <strong>76 个 JS 模块</strong> / 入口 296 行 / 动作表 106 条，功能模块 7 个（6 个可关停），数据表 20 张）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-04 实测：后端 <strong>115 路径 / 157 操作</strong>（6 个可关停模块全开），前端 <strong>76 个 JS 模块</strong> / 入口 300 行 / 动作表 106 条，功能模块 7 个（6 个可关停），数据表 20 张）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

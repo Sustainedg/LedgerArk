@@ -286,7 +286,7 @@ export let ROUTE_HASH = '';
  * ============================================================ */
 export const INVEST_KIND_FILTER = { kind: '' };
 
-/** 投资页当前子标签（6 个之一，见 catalog.js 的 `INVESTMENT_TABS`）。 */
+/** 投资页当前子标签（7 个之一，见 catalog.js 的 `INVESTMENT_TABS`）。 */
 
 export let INVEST_TAB = 'positions';
 

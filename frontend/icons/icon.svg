@@ -1,6 +1,6 @@
 <!-- LedgerArk 图标源文件（浏览器标签页 / PWA "any" 图标）。
      只写 viewBox、不写 width/height：这样它既是可缩放的 favicon，
-     也是「按视口大小光栅化出 192/512 PNG」的渲染源（见 docs/说明文档/PWA 与离线策略.md）。
+     也是「按视口大小光栅化出 192/512 PNG」的渲染源（见 docs/核心/PWA 与离线策略.md）。
      配色与 frontend/css/style.css 里 .brand-logo 用的那条渐变同源：#4f6ef7 → #7e51e8。
 
      注意：XML 注释里不能出现连续两个减号（连 CSS 变量名都要写成 accent-grad 这样），

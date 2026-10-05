@@ -206,7 +206,9 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 | 4 | 设置入口**不出现** | `views/settings/modules.js::moduleHTML` —— 齿轮按钮的渲染条件是 `m.running && MODULE_SETTINGS[m.id]`，模块停用后卡片上只剩「启用」 |
 | 5 | **全局悬浮头像一并隐藏**（本模块特有） | `views/ai_panel/global-chat.js::initGlobalChat()` 开头的 `if (!moduleEnabled('ai_panel')) return;` |
 
-> 🚨 第 5 道是**本模块独有**的 —— 另外三个模块只有四道闸。AI 聊天入口是**全局 FAB**
+> 🚨 第 5 道是**本模块独有**的 —— 其余模块的**通用**闸只有四道
+> （`recurring` / `todo` 另有各自的第 5 道「调度器跳过」，与本模块的全局入口不是一回事）。
+> AI 聊天入口是**全局 FAB**
 > （`app.js::initGlobalChat()`，任何页面都可见），漏了这一步就是**半关停**：
 > 侧栏入口没了、设置也没了，但右下角头像还在、点开还能聊。
 > 将来再加全局入口（通知、快捷记账…）都要回这里补一道。
@@ -218,7 +220,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 > （留给将来的模块标签，别照它去数「有几道闸」）。
 
 **关停不删数据、不清配置** —— 面板布局、Widget 配置、六项凭据全部原样保留。
-完整说明与另外三个模块见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §九。
+完整说明与其余模块见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §九。
 
 > 侧栏「AI 分析」的**显示名是可以改的**（在「AI 分析设置」弹窗第一项，存 `settings.ai_panel_name`）：
 > 前端 `registry.js` 在渲染前把 `VIEWS` 里那一项的 `lbl` 就地换成 `DB.settings.aiPanelName`。

@@ -89,7 +89,7 @@
 > 真实实现是把「暂停 / 恢复」合成一个 `toggle`（`status` 在 `active` / `paused` 间切），
 > 「立刻执行一期」是独立的 `execute`。`api_diff.py` 把它当「文档有、代码无」抓出来了。
 > 89 / 125 → 103 / 144 是**待办与提醒模块**：`todo.py` 的 14 条路径 / 19 个操作
-> （任务 CRUD 8 条 + 通知 4 条 + 规则引擎 6 条，含 complete/cancel/reopen/enable/disable/test）。
+> （任务 8 条 + 通知 4 条 + 规则引擎 7 条，含 complete/cancel/reopen/enable/disable/test）。
 > 103 / 144 → 115 / 157 是**对象存储（附件）**：`attachments.py` 的 12 条路径 / 13 个操作
 > （直传凭证 / 元数据登记 / 预览 302 / 软删除 4 条 + **Cloudreve 文件浏览器** 5 条
 > + 存储配置与连通性测试 2 条 + 按业务实体列附件 1 条）。

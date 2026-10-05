@@ -4,7 +4,8 @@
 >
 > **AI 不生成代码，只在有限枚举里做选择** —— 这是整个模块能安全存在的前提。
 >
-> 可关停模块。关掉后：侧栏「AI 分析」入口与设置页「AI 分析」标签一并消失，
+> 可关停模块。关掉后：侧栏「AI 分析」入口与设置页「模块管理」里它的设置齿轮、
+> 以及任何页面右下角的全局悬浮聊天入口一并消失，
 > 老链接 `#/ai_panel/**` 回退到总览；**已保存的面板布局与 Widget 配置全部保留**，
 > 重新启用后原样恢复。
 
@@ -32,9 +33,9 @@
 
 ### 定位
 
-它是 `personal` / `investment` / `installment` / `depreciation` 的**兄弟**，不是谁的子包 ——
+它是 `personal` / `investment` / `installment` / `depreciation` / `recurring` / `todo` 的**兄弟**，不是谁的子包 ——
 功能模块之间**不许互相 `import`**（`setup.cfg` 的 `modules-no-cross` 契约，
-见 [../说明文档/模块化架构.md](../架构/模块化架构.md) §6.2）。
+见 [../架构/模块化架构.md](../架构/模块化架构.md) §6.2）。
 
 **这一条对本模块尤其关键**，理由见 [§4.1](#41-取数靠协议--注入本模块存在的原因)。
 
@@ -365,22 +366,22 @@ e2e 测试里有**静态断言钉住**这条（防止有人把 `_ensure_widget_i
 ## 七、前端实现
 
 ```text
-frontend/js/views/ai_panel/            # 11 文件 / 1721 行
-├── index.js          218 行 · 面板容器与状态
-├── grid.js           470 行 · 拖拽 + 缩放 + 布局持久化（本模块最长文件）
+frontend/js/views/ai_panel/            # 11 文件 / 1825 行
+├── index.js          294 行 · 面板容器与状态
+├── grid.js           471 行 · 拖拽 + 缩放 + 布局持久化（本模块最长文件）
 ├── global-chat.js    227 行 · 对话输入区
 ├── widget-picker.js  330 行 · 组件池「添加」交互
 └── widgets/                    # 6 个渲染器 + 1 个注册表
     ├── index.js      104 行 · widgetType → 渲染函数 注册表
-    ├── kpi_card.js    35 行
-    ├── bar_chart.js  116 行
-    ├── trend_chart.js 102 行
+    ├── kpi_card.js    37 行
+    ├── bar_chart.js  133 行
+    ├── trend_chart.js 120 行
     ├── donut_chart.js  74 行
     ├── table.js        25 行
     └── summary.js      10 行 · text_summary
 ```
 
-另有 `frontend/js/views/settings/ai_panel.js`（298 行）—— 设置页的「AI 分析」标签。
+另有 `frontend/js/views/settings/ai_panel.js`（362 行）—— 设置页的「AI 分析」标签。
 
 ### 渲染端是一份写死的注册表
 
@@ -397,7 +398,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1721 行
 | 视图 id | `ai_panel`（`VIEWS` 里带 `module: 'ai_panel'` + `hidden: true`） |
 | 子链接 | `#/ai_panel/<panelId>` |
 | 守卫 | `guard: () => moduleEnabled('ai_panel')`，失败回退总览 |
-| 侧栏 | 「模块管理」页显示第 **4** 张卡 |
+| 侧栏 | 「模块管理」页显示第 **5** 张卡 |
 
 ### 组件池按 `data-pool-idx` 定位，不许按 id 找
 
@@ -429,7 +430,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1721 行
 | 强制走代理的环境变量 | `LEDGER_LLM_TRUST_ENV` | `llm.py::TRUST_ENV_FORCE` |
 
 > ⚠️ 关停本模块会让接口计数少 9 路径 / 11 操作 ⇒ 文档与 `check_doc_counts` 断言
-> **一律按「四个模块全开」的默认态**跑。（顺带说明：CHECKS 里记着
+> **一律按「六个可关停模块全开」的默认态**跑。（顺带说明：CHECKS 里记着
 > 「72 / 103」就是**关掉本模块**的真值，可作交叉验证。）
 
 ---
