@@ -39,6 +39,7 @@ import { openGroupForm, openPartyForm, openTagForm } from './forms/taxonomy.js';
 import { openTxForm } from './forms/tx-form.js';
 import { syncSelUi } from './ui/selection.js';
 import { openAccountDetail } from './views/account.js';
+import { openInstDetail } from './views/installments.js';
 import { setTodoTab } from './views/todo.js';
 import {
     actInvestClearGroups,
@@ -301,6 +302,7 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
       await API.payInstallment(id, period);
       await reload();
       toast(`第 ${period} 期已记账`, 'success');
+      openInstDetail(id);
     });
     },
     'inst-settle': async () => {
@@ -309,10 +311,10 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
       ? `确认提前结清？剩余 ${inst.periods - inst.paidPeriods} 期共 ${fmtMoney(inst.summary.remainSum, inst.currency)}。`
       : '确认提前结清该分期？';
     if (!confirm(msg)) return;
-    return guard(async () => { await API.settleInstallment(id); await reload(); toast('已结清', 'success'); });
+    return guard(async () => { await API.settleInstallment(id); await reload(); toast('已结清', 'success'); openInstDetail(id); });
     },
     'inst-toggle': async () => {
-    return guard(async () => { await API.toggleInstallment(id); await reload(); toast('已更新', 'success'); });
+    return guard(async () => { await API.toggleInstallment(id); await reload(); toast('已更新', 'success'); openInstDetail(id); });
     },
     /* ---------- 折旧 ---------- */
     'new-depr': async () => openDeprForm(),
@@ -679,6 +681,15 @@ document.addEventListener('click', async e => {
     if (!plain) return;
     e.preventDefault();
     await navTo('account', { account: { accountId: card.dataset.accOpen } });
+    return;
+  }
+
+  // 分期列表行可点开详情弹窗。同样用 `!closest('[data-act]')` 排除行内编辑/删除按钮。
+  const instRow = e.target.closest('[data-inst-open]');
+  if (instRow && !e.target.closest('[data-act]')) {
+    if (!plain) return;
+    e.preventDefault();
+    openInstDetail(instRow.dataset.instOpen);
     return;
   }
 

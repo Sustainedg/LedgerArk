@@ -735,6 +735,46 @@
   .schedule .row .idx{font-weight:700;color:var(--muted);text-align:center;font-family:var(--font-num)}
   .schedule .row .due{font-size:12px;color:var(--muted)}
 
+  /* ---------- 分期列表（紧凑单行 + 点击进详情弹窗）----------
+     原先是 grid-2 卡片网格，schedule 直接铺在卡内，信息密度过高。
+     改为列表后每行只放核心摘要，完整 schedule 在弹窗里看。 */
+  .inst-list{display:flex;flex-direction:column;gap:8px}
+  .inst-row{
+    display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:14px;
+    padding:12px 14px;border:1px solid var(--border);border-radius:12px;
+    background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    box-shadow:var(--shadow-sm);transition:var(--t1);cursor:pointer;
+  }
+  .inst-row:hover{border-color:var(--border-strong);box-shadow:var(--shadow);transform:translateY(-1px)}
+  .inst-row:active{transform:translateY(0)}
+  /* 状态点：进行中用强调色脉冲，已结清用绿色实心 */
+  .inst-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--muted)}
+  .inst-dot.active{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .inst-dot.done{background:var(--inc)}
+  .inst-main{min-width:0}
+  .inst-name{font-weight:700;font-size:14.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .inst-sub{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .inst-nums{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
+  .inst-total{font-weight:700;font-size:15px}
+  .inst-remain{font-size:13px;font-weight:600}
+  .inst-remain.warn{color:var(--warn)}
+  .inst-progress{width:80px;flex:0 0 auto}
+  .progress.mini{height:5px;border-radius:3px}
+  .progress.mini > span{border-radius:3px}
+  /* 行内操作图标默认隐形，hover 行或触屏常驻 —— 与 .acc-tools 同一套思路 */
+  .inst-tools{display:flex;gap:4px;flex:0 0 auto;opacity:0;transition:var(--t1)}
+  .inst-row:hover .inst-tools,.inst-tools:focus-within{opacity:1}
+  @media (hover:none){.inst-tools{opacity:1}}
+  .inst-tools .iconbtn{width:26px;height:26px;border-color:transparent;background:transparent}
+  .inst-tools .iconbtn:hover{background:var(--panel-3);border-color:var(--border)}
+  .inst-tools .iconbtn svg{width:13px;height:13px}
+  @media (max-width:780px){
+    .inst-row{grid-template-columns:auto 1fr auto;gap:10px}
+    .inst-nums{order:3;gap:8px}
+    .inst-progress{display:none}
+    .inst-tools{order:2}
+  }
+
   .scroll-x{overflow-x:auto;display:flex;gap:8px;padding-bottom:4px}
   .scroll-x::-webkit-scrollbar{height:6px}
 
