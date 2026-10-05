@@ -152,6 +152,54 @@ def delete_attachment(repos: Repositories, attachment_id: str) -> dict:
     log.info("附件已软删除 | id=%s file_key=%s", row.id, row.file_key)
     return {"id": attachment_id, "deleted": True}
 
+
+# ------------------------------------------------------------------
+# 上传 + 绑定（方案 A：后端中转）
+# ------------------------------------------------------------------
+def upload_and_bind(
+    repos: Repositories,
+    content: bytes,
+    file_name: str,
+    mime_type: str,
+    *,
+    ref_type: str = "transaction",
+    ref_id: str = "",
+) -> dict:
+    """接收文件流，按 ``storage.engine`` 落地并登记元数据（方案 A 统一中转）。
+
+    与 ``bind_attachment`` 的区别：``bind_attachment`` 是前端直传网盘成功后
+    仅登记元数据（不接触文件流）；本方法**接收文件流**，由后端调
+    ``Provider.store()`` 落地（本地写盘 / Cloudreve 转发），再登记元数据。
+
+    - ``content``：原始文件字节流
+    - ``file_name``：原始文件名（落 ``Attachment.file_name``，仅展示用）
+    - ``mime_type``：MIME 类型
+    - ``ref_type`` / ``ref_id``：多态关联，如 ``("transaction", "t_xxx")``
+    - 返回：序列化后的附件元数据（含 ``id`` / ``fileKey`` / ``provider`` 等）
+    """
+    if not ref_id:
+        raise ValueError("ref_id 不能为空")
+
+    engine = settings.storage_engine
+    provider = get_storage_provider(engine)
+    file_key = provider.store(content, file_name, mime_type)
+
+    data = {
+        "file_key": file_key,
+        "provider": engine,
+        "file_name": file_name or "untitled",
+        "mime_type": mime_type or "application/octet-stream",
+        "size_bytes": len(content),
+        "ref_type": ref_type,
+        "ref_id": ref_id,
+    }
+    row = repos.attachments.create(data)
+    log.info(
+        "附件已上传并绑定 | id=%s provider=%s ref=%s/%s size=%s",
+        row.id, row.provider, row.ref_type, row.ref_id, row.size_bytes,
+    )
+    return attachment_out(row)
+
 # ==================================================================
 # 存储配置管理（设置页「存储与数据」标签）
 # ==================================================================

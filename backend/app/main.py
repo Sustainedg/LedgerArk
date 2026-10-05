@@ -214,6 +214,7 @@ if settings.serve_static and settings.frontend_dir.exists():
     mimetypes.add_type("application/manifest+json", ".webmanifest")
 
     settings.avatar_storage_dir.mkdir(parents=True, exist_ok=True)
+    settings.storage_local_dir.mkdir(parents=True, exist_ok=True)
 
     @app.get("/avatars/{filename}", include_in_schema=False)
     def serve_avatar(filename: str):
@@ -221,6 +222,17 @@ if settings.serve_static and settings.frontend_dir.exists():
         if not avatar_path.exists():
             raise HTTPException(status_code=404, detail="头像不存在")
         return FileResponse(avatar_path)
+
+    @app.get("/attachments-static/{filename}", include_in_schema=False)
+    def serve_attachment(filename: str):
+        """托管本地附件文件（``engine=local`` 时 ``get_preview_url`` 指向此处）。
+
+        ``file_key`` 是 ``att_`` 前缀随机 ID，不含用户输入，无穿越风险。
+        """
+        att_path = settings.storage_local_dir / filename
+        if not att_path.exists():
+            raise HTTPException(status_code=404, detail="附件不存在")
+        return FileResponse(att_path)
 
     def _frontend_file(name: str, media_type: str, headers: dict | None = None):
         path = settings.frontend_dir / name

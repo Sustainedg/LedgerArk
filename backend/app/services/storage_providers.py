@@ -19,10 +19,12 @@ import abc
 import json
 import logging
 import re
+from pathlib import Path
 
 import requests
 
 from ..core.config import settings
+from ..db.base import new_id
 
 log = logging.getLogger("ledger.storage")
 
@@ -70,6 +72,19 @@ class StorageProvider(abc.ABC):
         ``GET /api/attachments/{id}/view`` 会 302 重定向到本方法返回的 URL。
         """
 
+    @abc.abstractmethod
+    def store(self, content: bytes, filename: str, content_type: str) -> str:
+        """落地存储文件内容，返回 ``file_key``。
+
+        方案 A（统一后端中转）的核心方法：后端接收文件流后调此方法，
+        由具体 Provider 决定落到本地磁盘还是转发到外部网盘。
+
+        - ``content``：原始文件字节流
+        - ``filename``：原始文件名（仅供外部网盘命名用，本地存储用随机 file_key）
+        - ``content_type``：MIME 类型
+        - 返回值：``file_key``，落库到 ``Attachment.file_key``，供 ``get_preview_url`` 回溯
+        """
+
     def test_connection(self) -> dict:
         """连通性检查，返回 ``{"ok": bool, "message": str, "error": str | None}``。
 
@@ -83,32 +98,52 @@ class StorageProvider(abc.ABC):
 # 本地存储（开发 / 测试 fallback）
 # ------------------------------------------------------------------
 class LocalProvider(StorageProvider):
-    """本地文件存储骨架。
+    """本地文件存储。
 
-    第一期作为 fallback / 开发环境用。文件落到 ``data/attachments/`` 下，
-    预览走后端静态托管。
+    文件落到 ``settings.storage_local_dir``（默认 ``data/attachments/``）下，
+    ``file_key`` 用 ``att_`` 前缀随机 ID 命名（不含用户输入，无目录穿越风险）。
+    预览走后端 ``/attachments-static/{file_key}`` 路由（同源静态文件）。
 
-    ⚠️ 本地模式本质上是「伪直传」：文件仍需经某个端点落到磁盘。严格的红线 1
-    在生产环境应走 ``cloudreve`` / ``s3``；``local`` 仅用于无外部网盘的开发场景。
-    具体实现（PUT 端点 / 静态托管路径）由用户后续填充。
+    ⚠️ 本地模式文件流经后端落盘，是红线 1 的明确例外（本地无外部网盘可直传）。
+    仅用于无外部网盘的开发 / 个人场景；生产环境大文件应走 ``cloudreve`` / ``s3``。
     """
 
     name = "local"
 
+    def store(self, content: bytes, filename: str, content_type: str) -> str:
+        """写入本地磁盘，返回 ``file_key``。
+
+        ``file_key`` 用 ``att_`` 前缀随机 ID，不含用户输入的文件名 ——
+        既避免目录穿越，也避免中文文件名在文件系统里的编码问题。
+        原始文件名单独存在 ``Attachment.file_name`` 字段。
+        """
+        file_key = new_id("att_")
+        target_dir = settings.storage_local_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        (target_dir / file_key).write_bytes(content)
+        log.info("本地附件已落盘 | file_key=%s size=%s", file_key, len(content))
+        return file_key
+
     def get_upload_instruction(self, filename: str, content_type: str) -> dict:
-        # TODO: 生成 file_key + 返回直传指令。
-        # 本地模式下可走 PUT 到 /api/attachments/local-upload（开发环境专用），
-        # 但该端点接收文件流，与红线 1 相悖 —— 仅限开发环境，生产禁用。
-        raise NotImplementedError(
-            "LocalProvider.get_upload_instruction 暂未实现；"
-            "开发环境请配置 STORAGE_ENGINE=cloudreve 并填 Cloudreve 端点"
-        )
+        """方案 A 走后端中转，不签发前端直传指令。
+
+        返回指向后端上传端点的说明书，仅供 ``get_upload_token`` 服务统一调用
+        （前端实际走 ``POST /api/attachments/upload`` multipart 上传）。
+        """
+        return {
+            "url": "/api/attachments/upload",
+            "method": "POST",
+            "headers": {},
+            "form_fields": {},
+            "file_key": new_id("att_"),
+        }
 
     def get_preview_url(self, file_key: str) -> str:
-        # TODO: 返回 /attachments/{file_key} 的静态托管 URL
-        raise NotImplementedError(
-            f"LocalProvider.get_preview_url 暂未实现（file_key={file_key}）"
-        )
+        """返回同源静态托管 URL（``/attachments-static/{file_key}``）。
+
+        ``main.py`` 注册了 ``/attachments-static/{filename}`` 路由托管本地附件目录。
+        """
+        return f"/attachments-static/{file_key}"
 
 
 # ------------------------------------------------------------------
@@ -305,35 +340,59 @@ class CloudreveProvider(StorageProvider):
         return self._check(resp)
 
     # ---------- 上传 ----------
-    def get_upload_instruction(self, filename: str, content_type: str) -> dict:
-        """签发上传指令（待填充）。
+    def store(self, content: bytes, filename: str, content_type: str) -> str:
+        """转发文件到 Cloudreve 网盘，返回完整 URI 作为 ``file_key``。
 
-        v4 上传流程：登录 → ``PUT /api/v4/file/content?uri=...`` 直传文件流 →
-        返回文件元数据。具体实现需按 Cloudreve v4 的 ``Update file content``
-        端点填充。
+        目标 URI：``cloudreve://my/{base_path}/{att_id}_{safe_name}``。
+        - ``base_path`` 来自配置（``storage.cloudreve.base_path``），空则落根目录
+        - ``att_id`` 随机前缀防同名冲突
+        - ``safe_name`` 对文件名做穿越防护（去 ``/`` ``\\``）
         """
         if not self.base_url:
             raise ValueError(
                 "Cloudreve base_url 未配置；请在 config.yaml 的 storage.cloudreve.base_url 填入端点"
             )
-        raise NotImplementedError(
-            "CloudreveProvider.get_upload_instruction 待填充："
-            "请按 Cloudreve v4 API 实现 PUT /api/v4/file/content 上传流程"
-        )
+        base_uri = settings.storage_cloudreve_base_uri  # cloudreve://my/{base_path}/
+        safe_name = re.sub(r"[/\\]", "_", filename or "untitled")
+        file_key = f"{base_uri}{new_id('att_')}_{safe_name}"
+        self.upload_file(file_key, content, content_type)
+        log.info("Cloudreve 附件已上传 | file_key=%s size=%s", file_key, len(content))
+        return file_key
+
+    def get_upload_instruction(self, filename: str, content_type: str) -> dict:
+        """方案 A 走后端中转，不签发前端直传指令。
+
+        前端实际走 ``POST /api/attachments/upload`` multipart 上传，
+        后端调 ``store()`` 转发到 Cloudreve。本方法仅供 ``get_upload_token``
+        服务统一调用，不会被前端直接使用。
+        """
+        return {
+            "url": "/api/attachments/upload",
+            "method": "POST",
+            "headers": {},
+            "form_fields": {},
+            "file_key": f"{settings.storage_cloudreve_base_uri}{new_id('att_')}_{filename}",
+        }
 
     # ---------- 预览 ----------
     def get_preview_url(self, file_key: str) -> str:
-        """生成预览 / 下载链接（待填充）。
+        """调 ``POST /api/v4/file/url`` 获取临时下载链接。
 
-        v4 下载流程：登录 → ``POST /api/v4/file/url`` 获取下载 URL。
+        ``file_key`` 存的是完整 Cloudreve URI（如
+        ``cloudreve://my/附件/att_xxx_发票.pdf``），直接传给 ``get_download_url``。
+        返回的临时链接由 ``GET /api/attachments/{id}/view`` 302 重定向到。
         """
         if not self.base_url:
             raise ValueError(
                 "Cloudreve base_url 未配置；请在 config.yaml 的 storage.cloudreve.base_url 填入端点"
             )
-        raise NotImplementedError(
-            f"CloudreveProvider.get_preview_url 待填充（file_key={file_key}）"
-        )
+        urls = self.get_download_url([file_key])
+        if isinstance(urls, list) and urls:
+            first = urls[0]
+            url = first.get("url") if isinstance(first, dict) else first
+            if url:
+                return url
+        raise ValueError(f"Cloudreve 未返回下载链接（file_key={file_key}）")
 
     # ---------- 连通性检查 ----------
     def test_connection(self) -> dict:

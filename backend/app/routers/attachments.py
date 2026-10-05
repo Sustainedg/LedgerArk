@@ -81,6 +81,34 @@ def bind_attachment(
 
 
 # ------------------------------------------------------------------
+# 上传附件（方案 A：后端中转，按 engine 分派落盘 / 转发）
+# ------------------------------------------------------------------
+@router.post("/upload", status_code=201, summary="上传附件（后端中转，按 engine 分派）")
+async def upload_attachment(
+    file: UploadFile = File(..., description="附件文件（multipart/form-data）"),
+    refType: str = Query("transaction", alias="refType", max_length=32, description="关联实体类型"),
+    refId: str = Query(..., alias="refId", min_length=1, max_length=32, description="关联实体 ID"),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """接收文件流，按 ``storage.engine`` 落地并登记元数据。
+
+    - ``local`` → 写入 ``data/attachments/{file_key}``
+    - ``cloudreve`` → 转发到 Cloudreve 网盘（``PUT /api/v4/file/content``）
+
+    返回序列化后的附件元数据（含 ``id`` / ``fileKey`` / ``provider`` 等）。
+    前端拿到后直接用于展示，无需再调 ``/bind``。
+    """
+    content = await file.read()
+    file_name = file.filename or "untitled"
+    mime_type = file.content_type or "application/octet-stream"
+    return attachments_service.upload_and_bind(
+        repos, content, file_name, mime_type,
+        ref_type=refType, ref_id=refId,
+    )
+
+
+# ------------------------------------------------------------------
 # 预览 / 下载（302 重定向）
 # ------------------------------------------------------------------
 @router.get("/{attachment_id}/view", summary="获取预览地址（302 重定向到网盘）")

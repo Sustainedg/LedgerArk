@@ -186,6 +186,11 @@ _DEFAULTS: dict[str, Any] = {
     "storage": {
         # 存储引擎：local（开发 fallback） | cloudreve | s3 | minio …
         "engine": "local",
+        # 本地存储配置（engine=local 时使用）
+        # 相对路径以 backend/ 为基准；文件落到此目录下，预览走后端静态托管。
+        "local": {
+            "storage_dir": "../data/attachments",
+        },
         # Cloudreve 网盘配置（engine=cloudreve 时使用）
         # v4 认证：POST /api/v4/session/token {email, password} → access_token
         "cloudreve": {
@@ -458,6 +463,19 @@ class Settings:
         return p
 
     # ---------- 对象存储（附件机制） ----------
+    @property
+    def storage_local_dir(self) -> Path:
+        """本地附件存储目录（``engine=local`` 时文件落到此处）。
+
+        相对路径以 ``backend/`` 为基准。YAML 空值归一化为默认路径，
+        避免 ``str(None)`` 陷阱。
+        """
+        raw = self.storage.get("local", {}).get("storage_dir", "../data/attachments")
+        p = Path(raw or "../data/attachments")
+        if not p.is_absolute():
+            p = (BACKEND_DIR / p).resolve()
+        return p
+
     @property
     def storage(self) -> dict[str, Any]:
         return self.raw.get("storage", {})
