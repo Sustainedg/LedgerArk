@@ -19,24 +19,28 @@
 
 退出码：0 = 全对；1 = 有漂移。
 
-参与断言的文档（`docs/` 按状态分了三层，只有「说明文档」这层受约束）：
+参与断言的文档（`docs/` 2026-10-05 重组为四层，只有「已实施」的层受约束）：
     - `README.md`（根，门面）
     - `docs/README.md`（总索引）
-    - `docs/说明文档/架构/{后端架构, 前端架构, 模块化架构}.md`
-    - `docs/说明文档/业务模型/分类与账户统一模型.md`
-    - `docs/说明文档/部署运维/PWA 与离线策略.md`
+    - `docs/架构/{后端架构, 前端架构, 模块化架构}.md`
+    - `docs/核心/分类与账户统一模型.md`
+    - `docs/核心/PWA 与离线策略.md`
     - `docs/核心/核心账务系统.md`、`docs/模块/README.md`、`docs/模块/投资模块.md`
     - `frontend/README.md`、`backend/tests/README.md`、`backend/app/README.md`
     - `backend/app/{core, db, repositories, routers, services}/README.md`
-    `docs/待开发/**`（未实施的设计稿）与 `docs/归档/**`（一次性快照）**故意不参与 CHECKS** ——
-    它们不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
+    `docs/待开发/**`（未实施的设计稿）**故意不参与 CHECKS** ——
+    它不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
+    原 `docs/归档/**`（一次性快照）已于 2026-10-05 整层移除。
 
-🚨 **`前后端架构图.html` 暂不参与断言**（2026-10-04 起）—— 该文件正在人工完善中，
+🚨 **`docs/架构/前后端架构图.html` 暂不参与断言**（2026-10-04 起）—— 该文件正在人工完善中，
 CHECKS 与 FORBIDDEN 里指向它的条目已全部移除，避免「人工改到一半被脚本判红」。
 它抄了同一批数字（接口面 / js 模块数 / 动作表 / store 计数 / 视图数），
 **完善完请把条目加回来**（从 git 历史里取即可），否则它会重新变成无人管的腐烂点。
 
     ⚠️ 搬运 / 重命名文档时，必须同步本文件的 `CHECKS` 与 `FORBIDDEN` 路径，以及 `docs/README.md` 的索引。
+    📌 2026-10-05 `docs/` 重组（`说明文档/` 拆成 `架构/` + `核心/`、`专项设计/` 与 `归档/` 移除、
+    架构图搬进 `架构/`）时，本文件已同步过一次路径 —— 那次 27 项失败全部是路径失效导致的，
+    唯一的真计数漂移是 `app.js` 296 → 300 行。
 """
 from __future__ import annotations
 
@@ -283,7 +287,7 @@ CHECKS = [
     ("前端 js 模块数（docs 索引）", 76, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
     ("前端 js 模块数（docs 架构）", 76, truth_js_modules,
-     doc_single("docs/说明文档/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
+     doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 106, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
@@ -314,12 +318,12 @@ CHECKS = [
      doc_single("backend/app/services/README.md",
                 r"`SYSTEM_ACCOUNTS` 里的 \*\*(\d+) 个系统科目", "系统科目数")),
     ("import-linter 包数", 6, truth_contract_packages,
-     doc_single("docs/说明文档/架构/模块化架构.md", r"这 (\d+) 个包", "契约包数")),
+     doc_single("docs/架构/模块化架构.md", r"这 (\d+) 个包", "契约包数")),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
     ("前端 js 模块数（根 README）", 76, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 296, truth_app_js_lines,
+    ("app.js 行数（根 README）", 300, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
     ("接口路径数（根 README）", 115, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
@@ -330,23 +334,23 @@ CHECKS = [
     ("app/ 功能层目录数", 8, truth_app_dirs,
      doc_single("backend/app/README.md", r"分成 (\d+) 个目录", "app 目录数")),
     ("功能层数（后端架构）", 8, truth_app_dirs,
-     doc_single("docs/说明文档/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
+     doc_single("docs/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
     ("store 可变全局数（前端架构）", 31, truth_store_globals,
-     doc_single("docs/说明文档/架构/前端架构.md",
+     doc_single("docs/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 7, truth_store_containers,
-     doc_single("docs/说明文档/架构/前端架构.md",
+     doc_single("docs/架构/前端架构.md",
                 r"\d+ 个可变全局 \+ (\d+) 个可变容器", "前端架构可变容器")),
 
     # ---- 个人侧分类预设 ----
     ("分类预设数", 27, truth_category_presets,
-     doc_single("docs/说明文档/业务模型/分类与账户统一模型.md", r"(\d+) 个分类预设", "分类预设数")),
+     doc_single("docs/核心/分类与账户统一模型.md", r"(\d+) 个分类预设", "分类预设数")),
 
     # ---- 视图数（VIEWS：15 = 12 进侧栏 + 3 hidden）----
     ("视图数（PWA 文档）", 15, truth_views,
-     doc_single("docs/说明文档/部署运维/PWA 与离线策略.md",
+     doc_single("docs/核心/PWA 与离线策略.md",
                 r"把 (\d+) 个视图全静态引入", "PWA 视图数")),
 
     # ---- 设置页标签数（SETTINGS_TABS）----
@@ -354,15 +358,15 @@ CHECKS = [
      doc_single("frontend/README.md",
                 r"(\d+) 个设置标签", "frontend 标签数")),
     ("设置页标签数（前端架构）", 9, truth_settings_tabs,
-     doc_single("docs/说明文档/架构/前端架构.md",
+     doc_single("docs/架构/前端架构.md",
                 r"\+ (\d+) 个设置标签", "前端架构标签数")),
     ("设置页标签数（后端架构）", 9, truth_settings_tabs,
-     doc_single("docs/说明文档/架构/后端架构.md",
+     doc_single("docs/架构/后端架构.md",
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
     # ---- 动作表条数 ----
     ("动作表条数（前端架构）", 106, truth_actions,
-     doc_single("docs/说明文档/架构/前端架构.md",
+     doc_single("docs/架构/前端架构.md",
                 r"动作表：(\d+) 条动作", "前端架构动作表")),
     ("动作表条数（frontend 兜底句）", 106, truth_actions,
      doc_single("frontend/README.md",
@@ -372,11 +376,11 @@ CHECKS = [
     ("前端 e2e 断言数（docs 索引）", 254, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
     ("前端 e2e 断言数（前端架构）", 254, None,
-     doc_single("docs/说明文档/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
+     doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
     ("前端 js 模块数（前端架构 · find 结果）", 76, truth_js_modules,
-     doc_single("docs/说明文档/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
+     doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 ]
 
 # ----------------------------------------------------------------------
@@ -392,13 +396,13 @@ FORBIDDEN = [
      r"4[24] 个?模块|56 路径|81 操作|57 路径|82 操作|165 项|651 条|675 项|726 项|69 条|183 项",
      "旧计数"),
 
-    ("docs/说明文档/架构/前端架构.md", r"2[24] 个可变全局|754 行|350 行", "旧计数"),
-    ("docs/说明文档/业务模型/分类与账户统一模型.md", r"23 个分类预设", "旧分类预设数"),
-    ("docs/说明文档/架构/后端架构.md", r"七个是功能层|八个单元", "旧分层单元数"),
+    ("docs/架构/前端架构.md", r"2[24] 个可变全局|754 行|350 行", "旧计数"),
+    ("docs/核心/分类与账户统一模型.md", r"23 个分类预设", "旧分类预设数"),
+    ("docs/架构/后端架构.md", r"七个是功能层|八个单元", "旧分层单元数"),
     ("docs/README.md", r"4575", "旧 legacy 行数 4575"),
     ("docs/README.md", r"\|\s*`#/positions`\s*\|", "旧「持仓」页路由行（已改为 #/investment）"),
 
-    ("docs/说明文档/架构/后端架构.md", r"持仓页|「持仓」页", "旧「持仓」页名（已改为投资页）"),
+    ("docs/架构/后端架构.md", r"持仓页|「持仓」页", "旧「持仓」页名（已改为投资页）"),
 
     ("frontend/manifest.webmanifest", r"#/positions", "旧 PWA 快捷方式地址（已改为 #/investment）"),
 
@@ -411,12 +415,12 @@ FORBIDDEN = [
     # 四个文件仍写着旧值而脚本全绿。**禁止回流要按「事实」禁，不能按「文件」禁。**
     # ------------------------------------------------------------------
     ("docs/README.md", r"183 项", "旧 e2e 断言数 183"),
-    ("docs/说明文档/架构/前端架构.md", r"183 项", "旧 e2e 断言数 183"),
+    ("docs/架构/前端架构.md", r"183 项", "旧 e2e 断言数 183"),
     ("backend/tests/README.md", r"前端 183|183、", "旧 e2e 断言数 183"),
     ("frontend/README.md", r"8 个设置标签|69 个动作", "旧设置标签数 8 / 旧动作表 69"),
-    ("docs/说明文档/架构/前端架构.md", r"8 个设置标签|= 44", "旧设置标签数 8 / 旧模块数 44"),
-    ("docs/说明文档/架构/后端架构.md", r"声明（现 8 个", "旧设置标签数 8"),
-    ("docs/说明文档/部署运维/PWA 与离线策略.md", r"44 个模块|11 个视图|57 条|82 个",
+    ("docs/架构/前端架构.md", r"8 个设置标签|= 44", "旧设置标签数 8 / 旧模块数 44"),
+    ("docs/架构/后端架构.md", r"声明（现 8 个", "旧设置标签数 8"),
+    ("docs/核心/PWA 与离线策略.md", r"44 个模块|11 个视图|57 条|82 个",
      "旧模块数 44 / 旧视图数 11 / 旧接口计数 57-82"),
     ("backend/tests/README.md", r"57/82", "旧接口计数 57/82"),
     # ⚠️ 只禁旧**全局**数（22）。容器数「8」是**当前真值**（实测 8），
@@ -435,9 +439,9 @@ FORBIDDEN = [
      "失效符号 ensure_bootstrapped（真名 main.py::_bootstrap）"),
     ("backend/app/services/README.md", r"seed_account_tree",
      "失效符号 seed_account_tree（服务层是 seed_root_accounts / 个人模块是 seed_personal_category_tree）"),
-    ("docs/说明文档/架构/后端架构.md", r"ensure_bootstrapped",
+    ("docs/架构/后端架构.md", r"ensure_bootstrapped",
      "失效符号 ensure_bootstrapped（真名 main.py::_bootstrap）"),
-    ("docs/说明文档/业务模型/分类与账户统一模型.md", r"seed_account_tree",
+    ("docs/核心/分类与账户统一模型.md", r"seed_account_tree",
      "失效符号 seed_account_tree（真名 seed_personal_category_tree）"),
     ("README.md", r"58 路径|83 操作|103 路径|144 操作|75 个模块|96 条",
      "旧接口面 / js 模块数 / 动作表条数"),
@@ -445,16 +449,16 @@ FORBIDDEN = [
      "旧 js 模块数 / 动作表条数 / 主菜单数"),
     ("docs/README.md", r"51 个模块|75 个模块|207 项断言|183 项断言",
      "旧 js 模块数 / e2e 断言数"),
-    ("docs/说明文档/架构/前端架构.md",
+    ("docs/架构/前端架构.md",
      r"51 个模块|75 个模块|73 条动作|96 条动作|207 项断言|183 项断言|9 个一级视图",
      "旧 js 模块数 / 动作表 / e2e 断言数 / 视图数"),
-    ("docs/说明文档/架构/后端架构.md",
+    ("docs/架构/后端架构.md",
      r"58 路径|83 操作|103 路径|144 操作|10 个一级菜单|39 路径",
      "旧接口面 / 一级菜单数"),
-    ("docs/说明文档/部署运维/PWA 与离线策略.md",
+    ("docs/核心/PWA 与离线策略.md",
      r"75 个模块|51 个模块|14 个视图|10 个视图|11 个视图",
      "旧 js 模块数 / 视图数"),
-    ("docs/说明文档/架构/模块化架构.md",
+    ("docs/架构/模块化架构.md",
      r"五个可关停模块|18 个路由模块",
      "旧可关停模块数（现 6 个）/ 路由模块数（现 23 个）"),
     ("docs/核心/核心账务系统.md",

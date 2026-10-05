@@ -69,7 +69,7 @@ def security_kinds(repos: Repositories) -> frozenset[str]:
 def security_codes(repos: Repositories) -> frozenset[str]:
     """**「哪些代码是证券」的唯一判定**：``kind`` 属于 :func:`security_kinds`。
 
-    这个判断在 Phase 1 落地时被抄了 7 处（``docs/说明文档/业务模型/标的与持仓模型.md``
+    这个判断在 Phase 1 落地时被抄了 7 处（``docs/核心/标的与持仓模型.md``
     G4），将来加一种标的类型（``bond`` / ``crypto``）要逐处补 —— 现在只改这里。
     """
     kinds = security_kinds(repos)

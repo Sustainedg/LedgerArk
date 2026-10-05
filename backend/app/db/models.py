@@ -288,7 +288,7 @@ class Currency(Base):
     股票 / 基金 / 理财是 ``kind`` 取 ``stock`` / ``fund`` / ``wealth`` 的标的。
     ``rate_micro`` 在货币里是汇率（1 外币 = N 本位币），在证券里**就是单价**
     （1 股 / 份 = N 元）——两者在数据结构上本就是同一个东西，见
-    ``docs/说明文档/业务模型/标的与持仓模型.md``。
+    ``docs/核心/标的与持仓模型.md``。
     """
     __tablename__ = "currencies"
 
@@ -596,7 +596,7 @@ class RecurringPlan(TimestampMixin, Base):
     ``paid_periods`` 语义是「总额均摊进度」，定期交易没有总额、每期金额固定；
     复用会让 ``kind`` 承担过多语义分派。
 
-    设计文档：``docs/说明文档/专项设计/定期交易模块设计.md``
+    设计文档：``docs/模块/定期交易模块.md``
     """
 
     __tablename__ = "recurring_plans"
@@ -759,7 +759,7 @@ class FxRate(Base):
 class Todo(TimestampMixin, Base):
     """待办任务。手动创建与规则派生统一存储，source 字段区分来源。
 
-    设计说明：``docs/说明文档/专项设计/todo模块设计.md`` §3.1
+    模块说明：``docs/模块/待办提醒模块.md`` §3.1
     """
 
     __tablename__ = "todos"
@@ -832,7 +832,7 @@ class TodoRule(TimestampMixin, Base):
     # ── 条件 ──
     #: threshold | frequency | schedule（判别符，决定 params 的结构）
     condition_type: Mapped[str] = mapped_column(String(12), nullable=False)
-    #: 各类型的专属参数（JSON，结构见 docs/说明文档/专项设计/todo模块设计.md §4.2）
+    #: 各类型的专属参数（JSON，结构见 docs/模块/待办提醒模块.md §5）
     params: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     # ── 派生任务模板 ──

@@ -1,12 +1,16 @@
 # 待办与提醒模块 · modules/todo
 
+> 📌 **模块总文档在 [`docs/模块/待办提醒模块.md`](../../../../docs/模块/待办提醒模块.md)** ——
+> 目录结构 / 三张表 / 三类规则 / 去重口径 / 调度器 / 关停五道闸 / **10 条实测出的已知问题**。
+> 本文件是**层内视角**（只讲这个目录里的代码），比总文档短。
+
 把「待办任务 + 站内信通知 + 规则自动派生」从个人记账里拆出来的**可关停模块**：
 任务 CRUD、通知收件箱、三类规则的评估引擎，以及把它们串起来的后台调度器。
 
 它是 `modules/personal` / `modules/investment` / `modules/installment` /
 `modules/depreciation` / `modules/recurring` / `modules/ai_panel` 的**兄弟**，不是谁的子包 ——
 功能模块之间**不许互相 `import`**（`setup.cfg` 的 `modules-no-cross` 契约，
-见 [模块化架构.md](../../../../docs/说明文档/架构/模块化架构.md) §6.2）。
+见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §6.2）。
 
 > 📌 **接口面**：`routers/todo.py`，前缀 `/api/todo`：**14 条路径 / 19 个操作**
 > （任务 8 条 + 通知 4 条 + 规则 7 条）。关停本模块会让接口计数少 14 路径 / 19 操作。
@@ -87,6 +91,13 @@
 `TodoRepository.existing_dedup_keys()` 读它 —— 别在仓储或服务层再写第二份
 （写第二份的症状是「取消过的规则每天又冒出来」）。
 
+> ⚠️ **2026-10-05 复核：实际情况与上面这句不符。**
+> `should_skip_dedup()` **全项目零调用**（只有定义与 docstring），
+> 真正生效的是 `TodoRepository.existing_dedup_keys()` 里**直接写死的字面量**
+> `t.status in ("open", "cancelled")`。两者今天语义一致、行为正确，
+> 但**判据有两份** —— 将来加第四种状态时，改 domain 那个函数不会有任何效果。
+> 完整清单见 [docs/模块/待办提醒模块.md §十二②](../../../../docs/模块/待办提醒模块.md)。
+
 ---
 
 ## 状态机
@@ -133,9 +144,21 @@ done/cancelled ──reopen──> open     ← 仅 source=manual 允许
 这是刻意的：用户删了账户之后，那条规则不该每天刷一条「账户已删除」的任务。
 **所以删账户不会自动禁用挂在它上面的规则** —— 想停掉得手动禁用规则。
 
-**③ 频率类的窗口桶由 `domain/rules.py::window_bucket()` 算**（`2026-10` / `2026-W41` /
+**③ 频率类的窗口桶由 `domain/rules.py::_window_bucket()` 算**（`2026-10` / `2026-W41` /
 `2026-Q4` / `2026`），services 层只是**注入原始统计**。别在 services 里自己拼桶号 ——
 两处拼法不一致的症状是「规则明明命中了却一条都不派生」，而且只在跨月/跨季时才发作。
+
+> ⚠️ **2026-10-05 复核：坑已经踩上了。** `_window_bucket()` 在
+> `domain/rules.py:109` 与 `services/rules.py:137` **各有一份**，代码逐字相同
+> （只差一行 docstring）—— 正是上面警告的「两处拼法」。同模块内 import 是零成本的，
+> 应该只留 `domain` 那份。见 [docs/模块/待办提醒模块.md §十二③](../../../../docs/模块/待办提醒模块.md)。
+
+**④ 时间类规则会把折旧计划也当成到期项**（2026-10-05 新增）。
+`_build_schedule_snapshot()` 的 `installment` 分支只判 `status == "active"`，
+**没判 `kind == "payment"`**，而 `installments` 表是分期与折旧**共用**的 ——
+实测传入一条 depreciation 计划，它会被收进 `DueItem` 列表。
+同表分派在别处是显式的（`services/plans.py::kind_of()`），这里漏了。
+见 [docs/模块/待办提醒模块.md §十二①](../../../../docs/模块/待办提醒模块.md)。
 
 ---
 

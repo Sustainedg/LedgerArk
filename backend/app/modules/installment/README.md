@@ -5,7 +5,7 @@
 
 它是 `modules/personal` / `modules/investment` 的**兄弟**，不是谁的子包 ——
 功能模块之间**不许互相 `import`**（`setup.cfg` 的 `modules-no-cross` 契约，
-见 [模块化架构.md](../../../../docs/说明文档/架构/模块化架构.md) §6.2）。
+见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §6.2）。
 
 ---
 

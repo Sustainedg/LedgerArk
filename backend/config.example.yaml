@@ -80,7 +80,7 @@ modules:
   # 分期模块（modules/installment）：分期付款计划 —— 每期还款 / 手续费 /
   # 下期提醒 / 提前结清。路由在 routers/installment.py，专属写操作在
   # modules/installment/services/plans.py；共用的计划 CRUD 下沉在核心
-  # services/plans.py（见 docs/说明文档/架构/模块化架构.md §7.4）。
+  # services/plans.py（见 docs/架构/模块化架构.md §7.4）。
   # 关掉之后：没有一级菜单入口，`#/installments/**` 回退总览，
   # 设置页的「分期」标签也一并消失；计划数据与已记账流水全部保留。
   installment: true

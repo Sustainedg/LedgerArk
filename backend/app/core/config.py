@@ -57,7 +57,7 @@ def resolve_config_path() -> Path:
 #:
 #: ``impact`` 必须写**用户看得见的变化**，而不是「不注册路由」这类实现细节 ——
 #: 用户在点开关之前要知道自己会失去什么。四道闸的完整清单见
-#: ``docs/说明文档/架构/模块化架构.md``。
+#: ``docs/架构/模块化架构.md``。
 MODULES: tuple[dict[str, str], ...] = (
     {
         "id": "investment",
