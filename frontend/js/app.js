@@ -88,6 +88,10 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { handleError(err); }
   });
 
+  /* 外观设置里菜单显隐切换后，重画左侧菜单（renderShell 只重画 #nav / #nav-bottom，
+     不会冲掉设置页内容）。用事件解耦，避免 views 反向 import registry.js。 */
+  window.addEventListener('ledger:nav-changed', renderShell);
+
   /* JSON 导入与壁纸上传 */
   document.addEventListener('change', async e => {
     const t = e.target;

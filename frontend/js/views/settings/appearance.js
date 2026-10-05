@@ -132,8 +132,8 @@ export function mountSetAppearance(body) {
   }
 
   /* 菜单显隐切换：勾选 = 显示（从 navHidden 移除），取消勾选 = 隐藏（加入 navHidden）。
-     先改本地 DB 再发请求，最后重画左侧菜单 —— 设置页内容在 #view 里，renderShell
-     只重画 #nav / #nav-bottom，不会冲掉当前页面。 */
+     先改本地 DB 再发请求，最后派发事件让 app.js 重画左侧菜单 ——
+     不直接 import registry.js 是为了保持 views 不反向依赖 registry（顶层调度器）。 */
   body.querySelectorAll('[data-act="nav-toggle"]').forEach(inp => {
     inp.addEventListener('change', async () => {
       const vid = inp.dataset.v;
@@ -144,8 +144,7 @@ export function mountSetAppearance(body) {
       DB.settings.navHidden = next;
       try {
         await API.updateSettings({ navHidden: next });
-        const { renderShell } = await import('../../core/registry.js');
-        renderShell();
+        window.dispatchEvent(new CustomEvent('ledger:nav-changed'));
       } catch (err) { handleError(err); }
     });
   });
