@@ -81,6 +81,9 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     # 而 NULL = 「从未排过」⇒ 前端按 VIEWS 声明顺序渲染，**不需要回填脚本**。
     ("settings", "nav_order", JSON()),
     ("settings", "sidebar_collapsed", Boolean()),
+    # 左侧菜单中用户主动隐藏的视图 id 列表。可空：NULL = 从未配置（全部可见），
+    # [] = 明确什么都不隐藏，[...] = 列表中的视图不渲染菜单入口。
+    ("settings", "nav_hidden", JSON()),
     # 标的类型的「数量单位」（股 / 份 / 张 / 手…）：只影响凭证摘要与分录副行的措辞。
     # 老库补列后为空串 —— 由 ``seed.seed_instrument_kinds`` 按默认目录回填
     # （光有 ADD COLUMN 没有回填路径，四个内置类型的摘要就会一直写「买入 1000 贵州茅台」）。

@@ -567,6 +567,10 @@ class SettingsPatch(PatchModel):
     nav_order: list[str] | None = Field(default=None, max_length=32)
     #: 左侧菜单栏折叠状态。不传 = 不改；True = 折叠（只显示图标）；False = 展开
     sidebar_collapsed: bool | None = None
+    #: 左侧菜单中用户主动隐藏的视图 id 列表。不传 = 不改；``[]`` = 全部可见；
+    #: ``[...]`` = 列表中的视图不渲染菜单入口。服务端只去重 + 夹取，不校验 id 合法性
+    #:（视图是前端概念，同 ``nav_order``）。
+    nav_hidden: list[str] | None = Field(default=None, max_length=32)
 
     #: —— AI 动态分析面板 ——
     #: 模块自定义名称

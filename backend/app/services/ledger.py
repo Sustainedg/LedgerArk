@@ -1419,6 +1419,17 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
                 cleaned.append(vid)
         data["nav_order"] = cleaned[:32]
 
+    if data.get("nav_hidden") is not None:
+        # 左侧菜单隐藏项：同 nav_order，只去重 + 夹取，不校验视图 id 合法性。
+        seen_hidden: set[str] = set()
+        cleaned_hidden: list[str] = []
+        for vid in data["nav_hidden"]:
+            vid = str(vid or "").strip()[:24]
+            if vid and vid not in seen_hidden:
+                seen_hidden.add(vid)
+                cleaned_hidden.append(vid)
+        data["nav_hidden"] = cleaned_hidden[:32]
+
     # AI 面板的 LLM 凭据：**空串归一成 None**，并顺手夹取长度。
     # 空串在这里确实有语义 —— 它表示「按环境变量来」。归一成 NULL 而不是存一个空串，
     # 是为了让「没配过」在库里只有一个表示法（NULL），设置页回填 / 回落环境变量

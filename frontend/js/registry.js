@@ -55,13 +55,17 @@ import { renderTx, txQuery } from './views/tx.js';
 /**
  * 一级菜单里**可见**的视图。
  *
- * 两道过滤：
+ * 三道过滤：
  *   ① `hidden` —— 属于某个账户的子页面（对账 / 账户详情），只从账户卡片进入；
  *   ② `module` —— 可关停的功能模块（投资）。**关了就不渲染**，
  *      这是「四道闸」里的第二道；漏了它就是「菜单没了但地址栏还能进」的半关停。
+ *   ③ `navHidden` —— 用户在外观设置里主动隐藏的视图。**底部项（设置）不过滤**，
+ *      否则用户把自己锁在设置外面、再也进不去菜单管理页，属于不可逆误操作。
  */
-export const visibleViews = () =>
-  VIEWS.filter(v => !v.hidden && (!v.module || moduleEnabled(v.module)));
+export const visibleViews = () => {
+  const hidden = DB?.settings?.navHidden || [];
+  return VIEWS.filter(v => !v.hidden && (!v.module || moduleEnabled(v.module)) && (v.bottom || !hidden.includes(v.v)));
+};
 
 /**
  * 把可见视图分成「主菜单」与「底部」两组（底部目前只有设置）。
@@ -87,20 +91,23 @@ export const bottomViews = () => visibleViews().filter(v => v.bottom);
 export function orderedMainViews() {
   const list = mainViews();
 
-  // 动态添加 AI 面板视图项（每个面板一个导航入口）
+  // 动态添加 AI 面板视图项（每个面板一个导航入口），跳过用户已隐藏的面板
+  const navHidden = DB?.settings?.navHidden || [];
   if (moduleEnabled('ai_panel')) {
     const panels = DB?.settings?.aiPanelPanels;
     if (panels && panels.length) {
       for (const panel of panels) {
+        const vid = `ai_panel_${panel.id}`;
+        if (navHidden.includes(vid)) continue;
         list.push({
-          v: `ai_panel_${panel.id}`,
+          v: vid,
           lbl: panel.name || 'AI 分析',
           module: 'ai_panel',
           svg: panelIconSvg(panel.icon || 'layers'),
           panelId: panel.id,
         });
       }
-    } else {
+    } else if (!navHidden.includes('ai_panel_default')) {
       // 兜底：aiPanelPanels 还没从后端加载时，显示默认面板
       list.push({
         v: 'ai_panel_default',

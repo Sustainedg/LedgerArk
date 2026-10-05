@@ -107,6 +107,9 @@ def settings_out(row: Setting) -> dict:
         # 那会抹掉「从来没排过」这个事实，以后想区分「默认 vs 用户排过」就没有依据了。
         "navOrder": row.nav_order,
         "sidebarCollapsed": bool(row.sidebar_collapsed) if row.sidebar_collapsed is not None else False,
+        # 左侧菜单用户主动隐藏的视图 id 列表。None = 从未配置（全部可见），
+        # [] = 明确什么都不隐藏，[...] = 列表中的视图不渲染。前端兜底成 []。
+        "navHidden": row.nav_hidden or [],
         # —— AI 动态分析面板 ——
         "aiPanelName": row.ai_panel_name or "AI 分析",
         "aiPanelLayout": row.ai_panel_layout,
