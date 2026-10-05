@@ -15,6 +15,7 @@ let currentUri = 'cloudreve://my/';
 let currentUriInitialized = false;
 let fileList = null;
 let loading = false;
+let uploadTasks = [];
 
 /* ------------------------------------------------------------
  * 存储引擎信息（`DBINFO.storage`）本来只由「设置 → 存储与数据」标签取回。
@@ -137,6 +138,20 @@ export function renderClouddrive(view) {
         <div class="drive-breadcrumb">
           ${breadcrumbHTML()}
         </div>
+        ${uploadTasks.length > 0 ? `
+          <div class="drive-upload-tasks">
+            ${uploadTasks.map(t => `
+              <div class="upload-task ${t.status}">
+                <span class="ut-icon">${t.status === 'done' ? '✓' : t.status === 'error' ? '✕' : t.status === 'cancelled' ? '⊘' : '⏳'}</span>
+                <span class="ut-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
+                <span class="ut-size">${fmtBytes(t.size)}</span>
+                <div class="ut-progress-wrap">
+                  <div class="ut-progress-bar" style="width:${t.percent}%"></div>
+                </div>
+                <span class="ut-percent">${t.status === 'uploading' ? t.percent + '%' : t.status === 'done' ? '完成' : t.status === 'error' ? '失败' : t.status === 'cancelled' ? '已取消' : ''}</span>
+                ${t.status === 'uploading' ? `<button class="ut-cancel" data-act="drive-upload-cancel" data-id="${t.id}">取消</button>` : ''}
+              </div>`).join('')}
+          </div>` : ''}
         ${loading ? '<div class="empty">加载中…</div>' : ''}
         ${!loading && sorted.length === 0 ? '<div class="empty">此目录为空</div>' : ''}
         ${!loading && sorted.length > 0 ? `
@@ -271,22 +286,61 @@ export async function handleDriveAction(act, id) {
     return;
   }
 
+  if (a === 'drive-upload-cancel') {
+    const id = act.dataset.id;
+    const t = uploadTasks.find(x => x.id === id);
+    if (t) {
+      t.status = 'cancelled';
+      if (t.controller) t.controller.abort();
+      await requestRender();
+    }
+    return;
+  }
+
   if (a === 'drive-upload-input') {
     const input = act;
     if (!input.files || !input.files.length) return;
-    for (const file of input.files) {
+    const files = Array.from(input.files);
+    input.value = '';
+    for (const file of files) {
+      uploadTasks.push({
+        id: 'up_' + Math.random().toString(36).slice(2, 10),
+        name: file.name, size: file.size,
+        percent: 0, status: 'uploading',
+        controller: new AbortController(),
+      });
+    }
+    await requestRender();
+    for (let i = 0; i < files.length; i++) {
+      const task = uploadTasks[uploadTasks.length - files.length + i];
+      if (task.status !== 'uploading') continue;
       try {
-        const r = await API.driveUpload(currentUri, file);
+        const r = await API.driveUpload(currentUri, files[i], {
+          onProgress: (loaded, total) => {
+            task.percent = total > 0 ? Math.round(loaded / total * 100) : 0;
+            requestRender();
+          },
+          signal: task.controller.signal,
+        });
         if (r.ok) {
-          toast(`「${file.name}」上传成功`, 'success');
+          task.status = 'done'; task.percent = 100;
         } else {
-          toast(`「${file.name}」上传失败：${r.error || '未知错误'}`, 'error');
+          task.status = 'error'; task.error = r.error;
+          toast(`「${task.name}」上传失败：${r.error || '未知错误'}`, 'error');
         }
       } catch (err) {
-        handleError(err);
+        if (err.name === 'AbortError') {
+          task.status = 'cancelled';
+        } else {
+          task.status = 'error'; task.error = String(err);
+          toast(`「${task.name}」上传失败`, 'error');
+        }
       }
+      await requestRender();
     }
-    input.value = '';
+    if (uploadTasks.every(t => t.status === 'done' || t.status === 'cancelled' || t.status === 'error')) {
+      setTimeout(() => { uploadTasks = []; requestRender(); }, 2000);
+    }
     await loadClouddrive();
     await requestRender();
     return;

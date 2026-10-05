@@ -2057,6 +2057,40 @@ html.boot-auth #boot{
   display: flex;
   gap: 4px;
 }
+/* 云盘上传任务面板 */
+.drive-upload-tasks {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 0; margin-bottom: 8px;
+}
+.upload-task {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border: 1px solid var(--border, #ddd); border-radius: 6px;
+  font-size: 13px; background: var(--bg-soft, #f8f8f8);
+}
+.upload-task .ut-icon { font-size: 14px; flex-shrink: 0; }
+.upload-task .ut-name {
+  flex-shrink: 1; min-width: 0; max-width: 200px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.upload-task .ut-size { color: var(--muted, #999); font-size: 11px; flex-shrink: 0; }
+.upload-task .ut-progress-wrap {
+  flex: 1; height: 6px; background: var(--border, #e0e0e0); border-radius: 3px; overflow: hidden;
+}
+.upload-task .ut-progress-bar {
+  height: 100%; background: var(--primary, #2c7be5); border-radius: 3px;
+  transition: width 0.2s ease;
+}
+.upload-task .ut-percent { font-size: 11px; color: var(--muted, #999); width: 48px; text-align: right; flex-shrink: 0; }
+.upload-task .ut-cancel {
+  border: none; background: none; color: var(--danger, #f56c6c); cursor: pointer;
+  font-size: 12px; padding: 2px 6px; border-radius: 4px; flex-shrink: 0;
+}
+.upload-task .ut-cancel:hover { background: rgba(245,108,108,0.1); }
+.upload-task.done .ut-progress-bar { background: var(--success, #67c23a); }
+.upload-task.error .ut-progress-bar { background: var(--danger, #f56c6c); }
+.upload-task.error { border-color: var(--danger, #f56c6c); }
+.upload-task.cancelled { opacity: 0.6; }
+.upload-task.cancelled .ut-progress-bar { background: var(--muted, #999); }
 /* 附件区（记一笔弹窗 / 流水详情） */
 .attachment-area { display: flex; flex-direction: column; gap: 8px; }
 .attachment-list { display: flex; flex-wrap: wrap; gap: 8px; }

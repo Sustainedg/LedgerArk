@@ -132,12 +132,29 @@ export const API = (() => {
     storageTest: (body) => post('/api/attachments/storage-test', body),
     /* 云盘管理：列文件 / 上传 / 下载链接 / 删除 / 重命名 / 建文件夹 */
     driveList: (uri, page, pageSize) => get('/api/attachments/drive/files', { uri, page, pageSize }),
-    driveUpload: (uri, file) => {
-      const fd = new FormData();
-      fd.append('file', file);
-      return fetch(BASE + '/api/attachments/drive/upload?uri=' + encodeURIComponent(uri), {
-        method: 'POST', headers: { 'Authorization': 'Bearer ' + getToken() }, body: fd,
-      }).then(r => r.json());
+    driveUpload: (uri, file, { onProgress, signal } = {}) => {
+      return new Promise((resolve, reject) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        const url = BASE + '/api/attachments/drive/upload?uri=' + encodeURIComponent(uri);
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url);
+        xhr.setRequestHeader('Authorization', 'Bearer ' + getToken());
+        xhr.upload.onprogress = e => {
+          if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total);
+        };
+        xhr.onload = () => {
+          try { resolve(JSON.parse(xhr.responseText)); }
+          catch { resolve({ ok: false, error: '解析响应失败' }); }
+        };
+        xhr.onerror = () => resolve({ ok: false, error: '网络错误' });
+        xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (signal) {
+          if (signal.aborted) { xhr.abort(); return; }
+          signal.addEventListener('abort', () => xhr.abort());
+        }
+        xhr.send(fd);
+      });
     },
     driveDownloadUrl: (uris) => post('/api/attachments/drive/download-url', { uris }),
     driveDelete: (uris) => request('DELETE', '/api/attachments/drive/files', { uris }),
