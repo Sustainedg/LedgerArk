@@ -211,6 +211,9 @@ export function mountSetStorage(body) {
         ${sheetRow('登录密码', cr.hasPassword
           ? `<code>${escapeHtml(cr.password)}</code> <span class="badge">已设置</span>`
           : '<span class="muted">未设置</span>')}
+        ${sheetRow('默认路径', cr.basePath
+          ? `<code>${escapeHtml(cr.basePath)}</code>`
+          : '<span class="muted">根目录</span>')}
       </div>
       <div class="sep"></div>
       <div class="muted small" style="margin-bottom:8px">Cloudreve 网盘配置</div>
