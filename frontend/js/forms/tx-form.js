@@ -235,7 +235,15 @@ function txCommonFields(data, withParty = true) {
             ${DB.tags.map(tg => `<span class="pill ${((data.tagIds || []).includes(tg.id)) ? 'active' : ''}" data-tag="${tg.id}"><span class="swatch" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}
           </div>
         </div>
-        <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>`;
+        <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>
+        <div class="field" style="grid-column:1/-1">
+          <label>附件</label>
+          <div class="attachment-area">
+            <div class="attachment-list" id="tx-attachment-list"></div>
+            <button type="button" class="btn attachment-add-btn" data-act="tx-attachment-add">+ 添加附件</button>
+            <input type="file" id="tx-attachment-input" multiple hidden>
+          </div>
+        </div>`;
 }
 
 export function openTxForm(id, preset = {}) {
@@ -260,6 +268,33 @@ export function openTxForm(id, preset = {}) {
       const scroller = modal.querySelector('.modal') || modal;
       /* 当前形态的 data —— 页脚的保存/删除只绑一次，点的时候读它 */
       let cur = null;
+      /* 附件状态：跨类型切换保留，保存时才上传/删除。
+         新建流水时附件先暂存在 pendingFiles，保存（拿到 tx.id）后才上传；
+         编辑流水时 existingAttachments 从后端加载，removedAttachmentIds 记标记删除。 */
+      let pendingFiles = [];
+      let existingAttachments = [];
+      let removedAttachmentIds = [];
+
+      /** 渲染附件列表：待上传项 + 已上传项。每次切类型重建字段区后都要重渲。 */
+      function renderAttachments() {
+        const list = $('#tx-attachment-list', modal);
+        if (!list) return;
+        const pending = pendingFiles.map((f, i) => `
+          <span class="attachment-item">
+            <span class="att-icon">📄</span>
+            <span class="att-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span>
+            <span class="att-status pending">待上传</span>
+            <span class="remove" data-att-remove="${i}">×</span>
+          </span>`).join('');
+        const existing = existingAttachments.map(a => `
+          <span class="attachment-item">
+            <span class="att-icon">📄</span>
+            <span class="att-name att-link" data-att-view="${a.id}" title="${escapeHtml(a.fileName || '')}">${escapeHtml(a.fileName || '未命名')}</span>
+            <span class="att-status done">已上传</span>
+            <span class="remove" data-att-del="${a.id}">×</span>
+          </span>`).join('');
+        list.innerHTML = pending + existing;
+      }
 
       /** 把当前表单已填内容打包，供切换类型后重建时沿用 */
       const snapshot = nextType => ({
@@ -588,6 +623,33 @@ export function openTxForm(id, preset = {}) {
             if (a) $('#tx-cur').value = a.currency;
           });
         }
+
+        /* 附件交互：字段区每次重建都要重绑，但状态在 onMount 顶层保留 */
+        const attAddBtn = $('#tx-attachment-add', modal);
+        const attInput = $('#tx-attachment-input', modal);
+        if (attAddBtn) {
+          attAddBtn.addEventListener('click', () => attInput.click());
+          attInput.addEventListener('change', () => {
+            for (const f of attInput.files) pendingFiles.push(f);
+            attInput.value = '';
+            renderAttachments();
+          });
+          $('#tx-attachment-list', modal).addEventListener('click', e => {
+            const rm = e.target.closest('[data-att-remove]');
+            if (rm) { pendingFiles.splice(Number(rm.dataset.attRemove), 1); renderAttachments(); return; }
+            const del = e.target.closest('[data-att-del]');
+            if (del) {
+              const id = del.dataset.attDel;
+              existingAttachments = existingAttachments.filter(a => a.id !== id);
+              removedAttachmentIds.push(id);
+              renderAttachments();
+              return;
+            }
+            const view = e.target.closest('[data-att-view]');
+            if (view) window.open(API.attachmentViewUrl(view.dataset.attView), '_blank');
+          });
+          renderAttachments();
+        }
       }
 
       /* 保存 / 删除挂在页脚上（页脚不参与重建 ⇒ 只绑一次） */
@@ -652,8 +714,25 @@ export function openTxForm(id, preset = {}) {
         }
 
         try {
-          if (t) await API.updateTransaction(t.id, v);
-          else await API.createTransaction(v);
+          /* 两阶段：先建/改流水拿到 txId，再上传附件（附件依赖 ref_id=txId） */
+          let txId;
+          if (t) {
+            await API.updateTransaction(t.id, v);
+            txId = t.id;
+          } else {
+            const created = await API.createTransaction(v);
+            txId = created.id;
+          }
+          /* 上传待传附件：逐个上传，单个失败不阻断整体（已保存的流水保留） */
+          for (const file of pendingFiles) {
+            try { await API.attachmentUpload(file, 'transaction', txId); }
+            catch (e) { toast(`附件「${file.name}」上传失败`, 'error'); }
+          }
+          /* 删除标记删除的已有附件 */
+          for (const id of removedAttachmentIds) {
+            try { await API.attachmentDelete(id); }
+            catch (e) { /* 删除失败不阻断 */ }
+          }
           closeModal();
           await reload();
           toast(t ? '已更新' : '已保存', 'success');
@@ -672,6 +751,14 @@ export function openTxForm(id, preset = {}) {
       });
 
       mount(preset);
+
+      /* 编辑模式：异步加载已绑定的附件（加载失败不阻断编辑） */
+      if (t) {
+        API.attachmentsList('transaction', t.id).then(list => {
+          existingAttachments = Array.isArray(list) ? list : [];
+          renderAttachments();
+        }).catch(() => {});
+      }
     },
   });
 }

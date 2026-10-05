@@ -143,6 +143,24 @@ export const API = (() => {
     driveDelete: (uris) => request('DELETE', '/api/attachments/drive/files', { uris }),
     driveRename: (uri, newName) => post('/api/attachments/drive/rename', { uri, newName }),
     driveMkdir: (uri) => post('/api/attachments/drive/mkdir', { uri }),
+    /* 附件核心：上传（后端中转）/ 列表 / 删除 / 预览 URL。
+       上传走 multipart/form-data，后端按 storage.engine 分派落盘或转发 Cloudreve。
+       refType+refId 是多态关联，如 ('transaction', 't_xxx') 绑定到某笔流水。 */
+    attachmentUpload: (file, refType, refId) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      const params = new URLSearchParams({ refType, refId });
+      return fetch(`${BASE}/api/attachments/upload?${params}`, {
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + getToken() }, body: fd,
+      }).then(async r => {
+        const data = await r.json();
+        if (!r.ok) throw new ApiError(data.detail || '附件上传失败', r.status, '/api/attachments/upload');
+        return data;
+      });
+    },
+    attachmentsList: (refType, refId) => get('/api/attachments', { refType, refId }),
+    attachmentDelete: (id) => del(`/api/attachments/${id}`),
+    attachmentViewUrl: (id) => `${BASE}/api/attachments/${id}/view`,
     /* 功能模块开关（设置页「模块管理」标签）。
        ⚠️ 与上面那组「数据库设定」的关键差别：切换驱动是「写配置 + 重启生效」，
        而这里是「写配置 + **本进程立即生效**」—— 后端会把该模块的路由从运行期

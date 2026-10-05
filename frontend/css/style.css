@@ -2057,3 +2057,23 @@ html.boot-auth #boot{
   display: flex;
   gap: 4px;
 }
+/* 附件区（记一笔弹窗 / 流水详情） */
+.attachment-area { display: flex; flex-direction: column; gap: 8px; }
+.attachment-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.attachment-item {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border: 1px solid var(--border, #ddd); border-radius: 6px;
+  font-size: 13px; max-width: 100%; background: var(--bg-soft, #f8f8f8);
+}
+.attachment-item .att-icon { font-size: 15px; }
+.attachment-item .att-name {
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.attachment-item .att-name.att-link { cursor: pointer; color: var(--primary, #2c7be5); }
+.attachment-item .att-name.att-link:hover { text-decoration: underline; }
+.attachment-item .att-status { font-size: 11px; color: var(--muted, #999); }
+.attachment-item .att-status.pending { color: var(--warn, #e6a23c); }
+.attachment-item .att-status.done { color: var(--success, #67c23a); }
+.attachment-item .remove { cursor: pointer; color: var(--danger, #f56c6c); font-weight: bold; padding: 0 2px; }
+.attachment-item .remove:hover { opacity: 0.7; }
+.attachment-add-btn { align-self: flex-start; font-size: 13px; }
