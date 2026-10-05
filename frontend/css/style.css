@@ -216,6 +216,14 @@
   /* 导航项是真链接（<a href="#/xxx">，可中键新标签 / 右键复制子链接），
      因此选择器同时覆盖 button 与 a —— 保持两种元素外观完全一致。 */
   .nav{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+  /* 主菜单可滚动：菜单项过多时在 #nav 内部滚，底部「设置」与品牌区始终可见。
+     min-height:0 是 flex 子项可滚动的必要条件（默认 auto 会阻止压缩到 content 高度以下）。
+     用 #nav 而非 .nav，避免 .nav-bottom 也跟着 flex:1。 */
+  #nav{flex:1 1 auto;min-height:0;overflow-y:auto}
+  #nav::-webkit-scrollbar{width:6px}
+  #nav::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}
+  #nav::-webkit-scrollbar-track{background:transparent}
+  #nav{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
   .nav :is(button,a){
     display:flex;align-items:center;gap:11px;
     padding:10px 12px;border-radius:11px;border:0;background:transparent;
