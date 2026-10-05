@@ -274,7 +274,7 @@ export function openTxForm(id, preset = {}) {
       const tempRefId = t ? t.id : ('temp_' + Math.random().toString(36).slice(2, 10));
       let currentAttachments = [];
       let removedAttachmentIds = [];
-      let uploadingCount = 0;
+      let uploadingFiles = [];
 
       /** 渲染附件列表：已上传项 + 上传中占位。每次切类型重建字段区后都要重渲。 */
       function renderAttachments() {
@@ -287,9 +287,13 @@ export function openTxForm(id, preset = {}) {
             <span class="att-status done">已上传</span>
             <span class="remove" data-att-del="${a.id}">×</span>
           </span>`).join('');
-        const uploading = uploadingCount > 0
-          ? `<span class="attachment-item"><span class="att-icon">⏳</span><span class="att-name">上传中…</span><span class="att-status pending">${uploadingCount} 个</span></span>`
-          : '';
+        const uploading = uploadingFiles.map(u => `
+          <span class="attachment-item uploading">
+            <span class="att-icon">⏳</span>
+            <span class="att-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
+            <span class="att-status pending">上传中</span>
+            <span class="remove" data-att-cancel="${u.id}" title="取消上传">×</span>
+          </span>`).join('');
         list.innerHTML = items + uploading;
       }
 
@@ -631,20 +635,33 @@ export function openTxForm(id, preset = {}) {
             const files = Array.from(attInput.files);
             attInput.value = '';
             for (const f of files) {
-              uploadingCount++;
+              const controller = new AbortController();
+              const uploadId = 'up_' + Math.random().toString(36).slice(2, 10);
+              uploadingFiles.push({ id: uploadId, name: f.name, controller });
               renderAttachments();
               try {
-                const att = await API.attachmentUpload(f, 'transaction', tempRefId);
+                const att = await API.attachmentUpload(f, 'transaction', tempRefId, controller.signal);
                 currentAttachments.push(att);
               } catch (e) {
-                toast(`附件「${f.name}」上传失败`, 'error');
+                if (e.name === 'AbortError') {
+                  /* 用户主动取消，不提示 */
+                } else {
+                  toast(`附件「${f.name}」上传失败`, 'error');
+                }
               } finally {
-                uploadingCount--;
+                uploadingFiles = uploadingFiles.filter(u => u.id !== uploadId);
                 renderAttachments();
               }
             }
           });
           $('#tx-attachment-list', modal).addEventListener('click', e => {
+            const cancel = e.target.closest('[data-att-cancel]');
+            if (cancel) {
+              const id = cancel.dataset.attCancel;
+              const u = uploadingFiles.find(x => x.id === id);
+              if (u) u.controller.abort();
+              return;
+            }
             const del = e.target.closest('[data-att-del]');
             if (del) {
               const id = del.dataset.attDel;
@@ -722,6 +739,7 @@ export function openTxForm(id, preset = {}) {
         }
 
         try {
+          if (uploadingFiles.length > 0) return toast('请等待附件上传完成或取消上传', 'error');
           /* 先建/改流水；新建模式下附件已上传到 tempRefId，需 rebind 到真实 tx.id */
           let txId;
           if (t) {

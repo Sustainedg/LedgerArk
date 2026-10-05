@@ -2076,4 +2076,7 @@ html.boot-auth #boot{
 .attachment-item .att-status.done { color: var(--success, #67c23a); }
 .attachment-item .remove { cursor: pointer; color: var(--danger, #f56c6c); font-weight: bold; padding: 0 2px; }
 .attachment-item .remove:hover { opacity: 0.7; }
+.attachment-item.uploading { border-color: var(--warn, #e6a23c); }
+.attachment-item.uploading .att-icon { animation: att-spin 1s linear infinite; display: inline-block; }
+@keyframes att-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 .attachment-add-btn { align-self: flex-start; font-size: 13px; }

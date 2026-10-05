@@ -146,12 +146,12 @@ export const API = (() => {
     /* 附件核心：上传（后端中转）/ 列表 / 删除 / 预览 URL。
        上传走 multipart/form-data，后端按 storage.engine 分派落盘或转发 Cloudreve。
        refType+refId 是多态关联，如 ('transaction', 't_xxx') 绑定到某笔流水。 */
-    attachmentUpload: (file, refType, refId) => {
+    attachmentUpload: (file, refType, refId, signal) => {
       const fd = new FormData();
       fd.append('file', file);
       const params = new URLSearchParams({ refType, refId });
       return fetch(`${BASE}/api/attachments/upload?${params}`, {
-        method: 'POST', headers: { 'Authorization': 'Bearer ' + getToken() }, body: fd,
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + getToken() }, body: fd, signal,
       }).then(async r => {
         const data = await r.json();
         if (!r.ok) throw new ApiError(data.detail || '附件上传失败', r.status, '/api/attachments/upload');
