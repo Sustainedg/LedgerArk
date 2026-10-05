@@ -471,8 +471,10 @@ class Settings:
         """默认存储路径（相对路径，如 ``附件`` 或 ``附件/账本``）。
 
         空串 = 根目录。用户在设置页填写，存 config.yaml。
+        YAML 空值（null）归一化为空串。
         """
-        return str(self.storage.get("cloudreve", {}).get("base_path", "")).strip()
+        value = self.storage.get("cloudreve", {}).get("base_path", "")
+        return str(value or "").strip()
 
     @property
     def storage_cloudreve_base_uri(self) -> str:
@@ -851,13 +853,16 @@ def write_storage(
         if engine is not None and storage.get("engine") != engine:
             return False
         cr = storage.get("cloudreve") or {}
-        if cloudreve_base_url is not None and cr.get("base_url") != cloudreve_base_url:
+        # YAML 空值解析为 None，与空串语义相同（都表示「未设置」），
+        # 故用 ``(cr.get(...) or "")`` 归一化后再比较，避免清空字段时
+        # ``None != ""`` 误判为「没落成」。
+        if cloudreve_base_url is not None and (cr.get("base_url") or "") != cloudreve_base_url:
             return False
-        if cloudreve_email is not None and cr.get("email") != cloudreve_email:
+        if cloudreve_email is not None and (cr.get("email") or "") != cloudreve_email:
             return False
-        if cloudreve_password is not None and cr.get("password") != cloudreve_password:
+        if cloudreve_password is not None and (cr.get("password") or "") != cloudreve_password:
             return False
-        if cloudreve_base_path is not None and cr.get("base_path") != cloudreve_base_path:
+        if cloudreve_base_path is not None and (cr.get("base_path") or "") != cloudreve_base_path:
             return False
         return True
 
