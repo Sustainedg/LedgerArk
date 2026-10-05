@@ -109,6 +109,28 @@ async def upload_attachment(
 
 
 # ------------------------------------------------------------------
+# 批量改绑（选文件时立即上传到临时 ref_id，保存流水后归位）
+# ------------------------------------------------------------------
+@router.post("/rebind", summary="批量改绑附件到新实体")
+def rebind_attachments(
+    payload: dict = Body(...),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """把 ``fromRefId`` 的附件全部改绑到 ``toRefId``。
+
+    新建流水时附件先上传到临时 ref_id（``temp_xxx``），流水保存后调本方法
+    把附件归位到真实的 ``tx.id``。
+    """
+    return attachments_service.rebind_attachments(
+        repos,
+        payload.get("refType", "transaction"),
+        payload["fromRefId"],
+        payload["toRefId"],
+    )
+
+
+# ------------------------------------------------------------------
 # 预览 / 下载（302 重定向）
 # ------------------------------------------------------------------
 @router.get("/{attachment_id}/view", summary="获取预览地址（302 重定向到网盘）")

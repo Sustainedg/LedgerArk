@@ -200,6 +200,24 @@ def upload_and_bind(
     )
     return attachment_out(row)
 
+
+def rebind_attachments(
+    repos: Repositories, ref_type: str, from_ref_id: str, to_ref_id: str,
+) -> dict:
+    """批量改绑：把 ``ref_id=from_ref_id`` 的附件全部改绑到 ``to_ref_id``。
+
+    用于「选文件时立即上传到临时 ref_id，保存流水后再改绑到真实 tx.id」的流程。
+    新建流水时还没有 tx.id，附件先上传到 ``temp_xxx``，流水保存后调本方法归位。
+    """
+    rows = repos.attachments.list_by_ref(ref_type, from_ref_id)
+    for row in rows:
+        repos.attachments.update(row, {"ref_id": to_ref_id})
+    log.info(
+        "附件改绑 | ref=%s/%s → %s count=%s",
+        ref_type, from_ref_id, to_ref_id, len(rows),
+    )
+    return {"rebound": len(rows)}
+
 # ==================================================================
 # 存储配置管理（设置页「存储与数据」标签）
 # ==================================================================
