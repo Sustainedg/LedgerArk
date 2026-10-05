@@ -240,7 +240,7 @@ function txCommonFields(data, withParty = true) {
           <label>附件</label>
           <div class="attachment-area">
             <div class="attachment-list" id="tx-attachment-list"></div>
-            <button type="button" class="btn attachment-add-btn" data-act="tx-attachment-add">+ 添加附件</button>
+            <button type="button" class="btn attachment-add-btn" id="tx-attachment-add">+ 添加附件</button>
             <input type="file" id="tx-attachment-input" multiple hidden>
           </div>
         </div>`;
