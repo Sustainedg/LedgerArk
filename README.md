@@ -152,7 +152,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 115 路径 / 157 操作
+│   │   ├── routers/        HTTP 边界        → 117 路径 / 159 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -179,7 +179,7 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 76 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（300 行）
-│   │   ├── actions.js      动作表（106 条）
+│   │   ├── actions.js      动作表（109 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，254 项）
 ├── config/                 配置（跑的东西与配的东西分开）
@@ -291,6 +291,8 @@ python frontend/tests/e2e_test.py                        # 总 254 项；当前�
 | `docs/核心/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/核心/核心账务系统.md` | **核心账务系统**：三套缩放、复式记账引擎、余额与价值的两个口径、成本结转、月末结账 |
 | `docs/核心/Cloudreve网盘API集成.md` | Cloudreve 网盘适配器的接口契约与出网代理踩坑 |
+| `docs/集成/Cloudreve_v4_API_聚合文档.md` | **Cloudreve v4 官方 API 全量归档**：93 个接口 + 44 个数据模型（第三方文档站抓取，与 [`Cloudreve网盘API集成.md`](docs/核心/Cloudreve网盘API集成.md) 是「参考」与「实现」的关系） |
+| `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考） |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/待办提醒模块.md` | **待办与提醒模块**（`todo`）：任务状态机 + 规则引擎（阈值 / 频次 / 时间）+ 站内信 + 调度器（含 **10 条实测出的已知问题**） |

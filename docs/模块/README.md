@@ -102,7 +102,7 @@
 | todo | 14 | 19 | `/api/todo` |
 | **六模块合计** | **39** | **55** | — |
 
-**全站 115 路径 / 157 操作**。
+**全站 117 路径 / 159 操作**。
 
 `personal` **不在这个表里** —— 它的接口**分散在多个核心路由**（`settings_stats` /
 `transactions` / `accounts` / `reconciliations`），不是一个独立前缀，

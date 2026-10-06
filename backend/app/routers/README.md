@@ -52,11 +52,11 @@
 
 ---
 
-## 接口总览（路径 115 条 / 操作 157 个）
+## 接口总览（路径 117 条 / 操作 159 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-04，实测 115 / 157**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-10-06，实测 117 / 159**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -93,6 +93,14 @@
 > 103 / 144 → 115 / 157 是**对象存储（附件）**：`attachments.py` 的 12 条路径 / 13 个操作
 > （直传凭证 / 元数据登记 / 预览 302 / 软删除 4 条 + **Cloudreve 文件浏览器** 5 条
 > + 存储配置与连通性测试 2 条 + 按业务实体列附件 1 条）。
+> 115 / 157 → 117 / 159 是**附件本体的两条写接口**：`POST /api/attachments/upload`
+> （multipart 经后端中转，按 `storage.engine` 分派落盘或转发 Cloudreve）与
+> `POST /api/attachments/rebind`（新建流水时附件先挂在临时 `tempRefId` 下，
+> 保存后再改绑到真实 `tx.id`）—— `attachments.py` 因此长到 14 条路径 / 15 个操作。
+> ⚠️ 上一段记的是「Cloudreve 文件浏览器」落地、这一段是同一批功能的**后半程**（附件本体），
+> 两次提交都漏了同步本节数字 —— 是 `check_doc_counts.py` 的 OpenAPI 断言抓出来的。
+> 同两次提交还漏同步了前端的动作表条数（106 → 109：新增 `drive-upload-cancel` /
+> `-toggle` / `-close`），同一个教训：**改行为必须连带重跑这两个计数**。
 > ⚠️ 这一节的路径名 2026-09-30 逐条对过 `routers/ai_panel.py` —— 旧版这里写的
 > `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
 > **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
@@ -373,7 +381,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/attachments/drive/files` | 列目录。`uri` 省略则从 `cloudreve://my/` 列起；`page` ≥1、`pageSize` 1–200（默认 50） |
-| POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 本组**唯一带 `async def`** 的附件端点（要 `await file.read()`） |
+| POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 刻意是**同步函数**（不是 `async def`）：整条链路无 `await`，写成 `async def` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，期间云盘页所有请求（列目录、切视图）全部排队。文件**不进内存**：只把 `UploadFile.file` 与字节数交给 Provider，由它按 32MB 阈值决定「单次 PUT」还是「分片上传」 |
 | POST | `/api/attachments/drive/download-url` | 取临时下载 / 预览链接：`{"uris": ["cloudreve://my/文件.pdf", ...]}` |
 | POST | `/api/attachments/drive/rename` | 重命名文件 / 目录：`{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}` |
 | POST | `/api/attachments/drive/mkdir` | 新建文件夹：`{"uri": "cloudreve://my/新文件夹/"}` |

@@ -169,7 +169,7 @@
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
       <span class="chip">前端 76 个 JS 模块 · 零构建</span>
-      <span class="chip">后端 115 接口路径 · 157 操作</span>
+      <span class="chip">后端 117 接口路径 · 159 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
       <span class="chip">两端都是单向分层依赖</span>
@@ -265,9 +265,9 @@
         <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 15 项（3 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>11 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储）<strong>+ AI 分析 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 12 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">300</span> 行。</p>
       </div>
       <div class="box">
-        <span class="tag" style="background:var(--routers)">后端 · 115 路径</span>
+        <span class="tag" style="background:var(--routers)">后端 · 117 路径</span>
         <h4>后端 API（FastAPI）</h4>
-        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">115</span> 个接口路径 / <span class="num">157</span> 个操作（口径：<strong>6 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">117</span> 个接口路径 / <span class="num">159</span> 个操作（口径：<strong>6 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--db)">存储 · 可切换</span>
@@ -303,7 +303,7 @@
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，254 项断言）
 └── js/  ← 76 个模块
     ├── app.js            入口：启动、顶栏交互（300 行）
-    ├── actions.js        动作表：data-act → 处理函数（106 条）
+    ├── actions.js        动作表：data-act → 处理函数（109 条）
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，15 个）
     │   ├── api.js        ★ 唯一数据出入口
@@ -340,8 +340,8 @@
 
     <div class="layer fe-reg">
       <div class="lname">registry.js / actions.js <span style="font-weight:400;font-size:12px;opacity:.85">· 调度层 · 加功能只改这里</span></div>
-      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 106 条按钮动作表。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
-      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">106 条动作表</span></div>
+      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 109 条按钮动作表。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
+      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">109 条动作表</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
 
@@ -380,7 +380,7 @@
       <table class="tbl">
         <thead><tr><th style="width:150px">注册表</th><th>它解决什么问题</th></tr></thead>
         <tbody>
-          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 106 条的表决定点它执行什么。以前是 <strong>约 350 行的 if 判断链</strong>，加一个按钮要往链条中间插一段，而且两个页面注册同名动作也没人拦得住。现在：<strong>加一行</strong>。</td></tr>
+          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 109 条的表决定点它执行什么。以前是 <strong>约 350 行的 if 判断链</strong>，加一个按钮要往链条中间插一段，而且两个页面注册同名动作也没人拦得住。现在：<strong>加一行</strong>。</td></tr>
           <tr><td class="k">视图目录<br><code>VIEWS</code></td><td>侧栏菜单的<strong>纯数据声明</strong>，15 项。三个字段决定一个视图的命运：<code>hidden: true</code> 只参与页面标题/面包屑、不进菜单（对账、账户详情、AI 分析）；<code>bottom: true</code> 沉到侧栏底部独立一组（设置）；<code>module: '&lt;id&gt;'</code> 绑到可关停模块，关停后菜单不渲染。<strong>AI 分析这一项例外</strong>——它的菜单项由 <code>registry.js</code> 读 <code>aiPanelPanels</code> <strong>动态生成</strong>（几个面板就几项），所以它在 <code>VIEWS</code> 里是 <code>hidden</code> 的。</td></tr>
           <tr><td class="k">视图路由表<br><code>VIEW_ROUTES</code></td><td>网址的<strong>编码和解码写在同一个对象里</strong>。以前它们分处两条独立的 if 链，是手写的对称逻辑——漏掉一侧的表现是「刷新后筛选条件静默丢失」：不报错、不白屏，就是悄悄不对，极难排查。现在物理上无法只改一边。</td></tr>
         </tbody>
@@ -421,7 +421,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：12 个菜单项、9 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">254</span> 项断言。菜单计数与默认顺序断言已对齐当前 12 项（<code>todo</code> + <code>clouddrive</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 106 个动作光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：12 个菜单项、9 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">254</span> 项断言。菜单计数与默认顺序断言已对齐当前 12 项（<code>todo</code> + <code>clouddrive</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 109 个动作光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -441,7 +441,7 @@
     </div>
 
     <div class="layer routers">
-      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 115 路径 / 157 操作</span></div>
+      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 117 路径 / 159 操作</span></div>
       <div class="lresp">「前台接待」：校验入参、组装响应，<strong>不含业务规则</strong>。字段统一 camelCase。</div>
       <div class="mods">
         <span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">positions</span><span class="mod">installment</span>
@@ -603,7 +603,7 @@
 
     <div class="card">
       <h3>三条依赖铁律（谁违规谁报错）</h3>
-      <div class="plain"><b class="lab">✅ 实测现状</b>2026-10-04 跑 <code>lint-imports</code>（115 文件 / 437 依赖）：<strong>两条契约均 KEPT（2 kept, 0 broken）</strong>。原先的 2 处破损已修复：<code>services/backup.py</code> → personal.seed 的延迟导入已登记豁免；三个计划类模块经核心层间接摸到 personal 的链路，已在 <code>modules-no-cross</code> 的 <code>ignore_imports</code> 里豁免那几跳（核心层兜圈而非模块互依）。</div>
+      <div class="plain"><b class="lab">✅ 实测现状</b>2026-10-06 复跑 <code>lint-imports</code>（115 文件 / 440 依赖；依赖数随机器与 Python 版本小幅浮动，文件数稳定）：<strong>两条契约均 KEPT（2 kept, 0 broken）</strong>。原先的 2 处破损已修复：<code>services/backup.py</code> → personal.seed 的延迟导入已登记豁免；三个计划类模块经核心层间接摸到 personal 的链路，已在 <code>modules-no-cross</code> 的 <code>ignore_imports</code> 里豁免那几跳（核心层兜圈而非模块互依）。</div>
       <div class="plain"><b class="lab">原先 2 处破损的修法</b>① <code>services/backup.py</code> → personal 的 <code>seed</code>：与 ledger/seed 那 3 条豁免同类，是函数体内延迟导入，已照旧在 <code>core-no-modules</code> 加 <code>ignore_imports</code> 登记；② <strong>三个计划类模块</strong>（installment / recurring / depreciation）经<strong>核心层间接</strong>摸到 personal：<code>模块 → services.plans/ledger → services.journaling → services.seed → personal.seed</code>——<strong>这不是模块直接 import 模块</strong>，而是「先下到核心层、再从核心层漏回 personal」，已在 <code>modules-no-cross</code> 的 <code>ignore_imports</code> 里豁免核心层 → personal 的那几跳，断开间接链而不放过真正的模块互依。</div>
       <table class="tbl">
         <thead><tr><th style="width:44px">#</th><th style="width:290px">铁律</th><th>谁在拦 · 违规的表现</th></tr></thead>
@@ -849,7 +849,7 @@
           <tr><td class="k">加一个设置标签</td><td><code>js/core/catalog.js</code> 的 <code>SETTINGS_TABS</code> + 新建 <code>views/settings/xxx.js</code>（<code>grp</code> 决定它落在「配置」还是「账务」那一组）。</td></tr>
           <tr><td class="k">改云存储 / 附件相关行为</td><td><strong>后端</strong> <code>services/storage_providers.py</code>（驱动）+ <code>services/attachments.py</code>（文件读写）；前端 <code>views/clouddrive.js</code> + <code>views/settings/storage.js</code>。</td></tr>
           <tr><td class="k">加一个定时任务</td><td><strong>核心层</strong> <code>core/scheduler.py</code> 的 <code>add_job</code>（全局单例），别自己 new 一个 scheduler；job 内部要自检 <code>module_enabled()</code>。</td></tr>
-          <tr><td class="k">给某个接口加登录校验</td><td><strong>路由层</strong>叠 <code>Depends(get_current_user)</code>。<strong>判据在路由层、不在仓储层</strong>——仓储的 <code>before_create()</code> 会自动注入 <code>user_id</code>，所以「漏传身份」不会当场报错，只会静默用别人的身份写进去。<code>backend/tests/test_auth_guard.py</code> 遍历 <code>app.routes</code> 兜底：新路由漏写 <code>get_current_user</code> 又不在白名单里，测试当场红。</td></tr>
+          <tr><td class="k">给某个接口加登录校验</td><td><strong>路由层</strong>叠 <code>Depends(get_current_user)</code>。<strong>判据在路由层、不在仓储层</strong>——仓储的 <code>before_create()</code> 会自动注入 <code>user_id</code>，所以「漏传身份」不会当场报错，只会静默用别人的身份写进去。<code>backend/tests/auth_guard_test.py</code> 遍历 <code>app.routes</code> 兜底：新路由漏写 <code>get_current_user</code> 又不在白名单里，测试当场红。</td></tr>
           <tr><td class="k">加一个接口</td><td><code>routers/</code> 加路由（记得 <code>main.py</code> 里 <code>include_router</code>），逻辑放 <code>services/</code>。</td></tr>
           <tr><td class="k">加一个数据库字段</td><td><code>db/models.py</code> 加字段 + <code>engine.py</code> 的 <code>LIGHT_COLUMNS</code> 登记（轻量迁移，幂等）。</td></tr>
           <tr><td class="k">加一个可配置选项</td><td><code>core/config.py</code>（配置唯一入口）+ <code>schemas/contracts.py</code>（契约）。</td></tr>
@@ -891,7 +891,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-04 实测：后端 <strong>115 路径 / 157 操作</strong>（6 个可关停模块全开），前端 <strong>76 个 JS 模块</strong> / 入口 300 行 / 动作表 106 条，功能模块 7 个（6 个可关停），数据表 20 张）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-04 实测：后端 <strong>117 路径 / 159 操作</strong>（6 个可关停模块全开），前端 <strong>76 个 JS 模块</strong> / 入口 300 行 / 动作表 109 条，功能模块 7 个（6 个可关停），数据表 20 张）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 
