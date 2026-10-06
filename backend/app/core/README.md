@@ -78,6 +78,7 @@
 | --- | --- |
 | `resolve_config_path()` | 定位配置文件：`LEDGER_CONFIG_PATH` > `config/config.yaml`（目录常量由 `__file__` 回溯） |
 | `write_driver(driver)` | **外科手术式**改写：正则只替换 `database:` 块里的 `driver:` 那一行，其余注释 / 顺序 / 缩进原样保留；原子写（临时文件 + `replace`）+ 回读校验，校验不过自动还原 |
+| `write_storage(...)` | 写 `storage:` 段：引擎（`local` / `cloudreve` / `webdav`）+ Cloudreve / WebDAV 两组配置（base_url / 凭据 / base_path）。**与驱动同语义**：写盘 + 重启才生效，当前进程的 Provider 不跟着换；`None` = 不改该键，空串 = 清空（由 `_rewrite_storage` / `_rewrite_subsection` 分别改写两个子段） |
 | `write_module(name, enabled)` | 同一个套路，写的是 `modules:` 块里的 `<name>:` 那一行。**时间语义与驱动不同**：驱动是「写盘 + 重启才生效」，模块开关是「写盘 + **本进程立刻生效**」 |
 
 两者共用 `_atomic_rewrite()`（原子写 + 回读校验 + 失败还原）与 `_find_block()` /

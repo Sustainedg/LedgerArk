@@ -63,7 +63,8 @@ storage:
   `https://host/remote.php/dav/files/用户名`，坚果云形如
   `https://dav.jianguoyun.com/dav/`。
 - `base_path`：上传附件时默认进入的子目录（相对路径）。空串 = 根目录。
-  需预先在 WebDAV 服务器上创建此目录（第一期不做 MKCOL 自动建目录）。
+  ⚠️ 上传附件（`store()`）**不会**自动创建该目录 —— 若目录不存在，PUT 会失败。
+  可在「云盘管理」页用「新建文件夹」手动创建（走 MKCOL，见 §5），或预先在服务器上建好。
 - `username` / `password`：Basic Auth 凭据。密码是敏感值，设置页脱敏回显。
 
 ### 2.2 与 Cloudreve 配置并存
@@ -92,6 +93,10 @@ class WebDAVProvider(StorageProvider):
     def test_connection() -> dict
         # PROPFIND base_url (Depth: 0)，207/200 = 正常，401 = 凭据错
 ```
+
+> 以上是**附件存储后端**所需的 4 个方法。云盘管理页额外用到 `list_files` /
+> `upload_file` / `delete_files` / `rename_file` / `create_directory` /
+> `stream_by_uri`，见 §5。
 
 ### 3.2 file_key 设计
 

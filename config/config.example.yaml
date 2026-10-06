@@ -133,7 +133,7 @@ auth:
 # 字段回溯到当时的 Provider，切了存储商之后老附件仍能正确预览。
 # ============================================================
 storage:
-  # 存储引擎：local（开发 fallback） | cloudreve
+  # 存储引擎：local（开发 fallback） | cloudreve | webdav
   engine: local
   # Cloudreve 网盘配置（engine=cloudreve 时使用）
   # v4 认证：POST /api/v4/session/token {email, password} → access_token
@@ -144,3 +144,18 @@ storage:
     email: your-email@example.com
     # Cloudreve 登录密码
     password: your-password-here
+    # 默认存储路径（相对路径，空 = 根目录）
+    base_path: ""
+  # WebDAV 配置（engine=webdav 时使用）
+  # 认证用 HTTP Basic Auth；WebDAV 文件 URL 需凭据，预览 / 下载由后端流式代理
+  webdav:
+    # WebDAV 端点，填到用户根目录
+    # Nextcloud: https://host/remote.php/dav/files/用户名
+    # 坚果云:    https://dav.jianguoyun.com/dav/
+    base_url: https://dav.example.com/remote.php/dav/files/yourname
+    # Basic Auth 用户名 / 密码
+    username: your-username
+    password: your-password-here
+    # 默认存储路径（相对路径，空 = 根目录）
+    # ⚠️ 上传附件不会自动建此目录，需预先存在或在「云盘管理」页新建
+    base_path: ""

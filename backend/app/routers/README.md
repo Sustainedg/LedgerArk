@@ -52,11 +52,11 @@
 
 ---
 
-## 接口总览（路径 117 条 / 操作 159 个）
+## 接口总览（路径 118 条 / 操作 160 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-06，实测 117 / 159**（58 / 83 → 59 / 84 是**收益率明细表**
+> **最近复核：2026-10-06，实测 118 / 160**（58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
 > 塞进那个「一次给全」的聚合接口就等于让分页只省前端渲染、不省数据库；
@@ -97,6 +97,18 @@
 > （multipart 经后端中转，按 `storage.engine` 分派落盘或转发 Cloudreve）与
 > `POST /api/attachments/rebind`（新建流水时附件先挂在临时 `tempRefId` 下，
 > 保存后再改绑到真实 `tx.id`）—— `attachments.py` 因此长到 14 条路径 / 15 个操作。
+> 117 / 159 → 118 / 160 是**WebDAV 云盘管理页**：`attachments.py` 新增
+> `GET /api/attachments/drive/stream`（1 条路径 / 1 个操作）—— WebDAV 的文件 URL
+> 需 HTTP Basic Auth 凭据，不能像 Cloudreve 那样 302 到临时签名链接，改由后端用凭据
+> 拉取文件流再返回浏览器（`WebDAVProvider.stream_by_uri`），凭据不出后端。
+> 同批把云盘管理的 6 条端点从「只走 `CloudreveProvider()`」改为按 `storage.engine`
+> 用 `get_storage_provider()` 分派，Cloudreve / WebDAV 共用同一套列表 / 上传 / 查看 /
+> 删除 / 重命名 / 建目录路由（`attachments.py` 因此长到 15 条路径 / 16 个操作）。
+> ⚠️ 同批第一阶段（WebDAV 附件存储后端）把前端引擎切换从 toggle 按钮改为
+> `<select>` + 保存，删掉了 `storage-toggle` 动作 ⇒ 前端动作表 **109 → 108**
+> （与上一段的 106 → 109 是同一张表、方向相反的一次调整）。
+> ⚠️ 这两次提交同样漏同步本节数字与前端动作表 —— 再次由 `check_doc_counts.py`
+> 的 OpenAPI 断言与动作表断言抓出。**改存储引擎的行为，务必连带重跑这两个计数。**
 > ⚠️ 上一段记的是「Cloudreve 文件浏览器」落地、这一段是同一批功能的**后半程**（附件本体），
 > 两次提交都漏了同步本节数字 —— 是 `check_doc_counts.py` 的 OpenAPI 断言抓出来的。
 > 同两次提交还漏同步了前端的动作表条数（106 → 109：新增 `drive-upload-cancel` /
@@ -405,7 +417,8 @@
 > [modules/ai_panel/README.md](../modules/ai_panel/README.md) 的出网一节。
 >
 > ⚠️ 本组**不可关停**，也不随存储引擎切换而消失 —— 引擎是 `local` 时只有前 7 条可用，
-> drive 那 6 条仍会注册（调用时报「未配置 Cloudreve」）。
+> drive 那 7 条仍会注册（调用时报「未配置存储引擎」）。引擎是 `cloudreve` / `webdav` 时
+> drive 全可用（后端按 `storage.engine` 用 `get_storage_provider()` 分派到对应 Provider）。
 
 ### reconciliations · 对账
 

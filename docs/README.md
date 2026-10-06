@@ -51,12 +51,14 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 ## 集成（`集成/`）
 
 **外部系统的 API / 协议归档** —— 与前三层性质不同：这里放的是**别人家的接口**，我们只是消费方。
-`核心/Cloudreve网盘API集成.md` 讲「我们怎么接」，`集成/` 讲「对方长什么样」。
+另收录**我们对标准协议的对接实现**（WebDAV —— 协议是公共标准，实现是我们自己的）。
+对 Cloudreve：`核心/Cloudreve网盘API集成.md` 讲「我们怎么接」，`集成/Cloudreve_v4_API_聚合文档.md` 讲「对方长什么样」。
 
 | 文档 | 内容 |
 | --- | --- |
 | [**集成/Cloudreve_v4_API_聚合文档.md**](集成/Cloudreve_v4_API_聚合文档.md) | **Cloudreve v4 官方 API 全量归档**：93 个接口 + 44 个数据模型，按 25 个分组组织，含认证约定、统一响应包装、私有 URI / Boolset 格式说明 |
 | [集成/CloudDrive2_gRPC_API_Guide_zh-CN.md](集成/CloudDrive2_gRPC_API_Guide_zh-CN.md) | CloudDrive2 gRPC API 开发者指南（第三方协议参考） |
+| [集成/WebDAV协议集成.md](集成/WebDAV协议集成.md) | **WebDAV 协议适配的完整设计与实现**（RFC 4918）：PUT/PROPFIND/MOVE/MKCOL/DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
 
 > ⚠️ 两份都是**第三方整理的二手文档**，不是厂商官方发布，冲突时以各家官方源码为准。
 > `Cloudreve_v4_API_聚合文档.md` 已标注出上游未声明 schema 的「空壳」响应字段（26 处），

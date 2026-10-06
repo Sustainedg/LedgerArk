@@ -1,17 +1,39 @@
 # AI生成
-"""附件接口（对象存储）。
+"""附件接口（对象存储，按 ``storage.engine`` 分派 Local / Cloudreve / WebDAV）。
 
-红线 1：文件流**绝不**经过本路由。三个核心接口遵循
-「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」：
+共 16 个端点，分四组（路径均省略 ``/api/attachments`` 前缀）：
 
-    GET  /api/attachments/upload-token  签发直传指令（不接触文件流）
-    POST /api/attachments/bind          前端直传成功后登记元数据（不接触文件流）
-    GET  /api/attachments/{id}/view     302 重定向到 Provider 生成的预览 URL
+**上传 / 绑定 / 预览**（业务附件主链路）
 
-另补充两个 RESTful 接口完善契约：
+    GET    /upload-token              签发直传指令（Cloudreve 前端直传用）
+    POST   /bind                      前端直传成功后登记元数据
+    POST   /upload                    后端中转上传（方案 A，按 engine 分派）
+    POST   /rebind                    批量改绑附件到新实体
+    GET    /{id}/view                 预览/下载（302 重定向或后端流式代理）
 
-    GET    /api/attachments?refType=&refId=   按业务实体列附件
-    DELETE /api/attachments/{id}              软删除附件
+**列表 / 删除**
+
+    GET    /                           按业务实体列附件
+    DELETE /{id}                       软删除附件
+
+**配置管理**
+
+    PUT    /storage-config             保存云存储配置（写 config.yaml）
+    POST   /storage-test               测试云存储连接（不写配置）
+
+**云盘管理**（按 engine 分派，WebDAV / Cloudreve 通用）
+
+    GET    /drive/files                列目录
+    POST   /drive/upload               上传文件到云盘
+    POST   /drive/download-url         获取下载链接
+    GET    /drive/stream               流式查看（WebDAV 专用，凭据不外泄）
+    DELETE /drive/files                删除文件
+    POST   /drive/rename               重命名
+    POST   /drive/mkdir                创建文件夹
+
+红线 1：``/upload`` 与 ``/drive/upload`` 接收文件流，由后端调
+    ``Provider.store()`` 落地（方案 A 统一中转），不向前端暴露 Provider 凭据。
+    ``/drive/stream`` 反向流式代理：后端用凭据拉取文件流回传浏览器。
 """
 from __future__ import annotations
 

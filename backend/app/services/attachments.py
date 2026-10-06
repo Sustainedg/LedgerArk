@@ -1,8 +1,13 @@
 # AI生成
 """附件核心业务服务。
 
-红线 1：本模块只签发上传指令与登记元数据，**不接收任何文件流**。
-    流程是「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」。
+红线 1：本模块同时支持两种上传模式：
+    - 「前端直传」：``get_upload_token`` 签发指令 → 前端直传网盘 →
+      ``bind_attachment`` 登记元数据（不接触文件流）
+    - 「后端中转」（方案 A）：``upload_and_bind`` 接收文件流，调
+      ``Provider.store()`` 落地后登记元数据
+    另有 ``stream_attachment`` 反向流式代理：用凭据拉取 Provider 文件流
+    回传浏览器（WebDAV 专用，凭据不外泄）。
 
 红线 2：本模块位于核心层 ``app/services/``，不依赖 ``app/modules/``，
     由 import-linter 的 ``core-no-modules`` 契约守护。

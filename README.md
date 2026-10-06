@@ -128,7 +128,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🤖 | **AI 动态分析面板** | 自然语言生成数据分析组件，支持多面板、Chart.js 图表、可关停模块 |
 | 🔁 | **定期交易** | 按周期自动生成流水（房租 / 通勤 / 工资）：排期引擎 + APScheduler 调度，可关停模块 |
 | ✅ | **待办与提醒** | 手动任务 + 三类规则自动派生（余额阈值 / 频次越线 / 到期实体）+ 站内信，可关停模块 |
-| ☁️ | **云存储附件** | 对象存储适配层（Cloudreve v4 / 本地）：业务附件**前端直传、文件不过后端** + 云盘文件浏览器 |
+| ☁️ | **云存储附件** | 对象存储适配层（Cloudreve v4 / WebDAV / 本地）：附件经后端中转按 `storage.engine` 分派落盘或转发网盘 + 云盘文件浏览器（Cloudreve / WebDAV） |
 | 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
@@ -152,7 +152,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 117 路径 / 159 操作
+│   │   ├── routers/        HTTP 边界        → 118 路径 / 160 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -179,7 +179,7 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 76 个模块，按 core / ui / views / forms 分层
 │   │   ├── app.js          入口（300 行）
-│   │   ├── actions.js      动作表（109 条）
+│   │   ├── actions.js      动作表（108 条）
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，254 项）
 ├── config/                 配置（跑的东西与配的东西分开）
@@ -293,6 +293,7 @@ python frontend/tests/e2e_test.py                        # 总 254 项；当前�
 | `docs/核心/Cloudreve网盘API集成.md` | Cloudreve 网盘适配器的接口契约与出网代理踩坑 |
 | `docs/集成/Cloudreve_v4_API_聚合文档.md` | **Cloudreve v4 官方 API 全量归档**：93 个接口 + 44 个数据模型（第三方文档站抓取，与 [`Cloudreve网盘API集成.md`](docs/核心/Cloudreve网盘API集成.md) 是「参考」与「实现」的关系） |
 | `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考） |
+| `docs/集成/WebDAV协议集成.md` | **WebDAV 协议适配**：PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/待办提醒模块.md` | **待办与提醒模块**（`todo`）：任务状态机 + 规则引擎（阈值 / 频次 / 时间）+ 站内信 + 调度器（含 **10 条实测出的已知问题**） |
