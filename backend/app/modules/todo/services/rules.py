@@ -26,7 +26,7 @@ from ..domain.rules import (
 )
 from ..domain.task import OPEN, RULE, should_skip_dedup
 from .notify import create_notification
-from ....repositories.base import RepositoryError
+
 from ....repositories.repos import Repositories
 from ....services import serializers as S
 from ....domain.balances import compute_balances_minor

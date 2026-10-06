@@ -585,11 +585,6 @@ class TodoRepository(BaseRepository):
     default_order = "created_at"
     default_order_desc = True
 
-    def open_todos(self) -> list[Todo]:
-        """所有 status=open 的任务，按优先级升序（紧急在前）。"""
-        rows = [t for t in self.list() if t.status == "open"]
-        rows.sort(key=lambda t: (t.priority, t.created_at))
-        return rows
 
     def existing_dedup_keys(self, skip_predicate) -> set[str]:
         """已存在的应跳过任务的 dedup_key 集合（用于去重判定）。
