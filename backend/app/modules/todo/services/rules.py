@@ -30,6 +30,7 @@ from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import serializers as S
 from ....domain.balances import compute_balances_minor
+from ....domain.plans import _add_periods
 from ....schemas.contracts import (
     FrequencyParamsSchema,
     ScheduleParamsSchema,
@@ -51,29 +52,15 @@ def _normalize_params(condition_type: str, params: dict) -> dict:
 
 # ── 工具：日期计算 ──
 
-def _days_in_month(year: int, month: int) -> int:
-    if month == 12:
-        return 31
-    return (dt.date(year, month + 1, 1) - dt.timedelta(days=1)).day
-
-
-def _add_months(d: dt.date, months: int) -> dt.date:
-    year = d.year + (d.month + months - 1) // 12
-    month = (d.month + months - 1) % 12 + 1
-    day = min(d.day, _days_in_month(year, month))
-    return dt.date(year, month, day)
-
-
 def _installment_next_due(inst) -> dt.date | None:
-    """分期下一期到期日。已结清或非 active 返回 None。"""
+    """分期下一期到期日。已结清或非 active 返回 None。
+
+    日期推进复用核心层 ``domain/plans.py::_add_periods``，与分期 / 折旧 /
+    定期交易模块同一套月末对齐与跨季逻辑，不在本模块再写一份。
+    """
     if inst.status != "active" or inst.paid_periods >= inst.periods:
         return None
-    n = inst.paid_periods
-    if inst.interval == "biweekly":
-        return inst.start_date + dt.timedelta(days=14 * n)
-    if inst.interval == "quarterly":
-        return _add_months(inst.start_date, 3 * n)
-    return _add_months(inst.start_date, n)
+    return _add_periods(inst.start_date, inst.paid_periods, inst.interval)
 
 
 # ── 数据快照查询 ──
