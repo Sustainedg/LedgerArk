@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+from typing import Iterator
 
 from ..core.config import Settings, settings, write_storage
 from ..repositories.repos import Repositories
@@ -22,6 +23,7 @@ from .serializers import attachment_out
 from .storage_providers import (
     CloudreveProvider,
     StorageProvider,
+    WebDAVProvider,
     available_engines,
     get_storage_provider,
 )
@@ -104,19 +106,36 @@ def bind_attachment(repos: Repositories, payload: dict) -> dict:
 # ------------------------------------------------------------------
 # 预览链接
 # ------------------------------------------------------------------
-def get_preview_url(repos: Repositories, attachment_id: str) -> str:
-    """获取附件预览 / 下载链接。
+def get_preview_url(repos: Repositories, attachment_id: str) -> str | None:
+    """获取附件预览 / 下载链接，返回 ``None`` 表示需走流式代理。
 
     **按这条附件当初的 ``provider`` 实例化 StorageProvider**，而非当前
     配置的 ``STORAGE_ENGINE``（红线 3）。切了存储商之后，老附件仍指向
     原来的 provider，能正确生成预览链接。
 
-    路由层用本方法返回的 URL 做 302 重定向
-    （``GET /api/attachments/{id}/view``）。
+    返回 ``None``（如 WebDAV）：外部 URL 需凭据，不能直接 302 给浏览器。
+    路由层改走 :func:`stream_attachment` 流式代理。
     """
     row = repos.attachments.get_or_404(attachment_id, "附件")
     provider = _provider_for(row.provider)
     return provider.get_preview_url(row.file_key)
+
+
+def stream_attachment(repos: Repositories, attachment_id: str) -> tuple[Iterator[bytes], str]:
+    """流式拉取附件内容，返回 ``(字节块迭代器, content_type)``。
+
+    仅供 :meth:`get_preview_url` 返回 ``None`` 的 Provider（如 WebDAV）使用 ——
+    外部 URL 需凭据，后端用凭据拉取文件流再返回给浏览器，不暴露凭据。
+    路由层用 ``StreamingResponse`` 包裹迭代器回传。
+
+    ``content_type`` 取自附件落库时的 ``mime_type``，缺省 ``application/octet-stream``。
+    """
+    row = repos.attachments.get_or_404(attachment_id, "附件")
+    provider = _provider_for(row.provider)
+    iterator = provider.stream(row.file_key)
+    content_type = row.mime_type or "application/octet-stream"
+    log.info("流式代理附件 | id=%s provider=%s file_key=%s", row.id, row.provider, row.file_key)
+    return iterator, content_type
 
 
 def _provider_for(engine: str) -> StorageProvider:
@@ -257,6 +276,14 @@ def _storage_snapshot() -> dict:
             "basePath": live.storage_cloudreve_base_path,
             "baseUri": live.storage_cloudreve_base_uri,
         },
+        "webdav": {
+            "baseUrl": live.storage_webdav_base_url,
+            "username": live.storage_webdav_username,
+            "hasUsername": bool(live.storage_webdav_username),
+            "password": _mask_secret(live.storage_webdav_password),
+            "hasPassword": bool(live.storage_webdav_password),
+            "basePath": live.storage_webdav_base_path,
+        },
         "availableEngines": list(available_engines()),
     }
 
@@ -282,6 +309,10 @@ def save_storage_config(payload: dict) -> dict:
     email = payload.get("email")
     password = payload.get("password")
     base_path = payload.get("base_path")
+    webdav_base_url = payload.get("webdav_base_url")
+    webdav_username = payload.get("webdav_username")
+    webdav_password = payload.get("webdav_password")
+    webdav_base_path = payload.get("webdav_base_path")
 
     # 校验 engine
     if engine is not None:
@@ -299,25 +330,33 @@ def save_storage_config(payload: dict) -> dict:
             cloudreve_email=email,
             cloudreve_password=password,
             cloudreve_base_path=base_path,
+            webdav_base_url=webdav_base_url,
+            webdav_username=webdav_username,
+            webdav_password=webdav_password,
+            webdav_base_path=webdav_base_path,
         )
     except Exception as exc:                       # noqa: BLE001
         raise ValueError(f"写入配置文件失败：{type(exc).__name__}: {exc}") from exc
 
     log.info(
-        "存储配置已保存 | engine=%s base_url=%s email=%s password=%s base_path=%s",
-        engine, base_url is not None, email is not None, password is not None,
-        base_path is not None,
+        "存储配置已保存 | engine=%s cr(base_url=%s email=%s password=%s base_path=%s) "
+        "wd(base_url=%s username=%s password=%s base_path=%s)",
+        engine, base_url is not None, email is not None, password is not None, base_path is not None,
+        webdav_base_url is not None, webdav_username is not None, webdav_password is not None,
+        webdav_base_path is not None,
     )
     return _storage_snapshot()
 
 
 def test_storage_connection(payload: dict) -> dict:
-    """测试 Cloudreve 连接（不写配置、不传文件）。
+    """测试云存储连接（不写配置、不传文件）。
 
-    前端把表单里填的 ``base_url`` / ``email`` / ``password`` 带过来，后端用这些值
-    实例化一个临时 ``CloudreveProvider`` 做连通性检查（实际执行 v4 登录）。
-    省略的字段回退到**磁盘配置**的值 —— 这样「已保存配置的回显测试」与「未保存的
-    草稿测试」走同一条路径。
+    按 ``engine``（省略时取当前配置的引擎）实例化对应 Provider 做连通性检查：
+    - ``cloudreve`` → Cloudreve v4 登录（``POST /api/v4/session/token``）
+    - ``webdav``    → WebDAV PROPFIND 探测
+
+    前端把表单里填的字段带过来，省略的字段回退到**磁盘配置**的值 ——
+    这样「已保存配置的回显测试」与「未保存的草稿测试」走同一条路径。
 
     ⚠️ 回退必须读磁盘（``Settings.load``）而非 ``settings`` 内存快照：
     保存配置只写了 config.yaml，``settings`` 是启动时载入的内存快照、不会跟着更新。
@@ -325,16 +364,30 @@ def test_storage_connection(payload: dict) -> dict:
     必然登录失败。
     """
     live = Settings.load(settings.config_path)
+    engine = (payload.get("engine") or live.storage_engine).strip().lower()
+
+    if engine == "webdav":
+        base_url = payload.get("webdav_base_url")
+        username = payload.get("webdav_username")
+        password = payload.get("webdav_password")
+        if base_url is None:
+            base_url = live.storage_webdav_base_url
+        if username is None:
+            username = live.storage_webdav_username
+        if password is None:
+            password = live.storage_webdav_password
+        provider = WebDAVProvider(base_url=base_url, username=username, password=password)
+        return provider.test_connection()
+
+    # 默认走 Cloudreve（向后兼容：老前端不传 engine 时走此分支）
     base_url = payload.get("base_url")
     email = payload.get("email")
     password = payload.get("password")
-
     if base_url is None:
         base_url = live.storage_cloudreve_base_url
     if email is None:
         email = live.storage_cloudreve_email
     if password is None:
         password = live.storage_cloudreve_password
-
     provider = CloudreveProvider(base_url=base_url, email=email, password=password)
     return provider.test_connection()

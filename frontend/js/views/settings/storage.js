@@ -97,8 +97,14 @@ export function mountSetStorage(body) {
   const stRunning = st.runningEngine || 'local';
   const stRestart = st.restartRequired || false;
   const cr = st.cloudreve || {};
+  const wd = st.webdav || {};
+  const isLocal = stEngine === 'local';
   const isCloudreve = stEngine === 'cloudreve';
-  const engineLabel = e => e === 'cloudreve' ? 'Cloudreve 网盘' : '本地存储';
+  const isWebdav = stEngine === 'webdav';
+  const engineLabel = e => e === 'cloudreve' ? 'Cloudreve 网盘' : e === 'webdav' ? 'WebDAV' : '本地存储';
+  const engineBadge = e => e === 'cloudreve' ? '<span class="badge accent">Cloudreve 网盘</span>'
+    : e === 'webdav' ? '<span class="badge accent">WebDAV</span>'
+    : '<span class="badge">本地存储</span>';
 
   /* ⚠️ 下面 Cloudreve 那四个 input 必须带 `class="input"`：
      裸 input 不会继承面板配色（`.input` 才带 background/color），
@@ -189,7 +195,7 @@ export function mountSetStorage(body) {
     <div class="card" style="margin-top:14px">
       <div class="card-h"><h3>云存储</h3><span class="muted small">附件存储引擎 · 重启后生效</span></div>
       <div class="muted small" style="margin-bottom:10px">
-        附件（发票、合同等文件）可存储在 Cloudreve 网盘上，不占用本地空间。
+        附件（发票、合同等文件）可存储在 Cloudreve 网盘或 WebDAV 服务器上，不占用本地空间。
         切换存储引擎<b>只改写配置文件</b>，重启后端后才会生效。
         已落库的附件按当初的存储商生成预览链接，切回本地存储后老附件仍能访问。
       </div>
@@ -201,49 +207,76 @@ export function mountSetStorage(body) {
         重启后端之后才会真正切换。
       </div>` : ''}
       <div class="sheet">
-        ${sheetRow('当前引擎', isCloudreve
-          ? '<span class="badge accent">Cloudreve 网盘</span>'
-          : '<span class="badge">本地存储</span>')}
+        ${sheetRow('当前引擎', engineBadge(stEngine))}
         ${sheetRow('运行中引擎', escapeHtml(engineLabel(stRunning)))}
-        ${sheetRow('登录邮箱', cr.hasEmail
-          ? `<code>${escapeHtml(cr.email)}</code>`
-          : '<span class="muted">未设置</span>')}
-        ${sheetRow('登录密码', cr.hasPassword
-          ? `<code>${escapeHtml(cr.password)}</code> <span class="badge">已设置</span>`
-          : '<span class="muted">未设置</span>')}
-        ${sheetRow('默认路径', cr.basePath
-          ? `<code>${escapeHtml(cr.basePath)}</code>`
-          : '<span class="muted">根目录</span>')}
       </div>
       <div class="sep"></div>
-      <div class="muted small" style="margin-bottom:8px">Cloudreve 网盘配置</div>
-      <div class="col" style="gap:10px">
-        <label class="field">
-          <span class="k">端点地址</span>
-          <input class="input" type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
-        </label>
-        <label class="field">
-          <span class="k">登录邮箱</span>
-          <input class="input" type="email" id="storage-email" value="${escapeHtml(cr.email || '')}" placeholder="user@example.com">
-        </label>
-        <label class="field">
-          <span class="k">登录密码</span>
-          <input class="input" type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
-        </label>
-        <label class="field">
-          <span class="k">默认存储路径</span>
-          <input class="input" type="text" id="storage-base-path" value="${escapeHtml(cr.basePath || '')}" placeholder="留空=根目录，如 附件 或 附件/账本">
-        </label>
-        <div class="muted small" style="margin-top:-4px">
-          进入云盘或上传附件时默认进入此目录（相对路径，无需带域名）。留空则进入根目录。
+      <label class="field">
+        <span class="k">存储引擎</span>
+        <select class="input" id="storage-engine">
+          <option value="local"${isLocal ? ' selected' : ''}>本地存储</option>
+          <option value="cloudreve"${isCloudreve ? ' selected' : ''}>Cloudreve 网盘</option>
+          <option value="webdav"${isWebdav ? ' selected' : ''}>WebDAV</option>
+        </select>
+      </label>
+      <div class="muted small" style="margin-top:-4px;margin-bottom:6px">
+        选择新上传走哪个存储后端。已落库的附件不受此切换影响（按当初的存储商生成预览链接）。
+      </div>
+
+      <details class="storage-section"${isCloudreve ? ' open' : ''}>
+        <summary>Cloudreve 网盘配置 <span class="muted small">${cr.hasEmail ? '· 已设置' : '· 未设置'}</span></summary>
+        <div class="col" style="gap:10px;margin-top:8px">
+          <label class="field">
+            <span class="k">端点地址</span>
+            <input class="input" type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
+          </label>
+          <label class="field">
+            <span class="k">登录邮箱</span>
+            <input class="input" type="email" id="storage-email" value="${escapeHtml(cr.email || '')}" placeholder="user@example.com">
+          </label>
+          <label class="field">
+            <span class="k">登录密码</span>
+            <input class="input" type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
+          </label>
+          <label class="field">
+            <span class="k">默认存储路径</span>
+            <input class="input" type="text" id="storage-base-path" value="${escapeHtml(cr.basePath || '')}" placeholder="留空=根目录，如 附件 或 附件/账本">
+          </label>
+          <div class="muted small" style="margin-top:-4px">
+            上传附件时默认进入此目录（相对路径，无需带域名）。留空则进入根目录。
+          </div>
         </div>
-        <div class="row" style="gap:8px">
-          <button class="btn sm" data-act="storage-test">测试连接</button>
-          <button class="btn sm primary" data-act="storage-save">保存配置</button>
-          <button class="btn sm ${isCloudreve ? 'warn' : 'primary'}" data-act="storage-toggle">
-            ${isCloudreve ? '切回本地存储' : '启用 Cloudreve'}
-          </button>
+      </details>
+
+      <details class="storage-section"${isWebdav ? ' open' : ''}>
+        <summary>WebDAV 配置 <span class="muted small">${wd.hasUsername ? '· 已设置' : '· 未设置'}</span></summary>
+        <div class="col" style="gap:10px;margin-top:8px">
+          <label class="field">
+            <span class="k">端点地址</span>
+            <input class="input" type="url" id="storage-webdav-base-url" value="${escapeHtml(wd.baseUrl || '')}" placeholder="https://dav.example.com/remote.php/dav/files/user">
+          </label>
+          <label class="field">
+            <span class="k">用户名</span>
+            <input class="input" type="text" id="storage-webdav-username" value="${escapeHtml(wd.username || '')}" placeholder="WebDAV 账号">
+          </label>
+          <label class="field">
+            <span class="k">密码</span>
+            <input class="input" type="password" id="storage-webdav-password" value="${escapeHtml(wd.password || '')}" placeholder="${wd.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
+          </label>
+          <label class="field">
+            <span class="k">默认存储路径</span>
+            <input class="input" type="text" id="storage-webdav-base-path" value="${escapeHtml(wd.basePath || '')}" placeholder="留空=根目录，如 附件 或 附件/账本">
+          </label>
+          <div class="muted small" style="margin-top:-4px">
+            WebDAV 用 HTTP Basic Auth。端点填到用户根目录（如 Nextcloud 的
+            <code>/remote.php/dav/files/用户名</code>）。预览/下载走后端流式代理，不暴露凭据。
+          </div>
         </div>
+      </details>
+
+      <div class="row" style="gap:8px;margin-top:10px">
+        <button class="btn sm" data-act="storage-test">测试连接</button>
+        <button class="btn sm primary" data-act="storage-save">保存配置</button>
       </div>
     </div>
 

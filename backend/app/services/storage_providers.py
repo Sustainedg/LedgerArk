@@ -82,12 +82,26 @@ class StorageProvider(abc.ABC):
         """
 
     @abc.abstractmethod
-    def get_preview_url(self, file_key: str) -> str:
-        """根据 ``file_key`` 生成预览 / 下载链接。
+    def get_preview_url(self, file_key: str) -> str | None:
+        """根据 ``file_key`` 生成预览 / 下载链接，返回 ``None`` 表示需流式代理。
 
         可以是永久链接（local / 公开桶）或临时签名链接（私有桶 / Cloudreve）。
         ``GET /api/attachments/{id}/view`` 会 302 重定向到本方法返回的 URL。
+
+        返回 ``None`` 的情况（如 WebDAV）：外部 URL 需凭据才能访问，不能
+        直接 302 给浏览器（会弹认证框或 401）。此时路由层改走
+        :meth:`stream` 流式代理 —— 后端用凭据拉取文件流再返回给浏览器，
+        与方案 A 统一中转一致。
         """
+
+    def stream(self, file_key: str) -> Iterator[bytes]:
+        """流式拉取文件内容，返回字节块迭代器。
+
+        仅 :class:`WebDAVProvider` 这类「外部 URL 需凭据」的 Provider 实现 ——
+        :meth:`get_preview_url` 返回 ``None`` 时，路由层调本方法做后端流式代理。
+        LocalProvider / CloudreveProvider 走 302，不实现本方法。
+        """
+        raise NotImplementedError(f"{self.name} 不支持流式代理（应走 get_preview_url 302）")
 
     @abc.abstractmethod
     def store(self, content: bytes, filename: str, content_type: str) -> str:
@@ -863,11 +877,201 @@ class CloudreveProvider(StorageProvider):
 
 
 # ------------------------------------------------------------------
+# WebDAV 网盘
+# ------------------------------------------------------------------
+class WebDAVProvider(StorageProvider):
+    """WebDAV 协议适配器。
+
+    WebDAV 是基于 HTTP 的标准协议，用普通 HTTP 方法操作文件：
+
+        - ``PUT {url}/{path}``       上传 / 覆盖文件（body = 裸二进制）
+        - ``GET {url}/{path}``       下载文件
+        - ``DELETE {url}/{path}``    删除文件
+        - ``MKCOL {url}/{path}/``    创建目录
+        - ``PROPFIND {url}``         列目录 / 探测（Depth: 0/1）
+
+    认证用 **HTTP Basic Auth**（``username`` + ``password``），由设置页配置，
+    存 ``config.yaml`` 的 ``storage.webdav`` 子段。
+
+    与 Cloudreve 的关键差异：WebDAV 文件 URL **需凭据才能访问**，不能像
+    Cloudreve 那样 302 到临时签名链接。故 :meth:`get_preview_url` 返回
+    ``None``，路由层改走 :meth:`stream` 流式代理 —— 后端用凭据拉取文件流
+    再返回给浏览器，不暴露凭据，与方案 A 统一中转一致。
+
+    ``file_key`` 存**相对路径**（如 ``附件/att_xxx_发票.pdf``），不含 base_url。
+    这样 base_url 改了（换 WebDAV 服务器）老附件仍能通过新 base_url + 旧
+    file_key 访问；base_path 改了也不影响老附件（file_key 是上传时的绝对相对路径）。
+    """
+
+    name = "webdav"
+    #: 通用 API 请求超时（秒）—— PROPFIND / 探测这类小往返。
+    TIMEOUT = 10
+    #: 上传类请求超时（秒）—— PUT 整个请求体推上去，按 Cloudreve 同尺度放宽。
+    UPLOAD_TIMEOUT = 1800
+    #: 流式下载的块大小（字节）。
+    STREAM_CHUNK = 8192
+
+    def __init__(self, base_url: str = "", username: str = "", password: str = ""):
+        self.base_url: str = self._normalize_base_url(base_url or settings.storage_webdav_base_url)
+        self.username: str = username or settings.storage_webdav_username
+        self.password: str = password or settings.storage_webdav_password
+
+    @staticmethod
+    def _normalize_base_url(url: str) -> str:
+        """去掉尾部斜杠与空白，统一形如 ``https://host/dav``。"""
+        return (url or "").strip().rstrip("/")
+
+    def _join_url(self, path: str) -> str:
+        """把相对路径拼到 base_url 后，去掉多余斜杠。
+
+        ``path`` 是 ``file_key``（相对路径，如 ``附件/att_xxx.pdf``），
+        拼成完整 WebDAV URL 供 HTTP 调用。
+        """
+        clean_path = (path or "").strip().lstrip("/")
+        if not clean_path:
+            return self.base_url
+        return f"{self.base_url}/{clean_path}"
+
+    def _auth(self) -> tuple[str, str] | None:
+        """构造 Basic Auth 元组；未配置凭据时返回 None（匿名访问）。"""
+        if self.username or self.password:
+            return (self.username, self.password)
+        return None
+
+    # ---------- 上传 ----------
+    def store(self, content: bytes, filename: str, content_type: str) -> str:
+        """PUT 文件到 WebDAV 服务器，返回相对路径作为 ``file_key``。
+
+        目标相对路径：``{base_path}/{att_id}_{safe_name}``。
+        - ``base_path`` 来自配置（``storage.webdav.base_path``），空则落根目录
+        - ``att_id`` 随机前缀防同名冲突
+        - ``safe_name`` 对文件名做穿越防护（去 ``/`` ``\\``）
+        """
+        if not self.base_url:
+            raise ValueError(
+                "WebDAV base_url 未配置；请在 config.yaml 的 storage.webdav.base_url 填入端点"
+            )
+        base_path = settings.storage_webdav_base_path.strip("/").strip()
+        safe_name = re.sub(r"[/\\]", "_", filename or "untitled")
+        rel_path = f"{base_path}/{new_id('att_')}_{safe_name}" if base_path else f"{new_id('att_')}_{safe_name}"
+        url = self._join_url(rel_path)
+        try:
+            resp = requests.put(
+                url,
+                data=content,
+                headers={"Content-Type": content_type or "application/octet-stream"},
+                auth=self._auth(),
+                timeout=self.UPLOAD_TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 上传传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code not in (200, 201, 204):
+            raise ValueError(
+                f"WebDAV 上传失败：HTTP {resp.status_code} {resp.text[:200]}"
+            )
+        log.info("WebDAV 附件已上传 | path=%s size=%s", rel_path, len(content))
+        return rel_path
+
+    def get_upload_instruction(self, filename: str, content_type: str) -> dict:
+        """方案 A 走后端中转，不签发前端直传指令。
+
+        前端实际走 ``POST /api/attachments/upload`` multipart 上传，
+        后端调 ``store()`` PUT 到 WebDAV。本方法仅供 ``get_upload_token``
+        服务统一调用，不会被前端直接使用。
+        """
+        base_path = settings.storage_webdav_base_path.strip("/").strip()
+        safe_name = re.sub(r"[/\\]", "_", filename or "untitled")
+        rel_path = f"{base_path}/{new_id('att_')}_{safe_name}" if base_path else f"{new_id('att_')}_{safe_name}"
+        return {
+            "url": "/api/attachments/upload",
+            "method": "POST",
+            "headers": {},
+            "form_fields": {},
+            "file_key": rel_path,
+        }
+
+    # ---------- 预览 ----------
+    def get_preview_url(self, file_key: str) -> str | None:
+        """返回 ``None`` —— WebDAV 文件 URL 需凭据，不能直接 302 给浏览器。
+
+        路由层检测到 ``None`` 后改走 :meth:`stream` 流式代理：后端用凭据
+        拉取文件流再返回给浏览器，不暴露凭据。
+        """
+        return None
+
+    def stream(self, file_key: str) -> Iterator[bytes]:
+        """GET 文件流，返回字节块迭代器（路由层用 ``StreamingResponse`` 回传）。
+
+        ``file_key`` 是上传时存的相对路径，拼上 base_url 得到完整 WebDAV URL。
+        用 ``stream=True`` 避免把整个文件读进内存，配合 ``iter_content`` 按块返回。
+        """
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        url = self._join_url(file_key)
+        try:
+            resp = requests.get(
+                url,
+                auth=self._auth(),
+                stream=True,
+                timeout=self.TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 拉取传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code != 200:
+            body = resp.text[:200] if resp.status_code < 500 else ""
+            raise ValueError(f"WebDAV 拉取失败：HTTP {resp.status_code} {body}")
+        return resp.iter_content(chunk_size=self.STREAM_CHUNK)
+
+    # ---------- 连通性检查 ----------
+    def test_connection(self) -> dict:
+        """连通性检查：对 base_url 发 PROPFIND（Depth: 0）探测。
+
+        WebDAV 服务器对 PROPFIND 返回 **207 Multi-Status** 即说明端点可达
+        且凭据有效。部分实现也接受 200。401 = 凭据错误，404 = 路径不存在，
+        405 = 不支持 PROPFIND（可能不是 WebDAV 端点）。
+        """
+        if not self.base_url:
+            return {"ok": False, "error": "WebDAV base_url 未配置", "message": None}
+        try:
+            resp = requests.request(
+                "PROPFIND",
+                self.base_url,
+                headers={"Depth": "0"},
+                auth=self._auth(),
+                timeout=self.TIMEOUT,
+            )
+            if resp.status_code in (207, 200):
+                return {
+                    "ok": True,
+                    "message": f"WebDAV 连接正常（{self.base_url}）",
+                    "error": None,
+                }
+            if resp.status_code == 401:
+                return {"ok": False, "error": "认证失败（用户名或密码错误）", "message": None}
+            if resp.status_code == 404:
+                return {"ok": False, "error": f"路径不存在：HTTP 404（{self.base_url}）", "message": None}
+            if resp.status_code == 405:
+                return {"ok": False, "error": "端点不支持 PROPFIND（可能不是 WebDAV 服务）", "message": None}
+            return {"ok": False, "error": f"WebDAV 响应异常：HTTP {resp.status_code}", "message": None}
+        except requests.exceptions.Timeout:
+            return {"ok": False, "error": "连接超时（10 秒）", "message": None}
+        except requests.exceptions.SSLError as exc:
+            return {"ok": False, "error": f"SSL 证书验证失败：{exc}", "message": None}
+        except requests.exceptions.ConnectionError as exc:
+            return {"ok": False, "error": f"无法连接：{exc}", "message": None}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "message": None}
+        except Exception as exc:                     # noqa: BLE001
+            return {"ok": False, "error": f"未知错误：{type(exc).__name__}: {exc}", "message": None}
+
+
+# ------------------------------------------------------------------
 # 工厂
 # ------------------------------------------------------------------
 _PROVIDERS: dict[str, type[StorageProvider]] = {
     "local": LocalProvider,
     "cloudreve": CloudreveProvider,
+    "webdav": WebDAVProvider,
 }
 
 

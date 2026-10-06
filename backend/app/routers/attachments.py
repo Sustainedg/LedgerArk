@@ -18,7 +18,8 @@ from __future__ import annotations
 import os
 
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
+from starlette.responses import Response
 
 from ..core.config import settings
 from ..core.deps import get_current_user, get_repos
@@ -133,21 +134,32 @@ def rebind_attachments(
 
 
 # ------------------------------------------------------------------
-# 预览 / 下载（302 重定向）
+# 预览 / 下载（302 重定向 或 流式代理）
 # ------------------------------------------------------------------
-@router.get("/{attachment_id}/view", summary="获取预览地址（302 重定向到网盘）")
+@router.get("/{attachment_id}/view", summary="预览/下载附件（302 重定向或后端流式代理）")
 def view_attachment(
     attachment_id: str,
     _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
-) -> RedirectResponse:
-    """获取真实的预览地址，通过 HTTP 302 重定向到 Provider 生成的 URL。
+) -> Response:
+    """获取预览地址并跳转，或后端流式代理文件流。
 
     按这条附件**当初落库时的** ``provider`` 实例化 StorageProvider
     （而非当前配置），切了存储商后老附件仍能正确预览（红线 3）。
+
+    两条路径：
+
+    - **302 重定向**（local / cloudreve）：``get_preview_url`` 返回 URL，
+      直接 302 给浏览器。local 是同源静态文件，cloudreve 是临时签名链接。
+    - **流式代理**（webdav）：``get_preview_url`` 返回 ``None`` —— WebDAV
+      文件 URL 需凭据，不能直接 302（浏览器会 401 或弹认证框）。后端用
+      凭据拉取文件流再返回给浏览器，不暴露凭据，与方案 A 统一中转一致。
     """
     url = attachments_service.get_preview_url(repos, attachment_id)
-    return RedirectResponse(url=url, status_code=302)
+    if url is not None:
+        return RedirectResponse(url=url, status_code=302)
+    iterator, content_type = attachments_service.stream_attachment(repos, attachment_id)
+    return StreamingResponse(iterator, media_type=content_type)
 
 
 # ------------------------------------------------------------------

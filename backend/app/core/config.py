@@ -201,6 +201,16 @@ _DEFAULTS: dict[str, Any] = {
             # 空串 = 根目录；使用时拼成完整 URI cloudreve://my/<base_path>/
             "base_path": "",
         },
+        # WebDAV 网盘配置（engine=webdav 时使用）
+        # 标准 HTTP Basic Auth（username + password）
+        "webdav": {
+            "base_url": "",
+            "username": "",
+            "password": "",
+            # 默认存储路径（相对路径，如 "附件" 或 "附件/账本"）。
+            # 空串 = 根目录；上传时拼成 {base_url}/{base_path}/{att_id}_{name}
+            "base_path": "",
+        },
     },
 }
 
@@ -524,6 +534,27 @@ class Settings:
             return "cloudreve://my/"
         return f"cloudreve://my/{clean}/"
 
+    @property
+    def storage_webdav_base_url(self) -> str:
+        return str(self.storage.get("webdav", {}).get("base_url", "")).strip()
+
+    @property
+    def storage_webdav_username(self) -> str:
+        return str(self.storage.get("webdav", {}).get("username", "")).strip()
+
+    @property
+    def storage_webdav_password(self) -> str:
+        return str(self.storage.get("webdav", {}).get("password", "")).strip()
+
+    @property
+    def storage_webdav_base_path(self) -> str:
+        """默认存储路径（相对路径，如 ``附件`` 或 ``附件/账本``）。
+
+        空串 = 根目录。YAML 空值（null）归一化为空串。
+        """
+        value = self.storage.get("webdav", {}).get("base_path", "")
+        return str(value or "").strip()
+
 
 # ------------------------------------------------------------------
 # 配置文件回写（`database.driver`）
@@ -778,9 +809,59 @@ def _insert_scalar(lines: list[str], start: int, end: int,
     lines.insert(insert_at, f"{' ' * indent}{key}: {value}\n")
 
 
+def _rewrite_subsection(
+    lines: list[str], storage_index: int, storage_end: int,
+    child_indent: int, name: str, fields: dict[str, str | None],
+) -> int:
+    """在 ``storage`` 段内改写 ``name`` 子段的 ``fields``，子段不存在则追加。
+
+    与 cloudreve / webdav 两子段共用同一套定位 + 改写逻辑。返回可能更新后的
+    ``storage_end``（追加子段会使其 +1，供后续子段处理沿用正确边界）。
+    """
+    if all(v is None for v in fields.values()):
+        return storage_end  # 此子段无需改
+
+    # 定位子段
+    sub_index = -1
+    sub_indent = child_indent + 2
+    for i in range(storage_index + 1, storage_end):
+        line = lines[i].rstrip("\n").rstrip("\r")
+        match = _STORAGE_KEY_LINE.match(line)
+        if match and match.group("key") == name:
+            sub_index = i
+            # 推断子项缩进
+            for j in range(i + 1, storage_end):
+                if not lines[j].strip() or lines[j].lstrip().startswith("#"):
+                    continue
+                if lines[j][:1].isspace():
+                    sub_indent = len(lines[j]) - len(lines[j].lstrip())
+                break
+            break
+
+    if sub_index < 0:
+        # 子段不存在 → 在 storage 段内追加
+        sub_index = storage_end
+        if lines[storage_end - 1].strip() and not lines[storage_end - 1].endswith("\n"):
+            lines[storage_end - 1] = lines[storage_end - 1] + "\n"
+        lines.insert(sub_index, f"{' ' * child_indent}{name}:\n")
+        storage_end += 1
+
+    sub_end = _block_end(lines, sub_index)
+
+    for key, value in fields.items():
+        if value is None:
+            continue
+        if not _set_scalar_in_range(lines, sub_index + 1, sub_end, sub_indent, key, value):
+            _insert_scalar(lines, sub_index + 1, sub_end, sub_indent, key, value)
+
+    return storage_end
+
+
 def _rewrite_storage(text: str, *, engine: str | None,
                      base_url: str | None, email: str | None,
-                     password: str | None, base_path: str | None) -> str:
+                     password: str | None, base_path: str | None,
+                     webdav_base_url: str | None, webdav_username: str | None,
+                     webdav_password: str | None, webdav_base_path: str | None) -> str:
     """外科式改写 ``storage`` 段，保留全部注释与排版。"""
     lines = text.splitlines(keepends=True)
     storage_index, child_indent = _find_block(lines, "storage")
@@ -798,6 +879,11 @@ def _rewrite_storage(text: str, *, engine: str | None,
         lines.append(f"    email: {email or ''}\n")
         lines.append(f"    password: {password or ''}\n")
         lines.append(f"    base_path: {base_path or ''}\n")
+        lines.append("  webdav:\n")
+        lines.append(f"    base_url: {webdav_base_url or ''}\n")
+        lines.append(f"    username: {webdav_username or ''}\n")
+        lines.append(f"    password: {webdav_password or ''}\n")
+        lines.append(f"    base_path: {webdav_base_path or ''}\n")
         return "".join(lines)
 
     end = _block_end(lines, storage_index)
@@ -807,48 +893,14 @@ def _rewrite_storage(text: str, *, engine: str | None,
         if not _set_scalar_in_range(lines, storage_index + 1, end, child_indent, "engine", engine):
             _insert_scalar(lines, storage_index + 1, end, child_indent, "engine", engine)
 
-    # 2. 定位 cloudreve 子段
-    cloudreve_index = -1
-    cloudreve_indent = child_indent + 2
-    for i in range(storage_index + 1, end):
-        line = lines[i].rstrip("\n").rstrip("\r")
-        match = _STORAGE_KEY_LINE.match(line)
-        if match and match.group("key") == "cloudreve":
-            cloudreve_index = i
-            # 推断子项缩进
-            for j in range(i + 1, end):
-                if not lines[j].strip() or lines[j].lstrip().startswith("#"):
-                    continue
-                if lines[j][:1].isspace():
-                    cloudreve_indent = len(lines[j]) - len(lines[j].lstrip())
-                break
-            break
-
-    if base_url is None and email is None and password is None and base_path is None:
-        return "".join(lines)  # 只改 engine，无需碰 cloudreve 子段
-
-    if cloudreve_index < 0:
-        # cloudreve 子段不存在 → 在 storage 段内追加
-        cloudreve_index = end
-        if lines[end - 1].strip() and not lines[end - 1].endswith("\n"):
-            lines[end - 1] = lines[end - 1] + "\n"
-        lines.insert(cloudreve_index, f"{' ' * child_indent}cloudreve:\n")
-        end += 1
-
-    cloudreve_end = _block_end(lines, cloudreve_index)
-
-    def _set_or_insert(key: str, value: str | None) -> None:
-        if value is None:
-            return
-        if not _set_scalar_in_range(lines, cloudreve_index + 1, cloudreve_end,
-                                    cloudreve_indent, key, value):
-            _insert_scalar(lines, cloudreve_index + 1, cloudreve_end,
-                           cloudreve_indent, key, value)
-
-    _set_or_insert("base_url", base_url)
-    _set_or_insert("email", email)
-    _set_or_insert("password", password)
-    _set_or_insert("base_path", base_path)
+    # 2. 改 cloudreve / webdav 子段（同一套定位 + 改写逻辑）
+    end = _rewrite_subsection(lines, storage_index, end, child_indent, "cloudreve", {
+        "base_url": base_url, "email": email, "password": password, "base_path": base_path,
+    })
+    end = _rewrite_subsection(lines, storage_index, end, child_indent, "webdav", {
+        "base_url": webdav_base_url, "username": webdav_username,
+        "password": webdav_password, "base_path": webdav_base_path,
+    })
 
     return "".join(lines)
 
@@ -860,17 +912,21 @@ def write_storage(
     cloudreve_email: str | None = None,
     cloudreve_password: str | None = None,
     cloudreve_base_path: str | None = None,
+    webdav_base_url: str | None = None,
+    webdav_username: str | None = None,
+    webdav_password: str | None = None,
+    webdav_base_path: str | None = None,
     path: Path | None = None,
 ) -> Path:
     """把 ``storage`` 段写回配置文件，**保留全部注释与排版**。
 
     与 ``write_driver`` 同一模式：只改写磁盘配置，**当前进程不跟着换**
     （重启后生效）。``None`` 参数表示「不改这个键」—— 前端可以只改
-    engine 而不动 cloudreve 配置。
+    engine 而不动 cloudreve / webdav 配置。
 
-    ``cloudreve_email`` / ``cloudreve_password`` 是敏感值：前端传空串表示
-    「清空」，传 ``None``（省略）表示「不动」。调用方需区分这两种语义。
-    ``cloudreve_base_path`` 非敏感，但沿用同一语义以保持一致。
+    各 ``password`` 是敏感值：前端传空串表示「清空」，传 ``None``（省略）
+    表示「不动」。调用方需区分这两种语义。``base_path`` 非敏感，但沿用
+    同一语义以保持一致。
     """
     target = path or settings.config_path
     updated = _rewrite_storage(
@@ -880,6 +936,10 @@ def write_storage(
         email=cloudreve_email,
         password=cloudreve_password,
         base_path=cloudreve_base_path,
+        webdav_base_url=webdav_base_url,
+        webdav_username=webdav_username,
+        webdav_password=webdav_password,
+        webdav_base_path=webdav_base_path,
     )
 
     def _verify(data: dict) -> bool:
@@ -899,6 +959,15 @@ def write_storage(
         if cloudreve_password is not None and (cr.get("password") or "") != cloudreve_password:
             return False
         if cloudreve_base_path is not None and (cr.get("base_path") or "") != cloudreve_base_path:
+            return False
+        wd = storage.get("webdav") or {}
+        if webdav_base_url is not None and (wd.get("base_url") or "") != webdav_base_url:
+            return False
+        if webdav_username is not None and (wd.get("username") or "") != webdav_username:
+            return False
+        if webdav_password is not None and (wd.get("password") or "") != webdav_password:
+            return False
+        if webdav_base_path is not None and (wd.get("base_path") or "") != webdav_base_path:
             return False
         return True
 
