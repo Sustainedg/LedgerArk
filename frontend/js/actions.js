@@ -578,6 +578,8 @@ RECON_SEL.clear(); syncSelUi('recon'); return;
     'drive-mkdir-btn': async () => handleDriveAction(act, id),
     'drive-upload-input': async () => handleDriveAction(act, id),
     'drive-upload-cancel': async () => handleDriveAction(act, id),
+    'drive-upload-toggle': async () => handleDriveAction(act, id),
+    'drive-upload-close': async () => handleDriveAction(act, id),
     /* ---------- 模块管理（设置页「模块管理」标签） ---------- */
     'module-toggle': async () => {
     const name = act.dataset.module;

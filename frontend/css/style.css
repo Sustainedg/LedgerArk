@@ -2057,19 +2057,39 @@ html.boot-auth #boot{
   display: flex;
   gap: 4px;
 }
-/* 云盘上传任务面板 */
-.drive-upload-tasks {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 10px 0; margin-bottom: 8px;
+/* 云盘上传浮动窗口 */
+.drive-upload-panel {
+  position: fixed; bottom: 20px; right: 20px; z-index: 1000;
+  width: 400px; max-height: 360px;
+  background: var(--bg, #fff); border: 1px solid var(--border, #ddd);
+  border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+  display: flex; flex-direction: column; overflow: hidden;
 }
+.drive-upload-panel .dup-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--border, #eee);
+  background: var(--bg-soft, #f8f8f8); cursor: default;
+}
+.drive-upload-panel .dup-title { flex: 1; font-size: 13px; font-weight: 600; }
+.drive-upload-panel .dup-btn {
+  border: none; background: none; cursor: pointer; font-size: 14px;
+  width: 22px; height: 22px; border-radius: 4px; color: var(--muted, #999);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.drive-upload-panel .dup-btn:hover { background: var(--border, #e0e0e0); color: var(--text, #333); }
+.drive-upload-panel .dup-body {
+  flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+}
+.drive-upload-panel.collapsed .dup-body { display: none; }
+.drive-upload-panel.collapsed { max-height: none; }
 .upload-task {
   display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px; border: 1px solid var(--border, #ddd); border-radius: 6px;
+  padding: 6px 8px; border: 1px solid var(--border, #ddd); border-radius: 6px;
   font-size: 13px; background: var(--bg-soft, #f8f8f8);
 }
 .upload-task .ut-icon { font-size: 14px; flex-shrink: 0; }
 .upload-task .ut-name {
-  flex-shrink: 1; min-width: 0; max-width: 200px;
+  flex-shrink: 1; min-width: 0; max-width: 160px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .upload-task .ut-size { color: var(--muted, #999); font-size: 11px; flex-shrink: 0; }
@@ -2080,7 +2100,7 @@ html.boot-auth #boot{
   height: 100%; background: var(--primary, #2c7be5); border-radius: 3px;
   transition: width 0.2s ease;
 }
-.upload-task .ut-percent { font-size: 11px; color: var(--muted, #999); width: 48px; text-align: right; flex-shrink: 0; }
+.upload-task .ut-percent { font-size: 11px; color: var(--muted, #999); width: 42px; text-align: right; flex-shrink: 0; }
 .upload-task .ut-cancel {
   border: none; background: none; color: var(--danger, #f56c6c); cursor: pointer;
   font-size: 12px; padding: 2px 6px; border-radius: 4px; flex-shrink: 0;

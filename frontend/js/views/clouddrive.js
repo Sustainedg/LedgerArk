@@ -16,6 +16,8 @@ let currentUriInitialized = false;
 let fileList = null;
 let loading = false;
 let uploadTasks = [];
+let uploadPanelCollapsed = false;
+let uploadPanelClosed = false;
 
 /* ------------------------------------------------------------
  * 存储引擎信息（`DBINFO.storage`）本来只由「设置 → 存储与数据」标签取回。
@@ -138,20 +140,7 @@ export function renderClouddrive(view) {
         <div class="drive-breadcrumb">
           ${breadcrumbHTML()}
         </div>
-        ${uploadTasks.length > 0 ? `
-          <div class="drive-upload-tasks">
-            ${uploadTasks.map(t => `
-              <div class="upload-task ${t.status}">
-                <span class="ut-icon">${t.status === 'done' ? '✓' : t.status === 'error' ? '✕' : t.status === 'cancelled' ? '⊘' : '⏳'}</span>
-                <span class="ut-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
-                <span class="ut-size">${fmtBytes(t.size)}</span>
-                <div class="ut-progress-wrap">
-                  <div class="ut-progress-bar" style="width:${t.percent}%"></div>
-                </div>
-                <span class="ut-percent">${t.status === 'uploading' ? t.percent + '%' : t.status === 'done' ? '完成' : t.status === 'error' ? '失败' : t.status === 'cancelled' ? '已取消' : ''}</span>
-                ${t.status === 'uploading' ? `<button class="ut-cancel" data-act="drive-upload-cancel" data-id="${t.id}">取消</button>` : ''}
-              </div>`).join('')}
-          </div>` : ''}
+
         ${loading ? '<div class="empty">加载中…</div>' : ''}
         ${!loading && sorted.length === 0 ? '<div class="empty">此目录为空</div>' : ''}
         ${!loading && sorted.length > 0 ? `
@@ -171,6 +160,34 @@ export function renderClouddrive(view) {
           </table>
         ` : ''}
       </div>
+    </div>
+    ${uploadTasks.length > 0 && !uploadPanelClosed ? uploadPanelHTML() : ''}`;
+}
+
+function uploadPanelHTML() {
+  const active = uploadTasks.filter(t => t.status === 'uploading').length;
+  const done = uploadTasks.filter(t => t.status === 'done').length;
+  const total = uploadTasks.length;
+  const summary = active > 0 ? `上传中 ${done}/${total}` : `完成 ${done}/${total}`;
+  const tasks = uploadTasks.map(t => `
+    <div class="upload-task ${t.status}">
+      <span class="ut-icon">${t.status === 'done' ? '✓' : t.status === 'error' ? '✕' : t.status === 'cancelled' ? '⊘' : '⏳'}</span>
+      <span class="ut-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
+      <span class="ut-size">${fmtBytes(t.size)}</span>
+      <div class="ut-progress-wrap">
+        <div class="ut-progress-bar" style="width:${t.percent}%"></div>
+      </div>
+      <span class="ut-percent">${t.status === 'uploading' ? t.percent + '%' : t.status === 'done' ? '完成' : t.status === 'error' ? '失败' : t.status === 'cancelled' ? '已取消' : ''}</span>
+      ${t.status === 'uploading' ? `<button class="ut-cancel" data-act="drive-upload-cancel" data-id="${t.id}">取消</button>` : ''}
+    </div>`).join('');
+  return `
+    <div class="drive-upload-panel ${uploadPanelCollapsed ? 'collapsed' : ''}">
+      <div class="dup-header">
+        <span class="dup-title">${summary}</span>
+        <button class="dup-btn" data-act="drive-upload-toggle" title="${uploadPanelCollapsed ? '展开' : '折叠'}">${uploadPanelCollapsed ? '▲' : '▼'}</button>
+        <button class="dup-btn" data-act="drive-upload-close" title="关闭">×</button>
+      </div>
+      ${!uploadPanelCollapsed ? `<div class="dup-body">${tasks}</div>` : ''}
     </div>`;
 }
 
@@ -286,6 +303,18 @@ export async function handleDriveAction(act, id) {
     return;
   }
 
+  if (a === 'drive-upload-toggle') {
+    uploadPanelCollapsed = !uploadPanelCollapsed;
+    await requestRender();
+    return;
+  }
+
+  if (a === 'drive-upload-close') {
+    uploadPanelClosed = true;
+    await requestRender();
+    return;
+  }
+
   if (a === 'drive-upload-cancel') {
     const id = act.dataset.id;
     const t = uploadTasks.find(x => x.id === id);
@@ -302,6 +331,8 @@ export async function handleDriveAction(act, id) {
     if (!input.files || !input.files.length) return;
     const files = Array.from(input.files);
     input.value = '';
+    uploadPanelClosed = false;
+    uploadPanelCollapsed = false;
     for (const file of files) {
       uploadTasks.push({
         id: 'up_' + Math.random().toString(36).slice(2, 10),
