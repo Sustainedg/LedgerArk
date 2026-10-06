@@ -105,14 +105,18 @@ function fileRowHTML(f) {
 }
 
 export function renderClouddrive(view) {
-  if (!isCloudreveEnabled()) {
+  const st = (DBINFO && DBINFO.storage) || {};
+  const engine = st.engine || 'local';
+  if (engine !== 'cloudreve') {
+    const hint = engine === 'webdav'
+      ? 'WebDAV 存储不支持云盘管理页。WebDAV 附件请从「记一笔」弹窗上传，预览走后端流式代理。'
+      : engine === 'local'
+        ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 存储与数据」配置 Cloudreve 或 WebDAV 并切换引擎。'
+        : '云盘管理页仅支持 Cloudreve 引擎。';
     view.innerHTML = `
       <div class="card">
         <div class="card-h"><h3>云存储</h3></div>
-        <div class="notice warn" style="margin-bottom:14px">
-          Cloudreve 网盘尚未启用。请在「设置 → 存储与数据」中配置 Cloudreve 端点、邮箱和密码，
-          并将存储引擎切换为 Cloudreve。
-        </div>
+        <div class="notice warn" style="margin-bottom:14px">${hint}</div>
         <a class="btn primary" href="#/settings/storage">前往设置</a>
       </div>`;
     return;

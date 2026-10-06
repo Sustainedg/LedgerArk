@@ -206,6 +206,14 @@ def snapshot(settings: Settings, database) -> dict:
                 "basePath": live.storage_cloudreve_base_path,
                 "baseUri": live.storage_cloudreve_base_uri,
             },
+            "webdav": {
+                "baseUrl": live.storage_webdav_base_url,
+                "username": live.storage_webdav_username,
+                "hasUsername": bool(live.storage_webdav_username),
+                "password": _mask_secret(live.storage_webdav_password),
+                "hasPassword": bool(live.storage_webdav_password),
+                "basePath": live.storage_webdav_base_path,
+            },
             "availableEngines": list(available_engines()),
         },
     }
