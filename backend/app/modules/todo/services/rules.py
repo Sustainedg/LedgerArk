@@ -19,6 +19,7 @@ from ..domain.rules import (
     ScheduleParams,
     TaskTemplate,
     ThresholdParams,
+    _window_bucket,
     evaluate_frequency,
     evaluate_schedule,
     evaluate_threshold,
@@ -133,19 +134,6 @@ def _build_frequency_snapshot(
         amount_minor=amount_minor,
     )]
 
-
-def _window_bucket(today: dt.date, window: str) -> str:
-    if window == "week":
-        iso = today.isocalendar()
-        return f"{iso[0]}-W{iso[1]:02d}"
-    if window == "month":
-        return f"{today.year}-{today.month:02d}"
-    if window == "quarter":
-        q = (today.month - 1) // 3 + 1
-        return f"{today.year}-Q{q}"
-    if window == "year":
-        return str(today.year)
-    return f"{today.year}-{today.month:02d}"
 
 
 def _build_schedule_snapshot(
