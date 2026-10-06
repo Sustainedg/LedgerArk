@@ -88,15 +88,9 @@
 | `done` | ❌ **不跳过** | 条件再次满足说明又出问题了，应该重新提醒 |
 
 **这个口径写在 `domain/task.py::should_skip_dedup()` 一处**，
-`TodoRepository.existing_dedup_keys()` 读它 —— 别在仓储或服务层再写第二份
+`TodoRepository.existing_dedup_keys(skip_predicate)` 接收谓词参数，
+由 services 层传入 `should_skip_dedup` —— 别在仓储或服务层再写第二份
 （写第二份的症状是「取消过的规则每天又冒出来」）。
-
-> ⚠️ **2026-10-05 复核：实际情况与上面这句不符。**
-> `should_skip_dedup()` **全项目零调用**（只有定义与 docstring），
-> 真正生效的是 `TodoRepository.existing_dedup_keys()` 里**直接写死的字面量**
-> `t.status in ("open", "cancelled")`。两者今天语义一致、行为正确，
-> 但**判据有两份** —— 将来加第四种状态时，改 domain 那个函数不会有任何效果。
-> 完整清单见 [docs/模块/待办提醒模块.md §十二②](../../../../docs/模块/待办提醒模块.md)。
 
 ---
 
