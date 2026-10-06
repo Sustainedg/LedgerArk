@@ -14,7 +14,7 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 115/157、冒烟 980、前端 254、模块 76、
+各层 README 里有一批「写死的数字」（接口 117/159、冒烟 980、前端 254、模块 76、
 动作表 106、表 20、仓储 18、`get_singleton()` 35 处、`parse_date` 11 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
@@ -24,7 +24,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 115/157，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 117/159，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -240,6 +240,52 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 ---
 
+## 离线单测 · test_upload_chunked.py
+
+`python backend/tests/test_upload_chunked.py`（**不联网、不需要起服务**，现
+**62** 条断言）——把 `services/storage_providers.py` 里 Cloudreve 分片上传那几条
+「错了也不会报错、只会表现成别的问题」的判据钉死：
+
+- **分片边界**：预签名 URL 把 `content-length` 签进了签名，片长与 Cloudreve
+  算的不一致时对象存储只回 `SignatureDoesNotMatch`，看着像鉴权坏了；
+- **413 的报错文案**：前置 nginx 拦下超限请求时回的是 **HTML**，原实现无脑
+  `resp.json()`，用户看到的是 `JSONDecodeError: Expecting value: line 1
+  column 1 (char 0)`——与「文件太大」毫无关联；
+- **重名重试**：会话接口不带 `entity_type=version` 会被拒成 `40004`，而小文件
+  那条路重名是直接成功的 ⇒「同一个文件，小于 32MB 能传、大于 32MB 报错」；
+- **S3 收尾三件套**：ETag → `CompleteMultipartUpload` → 回调。漏了回调，对象
+  就是 S3 里的**孤儿**（合并成功、空间占了，文件却不在目录里）；
+- **瞬时故障重试**（2026-10-06 补）：`_retry` 要能重试 `SSLError`/`ConnectionError`/
+  `Timeout`，重试用尽后抛**原始异常**，且**绝不**重试确定性失败（签名错、业务码）。
+  依据是实测：跨境链路上 25 MiB 的分片 PUT 约 **22%** 概率报 `SSLEOFError`
+  （TLS 被中间设备掐断，失败比成功还快），而同一链路的小请求 40/40 全通；
+- **上传会话锁**（2026-10-06 补，用户报的「文件被锁定无法上传」）：三条钉死的判据
+  —— ① `_lock_tokens` 能从 40073 的 `data` 列表里稳稳取出 token（`data` 非列表 /
+  缺 token 的项都不能炸）；② `_upload_chunked` **失败必须删会话放锁**，成功则**不能**
+  多删（删了等于把刚入库的上传撤掉）；③ `_create_upload_session` 与 `_put_content`
+  被残留锁挡住时要**自愈**（token 强解后重试一次），解锁失败则报错必须点名
+  「40073 + 未完成的上传会话」，不能是笼统的「API 错误」。
+  这组判据的价值在于：会话不删 ⇒ 该路径**连小文件都传不上**，而用户点「重试」时
+  看到的将是锁冲突、不是最初真正的失败原因；
+- **`list_files` 的 `page` 从 0 起**（v4 文档 `page ≥ 0`）：传 1 在 offset 模式下
+  会跳过第一页 —— 这条用 `inspect.getsource` 钉住默认值。
+
+为什么不做成接口级断言：跑真实网盘要在自己账号里传几十 MB 文件、要造 413 还得
+先改 nginx。所以这里用假的 `requests` 与假的 `Response`，逐字段断言**客户端
+发出去的东西**（分片顺序、片长、XML 里的 PartNumber/ETag、回调 URL、重试次数、
+`DELETE /file/lock` 的 body）。
+
+> ⚠️ 写「重试」这类测试时有个坑：会把 `sp.requests` 换成替身，**替身一旦生效，
+> `sp.requests.exceptions.SSLError` 就取不到了**（`AttributeError`）。
+> 要在 patch **之前**先把异常类存进局部变量。
+
+⚠️ 本文件是**独立脚本**（自带 `main()` 与通过/失败计数），不是 pytest ——
+本机虚拟环境里没装 pytest，`test_auth_guard.py` 那套 `def test_*` 写法在这里
+跑不起来。⚠️ 记录请求体时记得**浅拷贝**：重试是在同一个 dict 上就地加字段的，
+存引用会让「首次不带 entity_type」这条断言永远假绿（已踩）。
+
+---
+
 ## 为什么是接口级而不是单元测试
 
 后端把**业务逻辑全量放在服务端**，前端只渲染结果，所以"接口返回对不对"就是最终验收标准。
@@ -255,3 +301,4 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | 加了新接口 | 按现有分组追加断言，保持"分组标题 + `check()`"的写法 |
 | 断言失败定位 | 脚本会打印期望/实际值；先用 `curl` 复现该请求 |
 | 改默认端口 | 传参 `python tests/smoke_test.py http://127.0.0.1:8888` |
+| 改 Cloudreve 上传 / 分片逻辑 | `python tests/upload_chunked_test.py`（离线，秒级） |
