@@ -69,7 +69,7 @@
 ```text
 modules/ai_panel/                    # 7 个 py / 586 行
 ├── __init__.py                      #   0 行
-├── README.md                        # 285 行 · 层 README（本仓最长）
+├── README.md                        # 288 行 · 层 README（模块层最长）
 │
 ├── domain/                          # 纯函数，零 IO
 │   ├── __init__.py                  #   0 行
@@ -421,7 +421,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1825 行
 | `domain/widget_schema.py` | 172 行 | — |
 | `services/intent.py` | 51 行 | — |
 | `services/llm.py` | 237 行 | — |
-| `README.md` | 285 行（本仓最长） | — |
+| `README.md` | 288 行（模块层 README 里最长） | — |
 | Widget 类型 | **6** | `WIDGET_TYPES` |
 | provider | **2**（`openai` / `local`） | `call_llm` 的分派 |
 | 接口 | **9 路径 / 11 操作** | `app.openapi()['paths']` 按 `/api/ai_panel` 前缀统计 |
@@ -441,7 +441,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1825 行
 | --- | --- |
 | [../架构/模块化架构.md](../架构/模块化架构.md) | `modules-no-cross` 契约的完整说明（§7.6 专门讲本模块） |
 | [../架构/后端架构.md](../架构/后端架构.md) | 核心六层职责、唯一出口清单 |
-| [../../backend/app/modules/ai_panel/README.md](../../backend/app/modules/ai_panel/README.md) | 本模块的层 README（285 行） |
+| [../../backend/app/modules/ai_panel/README.md](../../backend/app/modules/ai_panel/README.md) | 本模块的层 README（288 行） |
 
 > ⚠️ 原先这里还链过 `待开发/AI动态分析面板设计.md`（设计稿），
 > 但该文件已在 `d55691a`（2026-10-02）随模块一起删除 —— 现在以本模块文档与层 README 为准。

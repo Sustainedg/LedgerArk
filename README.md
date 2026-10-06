@@ -228,7 +228,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 980 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 总 254 项；当前实测 252 通过 / 2 失败（2 项为既有债务，见 frontend/README.md）
+python frontend/tests/e2e_test.py                        # 总 254 项；当前实测 253 通过 / 1 失败（1 项为既有债务，见 frontend/README.md）
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。

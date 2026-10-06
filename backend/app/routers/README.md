@@ -363,6 +363,8 @@
 | GET | `/api/attachments` | 按业务实体列附件。必传 `refType`（`avatar` / `settings` / `transaction`…）与 `refId` |
 | GET | `/api/attachments/upload-token` | 签发直传指令。必传 `filename`，`contentType` 可省（由网盘推断） |
 | POST | `/api/attachments/bind` | 直传成功后登记元数据（`AttachmentBindIn`），不收文件内容 |
+| POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`cloudreve` 转发网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:88`） |
+| POST | `/api/attachments/rebind` | **批量改绑**：把 `fromRefId` 下的附件全部改绑到 `toRefId`。新建流水时附件先挂在临时 `temp_xxx` 下，流水保存后调它归位到真实的 `tx.id`（`attachments.py:116`） |
 | GET | `/api/attachments/{id}/view` | **302** 跳转到预览地址。按**这条附件当初落库时的** `provider` 实例化 StorageProvider（不是当前配置）⇒ 切了存储商后老附件仍能打开 |
 | DELETE | `/api/attachments/{id}` | **软删除**（置 `deleted_at`）。⚠️ **不删网盘上的物理文件** —— 外部文件的清理要走专门任务，第一期不实现 |
 | PUT | `/api/attachments/storage-config` | 保存云存储配置到 `config.yaml`，**当前进程不跟着换**（重启后生效，与 `PUT /api/db/driver` 同一模式）。`password` 传空串 = 清空、省略 = 不动 |
@@ -380,7 +382,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/attachments/drive/files` | 列目录。`uri` 省略则从 `cloudreve://my/` 列起；`page` ≥1、`pageSize` 1–200（默认 50） |
+| GET | `/api/attachments/drive/files` | 列目录。`uri` 省略则从 `cloudreve://my/` 列起；**`page` 从 0 起**（Cloudreve v4 约定，`Query(0, ge=0)`）、`pageSize` 1–200（默认 50）。⚠️ 响应体是 **`data.files`**，不是 `objects` |
 | POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 刻意是**同步函数**（不是 `async def`）：整条链路无 `await`，写成 `async def` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，期间云盘页所有请求（列目录、切视图）全部排队。文件**不进内存**：只把 `UploadFile.file` 与字节数交给 Provider，由它按 32MB 阈值决定「单次 PUT」还是「分片上传」 |
 | POST | `/api/attachments/drive/download-url` | 取临时下载 / 预览链接：`{"uris": ["cloudreve://my/文件.pdf", ...]}` |
 | POST | `/api/attachments/drive/rename` | 重命名文件 / 目录：`{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}` |
