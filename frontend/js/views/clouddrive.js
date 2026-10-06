@@ -160,17 +160,45 @@ export function renderClouddrive(view) {
           </table>
         ` : ''}
       </div>
-    </div>
-    ${uploadTasks.length > 0 && !uploadPanelClosed ? uploadPanelHTML() : ''}`;
+    </div>`;
+  /* ⚠️ 上传浮窗**绝不在这里拼进 `#view`**。
+     `render()` 每次都会先把 `#view` 清成「加载中…」再重绘，而进度回调原先每次都
+     调 `requestRender()`，于是浮窗刚画出来就被下一次重渲染抹掉 —— 实测上传一个 8MB
+     文件：整页重渲染 32 次、浮窗有 19 次是「正显示着被清掉」、可见率只有 4~6 成，
+     剩下的时间屏幕上只有「加载中…」。
+     浮窗改挂 body（`#drive-upload-dock`）、由 `renderUploadDock()` 命令式维护，
+     就与 `#view` 的重绘彻底解耦了。 */
 }
 
-function uploadPanelHTML() {
+/** 上传浮窗的宿主容器：全局唯一、挂在 body 上，不参与 `#view` 的任何一次重绘。 */
+function uploadDock() {
+  let dock = document.getElementById('drive-upload-dock');
+  if (!dock) {
+    dock = document.createElement('div');
+    dock.id = 'drive-upload-dock';
+    document.body.appendChild(dock);
+  }
+  return dock;
+}
+
+/** 汇总文案。标题栏重画与进度补丁共用同一份判据，避免两处各写一遍。 */
+function uploadSummary() {
   const active = uploadTasks.filter(t => t.status === 'uploading').length;
   const done = uploadTasks.filter(t => t.status === 'done').length;
-  const total = uploadTasks.length;
-  const summary = active > 0 ? `上传中 ${done}/${total}` : `完成 ${done}/${total}`;
+  const failed = uploadTasks.filter(t => t.status === 'error').length;
+  if (active > 0) return `上传中 ${done}/${uploadTasks.length}`;
+  /* 失败数必须进标题：面板被折叠时标题是用户唯一能看到的信息，
+     只写「完成 0/1」会让人以为一切正常。 */
+  if (failed > 0) return `失败 ${failed} · 完成 ${done}/${uploadTasks.length}`;
+  return `完成 ${done}/${uploadTasks.length}`;
+}
+
+/** 重画浮窗。只在「任务增删 / 状态变化 / 折叠 / 关闭」时调用，**不在进度回调里调用**。 */
+function renderUploadDock() {
+  const dock = uploadDock();
+  if (uploadTasks.length === 0 || uploadPanelClosed) { dock.innerHTML = ''; return; }
   const tasks = uploadTasks.map(t => `
-    <div class="upload-task ${t.status}">
+    <div class="upload-task ${t.status}" data-task-id="${t.id}">
       <span class="ut-icon">${t.status === 'done' ? '✓' : t.status === 'error' ? '✕' : t.status === 'cancelled' ? '⊘' : '⏳'}</span>
       <span class="ut-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
       <span class="ut-size">${fmtBytes(t.size)}</span>
@@ -179,16 +207,39 @@ function uploadPanelHTML() {
       </div>
       <span class="ut-percent">${t.status === 'uploading' ? t.percent + '%' : t.status === 'done' ? '完成' : t.status === 'error' ? '失败' : t.status === 'cancelled' ? '已取消' : ''}</span>
       ${t.status === 'uploading' ? `<button class="ut-cancel" data-act="drive-upload-cancel" data-id="${t.id}">取消</button>` : ''}
-    </div>`).join('');
-  return `
+    </div>${t.status === 'error' && t.error ? `
+    <div class="ut-error">${escapeHtml(t.error)}</div>` : ''}`).join('');
+  dock.innerHTML = `
     <div class="drive-upload-panel ${uploadPanelCollapsed ? 'collapsed' : ''}">
       <div class="dup-header">
-        <span class="dup-title">${summary}</span>
+        <span class="dup-title">${uploadSummary()}</span>
         <button class="dup-btn" data-act="drive-upload-toggle" title="${uploadPanelCollapsed ? '展开' : '折叠'}">${uploadPanelCollapsed ? '▲' : '▼'}</button>
         <button class="dup-btn" data-act="drive-upload-close" title="关闭">×</button>
       </div>
       ${!uploadPanelCollapsed ? `<div class="dup-body">${tasks}</div>` : ''}
     </div>`;
+}
+
+/**
+ * 进度回调专用：**只改那一个百分比节点**。
+ *
+ * 这里从前是 `requestRender()` —— 一次进度事件 = 一次整页重渲染 = 一次 `driveList`
+ * 网络往返（实测上传 8MB 打出 33 次列表请求）。现在退化成两次 `style/textContent`
+ * 赋值，DOM 不重建、文件列表不重取、`#view` 不闪「加载中」。
+ *
+ * 找不到节点（浮窗已被折叠/关闭，或还没画）时退回整窗重画一次 —— 但那时也不可能
+ * 还在高频回调里，所以不会退化成风暴。
+ */
+function patchUploadProgress(taskId) {
+  const t = uploadTasks.find(x => x.id === taskId);
+  const el = document.querySelector(`#drive-upload-dock .upload-task[data-task-id="${taskId}"]`);
+  if (!t || !el) { renderUploadDock(); return; }
+  const bar = el.querySelector('.ut-progress-bar');
+  if (bar) bar.style.width = t.percent + '%';
+  const pct = el.querySelector('.ut-percent');
+  if (pct) pct.textContent = t.status === 'uploading' ? t.percent + '%' : '';
+  const title = document.querySelector('#drive-upload-dock .dup-title');
+  if (title) title.textContent = uploadSummary();
 }
 
 /* ---------- 数据加载 ---------- */
@@ -205,7 +256,7 @@ export async function loadClouddrive() {
   }
   loading = true;
   try {
-    const r = await API.driveList(currentUri, 1, 100);
+    const r = await API.driveList(currentUri, 0, 100);
     if (r.ok) {
       fileList = r.data;
     } else {
@@ -305,24 +356,23 @@ export async function handleDriveAction(act, id) {
 
   if (a === 'drive-upload-toggle') {
     uploadPanelCollapsed = !uploadPanelCollapsed;
-    await requestRender();
+    renderUploadDock();
     return;
   }
 
   if (a === 'drive-upload-close') {
     uploadPanelClosed = true;
-    await requestRender();
+    renderUploadDock();
     return;
   }
 
   if (a === 'drive-upload-cancel') {
     const id = act.dataset.id;
     const t = uploadTasks.find(x => x.id === id);
-    if (t) {
-      t.status = 'cancelled';
-      if (t.controller) t.controller.abort();
-      await requestRender();
-    }
+    if (!t) { renderUploadDock(); return; }   // 找不到就重画一次对齐，别静默什么都不做
+    t.status = 'cancelled';
+    if (t.controller) t.controller.abort();
+    renderUploadDock();
     return;
   }
 
@@ -333,46 +383,60 @@ export async function handleDriveAction(act, id) {
     input.value = '';
     uploadPanelClosed = false;
     uploadPanelCollapsed = false;
-    for (const file of files) {
-      uploadTasks.push({
+    /* 建任务时就把「文件 ↔ 任务」配成对。原来按
+       `uploadTasks[uploadTasks.length - files.length + i]` 反查下标，
+       只要中间有任何一次写队列的操作就会错位。 */
+    const batch = files.map(file => {
+      const task = {
         id: 'up_' + Math.random().toString(36).slice(2, 10),
         name: file.name, size: file.size,
         percent: 0, status: 'uploading',
         controller: new AbortController(),
-      });
-    }
-    await requestRender();
-    for (let i = 0; i < files.length; i++) {
-      const task = uploadTasks[uploadTasks.length - files.length + i];
-      if (task.status !== 'uploading') continue;
+      };
+      uploadTasks.push(task);
+      return { file, task };
+    });
+    renderUploadDock();
+    for (const { file, task } of batch) {
+      if (task.status !== 'uploading') continue;   // 排队期间已被取消
       try {
-        const r = await API.driveUpload(currentUri, files[i], {
+        const r = await API.driveUpload(currentUri, file, {
+          /* 进度回调**只打补丁**，绝不 requestRender()：
+             后者会让 render() 把 #view 清成「加载中…」并重取一次文件列表。 */
           onProgress: (loaded, total) => {
             task.percent = total > 0 ? Math.round(loaded / total * 100) : 0;
-            requestRender();
+            patchUploadProgress(task.id);
           },
           signal: task.controller.signal,
         });
         if (r.ok) {
           task.status = 'done'; task.percent = 100;
         } else {
-          task.status = 'error'; task.error = r.error;
-          toast(`「${task.name}」上传失败：${r.error || '未知错误'}`, 'error');
+          task.status = 'error'; task.error = r.error || '未知错误';
+          /* 失败要把面板打开：原因会挂在任务下方（toast 2.6 秒就没了，
+             后端对「413 / 超时」这类给的是一整段可操作说明，读不完）。 */
+          uploadPanelClosed = false;
+          toast(`「${task.name}」上传失败：${task.error}`, 'error');
         }
       } catch (err) {
         if (err.name === 'AbortError') {
           task.status = 'cancelled';
         } else {
           task.status = 'error'; task.error = String(err);
+          uploadPanelClosed = false;
           toast(`「${task.name}」上传失败`, 'error');
         }
       }
-      await requestRender();
+      renderUploadDock();          // 状态变了才重画（图标/按钮/颜色都要换）
     }
-    if (uploadTasks.every(t => t.status === 'done' || t.status === 'cancelled' || t.status === 'error')) {
-      setTimeout(() => { uploadTasks = []; requestRender(); }, 2000);
+    /* ⚠️ 只在**没有失败**时才自动清空队列。
+       原先的条件含 `error`，于是「传一个大文件失败 → 2 秒后面板连原因一起消失」，
+       用户能看到的最多是一闪而过的 toast，回头想看看是哪个文件、为什么失败都没了。
+       失败项留到用户自己点关闭为止。 */
+    if (uploadTasks.every(t => t.status === 'done' || t.status === 'cancelled')) {
+      setTimeout(() => { uploadTasks = []; renderUploadDock(); }, 2000);
     }
-    await loadClouddrive();
+    /* 上传期间一次都不刷列表，全部结束才刷一次（requestRender 内部会重新取数） */
     await requestRender();
     return;
   }

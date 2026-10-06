@@ -1177,7 +1177,8 @@ async def run(args) -> None:
             # `html{color-scheme}` 曾写成 `light dark`：宿主系统开暗色偏好时，浏览器
             # 会把**没写 `.input` class 的裸 input** 渲染成黑底，而文字是 `color:inherit`
             # 继承来的深色 ⇒ 浅色主题下「黑底 + 深色字」，一个字也看不清
-            # （踩过的实例：设置页 Cloudreve 端点 / 邮箱 / 密码三个框）。
+            # （踩过的实例：设置页 Cloudreve 端点 / 邮箱 / 密码三个框；
+            #   2026-10-05 又加了第 4 个「默认存储路径」，断言当时没跟着改 —— 见下）。
             # 这里显式把宿主偏好设成 dark 来复现那个条件，再读**计算样式**。
             await cdp.cmd("Page.navigate", {"url": "about:blank"})
             await asyncio.sleep(0.5)
@@ -1195,8 +1196,8 @@ async def run(args) -> None:
                 "          bg: cs.backgroundColor,"
                 "          luma: Math.round(0.2126*n[0] + 0.7152*n[1] + 0.0722*n[2])};"
                 "})())"))
-            check("Cloudreve 三个输入框都带 .input（裸 input 会跟系统偏好变黑）",
-                  _fx.get("inputs") == 3, f"实际 {_fx.get('inputs')} 个")
+            check("Cloudreve 四个输入框都带 .input（裸 input 会跟系统偏好变黑）",
+                  _fx.get("inputs") == 4, f"实际 {_fx.get('inputs')} 个")
             check("系统偏好=dark 且页面为浅色主题时，输入框仍是浅色底",
                   _fx.get("theme") == "light" and (_fx.get("luma") or 0) >= 150,
                   f"theme={_fx.get('theme')} bg={_fx.get('bg')} luma={_fx.get('luma')}")

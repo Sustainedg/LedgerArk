@@ -100,7 +100,7 @@ export function mountSetStorage(body) {
   const isCloudreve = stEngine === 'cloudreve';
   const engineLabel = e => e === 'cloudreve' ? 'Cloudreve 网盘' : '本地存储';
 
-  /* ⚠️ 下面 Cloudreve 那三个 input 必须带 `class="input"`：
+  /* ⚠️ 下面 Cloudreve 那四个 input 必须带 `class="input"`：
      裸 input 不会继承面板配色（`.input` 才带 background/color），
      而系统开了暗色偏好时浏览器会把裸 input 渲染成**黑底**，
      页面是浅色主题时就是「黑底 + 深色字」，一个字也看不清。

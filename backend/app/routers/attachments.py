@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from fastapi.responses import RedirectResponse
 
@@ -212,7 +214,7 @@ def test_storage_connection(payload: StorageTestIn, _user: User = Depends(get_cu
 def drive_list_files(
     _user: User = Depends(get_current_user),
     uri: str | None = Query(None, max_length=512, description="目录 URI（省略=默认存储路径）"),
-    page: int = Query(1, ge=1, description="页码"),
+    page: int = Query(0, ge=0, description="页码（**0 起**，Cloudreve v4 约定）"),
     page_size: int = Query(50, ge=1, le=200, alias="pageSize", description="每页条数"),
 ) -> dict:
     """列出 Cloudreve 目录下的文件和子目录。"""
@@ -226,23 +228,37 @@ def drive_list_files(
 
 
 @router.post("/drive/upload", summary="上传文件到 Cloudreve")
-async def drive_upload_file(
+def drive_upload_file(
     _user: User = Depends(get_current_user),
     file: UploadFile = File(..., description="要上传的文件"),
     uri: str | None = Query(None, max_length=512, description="目标目录 URI（省略=默认存储路径）"),
 ) -> dict:
     """上传文件到 Cloudreve 指定目录。
 
+    ⚠️ 刻意是**同步**函数（不是 ``async def``）：整条上传链路无 ``await``，
+    写成 ``async def`` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，
+    期间云盘页所有请求（列目录、切换视图）全部排队。交线程池则不卡。
+
     文件流经后端中转（管理工具场景，非附件存储）。
     ``uri`` 是目标**目录** URI，文件名从上传文件名取，自动拼接。
+
+    文件**不读进内存**：只把 ``UploadFile`` 的底层流与字节数交给 Provider，
+    由它按大小决定「单次 PUT」还是「分片上传」（见
+    ``CloudreveProvider.CHUNK_THRESHOLD``）—— 分片时逐片读，几百 MB 的文件
+    也只有一片驻留内存。
     """
     if uri is None:
         uri = settings.storage_cloudreve_base_uri
     provider = CloudreveProvider()
     target_uri = uri.rstrip("/") + "/" + (file.filename or "unnamed")
-    content = await file.read()
+    stream = file.file
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(0)
     try:
-        data = provider.upload_file(target_uri, content, file.content_type or "application/octet-stream")
+        data = provider.upload_file(
+            target_uri, stream, file.content_type or "application/octet-stream", size=size,
+        )
         return {"ok": True, "data": data}
     except Exception as exc:                     # noqa: BLE001
         return {"ok": False, "error": str(exc), "data": None}

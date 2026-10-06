@@ -600,7 +600,13 @@
   .modal-b{padding:20px 22px}
   .modal-f{padding:14px 22px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;background:var(--panel-2)}
 
-  #toast{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:8px;z-index:80}
+  /* ⚠️ `width:fit-content` + `max-width` 缺一不可：
+     `position:fixed` 的 flex 列在 `width:auto` 时会被**拉伸到占满视口**，
+     实测 1280 宽的窗口里连「上传完成」这种 8 字提示都是一条 1258px 的横杠，
+     而不是右下角小卡片；长报错（如上传 413 的说明）更会横贯整屏。
+     `fit-content` 让它收缩到内容宽，`max-width` 保证长文案换行而不是撑破。 */
+  #toast{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;z-index:80;
+    width:fit-content;max-width:min(420px,calc(100vw - 44px))}
   .toast{
     background:var(--glass-bg);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
     border:1px solid var(--border);border-left:3px solid var(--accent);
@@ -2057,26 +2063,32 @@ html.boot-auth #boot{
   display: flex;
   gap: 4px;
 }
-/* 云盘上传浮动窗口 */
+/* 云盘上传浮动窗口
+   ⚠️ 只用本文件 `:root` 里**真实定义过**的变量。原先写的是 `--bg-soft` / `--primary`
+   / `--success` / `--danger`，这四个全项目从未定义 ⇒ 全部落到 fallback 的浅色上：
+   深色主题下面板底是 `#0c0f17`、标题栏与任务行却是近白 `#f8f8f8`，而文字继承
+   `--text`（近白 `#e7eaf5`）—— 实测「白底白字」，标题和文件名直接看不见。
+   语义对应：底 → --panel / --panel-2，进度条 → --accent，完成 → --inc，失败 → --exp。 */
 .drive-upload-panel {
   position: fixed; bottom: 20px; right: 20px; z-index: 1000;
   width: 400px; max-height: 360px;
-  background: var(--bg, #fff); border: 1px solid var(--border, #ddd);
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.15);
   display: flex; flex-direction: column; overflow: hidden;
 }
 .drive-upload-panel .dup-header {
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; border-bottom: 1px solid var(--border, #eee);
-  background: var(--bg-soft, #f8f8f8); cursor: default;
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+  background: var(--panel-2); cursor: default;
 }
-.drive-upload-panel .dup-title { flex: 1; font-size: 13px; font-weight: 600; }
+.drive-upload-panel .dup-title { flex: 1; font-size: 13px; font-weight: 600; color: var(--text); }
 .drive-upload-panel .dup-btn {
   border: none; background: none; cursor: pointer; font-size: 14px;
-  width: 22px; height: 22px; border-radius: 4px; color: var(--muted, #999);
+  width: 22px; height: 22px; border-radius: 4px; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center;
 }
-.drive-upload-panel .dup-btn:hover { background: var(--border, #e0e0e0); color: var(--text, #333); }
+.drive-upload-panel .dup-btn:hover { background: var(--border); color: var(--text); }
 .drive-upload-panel .dup-body {
   flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px;
 }
@@ -2084,33 +2096,41 @@ html.boot-auth #boot{
 .drive-upload-panel.collapsed { max-height: none; }
 .upload-task {
   display: flex; align-items: center; gap: 8px;
-  padding: 6px 8px; border: 1px solid var(--border, #ddd); border-radius: 6px;
-  font-size: 13px; background: var(--bg-soft, #f8f8f8);
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+  font-size: 13px; background: var(--panel-2); color: var(--text);
 }
 .upload-task .ut-icon { font-size: 14px; flex-shrink: 0; }
 .upload-task .ut-name {
   flex-shrink: 1; min-width: 0; max-width: 160px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.upload-task .ut-size { color: var(--muted, #999); font-size: 11px; flex-shrink: 0; }
+.upload-task .ut-size { color: var(--muted); font-size: 11px; flex-shrink: 0; }
 .upload-task .ut-progress-wrap {
-  flex: 1; height: 6px; background: var(--border, #e0e0e0); border-radius: 3px; overflow: hidden;
+  flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;
 }
 .upload-task .ut-progress-bar {
-  height: 100%; background: var(--primary, #2c7be5); border-radius: 3px;
+  height: 100%; background: var(--accent); border-radius: 3px;
   transition: width 0.2s ease;
 }
-.upload-task .ut-percent { font-size: 11px; color: var(--muted, #999); width: 42px; text-align: right; flex-shrink: 0; }
+.upload-task .ut-percent { font-size: 11px; color: var(--muted); width: 42px; text-align: right; flex-shrink: 0; }
 .upload-task .ut-cancel {
-  border: none; background: none; color: var(--danger, #f56c6c); cursor: pointer;
+  border: none; background: none; color: var(--exp); cursor: pointer;
   font-size: 12px; padding: 2px 6px; border-radius: 4px; flex-shrink: 0;
 }
-.upload-task .ut-cancel:hover { background: rgba(245,108,108,0.1); }
-.upload-task.done .ut-progress-bar { background: var(--success, #67c23a); }
-.upload-task.error .ut-progress-bar { background: var(--danger, #f56c6c); }
-.upload-task.error { border-color: var(--danger, #f56c6c); }
+.upload-task .ut-cancel:hover { background: var(--exp-soft); }
+.upload-task.done .ut-progress-bar { background: var(--inc); }
+.upload-task.error .ut-progress-bar { background: var(--exp); }
+.upload-task.error { border-color: var(--exp); }
 .upload-task.cancelled { opacity: 0.6; }
-.upload-task.cancelled .ut-progress-bar { background: var(--muted, #999); }
+.upload-task.cancelled .ut-progress-bar { background: var(--muted); }
+/* 失败原因：由后端原文透出，可能是一整段可操作说明（如 413 该改哪个 nginx 项），
+   所以必须允许换行、给足行高 —— 压成一行省略号等于没给。 */
+.ut-error {
+  margin: -2px 0 2px 22px; padding: 6px 8px;
+  font-size: 11px; line-height: 1.6; color: var(--exp);
+  background: var(--exp-soft);
+  border-radius: 6px; word-break: break-word;
+}
 /* 附件区（记一笔弹窗 / 流水详情） */
 .attachment-area { display: flex; flex-direction: column; gap: 8px; }
 .attachment-list { display: flex; flex-wrap: wrap; gap: 8px; }
