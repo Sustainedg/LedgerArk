@@ -160,6 +160,26 @@ export const API = (() => {
     driveDelete: (uris) => request('DELETE', '/api/attachments/drive/files', { uris }),
     driveRename: (uri, newName) => post('/api/attachments/drive/rename', { uri, newName }),
     driveMkdir: (uri) => post('/api/attachments/drive/mkdir', { uri }),
+    /* WebDAV 文件查看：后端流式代理（fetch + blob + createObjectURL）。
+       WebDAV 文件 URL 需凭据，不能像 Cloudreve 那样 window.open 临时链接。
+       返回 {ok, url, error}，url 是 blob URL，调用方 window.open(url)。 */
+    driveStreamView: async (uri) => {
+      try {
+        const resp = await fetch(BASE + '/api/attachments/drive/stream?uri=' + encodeURIComponent(uri), {
+          headers: { 'Authorization': 'Bearer ' + getToken() },
+        });
+        if (!resp.ok) {
+          const text = await resp.text();
+          let detail = text;
+          try { detail = JSON.parse(text).detail || text; } catch {}
+          return { ok: false, error: detail };
+        }
+        const blob = await resp.blob();
+        return { ok: true, url: URL.createObjectURL(blob) };
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
+    },
     /* 附件核心：上传（后端中转）/ 列表 / 删除 / 预览 URL。
        上传走 multipart/form-data，后端按 storage.engine 分派落盘或转发 Cloudreve。
        refType+refId 是多态关联，如 ('transaction', 't_xxx') 绑定到某笔流水。 */

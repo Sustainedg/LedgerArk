@@ -38,26 +38,39 @@ async function ensureStorageInfo() {
   setDBINFO(await API.dbInfo());
 }
 
-function isCloudreveEnabled() {
+function isCloudStorageEnabled() {
   const st = (DBINFO && DBINFO.storage) || {};
-  return (st.engine || 'local') === 'cloudreve' || (st.runningEngine || 'local') === 'cloudreve';
+  const engine = st.engine || 'local';
+  return engine === 'cloudreve' || engine === 'webdav';
+}
+
+function currentEngine() {
+  const st = (DBINFO && DBINFO.storage) || {};
+  return st.engine || 'local';
+}
+
+/** 当前引擎的根 URI 前缀（cloudreve: ``cloudreve://my/`` / webdav: ``webdav://``）。 */
+function driveBase() {
+  return currentEngine() === 'webdav' ? 'webdav://' : 'cloudreve://my/';
 }
 
 function uriToPath(uri) {
-  const base = 'cloudreve://my/';
+  const base = driveBase();
   if (uri === base) return '/';
   return decodeURIComponent(uri.slice(base.length));
 }
 
 function pathToUri(path) {
-  return 'cloudreve://my/' + path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + (path.endsWith('/') ? '' : '');
+  const base = driveBase();
+  return base + path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + (path.endsWith('/') ? '' : '');
 }
 
 function breadcrumbHTML() {
+  const base = driveBase();
   const path = uriToPath(currentUri);
   const parts = path.split('/').filter(Boolean);
-  let html = `<span class="crumb-item" data-act="drive-open" data-uri="cloudreve://my/">根目录</span>`;
-  let acc = 'cloudreve://my/';
+  let html = `<span class="crumb-item" data-act="drive-open" data-uri="${base}">根目录</span>`;
+  let acc = base;
   for (let i = 0; i < parts.length; i++) {
     acc += encodeURIComponent(parts[i]) + '/';
     html += `<span class="crumb-sep">/</span><span class="crumb-item" data-act="drive-open" data-uri="${escapeHtml(acc)}">${escapeHtml(parts[i])}</span>`;
@@ -107,12 +120,10 @@ function fileRowHTML(f) {
 export function renderClouddrive(view) {
   const st = (DBINFO && DBINFO.storage) || {};
   const engine = st.engine || 'local';
-  if (engine !== 'cloudreve') {
-    const hint = engine === 'webdav'
-      ? 'WebDAV 存储不支持云盘管理页。WebDAV 附件请从「记一笔」弹窗上传，预览走后端流式代理。'
-      : engine === 'local'
-        ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 存储与数据」配置 Cloudreve 或 WebDAV 并切换引擎。'
-        : '云盘管理页仅支持 Cloudreve 引擎。';
+  if (engine !== 'cloudreve' && engine !== 'webdav') {
+    const hint = engine === 'local'
+      ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 存储与数据」配置 Cloudreve 或 WebDAV 并切换引擎。'
+      : `云盘管理页不支持当前引擎：${engine}。`;
     view.innerHTML = `
       <div class="card">
         <div class="card-h"><h3>云存储</h3></div>
@@ -250,12 +261,19 @@ function patchUploadProgress(taskId) {
 export async function loadClouddrive() {
   // 必须**先**把引擎信息拿到再判断，否则刷新后直接进本页会被误判成「未启用」
   await ensureStorageInfo();
-  if (!isCloudreveEnabled()) { fileList = null; return; }
-  // 首次进入：用配置的默认存储路径（baseUri）作为初始目录，
-  // 而非硬编码根目录。后续用户在面包屑里导航后不再覆盖。
+  if (!isCloudStorageEnabled()) { fileList = null; return; }
+  // 首次进入：用配置的默认存储路径作为初始目录，而非硬编码根目录。
+  // 后续用户在面包屑里导航后不再覆盖。
   if (!currentUriInitialized) {
-    const cr = ((DBINFO && DBINFO.storage) || {}).cloudreve || {};
-    currentUri = cr.baseUri || 'cloudreve://my/';
+    const st = (DBINFO && DBINFO.storage) || {};
+    if (st.engine === 'webdav') {
+      const base = (st.webdav && st.webdav.basePath) || '';
+      const clean = base.replace(/^\/+|\/+$/g, '').trim();
+      currentUri = clean ? `webdav://${clean}/` : 'webdav://';
+    } else {
+      const cr = st.cloudreve || {};
+      currentUri = cr.baseUri || 'cloudreve://my/';
+    }
     currentUriInitialized = true;
   }
   loading = true;
@@ -298,7 +316,16 @@ export async function handleDriveAction(act, id) {
     try {
       const r = await API.driveDownloadUrl([uri]);
       if (r.ok && Array.isArray(r.data) && r.data[0]) {
-        window.open(r.data[0].url, '_blank');
+        const item = r.data[0];
+        /* WebDAV 无临时签名链接，改走后端流式代理（fetch + blob + createObjectURL）。
+           Cloudreve 拿到临时链接直接 window.open。 */
+        if (item.stream) {
+          const r2 = await API.driveStreamView(item.uri);
+          if (!r2.ok) { toast(r2.error || '打开失败', 'error'); return; }
+          window.open(r2.url, '_blank');
+        } else {
+          window.open(item.url, '_blank');
+        }
       } else {
         toast(r.error || '获取下载链接失败', 'error');
       }

@@ -27,7 +27,7 @@ from ..db.models import User
 from ..repositories.repos import Repositories
 from ..schemas import AttachmentBindIn, StorageConfigIn, StorageTestIn
 from ..services import attachments as attachments_service
-from ..services.storage_providers import CloudreveProvider, get_storage_provider
+from ..services.storage_providers import get_storage_provider
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
@@ -221,31 +221,46 @@ def test_storage_connection(payload: StorageTestIn, _user: User = Depends(get_cu
 # ==================================================================
 # 与上面的附件接口不同：这里是**管理工具**，文件流经过后端中转。
 # 红线 1（文件流不经后端）仅约束附件存储场景；云盘管理页面需要后端
-# 持有 Cloudreve token，前端无法直传，故放宽限制。
-@router.get("/drive/files", summary="列出 Cloudreve 目录下的文件")
+# 持有存储凭据（Cloudreve token / WebDAV Basic Auth），前端无法直传，故放宽限制。
+#
+# 按 ``storage.engine`` 分派到对应 Provider（cloudreve / webdav），
+# 两者实现同一套 ``list_files`` / ``upload_file`` / ``delete_files`` /
+# ``rename_file`` / ``create_directory`` 接口，路由层透传 URI 即可。
+def _default_drive_uri() -> str:
+    """按当前引擎返回默认目录 URI（省略 uri 时的 fallback）。"""
+    engine = settings.storage_engine
+    if engine == "cloudreve":
+        return settings.storage_cloudreve_base_uri
+    if engine == "webdav":
+        base = settings.storage_webdav_base_path.strip("/").strip()
+        return f"webdav://{base}/" if base else "webdav://"
+    return ""
+
+
+@router.get("/drive/files", summary="列出目录下的文件（按 engine 分派）")
 def drive_list_files(
     _user: User = Depends(get_current_user),
     uri: str | None = Query(None, max_length=512, description="目录 URI（省略=默认存储路径）"),
     page: int = Query(0, ge=0, description="页码（**0 起**，Cloudreve v4 约定）"),
     page_size: int = Query(50, ge=1, le=200, alias="pageSize", description="每页条数"),
 ) -> dict:
-    """列出 Cloudreve 目录下的文件和子目录。"""
+    """列出目录下的文件和子目录（Cloudreve / WebDAV）。"""
     if uri is None:
-        uri = settings.storage_cloudreve_base_uri
-    provider = CloudreveProvider()
+        uri = _default_drive_uri()
+    provider = get_storage_provider()
     try:
         return {"ok": True, "data": provider.list_files(uri, page, page_size)}
     except Exception as exc:                     # noqa: BLE001
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/upload", summary="上传文件到 Cloudreve")
+@router.post("/drive/upload", summary="上传文件到云盘（按 engine 分派）")
 def drive_upload_file(
     _user: User = Depends(get_current_user),
     file: UploadFile = File(..., description="要上传的文件"),
     uri: str | None = Query(None, max_length=512, description="目标目录 URI（省略=默认存储路径）"),
 ) -> dict:
-    """上传文件到 Cloudreve 指定目录。
+    """上传文件到指定目录（Cloudreve / WebDAV）。
 
     ⚠️ 刻意是**同步**函数（不是 ``async def``）：整条上传链路无 ``await``，
     写成 ``async def`` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，
@@ -255,13 +270,11 @@ def drive_upload_file(
     ``uri`` 是目标**目录** URI，文件名从上传文件名取，自动拼接。
 
     文件**不读进内存**：只把 ``UploadFile`` 的底层流与字节数交给 Provider，
-    由它按大小决定「单次 PUT」还是「分片上传」（见
-    ``CloudreveProvider.CHUNK_THRESHOLD``）—— 分片时逐片读，几百 MB 的文件
-    也只有一片驻留内存。
+    由它按大小决定「单次 PUT」还是「分片上传」（Cloudreve）或直接 PUT（WebDAV）。
     """
     if uri is None:
-        uri = settings.storage_cloudreve_base_uri
-    provider = CloudreveProvider()
+        uri = _default_drive_uri()
+    provider = get_storage_provider()
     target_uri = uri.rstrip("/") + "/" + (file.filename or "unnamed")
     stream = file.file
     stream.seek(0, os.SEEK_END)
@@ -276,13 +289,18 @@ def drive_upload_file(
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/download-url", summary="获取文件下载链接")
+@router.post("/drive/download-url", summary="获取文件下载链接（按 engine 分派）")
 def drive_download_url(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """获取一个或多个文件的临时下载 / 预览链接。
 
-    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``
+    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``（Cloudreve）
+    或 ``{"uris": ["webdav://文件.pdf", ...]}``（WebDAV）。
+
+    - Cloudreve：返回临时签名链接，前端 ``window.open`` 打开。
+    - WebDAV：返回 ``{"url": null, "stream": true, "uri": ...}``，前端
+      改走 ``GET /api/attachments/drive/stream?uri=...`` 流式代理。
     """
-    provider = CloudreveProvider()
+    provider = get_storage_provider()
     uris = payload.get("uris") or []
     if not uris:
         return {"ok": False, "error": "uris 不能为空", "data": None}
@@ -293,13 +311,34 @@ def drive_download_url(_user: User = Depends(get_current_user), payload: dict = 
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.delete("/drive/files", summary="删除 Cloudreve 文件")
+@router.get("/drive/stream", summary="流式查看 / 下载文件（WebDAV 专用）")
+def drive_stream_file(
+    _user: User = Depends(get_current_user),
+    uri: str = Query(..., max_length=512, description="文件 URI"),
+) -> Response:
+    """流式代理文件内容（WebDAV 文件 URL 需凭据，不能直接 302 给浏览器）。
+
+    Cloudreve 走 ``/drive/download-url`` 拿临时链接后 ``window.open``，
+    本端点仅 WebDAV 使用：后端用凭据拉取文件流再返回浏览器，不暴露凭据。
+    """
+    provider = get_storage_provider()
+    if provider.name != "webdav":
+        return {"ok": False, "error": f"/drive/stream 仅支持 WebDAV，当前引擎：{provider.name}"}
+    try:
+        iterator, content_type = provider.stream_by_uri(uri)
+        return StreamingResponse(iterator, media_type=content_type)
+    except Exception as exc:                     # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+
+
+@router.delete("/drive/files", summary="删除文件（按 engine 分派）")
 def drive_delete_files(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """删除一个或多个文件 / 目录。
 
-    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``
+    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``（Cloudreve）
+    或 ``{"uris": ["webdav://文件.pdf", ...]}``（WebDAV）。
     """
-    provider = CloudreveProvider()
+    provider = get_storage_provider()
     uris = payload.get("uris") or []
     if not uris:
         return {"ok": False, "error": "uris 不能为空", "data": None}
@@ -310,13 +349,13 @@ def drive_delete_files(_user: User = Depends(get_current_user), payload: dict = 
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/rename", summary="重命名 Cloudreve 文件")
+@router.post("/drive/rename", summary="重命名文件（按 engine 分派）")
 def drive_rename_file(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """重命名文件 / 目录。
 
-    请求体：``{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}``
+    请求体：``{"uri": "...", "newName": "新名.pdf"}``
     """
-    provider = CloudreveProvider()
+    provider = get_storage_provider()
     uri = payload.get("uri")
     new_name = payload.get("newName") or payload.get("new_name")
     if not uri or not new_name:
@@ -328,13 +367,13 @@ def drive_rename_file(_user: User = Depends(get_current_user), payload: dict = B
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/mkdir", summary="在 Cloudreve 创建文件夹")
+@router.post("/drive/mkdir", summary="创建文件夹（按 engine 分派）")
 def drive_mkdir(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """创建文件夹。
 
-    请求体：``{"uri": "cloudreve://my/新文件夹/"}``
+    请求体：``{"uri": "..."}``（URI 以 ``/`` 结尾表示目录）
     """
-    provider = CloudreveProvider()
+    provider = get_storage_provider()
     uri = payload.get("uri")
     if not uri:
         return {"ok": False, "error": "uri 不能为空", "data": None}

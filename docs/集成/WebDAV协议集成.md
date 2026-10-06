@@ -20,11 +20,12 @@ WebDAV 在 HTTP 基础上扩展了一组方法操作文件 / 目录：
 
 | 方法 | 用途 | LedgerArk 使用 |
 |------|------|----------------|
-| `PUT {url}/{path}` | 上传 / 覆盖文件（body = 裸二进制） | ✅ `store()` |
-| `GET {url}/{path}` | 下载文件 | ✅ `stream()` |
-| `DELETE {url}/{path}` | 删除文件 | （清理任务，第一期不实现） |
-| `MKCOL {url}/{path}/` | 创建目录 | （base_path 需预先存在） |
-| `PROPFIND {url}` | 列目录 / 探测（Depth: 0/1） | ✅ `test_connection()` |
+| `PUT {url}/{path}` | 上传 / 覆盖文件（body = 裸二进制） | ✅ `store()` / `upload_file()` |
+| `GET {url}/{path}` | 下载文件 | ✅ `stream()` / `stream_by_uri()` |
+| `DELETE {url}/{path}` | 删除文件 | ✅ `delete_files()` |
+| `MKCOL {url}/{path}/` | 创建目录 | ✅ `create_directory()` |
+| `PROPFIND {url}` | 列目录 / 探测（Depth: 0/1） | ✅ `list_files()` / `test_connection()` |
+| `MOVE {url}` | 重命名（Destination 头） | ✅ `rename_file()` |
 
 认证用 **HTTP Basic Auth**（`username` + `password`），由设置页配置，
 存 `config.yaml` 的 `storage.webdav` 子段。
@@ -140,20 +141,98 @@ return StreamingResponse(iterator, media_type=content_type)  # webdav
 - `storage-save`：同时保存引擎 + 两组配置（cloudreve + webdav），密码脱敏回显
 - `storage-toggle`：已删除（改用 select）
 
-## 5. 已知限制
+## 5. 云盘管理页（PROPFIND / MOVE / MKCOL / DELETE）
+
+WebDAV 与 Cloudreve 一样支持云盘管理页（列目录 / 上传 / 查看 / 重命名 / 删除 / 建文件夹），
+前端 `clouddrive.js` 按 `engine` 分派，后端路由层用 `get_storage_provider()` 实例化后透传 URI。
+
+### 5.1 URI 伪协议
+
+WebDAV 用 `webdav://` 伪协议标识目录 / 文件（与 Cloudreve 的 `cloudreve://my/` 对应）：
+
+| URI | 含义 |
+|-----|------|
+| `webdav://` | 根目录（base_url 本身） |
+| `webdav://附件/` | 附件目录 |
+| `webdav://附件/发票.pdf` | 文件 |
+
+后端 `_uri_to_rel_path` / `_rel_path_to_uri` 在伪协议与相对路径间转换，
+`_join_url` 再拼成完整 WebDAV URL。
+
+### 5.2 PROPFIND 列目录
+
+`PROPFIND {url} Depth:1` 请求返回 `207 Multi-Status` XML：
+
+```xml
+<D:multistatus xmlns:D="DAV:">
+  <D:response>
+    <D:href>/dav/附件/发票.pdf</D:href>
+    <D:propstat>
+      <D:prop>
+        <D:resourcetype/>                    <!-- 空表示文件 -->
+        <D:getcontentlength>12345</D:getcontentlength>
+        <D:getlastmodified>Tue, 07 Oct 2025 12:00:00 GMT</D:getlastmodified>
+      </D:prop>
+    </D:propstat>
+  </D:response>
+  ...
+</D:multistatus>
+```
+
+`_parse_propfind` 用 `xml.etree.ElementTree` 解析，跳过与请求目录自身相同的条目
+（PROPFIND Depth:1 会把目录自己也列出来），返回与 Cloudreve 同构的
+`{"objects": [{"name", "uri", "is_dir", "size", "updated_at"}, ...]}`。
+
+### 5.3 MOVE 重命名的中文路径编码
+
+`Destination` 头指向新路径的完整 URL。HTTP 头用 latin-1 编码，中文路径
+（如 `阿里云盘Open`）无法编码，会抛 `'latin-1' codec can't encode`。
+
+`_encode_url_path` 对 URL 的 path 部分做 percent-encoding（`quote(path, safe='/')`），
+只编码非 ASCII 字符，保留 `/` 分隔符。requests 对请求行 URL 会自动编码，
+但 headers 不会，故 Destination 头需手动调此方法。
+
+### 5.4 文件查看（流式代理）
+
+WebDAV 文件 URL 需凭据，不能像 Cloudreve 那样 `window.open` 临时签名链接。
+查看流程：
+
+1. 前端调 `driveDownloadUrl([uri])`，后端返回 `[{"url": null, "stream": true, "uri": ...}]`
+2. 前端检测到 `stream: true`，改调 `driveStreamView(uri)`
+3. `driveStreamView` 用 `fetch` 拿 blob + `URL.createObjectURL` + `window.open`
+4. 后端 `GET /api/attachments/drive/stream?uri=...` 调 `stream_by_uri()` 流式返回
+
+### 5.5 前端改动
+
+- `isCloudreveEnabled()` → `isCloudStorageEnabled()`：cloudreve 或 webdav 都返回 true
+- `driveBase()`：按引擎返回根 URI 前缀（`cloudreve://my/` / `webdav://`）
+- `uriToPath` / `pathToUri` / `breadcrumbHTML`：用 `driveBase()` 替代硬编码前缀
+- `renderClouddrive`：移除 webdav 的「不支持」提示，正常渲染云盘管理 UI
+- `loadClouddrive`：初始 uri 按引擎取配置的 base_path
+- `drive-view` 动作：检测 `stream: true` 走 `driveStreamView`，否则 `window.open`
+
+### 5.6 后端路由分派
+
+云盘管理端点（`/drive/files`、`/drive/upload`、`/drive/rename`、`/drive/mkdir`、
+`/drive/download-url`、`/drive/stream`）统一用 `get_storage_provider()` 实例化，
+按当前 `storage.engine` 分派到 CloudreveProvider 或 WebDAVProvider。
+两者实现同一套 `list_files` / `upload_file` / `delete_files` / `rename_file` /
+`create_directory` 接口，路由层透传 URI 即可。
+
+`_default_drive_uri()` 辅助函数按引擎返回默认目录 URI（省略 uri 参数时的 fallback）。
+
+## 6. 已知限制
 
 1. **无分片上传**：WebDAV PUT 是单请求，大文件受服务器 `client_max_body_size` 限制。
    个人记账附件场景文件小，可接受。若需支持大文件，后续可加分片（WebDAV 无标准分片协议，
    需走 LOCK + PUT 多版本或依赖服务器扩展）。
-2. **不自动建目录**：`base_path` 需预先在 WebDAV 服务器上创建。第一期不做 MKCOL
-   自动建目录（避免路径冲突的复杂处理）。
-3. **无云盘管理页**：WebDAV 暂只作为附件存储后端（store/stream/test_connection），
-   不支持列目录 / 重命名 / 删除等云盘管理操作。后续可扩展 PROPFIND / MOVE / DELETE。
-4. **流式代理占后端带宽**：预览/下载走后端中转，与方案 A 一致。个人记账场景可接受。
-5. **密码明文存 config.yaml**：与 Cloudreve 同。密码加密存储是独立需求（见
+2. **流式代理占后端带宽**：预览/下载走后端中转，与方案 A 一致。个人记账场景可接受。
+3. **文件查看用 blob**：`driveStreamView` 把整个文件读进内存转 blob URL，大文件有内存压力。
+   云盘管理页查看的文件一般较小（PDF / 图片），可接受。大文件可右键另存。
+4. **密码明文存 config.yaml**：与 Cloudreve 同。密码加密存储是独立需求（见
    `project-config-yaml-password-encryption.md`），不在本次范围。
 
-## 6. 关联文档
+## 7. 关联文档
 
 - [`docs/核心/记一笔附件功能设计.md`](../核心/记一笔附件功能设计.md) — 附件机制整体设计（方案 A 统一后端中转）
 - [`docs/核心/Cloudreve网盘API集成.md`](../核心/Cloudreve网盘API集成.md) — Cloudreve v4 API 集成（第一期）

@@ -22,8 +22,10 @@ import json
 import logging
 import re
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import BinaryIO, Iterator
+from urllib.parse import quote, unquote, urlparse
 
 import requests
 
@@ -932,6 +934,18 @@ class WebDAVProvider(StorageProvider):
             return self.base_url
         return f"{self.base_url}/{clean_path}"
 
+    @staticmethod
+    def _encode_url_path(url: str) -> str:
+        """对 URL 的 path 部分做 percent-encoding（非 ASCII 字符转 ``%XX``）。
+
+        HTTP 头用 latin-1 编码，中文路径不能直接放 ``Destination`` 头里
+        （会抛 ``'latin-1' codec can't encode``）。requests 对请求行 URL
+        会自动编码，但 headers 不会，故 MOVE 的 Destination 头需手动编码。
+        """
+        parsed = urlparse(url)
+        encoded_path = quote(parsed.path, safe="/")
+        return f"{parsed.scheme}://{parsed.netloc}{encoded_path}"
+
     def _auth(self) -> tuple[str, str] | None:
         """构造 Basic Auth 元组；未配置凭据时返回 None（匿名访问）。"""
         if self.username or self.password:
@@ -1063,6 +1077,320 @@ class WebDAVProvider(StorageProvider):
             return {"ok": False, "error": str(exc), "message": None}
         except Exception as exc:                     # noqa: BLE001
             return {"ok": False, "error": f"未知错误：{type(exc).__name__}: {exc}", "message": None}
+
+    # ==============================================================
+    # 云盘管理（PROPFIND / PUT / DELETE / MOVE / MKCOL）
+    # ==============================================================
+    #: ``webdav://`` 伪协议前缀，与 Cloudreve 的 ``cloudreve://my/`` 对应。
+    #: 前端用 URI 标识目录 / 文件，后端解析成相对路径再拼 base_url。
+    URI_SCHEME = "webdav://"
+
+    @classmethod
+    def _uri_to_rel_path(cls, uri: str) -> str:
+        """``webdav://附件/发票.pdf`` → ``附件/发票.pdf``（去伪协议前缀）。
+
+        空串 / 仅前缀 → 空串（根目录）。保留尾斜杠（目录标识）。
+        """
+        if not uri:
+            return ""
+        s = uri.strip()
+        if s.startswith(cls.URI_SCHEME):
+            s = s[len(cls.URI_SCHEME):]
+        return s
+
+    @classmethod
+    def _rel_path_to_uri(cls, path: str) -> str:
+        """``附件/发票.pdf`` → ``webdav://附件/发票.pdf``（加伪协议前缀）。"""
+        return f"{cls.URI_SCHEME}{path or ''}"
+
+    def _base_path_prefix(self) -> str:
+        """base_url 的 path 部分（如 ``https://host/dav`` → ``/dav``）。
+
+        PROPFIND 返回的 ``href`` 是服务器路径（如 ``/dav/附件/发票.pdf``），
+        去掉本前缀得到相对路径。无 path 时返回空串。
+        """
+        return urlparse(self.base_url).path.rstrip("/")
+
+    def _href_to_uri(self, href: str) -> str:
+        """把 PROPFIND 响应里的 ``href`` 转成 ``webdav://`` 伪协议 URI。
+
+        ``href`` 可能是绝对 URL（``https://host/dav/附件/发票.pdf``）或
+        服务器路径（``/dav/附件/发票.pdf``），统一去掉 base_url 的 path 前缀
+        得到相对路径，再转成伪协议 URI。URL 解码后返回。
+        """
+        if not href:
+            return self.URI_SCHEME
+        parsed = urlparse(href)
+        path = unquote(parsed.path) if parsed.scheme else unquote(href)
+        prefix = self._base_path_prefix()
+        if prefix and path.startswith(prefix):
+            path = path[len(prefix):]
+        rel = path.lstrip("/")
+        return self._rel_path_to_uri(rel)
+
+    # ---------- 列目录 ----------
+    #: PROPFIND 请求体：请求 ``resourcetype`` / ``getcontentlength`` /
+    #: ``getlastmodified`` / ``displayname`` 四个属性，够画一行文件列表。
+    PROPFIND_BODY = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<D:propfind xmlns:D="DAV:">'
+        '<D:prop>'
+        '<D:resourcetype/>'
+        '<D:getcontentlength/>'
+        '<D:getlastmodified/>'
+        '<D:displayname/>'
+        '</D:prop>'
+        '</D:propfind>'
+    )
+
+    def list_files(self, uri: str = "webdav://", page: int = 0,
+                   page_size: int = 50) -> dict:
+        """PROPFIND Depth:1 列目录，解析 207 Multi-Status XML。
+
+        返回与 :meth:`CloudreveProvider.list_files` 同构的
+        ``{"objects": [...]}``，每个对象含 ``name`` / ``uri`` / ``is_dir`` /
+        ``size`` / ``updated_at``，前端无需感知后端引擎差异。
+
+        ⚠️ WebDAV 不支持服务端分页，``page`` / ``page_size`` 仅做兼容签名，
+        全量返回后由前端截取（云盘管理页单目录条目通常 < 200）。
+        """
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        rel = self._uri_to_rel_path(uri)
+        url = self._join_url(rel)
+        try:
+            resp = requests.request(
+                "PROPFIND",
+                url,
+                headers={"Depth": "1", "Content-Type": "application/xml"},
+                data=self.PROPFIND_BODY,
+                auth=self._auth(),
+                timeout=self.TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 列目录传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code not in (207, 200):
+            raise ValueError(
+                f"WebDAV PROPFIND 失败：HTTP {resp.status_code} {resp.text[:200]}"
+            )
+        objects = self._parse_propfind(resp.text, url)
+        return {"objects": objects, "parent": {"uri": uri}}
+
+    def _parse_propfind(self, xml_text: str, requested_url: str) -> list[dict]:
+        """解析 207 Multi-Status XML，返回前端期望的文件对象列表。
+
+        跳过 ``href`` 与请求目录自身相同的条目（PROPFIND Depth:1 会把
+        目录自己也列出来），只返回子项。
+        """
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError as exc:
+            raise ValueError(f"WebDAV PROPFIND 响应 XML 解析失败：{exc}") from exc
+
+        ns = "{DAV:}"
+        requested_rel = self._uri_to_rel_path(
+            self._href_to_uri(requested_url.rstrip("/") + "/")
+        ).rstrip("/")
+        objects: list[dict] = []
+        for response in root.findall(f"{ns}response"):
+            href_elem = response.find(f"{ns}href")
+            if href_elem is None or not (href_elem.text or "").strip():
+                continue
+            href = href_elem.text.strip()
+            item_uri = self._href_to_uri(href)
+            item_rel = self._uri_to_rel_path(item_uri).rstrip("/")
+            if item_rel == requested_rel:
+                continue
+            propstat = response.find(f"{ns}propstat")
+            if propstat is None:
+                continue
+            prop = propstat.find(f"{ns}prop")
+            if prop is None:
+                continue
+            is_dir = prop.find(f"{ns}resourcetype/{ns}collection") is not None
+            name = self._basename_from_uri(item_uri, is_dir)
+            size_elem = prop.find(f"{ns}getcontentlength")
+            size = 0
+            if size_elem is not None and size_elem.text:
+                try:
+                    size = int(size_elem.text)
+                except ValueError:
+                    size = 0
+            mtime_elem = prop.find(f"{ns}getlastmodified")
+            updated = mtime_elem.text if mtime_elem is not None and mtime_elem.text else ""
+            objects.append({
+                "id": "",
+                "name": name,
+                "uri": item_uri,
+                "is_dir": is_dir,
+                "size": size,
+                "created_at": updated,
+                "updated_at": updated,
+            })
+        return objects
+
+    @staticmethod
+    def _basename_from_uri(uri: str, is_dir: bool) -> str:
+        """从 URI 取末段做文件名（目录去尾斜杠后取）。"""
+        s = uri
+        if is_dir:
+            s = s.rstrip("/")
+        name = s.rsplit("/", 1)[-1]
+        if name.startswith(WebDAVProvider.URI_SCHEME):
+            name = name[len(WebDAVProvider.URI_SCHEME):]
+        return name or "."
+
+    # ---------- 上传 ----------
+    def upload_file(self, uri: str, content: bytes | BinaryIO,
+                    content_type: str = "application/octet-stream",
+                    *, size: int | None = None) -> dict:
+        """PUT 文件到 ``uri``（目标完整 URI，含文件名）。
+
+        与 :meth:`CloudreveProvider.upload_file` 同签名，路由层按 engine
+        分派。``content`` 可以是字节或二进制流，流式 PUT 不读进内存。
+        """
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        rel = self._uri_to_rel_path(uri)
+        url = self._join_url(rel)
+        try:
+            resp = requests.put(
+                url,
+                data=content,
+                headers={"Content-Type": content_type or "application/octet-stream"},
+                auth=self._auth(),
+                timeout=self.UPLOAD_TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 上传传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code not in (200, 201, 204):
+            raise ValueError(
+                f"WebDAV 上传失败：HTTP {resp.status_code} {resp.text[:200]}"
+            )
+        log.info("WebDAV 文件已上传 | uri=%s", uri)
+        return {"uri": uri, "name": self._basename_from_uri(uri, False)}
+
+    # ---------- 下载链接 ----------
+    def get_download_url(self, uris: list[str]) -> list:
+        """WebDAV 无临时签名链接，返回流式代理标记。
+
+        前端检测到 ``stream: true`` 时改走 ``GET /api/attachments/drive/stream``
+        （后端用凭据拉取文件流再返回浏览器，不暴露凭据）。
+        """
+        return [{"url": None, "stream": True, "uri": u} for u in uris]
+
+    # ---------- 删除 ----------
+    def delete_files(self, uris: list[str]) -> dict:
+        """DELETE 删除文件 / 目录（逐个发请求，WebDAV 无批量接口）。
+
+        返回 ``{"deleted": [...], "errors": [...]}``，部分失败不抛异常，
+        由前端按 ``errors`` 提示。
+        """
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        deleted: list[str] = []
+        errors: list[dict] = []
+        for uri in uris:
+            rel = self._uri_to_rel_path(uri)
+            url = self._join_url(rel)
+            try:
+                resp = requests.delete(url, auth=self._auth(), timeout=self.TIMEOUT)
+                if resp.status_code in (200, 204):
+                    deleted.append(uri)
+                else:
+                    errors.append({"uri": uri, "error": f"HTTP {resp.status_code}"})
+            except TRANSIENT_ERRORS as exc:
+                errors.append({"uri": uri, "error": f"{type(exc).__name__}: {exc}"})
+        if errors:
+            raise ValueError(f"部分删除失败：{errors}")
+        return {"deleted": deleted}
+
+    # ---------- 重命名 ----------
+    def rename_file(self, uri: str, new_name: str) -> dict:
+        """MOVE 重命名文件 / 目录。
+
+        ``Destination`` 头指向新路径的完整 URL（父目录 + 新名），
+        ``Overwrite: F`` 防止覆盖已有文件。目录重命名时保留尾斜杠。
+        """
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        rel = self._uri_to_rel_path(uri)
+        is_dir = rel.endswith("/")
+        parent = rel.rsplit("/", 1)[0] + "/" if "/" in rel.rstrip("/") else ""
+        new_rel = parent + new_name + ("/" if is_dir else "")
+        src_url = self._join_url(rel)
+        dst_url = self._join_url(new_rel)
+        try:
+            resp = requests.request(
+                "MOVE",
+                src_url,
+                headers={
+                    "Destination": self._encode_url_path(dst_url),
+                    "Overwrite": "F",
+                },
+                auth=self._auth(),
+                timeout=self.TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 重命名传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code not in (200, 201, 204):
+            raise ValueError(
+                f"WebDAV 重命名失败：HTTP {resp.status_code} {resp.text[:200]}"
+            )
+        log.info("WebDAV 文件已重命名 | %s → %s", rel, new_rel)
+        return {"uri": self._rel_path_to_uri(new_rel), "name": new_name}
+
+    # ---------- 建文件夹 ----------
+    def create_directory(self, uri: str) -> dict:
+        """MKCOL 创建目录（URI 必须以 ``/`` 结尾）。"""
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        if not uri.endswith("/"):
+            uri += "/"
+        rel = self._uri_to_rel_path(uri)
+        url = self._join_url(rel)
+        try:
+            resp = requests.request(
+                "MKCOL",
+                url,
+                auth=self._auth(),
+                timeout=self.TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 建文件夹传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code not in (200, 201):
+            raise ValueError(
+                f"WebDAV MKCOL 失败：HTTP {resp.status_code} {resp.text[:200]}"
+            )
+        log.info("WebDAV 文件夹已创建 | %s", rel)
+        return {"uri": uri}
+
+    # ---------- 流式下载（云盘管理页「查看」） ----------
+    def stream_by_uri(self, uri: str) -> tuple[Iterator[bytes], str]:
+        """按 ``webdav://`` URI 流式拉取文件，返回 (迭代器, content_type)。
+
+        与 :meth:`stream`（按 file_key）的区别：本方法接收伪协议 URI，
+        供云盘管理页 ``/drive/stream`` 端点调用；``stream`` 供附件预览
+        ``/attachments/{id}/view`` 调用。
+        """
+        if not self.base_url:
+            raise ValueError("WebDAV base_url 未配置")
+        rel = self._uri_to_rel_path(uri)
+        url = self._join_url(rel)
+        try:
+            resp = requests.get(
+                url,
+                auth=self._auth(),
+                stream=True,
+                timeout=self.TIMEOUT,
+            )
+        except TRANSIENT_ERRORS as exc:
+            raise ValueError(f"WebDAV 拉取传输失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code != 200:
+            body = resp.text[:200] if resp.status_code < 500 else ""
+            raise ValueError(f"WebDAV 拉取失败：HTTP {resp.status_code} {body}")
+        content_type = resp.headers.get("Content-Type", "application/octet-stream")
+        return resp.iter_content(chunk_size=self.STREAM_CHUNK), content_type
 
 
 # ------------------------------------------------------------------
