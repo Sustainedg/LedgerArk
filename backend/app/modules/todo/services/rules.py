@@ -24,7 +24,7 @@ from ..domain.rules import (
     evaluate_schedule,
     evaluate_threshold,
 )
-from ..domain.task import OPEN, RULE
+from ..domain.task import OPEN, RULE, should_skip_dedup
 from .notify import create_notification
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
@@ -279,7 +279,7 @@ def scan_rules(repos: Repositories, today: dt.date | None = None) -> int:
     去重：dedup_key 已存在且 status in (open, cancelled) → 跳过。
     """
     today = today or dt.date.today()
-    existing_keys = repos.todos.existing_dedup_keys()
+    existing_keys = repos.todos.existing_dedup_keys(should_skip_dedup)
     created = 0
 
     for rule in repos.todo_rules.enabled_rules():

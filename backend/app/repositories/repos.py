@@ -591,11 +591,16 @@ class TodoRepository(BaseRepository):
         rows.sort(key=lambda t: (t.priority, t.created_at))
         return rows
 
-    def existing_dedup_keys(self) -> set[str]:
-        """已存在的 open/cancelled 任务的 dedup_key 集合（用于去重判定）。"""
+    def existing_dedup_keys(self, skip_predicate) -> set[str]:
+        """已存在的应跳过任务的 dedup_key 集合（用于去重判定）。
+
+        :param skip_predicate: 判断某状态是否应跳过新任务创建的谓词，
+            由调用方从 ``domain/task.py::should_skip_dedup`` 传入，
+            判据唯一来源在模块 domain 层，仓储层不写死状态字面量。
+        """
         return {
             t.dedup_key for t in self.list()
-            if t.dedup_key and t.status in ("open", "cancelled")
+            if t.dedup_key and skip_predicate(t.status)
         }
 
 
