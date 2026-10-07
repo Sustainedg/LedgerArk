@@ -45,11 +45,16 @@ class BaseRepository(Generic[ModelT]):
     pk_field: str = "id"
     #: 是否按 user_id 隔离。全局表（fx_rates / instrument_kinds）设为 False。
     user_scoped: bool = True
+    #: 是否按 ledger_id 隔离。账本数据表为 True（优先于 user_id），
+    #: 全局表与用户级表（user_settings）设为 False。
+    ledger_scoped: bool = True
 
-    def __init__(self, session: Session, database=None, user_id: str | None = None) -> None:
+    def __init__(self, session: Session, database=None, user_id: str | None = None,
+                 ledger_id: str | None = None) -> None:
         self.session = session
         self.db = database or _global_db
         self.user_id = user_id
+        self.ledger_id = ledger_id
 
     # ------------------------------------------------------------------
     # 查询
@@ -108,11 +113,18 @@ class BaseRepository(Generic[ModelT]):
     def scope(self, *, include_deleted: bool = False) -> list[Any]:
         """默认作用域条件，自动叠加到每一次 ``list()`` / ``count()`` 上。
 
-        基类叠加 user_id 过滤（当 user_scoped 且 user_id 已设置时）；
+        隔离优先级：**ledger_id > user_id**。
+        * 账本数据表（``ledger_scoped=True``）在有 ``ledger_id`` 时按账本隔离；
+          ``ledger_id`` 为空（未迁移 / 未设默认账本）时**回退到 user_id**，
+          保证改造向前兼容。
+        * 用户级表（``ledger_scoped=False, user_scoped=True``）按 user_id 隔离。
+        * 全局表（两者皆 False）不加过滤。
         软删除的子类（``TransactionRepository``）覆写时须调用 ``super().scope()``。
         """
         conditions: list[Any] = []
-        if self.user_scoped and self.user_id and hasattr(self.model, "user_id"):
+        if self.ledger_scoped and self.ledger_id and hasattr(self.model, "ledger_id"):
+            conditions.append(self.model.ledger_id == self.ledger_id)
+        elif self.user_scoped and self.user_id and hasattr(self.model, "user_id"):
             conditions.append(self.model.user_id == self.user_id)
         return conditions
 
@@ -178,7 +190,9 @@ class BaseRepository(Generic[ModelT]):
     # 钩子
     # ------------------------------------------------------------------
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
-        if self.user_scoped and self.user_id and "user_id" not in data and hasattr(self.model, "user_id"):
+        if self.ledger_scoped and self.ledger_id and "ledger_id" not in data and hasattr(self.model, "ledger_id"):
+            data["ledger_id"] = self.ledger_id
+        elif self.user_scoped and self.user_id and "user_id" not in data and hasattr(self.model, "user_id"):
             data["user_id"] = self.user_id
         return data
 

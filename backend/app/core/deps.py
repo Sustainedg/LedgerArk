@@ -55,20 +55,25 @@ def _user_id_from_request(request: Request) -> str | None:
 
 
 def get_repos(request: Request, session: Session = Depends(get_session)) -> Repositories:
-    """请求级仓储集合，按 JWT 中的 user_id 隔离数据。
+    """请求级仓储集合，按 JWT 中的 user_id + User.default_ledger_id 隔离数据。
 
     ⚠️ 令牌里的 ``sub`` 必须对应一个**真实存在且启用**的用户。库被重置 /
     用户被删之后，前端可能仍持有一张指向已消失用户的旧令牌；若直接拿这个
     幽灵 user_id 去建 ``settings``（外键指向 users 表）会触发 IntegrityError→500，
     而前端只把 401 视为「令牌失效 → 清除并重登」，于是卡在「无法连接后端」的
     错误页。这里在装配仓储前先做校验，无效令牌统一归一成 401，让前端回到登录页。
+
+    ``ledger_id`` 取自 ``User.default_ledger_id``：老库迁移前为 NULL，
+    ``scope()`` 会回退到按 ``user_id`` 过滤（向前兼容）；迁移后按账本隔离。
     """
     user_id = _user_id_from_request(request)
+    ledger_id: str | None = None
     if user_id is not None:
         user = session.get(User, user_id)
         if user is None or not user.is_active:
             raise HTTPException(status_code=401, detail="用户不存在或已禁用")
-    return Repositories(session, user_id=user_id)
+        ledger_id = user.default_ledger_id
+    return Repositories(session, user_id=user_id, ledger_id=ledger_id)
 
 
 def get_current_user(

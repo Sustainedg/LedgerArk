@@ -50,8 +50,8 @@ def _escape_like(s: str) -> str:
 class TaggedRepository(BaseRepository):
     """支持 ``tag_ids`` 字段的仓储，写入关联表。"""
 
-    def __init__(self, session, database=None, user_id=None) -> None:
-        super().__init__(session, database, user_id)
+    def __init__(self, session, database=None, user_id=None, ledger_id=None) -> None:
+        super().__init__(session, database, user_id, ledger_id)
         self._pending_tag_ids: list[str] | None = None
 
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -200,6 +200,7 @@ class InstrumentKindRepository(BaseRepository):
     model = InstrumentKind
     default_order = "sort"
     user_scoped = False
+    ledger_scoped = False
 
     def usage_counts(self) -> dict[str, int]:
         """每个类型被多少只**标的**在用（删除前的前置校验 + 设置页展示）。
@@ -917,6 +918,7 @@ class FxRateRepository(BaseRepository):
     default_order = "date"
     default_order_desc = True
     user_scoped = False
+    ledger_scoped = False
 
     def for_currency(self, currency: str, *, before: dt.date | None = None) -> list[FxRate]:
         filters = [FxRate.currency == currency]
@@ -943,27 +945,29 @@ class FxRateRepository(BaseRepository):
 class Repositories:
     """把全部仓储打包，方便按依赖注入传递。"""
 
-    def __init__(self, session, database=None, user_id: str | None = None) -> None:
+    def __init__(self, session, database=None, user_id: str | None = None,
+                 ledger_id: str | None = None) -> None:
         self.session = session
         self.user_id = user_id
-        self.settings = SettingRepository(session, database, user_id)
-        self.currencies = CurrencyRepository(session, database, user_id)
-        self.instrument_kinds = InstrumentKindRepository(session, database, user_id)
-        self.groups = AccountGroupRepository(session, database, user_id)
-        self.accounts = AccountRepository(session, database, user_id)
-        self.tags = TagRepository(session, database, user_id)
-        self.parties = PartyRepository(session, database, user_id)
-        self.transactions = TransactionRepository(session, database, user_id)
-        self.reconciliations = ReconciliationRepository(session, database, user_id)
-        self.installments = InstallmentRepository(session, database, user_id)
-        self.recurring = RecurringPlanRepository(session, database, user_id)
-        self.journal = JournalRepository(session, database, user_id)
-        self.closings = PeriodClosingRepository(session, database, user_id)
-        self.fx_rates = FxRateRepository(session, database, user_id)
-        self.todos = TodoRepository(session, database, user_id)
-        self.notifications = NotificationRepository(session, database, user_id)
-        self.todo_rules = TodoRuleRepository(session, database, user_id)
-        self.attachments = AttachmentRepository(session, database, user_id)
+        self.ledger_id = ledger_id
+        self.settings = SettingRepository(session, database, user_id, ledger_id)
+        self.currencies = CurrencyRepository(session, database, user_id, ledger_id)
+        self.instrument_kinds = InstrumentKindRepository(session, database, user_id, ledger_id)
+        self.groups = AccountGroupRepository(session, database, user_id, ledger_id)
+        self.accounts = AccountRepository(session, database, user_id, ledger_id)
+        self.tags = TagRepository(session, database, user_id, ledger_id)
+        self.parties = PartyRepository(session, database, user_id, ledger_id)
+        self.transactions = TransactionRepository(session, database, user_id, ledger_id)
+        self.reconciliations = ReconciliationRepository(session, database, user_id, ledger_id)
+        self.installments = InstallmentRepository(session, database, user_id, ledger_id)
+        self.recurring = RecurringPlanRepository(session, database, user_id, ledger_id)
+        self.journal = JournalRepository(session, database, user_id, ledger_id)
+        self.closings = PeriodClosingRepository(session, database, user_id, ledger_id)
+        self.fx_rates = FxRateRepository(session, database, user_id, ledger_id)
+        self.todos = TodoRepository(session, database, user_id, ledger_id)
+        self.notifications = NotificationRepository(session, database, user_id, ledger_id)
+        self.todo_rules = TodoRuleRepository(session, database, user_id, ledger_id)
+        self.attachments = AttachmentRepository(session, database, user_id, ledger_id)
 
 
 __all__ = [
