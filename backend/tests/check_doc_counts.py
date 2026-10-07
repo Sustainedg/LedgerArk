@@ -353,6 +353,42 @@ def truth_view_files() -> int:
     return len(list((ROOT / "frontend/js/views").rglob("*.js")))
 
 
+def _wc_l(path: pathlib.Path) -> int:
+    """精确复刻 `wc -l`：**数换行符个数**，不是内容行数。
+
+    🚨 这两把尺子对「不以换行结尾的文件」差恰好 1。实测 `storage_providers.py`
+    就没有末尾换行 ⇒ 内容行 1551 / `wc -l` 1550。本项目的
+    `docs/核心/核心账务系统.md` 在「怎么算出来的」列里自报用 `wc -l`，
+    所以这里必须数换行符，否则层合计会系统性偏大。
+    """
+    with open(path, "rb") as fh:
+        return fh.read().count(b"\n")
+
+
+def _one_file_lines(rel: str) -> int:
+    """单个文件的 `wc -l` 行数（与 `truth_core_layer_lines` 同一把尺子）。"""
+    return _wc_l(ROOT / rel)
+
+
+def truth_core_layer_lines(layer: str) -> int:
+    """核心六层某一层的代码行数 —— **用 `wc -l` 口径**（不是内容行）。
+
+    🚨 **尺子必须与文档自报的一致**：`docs/核心/核心账务系统.md` 的「实测基线」表在
+    「怎么算出来的」列里写明用 `wc -l`，而多数 `.py` 不以换行结尾 ⇒ `wc -l` 比
+    `len(read_text().splitlines())` **少 1**。2026-10-07 审计时第一遍全用内容行核，
+    得出「9 处漂移」的**假结论**；按 `wc -l` 复核后才是真值。
+
+    判据：**核行数前先读那行声明的「怎么算出来的」列，按它写的那把尺子核。**
+    """
+    return sum(_wc_l(f) for f in py_files(f"backend/app/{layer}"))
+
+
+def truth_core_layers_total() -> int:
+    """核心六层合计行数（`core`/`db`/`domain`/`repositories`/`schemas`/`services`）。"""
+    return sum(truth_core_layer_lines(d) for d in
+               ("core", "db", "domain", "repositories", "schemas", "services"))
+
+
 def truth_category_presets() -> int:
     """个人侧分类预设条目数（`CATEGORY_TREE` 里的 `id` 个数）。"""
     src = read("backend/app/modules/personal/domain/catalog.py")
@@ -392,6 +428,52 @@ CHECKS = [
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
     ("分片上传单测断言数", 62, None,
      doc_single("backend/tests/README.md", r"现\s*\*\*(\d+)\*\* 条断言", "分片单测断言数")),
+    # 同一批测试数在「核心账务系统 · 实测基线」表里又抄了一遍 ——
+    # 半同步状态比全错更坏（后来人看到有的地方是对的，就不会再核对剩下的）。
+    ("e2e 断言数（核心账务系统实测表）", 254, None,
+     doc_single("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*(\d+)\*\*", "e2e（实测表）")),
+    ("分片单测断言数（核心账务系统实测表）", 62, None,
+     doc_single("docs/核心/核心账务系统.md", r"\| 分片上传离线单测 \| \*\*(\d+)\*\*", "分片单测（实测表）")),
+    ("冒烟断言数（核心账务系统实测表）", 980, None,
+     doc_single("docs/核心/核心账务系统.md", r"\| 后端冒烟断言 \| \*\*(\d+)\*\*", "冒烟（实测表）")),
+
+    # ------------------------------------------------------------------
+    # 2026-10-07 新增：核心六层行数。
+    # 🚨 **这一组此前完全没有断言，是脚本最大的盲区** —— 2026-10-07 审计时
+    # `core`/`db`/`schemas`/`services` 四层行数全部漂移（合计 14641 → 16080，
+    # `storage_providers.py` 一个文件就因引入 WebDAV 从 393 涨到 1550），
+    # 而脚本 193 项**全绿**。判据：**没被登记的事实等于没人管**。
+    # ⚠️ 尺子用 `wc -l`，理由见 `truth_core_layer_lines` 的 docstring。
+    # ------------------------------------------------------------------
+    ("核心六层合计行数", 16080, truth_core_layers_total,
+     doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
+    ("core/ 行数", 1464, lambda: truth_core_layer_lines("core"),
+     doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
+    ("db/ 行数", 1657, lambda: truth_core_layer_lines("db"),
+     doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
+    ("schemas/ 行数", 1060, lambda: truth_core_layer_lines("schemas"),
+     doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
+    ("services/ 行数", 8389, lambda: truth_core_layer_lines("services"),
+     doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
+    # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
+    ("domain/ 行数（实测基线表）", 2328, lambda: truth_core_layer_lines("domain"),
+     doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
+    ("repositories/ 行数（实测基线表）", 1182, lambda: truth_core_layer_lines("repositories"),
+     doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
+    # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
+    ("storage_providers.py 行数", 1550,
+     lambda: _one_file_lines("backend/app/services/storage_providers.py"),
+     doc_single("docs/核心/核心账务系统.md",
+                r"storage_providers\.py\s+#\s+(\d+) 行", "storage_providers 行数")),
+    ("ledger.py 行数", 2026,
+     lambda: _one_file_lines("backend/app/services/ledger.py"),
+     doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
+    ("models.py 行数", 926,
+     lambda: _one_file_lines("backend/app/db/models.py"),
+     doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
+    ("contracts.py 行数", 914,
+     lambda: _one_file_lines("backend/app/schemas/contracts.py"),
+     doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
     ("前端 js 模块数（frontend）", 86, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
@@ -592,6 +674,44 @@ CHECKS = [
 # 逐个加正则是维护噩梦。**清一遍 + 禁止回流**比逐处断言更耐用。
 # ----------------------------------------------------------------------
 FORBIDDEN = [
+    # ------------------------------------------------------------------
+    # 2026-10-07 新增：核心六层行数的旧值禁令。
+    # 🚨 上一轮只加了正面断言 —— **被淘汰的旧值没人管，文档可以静默停回去**。
+    # 这正是本项目栽过最狠的跟头（`115 路径/157 操作` 从没进过禁令表，4 份文档
+    # 一起停在旧值上很久）。**判据：假装把文档改回旧值，脚本应当立刻变红。**
+    # 淘汰值：合计 14641、core 1372、db 1636、schemas 1034、services 7089。
+    # ⚠️ 只禁这些**整行数字**，别顺手扩到 `1034` / `7089` 这种可能出现在别处的串。
+    # ------------------------------------------------------------------
+    ("docs/核心/核心账务系统.md",
+     r"合计 14641 行|\*\*14641\*\*|core/\s+#\s+1372 行|db/\s+#\s+1636 行|"
+     r"schemas/\s+#\s+1034 行|services/\s+#\s+7089 行|"
+     r"\| `core/` \| 1372 行|\| `db/` \| 1636 行|"
+     r"\| `schemas/` \| 1034 行|\| `services/` \| 7089 行|"
+     r"storage_providers\.py\s+#\s+393 行|models\.py\s+#\s+913 行|"
+     r"contracts\.py\s+#\s+888 行|config\.py\s+#\s+903 行|"
+     r"engine\.py\s+#\s+420 行|serializers\.py\s+#\s+451 行|"
+     r"database\.py\s+#\s+286 行|attachments\.py\s+#\s+273 行|"
+     r"scheduler\.py\s+#\s+58 行",
+     "旧核心六层行数（2026-10-07 实测前的值）"),
+
+    # 🚨 2026-10-07：接口面 118/160 之前的 117/159 从没进过禁令表，
+    # `backend/tests/README.md` 因此把「OpenAPI 117/159」「接口 117/159」写了很久。
+    # ⚠️ `前端 254` 是**当前真值**（e2e 实跑 254 项），不能禁 ——
+    # 禁旧值时先确认那个值不是今天的真值，否则会把正确的句子判红。
+    ("backend/tests/README.md",
+     r"117/159|117 路径|159 操作|模块 76|动作表 106|前端 252|前端 253",
+     "旧计数（接口面 / 模块数 / 动作表 / e2e）"),
+
+    # 🚨 账本路径：`backend/data/` 目录从来不存在，同一文件 104 行还正确地写着
+    # 「真实账本在仓库根的 `data/`」—— 同一份文档自相矛盾，且矛盾那侧会让人以为
+    # `--base` 附加模式的闸门圈错了地方。
+    ("backend/tests/README.md", r"`backend/data/ledger\.db`", "旧账本路径（该目录不存在）"),
+
+    # 🚨 已改名的测试文件：`test_*.py` 命中 `.gitignore` 的「临时测试」规则，
+    # 所以文档里提这两个名字 = 指向一个**永远不会被 clone 出来**的文件。
+    ("backend/tests/README.md",
+     r"test_upload_chunked\.py|test_auth_guard\.py", "旧测试文件名（已改名为 *_test.py 才入库）"),
+
     ("README.md",
      r"4[24] 个?模块|56 路径|81 操作|57 路径|82 操作|165 项|651 条|675 项|726 项|69 条|183 项",
      "旧计数"),

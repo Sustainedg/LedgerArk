@@ -2,20 +2,27 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录三个脚本，职责不同：
+本目录五个脚本，职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
 | `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 980 项接口断言 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
+| `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
+| `upload_chunked_test.py` | **独立脚本**，`python tests/upload_chunked_test.py`（不联网、不起服务，秒级） | 62 条断言，把 `storage_providers.py` 里 Cloudreve 分片上传的判据钉死（见下） |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
+
+> ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
+> 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
+> 真测试必须叫 `*_test.py`（本目录 4 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
+> 因为它不是测试）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 
 ---
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 117/159、冒烟 980、前端 254、模块 76、
-动作表 106、表 20、仓储 18、`get_singleton()` 35 处、`parse_date` 11 处……）。
+各层 README 里有一批「写死的数字」（接口 118/160、冒烟 980、前端 254、模块 86、
+动作表 108、表 20、仓储 18、`get_singleton()` 35 处、`parse_date` 11 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -24,7 +31,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 117/159，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 118/160，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -152,7 +159,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 - **默认什么都不用做** —— 它自起一个临时库（`tempfile.mkdtemp` + 改写后的临时 `config.yaml`），
   绝不会碰到 `data/ledger.db`；
 - 只有在你显式 `--base` 附加时才需要留意，而那种情况下脚本会**先验库**再跑（见上）。
-- 真实账本在 `backend/data/ledger.db`。**不要**直接对着它执行本脚本。
+- 真实账本在**仓库根的 `data/ledger.db`**（注意：不是 `backend/data/`—— 那里根本不存在）。**不要**直接对着它执行本脚本。
 
 ---
 
@@ -240,9 +247,9 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 ---
 
-## 离线单测 · test_upload_chunked.py
+## 离线单测 · upload_chunked_test.py
 
-`python backend/tests/test_upload_chunked.py`（**不联网、不需要起服务**，现
+`python backend/tests/upload_chunked_test.py`（**不联网、不需要起服务**，现
 **62** 条断言）——把 `services/storage_providers.py` 里 Cloudreve 分片上传那几条
 「错了也不会报错、只会表现成别的问题」的判据钉死：
 
@@ -280,8 +287,12 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > 要在 patch **之前**先把异常类存进局部变量。
 
 ⚠️ 本文件是**独立脚本**（自带 `main()` 与通过/失败计数），不是 pytest ——
-本机虚拟环境里没装 pytest，`test_auth_guard.py` 那套 `def test_*` 写法在这里
-跑不起来。⚠️ 记录请求体时记得**浅拷贝**：重试是在同一个 dict 上就地加字段的，
+所以它能 `python tests/upload_chunked_test.py` 直接跑、不需要测试框架；
+而 `auth_guard_test.py` 是 pytest 风格（`def test_*` + `assert`），**没有 `main()`** ——
+对它用 `python tests/auth_guard_test.py` 会**静默通过、一条断言都不跑**（模块导入成功、
+没人调函数），必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q`
+（实测本机 pytest 9.0.2，`2 passed`）。
+⚠️ 记录请求体时记得**浅拷贝**：重试是在同一个 dict 上就地加字段的，
 存引用会让「首次不带 entity_type」这条断言永远假绿（已踩）。
 
 ---

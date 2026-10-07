@@ -50,6 +50,8 @@ EXACT_NO_AUTH = frozenset({
 #: 补齐鉴权后应将对应前缀删除，让本测试守住「不再退回」。
 PREFIX_NO_AUTH = (
     "/api/auth",
+    # —— 真公开静态文件（与 `/avatars/` 同类：无 user_id 概念，靠路径穿越校验兜底）——
+    "/attachments-static",
     # —— 存量未审计路由（逐步收敛中）——
     "/api/accounts",
     "/api/transactions",

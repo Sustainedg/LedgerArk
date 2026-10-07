@@ -397,6 +397,7 @@
 | GET | `/api/attachments/drive/files` | 列目录。`uri` 省略则从 `cloudreve://my/` 列起；**`page` 从 0 起**（Cloudreve v4 约定，`Query(0, ge=0)`）、`pageSize` 1–200（默认 50）。⚠️ 响应体是 **`data.files`**，不是 `objects` |
 | POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 刻意是**同步函数**（不是 `async def`）：整条链路无 `await`，写成 `async def` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，期间云盘页所有请求（列目录、切视图）全部排队。文件**不进内存**：只把 `UploadFile.file` 与字节数交给 Provider，由它按 32MB 阈值决定「单次 PUT」还是「分片上传」 |
 | POST | `/api/attachments/drive/download-url` | 取临时下载 / 预览链接：`{"uris": ["cloudreve://my/文件.pdf", ...]}` |
+| GET | `/api/attachments/drive/stream` | **流式代理（仅 WebDAV 引擎）**，必传 `uri`（`webdav://文件.pdf`）。WebDAV 的文件 URL 需要 Basic 凭据，**不能像 Cloudreve 那样 302 给浏览器** ⇒ 由后端拉流再回传，凭据不外泄。⚠️ **非 WebDAV 引擎不报错、返回 `{ok: false, error}`**（与本组其余端点同一约定，见下方说明）；⚠️ 成功时返回的是 `StreamingResponse` 而非 `{ok, data}` 包装，前端据此走 `<a download>` / `fetch().blob()` 而不是解 JSON |
 | POST | `/api/attachments/drive/rename` | 重命名文件 / 目录：`{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}` |
 | POST | `/api/attachments/drive/mkdir` | 新建文件夹：`{"uri": "cloudreve://my/新文件夹/"}` |
 | DELETE | `/api/attachments/drive/files` | 删除一个或多个文件 / 目录：`{"uris": [...]}` |
