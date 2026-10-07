@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **18 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **20 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系

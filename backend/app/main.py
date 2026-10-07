@@ -54,6 +54,7 @@ from .services.seed import (
     adopt_holding_accounts,
     adopt_orphan_accounts,
     backfill_trade_instruments,
+    migrate_to_ledgers,
     retire_orphan_holdings,
     upgrade_accounts_to_wallets,
 )
@@ -74,7 +75,7 @@ log = logging.getLogger("ledger")
 
 
 def _bootstrap(session) -> None:
-    """启动时只播种全局数据（标的类型目录）。per-user 数据在用户注册时播种。"""
+    """启动时播种全局数据 + 迁移老用户到多账本体系。per-user 目录数据在注册时播种。"""
     repos = Repositories(session)
     seed_instrument_kinds(repos)
     # 老库补列后 users.is_active 为 NULL，回填为 True
@@ -82,6 +83,10 @@ def _bootstrap(session) -> None:
     from .db.models import User
     session.execute(update(User).where(User.is_active.is_(None)).values(is_active=True))
     session.flush()
+    # 多账本迁移：为 default_ledger_id IS NULL 的老用户创建个人账本 + 回填 ledger_id
+    n = migrate_to_ledgers(session)
+    if n:
+        log.info("多账本迁移 | 已为 %d 个老用户创建默认账本", n)
 
 
 @asynccontextmanager

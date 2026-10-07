@@ -405,3 +405,83 @@ def seed_user_data(session, user_id: str) -> None:
     rebuild_journal(repos)
     session.flush()
 
+def _ledger_backfill_tables() -> list:
+    """有 ``user_id`` + ``ledger_id`` 的 per-user 数据表（排除 ``ledger_members`` 自身）。
+
+    与 ``routers.users._user_scoped_tables`` 同样从 ``Base.metadata`` 现推，
+    加新表不必回来补一行。
+    """
+    from ..db.base import Base
+
+    return [
+        t for t in Base.metadata.sorted_tables
+        if "ledger_id" in t.columns and "user_id" in t.columns
+        and t.name != "ledger_members"
+        and any(fk.column.table.name == "users"
+                for fk in t.columns["user_id"].foreign_keys)
+    ]
+
+
+def migrate_to_ledgers(session) -> int:
+    """把老用户迁移到多账本体系（幂等），返回迁移的用户数。
+
+    对每个 ``default_ledger_id IS NULL`` 的用户：
+
+      1. 从该用户的 ``settings`` 行取 ``base_currency``（取不到则 ``CNY``）
+      2. 创建一个 ``personal`` 账本
+      3. 写 ``owner`` 成员记录
+      4. 回填 17 张 per-user 数据表的 ``ledger_id``（只写 ``IS NULL`` 的行）
+      5. 设 ``user.default_ledger_id``
+
+    幂等：``default_ledger_id`` 已有值的用户直接跳过，跑第二遍什么都不做。
+    """
+    from sqlalchemy import select, update
+
+    from ..db.models import Ledger, LedgerMember, Setting, User
+
+    old_users = list(session.execute(
+        select(User).where(User.default_ledger_id.is_(None))
+    ).scalars().all())
+    if not old_users:
+        return 0
+
+    tables = _ledger_backfill_tables()
+    migrated = 0
+    for user in old_users:
+        setting = session.execute(
+            select(Setting).where(Setting.user_id == user.id)
+        ).scalars().first()
+        base_ccy = setting.base_currency if setting else "CNY"
+
+        ledger = Ledger(
+            name="默认账本",
+            kind="personal",
+            owner_user_id=user.id,
+            base_currency=base_ccy,
+        )
+        session.add(ledger)
+        session.flush()
+
+        session.add(LedgerMember(
+            ledger_id=ledger.id,
+            user_id=user.id,
+            role="owner",
+            joined_at=dt.datetime.now(),
+        ))
+
+        for table in tables:
+            session.execute(
+                update(table)
+                .where(
+                    table.c.user_id == user.id,
+                    table.c.ledger_id.is_(None),
+                )
+                .values(ledger_id=ledger.id)
+            )
+
+        user.default_ledger_id = ledger.id
+        migrated += 1
+
+    session.flush()
+    return migrated
+
