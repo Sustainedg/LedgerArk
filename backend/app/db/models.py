@@ -120,6 +120,121 @@ class User(TimestampMixin, Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     avatar_url: Mapped[str | None] = mapped_column(String(256), nullable=True, default=None)
+    #: 当前激活账本（前端切换账本时更新）。可空：首次登录后由后端填默认账本。
+    #: **不建外键**：ledgers 表的 owner_user_id 指回本表，建 FK 会成循环引用。
+    default_ledger_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    #: 用户主模式：personal（默认）/ enterprise。影响首屏与权限链路。
+    #: 个人模式用户也能被拉进组织账本，mode 只决定默认姿态。
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="personal")
+
+
+# ------------------------------------------------------------------
+# 账本（Ledger）—— 数据隔离的新边界
+# ------------------------------------------------------------------
+class Ledger(TimestampMixin, Base):
+    """账本：数据隔离的边界单位，包含一套独立的科目树 / 流水 / 凭证 / 设置。
+
+    设计文档：``docs/多账本与企业级用户体系设计.md`` §四。
+    kind 语义约束（服务层校验）：
+      * personal  —— org_id 为 NULL，owner 全权，可跨组织分享
+      * team      —— org_id 必填，仅组织内成员可被分享
+      * enterprise —— org_id 必填，受组织角色约束
+    """
+
+    __tablename__ = "ledgers"
+
+    id: Mapped[str] = StrId("led_")
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: personal / team / enterprise
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="personal", index=True)
+    owner_user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: 个人账本为 NULL；团队 / 企业账本必须属于某个组织
+    org_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    icon: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class LedgerMember(TimestampMixin, Base):
+    """账本成员：记录用户在某账本中的角色。
+
+    owner 一定是 LedgerMember 且 role=owner。每个账本有且仅有一个 owner。
+    role: owner / admin / write / read（权限矩阵见设计文档 §五）。
+    """
+
+    __tablename__ = "ledger_members"
+
+    id: Mapped[str] = StrId("lm_")
+    ledger_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: owner / admin / write / read
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="read")
+    invited_by: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    joined_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False, default=dt.datetime.now)
+
+    __table_args__ = (
+        Index("ix_ledger_member_unique", "ledger_id", "user_id", unique=True),
+    )
+
+
+# ------------------------------------------------------------------
+# 组织（Organization）—— ERP 铺路
+# ------------------------------------------------------------------
+class Organization(TimestampMixin, Base):
+    """组织：用户的逻辑集合，ERP 的载体，非数据隔离边界。
+
+    个人模式用户可以不属于任何组织。组织级角色（OrgMember.role）与
+    账本级角色（LedgerMember.role）正交。
+    """
+
+    __tablename__ = "organizations"
+
+    id: Mapped[str] = StrId("org_")
+    name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    #: team / enterprise
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="team")
+    owner_user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class OrgMember(TimestampMixin, Base):
+    """组织成员：记录用户在某组织中的角色。
+
+    role: owner / admin / member（组织级角色，与账本角色正交）。
+    """
+
+    __tablename__ = "org_members"
+
+    id: Mapped[str] = StrId("om_")
+    org_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: owner / admin / member
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="member")
+    joined_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False, default=dt.datetime.now)
+
+    __table_args__ = (
+        Index("ix_org_member_unique", "org_id", "user_id", unique=True),
+    )
 
 
 # ------------------------------------------------------------------
@@ -130,6 +245,7 @@ class Setting(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
@@ -299,6 +415,7 @@ class Currency(Base):
     #: ``db/engine.py::sync_schema`` 的列宽对齐补齐。
     code: Mapped[str] = mapped_column(String(24), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     symbol: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     #: 基准价（货币 = 汇率 / 证券 = 最新单价），缩放 1e6
@@ -347,6 +464,7 @@ class AccountGroup(Base):
 
     id: Mapped[str] = StrId("g_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#4f6ef7")
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -393,6 +511,7 @@ class Account(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("a_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 【维度一】财务元类别：决定数学口径（净资产怎么算），见类文档
     nature: Mapped[str] = mapped_column(String(16), nullable=False, default="asset", index=True)
@@ -432,6 +551,7 @@ class Tag(Base):
 
     id: Mapped[str] = StrId("t_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
 
@@ -444,6 +564,7 @@ class Party(Base):
 
     id: Mapped[str] = StrId("p_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="商户")
 
@@ -458,6 +579,7 @@ class Transaction(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("t_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: expense | income | transfer | exchange | buy | sell
     type: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
@@ -535,6 +657,7 @@ class Reconciliation(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("r_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True
     )
@@ -555,6 +678,7 @@ class Installment(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("inst_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
@@ -603,6 +727,7 @@ class RecurringPlan(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("rec_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
 
     # ── 交易类型与记账腿 ──
@@ -661,6 +786,7 @@ class JournalEntry(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("j_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: 业务单据来源类型：transaction | initial | reconcile
     source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="transaction")
@@ -680,6 +806,7 @@ class JournalLine(Base):
 
     id: Mapped[str] = StrId("l_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     entry_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -730,6 +857,7 @@ class PeriodClosing(TimestampMixin, Base):
     #: 会计期间，``YYYY-MM``（自然月）。主键即期间，天然去重
     period: Mapped[str] = mapped_column(String(7), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
@@ -766,6 +894,7 @@ class Todo(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("todo_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     # ── 内容 ──
     title: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -818,6 +947,7 @@ class Notification(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("ntf_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     #: 关联任务
     todo_id: Mapped[str | None] = mapped_column(
@@ -840,6 +970,7 @@ class TodoRule(TimestampMixin, Base):
 
     id: Mapped[str] = StrId("tr_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
 
     # ── 条件 ──
@@ -887,6 +1018,9 @@ class Attachment(TimestampMixin, Base):
     id: Mapped[str] = StrId("att_")
     user_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("users.id"), nullable=True, index=True
+    )
+    ledger_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True
     )
     #: 预留企业级多租户隔离字段。第一期个人记账不启用（恒为 NULL），
     #: 企业版启用后按它过滤。**不建外键**：tenant 表尚未存在，建了反而

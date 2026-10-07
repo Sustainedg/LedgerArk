@@ -135,6 +135,28 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("todos", "remind_at", DateTime()),
     ("todos", "reminded_at", DateTime()),
     ("todos", "remind_early_minutes", Integer()),
+    # —— 多账本：17 张 per-user 表的 ledger_id 列 ——
+    # 老库 ADD COLUMN 后为 NULL，迁移脚本回填后收紧 NOT NULL（设计文档 §十）。
+    ("settings", "ledger_id", String(32)),
+    ("currencies", "ledger_id", String(32)),
+    ("account_groups", "ledger_id", String(32)),
+    ("accounts", "ledger_id", String(32)),
+    ("tags", "ledger_id", String(32)),
+    ("parties", "ledger_id", String(32)),
+    ("transactions", "ledger_id", String(32)),
+    ("reconciliations", "ledger_id", String(32)),
+    ("installments", "ledger_id", String(32)),
+    ("recurring_plans", "ledger_id", String(32)),
+    ("journal_entries", "ledger_id", String(32)),
+    ("journal_lines", "ledger_id", String(32)),
+    ("period_closings", "ledger_id", String(32)),
+    ("todos", "ledger_id", String(32)),
+    ("todo_rules", "ledger_id", String(32)),
+    ("notifications", "ledger_id", String(32)),
+    ("attachments", "ledger_id", String(32)),
+    # —— 多账本：users 表新字段 ——
+    ("users", "default_ledger_id", String(32)),
+    ("users", "mode", String(16)),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——
@@ -183,6 +205,26 @@ LIGHT_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("ix_period_closings_user_id", "period_closings", "user_id"),
     # 到期检查每分钟扫一次「已到提醒时刻且还没提醒过」的任务，这个索引是热路径
     ("ix_todos_remind_at", "todos", "remind_at"),
+    # —— 多账本：17 张 per-ledger 表的 ledger_id 索引 ——
+    ("ix_settings_ledger_id", "settings", "ledger_id"),
+    ("ix_currencies_ledger_id", "currencies", "ledger_id"),
+    ("ix_account_groups_ledger_id", "account_groups", "ledger_id"),
+    ("ix_accounts_ledger_id", "accounts", "ledger_id"),
+    ("ix_tags_ledger_id", "tags", "ledger_id"),
+    ("ix_parties_ledger_id", "parties", "ledger_id"),
+    ("ix_transactions_ledger_id", "transactions", "ledger_id"),
+    ("ix_reconciliations_ledger_id", "reconciliations", "ledger_id"),
+    ("ix_installments_ledger_id", "installments", "ledger_id"),
+    ("ix_recurring_plans_ledger_id", "recurring_plans", "ledger_id"),
+    ("ix_journal_entries_ledger_id", "journal_entries", "ledger_id"),
+    ("ix_journal_lines_ledger_id", "journal_lines", "ledger_id"),
+    ("ix_period_closings_ledger_id", "period_closings", "ledger_id"),
+    ("ix_todos_ledger_id", "todos", "ledger_id"),
+    ("ix_todo_rules_ledger_id", "todo_rules", "ledger_id"),
+    ("ix_notifications_ledger_id", "notifications", "ledger_id"),
+    ("ix_attachments_ledger_id", "attachments", "ledger_id"),
+    # —— 多账本：users 表 default_ledger_id 索引 ——
+    ("ix_users_default_ledger_id", "users", "default_ledger_id"),
 )
 
 
