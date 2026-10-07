@@ -78,6 +78,11 @@ from .contracts import (
     AttachmentBindIn,
     StorageConfigIn,
     StorageTestIn,
+    # 账本
+    LedgerCreateIn,
+    LedgerPatch,
+    LedgerMemberAdd,
+    LedgerMemberPatch,
 )
 
 __all__ = [
@@ -143,4 +148,8 @@ __all__ = [
     "AttachmentBindIn",
     "StorageConfigIn",
     "StorageTestIn",
+    "LedgerCreateIn",
+    "LedgerPatch",
+    "LedgerMemberAdd",
+    "LedgerMemberPatch",
 ]

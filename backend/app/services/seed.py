@@ -354,9 +354,12 @@ def seed_reference_data(repos: Repositories) -> None:
 
 
 def seed_user_data(session, user_id: str) -> None:
-    """为新用户播种 per-user 数据（设置 / 币种 / 科目 / 示例账本等）。
+    """为新用户播种 per-user 数据（默认账本 + 设置 / 币种 / 科目 / 示例账本等）。
 
     放在本模块而非 ``main.py``，避免 ``routers.auth → main`` 循环导入。
+
+    多账本改造后：先创建一个 ``personal`` 账本，再用带 ``ledger_id`` 的
+    Repositories 播种账本内数据，最后设为用户的默认账本。
     """
     from ..modules.personal.services.seed import (
         seed_personal_reference_data,
@@ -364,8 +367,33 @@ def seed_user_data(session, user_id: str) -> None:
         _has_real_ledger,
     )
     from .journaling import rebuild_journal
+    from ..db.models import Ledger, LedgerMember, User
 
-    repos = Repositories(session, user_id=user_id)
+    # 1. 创建默认个人账本
+    ledger = Ledger(
+        name="默认账本",
+        kind="personal",
+        owner_user_id=user_id,
+        base_currency="CNY",
+    )
+    session.add(ledger)
+    session.flush()
+    # 2. 写 owner 成员记录
+    member = LedgerMember(
+        ledger_id=ledger.id,
+        user_id=user_id,
+        role="owner",
+        joined_at=dt.datetime.now(),
+    )
+    session.add(member)
+    session.flush()
+    # 3. 设默认账本
+    user = session.get(User, user_id)
+    if user is not None:
+        user.default_ledger_id = ledger.id
+    session.flush()
+    # 4. 用带 ledger_id 的 Repositories 播种账本内数据
+    repos = Repositories(session, user_id=user_id, ledger_id=ledger.id)
     seed_reference_data(repos)
     seed_personal_reference_data(repos)
     adopt_holding_accounts(repos)

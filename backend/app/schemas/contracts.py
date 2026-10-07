@@ -912,3 +912,33 @@ class StorageTestIn(CamelModel):
     webdav_base_url: str | None = Field(default=None, max_length=512)
     webdav_username: str | None = Field(default=None, max_length=256)
     webdav_password: str | None = Field(default=None, max_length=256)
+
+# ==================================================================
+# 账本（Ledger）
+# ==================================================================
+LedgerKind = Literal["personal", "team", "enterprise"]
+LedgerMemberRole = Literal["owner", "admin", "write", "read"]
+
+
+class LedgerCreateIn(CamelModel):
+    name: str = Field(min_length=1, max_length=64)
+    kind: LedgerKind = "personal"
+    base_currency: str = Field(default="CNY", max_length=24)
+    description: str = Field(default="", max_length=500)
+    icon: str = Field(default="", max_length=8)
+
+
+class LedgerPatch(CamelModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    description: str | None = Field(default=None, max_length=500)
+    icon: str | None = Field(default=None, max_length=8)
+    is_archived: bool | None = None
+
+
+class LedgerMemberAdd(CamelModel):
+    username: str = Field(min_length=2, max_length=64)
+    role: LedgerMemberRole = "read"
+
+
+class LedgerMemberPatch(CamelModel):
+    role: LedgerMemberRole

@@ -21,6 +21,8 @@ from ..db.models import (
     InstrumentKind,
     JournalEntry,
     JournalLine,
+    Ledger,
+    LedgerMember,
     Notification,
     Party,
     PeriodClosing,
@@ -940,6 +942,56 @@ class FxRateRepository(BaseRepository):
 
 
 # ------------------------------------------------------------------
+# 账本与账本成员
+# ------------------------------------------------------------------
+class LedgerRepository(BaseRepository):
+    """账本仓储。
+
+    Ledger 本身是账本表，不按 ``ledger_id`` / ``user_id`` 隔离
+    （它就是隔离边界的载体）。查询通过 ``owner_user_id`` 或
+    ``LedgerMember`` 关联手动传 filters。
+    """
+
+    model = Ledger
+    default_order = "created_at"
+    user_scoped = False
+    ledger_scoped = False
+
+    def list_for_user(self, user_id: str) -> list[Ledger]:
+        """用户能访问的全部账本（拥有的 + 被分享的）。"""
+        owned = select(Ledger.id).where(Ledger.owner_user_id == user_id)
+        shared = select(LedgerMember.ledger_id).where(LedgerMember.user_id == user_id)
+        return self.list(filters=[Ledger.id.in_(owned.union(shared))])
+
+    def list_owned(self, user_id: str) -> list[Ledger]:
+        """用户拥有的账本（owner）。"""
+        return self.list(filters=[Ledger.owner_user_id == user_id])
+
+
+class LedgerMemberRepository(BaseRepository):
+    """账本成员仓储。
+
+    不按 ``ledger_id`` / ``user_id`` 隔离，查询时手动传 filters。
+    """
+
+    model = LedgerMember
+    user_scoped = False
+    ledger_scoped = False
+
+    def get_member(self, ledger_id: str, user_id: str) -> LedgerMember | None:
+        """查用户在某账本中的成员记录。"""
+        return self.find_one(ledger_id=ledger_id, user_id=user_id)
+
+    def list_for_ledger(self, ledger_id: str) -> list[LedgerMember]:
+        """账本的全部成员。"""
+        return self.list(filters=[LedgerMember.ledger_id == ledger_id])
+
+    def list_for_user(self, user_id: str) -> list[LedgerMember]:
+        """用户加入的全部账本成员记录。"""
+        return self.list(filters=[LedgerMember.user_id == user_id])
+
+
+# ------------------------------------------------------------------
 # 仓储集合：一次装配，随会话注入
 # ------------------------------------------------------------------
 class Repositories:
@@ -968,6 +1020,8 @@ class Repositories:
         self.notifications = NotificationRepository(session, database, user_id, ledger_id)
         self.todo_rules = TodoRuleRepository(session, database, user_id, ledger_id)
         self.attachments = AttachmentRepository(session, database, user_id, ledger_id)
+        self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
+        self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
 
 
 __all__ = [
@@ -993,4 +1047,6 @@ __all__ = [
     "NotificationRepository",
     "TodoRuleRepository",
     "AttachmentRepository",
+    "LedgerRepository",
+    "LedgerMemberRepository",
 ]
