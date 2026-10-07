@@ -47,6 +47,31 @@ TRANSIENT_ERRORS = (
     requests.exceptions.ChunkedEncodingError,
 )
 
+#: 业务归集子目录白名单 —— ``ref_type`` → 子目录名。
+#:
+#: 为什么是白名单而不是让前端传任意 folder：folder 会被拼进**本地文件系统路径**
+#: 和**远端 URL 路径**，传 ``../../etc`` 就是目录穿越。列成常量映射后，
+#: 前端传的 folder 一律先过 :func:`safe_folder`，未知类型退回落根目录。
+REF_TYPE_FOLDERS: dict[str, str] = {
+    "todo": "待办",
+}
+
+
+def safe_folder(ref_type: str) -> str:
+    """``ref_type`` → 安全的子目录名（不在白名单里则返回空串 = 根目录）。"""
+    return REF_TYPE_FOLDERS.get((ref_type or "").strip().lower(), "")
+
+
+def folder_path(base: str, folder: str) -> str:
+    """把子目录拼到 base 路径下，返回可直接当相对路径用的字符串。
+
+    ``base`` 与 ``folder`` 都可能为空，调用方按「空则不拼」处理。
+    这是**唯一**拼子目录的地方 —— 三个 Provider 各写一遍 `if folder` 的话，
+    迟早有一个漏掉 ``/`` 或把空 base 拼成 ``/待办``（变成根目录下的待办）。
+    """
+    parts = [p.strip("/").strip() for p in (base or "", folder or "") if p and p.strip("/")]
+    return "/".join(parts)
+
 
 # ------------------------------------------------------------------
 # 抽象基类
@@ -106,7 +131,13 @@ class StorageProvider(abc.ABC):
         raise NotImplementedError(f"{self.name} 不支持流式代理（应走 get_preview_url 302）")
 
     @abc.abstractmethod
-    def store(self, content: bytes, filename: str, content_type: str) -> str:
+    def store(
+        self,
+        content: bytes,
+        filename: str,
+        content_type: str,
+        folder: str = "",
+    ) -> str:
         """落地存储文件内容，返回 ``file_key``。
 
         方案 A（统一后端中转）的核心方法：后端接收文件流后调此方法，
@@ -115,6 +146,9 @@ class StorageProvider(abc.ABC):
         - ``content``：原始文件字节流
         - ``filename``：原始文件名（仅供外部网盘命名用，本地存储用随机 file_key）
         - ``content_type``：MIME 类型
+        - ``folder``：**按业务归集的子目录**（如待办的 ``"待办"``），空串 = 落根目录。
+          Provider 必须把它拼在各自 ``base_path`` / ``storage_dir`` 之下，
+          不得当作绝对路径或 ``..`` 穿越（实现里统一过 :func:`safe_folder`）。
         - 返回值：``file_key``，落库到 ``Attachment.file_key``，供 ``get_preview_url`` 回溯
         """
 
@@ -143,17 +177,32 @@ class LocalProvider(StorageProvider):
 
     name = "local"
 
-    def store(self, content: bytes, filename: str, content_type: str) -> str:
+    def store(
+        self,
+        content: bytes,
+        filename: str,
+        content_type: str,
+        folder: str = "",
+    ) -> str:
         """写入本地磁盘，返回 ``file_key``。
 
         ``file_key`` 用 ``att_`` 前缀随机 ID，不含用户输入的文件名 ——
         既避免目录穿越，也避免中文文件名在文件系统里的编码问题。
         原始文件名单独存在 ``Attachment.file_name`` 字段。
+
+        ``folder`` 非空时（待办附件 = ``"待办"``），``file_key`` 变成
+        ``待办/att_xxx``，文件落 ``storage_local_dir/待办/att_xxx``。
+        **目录名只取自 :data:`REF_TYPE_FOLDERS` 白名单**（经 :func:`safe_folder`
+        过滤），不接受前端任意字符串，因此不存在穿越风险。
         """
         file_key = new_id("att_")
         target_dir = settings.storage_local_dir
+        rel = folder_path("", folder)
+        if rel:
+            target_dir = target_dir / rel
+            file_key = f"{rel}/{file_key}"
         target_dir.mkdir(parents=True, exist_ok=True)
-        (target_dir / file_key).write_bytes(content)
+        (target_dir / Path(file_key).name).write_bytes(content)
         log.info("本地附件已落盘 | file_key=%s size=%s", file_key, len(content))
         return file_key
 
@@ -174,9 +223,11 @@ class LocalProvider(StorageProvider):
     def get_preview_url(self, file_key: str) -> str:
         """返回同源静态托管 URL（``/attachments-static/{file_key}``）。
 
-        ``main.py`` 注册了 ``/attachments-static/{filename}`` 路由托管本地附件目录。
+        ``main.py`` 注册了 ``/attachments-static/{file_path}`` 路由托管本地附件目录。
+        ``file_key`` 可能带子目录（``待办/att_xxx``），URL 段要转义但**保留斜杠**
+        ——斜杠是路径分隔符，整段转义会把文件指到错误位置。
         """
-        return f"/attachments-static/{file_key}"
+        return f"/attachments-static/{quote(file_key, safe='/')}"
 
 
 # ------------------------------------------------------------------
@@ -793,20 +844,57 @@ class CloudreveProvider(StorageProvider):
         })
         return self._check(resp)
 
+    def ensure_directory(self, uri: str) -> bool:
+        """幂等建目录：已存在则跳过，返回是否真的新建了。
+
+        Cloudreve 的 ``/file/create`` 对已存在目录会报错（而具体错误码随版本变），
+        所以这里**先探测再创建**：``list_files`` 能列通 = 目录已存在。
+        创建失败降级成 info 日志而不是抛异常 —— 目录已存在时 create 报错是正常
+        路径，不该让上传整个失败；真正的失败会在随后的 ``upload_file`` 里以
+        明确的 HTTP 错误抛出。
+        """
+        if not uri or uri.rstrip("/").endswith(":"):
+            return False
+        try:
+            self.list_files(uri, page=0, page_size=1)
+        except Exception:                             # noqa: BLE001
+            pass
+        else:
+            return False                              # 列得通 = 已存在
+        try:
+            self.create_directory(uri)
+        except Exception as exc:                      # noqa: BLE001
+            log.info("目录可能已存在，跳过创建 | uri=%s (%s)", uri, exc)
+            return False
+        log.info("已创建网盘目录 | uri=%s", uri)
+        return True
+
     # ---------- 上传 ----------
-    def store(self, content: bytes, filename: str, content_type: str) -> str:
+    def store(
+        self,
+        content: bytes,
+        filename: str,
+        content_type: str,
+        folder: str = "",
+    ) -> str:
         """转发文件到 Cloudreve 网盘，返回完整 URI 作为 ``file_key``。
 
-        目标 URI：``cloudreve://my/{base_path}/{att_id}_{safe_name}``。
+        目标 URI：``cloudreve://my/{base_path}/{folder}/{att_id}_{safe_name}``。
         - ``base_path`` 来自配置（``storage.cloudreve.base_path``），空则落根目录
+        - ``folder`` 业务子目录（待办 = ``待办``），空则不拼
         - ``att_id`` 随机前缀防同名冲突
         - ``safe_name`` 对文件名做穿越防护（去 ``/`` ``\\``）
+
+        ⚠️ Cloudreve **不会自动建中间目录**，子目录不存在时上传会 404，
+        所以这里先 :meth:`ensure_directory` 幂等创建一次（已存在时静默跳过）。
         """
         if not self.base_url:
             raise ValueError(
                 "Cloudreve base_url 未配置；请在 config.yaml 的 storage.cloudreve.base_url 填入端点"
             )
         base_uri = settings.storage_cloudreve_base_uri  # cloudreve://my/{base_path}/
+        if folder:
+            self.ensure_directory(f"{base_uri}{folder.strip('/')}")
         safe_name = re.sub(r"[/\\]", "_", filename or "untitled")
         file_key = f"{base_uri}{new_id('att_')}_{safe_name}"
         self.upload_file(file_key, content, content_type)
@@ -952,22 +1040,62 @@ class WebDAVProvider(StorageProvider):
             return (self.username, self.password)
         return None
 
+    def ensure_directory(self, rel_path: str) -> bool:
+        """MKCOL 幂等建目录（含中间层级），返回是否成功保证目录存在。
+
+        WebDAV 的 MKCOL 对**已存在**的目录返回 ``405 Method Not Allowed``，
+        这是「已存在」的正常信号而非错误，因此 405/301 都算成功。
+        逐级创建：父目录不存在时 MKCOL 子目录会失败，所以按 ``/`` 拆开从顶层建起。
+        建目录失败只记 info 不抛 —— 随后 PUT 会以明确的 404/409 暴露真问题。
+        """
+        if not rel_path:
+            return False
+        parts = [p for p in rel_path.split("/") if p]
+        acc: list[str] = []
+        for part in parts:
+            acc.append(part)
+            url = self._join_url("/".join(acc))
+            try:
+                resp = requests.request(
+                    "MKCOL", url, auth=self._auth(), timeout=self.TIMEOUT,
+                )
+            except TRANSIENT_ERRORS as exc:
+                log.info("MKCOL 传输失败，跳过 | path=%s (%s)", url, type(exc).__name__)
+                continue
+            if resp.status_code in (201, 405, 301, 200):
+                continue
+            log.info("MKCOL 未成功（HTTP %s）| path=%s", resp.status_code, url)
+        return True
+
     # ---------- 上传 ----------
-    def store(self, content: bytes, filename: str, content_type: str) -> str:
+    def store(
+        self,
+        content: bytes,
+        filename: str,
+        content_type: str,
+        folder: str = "",
+    ) -> str:
         """PUT 文件到 WebDAV 服务器，返回相对路径作为 ``file_key``。
 
-        目标相对路径：``{base_path}/{att_id}_{safe_name}``。
+        目标相对路径：``{base_path}/{folder}/{att_id}_{safe_name}``。
         - ``base_path`` 来自配置（``storage.webdav.base_path``），空则落根目录
+        - ``folder`` 业务子目录（待办 = ``待办``），空则不拼
         - ``att_id`` 随机前缀防同名冲突
         - ``safe_name`` 对文件名做穿越防护（去 ``/`` ``\\``）
+
+        ⚠️ WebDAV **不会自动建中间目录**，子目录不存在时 PUT 会 409/404，
+        所以先用 MKCOL 幂等建一次（已存在返回 405，视为成功）。
         """
         if not self.base_url:
             raise ValueError(
                 "WebDAV base_url 未配置；请在 config.yaml 的 storage.webdav.base_url 填入端点"
             )
-        base_path = settings.storage_webdav_base_path.strip("/").strip()
+        rel_dir = folder_path(settings.storage_webdav_base_path, folder)
+        if rel_dir:
+            self.ensure_directory(rel_dir)
         safe_name = re.sub(r"[/\\]", "_", filename or "untitled")
-        rel_path = f"{base_path}/{new_id('att_')}_{safe_name}" if base_path else f"{new_id('att_')}_{safe_name}"
+        att_name = f"{new_id('att_')}_{safe_name}"
+        rel_path = f"{rel_dir}/{att_name}" if rel_dir else att_name
         url = self._join_url(rel_path)
         try:
             resp = requests.put(

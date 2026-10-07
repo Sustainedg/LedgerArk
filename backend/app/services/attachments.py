@@ -31,6 +31,7 @@ from .storage_providers import (
     WebDAVProvider,
     available_engines,
     get_storage_provider,
+    safe_folder,
 )
 
 log = logging.getLogger("ledger.attachments")
@@ -200,13 +201,20 @@ def upload_and_bind(
     - ``mime_type``：MIME 类型
     - ``ref_type`` / ``ref_id``：多态关联，如 ``("transaction", "t_xxx")``
     - 返回：序列化后的附件元数据（含 ``id`` / ``fileKey`` / ``provider`` 等）
+
+    **按 ``ref_type`` 自动归集子目录**：待办附件（``ref_type="todo"``）会落到
+    存储根目录下的 ``待办/`` 文件夹（本地引擎 = ``data/attachments/待办/``）。
+    映射表是 :data:`~app.services.storage_providers.REF_TYPE_FOLDERS`，
+    前端**不能**自己传目录名 —— 那是路径穿越的入口。
     """
     if not ref_id:
         raise ValueError("ref_id 不能为空")
 
     engine = settings.storage_engine
     provider = get_storage_provider(engine)
-    file_key = provider.store(content, file_name, mime_type)
+    file_key = provider.store(
+        content, file_name, mime_type, folder=safe_folder(ref_type),
+    )
 
     data = {
         "file_key": file_key,

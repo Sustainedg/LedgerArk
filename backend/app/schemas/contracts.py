@@ -738,6 +738,11 @@ class TodoCreate(CamelModel):
     priority: TodoPriority = 2
     note: str = Field(default="", max_length=2000)
     due_date: dt.date | None = None
+    #: 具体提醒时刻（精确到分钟）。与 ``due_date`` 的关系见
+    #: ``modules/todo/services/notify.py::effective_remind_at``。
+    remind_at: dt.datetime | None = None
+    #: 提前提醒分钟数，0 = 到点才提醒
+    remind_early_minutes: int = Field(default=0, ge=0, le=60 * 24 * 30)
     ref_type: TodoRefType = "none"
     ref_id: OptionalId = None
 
@@ -747,6 +752,8 @@ class TodoPatch(PatchModel):
     priority: TodoPriority | None = None
     note: str | None = Field(default=None, max_length=2000)
     due_date: dt.date | None = None
+    remind_at: dt.datetime | None = None
+    remind_early_minutes: int | None = Field(default=None, ge=0, le=60 * 24 * 30)
     ref_type: TodoRefType | None = None
     ref_id: OptionalId = None
 

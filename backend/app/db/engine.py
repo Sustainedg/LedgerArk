@@ -129,6 +129,12 @@ LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
     ("transactions", "recurring_id", String(32)),
     # —— 待办模块（modules/todo）：站内信开关，默认 True ——
     ("settings", "todo_notify_in_app", Boolean()),
+    # —— 待办模块：具体提醒时刻 + 幂等标记 + 提前量（2026-10-07）——
+    # 老库这三列补齐后恒为 NULL，语义 = 「没设具体时刻 / 还没提醒过 / 不提前」，
+    # 与服务层的兜底逻辑一致，因此**不需要回填脚本**。
+    ("todos", "remind_at", DateTime()),
+    ("todos", "reminded_at", DateTime()),
+    ("todos", "remind_early_minutes", Integer()),
 )
 
 #: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——
@@ -175,6 +181,8 @@ LIGHT_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("ix_journal_entries_user_id", "journal_entries", "user_id"),
     ("ix_journal_lines_user_id", "journal_lines", "user_id"),
     ("ix_period_closings_user_id", "period_closings", "user_id"),
+    # 到期检查每分钟扫一次「已到提醒时刻且还没提醒过」的任务，这个索引是热路径
+    ("ix_todos_remind_at", "todos", "remind_at"),
 )
 
 

@@ -30,6 +30,10 @@ export function buildTodoActions({ id, guard }) {
     'todo-reopen': async () => {
       return guard(async () => { await API.reopenTodoTask(id); await reload(); toast('已重新激活', 'success'); });
     },
+    /* ---------- 待办附件 ---------- */
+    'todo-view-att': async () => {
+      window.open(API.attachmentViewUrl(id), '_blank');
+    },
     /* ---------- 待办规则 ---------- */
     'todo-tab-tasks': async () => { setTodoTab('tasks'); requestRender(); },
     'todo-tab-rules': async () => { setTodoTab('rules'); requestRender(); },

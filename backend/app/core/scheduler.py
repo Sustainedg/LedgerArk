@@ -12,7 +12,7 @@ import logging
 from typing import Callable
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.base import BaseTrigger
 
 log = logging.getLogger("ledger.scheduler")
 
@@ -39,8 +39,13 @@ def shutdown_scheduler() -> None:
     log.info("全局调度器已关闭")
 
 
-def add_job(job_id: str, func: Callable, trigger: CronTrigger) -> None:
-    """注册定时任务。"""
+def add_job(job_id: str, func: Callable, trigger: BaseTrigger) -> None:
+    """注册定时任务。
+
+    ``trigger`` 收 APScheduler 的**任意** trigger 基类，不限 CronTrigger ——
+    待办的到期检查用的是 ``IntervalTrigger``（每 5 分钟一次）。
+    类型注解写死 CronTrigger 时，静态检查会把这个合法用法判成错。
+    """
     if _scheduler is None:
         log.warning("调度器未启动，无法注册 job=%s", job_id)
         return

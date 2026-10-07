@@ -28,6 +28,31 @@ export const fmtDateTime = d => {
 
 export const todayStr = () => fmtDate(new Date());
 
+/* ============================================================
+ * <input type="datetime-local"> 的取值转换
+ * ------------------------------------------------------------
+ * 该控件的 value 必须是 `YYYY-MM-DDTHH:mm`（**不带秒、不带时区**），
+ * 而后端 `_ts()` 给的是 `2026-10-07T09:00:00`（ISO 无时区）。
+ * 两边靠这对函数转换 —— 直接 `new Date(iso).toISOString()` 会**反过来**
+ * 把本地时间转成 UTC 再截断，在东八区就把 09:00 变成 01:00 了。
+ * ============================================================ */
+
+/** ISO 字符串 → datetime-local 的 value（空值返回空串）。 */
+export const toLocalInput = iso => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/** datetime-local 的 value → ISO 字符串（空值返回 null，后端字段可空）。 */
+export const fromLocalInput = v => {
+  if (!v) return null;
+  const d = new Date(v);
+  return isNaN(d) ? null : d.toISOString();
+};
+
 /* 壁纸上传用的客户端图像压缩（纯图像处理，不含业务逻辑） */
 
 export function fmtMoney(amt, code, showSign) {

@@ -169,15 +169,59 @@ def truth_repositories() -> int:
     return len([c for c in classes if c not in skip])
 
 
+def strip_py_noise(source: str) -> list[str]:
+    """把 Python 源码里的**注释与字符串字面量**抹掉，按行返回「纯代码」。
+
+    为什么需要：按「行内是否含某符号」统计调用点时，docstring 里为了解释
+    而写的 ``foo()`` 会被算成一次调用。于是**给某个函数写一段解释它为什么不
+    该被调用的注释，就会把文档里的计数顶高** —— 实测在 todo 的 notify 服务里
+    补了 3 行这样的说明，`get_singleton` 就从 35 变成 38。
+
+    做法：用 :mod:`tokenize` 拿到每个 token 的行列，把 COMMENT / STRING /
+    FSTRING 覆盖区域清空（字符串是 FSTRING 的一部分，Python 3.12+ 有独立
+    token 类型；更早版本里 f-string 整体是 STRING，同样被清掉）。
+    解析失败（语法错误）时退回原始行 —— 那是别处的错，不该在这里静默变成 0。
+    """
+    try:
+        import io
+        import tokenize
+
+        blanked = [list(row) for row in source.splitlines()]
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type not in (
+                tokenize.COMMENT,
+                tokenize.STRING,
+                getattr(tokenize, "FSTRING_START", None),
+                getattr(tokenize, "FSTRING_MIDDLE", None),
+            ):
+                continue
+            (r0, c0), (r1, c1) = tok.start, tok.end
+            for r in range(r0 - 1, min(r1, len(blanked))):
+                line = blanked[r]
+                lo = c0 if r == r0 - 1 else 0
+                hi = c1 if r == r1 - 1 else len(line)
+                blanked[r][lo:hi] = " " * max(0, hi - lo)
+        return ["".join(row) for row in blanked]
+    except Exception:                                  # noqa: BLE001
+        return source.splitlines()
+
+
 def truth_get_singleton() -> int:
     """`get_singleton()` 的真实**调用点**。
 
-    不能用 `grep -rn … | wc -l`：那会把 `repositories/README.md` 自己那一行也算进去
-    （得到 21）。这里只数 .py 里的调用，并排除定义处。
+    两个坑都要避开：
+
+    1. 不能用 `grep -rn … | wc -l`：那会把 `repositories/README.md` 自己那一行
+       也算进去（得到 21）。这里只数 .py 并排除定义处。
+    2. **不能把注释 / 文档字符串里的提及算成调用**。这个坑是实测踩到的：
+       在 docstring 里写一句「不能直接用 ``get_singleton()``，它取的是 id==1 那行」
+       是必要的解释，但按「行内含 `get_singleton()` 就 +1」会把 35 数成 38 ——
+       **文档里的数被注释改动了**，那等于让注释拥有改文档的权限。
+       所以这里逐行剥掉注释与字符串字面量后再数。
     """
     total = 0
     for path in py_files("backend/app"):
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in strip_py_noise(path.read_text(encoding="utf-8")):
             if "get_singleton()" in line and "def get_singleton" not in line:
                 total += line.count("get_singleton()")
     return total
@@ -356,9 +400,9 @@ CHECKS = [
     ("前端 js 模块数（docs 架构）", 86, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 107, truth_actions,
+    ("动作表条目数（根 README）", 108, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 107, truth_actions,
+    ("动作表条目数（frontend）", 108, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
     ("store 可变全局数", 31, truth_store_globals,
@@ -433,10 +477,10 @@ CHECKS = [
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
     # ---- 动作表条数 ----
-    ("动作表条数（前端架构）", 107, truth_actions,
+    ("动作表条数（前端架构）", 108, truth_actions,
      doc_single("docs/架构/前端架构.md",
                 r"动作表：(\d+) 条动作", "前端架构动作表")),
-    ("动作表条数（frontend 兜底句）", 107, truth_actions,
+    ("动作表条数（frontend 兜底句）", 108, truth_actions,
      doc_single("frontend/README.md",
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
@@ -494,7 +538,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 45, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
-    ("动作表条数（架构图 · 目录树）", 107, truth_actions,
+    ("动作表条数（架构图 · 目录树）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
     ("store 可变全局数（架构图 · 目录树）", 31, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
@@ -503,11 +547,11 @@ CHECKS = [
                 r"运行期状态（\d+ 个可变全局 \+ (\d+) 个可变容器", "架构图容器 1")),
 
     # ---- ③ 前端层说明：动作表的另外三个抄写点 ----
-    ("动作表条数（架构图 · 层级说明）", 107, truth_actions,
+    ("动作表条数（架构图 · 层级说明）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"actions 是 (\d+) 条按钮动作表", "架构图动作表 2")),
-    ("动作表条数（架构图 · 模块卡）", 107, truth_actions,
+    ("动作表条数（架构图 · 模块卡）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r'<span class="mod">(\d+) 条动作表</span>', "架构图动作表 3")),
-    ("动作表条数（架构图 · 表格）", 107, truth_actions,
+    ("动作表条数（架构图 · 表格）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
 
     # ---- ④ 前端状态卡 ----
@@ -531,7 +575,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 300, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
-    ("动作表条数（架构图 · 页脚）", 107, truth_actions,
+    ("动作表条数（架构图 · 页脚）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
     ("功能模块数（架构图 · 页脚）", 7, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（6 个可关停）", "架构图模块数 4")),
@@ -737,23 +781,26 @@ FORBIDDEN = [
     # ------------------------------------------------------------------
     # 2026-10-07 修完 e2e 那三条失败。登记两类东西：
     #
-    # ① **动作表 108 → 107**（删 `recon-diff`）。它从 2026-10-05 起就是真值，
+    # ① **动作表 109 → 107**（删 `recon-diff`）。它从 2026-10-05 起就是真值，
     #    之前只在 64/65/72/69/96/109 那一串里被禁过，**没禁 108** ——
     #    与 PITFALLS「被淘汰的旧值也得登记」同一个道理。
+    #    ⚠️ 2026-10-07 晚些时候，待办加了 `todo-view-att`（看附件），
+    #    真值回到 **108**，所以这一段的禁令**整体下移一格**：
+    #    禁 108 会把**当前真值**判红，禁的应该是刚被淘汰的 107。
     # ② **`recon-diff` 这个动作名本身**：已连同 `views/recon.js::openFirstDiffBoard`
     #    一起删除（功能被账户卡片的「对账差异」徽标取代）。
     #    ⚠️ 禁的是**动作名**，不是「对账差异」四个字 —— 账户卡片那个徽标
     #    还要照常用这个词，按关键词一刀切会把活着的功能判红。
     # ------------------------------------------------------------------
-    ("README.md", r"动作表（108 条）", "旧动作表条目数 108（真值 107）"),
-    ("frontend/README.md", r"处理函数（108 条）|点不到全部 108 个动作",
-     "旧动作表条目数 108（真值 107）"),
-    ("docs/架构/前端架构.md", r"动作表：108 条动作", "旧动作表条目数 108（真值 107）"),
+    ("README.md", r"动作表（107 条）", "旧动作表条目数 107（真值 108）"),
+    ("frontend/README.md", r"处理函数（107 条）|点不到全部 107 个动作",
+     "旧动作表条目数 107（真值 108）"),
+    ("docs/架构/前端架构.md", r"动作表：107 条动作", "旧动作表条目数 107（真值 108）"),
     ("docs/架构/前后端架构图.html",
-     r"动作表：data-act → 处理函数（108 条）|actions 是 108 条按钮动作表"
-     r'|<span class="mod">108 条动作表</span>|由一张 108 条的表决定点它执行什么'
-     r"|入口 \d+ 行 / 动作表 108 条",
-     "旧动作表条目数 108（真值 107）"),
+     r"动作表：data-act → 处理函数（107 条）|actions 是 107 条按钮动作表"
+     r'|<span class="mod">107 条动作表</span>|由一张 107 条的表决定点它执行什么'
+     r"|入口 \d+ 行 / 动作表 107 条",
+     "旧动作表条目数 107（真值 108）"),
     ("frontend/js/actions/recon.js", r"recon-diff|openFirstDiffBoard",
      "已删动作 recon-diff（功能由账户卡片的差异徽标承担）"),
     ("frontend/js/views/recon.js", r"openFirstDiffBoard",

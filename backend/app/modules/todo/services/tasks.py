@@ -46,12 +46,18 @@ def get_task(repos: Repositories, task_id: str) -> dict:
 
 
 def create_task(repos: Repositories, data: dict) -> dict:
-    """创建手动任务。"""
+    """创建手动任务。
+
+    ``due_date`` 与 ``remind_at`` 各自独立可填；两者都没填则永不提醒
+    （见 ``notify.effective_remind_at``）。
+    """
     task = repos.todos.create({
         "title": data["title"],
         "priority": data.get("priority", 2),
         "note": data.get("note", ""),
         "due_date": data.get("due_date"),
+        "remind_at": data.get("remind_at"),
+        "remind_early_minutes": int(data.get("remind_early_minutes") or 0),
         "source": MANUAL,
         "ref_type": data.get("ref_type", "none"),
         "ref_id": data.get("ref_id"),
@@ -60,13 +66,27 @@ def create_task(repos: Repositories, data: dict) -> dict:
     return S.todo_out(task)
 
 
+#: 改动其中任一项就要清掉 ``reminded_at``，否则改完时间也不会再提醒
+_REMIND_RESET_FIELDS = ("due_date", "remind_at", "remind_early_minutes")
+
+
 def update_task(repos: Repositories, task_id: str, data: dict) -> dict:
-    """更新任务（标题 / 优先级 / 截止日 / 备注）。"""
+    """更新任务（标题 / 优先级 / 截止日 / 提醒时刻 / 备注）。
+
+    ⚠️ 改了提醒相关字段就**清空 ``reminded_at``**：那是个「已提醒过」的标记，
+    留着它等于「我把提醒时间从明天改到一小时后也不会响」。已发出去的站内信
+    不撤回（那是历史记录），只是允许按新时刻再提醒一次。
+    """
     task = repos.todos.get_or_404(task_id, "待办任务")
     payload: dict = {}
-    for key in ("title", "priority", "note", "due_date", "ref_type", "ref_id"):
+    for key in (
+        "title", "priority", "note", "due_date", "remind_at",
+        "remind_early_minutes", "ref_type", "ref_id",
+    ):
         if key in data:
             payload[key] = data[key]
+    if any(k in payload for k in _REMIND_RESET_FIELDS):
+        payload["reminded_at"] = None
     if payload:
         repos.todos.update(task, payload)
     return S.todo_out(task)
@@ -103,6 +123,8 @@ def reopen_task(repos: Repositories, task_id: str) -> dict:
     repos.todos.update(task, {
         "status": transition(task.status, REOPEN, task.source),
         "completed_at": None,
+        # 重新激活 = 用户打算再做一遍 ⇒ 允许再提醒一次
+        "reminded_at": None,
     })
     return S.todo_out(task)
 

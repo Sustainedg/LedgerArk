@@ -83,11 +83,13 @@ def list_notifications(
     _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> list[dict]:
+    notify_service.sweep_due(repos)
     return notify_service.list_notifications(repos, unread_only=unread_only, limit=limit)
 
 
 @router.get("/notifications/unread_count", summary="未读通知数")
 def unread_count(_user: User = Depends(get_current_user), repos: Repositories = Depends(get_repos)) -> dict:
+    notify_service.sweep_due(repos)
     return {"count": notify_service.unread_count(repos)}
 
 

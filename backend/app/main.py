@@ -223,14 +223,23 @@ if settings.serve_static and settings.frontend_dir.exists():
             raise HTTPException(status_code=404, detail="头像不存在")
         return FileResponse(avatar_path)
 
-    @app.get("/attachments-static/{filename}", include_in_schema=False)
-    def serve_attachment(filename: str):
+    @app.get("/attachments-static/{file_path:path}", include_in_schema=False)
+    def serve_attachment(file_path: str):
         """托管本地附件文件（``engine=local`` 时 ``get_preview_url`` 指向此处）。
 
-        ``file_key`` 是 ``att_`` 前缀随机 ID，不含用户输入，无穿越风险。
+        ``file_path`` 用 ``:path`` 转换器而非默认的 ``{filename}``，因为带子目录的
+        附件（待办 → ``待办/att_xxx``）里含斜杠，默认转换器匹配不到多段路径。
+
+        ⚠️ 仍需显式做穿越校验：``file_path`` 来自 URL，``..`` 会被 Starlette
+        规范化掉一部分，但 ``att_../..`` 这类拼接仍可能逃出附件目录。
+        这里 resolve 后校验是否仍在 ``storage_local_dir`` 之内。
         """
-        att_path = settings.storage_local_dir / filename
-        if not att_path.exists():
+        att_path = (settings.storage_local_dir / file_path).resolve()
+        root = settings.storage_local_dir.resolve()
+        # is_relative_to 要求 att_path 存在，故先比父链
+        if root not in att_path.parents and att_path != root:
+            raise HTTPException(status_code=400, detail="非法的附件路径")
+        if not att_path.exists() or not att_path.is_file():
             raise HTTPException(status_code=404, detail="附件不存在")
         return FileResponse(att_path)
 

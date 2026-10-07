@@ -774,6 +774,19 @@ class Todo(TimestampMixin, Base):
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     #: 截止日（手动任务可设；派生任务由规则决定，时间类有值，阈值/频次类为 NULL）
     due_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    #: 提醒时刻（精确到分钟）。**到期判定的唯一依据** —— 只填了
+    #: ``due_date`` 没填它时，由服务层按当天 09:00 兜底（见
+    #: ``modules/todo/services/notify.py::effective_remind_at``）。
+    #: 单列 DateTime 而不是复用 ``due_date``，是因为「10-08 下午三点提醒我交电费」
+    #: 这种需求在只存日期的模型里表达不出来。
+    remind_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    #: 已提醒时刻 —— 到期通知的**幂等标记**。发过通知就写上，重扫时据此跳过。
+    #: ⚠️ 不要用「notifications 表里有没有同标题记录」来判重（那是 2026-10-07
+    #: 修复前的做法）：用户改标题后同一条任务会被重复提醒，而两个不同任务
+    #: 共用标题又会被误判成「已提醒」而漏发。
+    reminded_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    #: 提前提醒分钟数：0 = 到点才提醒（默认），>0 = 提前这么久就提醒。
+    remind_early_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     # ── 来源 ──
     #: manual=手动创建 | rule=规则派生
