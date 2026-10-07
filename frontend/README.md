@@ -16,9 +16,19 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 76 个模块
+js/                   共 86 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作表：`data-act` → 处理函数（108 条）
+  actions.js          动作派发入口：动作表 data-act → 处理函数（108 条），实体按域拆进下面 9 个分片
+    ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
+    tx.js             流水与回收站 12
+    account.js        账户与分类树 14
+    plan.js           分期 / 折旧 / 定期交易 17
+    recon.js          账户对账 9
+    todo.js           待办任务与规则 14
+    taxonomy.js       分组 / 标签 / 对象 / 币种 / 标的类型 14
+    storage.js        数据管理 / 数据库 / 云存储 / 云盘 18
+    appearance.js     外观与模块管理 7
+    investment.js     投资分组勾选 3
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -67,14 +77,19 @@ js/                   共 76 个模块
 app → registry / actions → views → forms → ui → core
 ```
 
-**core 不允许反向依赖 ui / views / registry。** 这条靠两件事守住：
+`actions/`（动作分片）与 `views/` 同层：它要 import 表单来打开弹窗、要 import
+视图来跳详情页，但**不反过来** —— 视图里出现 `data-act` 即可，不该 import 动作表。
+分片之间也互不 import（公共部分放 `actions/ctx.js`），否则拼出一个环。
+
+**core 不允许反向依赖 ui / views / registry / actions。** 这条靠两件事守住：
 
 1. `core/store.js` 只放状态与派生读取，取完要「应用主题 + 重绘」的编排放在 `core/session.js`
    —— 否则 store 会同时依赖 theme 与 render，两头成环。
 2. 底层需要触发重绘时调用 `requestRender()`（`core/render-hook.js`），
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
-改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`。
+改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
+`actions/`。实测口径：`frontend/js` 共 86 个模块、424 条依赖边，逆分层 0、依赖环 0。
 
 ## 状态
 
@@ -118,7 +133,7 @@ app → registry / actions → views → forms → ui → core
 | **合并 / 改名设置标签** | 除了上一条，还要在 `catalog.js` 加 `TAB_ALIASES` 与 `canonicalTab()`，并让 `router.js` 的 settings decode 走 `canonicalTab(seg[1])` —— 否则用户收藏的旧深链（如 `#/settings/database`）会掉到兜底标签 |
 | 调默认菜单顺序 | 改 `VIEWS` 的声明顺序。**用户拖过的顺序存在 `settings.navOrder`，不要去动它** |
 | 视图要带 URL 参数 | `core/router.js` 的 `VIEW_ROUTES` 加一项 —— **encode 与 decode 写在同一个对象里** |
-| 加一个按钮动作 | `actions.js` 的表里加一行 |
+| 加一个按钮动作 | 去 `actions/<对应域>.js` 加一行 —— **先看 9 个分片哪个是它的域**，别往 `actions.js` 里塞（那里只剩委托与合并）。分片内键名撞了不会互相覆盖，但 `buildActions` 有 `assertNoDup` 会在启动时直接抛出来报出「谁撞了谁」 |
 | 加一个状态字段 | `core/store.js`（变量 + setter） |
 | 改图标 | 改 `icons/*.svg` 后**必须重跑** `node icons/render-icons.cjs`（PNG 不会自己跟着变） |
 | 让某个文件离线可用 | `sw.js` 的 `SHELL`，并把 `VERSION` 加一 |

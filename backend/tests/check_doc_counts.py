@@ -89,14 +89,19 @@ def truth_js_modules() -> int:
 
 
 def truth_actions() -> int:
-    """动作表条目数：`buildActions` 里 return 的那个对象字面量的键数。"""
-    src = read("frontend/js/actions.js")
-    start = src.find("return {")
-    if start < 0:
-        raise ValueError("actions.js 里找不到 `return {`")
-    end = src.find("\n  };", start)
-    body = src[start:] if end < 0 else src[start:end]
-    return len(re.findall(r"^    (?:'([^']+)'|([A-Za-z_$][\w$-]*))\s*:", body, re.M))
+    """动作表条目数：actions/ 各分片里 `data-act` 名 → 处理函数的键数。
+
+    🚨 2026-10-07 动作表按域拆分到 `frontend/js/actions/<域>.js` 之后，
+    这里必须扫**整个目录**而不是 `actions.js` 单文件 —— 后者只剩一个汇总入口，
+    会数出0 条，于是 10 处文档断言（根 README / frontend / 前端架构 / 架构图
+    的目录树与表格）集体变红，而代码其实一点问题都没有。
+    口径与 e2e_test.py 的 `static_checks()` 保持一致（同一份动作表，
+    两处独立校验才互为对照）。
+    """
+    keys: set[str] = set()
+    for js in sorted((ROOT / "frontend/js/actions").glob("*.js")):
+        keys |= set(re.findall(r"^\s*'([a-z][a-z0-9-]*)'\s*:", read(js.relative_to(ROOT)), re.M))
+    return len(keys)
 
 
 def truth_store_globals() -> int:
@@ -344,11 +349,11 @@ CHECKS = [
     ("分片上传单测断言数", 62, None,
      doc_single("backend/tests/README.md", r"现\s*\*\*(\d+)\*\* 条断言", "分片单测断言数")),
 
-    ("前端 js 模块数（frontend）", 76, truth_js_modules,
+    ("前端 js 模块数（frontend）", 86, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 76, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 86, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 76, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 86, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 108, truth_actions,
@@ -384,7 +389,7 @@ CHECKS = [
     ("core-no-modules 豁免条数", 4, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
-    ("前端 js 模块数（根 README）", 76, truth_js_modules,
+    ("前端 js 模块数（根 README）", 86, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
     ("app.js 行数（根 README）", 300, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
@@ -442,7 +447,7 @@ CHECKS = [
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 76, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 86, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ==================================================================
@@ -467,7 +472,7 @@ CHECKS = [
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
     # ---- 顶栏 chips ----
-    ("前端 js 模块数（架构图 · 顶栏）", 76, truth_js_modules,
+    ("前端 js 模块数（架构图 · 顶栏）", 86, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
     ("接口路径数（架构图 · 顶栏）", 118, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
@@ -522,7 +527,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
     ("接口操作数（架构图 · 页脚）", 160, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
-    ("前端 js 模块数（架构图 · 页脚）", 76, truth_js_modules,
+    ("前端 js 模块数（架构图 · 页脚）", 86, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 300, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
@@ -548,6 +553,16 @@ FORBIDDEN = [
      "旧计数"),
 
     ("docs/架构/前端架构.md", r"2[24] 个可变全局|754 行|350 行", "旧计数"),
+
+    # ---- 2026-10-07 动作表按域拆分 ----
+    # js 模块数 76 → 86（`actions.js` 拆成 1 个汇总入口 + 10 个分片文件）。
+    # 🚨 正面断言只保证「已登记的数」没漂，不保证「没人登记的东西」对 ——
+    # 所以淘汰掉的旧值必须一并登记，否则文档可以静默停在 76 上没人管。
+    ("README.md", r"76 (?:个 )?js|js 模块数.*76", "旧 js 模块数 76"),
+    ("frontend/README.md", r"76 (?:个 )?js|js 模块数.*76", "旧 js 模块数 76"),
+    ("docs/README.md", r"76 (?:个 )?js|js 模块数.*76", "旧 js 模块数 76"),
+    ("docs/架构/前端架构.md", r"76 (?:个 )?js|js 模块数.*76", "旧 js 模块数 76"),
+    ("docs/架构/前后端架构图.html", r"76 (?:个 )?js|js 模块数.*76", "旧 js 模块数 76"),
     ("docs/核心/分类与账户统一模型.md", r"23 个分类预设", "旧分类预设数"),
     ("docs/架构/后端架构.md", r"七个是功能层|八个单元", "旧分层单元数"),
     ("docs/README.md", r"4575", "旧 legacy 行数 4575"),

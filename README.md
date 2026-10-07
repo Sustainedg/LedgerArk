@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 76 模块 | SQLite ⇄ PostgreSQL | 后端 980 + 前端 254 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 86 模块 | SQLite ⇄ PostgreSQL | 后端 980 + 前端 254 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 76 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 86 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -177,7 +177,7 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 76 个模块，按 core / ui / views / forms 分层
+│   ├── js/                 86 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（300 行）
 │   │   ├── actions.js      动作表（108 条）
 │   │   └── registry.js     视图注册表

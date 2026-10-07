@@ -485,8 +485,13 @@ def static_checks() -> None:
     section("0. 静态校验（动作表完整性）")
     js = pathlib.Path(__file__).resolve().parents[1] / "js"
 
-    table = set(re.findall(r"^\s*'([a-z][a-z0-9-]*)': ",
-                           (js / "actions.js").read_text(encoding="utf-8"), re.M))
+    # 动作表按域拆在 actions/<域>.js（2026-10-07），actions.js 只剩汇总入口，
+    # 所以这里必须扫**整个目录**；只读actions.js 会得出空表，
+    # 「模板用到的 action 都有处理函数」会假红成几十条未实现。
+    table: set[str] = set()
+    for f in sorted((js / "actions").glob("*.js")):
+        table |= set(re.findall(r"^\s*'([a-z][a-z0-9-]*)': ",
+                                f.read_text(encoding="utf-8"), re.M))
     used: set[str] = set()
     exempt: set[str] = set()   # 不走 click 委托：change 事件或 querySelector 单独绑定
     for f in sorted(js.rglob("*.js")):
