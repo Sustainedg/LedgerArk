@@ -60,6 +60,7 @@ export const VIEWS = [
 
 export const SETTINGS_TABS = [
   { t: 'profile', lbl: '用户资料', grp: 'config' },
+  { t: 'ledgers', lbl: '账本管理', grp: 'config' },
   { t: 'users', lbl: '用户管理', grp: 'config', adminOnly: true },
   { t: 'appearance', lbl: '外观', grp: 'config' },
   { t: 'currency', lbl: '币种与汇率', grp: 'config' },

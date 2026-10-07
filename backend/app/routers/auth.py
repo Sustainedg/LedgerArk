@@ -177,5 +177,7 @@ def _user_dict(user: User) -> dict:
         "isAdmin": user.is_admin,
         "isActive": user.is_active,
         "avatarUrl": user.avatar_url,
+        "defaultLedgerId": user.default_ledger_id,
+        "mode": user.mode,
         "createdAt": user.created_at.isoformat() if user.created_at else None,
     }

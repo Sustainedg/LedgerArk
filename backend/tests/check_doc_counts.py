@@ -475,11 +475,11 @@ CHECKS = [
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
-    ("前端 js 模块数（frontend）", 86, truth_js_modules,
+    ("前端 js 模块数（frontend）", 87, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 86, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 87, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 86, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 87, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 108, truth_actions,
@@ -487,11 +487,11 @@ CHECKS = [
     ("动作表条目数（frontend）", 108, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
-    ("store 可变全局数", 31, truth_store_globals,
+    ("store 可变全局数", 32, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "frontend store 全局")),
     ("store 可变容器数", 7, truth_store_containers,
      doc_single("frontend/README.md", r"\d+ 个可变全局 \+ (\d+) 个可变容器", "frontend store 容器")),
-    ("store setter 数", 29, truth_store_setters,
+    ("store setter 数", 30, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter", "frontend store setter")),
 
     ("数据表数", 24, truth_tables,
@@ -515,9 +515,9 @@ CHECKS = [
     ("core-no-modules 豁免条数", 4, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
-    ("前端 js 模块数（根 README）", 86, truth_js_modules,
+    ("前端 js 模块数（根 README）", 87, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 300, truth_app_js_lines,
+    ("app.js 行数（根 README）", 310, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
     ("接口路径数（根 README）", 124, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
@@ -531,7 +531,7 @@ CHECKS = [
      doc_single("docs/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
-    ("store 可变全局数（前端架构）", 31, truth_store_globals,
+    ("store 可变全局数（前端架构）", 32, truth_store_globals,
      doc_single("docs/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 7, truth_store_containers,
@@ -548,13 +548,13 @@ CHECKS = [
                 r"把 (\d+) 个视图全静态引入", "PWA 视图数")),
 
     # ---- 设置页标签数（SETTINGS_TABS）----
-    ("设置页标签数（frontend）", 9, truth_settings_tabs,
+    ("设置页标签数（frontend）", 10, truth_settings_tabs,
      doc_single("frontend/README.md",
                 r"(\d+) 个设置标签", "frontend 标签数")),
-    ("设置页标签数（前端架构）", 9, truth_settings_tabs,
+    ("设置页标签数（前端架构）", 10, truth_settings_tabs,
      doc_single("docs/架构/前端架构.md",
                 r"\+ (\d+) 个设置标签", "前端架构标签数")),
-    ("设置页标签数（后端架构）", 9, truth_settings_tabs,
+    ("设置页标签数（后端架构）", 10, truth_settings_tabs,
      doc_single("docs/架构/后端架构.md",
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
@@ -573,7 +573,7 @@ CHECKS = [
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 86, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 87, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ==================================================================
@@ -591,14 +591,14 @@ CHECKS = [
     # ---- ③ 前端层概述段（L265 那一句挤了 VIEWS / 菜单 / 设置标签 / app.js 四个数）----
     ("视图数（架构图 · 前端层）", 15, truth_views,
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
-    ("设置页标签数（架构图 · 前端层）", 9, truth_settings_tabs,
+    ("设置页标签数（架构图 · 前端层）", 10, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
-    ("app.js 行数（架构图 · 前端层）", 300, truth_app_js_lines,
+    ("app.js 行数（架构图 · 前端层）", 310, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html",
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
     # ---- 顶栏 chips ----
-    ("前端 js 模块数（架构图 · 顶栏）", 86, truth_js_modules,
+    ("前端 js 模块数（架构图 · 顶栏）", 87, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
     ("接口路径数（架构图 · 顶栏）", 124, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
@@ -616,13 +616,13 @@ CHECKS = [
     # ---- ③ 前端目录树 ----
     ("前端 e2e 断言数（架构图 · 目录树）", 254, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
-    ("app.js 行数（架构图 · 目录树）", 300, truth_app_js_lines,
+    ("app.js 行数（架构图 · 目录树）", 310, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
-    ("视图文件数（架构图 · 目录树）", 45, truth_view_files,
+    ("视图文件数（架构图 · 目录树）", 46, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
     ("动作表条数（架构图 · 目录树）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
-    ("store 可变全局数（架构图 · 目录树）", 31, truth_store_globals,
+    ("store 可变全局数（架构图 · 目录树）", 32, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
     ("store 可变容器数（架构图 · 目录树）", 7, truth_store_containers,
      doc_single("docs/架构/前后端架构图.html",
@@ -637,14 +637,14 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
 
     # ---- ④ 前端状态卡 ----
-    ("store 可变全局数（架构图 · 状态卡）", 31, truth_store_globals,
+    ("store 可变全局数（架构图 · 状态卡）", 32, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个可变全局 \+ <span class="num">7</span>', "架构图全局 2")),
     ("store 可变容器数（架构图 · 状态卡）", 7, truth_store_containers,
      doc_single("docs/架构/前后端架构图.html",
-                r'<span class="num">31</span> 个可变全局 \+ <span class="num">(\d+)</span> 个可变容器',
+                r'<span class="num">32</span> 个可变全局 \+ <span class="num">(\d+)</span> 个可变容器',
                 "架构图容器 2")),
-    ("store setter 数（架构图 · 状态卡）", 29, truth_store_setters,
+    ("store setter 数（架构图 · 状态卡）", 30, truth_store_setters,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个 setter', "架构图 setter")),
 
@@ -653,9 +653,9 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
     ("接口操作数（架构图 · 页脚）", 171, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
-    ("前端 js 模块数（架构图 · 页脚）", 86, truth_js_modules,
+    ("前端 js 模块数（架构图 · 页脚）", 87, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
-    ("app.js 行数（架构图 · 页脚）", 300, truth_app_js_lines,
+    ("app.js 行数（架构图 · 页脚）", 310, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
     ("动作表条数（架构图 · 页脚）", 108, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),

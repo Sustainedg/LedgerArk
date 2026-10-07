@@ -412,6 +412,19 @@ export const API = (() => {
     settings: () => get('/api/settings'),
     updateSettings: (body) => patch('/api/settings', body),
 
+    /* ---------- 账本管理 ---------- */
+    ledgers: () => get('/api/ledgers'),
+    createLedger: (body) => post('/api/ledgers', body),
+    getLedger: (id) => get(`/api/ledgers/${id}`),
+    updateLedger: (id, body) => patch(`/api/ledgers/${id}`, body),
+    archiveLedger: (id) => post(`/api/ledgers/${id}/archive`),
+    deleteLedger: (id) => del(`/api/ledgers/${id}`),
+    setDefaultLedger: (id) => put(`/api/ledgers/default/${id}`),
+    ledgerMembers: (id) => get(`/api/ledgers/${id}/members`),
+    addLedgerMember: (id, body) => post(`/api/ledgers/${id}/members`, body),
+    updateLedgerMember: (ledgerId, userId, body) => patch(`/api/ledgers/${ledgerId}/members/${userId}`, body),
+    removeLedgerMember: (ledgerId, userId) => del(`/api/ledgers/${ledgerId}/members/${userId}`),
+
     /* ---------- AI 动态分析面板（多面板） ---------- */
     aiPanel: () => get('/api/ai_panel'),
     aiPanelChat: (body) => post('/api/ai_panel/chat', body),

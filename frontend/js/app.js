@@ -3,7 +3,7 @@
  * 应用入口：装配全局 click 委托、顶栏交互与启动流程。
  * ============================================================ */
 import { API } from './core/api.js';
-import { isLoggedIn, clearAuth, getUser } from './core/auth.js';
+import { isLoggedIn, clearAuth, getUser, getToken, setAuth } from './core/auth.js';
 import { showLogin, showSetup, logout } from './core/auth-view.js';
 import { $, escapeHtml, num } from './core/dom.js';
 import { compressImage } from './core/image.js';
@@ -44,6 +44,16 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       await API.updateSettings({ baseCurrency: e.target.value });
       await reload();
+    } catch (err) { handleError(err); }
+  });
+
+  bind('#ledger-switcher', 'change', async e => {
+    try {
+      await API.setDefaultLedger(e.target.value);
+      const me = await API.me();
+      setAuth(getToken(), me);
+      await reload();
+      toast('已切换账本', 'success');
     } catch (err) { handleError(err); }
   });
 

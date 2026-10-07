@@ -20,6 +20,7 @@ import {
     accById,
     currentView,
     moduleEnabled,
+    LEDGERS,
     setACCOUNT_OV,
     setCurrentView,
     setDASH,
@@ -184,6 +185,15 @@ export function renderShell() {
     .filter(c => !c.kind || c.kind === 'currency')
     .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.name}</option>`)
     .join('');
+
+  const switcher = $('#ledger-switcher');
+  if (switcher && LEDGERS) {
+    const currentId = getUser()?.defaultLedgerId || '';
+    switcher.innerHTML = LEDGERS
+      .filter(l => !l.isArchived)
+      .map(l => `<option value="${l.id}" ${l.id === currentId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`)
+      .join('');
+  }
 }
 
 /* ------------------------------------------------------------

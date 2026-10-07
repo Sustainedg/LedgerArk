@@ -11,6 +11,7 @@ import { renderJournal } from '../../views/journal.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
 
 import { mountSetCurrency } from '../../views/settings/currency.js';
+import { mountSetLedgers } from '../../views/settings/ledgers.js';
 import { mountSetModules } from '../../views/settings/modules.js';
 import { mountSetProfile } from '../../views/settings/profile.js';
 import { mountSetStorage } from '../../views/settings/storage.js';
@@ -89,6 +90,7 @@ export function mountSettingsTab() {
   if (!body) return;
   switch (SET_TAB) {
     case 'profile': return mountSetProfile(body);
+    case 'ledgers': return mountSetLedgers(body);
     case 'users': return mountSetUsers(body);
     case 'appearance': return mountSetAppearance(body);
     case 'currency': return mountSetCurrency(body);

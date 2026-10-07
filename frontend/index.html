@@ -85,6 +85,7 @@
         <h1 id="page-title">总览</h1>
       </div>
       <div class="actions">
+        <select class="select" id="ledger-switcher" style="width:140px" title="切换账本"></select>
         <select class="select" id="base-cur" style="width:130px"></select>
         <button class="btn ghost icon" id="btn-bell" title="通知" style="position:relative">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -123,6 +124,6 @@
 <!-- ?v= 是模块图的缓存闸：**改过任何被静态引入的模块就加一**，
      否则用户浏览器里的旧 app.js 会继续带着旧模块图跑一段时间（SW 是网络优先，
      但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。 -->
-<script type="module" src="js/app.js?v=6"></script>
+<script type="module" src="js/app.js?v=7"></script>
 </body>
 </html>

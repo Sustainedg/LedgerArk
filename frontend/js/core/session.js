@@ -6,11 +6,12 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { requestRender } from '../core/render-hook.js';
-import { setDB, setMETA } from '../core/store.js';
+import { setDB, setMETA, setLEDGERS } from '../core/store.js';
 import { applyAccent, applyGainColor, applyTheme, applyWallpaper } from '../core/theme.js';
 
 export async function loadState() {
   setDB(await API.state());
+  try { setLEDGERS((await API.ledgers()).ledgers || []); } catch { /* 单账本模式：接口可能不存在 */ }
   applyTheme(); applyAccent(); applyGainColor(); applyWallpaper();
 }
 

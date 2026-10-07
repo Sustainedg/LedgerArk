@@ -90,6 +90,11 @@ export let DBINFO = null;
 
 export let MODULES = null;
 
+/** GET /api/ledgers —— 当前用户可访问的账本列表（顶栏切换器 + 设置页账本管理）。
+ *  每项含 { id, name, kind, role, baseCurrency, isArchived, ... }。
+ *  与 DB 的关系：DB 是**当前账本**的全量快照；LEDGERS 是**账本列表**（跨账本）。 */
+export let LEDGERS = null;
+
 /** 批量删除用：勾选的流水 id。只作用于当前一页，换页 / 换筛选条件即清空。 */
 
 export const TX_SEL = new Set();
@@ -352,6 +357,7 @@ export function setTRASH(v) { TRASH = v; }
 export function setCLOSINGS(v) { CLOSINGS = v; }
 export function setDBINFO(v) { DBINFO = v; }
 export function setMODULES(v) { MODULES = v; }
+export function setLEDGERS(v) { LEDGERS = v; }
 export function setRECON_CTX(v) { RECON_CTX = v; }
 export function setACCOUNT_CTX(v) { ACCOUNT_CTX = v; }
 export function setSET_TAB(v) { SET_TAB = v; }
