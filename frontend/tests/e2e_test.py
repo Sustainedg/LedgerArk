@@ -1170,13 +1170,21 @@ async def run(args) -> None:
             _cd = json.loads(await cdp.eval(
                 "JSON.stringify({hasDrive: !!document.querySelector('.cloud-drive'),"
                 " text: (document.querySelector('#view') || {}).innerText || ''})"))
-            if _cd_engine == "cloudreve":
-                check("#/clouddrive 整页加载后走「已启用」分支（不误报「尚未启用」）",
+            # 🚨 **可管理引擎是 cloudreve / webdav 两个**，不是「非 cloudreve」。
+            # 2026-10-06 接入 WebDAV 时页面 `clouddrive.js:123` 已经把 `webdav`
+            # 加进可用分支，配置里也确实是 `engine: webdav` —— 而这条断言当时
+            # 还写着「engine 非 cloudreve ⇒ 该显示尚未启用」，于是页面走**正常分支**
+            # 被断言判红。**页面是对的，尺子旧了。**
+            # 判据：问「这个引擎能不能有云盘管理页」，而不是「它是不是 cloudreve」。
+            if _cd_engine in ("cloudreve", "webdav"):
+                check(f"#/clouddrive 整页加载后走「已启用」分支（engine={_cd_engine}，不误报「尚未启用」）",
                       _cd["hasDrive"] and "尚未启用" not in _cd["text"],
                       f"engine={_cd_engine} / hasDrive={_cd['hasDrive']}")
             else:
-                check("#/clouddrive 整页加载后按配置显示「尚未启用」（engine 非 cloudreve）",
-                      "尚未启用" in _cd["text"], f"engine={_cd_engine}")
+                # local / 未配置 / 未来新增的未知引擎 ⇒ 应当显示引导页
+                check(f"#/clouddrive 整页加载后按配置显示引导页（engine={_cd_engine} 不可管理）",
+                      not _cd["hasDrive"] and "前往设置" in _cd["text"],
+                      f"engine={_cd_engine} / hasDrive={_cd['hasDrive']}")
 
             # ---- 4c. 原生控件的配色只认 data-theme，不认系统偏好 ----
             # `html{color-scheme}` 曾写成 `light dark`：宿主系统开暗色偏好时，浏览器
@@ -1196,13 +1204,21 @@ async def run(args) -> None:
                 "  if (!i) return {missing: true};"
                 "  const cs = getComputedStyle(i);"
                 "  const n = (cs.backgroundColor.match(/\\d+/g) || ['255','255','255']).slice(0,3).map(Number);"
+                # 🚨 **不要断言具体个数** —— 写死 `== 4` 就必然被下一次加字段打红：
+                # 2026-10-05 加了「默认存储路径」（4→... 当时已对过），
+                # 2026-10-06 接入 WebDAV 又加了整组 4 个 ⇒ 变 8，断言没跟着改。
+                # 真正要守的是**「每个 input 都带 .input」**这条不变量：
+                # 数「带 .input 的」与「所有 field 里的 input」，两者相等即无一遗漏。
                 "  return {theme: document.documentElement.getAttribute('data-theme'),"
                 "          inputs: document.querySelectorAll('.field input.input').length,"
+                "          allInputs: document.querySelectorAll('.field input').length,"
                 "          bg: cs.backgroundColor,"
                 "          luma: Math.round(0.2126*n[0] + 0.7152*n[1] + 0.0722*n[2])};"
                 "})())"))
-            check("Cloudreve 四个输入框都带 .input（裸 input 会跟系统偏好变黑）",
-                  _fx.get("inputs") == 4, f"实际 {_fx.get('inputs')} 个")
+            check("存储配置的所有输入框都带 .input（裸 input 会跟系统偏好变黑）",
+                  _fx.get("allInputs", 0) > 0
+                  and _fx.get("inputs") == _fx.get("allInputs"),
+                  f"{_fx.get('inputs')} / {_fx.get('allInputs')} 个带 .input")
             check("系统偏好=dark 且页面为浅色主题时，输入框仍是浅色底",
                   _fx.get("theme") == "light" and (_fx.get("luma") or 0) >= 150,
                   f"theme={_fx.get('theme')} bg={_fx.get('bg')} luma={_fx.get('luma')}")

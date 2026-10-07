@@ -53,7 +53,52 @@ const TX_TYPES = [
 const SOURCE_TYPES = [
   { v: 'installment', lbl: '分期' },
   { v: 'recurring', lbl: '定期交易' },
+  { v: 'closing', lbl: '结账' },
 ];
+
+const WINDOW_LABELS = { week: '本周', month: '本月', quarter: '本季', year: '本年' };
+
+/* ── 标题自动生成 ──
+ * 「任务标题模板」是派生任务的唯一文案来源（`todos.title` 是 NOT NULL），
+ * 所以它不能空。但让用户照着 placeholder 手打 `{account_name}` 是没有必要的 ——
+ * 这里按 condition_type 生成一个**本来就该长那样**的默认值，用户不碰也能存。
+ *
+ * 🚨 占位符名的三条纪律：
+ * 1. 只能用 `modules/todo/domain/rules.py` 各 `evaluate_*` 实际注入的 kwargs
+ *    （改这里必须同步改那里），`_SafeFormatter` 对未注入的键**静默保留 `{xxx}`**；
+ * 2. `{category}` 注入的是 `params.category`，也就是**科目 id / 短码**（前端
+ *    `optNatureTree` 的 option value 就是 id），不是中文名 —— 所以分类这一段
+ *    **不能靠占位符**，得在生成时把中文名取出来直接写进标题；
+ * 3. `{account_name}` / `{entity_title}` 注入的是展示名，可以放心用。
+ */
+function selectedLabel(sel) {
+  const opt = sel && sel.selectedOptions && sel.selectedOptions[0];
+  if (!opt) return '';
+  return opt.textContent.replace(/[　\s]*└[　\s]*/g, '').replace(/[　\s]*·.*$/, '').trim();
+}
+
+function defaultTitle(type) {
+  if (type === 'threshold') {
+    const op = (OPERATORS.find(o => o.v === $('#rule-op').value) || {}).lbl || '低于';
+    return `{account_name} 余额${op} {threshold} 元`;
+  }
+  if (type === 'frequency') {
+    const win = WINDOW_LABELS[$('#rule-window').value] || '本月';
+    const cat = $('#rule-cat').value
+      ? selectedLabel($('#rule-cat'))
+      : '全部分类';
+    const metric = $('#rule-metric').value === 'amount'
+      ? `金额超过 {amount} 元`
+      : '笔数达到 {count} 笔';
+    return `${win}「${cat}」${metric}`;
+  }
+  if (type === 'schedule') {
+    return $('#rule-overdue-only').checked
+      ? '{entity_title} 已逾期 {days} 天'
+      : '{entity_title} 将于 {due_date} 到期（剩 {days} 天）';
+  }
+  return '';
+}
 
 function thresholdFormHTML(params) {
   const p = params || {};
@@ -143,7 +188,7 @@ export function openTodoRuleForm(id) {
         <div class="field" style="grid-column:1/-1"><label>规则名称</label><input class="input" id="rule-name" value="${escapeHtml(data.name)}" placeholder="如：储蓄卡余额低于500元"></div>
         <div class="field"><label>条件类型</label><select class="select" id="rule-type">${CONDITION_TYPES.map(t => `<option value="${t.v}" ${t.v === curType ? 'selected' : ''}>${t.lbl} — ${t.desc}</option>`).join('')}</select></div>
         <div class="field"><label>派生任务优先级</label><select class="select" id="rule-pri">${[1, 2, 3].map(p => `<option value="${p}" ${p === (data.template?.priority || 2) ? 'selected' : ''}>${p === 1 ? '高' : p === 2 ? '中' : '低'}</option>`).join('')}</select></div>
-        <div class="field" style="grid-column:1/-1"><label>任务标题模板</label><input class="input" id="rule-title-tpl" value="${escapeHtml(data.template?.title || '')}" placeholder="如：账户 {account_name} 余额低于 {threshold}"></div>
+        <div class="field" style="grid-column:1/-1"><label>任务标题模板</label><input class="input" id="rule-title-tpl" value="${escapeHtml(data.template?.title || '')}" placeholder="按条件类型自动生成，可直接改"></div>
       </div>
       <div id="cond-form">${conditionFormHTML(curType, data.params)}</div>
     `,
@@ -151,11 +196,29 @@ export function openTodoRuleForm(id) {
     onMount() {
       const typeSel = $('#rule-type');
       const condWrap = $('#cond-form');
+      const titleInput = $('#rule-title-tpl');
+
+      /** 自动标题的「未被用户接管」判定：只有空值或上次自动生成的那一串才允许改写。
+       *  编辑已有规则时 `autoTitle` 起始为 null，字段里存着用户自己的标题 → 直接跳过。 */
+      let autoTitle = null;
+      const fillAutoTitle = () => {
+        if (titleInput.value.trim() && titleInput.value !== autoTitle) return;
+        autoTitle = defaultTitle(curType);
+        titleInput.value = autoTitle;
+      };
+
+      // 新增时先填一版；编辑时字段已有值，这里什么都不做。
+      fillAutoTitle();
 
       typeSel.addEventListener('change', () => {
         curType = typeSel.value;
         condWrap.innerHTML = conditionFormHTML(curType, {});
+        fillAutoTitle();
       });
+
+      // 影响标题文案的选项（操作符 / 窗口 / 指标 / 仅逾期）改动后跟着重算。
+      // 事件委托在容器上，换类型重建 innerHTML 不必重绑。
+      condWrap.addEventListener('change', fillAutoTitle);
 
       $('#rule-save').addEventListener('click', async () => {
         const name = $('#rule-name').value.trim();

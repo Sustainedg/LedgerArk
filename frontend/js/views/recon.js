@@ -9,12 +9,10 @@ import { handleError, toast } from '../core/notify.js';
 import { navTo } from '../core/router.js';
 import { reload } from '../core/session.js';
 import {
-    DB,
     PAGE_IDS,
     RECONS,
     RECON_BOARD,
     RECON_SEL,
-    accById,
   } from '../core/store.js';
 import { syncSelUi } from '../ui/selection.js';
 import { txRow } from '../ui/tx-common.js';
@@ -180,16 +178,6 @@ export function paintReconItems() {
 
 export async function openReconBoard(accountId) {
   await navTo('recon', { recon: { accountId } });
-}
-
-/** 总览的「有 N 笔对账存在差异」→ 直接跳到最近一条差异所属账户的对账页。 */
-
-export async function openFirstDiffBoard() {
-  const diffs = (DB.reconciliations || [])
-    .filter(r => r.status === 'diff' && r.accountId && accById(r.accountId))
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  if (!diffs.length) { toast('当前没有存在差异的对账记录', 'info'); return; }
-  await openReconBoard(diffs[0].accountId);
 }
 
 /**

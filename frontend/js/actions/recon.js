@@ -1,7 +1,7 @@
 /* ============================================================
  * 动作分片 · 账户对账。
  *
- * 入口只有账户卡片 / 总览待办 / 总览差异提示三处 —— 对账天然是「某个账户」的事。
+ * 入口在账户卡片的「对账差异」徽标 + 「对账」按钮（`views/accounts.js`）。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { toast } from '../core/notify.js';
@@ -9,12 +9,11 @@ import { reroute } from '../core/router.js';
 import { reload } from '../core/session.js';
 import { RECON_BOARD, RECON_CTX, RECON_SEL } from '../core/store.js';
 import { syncSelUi } from '../ui/selection.js';
-import { openCompleteReconDialog, openFirstDiffBoard, openReconBoard } from '../views/recon.js';
+import { openCompleteReconDialog, openReconBoard } from '../views/recon.js';
 
 export function buildReconActions({ id, guard }) {
   return {
     'recon': async () => openReconBoard(id),
-    'recon-diff': async () => openFirstDiffBoard(),
     'recon-prev': async () => {
       RECON_CTX.on = RECON_BOARD.prevOn; await reroute(); return;
     },
