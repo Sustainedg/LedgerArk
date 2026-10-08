@@ -6,7 +6,7 @@
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
-| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1033 项接口断言 |
+| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1085 项接口断言 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `upload_chunked_test.py` | **独立脚本**，`python tests/upload_chunked_test.py`（不联网、不起服务，秒级） | 62 条断言，把 `storage_providers.py` 里 Cloudreve 分片上传的判据钉死（见下） |
@@ -21,8 +21,8 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 129/181、冒烟 1033、前端 258、模块 90、
-动作表 120、表 26、仓储 22、`get_singleton()` 35 处、`parse_date` 11 处……）。
+各层 README 里有一批「写死的数字」（接口 134/191、冒烟 1085、前端 262、模块 93、
+动作表 132、表 28、仓储 24、`get_singleton()` 35 处、`parse_date` 11 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -31,7 +31,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 129/181，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 134/191，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -114,14 +114,14 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `temp` 里**没有** `tmp`，真临时库也会被误拒；而它打印的建议命令用 `C:/Temp/smoke.db`，
 > 按它自己的判据同样被拒 —— 自相矛盾。
 
-预期输出结尾：`通过 1033 项 / 失败 0 项` → `全部通过 ✅`
+预期输出结尾：`通过 1085 项 / 失败 0 项` → `全部通过 ✅`
 
 ### 两个数字，别混（2026-09-29 实测）
 
 | 启动方式 | 断言数 | 为什么 |
 | --- | --- | --- |
-| 默认：自起临时实例（临时**配置文件**） | **1033** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
-| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **1017** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
+| 默认：自起临时实例（临时**配置文件**） | **1085** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
+| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **1069** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
 
 差 16 不是巧合：跳的是同一段。**以自己实际跑出来的数字为准。**
 
@@ -202,6 +202,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | **16** | **数据库设定（存储与数据）** | **`/api/db/info` 新旧字段并存（老字段不能被砍掉，存储与数据标签在用）/ `running` vs `configured` / `options[]` 恰一个 active / 探测当前库 `inUse` / 探测另一个库失败也回 200 / 非法驱动 422 / 清库缺 `confirm` 被拒 400 / 切换往返真的改写配置文件且保留注释 / 切换不写盘（幂等）/ 清库后只剩系统科目 + 默认目录** |
 | **17** | **模块管理（热切换）** | **`GET /api/modules` 列出可关停模块且带 `enabled` / `PUT` 关掉 `investment` 后 `/api/investment` 立刻 **404**（不是等重启）/ `config.yaml` 的 `modules.investment` 真被改写且注释保留 / `pending` 为假（落盘与运行期一致，不提示重启）/ 再打开立刻恢复 200；未知模块名 400** |
 | **19** | **AI 面板数据源（`/api/ai_panel/widget_data`）** | **7 个 `metric` 全部返回数值（不是 `—` 占位符）/ 12 个 `data_source` 逐个 200 且**非空**（空 = resolver 静默吞异常或漏分支）/ **口径恒等式 A**：净资产趋势末格 == KPI 净资产（**存量**，曾经拿 `income − expense` 的月净收支流量冒充）/ **口径恒等式 B**：资产构成各项之和 == KPI 总资产（**负债没被混进来**，曾经把负债折成正数顶进「现金」）/ 资产构成与账户余额不再是同一份数据 / 非法 `data_source`、未知 `widgetType` ⇒ 200 + `ok=false` + `errors[]`（不是 500）。**AI 面板唯一有覆盖的路径**——`/chat`、`/layout` 与面板 CRUD 仍是零覆盖** |
+| **19b** | **电子衣柜（衣物 / 季节标签，与账本完全脱钩）** | **分类与标签 CRUD、衣物按分类 / 标签筛选、金额口径、删标签先解关联、软删除后 404、概览统计；以及「与账本完全脱钩」的断言——写一轮衣物/标签后 `/api/transactions` 与 `/api/accounts` 的计数一字不变** |
+| **19c** | **资产管理（资产 / 自定义分类，与账本完全脱钩）** | **分类 CRUD（可自定义目录）、资产 CRUD、金额口径、筛选、契约 422、分类重名 400、**删仍被引用的分类 400**（资产必须属于且仅属于一个分类）、软删除后 404、概览统计；以及两条「与账本完全脱钩」断言——写一轮资产/分类后 `/api/transactions` 与 `/api/accounts` 的计数一字不变** |
 
 
 > 脚本会调用 `POST /api/state/reset-demo` 与 `/api/state/clear`，**必须对着临时库跑**。

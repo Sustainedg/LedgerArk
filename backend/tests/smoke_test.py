@@ -3588,6 +3588,158 @@ call("DELETE", f"/api/wardrobe/items/{_shoe_id}", expect=200)
 
 
 # ==================================================================
+section("19c. 资产管理（资产 / 自定义分类，与账本完全脱钩）")
+# ==================================================================
+# **为什么补这一节**：资产管理是继电子衣柜之后**第二个刻意与账务口径无关**的
+# 功能模块 —— 它有自己的两张表（`asset_items` / `asset_categories`）和**自己的一套
+# 分类目录**。与衣柜的差别在「分类怎么删」：衣柜标签是多值、删标签先解关联；
+# 资产分类是**单值必填**外键，仍有资产在用就**拒绝删**（否则资产变成无分类孤儿）。
+#
+# 与 §19b 一样，本节除了 CRUD，专门钉住两件事：
+#   ① 资产的写操作**不产生任何流水**、账户数不变 ⇒ 余额 / 净资产 / 试算平衡不受影响；
+#   ② 资产分类与记账的分类 / 标签是**两套互不相干的目录**。
+_st, _a_accs0 = call("GET", "/api/accounts", expect=200)
+_st, _a_tx0 = call("GET", "/api/transactions?size=1", expect=200)
+_a_acc_n0 = len(_a_accs0 or [])
+_a_tx_n0 = (_a_tx0 or {}).get("total") if isinstance(_a_tx0, dict) else None
+
+# ---------------- 聚合读模型 + 默认分类（幂等播种） ----------------
+_st, _asnap = call("GET", "/api/assets", expect=200)
+_asnap = _asnap if isinstance(_asnap, dict) else {}
+check("资产快照返回 4 段：资产 / 分类 / 概览 / 枚举字典",
+      all(k in _asnap for k in ("items", "categories", "stats", "statuses")),
+      str(sorted(_asnap.keys()))[:140])
+check("状态字典是 在用 / 闲置 / 已处置",
+      [(s.get("value"), s.get("label")) for s in (_asnap.get("statuses") or [])]
+      == [("in_use", "在用"), ("idle", "闲置"), ("disposed", "已处置")],
+      str(_asnap.get("statuses"))[:160])
+_acat_names = [c.get("name") for c in (_asnap.get("categories") or [])]
+check("首次打开自动播种六个默认分类（房产 / 汽车 / 数码 / 家电 / 收藏品 / 其他）",
+      _acat_names == ["房产", "汽车", "数码", "家电", "收藏品", "其他"], str(_acat_names))
+_st, _asnap2 = call("GET", "/api/assets", expect=200)
+check("默认分类播种是幂等的（再读一次仍是 6 个，不会翻倍）",
+      len(((_asnap2 or {}).get("categories")) or []) == 6,
+      str([c.get("name") for c in (((_asnap2 or {}).get("categories")) or [])]))
+
+# ---------------- 资产 CRUD ----------------
+_acats = {c["name"]: c["id"] for c in (_asnap.get("categories") or [])}
+_st, _car = call("POST", "/api/assets/items",
+                 {"name": "烟雾测试轿车", "categoryId": _acats["汽车"], "status": "in_use",
+                  "acquiredAt": "2024-06-01", "price": "188000.50",
+                  "location": "车库", "identifier": "沪A00001", "note": "冒烟用例"}, expect=201)
+_car = _car if isinstance(_car, dict) else {}
+_car_id = _car.get("id")
+check("新增资产返回 201 + 回显（含 id / categoryId）",
+      bool(_car_id) and _car.get("categoryId") == _acats["汽车"], str(_car)[:160])
+check("金额口径：入参「元」→ 出参同时给最小单位整数与元值",
+      _car.get("priceMinor") == 18800050 and abs(float(_car.get("price") or 0) - 188000.5) < 1e-9,
+      f"priceMinor={_car.get('priceMinor')} price={_car.get('price')}")
+
+_st, _aone = call("GET", f"/api/assets/items/{_car_id}", expect=200)
+check("资产详情按 id 取回（location / identifier / acquiredAt 原样）",
+      (_aone or {}).get("location") == "车库" and (_aone or {}).get("identifier") == "沪A00001"
+      and (_aone or {}).get("acquiredAt") == "2024-06-01", str(_aone)[:160])
+
+_st, _apatched = call("PATCH", f"/api/assets/items/{_car_id}",
+                      {"status": "idle", "price": None}, expect=200)
+check("PATCH 只改提交的字段；显式传 null 的购入价被清空（不是「保持不变」）",
+      (_apatched or {}).get("status") == "idle" and (_apatched or {}).get("priceMinor") == 0
+      and (_apatched or {}).get("location") == "车库",
+      str(_apatched)[:160])
+
+_st, _house = call("POST", "/api/assets/items",
+                   {"name": "烟雾测试公寓", "categoryId": _acats["房产"], "price": "1500000"},
+                   expect=201)
+_house_id = (_house or {}).get("id")
+check("第二件资产（房子）建好了，且未传 status 时落到默认「在用」",
+      bool(_house_id) and (_house or {}).get("status") == "in_use", str(_house)[:160])
+
+# ---------------- 筛选（全部由后端过滤） ----------------
+check("按分类筛选：categoryId=房产 只剩房子",
+      _names(f"/api/assets/items?categoryId={_acats['房产']}") == ["烟雾测试公寓"],
+      str(_names(f"/api/assets/items?categoryId={_acats['房产']}")))
+check("按状态筛选：status=idle 只剩被改成闲置的车",
+      _names("/api/assets/items?status=idle") == ["烟雾测试轿车"],
+      str(_names("/api/assets/items?status=idle")))
+check("关键词筛选命中名称",
+      _names("/api/assets/items?keyword=公寓") == ["烟雾测试公寓"],
+      str(_names("/api/assets/items?keyword=公寓")))
+check("关键词筛选命中唯一标识（车牌号，大小写不敏感）",
+      _names("/api/assets/items?keyword=沪a00001") == ["烟雾测试轿车"],
+      str(_names("/api/assets/items?keyword=沪a00001")))
+
+# ---------------- 校验：野值必须在门口被挡住（422 / 400），不能静默落库 ----------------
+# ⚠️ 状态是契约层 `Literal` ⇒ 野值 **422**；缺必填的 categoryId 同样 422；
+# 而「分类 id 在库里查不到」是**服务层业务规则** ⇒ **400**（同 §19b 的取舍）。
+_st, _ = call("POST", "/api/assets/items",
+              {"name": "非法状态", "categoryId": _acats["汽车"], "status": "broken"}, expect=422)
+check("未知状态 422（契约层 Literal 在入库前挡住野值）", _st == 422, f"http={_st}")
+_st, _ = call("POST", "/api/assets/items", {"name": "没有分类"}, expect=422)
+check("缺 categoryId 422（分类是必填外键）", _st == 422, f"http={_st}")
+_st, _ = call("POST", "/api/assets/items",
+              {"name": "野分类", "categoryId": "ac_not_exist"}, expect=400)
+check("不存在的分类 id ⇒ 400（服务层收敛到当前作用域后拒绝，防越权挂靠）",
+      _st == 400, f"http={_st}")
+
+# ---------------- 分类 CRUD + 有引用时拒绝删 ----------------
+_st, _anewcat = call("POST", "/api/assets/categories",
+                     {"name": "乐器", "icon": "🎸", "color": "#22c55e", "sort": 70}, expect=201)
+_anewcat_id = (_anewcat or {}).get("id")
+check("新增资产分类 201（带 usageCount=0）",
+      bool(_anewcat_id) and (_anewcat or {}).get("usageCount") == 0, str(_anewcat)[:160])
+_st, _ = call("POST", "/api/assets/categories", {"name": "乐器"}, expect=400)
+check("资产分类重名 ⇒ 400（分类靠名字辨认，两份「乐器」只会让人选错）",
+      _st == 400, f"http={_st}")
+
+_st, _arenamed = call("PATCH", f"/api/assets/categories/{_anewcat_id}",
+                      {"name": "乐器（改）"}, expect=200)
+check("PATCH 分类改名生效且颜色保持不变",
+      (_arenamed or {}).get("name") == "乐器（改）"
+      and (_arenamed or {}).get("color") == "#22c55e", str(_arenamed)[:160])
+
+_st, _ = call("DELETE", f"/api/assets/categories/{_acats['汽车']}", expect=400)
+check("🚨 分类下仍有资产时删分类 ⇒ 400（不是「先解关联再删」——那会让资产变成无分类孤儿）",
+      _st == 400, f"http={_st}")
+
+call("PATCH", f"/api/assets/items/{_car_id}", {"categoryId": _anewcat_id}, expect=200)
+_st, _adelcat = call("DELETE", f"/api/assets/categories/{_acats['汽车']}", expect=200)
+check("把资产挪走之后，空分类可正常删除（deleted=True）",
+      (_adelcat or {}).get("deleted") is True, str(_adelcat)[:160])
+
+# ---------------- 🚨 与账本脱钩：一张流水都不许产生 ----------------
+_st, _a_accs1 = call("GET", "/api/accounts", expect=200)
+_st, _a_tx1 = call("GET", "/api/transactions?size=1", expect=200)
+_a_tx_n1 = (_a_tx1 or {}).get("total") if isinstance(_a_tx1, dict) else None
+check("🚨 资产的增删改**不产生任何流水**（购入价不是支出）",
+      _a_tx_n1 == _a_tx_n0, f"写资产前 {_a_tx_n0} 笔 → 写资产后 {_a_tx_n1} 笔")
+check("🚨 资产操作不改动账户集合（不建科目、不动余额）",
+      len(_a_accs1 or []) == _a_acc_n0, f"{_a_acc_n0} → {len(_a_accs1 or [])}")
+
+# ---------------- 概览统计 ----------------
+_st, _asnap3 = call("GET", "/api/assets", expect=200)
+_astats = (_asnap3 or {}).get("stats") or {}
+_aby_cat = {x.get("value"): x.get("count") for x in (_astats.get("byCategory") or [])}
+check("概览按分类计数与库中一致（房产 1 / 乐器（改）1，其余为 0）",
+      _aby_cat.get(_acats["房产"]) == 1 and _aby_cat.get(_anewcat_id) == 1
+      and _aby_cat.get(_acats["数码"]) == 0,
+      str({k: v for k, v in _aby_cat.items() if v}))
+check("概览的购入价合计只统计资产自己的价格列（清空那件不计入）",
+      _astats.get("totalValueMinor") == 150000000, str(_astats.get("totalValueMinor")))
+
+# ---------------- 软删除 ----------------
+_st, _adel = call("DELETE", f"/api/assets/items/{_car_id}", expect=200)
+check("删除资产返回 deleted=True", (_adel or {}).get("deleted") is True, str(_adel)[:160])
+_st, _agone = call("GET", f"/api/assets/items/{_car_id}")
+check("软删除的资产详情 404，且不再出现在列表里",
+      _st == 404 and "烟雾测试轿车" not in _names("/api/assets/items"),
+      f"http={_st} names={_names('/api/assets/items')}")
+
+# 收尾：删掉本次造的资产与分类，别把 §20 的用户级联清理用例搅进来
+call("DELETE", f"/api/assets/items/{_house_id}", expect=200)
+call("DELETE", f"/api/assets/categories/{_anewcat_id}", expect=200)
+
+
+# ==================================================================
 section("20. 用户管理：删除用户时的级联清理")
 # ==================================================================
 # **为什么补这一节**：`DELETE /api/users/{id}` 此前**零测试覆盖**，而它有一份
@@ -3629,6 +3781,12 @@ if _sub_id:
     call("POST", "/api/attachments/bind",
          {"fileKey": "cascade.png", "fileName": "cascade.png",
           "provider": "local", "refType": "settings", "refId": "x"}, expect=201)
+    # 资产管理模块的两张新表（`asset_categories` / `asset_items`）同样带 `user_id`
+    # 且**没有** `ondelete="CASCADE"` —— 一并造数据，否则这条外键没被覆盖。
+    _st, _cat20 = call("POST", "/api/assets/categories",
+                       {"name": f"级联分类{uuid.uuid4().hex[:4]}"}, expect=201)
+    call("POST", "/api/assets/items",
+         {"name": "级联测试资产", "categoryId": (_cat20 or {}).get("id")}, expect=201)
 
     TOKEN = _admin_token_backup
     _st, _del = call("DELETE", f"/api/users/{_sub_id}")

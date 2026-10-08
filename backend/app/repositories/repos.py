@@ -14,6 +14,8 @@ from ..domain.catalog import HOLDING_FLAG
 from ..db.models import (
     Account,
     AccountGroup,
+    AssetCategory,
+    AssetItem,
     Attachment,
     Currency,
     FxRate,
@@ -1163,6 +1165,98 @@ class WardrobeTagRepository(BaseRepository):
 
 
 # ------------------------------------------------------------------
+# 资产管理（assets 模块）
+# ------------------------------------------------------------------
+#: 资产的数据与账务数据**不共用任何一张表**，与衣柜同一条纪律。
+class AssetItemRepository(BaseRepository):
+    """资产仓储。
+
+    软删除：``deleted_at IS NULL`` 默认过滤（与 ``TransactionRepository`` /
+    ``WardrobeItemRepository`` 同一模式）。分类走 ``category_id`` 单值外键
+    （一件资产只属于一个分类），不涉及关联表。
+    """
+
+    model = AssetItem
+    default_order = "created_at"
+    default_order_desc = True
+
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        conditions = super().scope(include_deleted=include_deleted)
+        if not include_deleted:
+            conditions.append(AssetItem.deleted_at.is_(None))
+        return conditions
+
+    def get(self, pk: Any) -> AssetItem | None:
+        """按 id 取**当前作用域内、且未被软删除**的资产。
+
+        🚨 必须覆写，理由与 ``WardrobeItemRepository.get()`` 逐字相同：
+        ① **软删除失效** —— `BaseRepository.get()` 走 `session.get()`（主键直查），
+           **不叠加 `scope()`**，于是 `GET /api/assets/items/{id}` 对一件已删的资产
+           照样 200；覆写这一处，`get_or_404()` / `update()` / `delete()` 三个下游一起被纠正。
+        ② **越权读取** —— 同一条 `session.get()` 也绕过了 `user_id` / `ledger_id`，
+           拿别人的资产 id 打进来会返回**别人的数据**。
+
+        判据与 `scope()` 一致（隔离优先级 **`ledger_id` > `user_id`**）。
+        """
+        obj = self.session.get(AssetItem, pk)
+        if obj is None or obj.deleted_at is not None:
+            return None
+        if self.ledger_id:
+            if obj.ledger_id and obj.ledger_id != self.ledger_id:
+                return None
+        elif self.user_id and obj.user_id and obj.user_id != self.user_id:
+            return None
+        return obj
+
+    def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[AssetItem]:
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(filters=[AssetItem.id.in_(clean)], include_deleted=include_deleted)
+
+    def category_counts(self) -> dict[str, int]:
+        """每个分类下有多少件（当前作用域内、未删除的）资产。删分类前的引用校验 + 前端展示。
+
+        「哪些资产算数」直接复用 `self.scope()`（它同时管 user/ledger 隔离与软删除），
+        **不在这里重写一遍条件** —— 否则又多一份会漂的判据。
+        """
+        stmt = select(AssetItem.category_id, func.count()).select_from(AssetItem)
+        for expr in self.scope():
+            stmt = stmt.where(expr)
+        rows = self.session.execute(stmt.group_by(AssetItem.category_id)).all()
+        return {cid: int(cnt) for cid, cnt in rows if cid}
+
+
+class AssetCategoryRepository(BaseRepository):
+    """资产分类仓储。**硬删**（不是可恢复实体），删前由服务层校验引用。
+
+    ⚠️ 与 ``WardrobeTagRepository`` 的关键差别：删分类**不做「先解关联再删」** ——
+    一件资产必须属于且仅属于一个分类，解关联会让它变成无分类的孤儿。
+    所以服务层在仍被引用时直接抛 400（同 ``InstrumentKindRepository`` 的取舍）。
+    """
+
+    model = AssetCategory
+    default_order = "sort"
+
+    def by_ids(self, ids: Sequence[str]) -> list[AssetCategory]:
+        """按 id 批量取分类，**自动收敛到当前作用域**（经 `list()` → `scope()`）。
+
+        给 `services/items.py` 校验 `category_id` 用：必须挡掉不属于当前用户 /
+        账本的分类 id，否则传别人的分类 id 就能把资产挂到不属于自己的分类下。
+        """
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(filters=[AssetCategory.id.in_(clean)])
+
+    def name_exists(self, name: str, exclude_id: str | None = None) -> bool:
+        filters = [AssetCategory.name == name]
+        if exclude_id:
+            filters.append(AssetCategory.id != exclude_id)
+        return self.count(filters=filters) > 0
+
+
+# ------------------------------------------------------------------
 # 仓储集合：一次装配，随会话注入
 # ------------------------------------------------------------------
 class Repositories:
@@ -1193,6 +1287,8 @@ class Repositories:
         self.attachments = AttachmentRepository(session, database, user_id, ledger_id)
         self.wardrobe_items = WardrobeItemRepository(session, database, user_id, ledger_id)
         self.wardrobe_tags = WardrobeTagRepository(session, database, user_id, ledger_id)
+        self.asset_items = AssetItemRepository(session, database, user_id, ledger_id)
+        self.asset_categories = AssetCategoryRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
 
@@ -1222,6 +1318,8 @@ __all__ = [
     "AttachmentRepository",
     "WardrobeItemRepository",
     "WardrobeTagRepository",
+    "AssetItemRepository",
+    "AssetCategoryRepository",
     "LedgerRepository",
     "LedgerMemberRepository",
 ]

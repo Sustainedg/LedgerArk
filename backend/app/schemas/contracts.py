@@ -994,3 +994,54 @@ class WardrobeTagPatch(PatchModel):
     name: str | None = Field(default=None, min_length=1, max_length=32)
     color: HexColor | None = None
     sort: int | None = None
+
+
+# ==================================================================
+# 资产管理（assets 模块）
+# ==================================================================
+#: 资产状态：在用 / 闲置 / 已处置。
+#: ⚠️ 必须与 ``modules/assets/domain/catalog.py::ASSET_STATUSES`` **逐字一致** ——
+#: 这里**保留 Literal**：三种状态是模块定义的固定枚举，不是用户可增删的目录项，
+#: 所以野值应该在契约层就被挡成 **422**（与 ``WardrobeStatus`` 同款取舍）。
+AssetStatus = Literal["in_use", "idle", "disposed"]
+
+
+class AssetCategoryIn(CamelModel):
+    """资产分类（房产 / 汽车 / 数码…）—— 用户可自建，同用户下重名 400。"""
+
+    name: str = Field(min_length=1, max_length=32)
+    icon: str = Field(default="📦", max_length=8)
+    color: HexColor = "#737b95"
+    sort: int = 0
+
+
+class AssetCategoryPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    icon: str | None = Field(default=None, max_length=8)
+    color: HexColor | None = None
+    sort: int | None = None
+
+
+class AssetItemIn(CamelModel):
+    name: str = Field(min_length=1, max_length=120)
+    #: 所属分类 id（``asset_categories.id``）。**必填** —— 服务层校验它属于当前作用域。
+    category_id: str = Field(min_length=1, max_length=32)
+    status: AssetStatus = "in_use"
+    acquired_at: dt.date | None = None
+    #: 购入价（元）。**纯资产属性，不入账** —— 服务层转成最小单位整数存
+    #: ``price_minor``，但**不生成任何流水、不进账面口径**（与账本数据解耦）。
+    price: Decimal | None = None
+    location: str = Field(default="", max_length=120)
+    identifier: str = Field(default="", max_length=64)
+    note: str = Field(default="", max_length=2000)
+
+
+class AssetItemPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    category_id: str | None = Field(default=None, min_length=1, max_length=32)
+    status: AssetStatus | None = None
+    acquired_at: dt.date | None = None
+    price: Decimal | None = None
+    location: str | None = Field(default=None, max_length=120)
+    identifier: str | None = Field(default=None, max_length=64)
+    note: str | None = Field(default=None, max_length=2000)

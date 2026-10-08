@@ -57,6 +57,9 @@ REF_TYPE_FOLDERS: dict[str, str] = {
     #: 电子衣柜：衣物照片落到云存储默认路径下的「电子衣柜」目录
     #: （local 引擎 = ``data/attachments/电子衣柜/``）。
     "wardrobe": "电子衣柜",
+    #: 资产管理：资产附件（照片 / 发票 / 产权证…）落到云存储默认路径下的
+    #: 「资产管理」目录（local 引擎 = ``data/attachments/资产管理/``）。
+    "asset": "资产管理",
 }
 
 

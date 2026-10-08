@@ -32,6 +32,7 @@ import {
     setTODO_TASKS,
     setTODO_RULES,
     setWARDROBE,
+    setASSETS,
     setRECONS,
     setRECON_BOARD,
     setSTATS,
@@ -46,6 +47,7 @@ import { renderDepreciations } from './views/depreciations.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderTodo } from './views/todo.js';
 import { renderWardrobe, wardrobeQuery } from './views/wardrobe.js';
+import { renderAssets, assetsQuery } from './views/assets.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
@@ -371,6 +373,15 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setWARDROBE(await API.wardrobe(wardrobeQuery())),
     render: renderWardrobe,
+  },
+  assets: {
+    /* 关停闸第三道：模块关掉时后端根本不注册 `/api/assets`（404 不是 500），
+       所以必须在这里挡住取数，否则用户会看到「加载失败：404」——
+       那是把「按设计关停」渲染成了「服务出故障」。 */
+    guard: () => moduleEnabled('assets'),
+    fallback: 'dashboard',
+    load: async () => setASSETS(await API.assets(assetsQuery())),
+    render: renderAssets,
   },
   ai_panel: {
     guard: () => moduleEnabled('ai_panel'),

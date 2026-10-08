@@ -462,7 +462,8 @@ async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25,
 VIEWS = [
     ("dashboard", "总览"), ("accounts", "账户"), ("investment", "投资"),
     ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
-    ("stats", "统计"), ("wardrobe", "电子衣柜"), ("settings", "设置"),
+    ("stats", "统计"), ("wardrobe", "电子衣柜"), ("assets", "资产管理"),
+    ("settings", "设置"),
 ]
 #: 设置页的**真实**标签（对照 `core/catalog.js` 的 `SETTINGS_TABS`）。
 #: 这里**不能**再放 `investment` —— 它早已不是设置标签，`TAB_ALIASES` 会把它别名到
@@ -682,7 +683,7 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 13 项（设置已移出主菜单，新增 todo / 云存储 / 电子衣柜）", first["nav"] == 13, f"实际 {first['nav']}")
+            check("主菜单渲染出 14 项（设置已移出主菜单，新增 todo / 云存储 / 电子衣柜 / 资产管理）", first["nav"] == 14, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」",
                   first["navBottom"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottom']} 项 / 「{first['navBottomLbl']}」")
@@ -704,7 +705,8 @@ async def run(args) -> None:
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
                                     "installments", "depreciations", "recurring", "todo",
-                                    "stats", "clouddrive", "wardrobe", "ai_panel_default"],
+                                    "stats", "clouddrive", "wardrobe", "assets",
+                                    "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
@@ -734,7 +736,7 @@ async def run(args) -> None:
             cleared = await nav_ids(cdp)
             check("清空 navOrder → 回到声明顺序", cleared == default_order, str(cleared))
 
-            section("2. 九个一级视图")
+            section("2. 十个一级视图")
             for route, label in VIEWS:
                 r = await visit(cdp, base, f"#{route}", label)
                 check(f"#{route} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))

@@ -4,11 +4,11 @@
  * 全站只有一个 click 委托，所有按钮都走 `data-act` + `data-id`。
  *
  * 本文件**只做三件事**：挂委托、组装本次点击的上下文、把各分片的动作表合并。
- * 120 个动作本身按域拆在 `actions/<域>.js`（见 buildActions 里的清单）：
+ * 132 个动作本身按域拆在 `actions/<域>.js`（见 buildActions 里的清单）：
  *
  *   流水与回收站 12 · 账户与分类树 14 · 分期/折旧/定期 17 · 对账 9
  *   待办 14 · 基础目录 14 · 存储与云盘 18 · 外观与模块 7 · 投资分组 3
- *   电子衣柜 12
+ *   电子衣柜 12 · 资产管理 12
  *
  * 以前是一条约 350 行的 `if (a === 'xxx')` 链 —— 加一个动作要往中间插一段，
  * 且没法阻止两个视图注册同名 action；再往前是 700 行的单张大对象字面量，
@@ -29,6 +29,7 @@ import { DB } from './core/store.js';
 
 import { buildAccountActions } from './actions/account.js';
 import { buildAppearanceActions, makeWallpaperPatch } from './actions/appearance.js';
+import { buildAssetsActions } from './actions/assets.js';
 import { buildInvestmentActions } from './actions/investment.js';
 import { buildPlanActions } from './actions/plan.js';
 import { buildReconActions } from './actions/recon.js';
@@ -64,6 +65,7 @@ function buildActions(ctx) {
     buildStorageActions(ctx),
     buildAppearanceActions(ctx),
     buildWardrobeActions(ctx),
+    buildAssetsActions(ctx),
   ];
   assertNoDup(slices.flatMap(Object.keys), slices);
   return Object.assign({}, ...slices);

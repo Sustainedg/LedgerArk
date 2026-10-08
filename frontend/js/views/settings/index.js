@@ -39,8 +39,8 @@ import { renderTrash } from '../../views/trash.js';
  * `SETTINGS_TABS` 里的独立标签，关停它就必须让那个标签一起消失（否则用户还能进去
  * 改一堆配置，改完回头发现模块页根本不存在，会以为配置没保存上）。
  *
- * ⚠️ 但当前 `SETTINGS_TABS` 里**没有任何一项带 `module`** —— 7 个可关停模块
- * （investment / installment / depreciation / recurring / ai_panel / todo / wardrobe）的设置都已收进「模块管理」弹窗，
+ * ⚠️ 但当前 `SETTINGS_TABS` 里**没有任何一项带 `module`** —— 8 个可关停模块
+ * （investment / installment / depreciation / recurring / ai_panel / todo / wardrobe / assets）的设置都已收进「模块管理」弹窗，
  * 那道闸的实际落点是 `views/settings/modules.js::moduleHTML` 的齿轮渲染条件
  * （`m.running && MODULE_SETTINGS[m.id]`）。所以下面这个分支现在是**无数据可命中**的
  * 保留分支：别拿它去数「有几道闸」，也别删 —— 将来加模块标签时要靠它。

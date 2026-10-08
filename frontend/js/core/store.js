@@ -74,6 +74,14 @@ export let TODO_RULES = null; // GET /api/todo/rules    待办规则列表
  *  本模块关停时这个接口会 404，前端靠 `guard` 退回总览，不会渲染它。 */
 export let WARDROBE = null;
 
+/** GET /api/assets —— **资产管理**读模型（资产 + 分类 + 概览 + 状态字典）。
+ *
+ *  🚨 与电子衣柜同款：它与账本数据**完全脱钩** —— 资产不是科目、购入价不生成流水，
+ *  关掉这个模块账本的余额 / 净资产 / 试算平衡一分钱都不会变。页面只做渲染 ——
+ *  筛选、统计、分类文本与图标全由后端算好下发。
+ *  本模块关停时这个接口会 404，前端靠 `guard` 退回总览，不会渲染它。 */
+export let ASSETS = null;
+
 /** GET /api/investment —— **投资模块**读模型（范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现）。
  *
  *  与旧的 `POSITIONS`（`GET /api/positions`，全账本持仓）是两件事：
@@ -353,6 +361,7 @@ export function setRECURRING(v) { RECURRING = v; }
 export function setTODO_TASKS(v) { TODO_TASKS = v; }
 export function setTODO_RULES(v) { TODO_RULES = v; }
 export function setWARDROBE(v) { WARDROBE = v; }
+export function setASSETS(v) { ASSETS = v; }
 export function setINVESTMENT(v) {
   INVESTMENT = v;
   // 明细表是同一份数据的另一个出口（按页取），快照一换就必须重取 ——

@@ -33,7 +33,7 @@
 
 ### 定位
 
-它是 `personal` / `investment` / `installment` / `depreciation` / `recurring` / `todo` 的**兄弟**，不是谁的子包 ——
+它是 `personal` / `investment` / `installment` / `depreciation` / `recurring` / `todo` / `wardrobe` / `assets` 的**兄弟**，不是谁的子包 ——
 功能模块之间**不许互相 `import`**（`setup.cfg` 的 `modules-no-cross` 契约，
 见 [../架构/模块化架构.md](../架构/模块化架构.md) §6.2）。
 
@@ -430,7 +430,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1825 行
 | 强制走代理的环境变量 | `LEDGER_LLM_TRUST_ENV` | `llm.py::TRUST_ENV_FORCE` |
 
 > ⚠️ 关停本模块会让接口计数少 9 路径 / 11 操作 ⇒ 文档与 `check_doc_counts` 断言
-> **一律按「七个可关停模块全开」的默认态**跑。（顺带说明：CHECKS 里记着
+> **一律按「八个可关停模块全开」的默认态**跑。（顺带说明：CHECKS 里记着
 > 「72 / 103」就是**关掉本模块**的真值，可作交叉验证。）
 
 ---

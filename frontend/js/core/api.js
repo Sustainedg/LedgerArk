@@ -418,6 +418,25 @@ export const API = (() => {
     updateWardrobeTag: (id, body) => patch(`/api/wardrobe/tags/${id}`, body),
     deleteWardrobeTag: (id) => del(`/api/wardrobe/tags/${id}`),
 
+    /* ---------- 资产管理（assets 模块） ----------
+     * 资产（汽车 / 房子 / 数码…）+ **可自定义的分类目录**。
+     * 🚨 与账本数据无关：资产不是科目、购入价不生成流水，关掉模块不影响任何账务口径。
+     * ⚠️ 这些接口会被关停：`modules.assets=false` 时后端不注册路由，这里会拿到
+     *    404（不是 500）。调用方（registry 的 `guard`）必须先判
+     *    `moduleEnabled('assets')`，别指望 catch 兜底 —— 404 是正常姿态，不是故障。
+     * 附件不走这里：用通用的 attachmentUpload('asset', itemId) 上传，
+     * 后端会落到云存储默认路径下的「资产管理」目录。 */
+    assets: (params) => get('/api/assets', params),
+    assetItems: (params) => get('/api/assets/items', params),
+    assetItem: (id) => get(`/api/assets/items/${id}`),
+    createAssetItem: (body) => post('/api/assets/items', body),
+    updateAssetItem: (id, body) => patch(`/api/assets/items/${id}`, body),
+    deleteAssetItem: (id) => del(`/api/assets/items/${id}`),
+    assetCategories: () => get('/api/assets/categories'),
+    createAssetCategory: (body) => post('/api/assets/categories', body),
+    updateAssetCategory: (id, body) => patch(`/api/assets/categories/${id}`, body),
+    deleteAssetCategory: (id) => del(`/api/assets/categories/${id}`),
+
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),
     /* 完成一次「账单周期对账」：落逐笔核对标记 + 建/更新本期对账记录（幂等） */

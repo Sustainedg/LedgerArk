@@ -101,16 +101,17 @@ backend/
 │       ├── recurring/     #   定期交易（**可关停**）：专属写操作 + 后台调度器
 │       ├── ai_panel/      #   AI 动态分析面板（**可关停**）
 │       ├── todo/          #   待办与提醒（**可关停**）：任务 / 规则 / 站内信 + 后台调度
-│       └── wardrobe/      #   电子衣柜（**可关停**）：衣物 / 裤子 / 鞋子 + 季节标签，**与账本脱钩**
+│       ├── wardrobe/      #   电子衣柜（**可关停**）：衣物 / 裤子 / 鞋子 + 季节标签，**与账本脱钩**
+│       └── assets/        #   资产管理（**可关停**）：家当登记 + 可自定义分类目录，**与账本脱钩**
 ├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
 │                          #   功能模块之间不得互相 import）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（1033 项断言；默认自起临时实例）
+    └── smoke_test.py      # 接口冒烟测试（1085 项断言；默认自起临时实例）
 ```
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
-同样是「加东西改哪里」的入口 —— 八个模块**各自一份**：
-`app/modules/{personal,investment,installment,depreciation,recurring,ai_panel,todo,wardrobe}/README.md`。
+同样是「加东西改哪里」的入口 —— 九个模块**各自一份**：
+`app/modules/{personal,investment,installment,depreciation,recurring,ai_panel,todo,wardrobe,assets}/README.md`。
 
 > 📁 **配置不在 `backend/`**：运行配置在**仓库根的 `config/`**
 > （`config.yaml` = 本机真实值且不入库，`config.example.yaml` = 模板）。
@@ -128,7 +129,7 @@ backend/
 
 ```bash
 cd backend
-python tests/smoke_test.py                # 预期：通过 1033 项 / 失败 0 项
+python tests/smoke_test.py                # 预期：通过 1085 项 / 失败 0 项
 python tests/smoke_test.py --keep         # 想留着临时目录排查时加它
 python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已在跑的服务
 ```

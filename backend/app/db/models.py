@@ -1164,3 +1164,99 @@ class WardrobeItem(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_wardrobe_items_user_category", "user_id", "category"),
     )
+
+
+# ------------------------------------------------------------------
+# 资产管理（assets 模块）
+# ------------------------------------------------------------------
+#: 🚨 **这一组表与电子衣柜同款：刻意与账本数据完全脱钩**。
+#: 不引用 ``accounts`` / ``transactions`` / ``journal_*`` 中的任何一张表，
+#: 也没有任何外键指回它们。汽车 / 房子 / 数码这些「家当」的登记与
+#: 「钱怎么记的」是两套独立事实 —— 用户把资产管理模块整个关掉、或干脆不用它，
+#: 账本的口径（余额 / 净资产 / 试算平衡）一分钱都不会变。
+#:
+#: 它保留 ``user_id`` / ``ledger_id`` 两列**只为复用 ``BaseRepository.scope()``
+#: 那套行级隔离**（多用户下各看各的资产清单），并不代表资产挂在某个账本的账务口径下。
+#: ``ledger_id`` 允许为 NULL（老库 / 未迁移用户），此时回退按 ``user_id`` 隔离。
+class AssetCategory(TimestampMixin, Base):
+    """资产分类目录（房产 / 汽车 / 数码 / 家电 …；**用户可自建**）。
+
+    与投资模块的 ``instrument_kinds`` 同一条设计（「类型目录化」）：分类不是写死的
+    枚举，而是一张用户可增删改的表 —— 每个人的「家当」类别千差万别，
+    写死六类迟早不够用。默认分类只是**首次打开时的种子**（见
+    ``modules/assets/domain/catalog.py::DEFAULT_CATEGORIES`` 与
+    ``services/categories.py::ensure_default_categories``，幂等）。
+
+    ⚠️ 分类 vs 衣柜标签的关键差别：**一件资产必须属于且仅属于一个分类**
+    （``AssetItem.category_id`` 是必填引用列）⇒ 删除仍被引用的分类会**拒绝（400）**，
+    而不是像衣柜标签那样「先解关联再删」—— 解关联会让那件资产变成无分类的孤儿。
+    """
+
+    __tablename__ = "asset_categories"
+
+    id: Mapped[str] = StrId("ac_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    #: 分类名（房产 / 汽车 / 数码…）—— **同一用户下同名 400**（分类靠名字辨认）
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 展示用图标（一个 emoji，如 🏠 🚗 💻），前端渲染成小徽章
+    icon: Mapped[str] = mapped_column(String(8), nullable=False, default="📦")
+    #: 展示用颜色（十六进制，默认中性灰，避免与账务涨跌红绿混淆）
+    color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
+    #: 排序权重（小的在前）；默认分类按语义顺序给值
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class AssetItem(TimestampMixin, Base):
+    """一件资产（汽车 / 房子 / 家电 / 数码 / 收藏品 …）。
+
+    🚨 ``price_minor`` 是**购入价**这个资产属性，**不生成任何流水、不进余额 /
+    净资产 / 试算平衡** —— 想把它记成一笔支出，用户自己去流水页记，两件事刻意不联动。
+    本模块**不做估值 / 折旧**：只记「当初花了多少钱」，当前值多少不在本表口径内。
+
+    附件（照片 / 发票 / 产权证 …）不走本表：走**既有附件机制**
+    （``ref_type="asset"``），由 ``services/attachments.py`` 按 ``storage.engine``
+    落到云存储默认路径下的 ``资产管理/`` 子目录
+    （映射见 ``services/storage_providers.REF_TYPE_FOLDERS``）。
+    """
+
+    __tablename__ = "asset_items"
+
+    id: Mapped[str] = StrId("as_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+
+    # ── 基本属性 ──
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    #: 所属分类（``asset_categories.id``）。**必填** —— 这也是删分类要拒绝的原因。
+    #:
+    #: 🚨 **刻意不建数据库外键**，与 ``Transaction.category``（存 ``Account.id``）、
+    #: ``Todo.ref_id``、``Attachment.ref_id`` 是同一条惯例：引用「用户可编辑的目录实体」
+    #: 时用**普通字符串列 + 服务层校验**，而不是 DB 外键。原因是本表**软删除** ——
+    #: 删掉一件资产的分类之后，那件资产的**软删行仍在物理表里**并指着旧分类 id；
+    #: 一旦加了 ``ForeignKey(ondelete="RESTRICT")``，删分类就会撞 ``FOREIGN KEY
+    #: constraint failed``（**实测踩过**：软删一件资产后再删它的分类 ⇒ 500）。
+    #: 完整性由服务层两头兜住：写入时 ``_resolve_category_id`` 收敛到当前作用域，
+    #: 删除时 ``delete_category`` 在仍有**未删除**资产时拒绝（400）。
+    category_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    #: in_use=在用 | idle=闲置 | disposed=已处置（卖出 / 报废 / 送人）
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="in_use", index=True)
+    #: 购入日期（可空）
+    acquired_at: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    #: 购入价（最小单位整数）。**纯资产属性，不生成任何流水、不进账本口径**。
+    price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 存放位置（如「家里」「车库」「老家」），自由文本
+    location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    #: 唯一标识（车牌号 / 序列号 / 产权证号），自由文本
+    identifier: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    # ── 软删除 ──
+    #: NULL = 正常；非 NULL = 已删除。``AssetItemRepository.scope()`` 默认过滤。
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
+
+    __table_args__ = (
+        Index("ix_asset_items_user_category", "user_id", "category_id"),
+    )

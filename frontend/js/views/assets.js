@@ -1,0 +1,320 @@
+/* ============================================================
+ * 视图：资产管理（资产 / 分类管理）。
+ *
+ * 🚨 与账本数据**完全脱钩**（同电子衣柜）：资产不是科目、购入价不生成流水。
+ *    这个页面只做渲染 —— 筛选、统计、分类的中文名与图标全部由后端下发
+ *    （`GET /api/assets` 一个聚合读模型），前端不维护第二套映射。
+ *
+ * 附件：走**既有附件机制**（refType='asset'），后端按 storage.engine 落到
+ * 云存储默认路径下的「资产管理」目录。缩略图必须**带 Authorization 头**取回
+ * 再转 blob URL —— `/api/attachments/{id}/view` 要鉴权，直接塞进 <img src>
+ * 会 401（同源请求不带 localStorage 里的 JWT）。
+ * ============================================================ */
+import { API } from '../core/api.js';
+import { getToken } from '../core/auth.js';
+import { $, escapeHtml } from '../core/dom.js';
+import { fmtAmount, fmtDate } from '../core/format.js';
+import { handleError } from '../core/notify.js';
+import { ASSETS, setASSETS } from '../core/store.js';
+
+/** 当前标签页：items（资产）/ categories（分类管理）。 */
+let _tab = 'items';
+
+/** 资产筛选条件。**导出后由 actions 就地改属性**（与 `TX_FILTER` / `WARDROBE_FILTER`
+ *  同一做法：改完调 `refreshAssets()` 重取，后端负责真正过滤）。 */
+export const ASSETS_FILTER = { categoryId: '', status: '', keyword: '' };
+
+/** 分类兜底（后端字典还没到时用），保证首屏不会出现空的下拉 / 药丸。 */
+const FALLBACK_CATEGORIES = [
+  { id: 'fallback-house', name: '房产', icon: '🏠', color: '#3b82f6' },
+  { id: 'fallback-car', name: '汽车', icon: '🚗', color: '#ef4444' },
+  { id: 'fallback-digital', name: '数码', icon: '💻', color: '#8b5cf6' },
+];
+
+const STATUS_CLASS = { in_use: 'info', idle: 'warn', disposed: '' };
+
+/** 缩略图缓存：attId -> blob URL。重取时把旧的 revoke 掉，避免内存泄漏。 */
+let _thumbCache = new Map();
+/** 每件资产的附件 id 列表：itemId -> [attId]。 */
+let _attIndex = new Map();
+
+export function setAssetsTab(tab) { _tab = tab; }
+
+/** 供 registry 取数用（筛选条件跟着链接之外的模块状态走）。 */
+export function assetsQuery() {
+  return {
+    categoryId: ASSETS_FILTER.categoryId || undefined,
+    status: ASSETS_FILTER.status || undefined,
+    keyword: ASSETS_FILTER.keyword || undefined,
+  };
+}
+
+/**
+ * 按当前筛选条件重取资产快照并**只重画内容区**（不整页重绘）。
+ *
+ * 与 `views/wardrobe.js::refreshWardrobe` 同一做法：筛选是**后端过滤**，前端只负责
+ * 把条件发出去、把结果画回来。不做整页 `requestRender()` 是因为那会重建
+ * 筛选条本身 —— 用户输到一半的搜索词会被抹掉。
+ */
+export async function refreshAssets() {
+  try {
+    setASSETS(await API.assets(assetsQuery()));
+    paintContent();
+  } catch (err) { handleError(err); }
+}
+
+/* ------------------------------------------------------------
+ * 附件：带鉴权头取回 -> blob URL
+ * ------------------------------------------------------------ */
+async function thumbUrl(attId) {
+  if (_thumbCache.has(attId)) return _thumbCache.get(attId);
+  try {
+    const resp = await fetch(API.attachmentViewUrl(attId), {
+      headers: { 'Authorization': 'Bearer ' + getToken() },
+      redirect: 'follow',
+    });
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    _thumbCache.set(attId, url);
+    return url;
+  } catch {
+    return null;   // 读不到就当没有附件，绝不挡住整个列表渲染
+  }
+}
+
+function clearThumbs() {
+  for (const url of _thumbCache.values()) {
+    try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+  }
+  _thumbCache = new Map();
+  _attIndex = new Map();
+}
+
+async function loadAttachments(itemIds) {
+  clearThumbs();
+  await Promise.all(itemIds.map(async id => {
+    try {
+      const list = await API.attachmentsList('asset', id);
+      _attIndex.set(id, (Array.isArray(list) ? list : []).map(a => a.id));
+    } catch {
+      _attIndex.set(id, []);
+    }
+  }));
+  // 先摆好占位，再逐张把 blob URL 填进去（图片解码比 DOM 慢，不让它挡首屏）
+  document.querySelectorAll('[data-asset-attachments]').forEach(host => {
+    const ids = _attIndex.get(host.dataset.assetAttachments) || [];
+    if (!ids.length) { host.innerHTML = ''; return; }
+    host.innerHTML = ids.map(aid =>
+      `<span class="asset-photo" data-act="asset-view-att" data-id="${aid}" title="点击查看">…</span>`).join('');
+  });
+  for (const [itemId, ids] of _attIndex) {
+    for (const aid of ids) {
+      const url = await thumbUrl(aid);
+      const host = document.querySelector(`[data-asset-attachments="${itemId}"] [data-id="${aid}"]`);
+      if (!host) continue;
+      host.innerHTML = url
+        ? `<img src="${url}" alt="资产附件" style="width:100%;height:100%;object-fit:cover;border-radius:8px">`
+        : '<span class="muted small">读取失败</span>';
+    }
+  }
+}
+
+/* ------------------------------------------------------------
+ * 概览 KPI
+ * ------------------------------------------------------------ */
+function kpisHTML(stats) {
+  if (!stats) return '';
+  const top = (stats.byCategory || []).filter(x => x.count > 0)
+    .sort((a, b) => (b.valueMinor || 0) - (a.valueMinor || 0));
+  const lead = top[0];
+  return `<div class="grid grid-4" style="margin-bottom:16px">
+    <div class="kpi"><div class="label">资产总数</div><div class="v grad">${stats.total ?? 0}</div>
+      <div class="sub">在用 ${(stats.byStatus || []).find(s => s.value === 'in_use')?.count ?? 0} 件</div></div>
+    <div class="kpi"><div class="label">分类数</div><div class="v">${(stats.byCategory || []).length}</div>
+      <div class="sub">可自定义增删</div></div>
+    <div class="kpi"><div class="label">购入价合计</div><div class="v">¥${fmtAmount(stats.totalValue ?? 0)}</div>
+      <div class="sub">仅统计已填购入价的资产</div></div>
+    <div class="kpi"><div class="label">价值最高分类</div><div class="v">${lead ? escapeHtml(lead.label) : '—'}</div>
+      <div class="sub">${lead ? `¥${fmtAmount((lead.valueMinor || 0) / 100)}` : '暂无数据'}</div></div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------
+ * 筛选条
+ * ------------------------------------------------------------ */
+function filterHTML(cats) {
+  const pill = (value, label, icon) => {
+    const on = ASSETS_FILTER.categoryId === value;
+    return `<button class="badge ${on ? 'accent' : ''}" style="cursor:pointer;border:1px solid var(--border)"
+      data-act="assets-filter-category" data-id="${value}">${icon ? escapeHtml(icon) + ' ' : ''}${escapeHtml(label)}</button>`;
+  };
+  /* <select> **刻意不用 data-act**：原生下拉里 click 事件常常先于 change 触发，
+     走事件委托会读到**上一个**值。这里给 id，由 bindFilters() 直接听 change ——
+     与 `views/wardrobe.js` / `views/tx.js` 的筛选条同一做法。 */
+  return `<div class="between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap">
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      ${pill('', '全部', '')}
+      ${cats.map(c => pill(c.id, c.name, c.icon)).join('')}
+      <select class="select" id="assets-status" style="margin-left:6px">
+        <option value="">全部状态</option>
+        <option value="in_use" ${ASSETS_FILTER.status === 'in_use' ? 'selected' : ''}>在用</option>
+        <option value="idle" ${ASSETS_FILTER.status === 'idle' ? 'selected' : ''}>闲置</option>
+        <option value="disposed" ${ASSETS_FILTER.status === 'disposed' ? 'selected' : ''}>已处置</option>
+      </select>
+    </div>
+    <div class="row" style="gap:6px">
+      <input class="input" id="assets-search" placeholder="搜索名称 / 位置 / 车牌 / 备注（回车）"
+        value="${escapeHtml(ASSETS_FILTER.keyword)}" style="width:240px">
+      <button class="btn" data-act="assets-search">搜索</button>
+      <button class="btn" data-act="assets-reset">重置</button>
+    </div>
+  </div>`;
+}
+
+/** 给筛选条挂事件。**每次重画筛选条之后都要重新挂**（`innerHTML` 会丢掉监听器）。 */
+function bindFilters() {
+  const st = $('#assets-status');
+  if (st) st.addEventListener('change', () => { ASSETS_FILTER.status = st.value; refreshAssets(); });
+  const kw = $('#assets-search');
+  if (kw) kw.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    ASSETS_FILTER.keyword = kw.value.trim();
+    refreshAssets();
+  });
+}
+
+/* ------------------------------------------------------------
+ * 资产卡片
+ * ------------------------------------------------------------ */
+function itemCardHTML(item, cat, statusLabel) {
+  const icon = (cat && cat.icon) || '📦';
+  const catName = (cat && cat.name) || '';
+  const price = item.priceMinor
+    ? `<span class="muted small">购入价 ¥${fmtAmount(item.price)}</span>` : '';
+  const acquired = item.acquiredAt ? `<span class="muted small">购入 ${fmtDate(item.acquiredAt)}</span>` : '';
+  const loc = item.location ? `<span class="muted small">📍${escapeHtml(item.location)}</span>` : '';
+  const ident = item.identifier ? `<span class="muted small">🔖${escapeHtml(item.identifier)}</span>` : '';
+  const spec = [loc, ident].filter(Boolean).join(' ');
+  return `<div class="card">
+    <div class="between" style="margin-bottom:8px">
+      <div>
+        <div style="font-weight:700;font-size:15px">
+          ${escapeHtml(icon)} ${escapeHtml(item.name)}
+        </div>
+        <div class="muted small">
+          <span class="badge">${escapeHtml(catName)}</span>
+          <span class="badge ${STATUS_CLASS[item.status] || ''}">${escapeHtml(statusLabel)}</span>
+        </div>
+      </div>
+      <div class="row" style="gap:4px">
+        <button class="iconbtn" data-act="edit-asset-item" data-id="${item.id}" title="编辑">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+        </button>
+        <button class="iconbtn" data-act="del-asset-item" data-id="${item.id}" title="删除">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div data-asset-attachments="${item.id}" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+    ${spec ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:6px">${spec}</div>` : ''}
+    ${item.note ? `<div class="muted small" style="margin-bottom:6px;white-space:pre-wrap">${escapeHtml(item.note)}</div>` : ''}
+    <div class="row" style="gap:10px;flex-wrap:wrap">${price}${acquired}</div>
+  </div>`;
+}
+
+function renderItems() {
+  const data = ASSETS || {};
+  const cats = (data.categories && data.categories.length) ? data.categories : FALLBACK_CATEGORIES;
+  const catById = id => cats.find(c => c.id === id);
+  const statusLabel = v => ((data.statuses || []).find(s => s.value === v) || {}).label || v;
+
+  $('#assets-filters').innerHTML = filterHTML(cats);
+  bindFilters();
+  $('#assets-kpis').innerHTML = kpisHTML(data.stats);
+
+  const items = data.items || [];
+  if (!items.length) {
+    $('#assets-content').innerHTML =
+      '<div class="empty">还没有资产，<a data-act="new-asset-item" style="cursor:pointer">立即新增</a></div>';
+    return;
+  }
+  $('#assets-content').innerHTML =
+    `<div class="grid grid-3">${items.map(i => itemCardHTML(i, catById(i.categoryId), statusLabel(i.status))).join('')}</div>`;
+  loadAttachments(items.map(i => i.id)).catch(() => { /* 附件失败不影响列表 */ });
+}
+
+/* ------------------------------------------------------------
+ * 分类管理
+ * ------------------------------------------------------------ */
+function categoryCardHTML(c) {
+  const usage = c.usageCount ?? 0;
+  return `<div class="card">
+    <div class="between">
+      <div>
+        <div style="font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px">
+          <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c.color}"></span>
+          ${escapeHtml(c.icon || '📦')} ${escapeHtml(c.name)}
+        </div>
+        <div class="muted small">${usage ? `${usage} 件资产在用` : '暂未被使用'} · 排序 ${c.sort ?? 0}</div>
+      </div>
+      <div class="row" style="gap:4px">
+        <button class="iconbtn" data-act="edit-asset-category" data-id="${c.id}" title="编辑">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+        </button>
+        <button class="iconbtn" data-act="del-asset-category" data-id="${c.id}" title="删除">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderCategories() {
+  const cats = (ASSETS || {}).categories || [];
+  /* 分类页没有筛选条（分类一共就几个，再筛反而是负担）—— 清掉上一屏留下的输入框，
+     否则切回来会看见一排「能点但没反应」的控件。KPI 保留，切换时数字不跳。 */
+  $('#assets-filters').innerHTML = '';
+  $('#assets-kpis').innerHTML = kpisHTML((ASSETS || {}).stats);
+  if (!cats.length) {
+    $('#assets-content').innerHTML =
+      '<div class="empty">还没有分类，<a data-act="new-asset-category" style="cursor:pointer">新增一个</a></div>';
+    return;
+  }
+  $('#assets-content').innerHTML = `<div class="grid grid-2">${cats.map(categoryCardHTML).join('')}</div>`;
+}
+
+/** 按当前标签页画内容区（`items` / `categories` 两屏共用）。
+ *
+ *  这个函数也被 `refreshAssets()` 调用，而那一份可能在**用户已经切到别的视图之后**
+ *  才回来（接口慢 / 用户手快）—— 此时页面骨架已经不在了，`$()` 全是 null。
+ *  所以先检查锚点存在，不存在就直接返回，不要往 null 上写 innerHTML。 */
+function paintContent() {
+  if (!$('#assets-content')) return;
+  if (_tab === 'items') renderItems();
+  else renderCategories();
+}
+
+/* ------------------------------------------------------------
+ * 外壳
+ * ------------------------------------------------------------ */
+export function renderAssets(view) {
+  view.innerHTML = `
+    <div class="tabs" style="margin-bottom:14px">
+      <button class="${_tab === 'items' ? 'active' : ''}" data-act="assets-tab-items">资产</button>
+      <button class="${_tab === 'categories' ? 'active' : ''}" data-act="assets-tab-categories">分类管理</button>
+    </div>
+    <div class="between" style="margin-bottom:14px">
+      <div class="muted small">${_tab === 'items'
+        ? '按分类登记家当（汽车 / 房子 / 数码…），附件存到云存储的「资产管理」目录。资产数据与账本无关，不影响任何账务口径。'
+        : '管理资产分类（房产 / 汽车 / 数码…），可自建。分类下还有资产时不能删除，先把资产改到别的分类。'}</div>
+      <button class="btn primary" data-act="${_tab === 'items' ? 'new-asset-item' : 'new-asset-category'}">
+        ${_tab === 'items' ? '新增资产' : '新增分类'}
+      </button>
+    </div>
+    <div id="assets-kpis"></div>
+    <div id="assets-filters"></div>
+    <div id="assets-content"></div>
+  `;
+  paintContent();
+}

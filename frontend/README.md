@@ -16,9 +16,9 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 90 个模块
+js/                   共 93 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作派发入口：动作表 data-act → 处理函数（120 条），实体按域拆进下面 10 个分片
+  actions.js          动作派发入口：动作表 data-act → 处理函数（132 条），实体按域拆进下面 11 个分片
     ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
     tx.js             流水与回收站 12
     account.js        账户与分类树 14
@@ -30,6 +30,8 @@ js/                   共 90 个模块
     appearance.js     外观与模块管理 7
     investment.js     投资分组勾选 3
     wardrobe.js       电子衣柜 12
+    assets.js         资产管理 12
+    assets.js         资产管理 12
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -90,11 +92,11 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`。实测口径：`frontend/js` 共 90 个模块、455 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-08 实测），逆分层 0、依赖环 0。
+`actions/`。实测口径：`frontend/js` 共 93 个模块、477 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-08 实测），逆分层 0、依赖环 0。
 
 ## 状态
 
-**33 个可变全局 + 7 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**34 个可变全局 + 7 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -114,7 +116,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 33 个可变全局只有 **31 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
+实测 34 个可变全局只有 **32 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。
@@ -134,7 +136,7 @@ app → registry / actions → views → forms → ui → core
 | **合并 / 改名设置标签** | 除了上一条，还要在 `catalog.js` 加 `TAB_ALIASES` 与 `canonicalTab()`，并让 `router.js` 的 settings decode 走 `canonicalTab(seg[1])` —— 否则用户收藏的旧深链（如 `#/settings/database`）会掉到兜底标签 |
 | 调默认菜单顺序 | 改 `VIEWS` 的声明顺序。**用户拖过的顺序存在 `settings.navOrder`，不要去动它** |
 | 视图要带 URL 参数 | `core/router.js` 的 `VIEW_ROUTES` 加一项 —— **encode 与 decode 写在同一个对象里** |
-| 加一个按钮动作 | 去 `actions/<对应域>.js` 加一行 —— **先看 9 个分片哪个是它的域**，别往 `actions.js` 里塞（那里只剩委托与合并）。分片内键名撞了不会互相覆盖，但 `buildActions` 有 `assertNoDup` 会在启动时直接抛出来报出「谁撞了谁」 |
+| 加一个按钮动作 | 去 `actions/<对应域>.js` 加一行 —— **先看 11 个分片哪个是它的域**，别往 `actions.js` 里塞（那里只剩委托与合并）。分片内键名撞了不会互相覆盖，但 `buildActions` 有 `assertNoDup` 会在启动时直接抛出来报出「谁撞了谁」 |
 | 加一个状态字段 | `core/store.js`（变量 + setter） |
 | 改图标 | 改 `icons/*.svg` 后**必须重跑** `node icons/render-icons.cjs`（PNG 不会自己跟着变） |
 | 让某个文件离线可用 | `sw.js` 的 `SHELL`，并把 `VERSION` 加一 |
@@ -178,7 +180,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：16 个视图（13 个进侧栏 + 3 个 hidden，其中 AI 分析那一项按面板动态生成）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（13 个主菜单 + 底部独立一组
+覆盖：17 个视图（14 个进侧栏 + 3 个 hidden，其中 AI 分析那一项按面板动态生成）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
 「设置」、底部那几行状态信息确已移除、合成 DragEvent 拖动后顺序变化 → 落库 `settings.navOrder`
 → **整页刷新后仍是新顺序**、`navOrder` 只含部分 id 时未排过的视图补在后面、清空后回落默认顺序）、
 **侧栏折叠**（点击折叠按钮 → 侧栏缩为图标-only → 刷新后仍保持折叠状态）、
@@ -186,7 +188,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 **新增科目的性质 tab 动线**（五个 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、
 换到「支出」后资金字段是否整块收起、标题是否跟着变成「新增分类」、保存后是否成为正式分类），
 外加一条**静态校验**——模板里用到的 `data-act` 必须在动作表里有对应项
-（浏览器点不到全部 120 个动作，全靠这条兜底）。
+（浏览器点不到全部 132 个动作，全靠这条兜底）。
 
 > 验「刷新后还在」这类断言必须用 `hard_reload()`（`Page.reload`）而不是 `visit()`：
 > 后者走 `Page.navigate`，**目标 URL 与当前 URL 只差一个 hash 时是同文档导航**，
@@ -196,7 +198,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 以及**把后端进程杀掉之后页面还能不能从缓存自举**。⚠️ 那一段必须真的杀进程 ——
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 
-预期输出结尾：**全部修好时**是 `通过 258 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：**全部修好时**是 `通过 262 项 / 失败 0 项` → `全部通过 ✅`。
 
 > ✅ **2026-10-07 实测：全绿，零失败**（具体数字见上方「预期输出」）。
 >

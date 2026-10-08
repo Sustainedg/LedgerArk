@@ -15,6 +15,8 @@ from pydantic.alias_generators import to_camel
 from ..db.models import (
     Account,
     AccountGroup,
+    AssetCategory,
+    AssetItem,
     Attachment,
     Currency,
     Installment,
@@ -481,6 +483,55 @@ def wardrobe_item_out(row: WardrobeItem) -> dict:
     }
 
 
+# ------------------------------------------------------------------
+# 资产管理（assets 模块）
+# ------------------------------------------------------------------
+def asset_category_out(row: AssetCategory, *, usage: int | None = None) -> dict:
+    """资产分类序列化。``usage`` 非空时附 ``usageCount``（该分类下有几件资产）。"""
+    data = {
+        "id": row.id,
+        "name": row.name,
+        "icon": row.icon,
+        "color": row.color,
+        "sort": int(row.sort or 0),
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+    if usage is not None:
+        data["usageCount"] = usage
+    return data
+
+
+def asset_item_out(row: AssetItem) -> dict:
+    """资产序列化（camelCase）。
+
+    ``priceMinor`` 是**最小单位整数**，``price`` 是它换算出的元值（展示用）；
+    入参用元、出参会给最小单位，与项目其余资源的金额惯例一致。
+
+    ``priceMinor`` 只是「当初花了多少钱」这个**资产属性**，**不进任何账务口径** ——
+    它不是科目余额、不参与净资产、也不出现在任何报表里。
+
+    附件**不进这个结构** —— 图片 / 发票走附件接口按 ``ref_type="asset"``
+    单独取（``GET /api/attachments?refType=asset&refId=as_xxx``），
+    这样一件资产可以挂多张附件，而列表接口不必为每件资产再查一次附件表。
+    """
+    price_minor = int(row.price_minor or 0)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "categoryId": row.category_id,
+        "status": row.status,
+        "acquiredAt": _day(row.acquired_at),
+        "priceMinor": price_minor,
+        "price": _num(from_minor(price_minor)),
+        "location": row.location,
+        "identifier": row.identifier,
+        "note": row.note,
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
 __all__ = [
     "account_out",
     "attachment_out",
@@ -502,4 +553,6 @@ __all__ = [
     "trash_transaction_out",
     "wardrobe_item_out",
     "wardrobe_tag_out",
+    "asset_category_out",
+    "asset_item_out",
 ]

@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 90 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 93 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -134,12 +134,12 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **13 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易 / 待办提醒 / 云存储 / 电子衣柜** / 统计 / **AI 分析**）
+侧栏 **14 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易 / 待办提醒 / 云存储 / 电子衣柜 / 资产管理** / 统计 / **AI 分析**）
 + 底部独立一组「设置」
 （拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **10 个标签**。
 > 「投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
 > 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
-> 「投资」「分期」「折旧」「定期交易」「AI 分析」「待办提醒」「电子衣柜」七个都是**可关停模块**（设置页「模块管理」热切换，
+> 「投资」「分期」「折旧」「定期交易」「AI 分析」「待办提醒」「电子衣柜」「资产管理」八个都是**可关停模块**（设置页「模块管理」热切换，
 > 或改 `config.yaml` 的 `modules:` 段），关停时四道闸同时落。
 > **AI 分析**的侧栏入口是**动态生成**的（支持多面板），不在固定菜单里。
 > 投资设置支持**涨跌颜色**切换（红涨/绿涨，适配中外市场惯例）。
@@ -153,14 +153,14 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 129 路径 / 181 操作
+│   │   ├── routers/        HTTP 边界        → 134 路径 / 191 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
 │   │   ├── db/             引擎 · 方言 · ORM 模型
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/        功能模块层（personal 常驻 + 七个可关停模块，见 docs/模块/）
+│   │   └── modules/        功能模块层（personal 常驻 + 八个可关停模块，见 docs/模块/）
 │   │       ├── personal/   个人记账（对账 / 统计 / 分类树）—— **常驻**
 │   │       ├── investment/ 投资（可关停）
 │   │       ├── installment/  分期（可关停；专属写操作）
@@ -168,22 +168,23 @@ LedgerArk/
 │   │       ├── recurring/   定期交易（可关停；排期 + 调度器）
 │   │       ├── ai_panel/   AI 动态分析面板（可关停）
 │   │       ├── todo/       待办与提醒（可关停；任务状态机 + 规则引擎 + 站内信）
-│   │       └── wardrobe/   电子衣柜（可关停；衣物 + 季节标签，**与账本脱钩**）
+│   │       ├── wardrobe/   电子衣柜（可关停；衣物 + 季节标签，**与账本脱钩**）
+│   │       └── assets/     资产管理（可关停；家当登记 + 可自定义分类，**与账本脱钩**）
 │   ├── requirements.txt
 │   ├── setup.cfg           import-linter 依赖契约（`lint-imports` 在此目录跑）
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（1033 断言）
+│   └── tests/              接口级冒烟测试（1085 断言）
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 90 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 93 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（310 行）
-│   │   ├── actions.js      动作表（120 条）
+│   │   ├── actions.js      动作表（132 条）
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，258 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，262 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -227,10 +228,10 @@ LedgerArk/
 ```bash
 # 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-python tests/smoke_test.py                               # 预期：通过 1033 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 1085 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 258 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 262 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -243,7 +244,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 258 �
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **1033**；
+> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **1085**；
 > 附加到一个用 `LEDGER_DB_URL` 起的服务 = **1017**（`envLock` 接管时配置文件改不动，
 > §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
 > 两种都是「全绿」，数字不同是**跑法**不同，不是回归。
@@ -300,11 +301,12 @@ python frontend/tests/e2e_test.py                        # 预期：通过 258 �
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/待办提醒模块.md` | **待办与提醒模块**（`todo`）：任务状态机 + 规则引擎（阈值 / 频次 / 时间）+ 站内信 + 调度器（含 **10 条实测出的已知问题**） |
 | `docs/模块/电子衣柜模块.md` | **电子衣柜模块**（`wardrobe`）：衣服 / 裤子 / 鞋子 + 季节标签、云存储「电子衣柜」目录、**与账本数据三重脱钩** |
-| `docs/模块/README.md` | 八个模块清单（1 常驻 + 7 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
+| `docs/模块/资产管理模块.md` | **资产管理模块**（`assets`）：家当登记 + 可自定义分类目录、云存储「资产管理」目录、**与账本完全脱钩**（只记购入价、不做估值折旧） |
+| `docs/模块/README.md` | 九个模块清单（1 常驻 + 8 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
 | `docs/待开发/` | **尚未实施**的设计稿 / 规划稿（**当前 0 篇** —— 目录已空，git 不跟踪） |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/*/README.md` | 各层职责说明 |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel` / `todo` / `wardrobe`） |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel` / `todo` / `wardrobe` / `assets`） |
 
 ---
 

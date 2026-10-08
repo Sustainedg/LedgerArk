@@ -68,7 +68,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 模块 | 内容 |
 | --- | --- | --- |
-| [模块/README.md](模块/README.md) | — | 模块层总览：八个模块清单（1 常驻 + 7 可关停）、关系图、三条硬约束、关停四道闸、接口口径对照 |
+| [模块/README.md](模块/README.md) | — | 模块层总览：九个模块清单（1 常驻 + 8 可关停）、关系图、三条硬约束、关停四道闸、接口口径对照 |
 | [模块/个人记账模块.md](模块/个人记账模块.md) | `personal`（常驻） | 分类树与目录常量、统计聚合（含**两个口径与那条恒等式**）、账单周期对账（**三条口径**）、读模型、播种防覆盖判据的演进 |
 | [模块/投资模块.md](模块/投资模块.md) | `investment` | **范围解析**、**资金流分类表**、**恒等式自校验**、三种收益率（XIRR 两个防御分支）、聚合接口与明细表子路径 |
 | [模块/分期模块.md](模块/分期模块.md) | `installment` | 三个专属写操作逐步实现、**「先下沉共用再各搬专属」的顺序**、排期算法与尾期兜底、加域标签坑 |
@@ -77,6 +77,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [模块/待办提醒模块.md](模块/待办提醒模块.md) | `todo` | 任务状态机、**三类规则评估**、`dedup_key` 去重口径、站内信、调度器三 job、**10 条实测出的已知问题** |
 | [模块/AI分析面板模块.md](模块/AI分析面板模块.md) | `ai_panel` | 五步数据流、**协议+注入**、Widget 有限枚举与 JSON 容错、**出网代理策略踩坑记录** |
 | [模块/电子衣柜模块.md](模块/电子衣柜模块.md) | `wardrobe` | 衣物三类 + 季节标签、云存储「电子衣柜」目录（附件 `refType='wardrobe'`）、**与账本数据三重脱钩**、金额口径 |
+| [模块/资产管理模块.md](模块/资产管理模块.md) | `assets` | 家当登记 + **可自定义分类目录**（`asset_categories` / `asset_items`）、云存储「资产管理」目录（附件 `refType='asset'`）、**与账本完全脱钩**（只记购入价、不做估值折旧） |
 
 ## 功能层文档（每层一个 README）
 
@@ -90,11 +91,11 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑤ 服务层 `services/` | [backend/app/services/README.md](../backend/app/services/README.md) |
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
-| ⑧–⑭ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [todo](../backend/app/modules/todo/README.md) / [ai_panel](../backend/app/modules/ai_panel/README.md) |
+| ⑧–⑯ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [todo](../backend/app/modules/todo/README.md) / [ai_panel](../backend/app/modules/ai_panel/README.md) / [wardrobe](../backend/app/modules/wardrobe/README.md) / [assets](../backend/app/modules/assets/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 | 前端 | [frontend/README.md](../frontend/README.md) |
 
-> ⑧–⑭ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
+> ⑧–⑯ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
 > 东西，依赖方向严格单向 `modules/** → 核心六层`，且**模块之间两两不许横穿** ——
 > 两条约束都由 `backend/setup.cfg` 的 import-linter 契约锁死，
 > 细节见 [`架构/模块化架构.md`](架构/模块化架构.md) §六。
@@ -153,7 +154,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（90 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（93 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -161,7 +162,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**258 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**262 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
@@ -185,6 +186,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/stats?period=…` | 统计 |
 | `#/clouddrive` | 云存储（云盘文件浏览器） |
 | `#/wardrobe` | 电子衣柜（衣物 / 裤子 / 鞋子 + 季节标签；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
+| `#/assets` | 资产管理（家当登记 + 自定义分类目录；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
 | `#/recon/<账号id>?on=<日期>` | 对账（`hidden`；对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
 | `#/ai_panel_<panelId>` | AI 分析面板（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览） |
@@ -227,7 +229,7 @@ LedgerArk/
    并且**禁止旧值回流**（脚本里的 `FORBIDDEN`：已经改对过的数再出现就报错）。
    `docs/待开发/`（未实施的设计稿）里的文档**不参与**该断言（不承诺与代码一致）。
    原 `docs/归档/` 整层已于 2026-10-05 移除。
-   参与断言的是**下面这 16 个文件**（15 份 `.md` + 1 份 `.html`；
+   参与断言的是**下面这 17 个文件**（16 份 `.md` + 1 份 `.html`；
    本句一定对齐脚本的 docstring，改一处要改两处）：
 
    | # | 文档 | 为什么也要钉 |
@@ -235,22 +237,24 @@ LedgerArk/
    | 1–2 | 根 [`README.md`](../README.md)、[本索引](README.md) | 门面文档曾同时写着 42 与 44 个模块；本索引钉模块数与 e2e 断言数 |
    | 3 | [`架构/前后端架构图.html`](架构/前后端架构图.html) | **同一批数字的第三处抄写点**，此前因不在 `.md` 扫描范围内而烂得最久 |
    | 4–6 | `架构/{后端架构, 前端架构, 模块化架构}.md` | 功能层数 / store 计数 / 动作表 / 契约包数 / 设置标签数 |
-   | 7–8 | `核心/{分类与账户统一模型, PWA 与离线策略}.md` | 分类预设数 / 视图数 |
-   | 9–10 | [`../frontend/README.md`](../frontend/README.md)、[`../backend/tests/README.md`](../backend/tests/README.md) | js 模块数 / 动作表 / store 计数；冒烟与 e2e 断言数 |
-   | 11–16 | [`../backend/app/README.md`](../backend/app/README.md) + `../backend/app/{core, db, repositories, routers, services}/README.md` | app/ 目录数；`parse_date` / 表数 / 仓储数 / 接口路径与操作数 / 根科目数 |
+   | 7–9 | `核心/{分类与账户统一模型, PWA 与离线策略, 核心账务系统}.md` | 分类预设数 / 视图数 / 核心六层行数与断言数 |
+   | 10–11 | [`../frontend/README.md`](../frontend/README.md)、[`../backend/tests/README.md`](../backend/tests/README.md) | js 模块数 / 动作表 / store 计数；冒烟与 e2e 断言数 |
+   | 12–17 | [`../backend/app/README.md`](../backend/app/README.md) + `../backend/app/{core, db, repositories, routers, services}/README.md` | app/ 目录数；`parse_date` / 表数 / 仓储数 / 接口路径与操作数 / 根科目数 |
 
-   > ⚠️ **「16 个文件」不等于「全部 38 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档：
+   > ⚠️ **「17 个文件」不等于「全部 48 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档：
    >
-   > - **16 个进 `CHECKS`**（上表）—— 数字写错当场变红。
-   > - **4 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
-   >   但没有任何人校对它的新数字」：`backend/app/modules/recurring/README.md`、
-   >   `docs/核心/核心账务系统.md`、`docs/模块/README.md`、`docs/模块/投资模块.md`。
-   >   ⚠️ 后三份正是**同一批数字的第二、第三处抄写点**，最容易落单。
+   > - **17 个进 `CHECKS`**（上表）—— 数字写错当场变红。
+   > - **12 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
+   >   但没有任何人校对它的新数字」：`backend/README.md`、
+   >   `backend/app/modules/recurring/README.md`、`docs/核心/README.md`、
+   >   `docs/模块/{README, 投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, AI分析面板模块, 电子衣柜模块}.md`。
+   >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
    > - **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
-   >   `backend/README.md`、`backend/app/{domain, schemas}/README.md`、
-   >   `backend/app/modules/{personal, investment, installment, depreciation, todo, ai_panel}/README.md`、
-   >   `docs/核心/{README, 多用户, 标的与持仓模型, Cloudreve网盘API集成}.md`、
-   >   `docs/模块/{个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, AI分析面板模块}.md`。
+   >   `backend/app/{domain, schemas}/README.md`、
+   >   `backend/app/modules/{personal, investment, installment, depreciation, todo, ai_panel, wardrobe, assets}/README.md`、
+   >   `docs/核心/{多用户, 标的与持仓模型, Cloudreve网盘API集成, 记一笔附件功能设计}.md`、
+   >   `docs/模块/资产管理模块.md`、`docs/多账本与企业级用户体系设计.md`、
+   >   `docs/集成/{Cloudreve_v4_API_聚合文档, CloudDrive2_gRPC_API_Guide_zh-CN, WebDAV协议集成}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
    > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿）与已移除的 `docs/归档/**`。
 
