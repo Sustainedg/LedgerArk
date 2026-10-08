@@ -1030,7 +1030,7 @@ class Attachment(TimestampMixin, Base):
     （``app/services/attachments.py``），不写进 ``app/modules/``。
 
     红线 3：表结构 Vendor-agnostic —— ``provider`` 记录实际存储引擎
-    （``cloudreve`` / ``local`` / ``s3`` / ``minio`` …），``file_key`` 是
+    （``webdav`` / ``local`` / ``s3`` / ``minio`` …），``file_key`` 是
     外部网盘返回的唯一文件 ID 或 Object Key。切换存储商只需换一个
     ``StorageProvider`` 实现，本表结构不动。
 
@@ -1059,8 +1059,8 @@ class Attachment(TimestampMixin, Base):
     #: 外部网盘返回的唯一文件 ID 或 Object Key。由前端直传成功后带回，
     #: 后端不参与生成 —— 这样换存储商时历史附件的 key 仍有效（只要迁移过去）。
     file_key: Mapped[str] = mapped_column(String(255), nullable=False)
-    #: 记录存储引擎（``cloudreve`` / ``local`` / ``s3`` / ``minio``）。
-    #: 与 ``core/config.py::STORAGE_ENGINE`` 的关系：配置项决定**新上传**
+    #: 记录存储引擎（``webdav`` / ``local`` / ``s3`` / ``minio``）。
+    #: 与 ``core/config.py::Settings.storage_engine`` 的关系：配置项决定**新上传**
     #: 走哪个 provider，本字段记录**这一条**当初用了哪个 —— 两者可以不同
     #: （切了存储商之后老附件仍指向原来的 provider）。
     provider: Mapped[str] = mapped_column(String(32), nullable=False)

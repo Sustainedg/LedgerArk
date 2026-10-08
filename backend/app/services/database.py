@@ -213,20 +213,11 @@ def snapshot(settings: Settings, database) -> dict:
         # 与驱动同一模式：``engine`` 是磁盘配置（下次启动会用），
         # ``runningEngine`` 是当前进程在用的，两者不一致 → restartRequired。
         # ``password`` 脱敏返回（见 ``_mask_secret``），前端据此判断「已设 / 未设」。
-        # ``email`` 非敏感，直接回显（用户需要知道哪个账号已配置）。
+        # ``username`` 非敏感，直接回显（用户需要知道哪个账号已配置）。
         "storage": {
             "engine": live.storage_engine,
             "runningEngine": settings.storage_engine,
             "restartRequired": live.storage_engine != settings.storage_engine,
-            "cloudreve": {
-                "baseUrl": live.storage_cloudreve_base_url,
-                "email": live.storage_cloudreve_email,
-                "hasEmail": bool(live.storage_cloudreve_email),
-                "password": _mask_secret(live.storage_cloudreve_password),
-                "hasPassword": bool(live.storage_cloudreve_password),
-                "basePath": live.storage_cloudreve_base_path,
-                "baseUri": live.storage_cloudreve_base_uri,
-            },
             "webdav": {
                 "baseUrl": live.storage_webdav_base_url,
                 "username": live.storage_webdav_username,

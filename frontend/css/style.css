@@ -126,8 +126,8 @@
      系统开了暗色而页面用的是浅色主题时，**没写 `.input` / `.select` class 的
      裸 input** 会被渲染成黑底 —— 而文字是 `color:inherit` 继承来的深色
      （`--text`），于是「黑底 + 深色字」，什么也看不清。
-     踩过的实例：`views/settings/storage.js` 的 Cloudreve 三个输入框
-     （端点 / 邮箱 / 密码）曾经漏写 class，在浅色主题 + 系统暗色偏好下就是黑的。
+     踩过的实例：`views/settings/storage.js` 的 WebDAV 输入框
+     （端点 / 用户名 / 密码）曾经漏写 class，在浅色主题 + 系统暗色偏好下就是黑的。
      所以：默认固定 light，深色由 `[data-theme="dark"]` 覆盖。 */
   html{color-scheme:light}
   body{
@@ -652,6 +652,10 @@
   .type-tabs button.active.sell{background:var(--warn);color:#fff;box-shadow:0 4px 12px -4px var(--warn)}
 
   .pill-row{display:flex;flex-wrap:wrap;gap:6px}
+  /* 标签多选时 pills 只读（由旁边的 × 删除），光标不该停在它上面 */
+  .pill-row .pill.static{cursor:default}
+  .pill-row .pill.static .x{margin-left:2px;opacity:.7;font-size:14px;line-height:1}
+  .pill-row .pill.static .x:hover{opacity:1}
   .pill{
     display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:12px;
     background:var(--panel-2);border:1px solid var(--border);cursor:pointer;font-size:12.5px;
@@ -660,6 +664,31 @@
   .pill:hover{border-color:var(--border-strong)}
   .pill.active{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 4px 12px -4px var(--accent)}
   .pill .swatch{width:10px;height:10px;border-radius:3px}
+
+  /* 联想输入（combo）：浮层挂在 .modal 内，需要 z-index 高过 sticky 的表头 */
+  .combo{position:relative}
+  .combo-panel{
+    position:absolute;z-index:60;left:0;right:0;top:calc(100% + 4px);
+    max-height:236px;overflow:auto;padding:4px;
+    background:var(--panel);border:1px solid var(--border-strong);
+    border-radius:var(--radius-sm);box-shadow:var(--shadow);
+  }
+  .combo-panel[hidden]{display:none}
+  .combo-item{
+    display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;
+    font-size:13px;color:var(--text-2);cursor:pointer;transition:var(--t1);
+  }
+  .combo-item:hover,.combo-item.cursor{background:var(--accent-soft);color:var(--text)}
+  .combo-item.is-picked{opacity:.5}
+  .combo-item.is-new{color:var(--accent-strong);font-weight:600}
+  .combo-item .swatch{width:10px;height:10px;border-radius:3px;flex:none}
+  .combo-item-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .combo-item-hint{font-size:11.5px;color:var(--muted);flex:none}
+  .combo-item-new{
+    font-size:11px;font-weight:600;color:var(--accent-strong);flex:none;
+    background:var(--accent-soft);border-radius:6px;padding:2px 6px;
+  }
+  .combo-hint{font-size:11.5px;color:var(--muted);margin-top:2px}
 
   /* 批量勾选：工具条 + 行勾选框 */
   .selbar{
@@ -2142,7 +2171,7 @@ html.boot-auth #boot{
 }
 /* 附件区（记一笔弹窗 / 流水详情） */
 .attachment-area { display: flex; flex-direction: column; gap: 8px; }
-/* 存储配置折叠区（设置页云存储卡片，Cloudreve / WebDAV 两组配置） */
+/* 存储配置折叠区（设置页云存储卡片，WebDAV 配置组） */
 .storage-section { margin-top: 10px; border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 0 12px; background: var(--bg-soft, #f8f8f8); }
 .storage-section > summary { padding: 10px 0; font-weight: 600; cursor: pointer; list-style: none; }
 .storage-section > summary::-webkit-details-marker { display: none; }

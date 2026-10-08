@@ -130,7 +130,7 @@ export const API = (() => {
        password 传空串 = 清空，省略 = 不动（后端按 None / "" 区分）。 */
     storageConfig: (body) => put('/api/attachments/storage-config', body),
     storageTest: (body) => post('/api/attachments/storage-test', body),
-    /* 云盘管理：列文件 / 上传 / 下载链接 / 删除 / 重命名 / 建文件夹 */
+    /* 云盘管理（WebDAV）：列文件 / 上传 / 下载链接 / 删除 / 重命名 / 建文件夹 */
     driveList: (uri, page, pageSize) => get('/api/attachments/drive/files', { uri, page, pageSize }),
     driveUpload: (uri, file, { onProgress, signal } = {}) => {
       return new Promise((resolve, reject) => {
@@ -161,7 +161,7 @@ export const API = (() => {
     driveRename: (uri, newName) => post('/api/attachments/drive/rename', { uri, newName }),
     driveMkdir: (uri) => post('/api/attachments/drive/mkdir', { uri }),
     /* WebDAV 文件查看：后端流式代理（fetch + blob + createObjectURL）。
-       WebDAV 文件 URL 需凭据，不能像 Cloudreve 那样 window.open 临时链接。
+       WebDAV 文件 URL 需凭据，不能直接 window.open 给浏览器（会 401）。
        返回 {ok, url, error}，url 是 blob URL，调用方 window.open(url)。 */
     driveStreamView: async (uri) => {
       try {
@@ -181,7 +181,7 @@ export const API = (() => {
       }
     },
     /* 附件核心：上传（后端中转）/ 列表 / 删除 / 预览 URL。
-       上传走 multipart/form-data，后端按 storage.engine 分派落盘或转发 Cloudreve。
+       上传走 multipart/form-data，后端按 storage.engine 分派（local 落盘 / webdav PUT）。
        refType+refId 是多态关联，如 ('transaction', 't_xxx') 绑定到某笔流水。 */
     attachmentUpload: (file, refType, refId, signal) => {
       const fd = new FormData();

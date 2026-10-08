@@ -16,7 +16,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 93 个模块
+js/                   共 94 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（132 条），实体按域拆进下面 11 个分片
     ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
@@ -92,7 +92,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`。实测口径：`frontend/js` 共 93 个模块、477 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-08 实测），逆分层 0、依赖环 0。
+`actions/`。实测口径：`frontend/js` 共 94 个模块、479 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-08 实测），逆分层 0、依赖环 0。
 
 ## 状态
 
@@ -207,8 +207,8 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > | 原失败项 | 真身与修法 |
 > | --- | --- |
 > | `108 个动作表项都有人使用` → 未被引用 `recon-diff` | **真问题，已删动作**。`openFirstDiffBoard`（跳到最近一条差异）功能被账户卡片的「对账差异」徽标 + 「对账」按钮取代 ⇒ 删 `actions/recon.js` 的 `recon-diff` 键 + `views/recon.js` 的 `openFirstDiffBoard`（连带清理 `accById` / `DB` 两个未使用导入）。动作表 **108 → 107** |
-> | `#/clouddrive` 整页加载后按配置显示「尚未启用」 | **尺子旧了**。2026-10-06 接入 WebDAV 时 `clouddrive.js:123` 已把 `webdav` 加进可用分支、配置也是 `engine: webdav`，而断言还写着「非 cloudreve ⇒ 该显示尚未启用」⇒ 页面走**正常分支**被误判。改成按「该引擎能不能有云盘管理页」分支（`cloudreve`/`webdav` 走已启用，其余走引导页） |
-> | `Cloudreve 四个输入框都带 .input` → 实际 8 个 | **尺子旧了，且写死个数必然被下次加字段打红**。2026-10-05 加「默认存储路径」、10-06 加 WebDAV 整组 4 个 ⇒ 变 8。改成守不变量「**所有 `.field input` 都带 `.input`**」（`inputs == allInputs`），不再数个数 |
+> | `#/clouddrive` 整页加载后按配置显示「尚未启用」 | **尺子旧了**。2026-10-06 接入 WebDAV 时 `clouddrive.js:123` 已把 `webdav` 加进可用分支、配置也是 `engine: webdav`，而断言还写着「非 cloudreve ⇒ 该显示尚未启用」⇒ 页面走**正常分支**被误判。改成按「该引擎能不能有云盘管理页」分支。📌 2026-10-08 移除 Cloudreve 后可管理引擎只剩 `webdav`，分支条件随之收窄 |
+> | `Cloudreve 四个输入框都带 .input` → 实际 8 个 | **尺子旧了，且写死个数必然被下次加字段打红**。2026-10-05 加「默认存储路径」、10-06 加 WebDAV 整组 4 个 ⇒ 变 8；10-08 移除 Cloudreve 又少 4 个 ⇒ 变 4。改成守不变量「**所有 `.field input` 都带 `.input`**」（`inputs == allInputs`），不再数个数。⚠️ 同一处的**探针 id** 也随引擎改过（`#storage-base-url` → `#storage-webdav-base-url`）—— 它对不上时 `if (!i) return {missing:true}` 会让断言**判红**（不是假绿），改 id 记得同步 |
 >
 > ⚠️ **关于后两条的教训**：它们不是代码 bug，是**断言把「当前配置」当成了「不变的前提」**。
 > 接入 WebDAV 只改了页面没改断言，于是页面正确行为被判红 —— 与 PITFALLS 里

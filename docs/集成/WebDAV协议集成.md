@@ -1,18 +1,24 @@
 # WebDAV 协议集成
 
 > 本文档记录 LedgerArk 附件存储系统对接 WebDAV 协议的全部设计与实现，
-> 供后续维护参考。与 Cloudreve 同属 ``StorageProvider`` 抽象的第二期实现。
+> 供后续维护参考。
+>
+> 📌 **2026-10-08：Cloudreve 适配器已整体移除，WebDAV 是唯一的外部网盘实现**
+> （引擎只剩 `local` / `webdav`）。本文原先拿 WebDAV 与 Cloudreve 逐项对比，
+> 那部分已改为「**为什么 WebDAV 的预览必须流式代理**」的独立说明 ——
+> 这是本适配器最容易被改坏的一处决策。
 >
 > RFC 4918：https://datatracker.ietf.org/doc/html/rfc4918
 
 ## 1. 概述
 
-### 1.1 为什么加 WebDAV
+### 1.1 为什么用 WebDAV
 
-Cloudreve 对接完成后，附件存储已是 vendor-agnostic 架构（红线 3）。
 WebDAV 是基于 HTTP 的**标准协议**，Nextcloud / ownCloud / 坚果云 / 群猴云 /
-任何支持 WebDAV 的网盘均可对接，覆盖面比 Cloudreve 更广。加 WebDAV 让用户
-不绑死任一网盘产品，符合「表结构与具体存储商解耦」的设计目标。
+任何支持 WebDAV 的网盘均可对接 —— 不绑死任一网盘产品，符合
+「表结构与具体存储商解耦」（红线 3）的设计目标。
+`StorageProvider` 抽象层就是为此存在的：加一家存储商 = 新增一个 Provider 实现
++ 在 `_PROVIDERS` 注册 + 加一段 `storage.<name>` 配置，表结构与业务代码不动。
 
 ### 1.2 WebDAV 协议要点
 
@@ -30,20 +36,21 @@ WebDAV 在 HTTP 基础上扩展了一组方法操作文件 / 目录：
 认证用 **HTTP Basic Auth**（`username` + `password`），由设置页配置，
 存 `config.yaml` 的 `storage.webdav` 子段。
 
-### 1.3 与 Cloudreve 的关键差异
+### 1.3 核心架构决策：预览必须走流式代理，不能 302
 
-| 维度 | Cloudreve | WebDAV |
-|------|-----------|--------|
-| 认证 | Bearer Token（邮箱+密码登录换 token） | HTTP Basic Auth（用户名+密码） |
-| 上传 | 单请求 PUT / 会话式分片（>32MiB） | 单请求 PUT（无分片） |
-| 预览链接 | 临时签名链接，可 302 给浏览器 | **需凭据才能访问，不能 302** |
+| 维度 | 本地存储 | WebDAV |
+|------|----------|--------|
+| 认证 | 无（同源静态文件） | HTTP Basic Auth（用户名+密码） |
+| 预览链接 | 同源 URL，可直接 302 | **需凭据才能访问，不能 302 给浏览器** |
 | 预览方式 | `GET /{id}/view` 302 重定向 | `GET /{id}/view` **后端流式代理** |
-| file_key | Cloudreve URI `cloudreve://my/...` | 相对路径 `附件/att_xxx.pdf` |
+| file_key | `att_xxx` 随机名 | 相对路径 `附件/att_xxx.pdf` |
 
-**预览方式的差异是核心架构决策**：WebDAV 文件 URL 需凭据，直接 302 给浏览器
-会弹认证框或 401。故 `WebDAVProvider.get_preview_url()` 返回 `None`，路由层
-检测到 `None` 后改走 `stream()` 流式代理 —— 后端用凭据拉取文件流再返回给浏览器，
-不暴露凭据，与方案 A 统一中转一致。
+**302 与流式代理的取舍是本适配器最核心的决策**：WebDAV 文件 URL 需凭据，
+直接 302 给浏览器会弹认证框或 401。故 `WebDAVProvider.get_preview_url()` 返回
+`None`，路由层检测到 `None` 后改走 `stream()` 流式代理 —— 后端用凭据拉取文件流
+再返回给浏览器，不暴露凭据，与方案 A 统一中转一致。
+`get_preview_url` 的返回类型因此是 `str | None` 而非 `str`：
+**`None` 是「必须走 stream」的信号**，不是「没实现」。
 
 ## 2. 配置
 
@@ -67,11 +74,16 @@ storage:
   可在「云盘管理」页用「新建文件夹」手动创建（走 MKCOL，见 §5），或预先在服务器上建好。
 - `username` / `password`：Basic Auth 凭据。密码是敏感值，设置页脱敏回显。
 
-### 2.2 与 Cloudreve 配置并存
+### 2.2 切换引擎的语义
 
-`storage.cloudreve` 和 `storage.webdav` 两子段同时存在于 config.yaml，
-切换 `engine` 决定新上传走哪个。已落库的附件按 `Attachment.provider` 字段
-回溯到当时的 Provider，切了引擎后老附件仍能正确预览（红线 3）。
+`storage.engine` 决定**新上传**走哪个 Provider（`local` 落盘 / `webdav` PUT）。
+已落库的附件按 `Attachment.provider` 字段回溯到**当初**的 Provider，
+切了引擎后老附件仍能正确预览（红线 3）—— 配置项管未来，这个字段管历史。
+
+> 📌 2026-10-08 之前这里还有 `storage.cloudreve` 子段与 `engine=cloudreve` 选项，
+> 均已删除。若老库里还有 `provider='cloudreve'` 的附件行，点开会得到一句明确提示
+> （`storage_providers._RETIRED_ENGINES`）而不是笼统的「未知存储引擎」——
+> 因为 `attachments` 表不绑存储商，那张表结构一行没动。
 
 ## 3. 实现
 
@@ -104,7 +116,8 @@ class WebDAVProvider(StorageProvider):
 
 - base_url 改了（换 WebDAV 服务器）→ 老附件通过新 base_url + 旧 file_key 仍可访问
 - base_path 改了 → 不影响老附件（file_key 是上传时的绝对相对路径）
-- 与 Cloudreve 的 `cloudreve://my/...` URI 风格对应，WebDAV 用相对路径
+- 云盘管理页另有一套 `webdav://` 伪协议 URI（见 §5.1），那是**前端 ↔ 路由层**的
+  定位格式；`file_key` 本身是纯相对路径，不带任何协议前缀
 
 ### 3.3 流式代理（`backend/app/routers/attachments.py`）
 
@@ -113,21 +126,24 @@ class WebDAVProvider(StorageProvider):
 ```python
 url = attachments_service.get_preview_url(repos, attachment_id)
 if url is not None:
-    return RedirectResponse(url=url, status_code=302)      # local / cloudreve
+    return RedirectResponse(url=url, status_code=302)         # local
 iterator, content_type = attachments_service.stream_attachment(repos, attachment_id)
 return StreamingResponse(iterator, media_type=content_type)  # webdav
 ```
 
 `StorageProvider` 基类新增 `stream()` 方法（默认 `raise NotImplementedError`），
-`get_preview_url()` 返回类型改为 `str | None`。LocalProvider / CloudreveProvider
-走 302，不实现 `stream()`；WebDAVProvider 走流式代理，`get_preview_url()` 返回 `None`。
+`get_preview_url()` 返回类型改为 `str | None`。**`None` = 必须走 stream**，
+不是「没实现」—— LocalProvider 走 302 不实现 `stream()`；
+WebDAVProvider 走流式代理，`get_preview_url()` 恒返回 `None`。
 
 ### 3.4 配置回写（`backend/app/core/config.py`）
 
-`_rewrite_storage` 抽出 `_rewrite_subsection` 辅助函数，cloudreve / webdav
-两子段共用同一套定位 + 改写逻辑。`write_storage` 加 4 个 webdav 参数：
-`webdav_base_url` / `webdav_username` / `webdav_password` / `webdav_base_path`，
-与 cloudreve 参数同一 `None` = 不改 / 空串 = 清空 语义。
+`_rewrite_storage` 抽出 `_rewrite_subsection` 辅助函数负责子段的定位 + 改写
+（写成通用的：将来加 `s3` / `minio` 直接复用，不必再抄一遍）。
+`write_storage` 的 4 个 webdav 参数 —— `webdav_base_url` / `webdav_username` /
+`webdav_password` / `webdav_base_path` —— 统一 `None` = 不改 / 空串 = 清空 语义。
+字段**保留 `webdav_` 前缀**是刻意的：字段名一旦发布就是 API 契约（前端 camelCase
+对应），不能因为「目前只有一家」就改名。
 
 ## 4. 前端
 
@@ -135,25 +151,28 @@ return StreamingResponse(iterator, media_type=content_type)  # webdav
 
 云存储卡片改造：
 
-- **引擎选择**：从 toggle 按钮改为 `<select>` 下拉（local / cloudreve / webdav）
-- **配置表单**：Cloudreve 和 WebDAV 两组配置用 `<details>` 折叠，当前引擎的默认展开
+- **引擎选择**：`<select>` 下拉（local / webdav）
+- **配置表单**：WebDAV 一组配置用 `<details>` 折叠，当前引擎是 webdav 时默认展开
 - **按钮**：测试连接 / 保存配置（去掉切换按钮，改用 select + 保存）
 
 ### 4.2 actions.js
 
-- `storage-test`：按 select 的引擎测对应表单（cloudreve 走 baseUrl/email/password，
-  webdav 走 webdavBaseUrl/webdavUsername/webdavPassword）
-- `storage-save`：同时保存引擎 + 两组配置（cloudreve + webdav），密码脱敏回显
+- `storage-test`：把 webdavBaseUrl / webdavUsername / webdavPassword 连同 `engine`
+  一并发过去，由**后端**判据决定怎么测（`local` 直接回「无需测试」）——
+  别在前端按引擎分支，两边各写一套判据必然漂移
+- `storage-save`：保存引擎 + WebDAV 配置，密码脱敏回显
 - `storage-toggle`：已删除（改用 select）
 
 ## 5. 云盘管理页（PROPFIND / MOVE / MKCOL / DELETE）
 
-WebDAV 与 Cloudreve 一样支持云盘管理页（列目录 / 上传 / 查看 / 重命名 / 删除 / 建文件夹），
-前端 `clouddrive.js` 按 `engine` 分派，后端路由层用 `get_storage_provider()` 实例化后透传 URI。
+云盘管理页（列目录 / 上传 / 查看 / 重命名 / 删除 / 建文件夹）**只对 `engine=webdav` 有意义**
+（`local` 没有远端目录可浏览，前端直接渲染引导页、压根不发这些请求）。
+前端 `clouddrive.js` 只判 `webdav`，后端路由层用 `get_storage_provider()` 实例化后透传 URI。
 
 ### 5.1 URI 伪协议
 
-WebDAV 用 `webdav://` 伪协议标识目录 / 文件（与 Cloudreve 的 `cloudreve://my/` 对应）：
+WebDAV 用 `webdav://` 伪协议标识目录 / 文件（**仅用于前端 ↔ 路由层**，
+与落库的 `file_key` 是两套格式，别混）：
 
 | URI | 含义 |
 |-----|------|
@@ -185,7 +204,7 @@ WebDAV 用 `webdav://` 伪协议标识目录 / 文件（与 Cloudreve 的 `cloud
 ```
 
 `_parse_propfind` 用 `xml.etree.ElementTree` 解析，跳过与请求目录自身相同的条目
-（PROPFIND Depth:1 会把目录自己也列出来），返回与 Cloudreve 同构的
+（PROPFIND Depth:1 会把目录自己也列出来），返回云盘页约定的
 `{"objects": [{"name", "uri", "is_dir", "size", "updated_at"}, ...]}`。
 
 ### 5.3 MOVE 重命名的中文路径编码
@@ -199,7 +218,7 @@ WebDAV 用 `webdav://` 伪协议标识目录 / 文件（与 Cloudreve 的 `cloud
 
 ### 5.4 文件查看（流式代理）
 
-WebDAV 文件 URL 需凭据，不能像 Cloudreve 那样 `window.open` 临时签名链接。
+WebDAV 没有临时签名链接（文件 URL 需凭据），所以查看**必须**走后端流式代理。
 查看流程：
 
 1. 前端调 `driveDownloadUrl([uri])`，后端返回 `[{"url": null, "stream": true, "uri": ...}]`
@@ -209,22 +228,27 @@ WebDAV 文件 URL 需凭据，不能像 Cloudreve 那样 `window.open` 临时签
 
 ### 5.5 前端改动
 
-- `isCloudreveEnabled()` → `isCloudStorageEnabled()`：cloudreve 或 webdav 都返回 true
-- `driveBase()`：按引擎返回根 URI 前缀（`cloudreve://my/` / `webdav://`）
+- `isWebdavEnabled()`：唯一判据（`engine === 'webdav'`）。⚠️ 判据要问「这个引擎
+  **能不能**有云盘管理页」，不是「它是不是某个特定名字」—— 2026-10-06 就因为
+  断言写死引擎名、页面却是对的而误判过一次
+- `driveBase()`：根 URI 前缀。**保持成函数而不是常量**：URI 前缀仍随引擎走，
+  将来接入别的网盘时改这一处即可，不必改遍所有调用点
 - `uriToPath` / `pathToUri` / `breadcrumbHTML`：用 `driveBase()` 替代硬编码前缀
-- `renderClouddrive`：移除 webdav 的「不支持」提示，正常渲染云盘管理 UI
-- `loadClouddrive`：初始 uri 按引擎取配置的 base_path
+- `renderClouddrive`：非 webdav 引擎渲染引导页（带「前往设置」），不请求后端
+- `loadClouddrive`：初始 uri 取配置的 `webdav.basePath`
 - `drive-view` 动作：检测 `stream: true` 走 `driveStreamView`，否则 `window.open`
 
 ### 5.6 后端路由分派
 
 云盘管理端点（`/drive/files`、`/drive/upload`、`/drive/rename`、`/drive/mkdir`、
 `/drive/download-url`、`/drive/stream`）统一用 `get_storage_provider()` 实例化，
-按当前 `storage.engine` 分派到 CloudreveProvider 或 WebDAVProvider。
-两者实现同一套 `list_files` / `upload_file` / `delete_files` / `rename_file` /
-`create_directory` 接口，路由层透传 URI 即可。
+由 `WebDAVProvider` 提供 `list_files` / `upload_file` / `delete_files` / `rename_file` /
+`create_directory`，路由层透传 URI 即可。
 
-`_default_drive_uri()` 辅助函数按引擎返回默认目录 URI（省略 uri 参数时的 fallback）。
+`_default_drive_uri()` 返回配置的默认目录 URI（省略 uri 参数时的 fallback）。
+⚠️ 路由层**不**显式挡非 webdav 引擎 —— 那一组端点全部 `except Exception` 并返回
+`{ok: false, error}`，而前端在 `local` 下压根不渲染本页，所以这些路径实际走不到。
+真要防，`LocalProvider` 缺 `list_files` 会在那层被兜成 `{ok:false}`，不会 500。
 
 ## 6. 已知限制
 
@@ -234,11 +258,14 @@ WebDAV 文件 URL 需凭据，不能像 Cloudreve 那样 `window.open` 临时签
 2. **流式代理占后端带宽**：预览/下载走后端中转，与方案 A 一致。个人记账场景可接受。
 3. **文件查看用 blob**：`driveStreamView` 把整个文件读进内存转 blob URL，大文件有内存压力。
    云盘管理页查看的文件一般较小（PDF / 图片），可接受。大文件可右键另存。
-4. **密码明文存 config.yaml**：与 Cloudreve 同。密码加密存储是独立需求（见
+4. **密码明文存 config.yaml**：密码加密存储是独立需求（见
    `project-config-yaml-password-encryption.md`），不在本次范围。
+5. **零离线单测**：2026-10-08 移除 Cloudreve 时，`upload_chunked_test.py` 一并删除。
+   `_parse_propfind`（207 XML 解析）与 `rename_file`（MOVE 中文路径编码）
+   都**只有 e2e 间接覆盖** —— 这两处恰好是「错了也不报错、只表现成列不出目录 /
+   重命名报 latin-1 错误」的地方，值得补一个离线单测。
 
 ## 7. 关联文档
 
 - [`docs/核心/记一笔附件功能设计.md`](../核心/记一笔附件功能设计.md) — 附件机制整体设计（方案 A 统一后端中转）
-- [`docs/核心/Cloudreve网盘API集成.md`](../核心/Cloudreve网盘API集成.md) — Cloudreve v4 API 集成（第一期）
-- [`docs/集成/Cloudreve_v4_API_聚合文档.md`](Cloudreve_v4_API_聚合文档.md) — Cloudreve v4 API 参考
+- [`backend/app/services/storage_providers.py`](../../backend/app/services/storage_providers.py) — `WebDAVProvider` 全部实现

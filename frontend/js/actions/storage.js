@@ -26,10 +26,9 @@ async function withBusyButton(act, guard, fn) {
   });
 }
 
-/* 云存储的两种引擎字段名不同，但**脱敏回显的处理完全一样**：
-   用户没改输入框时不能把脱敏值传回去，否则会把真实密码覆盖成 "xxxx****"。
-   做法：输入框值等于脱敏显示值时传undefined（省略 = 不动），
-   与后端 write_storage 的 None 语义对齐。 */
+/* WebDAV 密码的脱敏回显处理：用户没改输入框时不能把脱敏值传回去，
+   否则会把真实密码覆盖成 "xxxx****"。做法：输入框值等于脱敏显示值时
+   传 undefined（省略 = 不动），与后端 write_storage 的 None 语义对齐。 */
 function passwordToSend(inputEl, masked) {
   const v = (inputEl || {}).value || '';
   return v === (masked || '') ? undefined : v;
@@ -81,27 +80,19 @@ export function buildStorageActions({ act, id, guard }) {
 
     /* ---------- 云存储配置（设置页「系统设置」标签） ----------
        与 db-switch 同一模式：只改 config.yaml，重启后生效。
-       引擎选择改为 <select>（local / cloudreve / webdav），点「保存配置」生效。 */
+       引擎选择改为 <select>（local / webdav），点「保存配置」生效。 */
     'storage-test': async () => withBusyButton(act, guard, async () => {
       const engine = ($('#storage-engine') || {}).value || '';
       const st = (DBINFO && DBINFO.storage) || {};
-      let r;
-      if (engine === 'webdav') {
-        r = await API.storageTest({
-          engine,
-          webdavBaseUrl: ($('#storage-webdav-base-url') || {}).value || '',
-          webdavUsername: ($('#storage-webdav-username') || {}).value || '',
-          webdavPassword: passwordToSend($('#storage-webdav-password'), (st.webdav || {}).password),
-        });
-      } else {
-        const cr = st.cloudreve || {};
-        r = await API.storageTest({
-          engine,
-          baseUrl: ($('#storage-base-url') || {}).value || '',
-          email: ($('#storage-email') || {}).value || '',
-          password: passwordToSend($('#storage-password'), cr.password),
-        });
-      }
+      const wd = st.webdav || {};
+      /* local 没有对端可连，别把这堆 WebDAV 字段白发过去 ——
+         后端对 local 会直接回「无需测试」。engine 照传，让后端判。 */
+      const r = await API.storageTest({
+        engine,
+        webdavBaseUrl: ($('#storage-webdav-base-url') || {}).value || '',
+        webdavUsername: ($('#storage-webdav-username') || {}).value || '',
+        webdavPassword: passwordToSend($('#storage-webdav-password'), wd.password),
+      });
       if (r.ok) {
         toast(r.message || '连接正常', 'success');
       } else {
@@ -111,17 +102,10 @@ export function buildStorageActions({ act, id, guard }) {
     'storage-save': async () => {
       const engine = ($('#storage-engine') || {}).value || '';
       const st = (DBINFO && DBINFO.storage) || {};
-      const cr = st.cloudreve || {};
       const wd = st.webdav || {};
       return guard(async () => {
         const r = await API.storageConfig({
           engine,
-          /* Cloudreve 字段 */
-          baseUrl: ($('#storage-base-url') || {}).value || '',
-          email: ($('#storage-email') || {}).value || '',
-          password: passwordToSend($('#storage-password'), cr.password),
-          basePath: ($('#storage-base-path') || {}).value || '',
-          /* WebDAV 字段 */
           webdavBaseUrl: ($('#storage-webdav-base-url') || {}).value || '',
           webdavUsername: ($('#storage-webdav-username') || {}).value || '',
           webdavPassword: passwordToSend($('#storage-webdav-password'), wd.password),

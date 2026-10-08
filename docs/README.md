@@ -46,23 +46,25 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/多用户.md](核心/多用户.md) | **多用户**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + 表级联清单 |
 | [核心/标的与持仓模型.md](核心/标的与持仓模型.md) | 统一标的 / 持仓模型 |
 | [核心/PWA 与离线策略.md](核心/PWA 与离线策略.md) | 应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
-| [核心/Cloudreve网盘API集成.md](核心/Cloudreve网盘API集成.md) | Cloudreve 网盘适配器的接口契约与出网代理踩坑 |
 
 ## 集成（`集成/`）
 
-**外部系统的 API / 协议归档** —— 与前三层性质不同：这里放的是**别人家的接口**，我们只是消费方。
-另收录**我们对标准协议的对接实现**（WebDAV —— 协议是公共标准，实现是我们自己的）。
-对 Cloudreve：`核心/Cloudreve网盘API集成.md` 讲「我们怎么接」，`集成/Cloudreve_v4_API_聚合文档.md` 讲「对方长什么样」。
+**外部系统的 API / 协议归档** —— 与前三层性质不同：这里放的是**别人家的接口 / 协议**，
+我们只是消费方；只有 WebDAV 是**标准协议**（RFC 4918），对接实现是我们自己的。
 
 | 文档 | 内容 |
 | --- | --- |
-| [**集成/Cloudreve_v4_API_聚合文档.md**](集成/Cloudreve_v4_API_聚合文档.md) | **Cloudreve v4 官方 API 全量归档**：93 个接口 + 44 个数据模型，按 25 个分组组织，含认证约定、统一响应包装、私有 URI / Boolset 格式说明 |
-| [集成/CloudDrive2_gRPC_API_Guide_zh-CN.md](集成/CloudDrive2_gRPC_API_Guide_zh-CN.md) | CloudDrive2 gRPC API 开发者指南（第三方协议参考） |
 | [集成/WebDAV协议集成.md](集成/WebDAV协议集成.md) | **WebDAV 协议适配的完整设计与实现**（RFC 4918）：PUT/PROPFIND/MOVE/MKCOL/DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
+| [集成/CloudDrive2_gRPC_API_Guide_zh-CN.md](集成/CloudDrive2_gRPC_API_Guide_zh-CN.md) | CloudDrive2 gRPC API 开发者指南（第三方协议参考，**未接入**） |
+| [集成/Cloudreve_v4_API_聚合文档.md](集成/Cloudreve_v4_API_聚合文档.md) | Cloudreve v4 API 聚合文档（**外部协议档案**：记的是 Cloudreve 官方的 API 形状。适配器已于 2026-10-08 移除，本份**纯留档**） |
 
-> ⚠️ 两份都是**第三方整理的二手文档**，不是厂商官方发布，冲突时以各家官方源码为准。
-> `Cloudreve_v4_API_聚合文档.md` 已标注出上游未声明 schema 的「空壳」响应字段（26 处），
-> 那部分字段表由响应样例反推，属**推断**而非声明。
+> ⚠️ CloudDrive2 那份是**第三方整理的二手文档**，不是厂商官方发布，冲突时以官方源码为准；
+> 且本项目**没有**接入它，留档仅作将来扩展的协议参考。
+> 📌 **2026-10-08：Cloudreve 适配器已整体移除**（只保留 WebDAV + 本地），
+> 但**两份 Cloudreve 文档都留着**：[`集成/Cloudreve_v4_API_聚合文档.md`](集成/Cloudreve_v4_API_聚合文档.md)
+> 是外部协议档案，[`核心/Cloudreve网盘API集成.md`](核心/Cloudreve网盘API集成.md) 转为历史存档。
+> ⚠️ **留档 ≠ 实现还在** —— 这两份描述的适配器代码已被删除，代码以 `services/storage_providers.py`
+> 当前实际内容为准。
 
 ## 功能模块（`模块/`，一个模块一份）
 
@@ -154,7 +156,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（93 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（94 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -252,9 +254,9 @@ LedgerArk/
    > - **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
    >   `backend/app/{domain, schemas}/README.md`、
    >   `backend/app/modules/{personal, investment, installment, depreciation, todo, ai_panel, wardrobe, assets}/README.md`、
-   >   `docs/核心/{多用户, 标的与持仓模型, Cloudreve网盘API集成, 记一笔附件功能设计}.md`、
+   >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计}.md`、
    >   `docs/模块/资产管理模块.md`、`docs/多账本与企业级用户体系设计.md`、
-   >   `docs/集成/{Cloudreve_v4_API_聚合文档, CloudDrive2_gRPC_API_Guide_zh-CN, WebDAV协议集成}.md`。
+   >   `docs/集成/{CloudDrive2_gRPC_API_Guide_zh-CN, WebDAV协议集成}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
    > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿）与已移除的 `docs/归档/**`。
 

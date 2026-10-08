@@ -43,7 +43,7 @@
 | `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `POST /widget_data` 刷新单组件；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
-| `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：直传凭证 / 元数据登记 / 预览 302 / 软删除 + **Cloudreve 文件浏览器** 5 条 drive 端点 + 存储配置与连通性测试。🚨 **文件流绝不经过本路由** —— 核心三接口是「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」；`view` 走 302 重定向到网盘，前端拿不到文件内容。**核心路由**、**不可关停**） |
+| `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：上传凭证 / 元数据登记 / 预览 / 软删除 + **WebDAV 云盘文件浏览器** 7 条 drive 端点 + 存储配置与连通性测试。⚠️ 附件走**后端中转**（方案 A）：浏览器把文件传到本路由，由 Provider 落盘 / PUT 到网盘，网盘凭据只存后端、不下发浏览器；`view` 在 `local` 下走 302、在 `webdav` 下走流式代理，前端始终拿不到文件内容。**核心路由**、**不可关停**） |
 | `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
 | `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**：衣物 5 条 + 季节标签 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 5 条 + 分类 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）。服务层在 `modules/assets/services/`） |
@@ -99,28 +99,31 @@
 > 89 / 125 → 103 / 144 是**待办与提醒模块**：`todo.py` 的 14 条路径 / 19 个操作
 > （任务 8 条 + 通知 4 条 + 规则引擎 7 条，含 complete/cancel/reopen/enable/disable/test）。
 > 103 / 144 → 115 / 157 是**对象存储（附件）**：`attachments.py` 的 12 条路径 / 13 个操作
-> （直传凭证 / 元数据登记 / 预览 302 / 软删除 4 条 + **Cloudreve 文件浏览器** 5 条
+> （直传凭证 / 元数据登记 / 预览 302 / 软删除 4 条 + **当时的 Cloudreve 文件浏览器** 5 条
 > + 存储配置与连通性测试 2 条 + 按业务实体列附件 1 条）。
 > 115 / 157 → 117 / 159 是**附件本体的两条写接口**：`POST /api/attachments/upload`
-> （multipart 经后端中转，按 `storage.engine` 分派落盘或转发 Cloudreve）与
+> （multipart 经后端中转，按 `storage.engine` 分派落盘或转发网盘）与
 > `POST /api/attachments/rebind`（新建流水时附件先挂在临时 `tempRefId` 下，
 > 保存后再改绑到真实 `tx.id`）—— `attachments.py` 因此长到 14 条路径 / 15 个操作。
 > 117 / 159 → 118 / 160 是**WebDAV 云盘管理页**：`attachments.py` 新增
 > `GET /api/attachments/drive/stream`（1 条路径 / 1 个操作）—— WebDAV 的文件 URL
-> 需 HTTP Basic Auth 凭据，不能像 Cloudreve 那样 302 到临时签名链接，改由后端用凭据
+> 需 HTTP Basic Auth 凭据，不能 302 到临时签名链接，改由后端用凭据
 > 拉取文件流再返回浏览器（`WebDAVProvider.stream_by_uri`），凭据不出后端。
 > 同批把云盘管理的 6 条端点从「只走 `CloudreveProvider()`」改为按 `storage.engine`
-> 用 `get_storage_provider()` 分派，Cloudreve / WebDAV 共用同一套列表 / 上传 / 查看 /
+> 用 `get_storage_provider()` 分派，共用同一套列表 / 上传 / 查看 /
 > 删除 / 重命名 / 建目录路由（`attachments.py` 因此长到 15 条路径 / 16 个操作）。
 > ⚠️ 同批第一阶段（WebDAV 附件存储后端）把前端引擎切换从 toggle 按钮改为
 > `<select>` + 保存，删掉了 `storage-toggle` 动作 ⇒ 前端动作表 **109 → 108**
 > （与上一段的 106 → 109 是同一张表、方向相反的一次调整）。
 > ⚠️ 这两次提交同样漏同步本节数字与前端动作表 —— 再次由 `check_doc_counts.py`
 > 的 OpenAPI 断言与动作表断言抓出。**改存储引擎的行为，务必连带重跑这两个计数。**
-> ⚠️ 上一段记的是「Cloudreve 文件浏览器」落地、这一段是同一批功能的**后半程**（附件本体），
+> ⚠️ 上一段记的是「当时的 Cloudreve 文件浏览器」落地、这一段是同一批功能的**后半程**（附件本体），
 > 两次提交都漏了同步本节数字 —— 是 `check_doc_counts.py` 的 OpenAPI 断言抓出来的。
 > 同两次提交还漏同步了前端的动作表条数（106 → 109：新增 `drive-upload-cancel` /
 > `-toggle` / `-close`），同一个教训：**改行为必须连带重跑这两个计数**。
+> 📌 **2026-10-08：Cloudreve 适配器整体移除**，`_PROVIDERS` 只剩 `local` / `webdav`，
+> 云盘管理 7 条端点**路径与条数一字未动**（本节 118 / 160 仍是当前值）——
+> 变的只是它们**只对 `engine=webdav` 有意义**，`local` 下前端根本不渲染本页。
 > ⚠️ 这一节的路径名 2026-09-30 逐条对过 `routers/ai_panel.py` —— 旧版这里写的
 > `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
 > **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
@@ -385,51 +388,54 @@
 | GET | `/api/attachments` | 按业务实体列附件。必传 `refType`（`avatar` / `settings` / `transaction`…）与 `refId` |
 | GET | `/api/attachments/upload-token` | 签发直传指令。必传 `filename`，`contentType` 可省（由网盘推断） |
 | POST | `/api/attachments/bind` | 直传成功后登记元数据（`AttachmentBindIn`），不收文件内容 |
-| POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`cloudreve` 转发网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:88`） |
+| POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`webdav` PUT 到网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:88`） |
 | POST | `/api/attachments/rebind` | **批量改绑**：把 `fromRefId` 下的附件全部改绑到 `toRefId`。新建流水时附件先挂在临时 `temp_xxx` 下，流水保存后调它归位到真实的 `tx.id`（`attachments.py:116`） |
 | GET | `/api/attachments/{id}/view` | **302** 跳转到预览地址。按**这条附件当初落库时的** `provider` 实例化 StorageProvider（不是当前配置）⇒ 切了存储商后老附件仍能打开 |
 | DELETE | `/api/attachments/{id}` | **软删除**（置 `deleted_at`）。⚠️ **不删网盘上的物理文件** —— 外部文件的清理要走专门任务，第一期不实现 |
 | PUT | `/api/attachments/storage-config` | 保存云存储配置到 `config.yaml`，**当前进程不跟着换**（重启后生效，与 `PUT /api/db/driver` 同一模式）。`password` 传空串 = 清空、省略 = 不动 |
-| POST | `/api/attachments/storage-test` | 用表单里的 `baseUrl` / `email` / `password` 测连通性。**不写配置、不传文件**；省略的字段回退到当前配置 |
+| POST | `/api/attachments/storage-test` | 用表单里的 `webdavBaseUrl` / `webdavUsername` / `webdavPassword` 测连通性（PROPFIND 探测）。**不写配置、不传文件**；省略的字段回退到**磁盘配置**的值。`engine=local` 直接回「无需测试」 |
 
-### attachments / drive · Cloudreve 文件浏览器
+### attachments / drive · WebDAV 云盘文件浏览器
 
-> 前端「云存储」页（`#/clouddrive`）的 6 条端点。除 upload 外全部是 `dict` 请求体
-> （**不共用 Pydantic 模型** —— 路径与字段都随 Cloudreve v4 的实际形态走，
-> 共用模型反而会绑住改版）。统一用 `uri` 定位文件，格式 `cloudreve://<挂载点>/<路径>`。
+> 前端「云存储」页（`#/clouddrive`）的 7 条端点。除 upload 外全部是 `dict` 请求体
+> （**不共用 Pydantic 模型** —— 路径与字段都随 WebDAV 的实际形态走，
+> 共用模型反而会绑住改版）。统一用 `uri` 定位文件，格式 `webdav://<路径>`。
+> 📌 **2026-10-08 移除 Cloudreve 后，这 7 条只对 `engine=webdav` 有意义**
+> （`local` 没有远端目录可浏览，前端直接渲染引导页、压根不发这些请求）。
 >
 > 🚨 **与上一节的红线相反：这里的文件流确实经过后端中转。**
 > 红线 1 只约束「附件存储」场景（业务实体挂图 / 挂扫描件）；云盘管理页需要后端持有
-> Cloudreve token 才能代前端调 API，前端无法直传，所以这一组**刻意放宽**。
+> WebDAV 的 Basic Auth 凭据才能代前端调，前端拿不到也不该拿到，所以这一组**刻意放宽**。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/attachments/drive/files` | 列目录。`uri` 省略则从 `cloudreve://my/` 列起；**`page` 从 0 起**（Cloudreve v4 约定，`Query(0, ge=0)`）、`pageSize` 1–200（默认 50）。⚠️ 响应体是 **`data.files`**，不是 `objects` |
-| POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 刻意是**同步函数**（不是 `async def`）：整条链路无 `await`，写成 `async def` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，期间云盘页所有请求（列目录、切视图）全部排队。文件**不进内存**：只把 `UploadFile.file` 与字节数交给 Provider，由它按 32MB 阈值决定「单次 PUT」还是「分片上传」 |
-| POST | `/api/attachments/drive/download-url` | 取临时下载 / 预览链接：`{"uris": ["cloudreve://my/文件.pdf", ...]}` |
-| GET | `/api/attachments/drive/stream` | **流式代理（仅 WebDAV 引擎）**，必传 `uri`（`webdav://文件.pdf`）。WebDAV 的文件 URL 需要 Basic 凭据，**不能像 Cloudreve 那样 302 给浏览器** ⇒ 由后端拉流再回传，凭据不外泄。⚠️ **非 WebDAV 引擎不报错、返回 `{ok: false, error}`**（与本组其余端点同一约定，见下方说明）；⚠️ 成功时返回的是 `StreamingResponse` 而非 `{ok, data}` 包装，前端据此走 `<a download>` / `fetch().blob()` 而不是解 JSON |
-| POST | `/api/attachments/drive/rename` | 重命名文件 / 目录：`{"uri": "cloudreve://my/旧名.pdf", "newName": "新名.pdf"}` |
-| POST | `/api/attachments/drive/mkdir` | 新建文件夹：`{"uri": "cloudreve://my/新文件夹/"}` |
-| DELETE | `/api/attachments/drive/files` | 删除一个或多个文件 / 目录：`{"uris": [...]}` |
+| GET | `/api/attachments/drive/files` | 列目录（PROPFIND Depth:1）。`uri` 省略则从配置的默认存储路径列起。`page` / `pageSize` **只是兼容签名** —— WebDAV 无服务端分页，全量返回后由前端截取。响应体是 `data.objects` |
+| POST | `/api/attachments/drive/upload` | 上传（**multipart**，`file` 字段，PUT 到 WebDAV）。`uri` 是**目标目录**，文件名从上传文件名取并自动拼接。⚠️ 刻意是**同步函数**（不是 `async def`）：整条链路无 `await`，写成 `async def` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，期间云盘页所有请求（列目录、切视图）全部排队。文件**不进内存**：只把 `UploadFile.file` 与字节数交给 Provider 流式 PUT |
+| POST | `/api/attachments/drive/download-url` | 取下载 / 预览链接：`{"uris": ["webdav://文件.pdf", ...]}`。⚠️ WebDAV **没有临时签名链接**，恒返回 `{"url": null, "stream": true, "uri": ...}`，前端据此改走下面那条 `stream` |
+| GET | `/api/attachments/drive/stream` | **流式代理**，必传 `uri`（`webdav://文件.pdf`）。WebDAV 的文件 URL 需要 Basic 凭据，**不能 302 给浏览器** ⇒ 由后端拉流再回传，凭据不外泄。⚠️ **非 WebDAV 引擎不报错、返回 `{ok: false, error}`**（与本组其余端点同一约定，见下方说明）；⚠️ 成功时返回的是 `StreamingResponse` 而非 `{ok, data}` 包装，前端据此走 `<a download>` / `fetch().blob()` 而不是解 JSON |
+| POST | `/api/attachments/drive/rename` | 重命名文件 / 目录（MOVE）：`{"uri": "webdav://旧名.pdf", "newName": "新名.pdf"}` |
+| POST | `/api/attachments/drive/mkdir` | 新建文件夹（MKCOL）：`{"uri": "webdav://新文件夹/"}` |
+| DELETE | `/api/attachments/drive/files` | 删除一个或多个文件 / 目录（DELETE）：`{"uris": [...]}` |
 
 > ⚠️ **这一组全部 `except Exception` 并返回 `{ok: false, error, data: null}`**，不抛 500 ——
-> 它们的调用方是设置页的连通性卡片，用户要看到的是「密码错了 / 连不上」而不是
+> 它们的调用方是云盘管理页，用户要看到的是「密码错了 / 连不上」而不是
 > 「连不上后端」。所以这里**不要**照抄 `main.py` 的 `repository_error_handler` 模式。
 >
 > ⚠️ **这一组是全站唯一走 `requests` 的出网路径**（`storage_providers.py` 调
-> `requests.request(...)` / `requests.post(...)`，**模块级函数、没有 Session**）。
+> `requests.request(...)` / `requests.put(...)`，**模块级函数、没有 Session**）。
 > 后果有两个：① 每次调用都新建 TCP 连接，列表页翻页会明显慢；
 > ② `requests` 与 `httpx` 一样**默认采信 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量**，
 > 而本机（桌面端 / 沙箱）把它设成「回环端口上的短命代理」，后端进程继承后
-> 连局域网内的 Cloudreve（`192.168.x.x` / `127.0.0.1`）也一起报 `ConnectionError`，
+> 连局域网内的 WebDAV（`192.168.x.x` / `127.0.0.1`）也一起报 `ConnectionError`，
 > 而 `nc` 一下是通的。⚠️ **`services/ai_panel/services/llm.py` 已经按目标 host 收口
 > （`trust_env_for()`：回环 / 私网 / 链路本地 ⇒ 直连），云存储这条还没有** ——
 > 两边判据分叉了，属已知的待收口项。现象与修法见
 > [modules/ai_panel/README.md](../modules/ai_panel/README.md) 的出网一节。
 >
-> ⚠️ 本组**不可关停**，也不随存储引擎切换而消失 —— 引擎是 `local` 时只有前 7 条可用，
-> drive 那 7 条仍会注册（调用时报「未配置存储引擎」）。引擎是 `cloudreve` / `webdav` 时
-> drive 全可用（后端按 `storage.engine` 用 `get_storage_provider()` 分派到对应 Provider）。
+> ⚠️ 本组**不可关停**，也不随存储引擎切换而消失 —— 引擎是 `local` 时只有前 7 条附件端点可用，
+> drive 那 7 条仍会注册，但 `LocalProvider` 没有 `list_files`，真被调到会抛
+> `AttributeError`（被上面那层 `except Exception` 兜成 `{ok:false}`）。
+> 前端因此在 `local` 下**根本不渲染本页**，这些路径实际走不到。
 
 ### reconciliations · 对账
 

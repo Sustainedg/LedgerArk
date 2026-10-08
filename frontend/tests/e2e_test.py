@@ -1156,8 +1156,8 @@ async def run(args) -> None:
             # ---- 4b. 云存储页的「引擎判定」必须自己取数 ----
             # 由来：`DBINFO` 原本只由「设置 → 存储与数据」标签填充，而云存储视图
             # **可以直接进来**（刷新后地址栏停在 `#/clouddrive`）。刷新 = 整页加载，
-            # 那时 `DBINFO` 还是 null ⇒ 页面把「已配置的 Cloudreve」错误地渲染成
-            # 「Cloudreve 网盘尚未启用」；去设置页走一趟再回来又正常了 ——
+            # 那时 `DBINFO` 还是 null ⇒ 页面把「已配置的 WebDAV」错误地渲染成
+            # 「尚未启用」；去设置页走一趟再回来又正常了 ——
             # 「不报错、不白屏、只是内容不对」，所以「无 JS 异常」那类断言抓不到它。
             #
             # ⚠️ 必须绕一道 `about:blank`：从上一个 hash 路由直接 `Page.navigate` 过去
@@ -1172,13 +1172,12 @@ async def run(args) -> None:
             _cd = json.loads(await cdp.eval(
                 "JSON.stringify({hasDrive: !!document.querySelector('.cloud-drive'),"
                 " text: (document.querySelector('#view') || {}).innerText || ''})"))
-            # 🚨 **可管理引擎是 cloudreve / webdav 两个**，不是「非 cloudreve」。
-            # 2026-10-06 接入 WebDAV 时页面 `clouddrive.js:123` 已经把 `webdav`
-            # 加进可用分支，配置里也确实是 `engine: webdav` —— 而这条断言当时
-            # 还写着「engine 非 cloudreve ⇒ 该显示尚未启用」，于是页面走**正常分支**
-            # 被断言判红。**页面是对的，尺子旧了。**
-            # 判据：问「这个引擎能不能有云盘管理页」，而不是「它是不是 cloudreve」。
-            if _cd_engine in ("cloudreve", "webdav"):
+            # 🚨 判据是「这个引擎**能不能**有云盘管理页」，不是「它是不是某个特定名字」。
+            # 2026-10-06 接入 WebDAV 时页面已把 `webdav` 加进可用分支、配置里也确实是
+            # `engine: webdav`，而这条断言当时还写着「非 cloudreve ⇒ 引导页」，
+            # 页面走**正常分支**却被判红 —— **页面是对的，尺子旧了**。
+            # 2026-10-08 移除 Cloudreve 后可管理引擎只剩 `webdav`。
+            if _cd_engine == "webdav":
                 check(f"#/clouddrive 整页加载后走「已启用」分支（engine={_cd_engine}，不误报「尚未启用」）",
                       _cd["hasDrive"] and "尚未启用" not in _cd["text"],
                       f"engine={_cd_engine} / hasDrive={_cd['hasDrive']}")
@@ -1192,8 +1191,8 @@ async def run(args) -> None:
             # `html{color-scheme}` 曾写成 `light dark`：宿主系统开暗色偏好时，浏览器
             # 会把**没写 `.input` class 的裸 input** 渲染成黑底，而文字是 `color:inherit`
             # 继承来的深色 ⇒ 浅色主题下「黑底 + 深色字」，一个字也看不清
-            # （踩过的实例：设置页 Cloudreve 端点 / 邮箱 / 密码三个框；
-            #   2026-10-05 又加了第 4 个「默认存储路径」，断言当时没跟着改 —— 见下）。
+            # （踩过的实例：设置页的云存储输入框 —— 端点 / 账号 / 密码；
+            #   2026-10-06 接入 WebDAV 时一次加了整组 4 个，断言没跟着改 —— 见下）。
             # 这里显式把宿主偏好设成 dark 来复现那个条件，再读**计算样式**。
             await cdp.cmd("Page.navigate", {"url": "about:blank"})
             await asyncio.sleep(0.5)
@@ -1202,13 +1201,16 @@ async def run(args) -> None:
             await visit(cdp, base, "#/settings/storage", "设置")
             _fx = json.loads(await cdp.eval(
                 "JSON.stringify((function () {"
-                "  const i = document.querySelector('#storage-base-url');"
+                # 2026-10-08：探针 id 随 Cloudreve 移除改成 WebDAV 的端点框。
+                # 这个 id 一旦对不上，下面 `if (!i) return {missing: true}` 会让两条
+                # 断言读到 undefined 而**判红**（不是假绿），所以改 id 时记得改这里。
+                "  const i = document.querySelector('#storage-webdav-base-url');"
                 "  if (!i) return {missing: true};"
                 "  const cs = getComputedStyle(i);"
                 "  const n = (cs.backgroundColor.match(/\\d+/g) || ['255','255','255']).slice(0,3).map(Number);"
-                # 🚨 **不要断言具体个数** —— 写死 `== 4` 就必然被下一次加字段打红：
-                # 2026-10-05 加了「默认存储路径」（4→... 当时已对过），
-                # 2026-10-06 接入 WebDAV 又加了整组 4 个 ⇒ 变 8，断言没跟着改。
+                # 🚨 **不要断言具体个数** —— 写死个数就必然被下一次加字段打红：
+                # 2026-10-05 加了「默认存储路径」、2026-10-06 接入 WebDAV 又加了整组 4 个，
+                # 2026-10-08 移除 Cloudreve 又少 4 个。次数变过三轮，每次都得改断言。
                 # 真正要守的是**「每个 input 都带 .input」**这条不变量：
                 # 数「带 .input 的」与「所有 field 里的 input」，两者相等即无一遗漏。
                 "  return {theme: document.documentElement.getAttribute('data-theme'),"
@@ -1238,21 +1240,31 @@ async def run(args) -> None:
             check("「记一笔」弹出表单", modal["len"] > 200, f"len={modal['len']}")
             check("弹窗过程无 JS 异常", not modal["errs"], str(modal["errs"][:2]))
 
-            # 下面这组专测「记一笔」弹窗的两个回归点：
+            # 下面这组专测「记一笔」弹窗的三个回归点：
             #   ① 切页签只重建字段区，不关掉弹窗重开（重开会重放遮罩淡入 + 弹窗弹出动画，
             #      体感就是整页闪一下）—— 判断办法是给弹窗打标记，切完标记还在 ⇒ 没被重建
             #   ② 买入金额 = 数量 × 单价 + 费用，卖出金额 = 数量 × 单价 − 费用
+            #   ③ 买入/卖出合并成一个「证券交易」页签后，方向由 #tx-direction 给
             await cdp.eval("document.querySelector('.modal').dataset.mark = 'keep'")
-            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=buy]').click()""")
+            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=trade]').click()""")
             await asyncio.sleep(0.6)
             trade = json.loads(await cdp.eval("""JSON.stringify({
                 same: (document.querySelector('.modal') || {}).dataset.mark === 'keep',
-                active: (document.querySelector('#tx-type-tabs button[data-t=buy]') || {}).className,
+                active: (document.querySelector('#tx-type-tabs button[data-t=trade]') || {}).className,
                 has: !!document.querySelector('#tx-qty'),
+                dir: !!document.querySelector('#tx-direction'),
+                /* 合并页签后不能再有独立的买入/卖出页签 —— 留着就等于合并没做 */
+                oldTabs: document.querySelectorAll('#tx-type-tabs button[data-t=buy],'
+                    + '#tx-type-tabs button[data-t=sell]').length,
+                tabCount: document.querySelectorAll('#tx-type-tabs button[data-t]').length,
             })"""))
-            check("切到「买入」不重建弹窗（否则会整页闪烁）", trade["same"])
-            check("「买入」页签高亮", "active" in (trade["active"] or ""), trade["active"])
-            check("「买入」渲染出数量/单价字段", trade["has"])
+            check("切到「证券交易」不重建弹窗（否则会整页闪烁）", trade["same"])
+            check("「证券交易」页签高亮", "active" in (trade["active"] or ""), trade["active"])
+            check("「证券交易」渲染出数量/单价字段", trade["has"])
+            check("买卖方向开关存在", trade["dir"])
+            check("买入/卖出已并入一个页签（旧的 data-t=buy/sell 不复存在）",
+                  trade["oldTabs"] == 0, f"仍有 {trade['oldTabs']} 个旧页签")
+            check("页签共 5 个", trade["tabCount"] == 5, f"实际 {trade['tabCount']}")
 
             async def fill(sel, val):
                 await cdp.eval(f"""(function(){{
@@ -1268,12 +1280,86 @@ async def run(args) -> None:
             buy_amt = await cdp.eval("document.querySelector('#tx-amount').value")
             check("买入金额 = 数量 × 单价 + 费用", buy_amt == "1255", f"实际 {buy_amt}")
 
-            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=sell]').click()""")
+            # 切方向走的是「方向开关」，不再有独立的卖出页签
+            await cdp.eval("""document.querySelector('#tx-direction button[data-dir=sell]').click()""")
             await asyncio.sleep(0.6)
             sell_amt = await cdp.eval("document.querySelector('#tx-amount').value")
             check("切到「卖出」金额按 − 费用重算", sell_amt == "1245", f"实际 {sell_amt}")
-            check("切页签沿用已填的数量/单价/费用",
+            check("切方向沿用已填的数量/单价/费用",
                   await cdp.eval("document.querySelector('#tx-qty').value") == "100")
+            dir_state = json.loads(await cdp.eval("""JSON.stringify({
+                sell: (document.querySelector('#tx-direction button[data-dir=sell]') || {}).className,
+                /* 方向变了，「证券交易」页签的高亮配色要跟着走，否则看不出当前方向 */
+                tab: (document.querySelector('#tx-type-tabs button[data-t=trade]') || {}).className,
+            })"""))
+            check("卖出方向按钮高亮", "active" in (dir_state["sell"] or ""), dir_state["sell"])
+            check("页签配色跟随方向（卖出=琥珀）", "sell" in (dir_state["tab"] or ""), dir_state["tab"])
+
+            # ---- 交易对象 / 标签：手输 + 联想，且**保存前不落库** ----
+            # 这一组守的是「不点保存就不该建档」：敲完名字后直接查后端，
+            # 库里必须还查不到 —— 建档只发生在点下「保存」的那一刻。
+            # 探针名带 __e2e_ 前缀：跑完必然留在库里（这条只验「保存前没有」），
+            # 靠前缀可被一眼认出来不是用户数据。
+            await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
+            await cdp.eval("document.querySelector('#btn-quick-add').click()")
+            await asyncio.sleep(1.0)
+            party_probe = "__e2e_新对象zzz"
+            tag_probe = ["__e2e_卡卡zzz", "__e2e_西西zzz"]
+            # ⚠️ 中文探针要 json.dumps 而不是 Python repr：repr 出的是单引号，
+            #    塞进 JS 片段里虽然多数浏览器认，但中文 + 引号混起来不值得赌。
+            await cdp.eval(f"""(function(){{
+                var p = document.querySelector('#tx-party');
+                p.value = {json.dumps(party_probe, ensure_ascii=False)};
+                p.dispatchEvent(new Event('input', {{bubbles:true}}));
+            }})()""")
+            await asyncio.sleep(0.4)
+            combo_probe = json.loads(await cdp.eval("""JSON.stringify({
+                open: !document.querySelector('#tx-party-panel').hidden,
+                items: document.querySelectorAll('#tx-party-panel .combo-item').length,
+                hasNew: !!document.querySelector('#tx-party-panel .combo-item.is-new'),
+            })"""))
+            check("交易对象聚焦即浮出候选", combo_probe["open"])
+            check("交易对象联想列表给出「新建」项（库里没有这个名字）",
+                  combo_probe["hasNew"] and combo_probe["items"] >= 1, str(combo_probe))
+
+            # 标签：一次敲「卡卡,西西」再补一个逗号 ⇒ 两个都进已选行
+            await cdp.eval(f"""(function(){{
+                var el = document.querySelector('#tx-tag-input');
+                el.value = {json.dumps(','.join(tag_probe), ensure_ascii=False)};
+                el.dispatchEvent(new KeyboardEvent('keydown', {{key: ',', bubbles: true}}));
+            }})()""")
+            await asyncio.sleep(0.4)
+            tag_ui = json.loads(await cdp.eval("""JSON.stringify({
+                pills: Array.from(document.querySelectorAll('#tx-tags .pill'))
+                    .map(x => x.dataset.tagName),
+                left: document.querySelector('#tx-tag-input').value,
+            })"""))
+            check("标签逗号批量入列（一次敲两个名字）",
+                  tag_ui["pills"] == tag_probe, str(tag_ui["pills"]))
+            check("确认后输入框清空", tag_ui["left"] == "", repr(tag_ui["left"]))
+
+            # 🚨 未点保存 ⇒ 后端不该有这些标签 / 交易对象
+            _, pre_tags = http_json("GET", base + "/api/tags", token=token)
+            leaked = {t["name"] for t in (pre_tags or [])} & set(tag_probe)
+            check("未点保存时新标签**没有**被创建（前端只是显示）", not leaked, str(sorted(leaked)))
+            _, pre_parties = http_json("GET", base + "/api/parties", token=token)
+            check("未点保存时新交易对象**没有**被创建",
+                  not any(x["name"] == party_probe for x in (pre_parties or [])), party_probe)
+
+            # 切页签往返一次，已选的标签 / 交易对象要还在（快照要带上它们）
+            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=expense]').click()""")
+            await asyncio.sleep(0.5)
+            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=trade]').click()""")
+            await asyncio.sleep(0.5)
+            kept = json.loads(await cdp.eval("""JSON.stringify({
+                pills: Array.from(document.querySelectorAll('#tx-tags .pill'))
+                    .map(x => x.dataset.tagName),
+                party: document.querySelector('#tx-party').value,
+            })"""))
+            check("切页签往返后标签仍在", kept["pills"] == tag_probe, str(kept["pills"]))
+            check("切页签往返后交易对象仍在",
+                  kept["party"] == party_probe, repr(kept["party"]))
+
             tx_errs = json.loads(await cdp.eval(
                 "JSON.stringify({errs: (window.__feErrs||[]).slice()})"))
             check("买卖金额联动无 JS 异常", not tx_errs["errs"], str(tx_errs["errs"][:2]))

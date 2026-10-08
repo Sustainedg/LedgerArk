@@ -1,12 +1,12 @@
 # AI生成
-"""附件接口（对象存储，按 ``storage.engine`` 分派 Local / Cloudreve / WebDAV）。
+"""附件接口（对象存储，按 ``storage.engine`` 分派 Local / WebDAV）。
 
 共 16 个端点，分四组（路径均省略 ``/api/attachments`` 前缀）：
 
 **上传 / 绑定 / 预览**（业务附件主链路）
 
-    GET    /upload-token              签发直传指令（Cloudreve 前端直传用）
-    POST   /bind                      前端直传成功后登记元数据
+    GET    /upload-token              签发上传说明书（方案 A 下均指向后端中转）
+    POST   /bind                      上传成功后登记元数据
     POST   /upload                    后端中转上传（方案 A，按 engine 分派）
     POST   /rebind                    批量改绑附件到新实体
     GET    /{id}/view                 预览/下载（302 重定向或后端流式代理）
@@ -21,12 +21,12 @@
     PUT    /storage-config             保存云存储配置（写 config.yaml）
     POST   /storage-test               测试云存储连接（不写配置）
 
-**云盘管理**（按 engine 分派，WebDAV / Cloudreve 通用）
+**云盘管理**（WebDAV 专用）
 
     GET    /drive/files                列目录
     POST   /drive/upload               上传文件到云盘
     POST   /drive/download-url         获取下载链接
-    GET    /drive/stream               流式查看（WebDAV 专用，凭据不外泄）
+    GET    /drive/stream               流式查看（凭据不外泄）
     DELETE /drive/files                删除文件
     POST   /drive/rename               重命名
     POST   /drive/mkdir                创建文件夹
@@ -55,9 +55,9 @@ router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
 
 # ------------------------------------------------------------------
-# 上传凭证（签发直传指令）
+# 上传凭证（签发上传说明书）
 # ------------------------------------------------------------------
-@router.get("/upload-token", summary="签发直传上传指令（前端据此直传网盘）")
+@router.get("/upload-token", summary="签发上传说明书（方案 A：指向后端上传端点）")
 def get_upload_token(
     # ⚠️ query 参数必须显式 alias 成 camelCase：前端发来的 ?contentType=
     # 裸写 content_type 会被静默忽略，前端拿不到正确的上传指令。
@@ -75,32 +75,35 @@ def get_upload_token(
     返回给前端的「上传说明书」::
 
         {
-            "url": "https://...",        # 直传目标地址
-            "method": "POST",            # HTTP 方法
-            "headers": {...},            # 请求头（含鉴权）
-            "formFields": {...},         # 表单字段
-            "fileKey": "...",            # 预期文件 key（上传成功后带回 bind）
-            "provider": "cloudreve"      # 存储商（带回 bind）
+            "url": "/api/attachments/upload",  # 方案 A：统一走后端中转
+            "method": "POST",
+            "headers": {},
+            "formFields": {},
+            "fileKey": "...",            # 预期 file_key
+            "provider": "webdav"        # 存储商（带回 bind）
         }
 
-    前端按此说明书直传网盘，**文件流不经过本后端**（红线 1）。
+    ⚠️ 方案 A 之下**所有** Provider 的直传地址都指向本后端的上传端点 ——
+    外部网盘需要后端持有的凭据，前端无法直传。本端点因此只服务「拿一份
+    说明书」这个旧契约，真正上传走 ``POST /api/attachments/upload``。
     """
     return attachments_service.get_upload_token(filename, content_type or "")
 
 
 # ------------------------------------------------------------------
-# 绑定元数据（前端直传成功后回调）
+# 绑定元数据
 # ------------------------------------------------------------------
-@router.post("/bind", status_code=201, summary="登记附件元数据（直传成功后回调）")
+@router.post("/bind", status_code=201, summary="登记附件元数据")
 def bind_attachment(
     payload: AttachmentBindIn,
     _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
-    """接收前端直传成功后的结果，持久化到数据库。
+    """上传完成后登记元数据到数据库。
 
     **不接收文件内容**，只收元数据：``fileKey`` / 名称 / 大小 / 关联实体。
-    ``fileKey`` 是网盘返回的唯一文件 ID，前端从直传响应里拿到后带回。
+    正常路径下 ``POST /api/attachments/upload`` 已经登记完毕，本端点用于
+    「先拿说明书 → 自行上传 → 再补登记」的分步场景。
     """
     return attachments_service.bind_attachment(repos, payload.model_dump(by_alias=False))
 
@@ -119,7 +122,7 @@ async def upload_attachment(
     """接收文件流，按 ``storage.engine`` 落地并登记元数据。
 
     - ``local`` → 写入 ``data/attachments/{file_key}``
-    - ``cloudreve`` → 转发到 Cloudreve 网盘（``PUT /api/v4/file/content``）
+    - ``webdav`` → PUT 到 WebDAV 服务器
 
     返回序列化后的附件元数据（含 ``id`` / ``fileKey`` / ``provider`` 等）。
     前端拿到后直接用于展示，无需再调 ``/bind``。
@@ -171,8 +174,8 @@ def view_attachment(
 
     两条路径：
 
-    - **302 重定向**（local / cloudreve）：``get_preview_url`` 返回 URL，
-      直接 302 给浏览器。local 是同源静态文件，cloudreve 是临时签名链接。
+    - **302 重定向**（local）：``get_preview_url`` 返回同源静态文件 URL，
+      直接 302 给浏览器。
     - **流式代理**（webdav）：``get_preview_url`` 返回 ``None`` —— WebDAV
       文件 URL 需凭据，不能直接 302（浏览器会 401 或弹认证框）。后端用
       凭据拉取文件流再返回给浏览器，不暴露凭据，与方案 A 统一中转一致。
@@ -231,7 +234,8 @@ def save_storage_config(payload: StorageConfigIn, _user: User = Depends(get_curr
 
 @router.post("/storage-test", summary="测试云存储连接（不写配置）")
 def test_storage_connection(payload: StorageTestIn, _user: User = Depends(get_current_user)) -> dict:
-    """用表单里的 ``baseUrl`` / ``email`` / ``password`` 测试 Cloudreve 连通性。
+    """用表单里的 ``webdavBaseUrl`` / ``webdavUsername`` / ``webdavPassword``
+    测试 WebDAV 连通性。
 
     **不写配置、不传文件**。省略的字段回退到当前配置的值。
     返回 ``{"ok": bool, "message": str | None, "error": str | None}``。
@@ -239,34 +243,34 @@ def test_storage_connection(payload: StorageTestIn, _user: User = Depends(get_cu
     return attachments_service.test_storage_connection(payload.model_dump(by_alias=False))
 
 # ==================================================================
-# 云盘管理（简易文件浏览器）
+# 云盘管理（简易文件浏览器，WebDAV 专用）
 # ==================================================================
 # 与上面的附件接口不同：这里是**管理工具**，文件流经过后端中转。
-# 红线 1（文件流不经后端）仅约束附件存储场景；云盘管理页面需要后端
-# 持有存储凭据（Cloudreve token / WebDAV Basic Auth），前端无法直传，故放宽限制。
+# 云盘管理页面需要后端持有 WebDAV 凭据（Basic Auth），前端无法直传，
+# 故在此场景放宽红线 1。
 #
-# 按 ``storage.engine`` 分派到对应 Provider（cloudreve / webdav），
-# 两者实现同一套 ``list_files`` / ``upload_file`` / ``delete_files`` /
-# ``rename_file`` / ``create_directory`` 接口，路由层透传 URI 即可。
+# ⚠️ 这七个端点只对 ``engine=webdav`` 有意义。``local`` 没有「远端目录」
+#    可浏览（``get_storage_provider()`` 会实例化 LocalProvider，而它**没有**
+#    ``list_files``），前端因此在 ``local`` 下根本不渲染本页（见
+#    ``views/clouddrive.js``），后端这几条路径也就不会被走到。
 def _default_drive_uri() -> str:
-    """按当前引擎返回默认目录 URI（省略 uri 时的 fallback）。"""
-    engine = settings.storage_engine
-    if engine == "cloudreve":
-        return settings.storage_cloudreve_base_uri
-    if engine == "webdav":
-        base = settings.storage_webdav_base_path.strip("/").strip()
-        return f"webdav://{base}/" if base else "webdav://"
-    return ""
+    """按当前引擎返回默认目录 URI（省略 uri 时的 fallback）。
+
+    WebDAV 的伪协议根是 ``webdav://``，再拼配置里的 ``base_path``；
+    ``base_path`` 为空即根目录。
+    """
+    base = settings.storage_webdav_base_path.strip("/").strip()
+    return f"webdav://{base}/" if base else "webdav://"
 
 
-@router.get("/drive/files", summary="列出目录下的文件（按 engine 分派）")
+@router.get("/drive/files", summary="列出目录下的文件（WebDAV）")
 def drive_list_files(
     _user: User = Depends(get_current_user),
     uri: str | None = Query(None, max_length=512, description="目录 URI（省略=默认存储路径）"),
-    page: int = Query(0, ge=0, description="页码（**0 起**，Cloudreve v4 约定）"),
+    page: int = Query(0, ge=0, description="页码（0 起；WebDAV 不支持服务端分页，仅作兼容签名）"),
     page_size: int = Query(50, ge=1, le=200, alias="pageSize", description="每页条数"),
 ) -> dict:
-    """列出目录下的文件和子目录（Cloudreve / WebDAV）。"""
+    """列出目录下的文件和子目录（WebDAV PROPFIND）。"""
     if uri is None:
         uri = _default_drive_uri()
     provider = get_storage_provider()
@@ -276,13 +280,13 @@ def drive_list_files(
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/upload", summary="上传文件到云盘（按 engine 分派）")
+@router.post("/drive/upload", summary="上传文件到云盘（WebDAV）")
 def drive_upload_file(
     _user: User = Depends(get_current_user),
     file: UploadFile = File(..., description="要上传的文件"),
     uri: str | None = Query(None, max_length=512, description="目标目录 URI（省略=默认存储路径）"),
 ) -> dict:
-    """上传文件到指定目录（Cloudreve / WebDAV）。
+    """上传文件到指定目录（WebDAV PUT）。
 
     ⚠️ 刻意是**同步**函数（不是 ``async def``）：整条上传链路无 ``await``，
     写成 ``async def`` 会把事件循环卡住整个上传时长 —— 传一个 500MB 的文件，
@@ -292,7 +296,7 @@ def drive_upload_file(
     ``uri`` 是目标**目录** URI，文件名从上传文件名取，自动拼接。
 
     文件**不读进内存**：只把 ``UploadFile`` 的底层流与字节数交给 Provider，
-    由它按大小决定「单次 PUT」还是「分片上传」（Cloudreve）或直接 PUT（WebDAV）。
+    由它直接流式 PUT 到 WebDAV。
     """
     if uri is None:
         uri = _default_drive_uri()
@@ -311,16 +315,14 @@ def drive_upload_file(
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/download-url", summary="获取文件下载链接（按 engine 分派）")
+@router.post("/drive/download-url", summary="获取文件下载链接（WebDAV）")
 def drive_download_url(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """获取一个或多个文件的临时下载 / 预览链接。
 
-    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``（Cloudreve）
-    或 ``{"uris": ["webdav://文件.pdf", ...]}``（WebDAV）。
+    请求体：``{"uris": ["webdav://文件.pdf", ...]}``。
 
-    - Cloudreve：返回临时签名链接，前端 ``window.open`` 打开。
-    - WebDAV：返回 ``{"url": null, "stream": true, "uri": ...}``，前端
-      改走 ``GET /api/attachments/drive/stream?uri=...`` 流式代理。
+    WebDAV 没有临时签名链接，返回 ``{"url": null, "stream": true, "uri": ...}``，
+    前端改走 ``GET /api/attachments/drive/stream?uri=...`` 流式代理。
     """
     provider = get_storage_provider()
     uris = payload.get("uris") or []
@@ -333,15 +335,14 @@ def drive_download_url(_user: User = Depends(get_current_user), payload: dict = 
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.get("/drive/stream", summary="流式查看 / 下载文件（WebDAV 专用）")
+@router.get("/drive/stream", summary="流式查看 / 下载文件（WebDAV）")
 def drive_stream_file(
     _user: User = Depends(get_current_user),
     uri: str = Query(..., max_length=512, description="文件 URI"),
 ) -> Response:
     """流式代理文件内容（WebDAV 文件 URL 需凭据，不能直接 302 给浏览器）。
 
-    Cloudreve 走 ``/drive/download-url`` 拿临时链接后 ``window.open``，
-    本端点仅 WebDAV 使用：后端用凭据拉取文件流再返回浏览器，不暴露凭据。
+    后端用凭据拉取文件流再返回浏览器，不暴露凭据。
     """
     provider = get_storage_provider()
     if provider.name != "webdav":
@@ -353,12 +354,11 @@ def drive_stream_file(
         return {"ok": False, "error": str(exc)}
 
 
-@router.delete("/drive/files", summary="删除文件（按 engine 分派）")
+@router.delete("/drive/files", summary="删除文件（WebDAV）")
 def drive_delete_files(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """删除一个或多个文件 / 目录。
 
-    请求体：``{"uris": ["cloudreve://my/文件.pdf", ...]}``（Cloudreve）
-    或 ``{"uris": ["webdav://文件.pdf", ...]}``（WebDAV）。
+    请求体：``{"uris": ["webdav://文件.pdf", ...]}``。
     """
     provider = get_storage_provider()
     uris = payload.get("uris") or []
@@ -371,7 +371,7 @@ def drive_delete_files(_user: User = Depends(get_current_user), payload: dict = 
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/rename", summary="重命名文件（按 engine 分派）")
+@router.post("/drive/rename", summary="重命名文件（WebDAV）")
 def drive_rename_file(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """重命名文件 / 目录。
 
@@ -389,7 +389,7 @@ def drive_rename_file(_user: User = Depends(get_current_user), payload: dict = B
         return {"ok": False, "error": str(exc), "data": None}
 
 
-@router.post("/drive/mkdir", summary="创建文件夹（按 engine 分派）")
+@router.post("/drive/mkdir", summary="创建文件夹（WebDAV）")
 def drive_mkdir(_user: User = Depends(get_current_user), payload: dict = Body(...)) -> dict:
     """创建文件夹。
 

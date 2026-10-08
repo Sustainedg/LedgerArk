@@ -17,7 +17,7 @@ alembic>=1.13
 pydantic>=2.9
 pyyaml>=6.0
 
-# ---- HTTP 客户端（Cloudreve 网盘适配器） ----
+# ---- HTTP 客户端（WebDAV 网盘适配器） ----
 requests>=2.28
 
 # ---- 可选驱动 ----

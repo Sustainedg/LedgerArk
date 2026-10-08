@@ -208,22 +208,12 @@ _DEFAULTS: dict[str, Any] = {
     #: ``engine`` 决定新上传走哪个 Provider；各 Provider 的专属配置放子段。
     #: 加新存储商时：① 新增 Provider 实现 ② 在此加子段 ③ 在 _PROVIDERS 注册。
     "storage": {
-        # 存储引擎：local（开发 fallback） | cloudreve | s3 | minio …
+        # 存储引擎：local（开发 fallback） | webdav | s3 | minio …
         "engine": "local",
         # 本地存储配置（engine=local 时使用）
         # 相对路径以 backend/ 为基准；文件落到此目录下，预览走后端静态托管。
         "local": {
             "storage_dir": "../data/attachments",
-        },
-        # Cloudreve 网盘配置（engine=cloudreve 时使用）
-        # v4 认证：POST /api/v4/session/token {email, password} → access_token
-        "cloudreve": {
-            "base_url": "",
-            "email": "",
-            "password": "",
-            # 默认存储路径（相对路径，如 "附件" 或 "附件/账本"）。
-            # 空串 = 根目录；使用时拼成完整 URI cloudreve://my/<base_path>/
-            "base_path": "",
         },
         # WebDAV 网盘配置（engine=webdav 时使用）
         # 标准 HTTP Basic Auth（username + password）
@@ -516,47 +506,13 @@ class Settings:
 
     @property
     def storage_engine(self) -> str:
-        """当前启用的存储引擎（``local`` / ``cloudreve`` / ``s3`` …）。
+        """当前启用的存储引擎（``local`` / ``webdav`` / ``s3`` …）。
 
         决定**新上传**走哪个 Provider。已落库的附件按 ``Attachment.provider``
         字段回溯到当时的 Provider，与本配置无关 —— 这样切了存储商之后老附件
         仍能正确生成预览链接。
         """
         return str(self.storage.get("engine", "local")).strip().lower()
-
-    @property
-    def storage_cloudreve_base_url(self) -> str:
-        return str(self.storage.get("cloudreve", {}).get("base_url", "")).strip()
-
-    @property
-    def storage_cloudreve_email(self) -> str:
-        return str(self.storage.get("cloudreve", {}).get("email", "")).strip()
-
-    @property
-    def storage_cloudreve_password(self) -> str:
-        return str(self.storage.get("cloudreve", {}).get("password", "")).strip()
-
-    @property
-    def storage_cloudreve_base_path(self) -> str:
-        """默认存储路径（相对路径，如 ``附件`` 或 ``附件/账本``）。
-
-        空串 = 根目录。用户在设置页填写，存 config.yaml。
-        YAML 空值（null）归一化为空串。
-        """
-        value = self.storage.get("cloudreve", {}).get("base_path", "")
-        return str(value or "").strip()
-
-    @property
-    def storage_cloudreve_base_uri(self) -> str:
-        """默认存储路径对应的完整 Cloudreve URI（确保以 ``/`` 结尾）。
-
-        把 ``base_path`` 拼到 ``cloudreve://my/`` 下，去掉多余斜杠。
-        空路径返回根目录 ``cloudreve://my/``。
-        """
-        clean = self.storage_cloudreve_base_path.strip("/").strip()
-        if not clean:
-            return "cloudreve://my/"
-        return f"cloudreve://my/{clean}/"
 
     @property
     def storage_webdav_base_url(self) -> str:
@@ -839,8 +795,9 @@ def _rewrite_subsection(
 ) -> int:
     """在 ``storage`` 段内改写 ``name`` 子段的 ``fields``，子段不存在则追加。
 
-    与 cloudreve / webdav 两子段共用同一套定位 + 改写逻辑。返回可能更新后的
-    ``storage_end``（追加子段会使其 +1，供后续子段处理沿用正确边界）。
+    返回可能更新后的 ``storage_end``（追加子段会使其 +1，供后续子段处理沿用
+    正确边界）。当前只有 ``webdav`` 一个子段调用它，但写成通用的：将来加
+    ``s3`` / ``minio`` 时直接复用，不必再抄一遍定位逻辑。
     """
     if all(v is None for v in fields.values()):
         return storage_end  # 此子段无需改
@@ -882,10 +839,9 @@ def _rewrite_subsection(
 
 
 def _rewrite_storage(text: str, *, engine: str | None,
-                     base_url: str | None, email: str | None,
-                     password: str | None, base_path: str | None,
                      webdav_base_url: str | None, webdav_username: str | None,
-                     webdav_password: str | None, webdav_base_path: str | None) -> str:
+                     webdav_password: str | None,
+                     webdav_base_path: str | None) -> str:
     """外科式改写 ``storage`` 段，保留全部注释与排版。"""
     lines = text.splitlines(keepends=True)
     storage_index, child_indent = _find_block(lines, "storage")
@@ -898,11 +854,6 @@ def _rewrite_storage(text: str, *, engine: str | None,
             lines.append("\n")
         lines.append("storage:\n")
         lines.append(f"  engine: {engine or 'local'}\n")
-        lines.append("  cloudreve:\n")
-        lines.append(f"    base_url: {base_url or ''}\n")
-        lines.append(f"    email: {email or ''}\n")
-        lines.append(f"    password: {password or ''}\n")
-        lines.append(f"    base_path: {base_path or ''}\n")
         lines.append("  webdav:\n")
         lines.append(f"    base_url: {webdav_base_url or ''}\n")
         lines.append(f"    username: {webdav_username or ''}\n")
@@ -917,11 +868,8 @@ def _rewrite_storage(text: str, *, engine: str | None,
         if not _set_scalar_in_range(lines, storage_index + 1, end, child_indent, "engine", engine):
             _insert_scalar(lines, storage_index + 1, end, child_indent, "engine", engine)
 
-    # 2. 改 cloudreve / webdav 子段（同一套定位 + 改写逻辑）
-    end = _rewrite_subsection(lines, storage_index, end, child_indent, "cloudreve", {
-        "base_url": base_url, "email": email, "password": password, "base_path": base_path,
-    })
-    end = _rewrite_subsection(lines, storage_index, end, child_indent, "webdav", {
+    # 2. 改 webdav 子段
+    _rewrite_subsection(lines, storage_index, end, child_indent, "webdav", {
         "base_url": webdav_base_url, "username": webdav_username,
         "password": webdav_password, "base_path": webdav_base_path,
     })
@@ -932,10 +880,6 @@ def _rewrite_storage(text: str, *, engine: str | None,
 def write_storage(
     *,
     engine: str | None = None,
-    cloudreve_base_url: str | None = None,
-    cloudreve_email: str | None = None,
-    cloudreve_password: str | None = None,
-    cloudreve_base_path: str | None = None,
     webdav_base_url: str | None = None,
     webdav_username: str | None = None,
     webdav_password: str | None = None,
@@ -946,9 +890,9 @@ def write_storage(
 
     与 ``write_driver`` 同一模式：只改写磁盘配置，**当前进程不跟着换**
     （重启后生效）。``None`` 参数表示「不改这个键」—— 前端可以只改
-    engine 而不动 cloudreve / webdav 配置。
+    engine 而不动 WebDAV 配置。
 
-    各 ``password`` 是敏感值：前端传空串表示「清空」，传 ``None``（省略）
+    ``webdav_password`` 是敏感值：前端传空串表示「清空」，传 ``None``（省略）
     表示「不动」。调用方需区分这两种语义。``base_path`` 非敏感，但沿用
     同一语义以保持一致。
     """
@@ -956,10 +900,6 @@ def write_storage(
     updated = _rewrite_storage(
         target.read_text(encoding="utf-8") if target.exists() else "",
         engine=engine,
-        base_url=cloudreve_base_url,
-        email=cloudreve_email,
-        password=cloudreve_password,
-        base_path=cloudreve_base_path,
         webdav_base_url=webdav_base_url,
         webdav_username=webdav_username,
         webdav_password=webdav_password,
@@ -972,19 +912,10 @@ def write_storage(
             return False
         if engine is not None and storage.get("engine") != engine:
             return False
-        cr = storage.get("cloudreve") or {}
-        # YAML 空值解析为 None，与空串语义相同（都表示「未设置」），
-        # 故用 ``(cr.get(...) or "")`` 归一化后再比较，避免清空字段时
-        # ``None != ""`` 误判为「没落成」。
-        if cloudreve_base_url is not None and (cr.get("base_url") or "") != cloudreve_base_url:
-            return False
-        if cloudreve_email is not None and (cr.get("email") or "") != cloudreve_email:
-            return False
-        if cloudreve_password is not None and (cr.get("password") or "") != cloudreve_password:
-            return False
-        if cloudreve_base_path is not None and (cr.get("base_path") or "") != cloudreve_base_path:
-            return False
         wd = storage.get("webdav") or {}
+        # YAML 空值解析为 None，与空串语义相同（都表示「未设置」），
+        # 故用 ``(wd.get(...) or "")`` 归一化后再比较，避免清空字段时
+        # ``None != ""`` 误判为「没落成」。
         if webdav_base_url is not None and (wd.get("base_url") or "") != webdav_base_url:
             return False
         if webdav_username is not None and (wd.get("username") or "") != webdav_username:

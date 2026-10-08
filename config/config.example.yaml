@@ -126,26 +126,16 @@ auth:
 # ============================================================
 # 对象存储配置（附件机制）
 # ------------------------------------------------------------
-# 附件上传遵循「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」，
-# 文件流不经过后端中转。见 app/services/storage_providers.py。
+# 附件上传一律走**后端中转**（方案 A）：浏览器把文件传到本后端，
+# 由 Provider 落盘 / PUT 到网盘。网盘凭据只存在后端，不下发浏览器。
+# 见 app/services/storage_providers.py。
 #
 # engine 决定新上传走哪个 Provider；已落库附件按 Attachment.provider
 # 字段回溯到当时的 Provider，切了存储商之后老附件仍能正确预览。
 # ============================================================
 storage:
-  # 存储引擎：local（开发 fallback） | cloudreve | webdav
+  # 存储引擎：local（开发 fallback） | webdav
   engine: local
-  # Cloudreve 网盘配置（engine=cloudreve 时使用）
-  # v4 认证：POST /api/v4/session/token {email, password} → access_token
-  cloudreve:
-    # Cloudreve 服务端点，如 https://cloud.example.com
-    base_url: https://cloud.example.com
-    # Cloudreve 登录邮箱
-    email: your-email@example.com
-    # Cloudreve 登录密码
-    password: your-password-here
-    # 默认存储路径（相对路径，空 = 根目录）
-    base_path: ""
   # WebDAV 配置（engine=webdav 时使用）
   # 认证用 HTTP Basic Auth；WebDAV 文件 URL 需凭据，预览 / 下载由后端流式代理
   webdav:

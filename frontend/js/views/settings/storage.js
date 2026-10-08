@@ -108,14 +108,12 @@ export function mountSetStorage(body) {
   const stEngine = st.engine || 'local';
   const stRunning = st.runningEngine || 'local';
   const stRestart = st.restartRequired || false;
-  const cr = st.cloudreve || {};
   const wd = st.webdav || {};
   const isLocal = stEngine === 'local';
-  const isCloudreve = stEngine === 'cloudreve';
   const isWebdav = stEngine === 'webdav';
-  const engineLabel = e => e === 'cloudreve' ? 'Cloudreve 网盘' : e === 'webdav' ? 'WebDAV' : '本地存储';
-  const engineBadge = e => e === 'cloudreve' ? '<span class="badge accent">Cloudreve 网盘</span>'
-    : e === 'webdav' ? '<span class="badge accent">WebDAV</span>'
+  const engineLabel = e => e === 'webdav' ? 'WebDAV' : '本地存储';
+  const engineBadge = e => e === 'webdav'
+    ? '<span class="badge accent">WebDAV</span>'
     : '<span class="badge">本地存储</span>';
 
   /* 系统信息（版本号等）。数据来自 /api/db/info 的 system 字段
@@ -123,7 +121,7 @@ export function mountSetStorage(body) {
      否则两处会各自漂移（改了一处、界面还显示旧的，而且不报错）。 */
   const sys = info.system || {};
 
-  /* ⚠️ 下面 Cloudreve / WebDAV 那几个 input 必须带 `class="input"`：
+  /* ⚠️ 下面 WebDAV 那几个 input 必须带 `class="input"`：
      裸 input 不会继承面板配色（`.input` 才带 background/color），
      而系统开了暗色偏好时浏览器会把裸 input 渲染成**黑底**，
      页面是浅色主题时就是「黑底 + 深色字」，一个字也看不清。
@@ -228,7 +226,7 @@ export function mountSetStorage(body) {
     <div class="card" style="margin-top:14px">
       <div class="card-h"><h3>云存储</h3><span class="muted small">附件存储引擎 · 重启后生效</span></div>
       <div class="muted small" style="margin-bottom:10px">
-        附件（发票、合同等文件）可存储在 Cloudreve 网盘或 WebDAV 服务器上，不占用本地空间。
+        附件（发票、合同等文件）可存储在 WebDAV 服务器上，不占用本地空间。
         切换存储引擎<b>只改写配置文件</b>，重启后端后才会生效。
         已落库的附件按当初的存储商生成预览链接，切回本地存储后老附件仍能访问。
       </div>
@@ -248,38 +246,12 @@ export function mountSetStorage(body) {
         <span class="k">存储引擎</span>
         <select class="input" id="storage-engine">
           <option value="local"${isLocal ? ' selected' : ''}>本地存储</option>
-          <option value="cloudreve"${isCloudreve ? ' selected' : ''}>Cloudreve 网盘</option>
           <option value="webdav"${isWebdav ? ' selected' : ''}>WebDAV</option>
         </select>
       </label>
       <div class="muted small" style="margin-top:-4px;margin-bottom:6px">
         选择新上传走哪个存储后端。已落库的附件不受此切换影响（按当初的存储商生成预览链接）。
       </div>
-
-      <details class="storage-section"${isCloudreve ? ' open' : ''}>
-        <summary>Cloudreve 网盘配置 <span class="muted small">${cr.hasEmail ? '· 已设置' : '· 未设置'}</span></summary>
-        <div class="col" style="gap:10px;margin-top:8px">
-          <label class="field">
-            <span class="k">端点地址</span>
-            <input class="input" type="url" id="storage-base-url" value="${escapeHtml(cr.baseUrl || '')}" placeholder="https://cloud.example.com">
-          </label>
-          <label class="field">
-            <span class="k">登录邮箱</span>
-            <input class="input" type="email" id="storage-email" value="${escapeHtml(cr.email || '')}" placeholder="user@example.com">
-          </label>
-          <label class="field">
-            <span class="k">登录密码</span>
-            <input class="input" type="password" id="storage-password" value="${escapeHtml(cr.password || '')}" placeholder="${cr.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
-          </label>
-          <label class="field">
-            <span class="k">默认存储路径</span>
-            <input class="input" type="text" id="storage-base-path" value="${escapeHtml(cr.basePath || '')}" placeholder="留空=根目录，如 附件 或 附件/账本">
-          </label>
-          <div class="muted small" style="margin-top:-4px">
-            上传附件时默认进入此目录（相对路径，无需带域名）。留空则进入根目录。
-          </div>
-        </div>
-      </details>
 
       <details class="storage-section"${isWebdav ? ' open' : ''}>
         <summary>WebDAV 配置 <span class="muted small">${wd.hasUsername ? '· 已设置' : '· 未设置'}</span></summary>

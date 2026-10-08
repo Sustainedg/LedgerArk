@@ -26,7 +26,6 @@ from ..core.config import Settings, settings, write_storage
 from ..repositories.repos import Repositories
 from .serializers import attachment_out
 from .storage_providers import (
-    CloudreveProvider,
     StorageProvider,
     WebDAVProvider,
     available_engines,
@@ -74,7 +73,7 @@ def bind_attachment(repos: Repositories, payload: dict) -> dict:
 
         {
             "file_key": "...",        # 网盘返回的唯一文件 ID / Object Key
-            "provider": "cloudreve",  # 上传时用的存储商（缺省取当前配置）
+            "provider": "webdav",     # 上传时用的存储商（缺省取当前配置）
             "file_name": "发票.pdf",
             "mime_type": "application/pdf",
             "size_bytes": 12345,
@@ -194,7 +193,7 @@ def upload_and_bind(
 
     与 ``bind_attachment`` 的区别：``bind_attachment`` 是前端直传网盘成功后
     仅登记元数据（不接触文件流）；本方法**接收文件流**，由后端调
-    ``Provider.store()`` 落地（本地写盘 / Cloudreve 转发），再登记元数据。
+    ``Provider.store()`` 落地（本地写盘 / WebDAV PUT），再登记元数据。
 
     - ``content``：原始文件字节流
     - ``file_name``：原始文件名（落 ``Attachment.file_name``，仅展示用）
@@ -280,15 +279,6 @@ def _storage_snapshot() -> dict:
         "engine": live.storage_engine,
         "runningEngine": settings.storage_engine,
         "restartRequired": live.storage_engine != settings.storage_engine,
-        "cloudreve": {
-            "baseUrl": live.storage_cloudreve_base_url,
-            "email": live.storage_cloudreve_email,
-            "hasEmail": bool(live.storage_cloudreve_email),
-            "password": _mask_secret(live.storage_cloudreve_password),
-            "hasPassword": bool(live.storage_cloudreve_password),
-            "basePath": live.storage_cloudreve_base_path,
-            "baseUri": live.storage_cloudreve_base_uri,
-        },
         "webdav": {
             "baseUrl": live.storage_webdav_base_url,
             "username": live.storage_webdav_username,
@@ -307,10 +297,11 @@ def save_storage_config(payload: dict) -> dict:
     ``payload`` 字段（snake_case，由路由层从 Pydantic schema 转来）::
 
         {
-            "engine": "cloudreve",     # None = 不改
-            "base_url": "https://...",  # None = 不改；"" = 清空
-            "email": "user@example.com", # None = 不改；"" = 清空
-            "password": "xxxx",        # None = 不改；"" = 清空
+            "engine": "webdav",        # None = 不改
+            "webdav_base_url": "https://...",  # None = 不改；"" = 清空
+            "webdav_username": "user",          # None = 不改；"" = 清空
+            "webdav_password": "xxxx",          # None = 不改；"" = 清空
+            "webdav_base_path": "附件",          # None = 不改；"" = 清空
         }
 
     与 ``switch_driver`` 同一模式：只写配置文件，**当前进程不跟着换**
@@ -318,10 +309,6 @@ def save_storage_config(payload: dict) -> dict:
     会告诉前端「改了、还没重启」。
     """
     engine = payload.get("engine")
-    base_url = payload.get("base_url")
-    email = payload.get("email")
-    password = payload.get("password")
-    base_path = payload.get("base_path")
     webdav_base_url = payload.get("webdav_base_url")
     webdav_username = payload.get("webdav_username")
     webdav_password = payload.get("webdav_password")
@@ -339,10 +326,6 @@ def save_storage_config(payload: dict) -> dict:
     try:
         write_storage(
             engine=engine,
-            cloudreve_base_url=base_url,
-            cloudreve_email=email,
-            cloudreve_password=password,
-            cloudreve_base_path=base_path,
             webdav_base_url=webdav_base_url,
             webdav_username=webdav_username,
             webdav_password=webdav_password,
@@ -352,11 +335,9 @@ def save_storage_config(payload: dict) -> dict:
         raise ValueError(f"写入配置文件失败：{type(exc).__name__}: {exc}") from exc
 
     log.info(
-        "存储配置已保存 | engine=%s cr(base_url=%s email=%s password=%s base_path=%s) "
-        "wd(base_url=%s username=%s password=%s base_path=%s)",
-        engine, base_url is not None, email is not None, password is not None, base_path is not None,
-        webdav_base_url is not None, webdav_username is not None, webdav_password is not None,
-        webdav_base_path is not None,
+        "存储配置已保存 | engine=%s wd(base_url=%s username=%s password=%s base_path=%s)",
+        engine, webdav_base_url is not None, webdav_username is not None,
+        webdav_password is not None, webdav_base_path is not None,
     )
     return _storage_snapshot()
 
@@ -364,43 +345,45 @@ def save_storage_config(payload: dict) -> dict:
 def test_storage_connection(payload: dict) -> dict:
     """测试云存储连接（不写配置、不传文件）。
 
-    按 ``engine``（省略时取当前配置的引擎）实例化对应 Provider 做连通性检查：
-    - ``cloudreve`` → Cloudreve v4 登录（``POST /api/v4/session/token``）
-    - ``webdav``    → WebDAV PROPFIND 探测
+    按 ``engine``（省略时取当前配置的引擎）实例化对应 Provider 做连通性检查。
+    目前只有 ``webdav`` 可测（PROPFIND 探测）；``local`` 无对端可连，直接回
+    「无需测试」而不是伪装成一次成功。
 
-    前端把表单里填的字段带过来，省略的字段回退到**磁盘配置**的值 ——
-    这样「已保存配置的回显测试」与「未保存的草稿测试」走同一条路径。
+    前端把表单里填的 ``webdavBaseUrl`` / ``webdavUsername`` / ``webdavPassword``
+    带过来，省略的字段回退到**磁盘配置**的值 —— 这样「已保存配置的回显测试」
+    与「未保存的草稿测试」走同一条路径。
 
     ⚠️ 回退必须读磁盘（``Settings.load``）而非 ``settings`` 内存快照：
     保存配置只写了 config.yaml，``settings`` 是启动时载入的内存快照、不会跟着更新。
     如果回退到 ``settings``，刚保存了新密码就点测试连接，拿到的还是旧密码（空串），
-    必然登录失败。
+    必然认证失败。
     """
     live = Settings.load(settings.config_path)
     engine = (payload.get("engine") or live.storage_engine).strip().lower()
 
-    if engine == "webdav":
-        base_url = payload.get("webdav_base_url")
-        username = payload.get("webdav_username")
-        password = payload.get("webdav_password")
-        if base_url is None:
-            base_url = live.storage_webdav_base_url
-        if username is None:
-            username = live.storage_webdav_username
-        if password is None:
-            password = live.storage_webdav_password
-        provider = WebDAVProvider(base_url=base_url, username=username, password=password)
-        return provider.test_connection()
+    if engine == "local":
+        return {
+            "ok": True,
+            "message": "本地存储无需连接测试（文件直接落在后端数据目录）",
+            "error": None,
+        }
 
-    # 默认走 Cloudreve（向后兼容：老前端不传 engine 时走此分支）
-    base_url = payload.get("base_url")
-    email = payload.get("email")
-    password = payload.get("password")
+    if engine != "webdav":
+        return {
+            "ok": False,
+            "error": f"暂不支持测试该存储引擎：{engine}"
+                     f"（当前仅 {'、'.join(available_engines())} 可测）",
+            "message": None,
+        }
+
+    base_url = payload.get("webdav_base_url")
+    username = payload.get("webdav_username")
+    password = payload.get("webdav_password")
     if base_url is None:
-        base_url = live.storage_cloudreve_base_url
-    if email is None:
-        email = live.storage_cloudreve_email
+        base_url = live.storage_webdav_base_url
+    if username is None:
+        username = live.storage_webdav_username
     if password is None:
-        password = live.storage_cloudreve_password
-    provider = CloudreveProvider(base_url=base_url, email=email, password=password)
+        password = live.storage_webdav_password
+    provider = WebDAVProvider(base_url=base_url, username=username, password=password)
     return provider.test_connection()

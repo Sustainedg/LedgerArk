@@ -831,7 +831,7 @@ class TodoRulePatch(PatchModel):
 #: （transaction / todo / installment / …），新业务实体挂附件时不必改契约层。
 #: 与 ``InstrumentKindCode`` 同一设计哲学。
 AttachmentRefType = Annotated[str, Field(min_length=1, max_length=32)]
-#: 存储商标识。同样不写死枚举（cloudreve / local / s3 / minio … 可扩展）。
+#: 存储商标识。同样不写死枚举（webdav / local / s3 / minio … 可扩展）。
 AttachmentProvider = Annotated[str, Field(min_length=1, max_length=32)]
 
 
@@ -859,30 +859,21 @@ class StorageConfigIn(CamelModel):
     """保存云存储配置的入参（``PUT /api/attachments/storage-config``）。
 
     与 ``write_storage`` 同一语义：``None``（省略）= 不改这个键，
-    空串 = 清空。各 ``password`` 是敏感值，前端传空串表示「清空密码」，
+    空串 = 清空。``webdav_password`` 是敏感值，前端传空串表示「清空密码」，
     省略表示「不动」—— 调用方需区分这两种语义。
 
-    Cloudreve v4 通过邮箱 + 密码登录（``POST /api/v4/session/token``），
     WebDAV 用 HTTP Basic Auth（username + password）。写入只改 ``config.yaml``，
     **当前进程不跟着换**（重启后生效），与 ``DatabaseSwitchIn`` 同一模式。
 
-    字段命名：Cloudreve 字段无前缀（``base_url`` / ``email`` …，向后兼容），
-    WebDAV 字段以 ``webdav_`` 前缀区分（``webdav_base_url`` / ``webdav_username`` …）。
+    字段命名：WebDAV 字段以 ``webdav_`` 前缀标注（``webdav_base_url`` /
+    ``webdav_username`` …）。前缀是为将来接入的其它存储商预留的 ——
+    字段名一旦发布就是 API 契约，不能因为「目前只有一家」就改名。
     """
 
-    #: 存储引擎（local / cloudreve / webdav …）。省略 = 不改。
+    #: 存储引擎（local / webdav / s3 …）。省略 = 不改。
     #: 合法值由 ``storage_providers.available_engines()`` 在服务层校验，
     #: 不写死枚举（与 ``InstrumentKindCode`` 同一设计哲学）。
     engine: str | None = Field(default=None, min_length=1, max_length=32)
-    #: Cloudreve 端点。省略 = 不改；空串 = 清空。
-    base_url: str | None = Field(default=None, max_length=512)
-    #: Cloudreve 登录邮箱。省略 = 不改；空串 = 清空。
-    email: str | None = Field(default=None, max_length=256)
-    #: Cloudreve 登录密码。省略 = 不改；空串 = 清空。
-    password: str | None = Field(default=None, max_length=256)
-    #: Cloudreve 默认存储路径（相对路径，如 "附件" 或 "附件/账本"）。省略 = 不改；
-    #: 空串 = 清空（回到根目录）。非敏感值，前端直接回显、直接传。
-    base_path: str | None = Field(default=None, max_length=512)
     #: WebDAV 端点。省略 = 不改；空串 = 清空。
     webdav_base_url: str | None = Field(default=None, max_length=512)
     #: WebDAV 用户名。省略 = 不改；空串 = 清空。
@@ -896,18 +887,13 @@ class StorageConfigIn(CamelModel):
 class StorageTestIn(CamelModel):
     """测试云存储连接的入参（``POST /api/attachments/storage-test``）。
 
-    前端把表单里填的 Cloudreve（``baseUrl`` / ``email`` / ``password``）或
-    WebDAV（``webdavBaseUrl`` / ``webdavUsername`` / ``webdavPassword``）字段
-    带过来，后端按 ``engine`` 实例化对应 Provider 做连通性检查。
-    **不写配置、不传文件**。省略的字段回退到当前配置的值。
+    前端把表单里填的 WebDAV（``webdavBaseUrl`` / ``webdavUsername`` /
+    ``webdavPassword``）字段带过来，后端按 ``engine`` 实例化对应 Provider
+    做连通性检查。**不写配置、不传文件**。省略的字段回退到当前配置的值。
     """
 
-    #: 指定测哪个引擎（cloudreve / webdav）。省略时按当前配置的 engine。
+    #: 指定测哪个引擎（local / webdav）。省略时按当前配置的 engine。
     engine: str | None = Field(default=None, max_length=32)
-    #: Cloudreve 测试字段。省略 = 用已保存配置的值。
-    base_url: str | None = Field(default=None, max_length=512)
-    email: str | None = Field(default=None, max_length=256)
-    password: str | None = Field(default=None, max_length=256)
     #: WebDAV 测试字段。省略 = 用已保存配置的值。
     webdav_base_url: str | None = Field(default=None, max_length=512)
     webdav_username: str | None = Field(default=None, max_length=256)

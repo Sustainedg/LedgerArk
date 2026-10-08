@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 93 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 94 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -128,7 +128,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🤖 | **AI 动态分析面板** | 自然语言生成数据分析组件，支持多面板、Chart.js 图表、可关停模块 |
 | 🔁 | **定期交易** | 按周期自动生成流水（房租 / 通勤 / 工资）：排期引擎 + APScheduler 调度，可关停模块 |
 | ✅ | **待办与提醒** | 手动任务 + 三类规则自动派生（余额阈值 / 频次越线 / 到期实体）+ 站内信，可关停模块 |
-| ☁️ | **云存储附件** | 对象存储适配层（Cloudreve v4 / WebDAV / 本地）：附件经后端中转按 `storage.engine` 分派落盘或转发网盘 + 云盘文件浏览器（Cloudreve / WebDAV） |
+| ☁️ | **云存储附件** | 对象存储适配层（WebDAV / 本地）：附件经后端中转按 `storage.engine` 分派落盘或 PUT 到网盘 + WebDAV 云盘文件浏览器 |
 | 👔 | **电子衣柜** | 衣服 / 裤子 / 鞋子三类归档 + 季节标签（秋装 / 冬装 / 夏装），照片存云存储的「电子衣柜」目录；**与账本数据完全脱钩**，可关停模块 |
 | 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
@@ -180,7 +180,7 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 93 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 94 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（310 行）
 │   │   ├── actions.js      动作表（132 条）
 │   │   └── registry.js     视图注册表
@@ -293,9 +293,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 262 �
 | `docs/核心/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
 | `docs/核心/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/核心/核心账务系统.md` | **核心账务系统**：三套缩放、复式记账引擎、余额与价值的两个口径、成本结转、月末结账 |
-| `docs/核心/Cloudreve网盘API集成.md` | Cloudreve 网盘适配器的接口契约与出网代理踩坑 |
-| `docs/集成/Cloudreve_v4_API_聚合文档.md` | **Cloudreve v4 官方 API 全量归档**：93 个接口 + 44 个数据模型（第三方文档站抓取，与 [`Cloudreve网盘API集成.md`](docs/核心/Cloudreve网盘API集成.md) 是「参考」与「实现」的关系） |
-| `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考） |
+| `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考，**未接入**） |
 | `docs/集成/WebDAV协议集成.md` | **WebDAV 协议适配**：PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |

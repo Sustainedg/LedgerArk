@@ -1,8 +1,9 @@
 /* ============================================================
- * 云存储 · 简易文件浏览器
+ * 云存储 · 简易文件浏览器（WebDAV）
  * ------------------------------------------------------------
- * 直连 Cloudreve v4 API，提供查看 / 上传 / 下载 / 删除 / 重命名。
- * 文件流经后端中转（管理工具场景，非附件存储红线 1 约束范围）。
+ * 走后端的 WebDAV 适配器，提供查看 / 上传 / 下载 / 删除 / 重命名。
+ * 文件流经后端中转（管理工具场景）：WebDAV 用 HTTP Basic Auth，
+ * 凭据只存在后端，前端拿不到也不需要。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml } from '../core/dom.js';
@@ -11,7 +12,7 @@ import { handleError, toast } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import { DBINFO, setDBINFO } from '../core/store.js';
 
-let currentUri = 'cloudreve://my/';
+let currentUri = 'webdav://';
 let currentUriInitialized = false;
 let fileList = null;
 let loading = false;
@@ -23,9 +24,9 @@ let uploadPanelClosed = false;
  * 存储引擎信息（`DBINFO.storage`）本来只由「设置 → 系统设置」标签取回。
  * 但云存储视图**可以直接进来**（菜单点击、刷新后地址栏停在 #/clouddrive、
  * 收藏夹子链接），这时设置页从没打开过、`DBINFO` 还是 null ——
- * `isCloudreveEnabled()` 的 `(DBINFO && DBINFO.storage) || {}` 会得到空对象，
- * engine 取默认值 'local'，于是页面把「已配置的 Cloudreve」错误地渲染成
- * **「Cloudreve 网盘尚未启用」**；等用户去设置页走一趟把 DBINFO 填上再回来，
+ * `currentEngine()` 的 `(DBINFO && DBINFO.storage) || {}` 会得到空对象，
+ * engine 取默认值 'local'，于是页面把「已配置的 WebDAV」错误地渲染成
+ * **「尚未启用」**；等用户去设置页走一趟把 DBINFO 填上再回来，
  * 又正常了 —— 一个「不报错、不白屏、只是内容不对」的静默降级。
  *
  * 所以这里自己兜一次取数。取到了就写回 store（设置页也复用同一份，
@@ -38,20 +39,22 @@ async function ensureStorageInfo() {
   setDBINFO(await API.dbInfo());
 }
 
-function isCloudStorageEnabled() {
-  const st = (DBINFO && DBINFO.storage) || {};
-  const engine = st.engine || 'local';
-  return engine === 'cloudreve' || engine === 'webdav';
-}
-
 function currentEngine() {
   const st = (DBINFO && DBINFO.storage) || {};
   return st.engine || 'local';
 }
 
-/** 当前引擎的根 URI 前缀（cloudreve: ``cloudreve://my/`` / webdav: ``webdav://``）。 */
+/** 本页只服务 WebDAV。local 没有「远端目录」可浏览（后端 LocalProvider
+ *  压根没有 list_files），所以这里就是唯一的可用判据。 */
+function isWebdavEnabled() {
+  return currentEngine() === 'webdav';
+}
+
+/** 当前引擎的根 URI 前缀（恒为 ``webdav://``）。
+ *  保留成函数而不是常量：URI 前缀仍随引擎走，将来接入别的网盘时
+ *  改这一处即可，不必把 ``driveBase()`` 的每个调用点都改掉。 */
 function driveBase() {
-  return currentEngine() === 'webdav' ? 'webdav://' : 'cloudreve://my/';
+  return 'webdav://';
 }
 
 function uriToPath(uri) {
@@ -118,11 +121,10 @@ function fileRowHTML(f) {
 }
 
 export function renderClouddrive(view) {
-  const st = (DBINFO && DBINFO.storage) || {};
-  const engine = st.engine || 'local';
-  if (engine !== 'cloudreve' && engine !== 'webdav') {
+  if (!isWebdavEnabled()) {
+    const engine = currentEngine();
     const hint = engine === 'local'
-      ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 系统设置」配置 Cloudreve 或 WebDAV 并切换引擎。'
+      ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 系统设置」配置 WebDAV 并切换引擎。'
       : `云盘管理页不支持当前引擎：${engine}。`;
     view.innerHTML = `
       <div class="card">
@@ -261,19 +263,14 @@ function patchUploadProgress(taskId) {
 export async function loadClouddrive() {
   // 必须**先**把引擎信息拿到再判断，否则刷新后直接进本页会被误判成「未启用」
   await ensureStorageInfo();
-  if (!isCloudStorageEnabled()) { fileList = null; return; }
+  if (!isWebdavEnabled()) { fileList = null; return; }
   // 首次进入：用配置的默认存储路径作为初始目录，而非硬编码根目录。
   // 后续用户在面包屑里导航后不再覆盖。
   if (!currentUriInitialized) {
     const st = (DBINFO && DBINFO.storage) || {};
-    if (st.engine === 'webdav') {
-      const base = (st.webdav && st.webdav.basePath) || '';
-      const clean = base.replace(/^\/+|\/+$/g, '').trim();
-      currentUri = clean ? `webdav://${clean}/` : 'webdav://';
-    } else {
-      const cr = st.cloudreve || {};
-      currentUri = cr.baseUri || 'cloudreve://my/';
-    }
+    const base = (st.webdav && st.webdav.basePath) || '';
+    const clean = base.replace(/^\/+|\/+$/g, '').trim();
+    currentUri = clean ? `webdav://${clean}/` : 'webdav://';
     currentUriInitialized = true;
   }
   loading = true;
@@ -317,8 +314,8 @@ export async function handleDriveAction(act, id) {
       const r = await API.driveDownloadUrl([uri]);
       if (r.ok && Array.isArray(r.data) && r.data[0]) {
         const item = r.data[0];
-        /* WebDAV 无临时签名链接，改走后端流式代理（fetch + blob + createObjectURL）。
-           Cloudreve 拿到临时链接直接 window.open。 */
+        /* WebDAV 无临时签名链接（URL 需凭据，不能直接给浏览器），
+           走后端流式代理：fetch + blob + createObjectURL。 */
         if (item.stream) {
           const r2 = await API.driveStreamView(item.uri);
           if (!r2.ok) { toast(r2.error || '打开失败', 'error'); return; }

@@ -13,8 +13,11 @@ import {
     accById,
     curByCode,
     isFundingAcc,
+    partyById,
+    tagById,
   } from '../core/store.js';
 import { openInstrumentForm } from '../forms/instrument.js';
+import { createCombo, splitTagInput } from '../ui/combo.js';
 import {
     firstCategory,
     insCodeDatalist,
@@ -23,7 +26,6 @@ import {
     optCategories,
     optCurrencies,
     optFundingAccounts,
-    optParties,
     optSecurityKinds,
   } from '../ui/form-controls.js';
 
@@ -50,18 +52,41 @@ export function pickFxPair(preferId, preferToId) {
   return { accountId: from ? from.id : '', toAccountId: to ? to.id : '' };
 }
 
-/* 记一笔的六个页签：`[类型, 文案, 选中时的高亮 class]`。
+/* 记一笔的五个页签：`[页签 key, 文案, 选中时的高亮 class]`。
  * ⚠️ 页签**常驻**在弹窗里，不随类型重建 —— 早先的写法是「取快照 → closeModal()
  *    → 重开一个新弹窗」，遮罩的淡入与弹窗的弹出两个动画因此被重放一遍，
- *   用户看到的就是「整页闪一下」。现在切类型只重建页签下面那一块 `#tx-fields`。 */
+ *   用户看到的就是「整页闪一下」。现在切类型只重建页签下面那一块 `#tx-fields`。
+ *
+ * 🚨 **页签 key 与 `data.type` 不是一回事**：买入 / 卖出在数据层仍是两个交易类型
+ *   （`TxType` 里就是两个值，后端结账、损益、统计全按它们分派，绝不能合并），
+ *   但页签上并成了一个「证券交易」，方向改由表单里的开关给。
+ *   所以 `data-t` 用的是中性的 `trade`，落到 `data.type` 时要过一道
+ *   `tabToType()` —— 少写这一步就会「切页签把买入变成支出」。 */
 const TX_TABS = [
   ['expense', '支出', 'exp'],
   ['income', '收入', 'inc'],
   ['transfer', '转账', 'transfer'],
   ['exchange', '兑币', 'exchange'],
-  ['buy', '买入', 'buy'],
-  ['sell', '卖出', 'sell'],
+  ['trade', '证券交易', 'trade'],
 ];
+
+/** 交易类型 → 它归属的页签 key（buy / sell 都落在 `trade`）。 */
+const typeToTab = type => (type === 'buy' || type === 'sell' ? 'trade' : type);
+
+/** 页签 key → 交易类型。`trade` 页签沿用当前方向，没在买卖态时默认「买入」。 */
+function tabToType(tab, curType) {
+  if (tab !== 'trade') return tab;
+  return curType === 'sell' ? 'sell' : 'buy';
+}
+
+/** 新建标签的配色（按名字散列 ⇒ 同一个名字每次拿到的颜色一致）。 */
+const TAG_COLORS = ['#4f6ef7', '#1f9d63', '#d98520', '#a259e6', '#1b9ddb', '#e04a4a', '#0d9488', '#c2417f'];
+
+const tagColorOf = name => {
+  let h = 0;
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return TAG_COLORS[h % TAG_COLORS.length];
+};
 
 /** 买卖的金额公式（**唯一出口**）：
  *      买入金额 = 数量 × 单价 + 费用（手续费资本化进持仓成本，不进收支统计）
@@ -86,8 +111,16 @@ function txFormData(t, preset) {
     category: preset.category
       || firstCategory((preset.type || 'expense') === 'income' ? 'income' : 'expense'),
     partyId: preset.partyId || '',
-    tagIds: preset.tagIds || [], note: preset.note || '',
+    partyName: preset.partyName || '',
+    tagIds: preset.tagIds || [], tagNames: preset.tagNames || [], note: preset.note || '',
   };
+  /* 🚨 `preset.type` 必须在**编辑模式**下也生效，且必须**在派生 isTrade 之前**。
+     `data` 是 `{ ...t }`（t = 被编辑的那笔流水），它自带一个 type；不覆盖的话
+     「编辑一笔买入、点方向切成卖出」会静默无效 —— 字段区按 buy 重建、保存也还是 buy。
+     买入/卖出合并成一个页签之后这条路径才真正被走到（方向开关是唯一的换 type 入口），
+     所以它从「编辑时切页签无效」变成了「方向开关无效」，但根因是同一个。 */
+  if (preset.type) data.type = preset.type;
+
   const isExchange = data.type === 'exchange';
   const isTrade = data.type === 'buy' || data.type === 'sell';
 
@@ -109,6 +142,13 @@ function txFormData(t, preset) {
   /* 买卖的金额：编辑时 data 来自流水，但「切类型 / 新增标的」带回来的快照
      反映的是用户此刻填的内容，优先采用（0 视为未填，此时正好由联动重算）。 */
   if (isTrade && preset.amount) data.amount = preset.amount;
+
+  /* 交易对象 / 标签的**名字**回填。编辑模式下 data 来自流水，只带 id；
+     名字要从 DB 反查（流水本身不冗余存名字）。查不到就退化成空串 ——
+     宁可让用户重敲一遍，也不要把一串 id 当名字显示在输入框里。 */
+  data.partyName = data.partyName || (t ? (partyById(t.partyId)?.name || '') : '');
+  data.tagNames = data.tagNames
+    || (t ? (t.tagIds || []).map(id => tagById(id)?.name).filter(Boolean) : []);
 
   return data;
 }
@@ -189,6 +229,13 @@ function txFieldsHtml(data, x) {
   if (isTrade) {
     return `
       <div class="grid grid-2">
+        <div class="field" style="grid-column:1/-1">
+          <label>方向</label>
+          <div class="type-tabs" id="tx-direction">
+            <button type="button" data-dir="buy" class="${isBuy ? 'active buy' : ''}">买入</button>
+            <button type="button" data-dir="sell" class="${isBuy ? '' : 'active sell'}">卖出</button>
+          </div>
+        </div>
         <div class="field"><label>资金账户 <span class="muted small">${isBuy ? '（付款方）' : '（收款方）'}</span></label><select class="select" id="tx-acc">${optFundingAccounts(data.accountId)}</select></div>
         <div class="field"><label>类型</label><select class="select" id="tx-kind">${optSecurityKinds(x.tradeKindVal)}</select></div>
         <div class="field">
@@ -225,15 +272,28 @@ function txFieldsHtml(data, x) {
       </div>`;
 }
 
-/** 三种形态共用的尾巴：交易对象 / 标签 / 备注。 */
+/** 三种形态共用的尾巴：交易对象 / 标签 / 备注。
+ *
+ *  交易对象与标签都从「只能从下拉里选」改成了「**可以手输**」：
+ *  两者都是**先在前端攒着，保存时才向后端要 id** —— 新建的标签 / 交易对象
+ *  在用户点下「保存」之前根本不存在于库里，取消掉这次编辑就不该留下垃圾数据。
+ *  候选列表的渲染与键盘导航在 `ui/combo.js`，这里只负责摆好 DOM。 */
 function txCommonFields(data, withParty = true) {
+  const names = data.tagNames || [];
   return `
-        ${withParty ? `<div class="field" style="grid-column:1/-1"><label>交易对象</label><select class="select" id="tx-party"><option value="">— 无 —</option>${optParties(data.partyId)}</select></div>` : ''}
-        <div class="field" style="grid-column:1/-1">
-          <label>标签（可多选）</label>
+        ${withParty ? `<div class="field combo" style="grid-column:1/-1">
+          <label>交易对象 <span class="muted small">可输入名称，不存在则保存时新建</span></label>
+          <input class="input" id="tx-party" value="${escapeHtml(data.partyName || '')}"
+                 placeholder="如 星巴克" autocomplete="off" maxlength="64">
+          <div class="combo-panel" id="tx-party-panel" hidden></div>
+        </div>` : ''}
+        <div class="field combo" style="grid-column:1/-1">
+          <label>标签 <span class="muted small">回车或逗号确认，可直接输入新标签</span></label>
           <div class="pill-row" id="tx-tags">
-            ${DB.tags.map(tg => `<span class="pill ${((data.tagIds || []).includes(tg.id)) ? 'active' : ''}" data-tag="${tg.id}"><span class="swatch" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}
+            ${names.map(n => `<span class="pill active static" data-tag-name="${escapeHtml(n)}"><span class="swatch" style="background:${tagColorOf(n)}"></span>${escapeHtml(n)}<span class="x" data-tag-del="${escapeHtml(n)}" title="移除">×</span></span>`).join('')}
           </div>
+          <input class="input" id="tx-tag-input" placeholder="输入标签名，多个用逗号分隔" autocomplete="off" maxlength="64">
+          <div class="combo-panel" id="tx-tag-panel" hidden></div>
         </div>
         <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="tx-note" value="${escapeHtml(data.note || '')}"></div>
         <div class="field" style="grid-column:1/-1">
@@ -320,28 +380,42 @@ export function openTxForm(id, preset = {}) {
         currency: $('#tx-cur') ? $('#tx-cur').value : (accById($('#tx-acc').value) || {}).currency,
         date: $('#tx-date').value || todayStr(),
         category: $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense'),
-        partyId: $('#tx-party') ? $('#tx-party').value : '',
-        tagIds: Array.from(modal.querySelectorAll('#tx-tags .pill.active')).map(x => x.dataset.tag),
+        /* 交易对象 / 标签现在都以**名字**为准（id 要到保存时才定，见 txCommonFields），
+           所以快照带的是名字、**不带 partyId** —— 带着走会出现「名字改了、id 还是
+           旧的」⇒ 改完名字保存后交易对象静默不变。保存时按名字重新解析。
+           标签还要把输入框里没按回车的那截一起带上 ——
+           否则「敲了卡卡,西西就切页签」会静默丢掉这两个标签。 */
+        partyName: $('#tx-party') ? $('#tx-party').value.trim() : (cur?.partyName || ''),
+        tagIds: [],
+        tagNames: [
+          ...Array.from(modal.querySelectorAll('#tx-tags .pill')).map(x => x.dataset.tagName),
+          ...(modal.querySelector('#tx-tag-input') ? splitTagInput($('#tx-tag-input').value) : []),
+        ],
         note: $('#tx-note').value,
       });
 
       /* 切类型：只重建下面的字段区，弹窗**不关不重开** ——
          关掉重开会让遮罩淡入、弹窗弹出两个动画重放一遍，体感就是整页闪一下。
-         ⚠️ 快照必须在重建之前取 —— innerHTML 一换，原表单的 DOM 就没了。 */
+         ⚠️ 快照必须在重建之前取 —— innerHTML 一换，原表单的 DOM 就没了。
+         ⚠️ 传给 mount 的是**交易类型**而不是页签 key：买卖合成了一个页签，
+         页签 key 得先过 `tabToType`（不在买卖态时点它 ⇒ 落到「买入」）。 */
       tabsEl.addEventListener('click', e => {
         const b = e.target.closest('button[data-t]');
-        if (!b || (cur && b.dataset.t === cur.type)) return;
-        mount(snapshot(b.dataset.t));
+        if (!b || (cur && b.dataset.t === typeToTab(cur.type))) return;
+        mount(snapshot(tabToType(b.dataset.t, cur?.type)));
       });
 
       /** 按 preset 重建字段区并重绑事件：首次打开与切类型都走这里。 */
       function mount(nextPreset) {
         const data = txFormData(t, nextPreset);
         cur = data;
-        /* 高亮当前页签（页签常驻，只换 class） */
+        /* 高亮当前页签（页签常驻，只换 class）。买卖态高亮的是合出来的
+           「证券交易」页签，配色跟着方向走 —— 买入靛蓝、卖出琥珀，
+           保留原先两个页签的视觉区分。 */
         $$('button[data-t]', tabsEl).forEach(b => {
-          const hit = TX_TABS.find(([k]) => k === b.dataset.t) || [];
-          b.className = b.dataset.t === data.type ? `active ${hit[2] || ''}` : '';
+          const isCur = b.dataset.t === typeToTab(data.type);
+          const tone = b.dataset.t === 'trade' ? (data.type === 'sell' ? 'sell' : 'buy') : '';
+          b.className = isCur ? `active ${tone || (TX_TABS.find(([k]) => k === b.dataset.t) || [])[2] || ''}` : '';
         });
         /* 形态不同字段数不同 ⇒ 弹窗高度会变，重建后把滚动位置还回去，
            免得用户翻到下面点一下页签又被弹回顶部。 */
@@ -358,11 +432,87 @@ export function openTxForm(id, preset = {}) {
         const tradeMode = type === 'buy' || type === 'sell';
         const accSel = $('#tx-acc');
         const toSel = $('#tx-to');
+
+        /* ------------------------------------------------------------
+         * 交易对象：手输 + 联想。
+         * 库里没有的名字**不在这里建** —— 只把名字留在输入框里，
+         * 真正建档是点「保存」之后（见保存逻辑）。所以关掉弹窗不留垃圾数据。
+         * ------------------------------------------------------------ */
+        const partyEl = $('#tx-party', modal);
+        if (partyEl) {
+          createCombo({
+            input: partyEl,
+            list: $('#tx-party-panel', modal),
+            getItems: () => DB.parties.map(p => ({ name: p.name, hint: p.kind })),
+            onPick: () => { /* 名字已经填进输入框了，这里没有别的事要做 */ },
+          });
+        }
+
+        /* ------------------------------------------------------------
+         * 标签：手输 + 联想 + 逗号批量。
+         * 已选项以 pill 呈现（pill 上的 × 负责移除），输入框只负责「再加一个」。
+         * 逗号 / 回车 = 确认当前这一段；确认时先在库里找同名，找不到就**先挂成
+         * 前端的 pill**，同样等保存时才真正建 —— 用户敲了「卡卡,西西」又点了
+         * 取消，这两个字就不该出现在标签管理里。
+         * ------------------------------------------------------------ */
         const tagWrap = modal.querySelector('#tx-tags');
+        const tagInput = $('#tx-tag-input', modal);
+
+        /** 重画已选 pill 行。cur.tagNames 是唯一真相源，DOM 只是它的投影。 */
+        const paintTags = () => {
+          if (!tagWrap) return;
+          tagWrap.innerHTML = cur.tagNames.map(n => `<span class="pill active static" data-tag-name="${escapeHtml(n)}"><span class="swatch" style="background:${tagColorOf(n)}"></span>${escapeHtml(n)}<span class="x" data-tag-del="${escapeHtml(n)}" title="移除">×</span></span>`).join('');
+        };
+
+        /* 加一个标签。同名的只留一个（大小写不敏感，DB 里存的是什么就显示什么），
+         * 已经选过的直接跳过 —— 重复添加没有意义，界面上多个一样的 pill 只会让人
+         * 以为保存会存两条。 */
+        const addTag = raw => {
+          const name = String(raw || '').trim();
+          if (!name) return false;
+          const hit = DB.tags.find(x => String(x.name).toLowerCase() === name.toLowerCase());
+          const finalName = hit ? hit.name : name;
+          if (cur.tagNames.some(x => x.toLowerCase() === finalName.toLowerCase())) return false;
+          cur.tagNames.push(finalName);
+          paintTags();
+          return true;
+        };
+
         if (tagWrap) tagWrap.addEventListener('click', e => {
-          const p = e.target.closest('.pill'); if (!p) return;
-          p.classList.toggle('active');
+          const del = e.target.closest('[data-tag-del]');
+          if (!del) return;
+          cur.tagNames = cur.tagNames.filter(x => x !== del.dataset.tagDel);
+          paintTags();
         });
+
+        if (tagInput) {
+          const tagCombo = createCombo({
+            input: tagInput,
+            list: $('#tx-tag-panel', modal),
+            clearOnPick: true,
+            getItems: () => DB.tags.map(tg => ({
+              name: tg.name, color: tg.color,
+              picked: cur.tagNames.some(x => x.toLowerCase() === String(tg.name).toLowerCase()),
+            })),
+            onPick: item => { addTag(item.name); tagInput.focus(); },
+          });
+
+          /* 逗号 = 确认这一段。必须在 combo 之前拦：combo 的 keydown 只认
+             方向键 / 回车 / Esc，逗号会原样落进输入框。 */
+          tagInput.addEventListener('keydown', e => {
+            if (e.key !== ',' && e.key !== '，') return;
+            e.preventDefault();
+            e.stopPropagation();
+            /* 输入框里可能有「卡卡,西西」这样一整串（用户先打完再补逗号），
+               所以按分隔符全切一次，而不是只取光标前那一段。 */
+            const parts = splitTagInput(tagInput.value);
+            if (!parts.length) return;
+            parts.forEach(addTag);
+            tagInput.value = '';
+            tagCombo.close();
+          });
+        }
+        paintTags();
 
         /* ------------------------------------------------------------
          * 兑币：转出金额 / 成交汇率 / 转入金额 三项互相关联。
@@ -541,6 +691,17 @@ export function openTxForm(id, preset = {}) {
             paintInstrumentName();
           }
 
+          /* 方向开关：切 buy ⇄ sell 走的是和切页签同一套机制（快照 → 重建字段区），
+             所以数量 / 单价 / 费用 / 标的全都会带过去，只有金额按新的费用符号重算。
+             ⚠️ 必须重建而不能就地改几个文案 —— 费用提示（计入成本 / 冲减收入）
+             与金额公式的正负号都是**按方向取的**，漏一处就会算错且不报错。 */
+          const dirWrap = $('#tx-direction', modal);
+          if (dirWrap) dirWrap.addEventListener('click', e => {
+            const b = e.target.closest('button[data-dir]');
+            if (!b || b.dataset.dir === type) return;
+            mount(snapshot(b.dataset.dir));
+          });
+
           /** 金额框的公式提示：让用户看得见「金额是算出来的，不用手填」。 */
           function paintTradeFormula() {
             if (!formulaEl) return;
@@ -685,15 +846,21 @@ export function openTxForm(id, preset = {}) {
         const toSel = $('#tx-to');
         const accId = $('#tx-acc').value;
         const toId = toSel ? (toSel.value || null) : null;
-        const tagWrap = modal.querySelector('#tx-tags');
+        /* 交易对象 / 标签此刻还只是**名字**（可能一个都不存在于库里）。
+           解析成 id 的动作放在保存流程里、所有必填校验都过了之后 ——
+           校验没过就不该在库里留下刚敲进去的名字。 */
+        const partyName = ($('#tx-party') ? $('#tx-party').value : (cur.partyName || '')).trim();
+        /* 输入框里可能还剩没按回车的那截（`卡卡,西西`），一并算进去 */
+        const tagNames = [...cur.tagNames, ...splitTagInput($('#tx-tag-input')?.value)]
+          .map(s => String(s).trim()).filter(Boolean);
         const v = {
           type,
           accountId: accId,
           toAccountId: toId,
           amount: num($('#tx-amount').value),
           date: $('#tx-date').value || todayStr(),
-          partyId: $('#tx-party') ? ($('#tx-party').value || null) : null,
-          tagIds: tagWrap ? Array.from(tagWrap.querySelectorAll('.pill.active')).map(x => x.dataset.tag) : [],
+          partyId: null,
+          tagIds: [],
           note: $('#tx-note').value,
         };
         if (exchangeMode) {
@@ -740,6 +907,34 @@ export function openTxForm(id, preset = {}) {
 
         try {
           if (uploadingFiles.length > 0) return toast('请等待附件上传完成或取消上传', 'error');
+
+          /* ---- 名字 → id：库里没有的当场建档 ----
+             放在所有必填校验之后：表单没填对就返回的话，不该顺手建出一堆
+             一次性的标签 / 交易对象。⚠️ 建档在「先标签后交易对象」也无妨 ——
+             两者彼此独立，没有先后依赖；真建到一半失败，已建的那几个会在
+             标签管理里以「0 次使用」的形态出现，与用户手工建等价。 */
+          v.tagIds = [];
+          for (const name of tagNames) {
+            const hit = DB.tags.find(x => String(x.name).toLowerCase() === name.toLowerCase());
+            /* 同名再建一次会被后端 `create_tag` 拒掉（RepositoryError「同名标签已存在」），
+               所以这里先查再建；万一库里刚被别人建了（DB 快照过期），失败也别打断记账 ——
+               标签只是附加信息，为它把整笔记账拦下来不划算。 */
+            v.tagIds.push(hit ? hit.id : await API.createTag({ name, color: tagColorOf(name) })
+              .then(t => t.id).catch(() => null));
+          }
+          v.tagIds = v.tagIds.filter(Boolean);
+
+          if (partyName) {
+            const hit = DB.parties.find(x => String(x.name).toLowerCase() === partyName.toLowerCase());
+            if (hit) v.partyId = hit.id;
+            else {
+              /* 新建交易对象：`kind` 给默认的「商户」。`create_party` 不像
+                 `create_tag` 那样查重名，所以前端必须自己先查过（上面查过了）。 */
+              const p = await API.createParty({ name: partyName, kind: '商户' });
+              v.partyId = p.id;
+            }
+          }
+
           /* 先建/改流水；新建模式下附件已上传到 tempRefId，需 rebind 到真实 tx.id */
           let txId;
           if (t) {

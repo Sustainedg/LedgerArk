@@ -9,13 +9,18 @@
 | `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1085 项接口断言 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
-| `upload_chunked_test.py` | **独立脚本**，`python tests/upload_chunked_test.py`（不联网、不起服务，秒级） | 62 条断言，把 `storage_providers.py` 里 Cloudreve 分片上传的判据钉死（见下） |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 4 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
+> 真测试必须叫 `*_test.py`（本目录 3 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
 > 因为它不是测试）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+>
+> 📌 **2026-10-08 删除了 `upload_chunked_test.py`**（62 条断言）—— 它整份都在钉
+> Cloudreve 分片上传的判据（分片边界 / 413 文案 / 重名重试 / S3 收尾三件套），
+> 适配器一删就整体失去被测对象。**云盘侧现在零离线单测**：
+> `WebDAVProvider` 的 PROPFIND XML 解析（`_parse_propfind`）与 MOVE 重命名
+> 都只有 e2e 间接覆盖，是已知的覆盖缺口。
 
 ---
 
@@ -249,51 +254,17 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 ---
 
-## 离线单测 · upload_chunked_test.py
+## 独立脚本 vs pytest 风格
 
-`python backend/tests/upload_chunked_test.py`（**不联网、不需要起服务**，现
-**62** 条断言）——把 `services/storage_providers.py` 里 Cloudreve 分片上传那几条
-「错了也不会报错、只会表现成别的问题」的判据钉死：
+本目录两种写法并存，**跑法不同、混用会出事**：
 
-- **分片边界**：预签名 URL 把 `content-length` 签进了签名，片长与 Cloudreve
-  算的不一致时对象存储只回 `SignatureDoesNotMatch`，看着像鉴权坏了；
-- **413 的报错文案**：前置 nginx 拦下超限请求时回的是 **HTML**，原实现无脑
-  `resp.json()`，用户看到的是 `JSONDecodeError: Expecting value: line 1
-  column 1 (char 0)`——与「文件太大」毫无关联；
-- **重名重试**：会话接口不带 `entity_type=version` 会被拒成 `40004`，而小文件
-  那条路重名是直接成功的 ⇒「同一个文件，小于 32MB 能传、大于 32MB 报错」；
-- **S3 收尾三件套**：ETag → `CompleteMultipartUpload` → 回调。漏了回调，对象
-  就是 S3 里的**孤儿**（合并成功、空间占了，文件却不在目录里）；
-- **瞬时故障重试**（2026-10-06 补）：`_retry` 要能重试 `SSLError`/`ConnectionError`/
-  `Timeout`，重试用尽后抛**原始异常**，且**绝不**重试确定性失败（签名错、业务码）。
-  依据是实测：跨境链路上 25 MiB 的分片 PUT 约 **22%** 概率报 `SSLEOFError`
-  （TLS 被中间设备掐断，失败比成功还快），而同一链路的小请求 40/40 全通；
-- **上传会话锁**（2026-10-06 补，用户报的「文件被锁定无法上传」）：三条钉死的判据
-  —— ① `_lock_tokens` 能从 40073 的 `data` 列表里稳稳取出 token（`data` 非列表 /
-  缺 token 的项都不能炸）；② `_upload_chunked` **失败必须删会话放锁**，成功则**不能**
-  多删（删了等于把刚入库的上传撤掉）；③ `_create_upload_session` 与 `_put_content`
-  被残留锁挡住时要**自愈**（token 强解后重试一次），解锁失败则报错必须点名
-  「40073 + 未完成的上传会话」，不能是笼统的「API 错误」。
-  这组判据的价值在于：会话不删 ⇒ 该路径**连小文件都传不上**，而用户点「重试」时
-  看到的将是锁冲突、不是最初真正的失败原因；
-- **`list_files` 的 `page` 从 0 起**（v4 文档 `page ≥ 0`）：传 1 在 offset 模式下
-  会跳过第一页 —— 这条用 `inspect.getsource` 钉住默认值。
+| 脚本 | 风格 | 跑法 |
+| --- | --- | --- |
+| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带 `main()` 与通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架 |
+| `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
 
-为什么不做成接口级断言：跑真实网盘要在自己账号里传几十 MB 文件、要造 413 还得
-先改 nginx。所以这里用假的 `requests` 与假的 `Response`，逐字段断言**客户端
-发出去的东西**（分片顺序、片长、XML 里的 PartNumber/ETag、回调 URL、重试次数、
-`DELETE /file/lock` 的 body）。
-
-> ⚠️ 写「重试」这类测试时有个坑：会把 `sp.requests` 换成替身，**替身一旦生效，
-> `sp.requests.exceptions.SSLError` 就取不到了**（`AttributeError`）。
-> 要在 patch **之前**先把异常类存进局部变量。
-
-⚠️ 本文件是**独立脚本**（自带 `main()` 与通过/失败计数），不是 pytest ——
-所以它能 `python tests/upload_chunked_test.py` 直接跑、不需要测试框架；
-而 `auth_guard_test.py` 是 pytest 风格（`def test_*` + `assert`），**没有 `main()`** ——
-对它用 `python tests/auth_guard_test.py` 会**静默通过、一条断言都不跑**（模块导入成功、
-没人调函数），必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q`
-（2026-10-08 实测 `2 passed`）。
+🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
+（模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。
 
 > 🚨 **pytest 不在项目 venv 的依赖里，需要先装**：
 > `bin/python -m pip install pytest`。实测记录：**项目 venv 与系统 `python3` 都没有 pytest**
@@ -301,9 +272,14 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > 「实测本机 pytest 9.0.2」已经不成立了。
 > **别把「跑不起来」和「静默空跑」混为一谈**：报 `No module named pytest` 是**环境缺依赖**，
 > 跑出 `2 passed in 0.95s` 才是真的跑过了；`pytest not found` 更容易被误读成「守卫已挂」。
-> 其余三个测试（`smoke_test` / `e2e_test` / `upload_chunked_test`）都不需要 pytest。
-⚠️ 记录请求体时记得**浅拷贝**：重试是在同一个 dict 上就地加字段的，
-存引用会让「首次不带 entity_type」这条断言永远假绿（已踩）。
+> 其余两个测试（`smoke_test` / `e2e_test`）都不需要 pytest。
+
+> 🚨 **想给云盘侧补离线单测时，抄下面这条已被验证的做法**（原
+> `upload_chunked_test.py` 用的就是它，2026-10-08 随 Cloudreve 移除一并删除）：
+> 不跑真实网盘（要自己账号传几十 MB、要造 413 还得先改 nginx），而是把
+> `sp.requests` 换成替身 + 假的 `Response`，逐字段断言**客户端发出去的东西**。
+> ⚠️ 其中有个坑：替身一旦生效，`sp.requests.exceptions.SSLError` 就取不到了
+> （`AttributeError`）—— 要在 patch **之前**先把异常类存进局部变量。
 
 ---
 
@@ -322,4 +298,4 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | 加了新接口 | 按现有分组追加断言，保持"分组标题 + `check()`"的写法 |
 | 断言失败定位 | 脚本会打印期望/实际值；先用 `curl` 复现该请求 |
 | 改默认端口 | 传参 `python tests/smoke_test.py http://127.0.0.1:8888` |
-| 改 Cloudreve 上传 / 分片逻辑 | `python tests/upload_chunked_test.py`（离线，秒级） |
+| 改 WebDAV 适配器（PROPFIND 解析 / MOVE / MKCOL） | 🚨 **当前无离线单测**，只有 e2e 间接覆盖 —— 值得补一个（做法见上节），别指望回归能挡住 |
