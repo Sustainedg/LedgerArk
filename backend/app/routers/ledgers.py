@@ -153,6 +153,18 @@ def create_ledger(
     )
     session.add(member)
     session.flush()
+
+    from ..repositories.repos import Repositories
+    from ..services.seed import seed_reference_data
+    from ..services.journaling import rebuild_journal
+    from ..modules.personal.services.seed import seed_personal_reference_data
+
+    repos = Repositories(session, user_id=current_user.id, ledger_id=ledger.id)
+    seed_reference_data(repos)
+    seed_personal_reference_data(repos)
+    rebuild_journal(repos)
+    session.flush()
+
     return {"ledger": _ledger_dict(ledger, "owner")}
 
 

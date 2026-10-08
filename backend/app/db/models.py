@@ -106,6 +106,27 @@ recurring_tags = Table(
     ),
 )
 
+#: 电子衣柜：衣物 ↔ 衣柜标签（秋装 / 冬装 / 夏装 …）。
+#:
+#: ⚠️ 引用的是 ``wardrobe_tags`` 而**不是**核心 ``tags`` —— 衣柜标签与记账
+#: 「标签」是两套互不相干的目录，混用一张表就等于把衣柜数据并进了账务口径。
+wardrobe_item_tags = Table(
+    "wardrobe_item_tags",
+    Base.metadata,
+    Column(
+        "wardrobe_id",
+        String(32),
+        ForeignKey("wardrobe_items.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "tag_id",
+        String(32),
+        ForeignKey("wardrobe_tags.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
 
 # ------------------------------------------------------------------
 # 用户
@@ -414,8 +435,8 @@ class Currency(Base):
     #: （所以老库不用迁），PostgreSQL 会直接报 overflow，靠
     #: ``db/engine.py::sync_schema`` 的列宽对齐补齐。
     code: Mapped[str] = mapped_column(String(24), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), nullable=False, index=True)
+    ledger_id: Mapped[str] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=False, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     symbol: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     #: 基准价（货币 = 汇率 / 证券 = 最新单价），缩放 1e6
@@ -856,8 +877,8 @@ class PeriodClosing(TimestampMixin, Base):
 
     #: 会计期间，``YYYY-MM``（自然月）。主键即期间，天然去重
     period: Mapped[str] = mapped_column(String(7), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), nullable=False, index=True)
+    ledger_id: Mapped[str] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=False, primary_key=True, index=True)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
@@ -1057,4 +1078,89 @@ class Attachment(TimestampMixin, Base):
     __table_args__ = (
         #: 按「业务实体 + 是否删除」查附件是最频繁的查询
         Index("ix_attachments_ref", "ref_type", "ref_id"),
+    )
+
+
+# ------------------------------------------------------------------
+# 电子衣柜（wardrobe 模块）
+# ------------------------------------------------------------------
+#: 🚨 **这一组表刻意与账本数据完全脱钩**：
+#: 不引用 ``accounts`` / ``transactions`` / ``journal_*`` 中的任何一张表，
+#: 也没有任何外键指回它们。衣柜的衣物、标签、穿着记录与「钱怎么记的」
+#: 是两套独立事实 —— 用户把衣柜模块整个关掉、或干脆不用它，
+#: 账本的口径（余额 / 净资产 / 试算平衡）一分钱都不会变。
+#:
+#: 它保留 ``user_id`` / ``ledger_id`` 两列**只为复用 ``BaseRepository.scope()``
+#: 那套行级隔离**（多用户下各看各的衣柜），并不代表衣柜挂在某个账本的账务口径下。
+#: ``ledger_id`` 允许为 NULL（老库 / 未迁移用户），此时回退按 ``user_id`` 隔离。
+class WardrobeTag(TimestampMixin, Base):
+    """衣柜标签（秋装 / 冬装 / 夏装 …；用户可自建）。
+
+    **与核心 ``tags`` 表无关** —— 那是记账流水 / 交易对象用的标签目录，
+    这里的是衣柜自己的季节 / 场合分类。两张表、两套 CRUD，互不引用。
+
+    删除是**硬删**（与核心 ``Tag`` 一致）：标签不是一个可恢复的实体，
+    留一行隐形记录只会让标签选择器多出一个已删的项。删标签时服务层会
+    显式清掉 ``wardrobe_item_tags`` 里的关联行（关联表不依赖数据库级联）。
+    """
+
+    __tablename__ = "wardrobe_tags"
+
+    id: Mapped[str] = StrId("wt_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 标签色（展示用，前端渲染成一枚小圆点 / 徽章）
+    color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
+    #: 排序权重（小的在前）；默认季节标签按 夏 → 秋 → 冬 排
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class WardrobeItem(TimestampMixin, Base):
+    """一件衣物（衣服 / 裤子 / 鞋子）。
+
+    类别只用 ``category`` 一列（``clothes`` / ``pants`` / ``shoes``），
+    取值白名单在 ``modules/wardrobe/domain/catalog.py`` —— 与核心层
+    「类型不做枚举强校验、业务类型硬编码在模块里」是同一条设计（见
+    ``docs/架构/模块化架构.md`` §四）。
+
+    图片不进本表：衣物照片走**既有附件机制**（``ref_type="wardrobe"``），
+    由 ``services/attachments.py`` 按 ``storage.engine`` 落到云存储默认路径下的
+    ``电子衣柜/`` 子目录（映射见 ``services/storage_providers.REF_TYPE_FOLDERS``）。
+    """
+
+    __tablename__ = "wardrobe_items"
+
+    id: Mapped[str] = StrId("wr_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+
+    # ── 基本属性 ──
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    #: clothes=衣服 | pants=裤子 | shoes=鞋子（白名单在模块 domain 层）
+    category: Mapped[str] = mapped_column(String(16), nullable=False, default="clothes", index=True)
+    color: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    brand: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    size: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    #: in_use=在穿 | idle=闲置 | retired=已淘汰
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="in_use", index=True)
+    #: 入手日期（可空）
+    acquired_at: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    #: 入手价（最小单位整数）。**纯衣柜属性，不生成任何流水、不进账本口径** ——
+    #: 想把它记成一笔支出，用户得自己去流水页记，两件事不联动。
+    price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    # ── 软删除 ──
+    #: NULL = 正常；非 NULL = 已删除。``WardrobeItemRepository.scope()`` 默认过滤。
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
+
+    tags: Mapped[list[WardrobeTag]] = relationship(
+        secondary=wardrobe_item_tags, lazy="selectin"
+    )
+
+    __table_args__ = (
+        Index("ix_wardrobe_items_user_category", "user_id", "category"),
     )

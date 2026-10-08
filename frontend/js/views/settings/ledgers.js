@@ -11,10 +11,18 @@ import { $, escapeHtml } from '../../core/dom.js';
 import { openModal, closeModal } from '../../core/modal.js';
 import { toast, handleError } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
-import { LEDGERS, setLEDGERS } from '../../core/store.js';
+import { LEDGERS, setLEDGERS, DB } from '../../core/store.js';
 
 const ROLE_LABELS = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' };
 const ROLE_OPTIONS = ['read', 'write', 'admin'];
+
+function currencyOptions(selected) {
+  const curs = (DB?.currencies || []).filter(c => !c.kind || c.kind === 'currency');
+  if (curs.length) {
+    return curs.map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${escapeHtml(c.name)} (${c.code})</option>`).join('');
+  }
+  return `<option value="CNY" ${selected === 'CNY' ? 'selected' : ''}>人民币 (CNY)</option>`;
+}
 
 async function refreshLedgers() {
   try {
@@ -77,7 +85,7 @@ function openCreateModal(body) {
       </div>
       <div class="form-group">
         <label>本位币</label>
-        <input type="text" id="led-currency" class="input" value="CNY" maxlength="24">
+        <select id="led-currency" class="select">${currencyOptions('CNY')}</select>
       </div>
       <div class="form-group">
         <label>说明</label>
@@ -119,7 +127,7 @@ function openEditModal(body, led) {
       </div>
       <div class="form-group">
         <label>本位币</label>
-        <input type="text" id="led-currency" class="input" value="${escapeHtml(led.baseCurrency || 'CNY')}" maxlength="24">
+        <select id="led-currency" class="select">${currencyOptions(led.baseCurrency || 'CNY')}</select>
       </div>
       <div class="form-group">
         <label>说明</label>
