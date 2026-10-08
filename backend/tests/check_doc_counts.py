@@ -35,6 +35,23 @@
     它不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
     原 `docs/归档/**`（一次性快照）已于 2026-10-05 整层移除。
 
+🚨 **2026-10-08 新增第三类检查：`check_completeness()`（5 项）——「清单完整性」。**
+
+    上面 `CHECKS` 里每一条断言的都是「**一个数字**对不对」，于是它们**天然漏掉
+    「清单少了一行」**：2026-10-08 审计时本脚本 **255 项全绿**，而下面四处各缺一整块 ——
+    `repositories/README.md` 少4 个仓储、`db/README.md` 少 6 张表、
+    `routers/README.md` 文件清单少 3 个路由文件、`schemas/README.md` 少 24 个契约类。
+    **其中「仓储数 24」「28 张业务表」那两条计数断言当时照样通过** ——
+    数字确实没错，**只是清单没列**。这是「计数对 ≠ 文档对」最干净的一个例子。
+
+    所以补了 5 项**不看数字、只看「有没有被提到」**的检查：把代码里每个仓储类 /
+    数据表名 / 契约类 / 路由文件 / 功能模块目录逐个拿到对应 README 里整词搜一遍。
+    判据：**假装把某个文档删掉一行，脚本必须立刻变红** —— 已反向验证过
+    （删掉 `LedgerRepository` 那行 ⇒ 报「1 个仓储没登记」；恢复后258 项全绿）。
+
+    ⚠️ **清单完整性 ≠ 文档写对了**：它只保证「每个东西都被提到」，
+    不保证「这段说明与实现一致」。后者仍要靠人读。
+
 📌 **`docs/架构/前后端架构图.html`：条目曾于 2026-10-04 整体摘除，2026-10-05 已加回。**
 摘除不是因为它不重要，恰恰相反 —— **它是 `.html`，不在 `.md` 扫描范围内**，历史上抄过
 **12 处旧值且是最晚被发现的一处**（俗称「烂得最久」）。2026-10-04 该文件重排版式，
@@ -398,6 +415,80 @@ def truth_category_presets() -> int:
     if not m:
         raise ValueError("catalog.py 里找不到 CATEGORY_TREE")
     return len(re.findall(r"[\"']id[\"']\s*:", m.group(1)))
+
+
+# ----------------------------------------------------------------------
+# 🚨 2026-10-08 新增：**清单完整性**检查（与上面的计数检查是两种维度）
+#
+# 为什么必须单独一组：上面所有 `truth_*` 断言的都是「**一个数字**对不对」，
+# 于是它们天然漏掉「**清单少了一行**」这类漏项—— 2026-10-08 审计时脚本
+# 255 项全绿，而下面这四处清单各缺一整块：
+#   · `repositories/README.md` 少登记 4 个仓储（Ledger / LedgerMember /
+#     AssetItem / AssetCategory）—— 而「仓储数 24」那条断言**照样通过**
+#     （26 个 class − `TaggedRepository` − `Repositories` = 24，数字没错，
+#     **只是清单没列**）。这正是「计数对 ≠ 文档对」最干净的一个例子。
+#   · `db/README.md` 少 `ledgers` / `ledger_members` / `organizations` /
+#     `org_members` / `asset_categories` / `asset_items` 共 6 行
+#     —— 「28 张业务表」同样照样通过。
+#   · `routers/README.md` 文件清单少 `ledgers.py` / `assets.py` / `wardrobe.py`。
+#   · `schemas/README.md` 模型清单少多账本 / 待办 / 附件 / 定期 / 衣柜 / 资产
+#     共 24 个契约类。
+#
+# **判据**：把代码里的每个 `class` / `__tablename__` / router 文件逐个拿到对应
+# README 里整词搜一遍，**搜不到就报**。这一组不看数字，只看「有没有被提到」。
+# ----------------------------------------------------------------------
+def _missing(rel: str, names: list[str]) -> list[str]:
+    """返回 `names` 里在文档 `rel` 中一次都没被提到的那些（整词、反引号内）。"""
+    doc = read(rel)
+    out = []
+    for n in names:
+        if f"`{n}`" not in doc:
+            out.append(n)
+    return out
+
+
+def check_completeness() -> None:
+    """清单完整性：**代码里定义了、文档一次都没提**的名字逐个报出。"""
+
+    # ---- ① 具体仓储类 → repositories/README.md 的仓储表 ----
+    # 口径与 `truth_repositories` 一致：全部 class 减去中间基类与聚合门面。
+    repo_classes = [c for c in re.findall(r"^class (\w+)", read("backend/app/repositories/repos.py"), re.M)
+                     if c not in {"TaggedRepository", "Repositories"}]
+    miss = _missing("backend/app/repositories/README.md", repo_classes)
+    check("仓储清单完整性（repositories/README.md）", not miss,
+          f"{len(miss)} 个仓储没登记：{'、'.join(miss)}")
+
+    # ---- ② 数据表 → db/README.md 的数据表段 ----
+    models_src = read("backend/app/db/models.py")
+    tables = re.findall(r'^\s+__tablename__ = "([a-z_]+)"', models_src, re.M)
+    tables += re.findall(r"^([a-z_]+) = Table\(", models_src, re.M)
+    miss = _missing("backend/app/db/README.md", tables)
+    check("数据表清单完整性（db/README.md）", not miss,
+          f"{len(miss)} 张表没登记：{'、'.join(miss)}")
+
+    # ---- ③ 契约模型类 → schemas/README.md 的模型清单 ----
+    # 只查「不以 _ 开头、也不是基类/别名」的模型类；基类另有一节专表。
+    contract_classes = [c for c in re.findall(r"^class (\w+)", read("backend/app/schemas/contracts.py"), re.M)
+                        if not c.startswith("_") and c not in {"CamelModel", "PatchModel"}]
+    miss = _missing("backend/app/schemas/README.md", contract_classes)
+    check("契约清单完整性（schemas/README.md）", not miss,
+          f"{len(miss)} 个契约没登记：{'、'.join(miss)}")
+
+    # ---- ④ 路由模块文件 → routers/README.md 的文件清单 ----
+    routers_dir = ROOT / "backend/app/routers"
+    router_files = sorted(p.name for p in routers_dir.glob("*.py")
+                          if p.name not in {"__init__.py", "README.md"})
+    miss = _missing("backend/app/routers/README.md", router_files)
+    check("路由文件清单完整性（routers/README.md）", not miss,
+          f"{len(miss)} 个路由文件没登记：{'、'.join(miss)}")
+
+    # ---- ⑤ 功能模块目录 → docs/模块/README.md 的模块索引 ----
+    mod_dir = ROOT / "backend/app/modules"
+    modules = sorted(p.name for p in mod_dir.iterdir()
+                     if p.is_dir() and not p.name.startswith("__"))
+    miss = _missing("docs/模块/README.md", modules)
+    check("功能模块清单完整性（docs/模块/README.md）", not miss,
+          f"{len(miss)} 个模块没登记：{'、'.join(miss)}")
 
 
 # ----------------------------------------------------------------------
@@ -1105,6 +1196,7 @@ def main() -> None:
                   f"文档写 {declared}，期望 {expected}")
 
     check_forbidden()
+    check_completeness()
 
     if not args.no_api:
         check_openapi()

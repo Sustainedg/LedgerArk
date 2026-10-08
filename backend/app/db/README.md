@@ -33,6 +33,10 @@
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
 | `users` | `User` | 多用户账号：`username`（唯一）、`password_hash`、`display_name`、`is_admin`。**多用户隔离的根** —— per-user 表都挂 `user_id` 外键指向它 |
+| `ledgers` | `Ledger` | **账本 = 数据隔离的边界单位**，一套独立的科目树 / 流水 / 凭证 / 设置。`kind`（**`personal` / `team` / `enterprise`**，语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL，`team`/`enterprise` ⇒ `org_id` 必填）、`owner_user_id`、`org_id`、`base_currency`、`icon`、`is_archived`。⚠️ **主键 `id` 前缀 `led_`**。它与其他所有表是**反的关系** —— 别表按 `ledger_id` 挂它，是它定义了隔离边界。设计见 [多账本与企业级用户体系设计.md](../../../docs/多账本与企业级用户体系设计.md) |
+| `ledger_members` | `LedgerMember` | 账本成员授权行（把账本分享给别人）：`ledger_id` + `user_id` + `role`（**`owner` / `admin` / `write` / `read`** 从高到低）。⚠️ **跨边界的表** —— 按 `ledger_id` 或 `user_id` 单独过滤都会漏掉「别人分享给我的」那半条数据，故两个仓储都不自动 scope |
+| `organizations` | `Organization` | 企业组织（**为多租户预留**）。第一期**没有路由读它**，personal 账本的 `org_id` 恒为 NULL |
+| `org_members` | `OrgMember` | 组织成员与组织角色（同上，预留） |
 | `settings` | `Setting` | **per-user 设置行**（按 `user_id` 定位，无则建默认行）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、**收益率口径**（`return_method`，默认 `cumulative`）、**涨跌颜色**（`gain_color`，`green` 绿涨红跌 / `red` 红涨绿跌，默认 `green`）、主题、强调色、壁纸 |
 | `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`code`（**标的代码**，`String(24)`，允许 `SH.600519` 这类带点号 / 后缀的写法，与 `schemas.contracts.CurrencyCode` 的 24 必须一致）、`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`（现金）或 **`instrument_kinds` 表里的一个代码**，不再是写死的枚举） |
 | `instrument_kinds` | `InstrumentKind` | **「标的类型」目录**（设置页可增删改）：`code` 是**人类可读主键**（`bond`/`fund`/`stock`/`future`…，不走 `StrId` —— 它要落到 `currencies.kind` 与 `transactions.kind` 上，随机串两处都读不懂）、`name`、`unit`（**数量单位**：股 / 份 / 张 / 手，只用在措辞上 —— 凭证摘要「买入 1000 股 贵州茅台」；空串 = 不提单位。**放在目录里而不是写死在代码里**：类型是用户可增删改的，写死一份映射会让新建类型永远没有单位）、`sort`。现金 `currency` **不在这张表里**（结构性常量）。改 `code` 等于让引用它的标的失去类型，故 PATCH 不收 `code` |
@@ -54,7 +58,9 @@
 | `attachments` | `Attachment` | 附件**元数据**（13 列，🚨 **不存文件内容** —— 附件字节走存储引擎，本表只存元数据；上传经后端中转按 `storage.engine` 分派，见 `services/attachments.py`）：`file_key`（**后端生成** —— `StorageProvider.store()` 的返回值：`local` 是 `att_` 随机名、Cloudreve 是 `cloudreve://my/...` URI、WebDAV 是相对路径）、`provider`（记录**这一条当初**用了哪个存储引擎 —— 与 `config.yaml` 的 `storage.engine`（决定**新上传**走哪个）可以不同，**这是切了存储商后老附件仍能打开的关键**）、`file_name` / `mime_type` / `size_bytes`（元数据三元组）、`ref_type` + `ref_id`（**多态关联**，不建外键，存在性校验由服务层按 `ref_type` 分派）、`deleted_at`（**软删除**；网盘物理文件的清理第一期不实现）、`tenant_id`（预留企业多租户，**第一期恒为 NULL 且不建外键** —— `tenant` 表还不存在，建了会让个人版 `create_all` 失败） |
 | `wardrobe_tags` | `WardrobeTag` | **衣柜季节标签**（秋装 / 冬装 / 夏装，设置页可增删改）：`name`、`color`、`sort`。🚨 **与账本完全脱钩** —— 它不进 `/api/tags`（那是账本标签），删账本也不删它 |
 | `wardrobe_items` | `WardrobeItem` | 衣物：`name`、`category`（`clothes` 衣服 / `pants` 裤子 / `shoes` 鞋子，**契约层 `Literal` 拒野值 ⇒ 422**）、`status`（`in_use` 在穿 / `idle` 闲置 / `retired` 已淘汰）、`color` / `brand` / `size`、`acquired_at`（入手日期）、`price_minor`（**入手价，最小单位整数 —— 只记录，不生成任何流水**）、`note`；`deleted_at`（**软删除**）。照片走 `attachments`（`ref_type='wardrobe'`）。🚨 **不是资产**：不参与余额 / 净资产 / 试算平衡 |
-| `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` / `wardrobe_item_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护；`wardrobe_item_tags` 随电子衣柜模块落地（衣物 ↔ 季节标签，**与账本标签无关**） |
+| `asset_categories` | `AssetCategory` | 资产分类（房产 / 汽车 / 数码…，**用户可自建**，故是真表而非枚举）：`name`（同用户下唯一，重名 400）、`icon`、`color`、`sort`。**与 `instrument_kinds` 同一个思路** —— 把「可增删的目录」从代码里的 `Literal` 挪进表里 |
+| `asset_items` | `AssetItem` | 家当登记：`name`、**`category_id`（单值外键 → `asset_categories`，一件资产只属于一个分类）**、`status`（`in_use` 在用 / `idle` 闲置 / **`disposed` 已处置** —— 与衣柜的 `retired` 刻意不同：衣柜是「淘汰」，资产是「卖掉/报废」）、`acquired_at`、`price_minor`（**购入价，最小单位整数 —— 只记录，不生成任何流水**）、`location`、`identifier`、`note`；`deleted_at`（**软删除**）。🚨 **与账本完全脱钩、不是账务资产**：不参与余额 / 净资产 / 试算平衡。照片走 `attachments`（`ref_type='assets'`）|
+| `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` / `wardrobe_item_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护；`wardrobe_item_tags` 随电子衣柜模块落地（衣物 ↔ 季节标签，**与账本标签无关**）。⚠️ **资产管理不走关联表** —— `asset_items.category_id` 是单值外键（一件资产只属于一个分类），这是它与衣柜唯一的形状差异 |
 
 ---
 

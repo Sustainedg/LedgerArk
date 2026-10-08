@@ -293,7 +293,15 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 而 `auth_guard_test.py` 是 pytest 风格（`def test_*` + `assert`），**没有 `main()`** ——
 对它用 `python tests/auth_guard_test.py` 会**静默通过、一条断言都不跑**（模块导入成功、
 没人调函数），必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q`
-（实测本机 pytest 9.0.2，`2 passed`）。
+（2026-10-08 实测 `2 passed`）。
+
+> 🚨 **pytest 不在项目 venv 的依赖里，需要先装**：
+> `bin/python -m pip install pytest`。实测记录：**项目 venv 与系统 `python3` 都没有 pytest**
+> （`No module named pytest`），`which pytest` 也是空的 —— 而文档上一版写的
+> 「实测本机 pytest 9.0.2」已经不成立了。
+> **别把「跑不起来」和「静默空跑」混为一谈**：报 `No module named pytest` 是**环境缺依赖**，
+> 跑出 `2 passed in 0.95s` 才是真的跑过了；`pytest not found` 更容易被误读成「守卫已挂」。
+> 其余三个测试（`smoke_test` / `e2e_test` / `upload_chunked_test`）都不需要 pytest。
 ⚠️ 记录请求体时记得**浅拷贝**：重试是在同一个 dict 上就地加字段的，
 存引用会让「首次不带 entity_type」这条断言永远假绿（已踩）。
 

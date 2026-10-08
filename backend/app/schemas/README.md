@@ -55,12 +55,21 @@
 | `InstrumentKindCode` | 1–16 字符；**刻意不是 `Literal`** —— 合法值由 `instrument_kinds` 目录（用户可在设置页增删改）决定，写死枚举会让「自己新建的类型」一选就 422。真正的校验在 `ledger._assert_known_kind()` |
 | `CostMethod`（`wavg` / `fifo`） | 持仓成本结转方法；合法值由 `domain/cost_basis.METHODS` 定义，加方法时两处一起改 |
 | `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |
+| 待办规则的三套参数 | **`params` 收 `dict[str, Any]`、不直接用这三个类** —— 它们是**服务层**按 `conditionType` 分派后做校验的（分派表 `_RULE_PARAMS_SCHEMAS`）。`ThresholdParamsSchema`（`accountId` + `operator`（`lt`/`gt`/`lte`/`gte`）+ `thresholdMinor` + `currency`）、`FrequencyParamsSchema`（`category` / `txType` 可选 + `window`（`week`/`month`/`quarter`/`year`）+ `metric`（`count`/`amount`）+ `operator`（**只有 `gt`/`gte`**）+ `threshold`）、`ScheduleParamsSchema`（`sourceType`（`installment`/`recurring`/`closing`）+ `leadDays` + `overdueOnly`）。⚠️ 判别符是 **`conditionType` 而不是 `type`** —— 契约层用 `Literal` 钉死三选一，服务层再按它选校验器 |
+| `TodoPriority` | `Literal[1, 2, 3]`（1 紧急 / 2 普通 / 3 低）—— 与 `db.models.Todo.priority` 同一套值 |
+| `TodoRefType` | `account` / `category` / `installment` / `recurring` / `closing` / **`none`**。跳转目标的类型判别符，**多态关联不建外键** |
+| `LedgerKind` | `personal` / `team` / `enterprise`。语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL；`team` / `enterprise` ⇒ `org_id` 必填 |
+| `LedgerMemberRole` | `owner` / `admin` / `write` / `read`（**从高到低**，成员权限判据） |
+| `WardrobeCategory` | `clothes` / `pants` / `shoes`。⚠️ **这里刻意保留 `Literal`**（与 `InstrumentKindCode` 的松绑取舍相反）：衣服/裤子/鞋子是**模块定义的固定三分类**，不是用户可增删的目录项 |
+| `WardrobeStatus` | `in_use` 在穿 / `idle` 闲置 / `retired` 已淘汰 |
+| `AssetStatus` | `in_use` 在用 / `idle` 闲置 / **`disposed` 已处置** —— ⚠️ 与 `WardrobeStatus` 的 `retired` **刻意用不同的词**：衣柜是「淘汰」，资产是「已处置」（卖掉/报废），语义不同 |
 
 ## 模型清单
 
 | 资源 | 新增 | 修改（PATCH） |
 | --- | --- | --- |
 | 认证 | `UserRegisterIn`（`username` / `password` + 可选 `displayName`；`username` 走 `^[A-Za-z0-9_-]+$`）、`UserLoginIn`（`username` / `password`） | `UserPatch`（`username` / `displayName` / `password` 均可选；改 `username` 会查重，重名 409） |
+| 用户管理（**仅管理员**，整组接口） | `UserCreateIn`（管理员建号：`username` / `password` / `displayName` / `isAdmin`） | `UserStatusPatch`（**只改 `isActive` 一个字段** —— 禁启用与改资料是两种操作，不该混在一个 PATCH 里） |
 | 账户 | `AccountIn`（含 `parentId` 科目树父指针、**可选 `nature` 五大会计要素**、**可选 `currencies` + `initialBalances`（多币种钱包，见下）**） | `AccountPatch`（同上；`nature` 缺省不动，改了会连带改挂到新性质的根科目下；`currencies` 表示**最终的币种集合**，服务端做差量） |
 | 分组 | `GroupIn` | `GroupPatch` |
 | 标签 | `TagIn` | `TagPatch` |
@@ -70,7 +79,14 @@
 | 流水 | `TransactionIn`（含 `rate`、`toAmount`、`instrument`、`instrumentKind`、`instrumentName`） | `TransactionPatch` |
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
-| 分期 | `InstallmentIn` | `InstallmentPatch` |
+| 分期 | `InstallmentIn`、**`PayPeriodIn`**（**记一期 / 计提一期共用同一个契约** —— 只有一个 `period` 字段：要记第几期。⚠️ **不要**在它里面找金额 / 日期，金额与日期来自 `InstallmentIn` 那一侧的计划数据） | `InstallmentPatch` |
+| 定期交易（可关停） | `RecurringIn`（`txType` 三选一 + `amountMinor` + `interval`（多出 `weekly` / `yearly`）+ `nextDate` + **`periods`（0 = 无限期）**） | `RecurringPatch` |
+| 待办任务（可关停） | `TodoCreate`（`title` / `priority`（1 紧急 / 2 普通 / 3 低）/ `note` / `dueDate` / **`remindAt`（精确到分钟，到期判定的唯一依据）** / `remindEarlyMinutes`（0–30 天，0 = 准点）/ `refType` + `refId`（**多态跳转目标，不建外键**）） | `TodoPatch`（同字段全可选） |
+| 待办规则（可关停） | `TodoRuleCreate`（`name` + **`conditionType` 三选一判别符** + `params` 原始 dict）、**`TaskTemplateSchema`**（派生任务模板：`title` 占位符模板 + `priority`） | `TodoRulePatch` |
+| 附件 / 对象存储 | `AttachmentBindIn`（`fileKey` + `fileName` / `mimeType` / `sizeBytes` + `refType` + `refId`）、`StorageConfigIn`（写 `config.yaml`：`engine` + 各厂商凭据。⚠️ **当前进程不换引擎**，只写配置）、`StorageTestIn`（连通性测试：**不写配置、不传文件**） | — |
+| 多账本（**核心常驻**） | `LedgerCreateIn`（`name` / **`kind`（`personal` / `team` / `enterprise`，服务层校验语义约束）** / `baseCurrency` / `description` / `icon`）、`LedgerMemberAdd`（**按 `username` 加人**，不是 user_id —— 前端只有用户名） | `LedgerPatch`（只 `name` / `description` / `icon` / `isArchived` —— ⚠️ **不收 `baseCurrency`**：账本已有流水后换本位币会让历史分录的汇率失去意义）、`LedgerMemberPatch`（**只 `role` 一个字段**：`owner` / `admin` / `write` / `read`） |
+| 电子衣柜（可关停） | `WardrobeItemIn`（`category` **Literal 三选一** `clothes`/`pants`/`shoes` / `status` / `acquiredAt` / `price` / `tagIds`（**衣柜标签**，不是记账标签））、`WardrobeTagIn`（`name` / `color` / `sort`） | `WardrobeItemPatch`、`WardrobeTagPatch` |
+| 资产管理（可关停） | `AssetCategoryIn`（`name` / `icon` / `color` / `sort` —— **分类是可自建的真表**，同用户下重名 400）、`AssetItemIn`（**`categoryId` 必填** —— 服务层校验它属于当前作用域；另有 `status`（`in_use` / `idle` / **`disposed` 已处置**，与衣柜的 `retired` 刻意不同）/ `acquiredAt` / `price` / `location` / `identifier`） | `AssetCategoryPatch`、`AssetItemPatch` |
 | 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`、`costMethod`、`returnMethod`、`gainColor`） |
 | 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |

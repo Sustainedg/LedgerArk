@@ -45,6 +45,9 @@
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 | `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：直传凭证 / 元数据登记 / 预览 302 / 软删除 + **Cloudreve 文件浏览器** 5 条 drive 端点 + 存储配置与连通性测试。🚨 **文件流绝不经过本路由** —— 核心三接口是「后端签发上传指令 → 前端直传网盘 → 后端登记元数据」；`view` 走 302 重定向到网盘，前端拿不到文件内容。**核心路由**、**不可关停**） |
 | `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
+| `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**：衣物 5 条 + 季节标签 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
+| `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 5 条 + 分类 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）。服务层在 `modules/assets/services/`） |
+| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/多账本与企业级用户体系设计.md`](../../../docs/多账本与企业级用户体系设计.md) |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -636,6 +639,81 @@
 > （`module_runtime.snapshot()`），不是配置里写的值。这里曾经读配置快照，
 > 结果「接口 404 了、菜单还在」——**一次 e2e 才把它抓出来**。判据必须是
 > 「此刻到底挂没挂」，配置只回答「下次启动该怎样」。
+
+### wardrobe · 电子衣柜（可关停）
+
+> 5 条路径 / 10 个操作。模块细节见 [modules/wardrobe/README.md](../modules/wardrobe/README.md)
+> 与 [docs/模块/电子衣柜模块.md](../../../docs/模块/电子衣柜模块.md)。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/wardrobe` | 衣柜快照（衣物 + 标签 + 概览 + 枚举字典）—— **一次取全**，前端切标签不再重取 |
+| GET | `/api/wardrobe/items` | 衣物列表 |
+| GET | `/api/wardrobe/items/{id}` | 衣物详情 |
+| POST | `/api/wardrobe/items` | 新增衣物（201，`WardrobeItemIn`） |
+| PATCH | `/api/wardrobe/items/{id}` | 更新（`WardrobeItemPatch`） |
+| DELETE | `/api/wardrobe/items/{id}` | 删除衣物（**软删除**，进 `deleted_at`） |
+| GET | `/api/wardrobe/tags` | 季节标签列表（每项带 `usageCount`） |
+| POST | `/api/wardrobe/tags` | 新增季节标签（201，`WardrobeTagIn`） |
+| PATCH | `/api/wardrobe/tags/{id}` | 更新（`WardrobeTagPatch`） |
+| DELETE | `/api/wardrobe/tags/{id}` | 删除标签（**先解除与衣物的关联，不删衣物**） |
+
+> 🚨 **与账本完全脱钩**：季节标签走 `/api/wardrobe/tags` 而**不是** `/api/tags` ——
+> 它不进账本标签表、删账本也不删它。`priceMinor`（入手价）**只记录、不生成任何流水** ⇒
+> 衣物**不是资产**，不参与余额 / 净资产 / 试算平衡。要把它记成一笔支出得自己去流水页记。
+
+### assets · 资产管理（可关停）
+
+> 5 条路径 / 10 个操作。模块细节见 [modules/assets/README.md](../modules/assets/README.md)
+> 与 [docs/模块/资产管理模块.md](../../../docs/模块/资产管理模块.md)。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/assets` | 资产快照（资产 + 分类 + 概览 + 枚举字典） |
+| GET | `/api/assets/items` | 资产列表 |
+| GET | `/api/assets/items/{id}` | 资产详情 |
+| POST | `/api/assets/items` | 新增资产（201，`AssetItemIn`） |
+| PATCH | `/api/assets/items/{id}` | 更新（`AssetItemPatch`） |
+| DELETE | `/api/assets/items/{id}` | 删除资产（**软删除**） |
+| GET | `/api/assets/categories` | 资产分类列表（每项带 `usageCount`） |
+| POST | `/api/assets/categories` | 新增分类（201，`AssetCategoryIn`） |
+| PATCH | `/api/assets/categories/{id}` | 更新（`AssetCategoryPatch`） |
+| DELETE | `/api/assets/categories/{id}` | 删除分类（**仍有资产在用则 400**） |
+
+> 与 `wardrobe` 刻意**同构**（同样的快照 + 列表 / 详情 / 增改删两族形状），但有两处不同：
+> ① **分类是可自定义的真表**（`asset_categories`）而非枚举 —— 与 `instrument_kinds` 同一个思路；
+> ② 分类走 `category_id` **单值外键**，一件资产只属于一个分类 ⇒ **不涉及关联表**，
+> 而衣柜的衣物 ↔ 季节标签是多值（`wardrobe_item_tags`）。
+>
+> 🚨 同样**与账本完全脱钩、不产生流水**：家当的增删改不影响余额 / 净资产。
+> 「把一件东西记成一笔支出」是流水页的事，两件事刻意不联动（同电子衣柜）。
+
+### ledgers · 多账本（核心常驻，不可关停）
+
+> 11 个操作。设计文档见 [`docs/多账本与企业级用户体系设计.md`](../../../docs/多账本与企业级用户体系设计.md)。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/ledgers` | 列出**我能访问的**账本（**拥有的 ∪ 被分享的**，判据唯一出口是 `LedgerRepository.list_for_user`） |
+| POST | `/api/ledgers` | 创建账本（201，`LedgerCreateIn`）。`kind` = `personal` / `team` / `enterprise`；**同时播种该账本的基础数据**（根科目 / 系统科目 / 标的类型目录） |
+| GET | `/api/ledgers/{id}` | 账本详情 |
+| PATCH | `/api/ledgers/{id}` | 修改（`LedgerPatch`。**不收 `baseCurrency`** —— 账本已有流水后换本位币会让历史分录的汇率失去意义） |
+| POST | `/api/ledgers/{id}/archive` | 归档账本 |
+| DELETE | `/api/ledgers/{id}` | 删除账本（**级联硬删**该账本全部数据）。⚠️ **不再连带清掉用户级设置** —— 那是 per-user 的，不属于任何账本 |
+| PUT | `/api/ledgers/default/{id}` | 切换**当前激活账本**（前端顶栏账本切换器调它） |
+| GET | `/api/ledgers/{id}/members` | 成员列表（**显示用户名**，不只给 user_id） |
+| POST | `/api/ledgers/{id}/members` | 添加成员（`LedgerMemberAdd`） |
+| PATCH | `/api/ledgers/{id}/members/{user_id}` | 修改成员角色（`LedgerMemberPatch`） |
+| DELETE | `/api/ledgers/{id}/members/{user_id}` | 移除成员 |
+
+> 🚨 **这一组是核心层、不可关停** —— 账本表**就是**所有 per-ledger 表的隔离边界载体
+> （`base.py` 的 `before_create` 事件同时注入 `user_id` + `ledger_id`）。
+> 也正因如此 `LedgerRepository` / `LedgerMemberRepository` 是本层**唯一两个
+> `user_scoped = False` 且 `ledger_scoped = False`** 的仓储：不能按边界字段过滤自己，
+> 查询一律由调用方手动传 `filters`。
+>
+> 路径参数是 `{ledger_id}`（不是 `{id}`）—— 与其余资源的 `{account_id}` / `{tx_id}`
+> 同口径，避免一个文件里出现两种 id 命名。
 
 ---
 

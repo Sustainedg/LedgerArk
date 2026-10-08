@@ -61,6 +61,10 @@
 | `AttachmentRepository` | `attachments` | 附件元数据：`scope()` **默认追加 `deleted_at IS NULL`**（软删除，与 `TransactionRepository` 同一模式）+ `list_by_ref(ref_type, ref_id)`（按业务实体查，自动叠加软删除与 `user_id` 作用域）。⚠️ `(ref_type, ref_id)` 是**多态关联、不建外键**，这里不做存在性校验 —— 那是服务层按 `ref_type` 分派到对应仓储的事 |
 | `WardrobeItemRepository` | `wardrobe_items` | 衣物：**覆写 `get()`** —— 软删除与作用域隔离必须在这一层一起管，否则 `get_or_404()` / `update()` / `delete()` 全走基类 `get()` 会**绕开 `scope()`**，读到已软删的行或别人的行（实测踩过）。另加 `tag_counts()`（每个季节标签挂了多少件，经 `self.scope()` 数）、`by_ids()`、`detach_tag(tag_id)`（删标签时把引用摘掉，**不删衣物**）| 
 | `WardrobeTagRepository` | `wardrobe_tags` | 季节标签（秋装 / 冬装 / 夏装）：`by_ids()`（批量取，经 `list()` 走 `scope()`）、`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）| 
+| `LedgerRepository` | `ledgers` | 账本（**多账本体系的隔离边界载体**）。⚠️ **本类与本层其余所有仓储都不同**：`user_scoped = False` 且 `ledger_scoped = False` —— 账本表**就是**隔离边界本身，不能按 `ledger_id` / `user_id` 过滤自己，查询一律由调用方**手动传 `filters`**。两个专用方法：`list_for_user(user_id)`（**拥有的 ∪ 被分享的**，两份 `select` 用 `.union()` 合并 —— 这是「我能打开哪些账本」的唯一判据）、`list_owned(user_id)`（只算 owner，不含被分享的，「我能创建/归档的」用这个） |
+| `LedgerMemberRepository` | `ledger_members` | 账本成员（把账本分享给别人的授权行，`user_id` + `ledger_id` + `role`）。同样 `user_scoped = False` / `ledger_scoped = False` —— 它是**跨越边界的表**，按任一边过滤都会漏掉「别人分享给我的」那半条数据 | 
+| `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_tags` 多值标签是两种形状。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
+| `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTagRepository` 同一形状 | 
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把

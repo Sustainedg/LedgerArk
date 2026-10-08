@@ -542,13 +542,14 @@
       <p style="margin:0 0 14px;font-size:13px;color:var(--muted)">注意最上面那层的例外身份：<strong>只有 <code>routers/</code> 允许同时认识「核心层」和「功能模块」</strong>。模块之间谁都不认识谁，模块也不认识自己以外的模块——那它们怎么协同？答案是<strong>全部在路由层碰头</strong>。</p>
       <div class="mstack">
         <div class="mlayer router-l">
-          <div class="mhead">接口层 <code>app/routers/</code> · 23 个路由模块 <span class="badge half">唯一的例外层</span></div>
+          <div class="mhead">接口层 <code>app/routers/</code> · 24 个路由模块 <span class="badge half">唯一的例外层</span></div>
           <div class="mdesc">它可以 import 任何一侧：既可以调核心层的服务，也可以调功能模块的领域/服务（<code>routers/ai_panel.py</code> 就是这样同时拿到 <code>modules/personal</code> 的统计能力和核心层的余额出口的）。另外 <code>main.py</code> 是<strong>组装根</strong>，同样不受层级约束——它本来就该同时知道所有层。</div>
           <div class="mods">
-            <span class="mod">meta</span><span class="mod">state</span><span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">taxonomy</span><span class="mod">journal</span><span class="mod">positions</span><span class="mod">fx_rates</span><span class="mod">reconciliations</span><span class="mod">database</span><span class="mod">modules</span><span class="mod">settings_stats</span><span class="mod">auth</span><span class="mod">users</span><span class="mod">attachments</span>
+            <span class="mod">meta</span><span class="mod">state</span><span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">taxonomy</span><span class="mod">journal</span><span class="mod">positions</span><span class="mod">fx_rates</span><span class="mod">reconciliations</span><span class="mod">database</span><span class="mod">modules</span><span class="mod">settings_stats</span><span class="mod">auth</span><span class="mod">users</span><span class="mod">attachments</span><span class="mod" style="border-color:#fca5a5;color:#b91c1c">ledgers</span>
             <span class="mod" style="border-color:#ddd6fe;color:#6d28d9">investment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">installment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">depreciation</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">recurring</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">todo</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">wardrobe</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">assets</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">ai_panel</span>
           </div>
-          <div class="mnote">↓ 只有它允许跨越这条线；线下方左右两侧互不相识 ↓</div>
+          <div class="mnote">↓ 只有它允许跨越这条线；线下方左右两侧互不相识 ↓<br>
+            🚨 <strong>标红的那一个（<code>ledgers</code>）是核心层、不在可关停清单里</strong> —— 账本表<strong>就是</strong>隔离边界本身，模块层那张「8 个可关停」是下面 ⑧ 个紫色模块里的。</div>
         </div>
 
         <div class="mlayer mod-l">
@@ -679,6 +680,7 @@
         </tbody>
       </table>
     </div>
+  </div>
   </section>
 
   <!-- 6 一次点击的旅程 -->
