@@ -545,15 +545,15 @@ CHECKS = [
     # 而脚本 193 项**全绿**。判据：**没被登记的事实等于没人管**。
     # ⚠️ 尺子用 `wc -l`，理由见 `truth_core_layer_lines` 的 docstring。
     # ------------------------------------------------------------------
-    ("核心六层合计行数", 17266, truth_core_layers_total,
+    ("核心六层合计行数", 17248, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
-    ("core/ 行数", 1493, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数", 1541, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2081, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 1994, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
     ("schemas/ 行数", 1227, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 8608, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 8629, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
     ("domain/ 行数（实测基线表）", 2328, lambda: truth_core_layer_lines("domain"),
@@ -568,7 +568,7 @@ CHECKS = [
     ("ledger.py 行数", 2026,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1262,
+    ("models.py 行数", 1269,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
     ("contracts.py 行数", 1047,

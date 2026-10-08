@@ -48,7 +48,12 @@ class DialectCapabilities:
     #: 是否支持 ``ALTER TABLE ... ALTER COLUMN ... TYPE ...``（就地改列宽 / 改类型）。
     #: SQLite **不支持**，而它恰好也不强制 VARCHAR 长度，所以「放宽标的代码列宽」
     #: 这件事在 SQLite 上是天然成立的；PostgreSQL 会严格拒绝超长值，
-    #: 必须靠 ``db/engine.py::sync_schema`` 的列宽对齐补上（见 ``LIGHT_WIDTHS``）。
+    #: 靠 Alembic 迁移里的 ``op.alter_column(...)`` 补上（PostgreSQL 走原生 ALTER）。
+    #:
+    #: ⚠️ 这个能力位**只用于展示与降级决策**（``describe()`` 会把它报给设置页），
+    #: 不再参与任何建表/改表动作 —— 那些已全部交给 Alembic。
+    #: Alembic 自己判断能否就地改：SQLite 上开 ``render_as_batch``，
+    #: 它会自动把 ``ALTER COLUMN`` 翻译成「建新表→拷数据→换名」。
     supports_alter_column_type: bool = False
     #: 单条 INSERT 允许的最大绑定参数个数，用于批量写入分片
     max_bind_params: int = 30000

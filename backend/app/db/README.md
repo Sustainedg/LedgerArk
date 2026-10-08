@@ -23,10 +23,16 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
-| `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、**`LIGHT_WIDTHS`**、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移（补列 + **列宽对齐** + 补索引）/ 健康检查 / **试连目标库** |
+| `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
+| `migrations.py` | `upgrade_to_head()`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章） |
 | `models.py` | **28 张业务表** + 5 张关联表（合计 `Base.metadata` 33 张） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
+
+> 🚨 **本层不再负责建表与 schema 迁移**。历史上这里有三张手工登记表
+> （`LIGHT_COLUMNS` / `LIGHT_WIDTHS` / `LIGHT_INDEXES`）与 `sync_schema()`，
+> 已在引入 Alembic 时删除 —— 它们无法表达删列 / 改列名，也没有版本号。
+> 改字段的流程见 `backend/alembic/README.md`。
 
 ### 数据表
 
@@ -104,11 +110,14 @@ db.engine            # 原生 Engine
 db.session()         # 新建会话（调用方负责关闭）
 db.transaction()     # with 上下文：正常提交 / 异常回滚
 db.dependency()      # FastAPI Depends 用生成器（实际由 core/deps.get_session 包装后使用）
-db.create_all()      # 建表（只建缺失的表，不改已存在的表）
-db.sync_schema()     # 轻量迁移：按 LIGHT_COLUMNS / LIGHT_WIDTHS / LIGHT_INDEXES 给老库补列、对齐列宽、补索引（幂等）
 db.health()          # 连通性 + 表清单
 db.describe()        # 连接串（已脱敏）+ 方言能力
 ```
+
+> 建表 / 升级结构**不在这个门面里** —— 由 `migrations.upgrade_to_head(db)`
+> 负责（`main.py` 的 lifespan 在启动时调用）。用 Alembic 的理由、以及
+> 「老库没有 `alembic_version` 时会自动 stamp 基线版本」的行为，
+> 见 `app/db/migrations.py` 的模块文档。
 
 > ⚠️ **请求级会话的提交时机不在 `dependency()` 里**：FastAPI 的 yield 依赖在响应
 > 发出之后才收尾，`dependency()` 里的 `commit()` 因此晚了一步。真正的提交由

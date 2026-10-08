@@ -18,6 +18,8 @@ from __future__ import annotations
 import importlib.util
 
 from ..core.config import Settings, write_driver
+from ..core.version import version_info
+from ..db.migrations import current_revision as db_current_revision
 from ..db.engine import probe_target, safe_url, sqlite_file_of
 from ..repositories.base import RepositoryError
 from .storage_providers import available_engines
@@ -149,6 +151,19 @@ def _resolve_driver(driver: str) -> dict:
     return next(entry for entry in DRIVERS if entry["id"] == key)
 
 
+def _schema_version(database) -> str:
+    """当前库的 Alembic 结构版本（``alembic_version`` 表里那一行）。
+
+    读不到时返回 ``""`` 而不是抛异常或编一个值：
+    设置页要展示的是信息，缺了不该让整个接口500 —— 那会让用户以为数据库坏了。
+    真正的迁移在 lifespan 里已经跑过了（读不到只说明这个库没有版本记录）。
+    """
+    try:
+        return db_current_revision(database.engine) or ""
+    except Exception:                                   # noqa: BLE001 —— 只读展示
+        return ""
+
+
 def snapshot(settings: Settings, database) -> dict:
     """数据库设定总览。
 
@@ -161,6 +176,12 @@ def snapshot(settings: Settings, database) -> dict:
     lock = live.env_lock
 
     return {
+        # ---- 系统信息（设置页「系统信息」卡片）----
+        # 刻意挂在 /api/db/info 上而不是新开一个接口：这个请求设置页**本来就会发**，
+        # 多加一个接口就多一次取数往返，而版本号是纯内存常量、零查询成本。
+        # 键名用 ``system`` 嵌套，避免把 version 这类顶层键混进数据库字段区。
+        "system": {**version_info(), "schemaVersion": _schema_version(database)},
+
         # ---- 与原 /api/db/info 同形（勿改）----
         "url": safe_url(database.url),
         "driver": running,

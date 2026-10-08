@@ -20,7 +20,7 @@ let uploadPanelCollapsed = false;
 let uploadPanelClosed = false;
 
 /* ------------------------------------------------------------
- * 存储引擎信息（`DBINFO.storage`）本来只由「设置 → 存储与数据」标签取回。
+ * 存储引擎信息（`DBINFO.storage`）本来只由「设置 → 系统设置」标签取回。
  * 但云存储视图**可以直接进来**（菜单点击、刷新后地址栏停在 #/clouddrive、
  * 收藏夹子链接），这时设置页从没打开过、`DBINFO` 还是 null ——
  * `isCloudreveEnabled()` 的 `(DBINFO && DBINFO.storage) || {}` 会得到空对象，
@@ -122,7 +122,7 @@ export function renderClouddrive(view) {
   const engine = st.engine || 'local';
   if (engine !== 'cloudreve' && engine !== 'webdav') {
     const hint = engine === 'local'
-      ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 存储与数据」配置 Cloudreve 或 WebDAV 并切换引擎。'
+      ? '当前使用本地存储，无云盘管理页。如需云盘管理，请在「设置 → 系统设置」配置 Cloudreve 或 WebDAV 并切换引擎。'
       : `云盘管理页不支持当前引擎：${engine}。`;
     view.innerHTML = `
       <div class="card">

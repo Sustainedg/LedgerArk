@@ -9,6 +9,9 @@ python-multipart>=0.0.12
 
 # ---- ORM 与数据库驱动 ----
 sqlalchemy>=2.0
+# 数据库版本控制（Alembic）。启动时由 app/db/migrations.py 自动 upgrade head，
+# 用户不需要手动执行任何命令；backend/alembic/ 与 alembic.ini 必须跟着代码一起发布。
+alembic>=1.13
 
 # ---- 校验与配置 ----
 pydantic>=2.9

@@ -36,7 +36,7 @@
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
-| `database.py` | `router` | `/api/db` · database（**设置 · 存储与数据**：切换驱动 / 试连 / 清除账本数据） |
+| `database.py` | `router` | `/api/db` · database（**设置 · 系统设置**：切换驱动 / 试连 / 清除账本数据） |
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
@@ -588,13 +588,14 @@
 
 ### database · 数据库设定
 
-对应前端「设置 · 存储与数据」标签（合并了原来的「数据库」与「数据管理」两页）。
+对应前端「设置 · 系统设置」标签（合并了原来的「数据库」与「数据管理」两页）。
 四个接口，其中两个是**不可逆 / 需重启**的敏感操作，所以都走了单独的确认闸，
 别把它们当普通 CRUD 看。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/db/info` | 数据库总览：**老字段**（`url`/`driver`/`backend`/`capabilities`，存储与数据标签在用）+ `running`/`configured`/`restartRequired`/`configPath`/`configWritable`/`envLock`/`envLockHint`/`pool`/`options[]` |
+| GET | `/api/db/info` | 数据库总览：**老字段**（`url`/`driver`/`backend`/`capabilities`，系统设置标签在用）+ `running`/`configured`/`restartRequired`/`configPath`/`configWritable`/`envLock`/`envLockHint`/`pool`/`options[]`/`storage[]`+ **`system`（系统信息：`version`/`label`/`api`/`orm`/`schemaVersion`）**。
+  `system` 挂在同一个接口上而不是新开一个：设置页本来就会发这个请求，多一个接口就多一次往返，而版本号是纯内存常量。**版本号真相源 = `app/core/version.py`**，发版本只改那里 |
 | PUT | `/api/db/driver` | 切换驱动（`DatabaseSwitchIn`）。**只写配置文件，当前进程不换库** —— 响应里 `configured` 变、`running` 不变，`restartRequired=true` 就是前端弹「需要重启」的根据 |
 | POST | `/api/db/test` | 试连目标库（`DatabaseSwitchIn`），**不改任何数据、不建表**。连不上也返回 200 + `ok:false` + `error`，否则页面只会看到「加载失败」 |
 | POST | `/api/db/purge` | ⚠️ **清除账本数据**（`DatabasePurgeIn`，必须 `confirm=true`，否则 400）。比 `/api/state/clear` 更彻底：连币种 / 分组 / 标签 / 对象 / 汇率中间价一起清，只重建默认目录 + 系统科目 |

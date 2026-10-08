@@ -1,7 +1,7 @@
 /* ============================================================
- * 设置 · 存储与数据（备份恢复 / 数据量 / 数据库切换 / 清库）
+ * 设置 · 系统设置（系统信息 / 备份恢复 / 数据量 / 数据库切换 / 清库）
  * ------------------------------------------------------------
- * 这个标签合并了原来的「数据管理」与「数据库」两页。
+ * 这个标签合并了原来的「数据管理」与「数据库」两页，现名「系统设置」。
  *
  * 合并的理由：两者回答的是同一个问题的两半 ——
  *   · 「数据管理」= 账本**内容**的备份、导入、清空；
@@ -10,6 +10,13 @@
  * 后果却不一样的按钮隔着一次点击；而它们的说明文案本来就在互相引用
  * （「与『数据管理 → 清空所有数据』的区别：后者会保留你自定义的币种与分组」）。
  * 现在它们并排在同一张「危险操作」卡片里，区别一眼可见。
+ *
+ * 改名理由（原「存储与数据」）：加入「系统信息」卡片（版本号）后，
+ * 这一页已经不止讲存储了，「存储与数据」框不住。
+ *
+ * ⚠️ **内部 id 仍是 `storage`**（标签表里`t: 'storage'`）——
+ *    改名只动 `lbl`。id 是路由与收藏链接的依据，改它会让旧的
+ *    `#/settings/storage` 全部失效（见 core/catalog.js 的 TAB_ALIASES）。
  *
  * 危险动作一律走「勾选确认」弹窗，不做成一键按钮：
  *   · 切换驱动       = 改配置文件，重启后才换库，**当前数据不会跟过去**
@@ -28,6 +35,11 @@ import { sheetRow } from '../../views/settings/closing.js';
 export const DB_LABEL = { sqlite: 'SQLite', postgresql: 'PostgreSQL' };
 
 export const dbLabel = id => DB_LABEL[id] || id || '—';
+
+/** 数据库结构版本（Alembic）的展示文案。
+ *  读不到时明说「未知」而不是显示空白 —— 空白会被误读成「没有版本」，
+ *  而真实原因是「这个库没有版本记录」，两者含义完全不同。 */
+export const dbSchemaLabel = () => DBINFO?.system?.schemaVersion || '未知';
 
 /** 文件大小展示（只描述体量，不参与任何计算）。 */
 export function dbTargetHTML(o) {
@@ -106,7 +118,12 @@ export function mountSetStorage(body) {
     : e === 'webdav' ? '<span class="badge accent">WebDAV</span>'
     : '<span class="badge">本地存储</span>';
 
-  /* ⚠️ 下面 Cloudreve 那四个 input 必须带 `class="input"`：
+  /* 系统信息（版本号等）。数据来自 /api/db/info 的 system 字段
+     —— 后端 core/version.py 是版本号的唯一真相源，前端不自己存一份，
+     否则两处会各自漂移（改了一处、界面还显示旧的，而且不报错）。 */
+  const sys = info.system || {};
+
+  /* ⚠️ 下面 Cloudreve / WebDAV 那几个 input 必须带 `class="input"`：
      裸 input 不会继承面板配色（`.input` 才带 background/color），
      而系统开了暗色偏好时浏览器会把裸 input 渲染成**黑底**，
      页面是浅色主题时就是「黑底 + 深色字」，一个字也看不清。
@@ -123,6 +140,22 @@ export function mountSetStorage(body) {
       <div class="notice warn" style="margin-bottom:14px">
         <strong>本页暂时不能切换。</strong>${escapeHtml(info.envLockHint)}
       </div>` : ''}
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-h"><h3>系统信息</h3><span class="muted small">当前版本</span></div>
+      <div class="sheet">
+        ${sheetRow('版本', `<strong style="font-size:15px">${escapeHtml(sys.label || 'V—')}</strong>`)}
+        ${sheetRow('后端框架', `FastAPI ${escapeHtml(sys.api || '—')}`)}
+        ${sheetRow('ORM', `SQLAlchemy ${escapeHtml(sys.orm || '—')}`)}
+        ${sheetRow('数据库结构版本', escapeHtml(dbSchemaLabel()))}
+      </div>
+      <div class="sep"></div>
+      <div class="muted small">
+        数据库结构由 <strong>Alembic</strong> 管理，启动时自动升级到最新版本 ——
+        这一行是当前库记录的结构版本，与上面的应用版本是两回事：
+        应用出新功能不一定要改结构，改结构也不一定意味着应用变了。
+      </div>
+    </div>
 
     <div class="grid grid-2">
       <div class="card">

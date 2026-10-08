@@ -2,11 +2,16 @@
 """数据库引擎 / 会话管理。
 
 ``Database`` 是全局唯一的数据库门面，向上提供：
-    * ``engine``       —— 原生 Engine
+    * ``engine``       —— 原生Engine
     * ``session()``    —— 会话工厂（FastAPI 依赖注入用）
     * ``backend``      —— 当前方言执行后端
-    * ``create_all()`` —— 建表
     * ``health()``     —— 连通性检查
+
+**建表与版本迁移不在这里** —— 由 Alembic 负责，入口是
+``db/migrations.py::upgrade_to_head``（``main.py`` 的 lifespan 调它）。
+本文件曾有一整套手写轻量迁移（``LIGHT_COLUMNS`` / ``LIGHT_WIDTHS`` /
+``LIGHT_INDEXES`` + ``sync_schema()``），已随 Alembic 引入一并删除；
+原因与新规矩见模块文档末尾的「为什么不再手写迁移」。
 """
 from __future__ import annotations
 
@@ -16,216 +21,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import (
-    BigInteger,
-    Boolean,
-    DateTime,
-    Engine,
-    Integer,
-    JSON,
-    String,
-    create_engine,
-    inspect,
-)
+from sqlalchemy import Engine, create_engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..core.config import Settings, settings as default_settings
-from .base import Base
 from .dialects import DatabaseBackend, build_backend, resolve_backend
 
 log = logging.getLogger("ledger.db")
-
-#: 轻量迁移：``create_all()`` 只建「缺失的表」，**不会**给已存在的表补列。
-#: 这里声明需要向后兼容补齐的列，启动时按需 ``ALTER TABLE ... ADD COLUMN``。
-#: 类型用 SQLAlchemy 类型对象表达，再按当前方言编译成 DDL（SQLite→DATETIME，
-#: PostgreSQL→TIMESTAMP WITHOUT TIME ZONE），保证两种数据库都能执行。
-LIGHT_COLUMNS: tuple[tuple[str, str, object], ...] = (
-    ("transactions", "deleted_at", DateTime()),
-    # 逐笔对账核对标记（老库补列；不加进这里的话，账户对账页一读就 no such column）
-    ("transactions", "reconciled_at", DateTime()),
-    # —— 「分类 = 账户」科目树（邻接表）所需三列 ——
-    # 父指针：NULL = 根科目。同一个外键 id，复用 String(32) 与 Account.id 等长
-    ("accounts", "parent_id", String(32)),
-    # 同级排序（缺省 0，由 children_map 按 (sort, name) 兜底）
-    ("accounts", "sort", Integer()),
-    # 扩展元数据 JSON：SQLite 上落成 TEXT，PostgreSQL 上落成 JSON，
-    # SQLAlchemy 的泛型 JSON 类型在两种方言下都能存取。
-    ("accounts", "meta_data", JSON()),
-    # —— 「统一标的 / 持仓」Phase 1：标的类别 + 证券数量 / 单价 ——
-    # 标的类别（老库的币种全部回填 currency）
-    ("currencies", "kind", String(16)),
-    # 证券数量（份 / 股，×1e8）；货币流水恒 0
-    ("transactions", "qty_minor", BigInteger()),
-    # 成交单价（元 / 份，×1e6）；货币流水恒 0
-    ("transactions", "price_micro", BigInteger()),
-    # 标的代码（buy / sell 专用）：持仓科目由后端按它自动维护，
-    # 用户看到的买卖流水只谈「标的」，不谈「证券账户」。老库回填见 seed。
-    # 列宽 24 = `Currency.code`，见 LIGHT_WIDTHS 的说明。
-    ("transactions", "instrument", String(24)),
-    # 标的类型（老库回填：买卖取那只标的 kind，其余回填 currency，见 seed）。
-    # 「统一标的」之后每笔流水都要能回答「动的是哪类标的」，现金类变动即 currency。
-    ("transactions", "kind", String(16)),
-    # —— 持仓成本：结转方法（老库回填 wavg，见 seed.seed_reference_data）——
-    ("settings", "cost_method", String(16)),
-    ("settings", "return_method", String(16)),
-    # —— 投资模块（modules/investment）的范围配置 ——
-    # 纳入投资范围的账户分组 id 列表。**可空是刻意的**：老库 ADD COLUMN 后为 NULL，
-    # 而 NULL（从未配置 ⇒ 引导态）与 []（明确不纳入）语义不同，不能回填成一个值。
-    ("settings", "investment_group_ids", JSON()),
-    # 是否把未分组账户也算进投资范围。声明为**可空**（老库 ADD COLUMN 只会给 NULL，
-    # 给不了 NOT NULL DEFAULT false），读取与序列化两处都用 ``bool(...)`` 兜底成 False。
-    ("settings", "investment_include_ungrouped", Boolean()),
-    # 涨跌颜色方案：green（绿涨红跌，默认） / red（红涨绿跌）
-    ("settings", "gain_color", String(8)),
-    # 左侧一级菜单的自定义顺序（视图 id 列表）。**可空**：老库 ADD COLUMN 后是 NULL，
-    # 而 NULL = 「从未排过」⇒ 前端按 VIEWS 声明顺序渲染，**不需要回填脚本**。
-    ("settings", "nav_order", JSON()),
-    ("settings", "sidebar_collapsed", Boolean()),
-    # 左侧菜单中用户主动隐藏的视图 id 列表。可空：NULL = 从未配置（全部可见），
-    # [] = 明确什么都不隐藏，[...] = 列表中的视图不渲染菜单入口。
-    ("settings", "nav_hidden", JSON()),
-    # 标的类型的「数量单位」（股 / 份 / 张 / 手…）：只影响凭证摘要与分录副行的措辞。
-    # 老库补列后为空串 —— 由 ``seed.seed_instrument_kinds`` 按默认目录回填
-    # （光有 ADD COLUMN 没有回填路径，四个内置类型的摘要就会一直写「买入 1000 贵州茅台」）。
-    ("instrument_kinds", "unit", String(8)),
-    # —— 多用户：per-user 表的 user_id 列 ——
-    ("settings", "user_id", String(32)),
-    ("currencies", "user_id", String(32)),
-    ("account_groups", "user_id", String(32)),
-    ("accounts", "user_id", String(32)),
-    ("tags", "user_id", String(32)),
-    ("parties", "user_id", String(32)),
-    ("transactions", "user_id", String(32)),
-    ("reconciliations", "user_id", String(32)),
-    ("installments", "user_id", String(32)),
-    # —— 分期与折旧分离：kind 区分付款/折旧，contra_account_id 指向备抵科目 ——
-    ("installments", "kind", String(16)),
-    ("installments", "contra_account_id", String(32)),
-    ("journal_entries", "user_id", String(32)),
-    ("journal_lines", "user_id", String(32)),
-    ("period_closings", "user_id", String(32)),
-    # —— 多用户：users 表的 is_admin 列 ——
-    ("users", "is_admin", Boolean()),
-    ("users", "is_active", Boolean()),
-    ("users", "avatar_url", String(256)),
-    # —— AI 动态分析面板（modules/ai_panel）——
-    ("settings", "ai_panel_name", String(32)),
-    ("settings", "ai_panel_layout", JSON()),
-    ("settings", "ai_panel_widgets", JSON()),
-    ("settings", "ai_panel_llm_provider", String(16)),
-    # LLM 凭据（设置页「AI 分析」标签可写）。**可空**是刻意的：老库补列天然是 NULL
-    # = 「没在设置页配过」⇒ 回落环境变量，**不需要回填脚本**；
-    # 回填一个内置默认值反而会把「用户配过」这个事实抹掉。
-    ("settings", "ai_panel_openai_api_key", String(200)),
-    ("settings", "ai_panel_openai_model", String(64)),
-    ("settings", "ai_panel_openai_base_url", String(200)),
-    ("settings", "ai_panel_local_api_key", String(200)),
-    ("settings", "ai_panel_local_model", String(64)),
-    ("settings", "ai_panel_local_base_url", String(200)),
-    ("settings", "ai_panel_widget_pool", JSON()),
-    ("settings", "ai_panel_global_time_range", String(8)),
-    ("settings", "ai_panel_panels", JSON()),
-    # —— 定期交易模块（modules/recurring）——
-    ("transactions", "recurring_id", String(32)),
-    # —— 待办模块（modules/todo）：站内信开关，默认 True ——
-    ("settings", "todo_notify_in_app", Boolean()),
-    # —— 待办模块：具体提醒时刻 + 幂等标记 + 提前量（2026-10-07）——
-    # 老库这三列补齐后恒为 NULL，语义 = 「没设具体时刻 / 还没提醒过 / 不提前」，
-    # 与服务层的兜底逻辑一致，因此**不需要回填脚本**。
-    ("todos", "remind_at", DateTime()),
-    ("todos", "reminded_at", DateTime()),
-    ("todos", "remind_early_minutes", Integer()),
-    # —— 多账本：17 张 per-user 表的 ledger_id 列 ——
-    # 老库 ADD COLUMN 后为 NULL，迁移脚本回填后收紧 NOT NULL（设计文档 §十）。
-    ("settings", "ledger_id", String(32)),
-    ("currencies", "ledger_id", String(32)),
-    ("account_groups", "ledger_id", String(32)),
-    ("accounts", "ledger_id", String(32)),
-    ("tags", "ledger_id", String(32)),
-    ("parties", "ledger_id", String(32)),
-    ("transactions", "ledger_id", String(32)),
-    ("reconciliations", "ledger_id", String(32)),
-    ("installments", "ledger_id", String(32)),
-    ("recurring_plans", "ledger_id", String(32)),
-    ("journal_entries", "ledger_id", String(32)),
-    ("journal_lines", "ledger_id", String(32)),
-    ("period_closings", "ledger_id", String(32)),
-    ("todos", "ledger_id", String(32)),
-    ("todo_rules", "ledger_id", String(32)),
-    ("notifications", "ledger_id", String(32)),
-    ("attachments", "ledger_id", String(32)),
-    # —— 多账本：users 表新字段 ——
-    ("users", "default_ledger_id", String(32)),
-    ("users", "mode", String(16)),
-)
-
-#: 轻量迁移之二：**列宽对齐**。前两类迁移都管不到「已存在列的宽度」——
-#: ``create_all()`` 整表跳过，``LIGHT_COLUMNS`` 只 ``ADD COLUMN``。
-#: 标的代码从 8 放宽到 24（支持 ``SH.600519``）正属于这类改动：老 SQLite 库
-#: 不迁也「看起来没事」（SQLite 不强制 VARCHAR 长度），一换成 PostgreSQL 就会
-#: ``value too long for type character varying(8)`` —— 是那种上线才炸的静默退化。
-#: 因此这里声明**目标列宽**，启动时只在「当前宽度更小」时执行 ``ALTER COLUMN TYPE``。
-#: SQLite 不支持该语句（也不需要，见 ``DialectCapabilities.supports_alter_column_type``）。
-LIGHT_WIDTHS: tuple[tuple[str, str, object], ...] = (
-    ("currencies", "code", String(24)),
-    ("accounts", "currency", String(24)),
-    ("transactions", "currency", String(24)),
-    ("transactions", "instrument", String(24)),
-    ("installments", "currency", String(24)),
-    ("journal_lines", "currency", String(24)),
-    ("fx_rates", "currency", String(24)),
-    ("settings", "base_currency", String(24)),
-    # —— 分类列对齐 ``Account.id`` 宽度（32）——
-    # 「分类 = 账户」之后这三列存的是科目主键；多用户版把主键加域成
-    # ``<base>__u_<uid>``（``exp_food_lunch`` → 29 字符），停在 24 的话
-    # 记一笔带分类的支出会被契约层 422 挡下（SQLite 不校验长度，所以只有
-    # PostgreSQL 库需要这次 ``ALTER COLUMN TYPE`` 才真的对齐）。
-    ("transactions", "category", String(32)),
-    ("installments", "category", String(32)),
-    ("journal_lines", "category", String(32)),
-)
-
-#: 轻量索引：同样不会被 ``create_all()`` 补到已存在的表上。
-LIGHT_INDEXES: tuple[tuple[str, str, str], ...] = (
-    ("ix_transactions_deleted_at", "transactions", "deleted_at"),
-    # 按父查子节点是科目树最频繁的查询（渲染下拉 / 折叠树都得先按父亲分组）
-    ("ix_accounts_parent_id", "accounts", "parent_id"),
-    # —— 多用户：per-user 表的 user_id 索引 ——
-    ("ix_settings_user_id", "settings", "user_id"),
-    ("ix_currencies_user_id", "currencies", "user_id"),
-    ("ix_account_groups_user_id", "account_groups", "user_id"),
-    ("ix_accounts_user_id", "accounts", "user_id"),
-    ("ix_tags_user_id", "tags", "user_id"),
-    ("ix_parties_user_id", "parties", "user_id"),
-    ("ix_transactions_user_id", "transactions", "user_id"),
-    ("ix_reconciliations_user_id", "reconciliations", "user_id"),
-    ("ix_installments_user_id", "installments", "user_id"),
-    ("ix_journal_entries_user_id", "journal_entries", "user_id"),
-    ("ix_journal_lines_user_id", "journal_lines", "user_id"),
-    ("ix_period_closings_user_id", "period_closings", "user_id"),
-    # 到期检查每分钟扫一次「已到提醒时刻且还没提醒过」的任务，这个索引是热路径
-    ("ix_todos_remind_at", "todos", "remind_at"),
-    # —— 多账本：17 张 per-ledger 表的 ledger_id 索引 ——
-    ("ix_settings_ledger_id", "settings", "ledger_id"),
-    ("ix_currencies_ledger_id", "currencies", "ledger_id"),
-    ("ix_account_groups_ledger_id", "account_groups", "ledger_id"),
-    ("ix_accounts_ledger_id", "accounts", "ledger_id"),
-    ("ix_tags_ledger_id", "tags", "ledger_id"),
-    ("ix_parties_ledger_id", "parties", "ledger_id"),
-    ("ix_transactions_ledger_id", "transactions", "ledger_id"),
-    ("ix_reconciliations_ledger_id", "reconciliations", "ledger_id"),
-    ("ix_installments_ledger_id", "installments", "ledger_id"),
-    ("ix_recurring_plans_ledger_id", "recurring_plans", "ledger_id"),
-    ("ix_journal_entries_ledger_id", "journal_entries", "ledger_id"),
-    ("ix_journal_lines_ledger_id", "journal_lines", "ledger_id"),
-    ("ix_period_closings_ledger_id", "period_closings", "ledger_id"),
-    ("ix_todos_ledger_id", "todos", "ledger_id"),
-    ("ix_todo_rules_ledger_id", "todo_rules", "ledger_id"),
-    ("ix_notifications_ledger_id", "notifications", "ledger_id"),
-    ("ix_attachments_ledger_id", "attachments", "ledger_id"),
-    # —— 多账本：users 表 default_ledger_id 索引 ——
-    ("ix_users_default_ledger_id", "users", "default_ledger_id"),
-)
 
 
 class Database:
@@ -288,79 +90,16 @@ class Database:
         finally:
             session.close()
 
-    # ---------- 建表 & 健康检查 ----------
-    def create_all(self) -> None:
-        Base.metadata.create_all(self.engine)
-
-    def sync_schema(self) -> list[str]:
-        """把 ``LIGHT_COLUMNS`` / ``LIGHT_WIDTHS`` / ``LIGHT_INDEXES`` 补到已存在的表上。
-
-        ``create_all()`` 遇到同名的表会整表跳过，因此「老库 + 新增列」这种升级
-        路径必须靠这里兜住，否则新代码一读新列就报 no such column。
-        幂等：已存在的列 / 索引会被跳过。返回本次实际执行的 DDL 列表。
-        """
-        executed: list[str] = []
-        inspector = inspect(self.engine)
-
-        tables = set(inspector.get_table_names())
-        for table, column, coltype in LIGHT_COLUMNS:
-            if table not in tables:
-                continue
-            existing = {c["name"] for c in inspector.get_columns(table)}
-            if column in existing:
-                continue
-            ddl = (
-                f"ALTER TABLE {table} ADD COLUMN {column} "
-                f"{coltype.compile(dialect=self.engine.dialect)}"
-            )
-            with self.engine.begin() as conn:
-                conn.exec_driver_sql(ddl)
-            executed.append(ddl)
-            log.info("轻量迁移：%s", ddl)
-
-        # ---- 列宽对齐（仅在方言支持 ALTER COLUMN TYPE 时执行）----
-        if self.backend.capabilities.supports_alter_column_type:
-            # 上一轮可能刚 ADD COLUMN 过，取一份新的表结构再比对宽度
-            inspector = inspect(self.engine)
-            for table, column, coltype in LIGHT_WIDTHS:
-                if table not in tables:
-                    continue
-                found = {c["name"]: c for c in inspector.get_columns(table)}
-                current = found.get(column)
-                if current is None:
-                    continue  # 列还没有：由 LIGHT_COLUMNS / create_all 负责，这里不管
-                have = getattr(current["type"], "length", None)
-                want = getattr(coltype, "length", None)
-                if have is None or want is None or have >= want:
-                    continue
-                ddl = (
-                    f"ALTER TABLE {table} ALTER COLUMN {column} TYPE "
-                    f"{coltype.compile(dialect=self.engine.dialect)}"
-                )
-                with self.engine.begin() as conn:
-                    conn.exec_driver_sql(ddl)
-                executed.append(ddl)
-                log.info("轻量迁移（列宽 %s→%s）：%s", have, want, ddl)
-
-        # 新加过列之后需要重新取一份表结构，索引检查才准
-        inspector = inspect(self.engine)
-        for index_name, table, column in LIGHT_INDEXES:
-            if table not in tables:
-                continue
-            existing_idx = {i["name"] for i in inspector.get_indexes(table)}
-            if index_name in existing_idx:
-                continue
-            ddl = f"CREATE INDEX IF NOT EXISTS {index_name} ON {table} ({column})"
-            with self.engine.begin() as conn:
-                conn.exec_driver_sql(ddl)
-            executed.append(ddl)
-            log.info("轻量迁移：%s", ddl)
-
-        executed.extend(self._collapse_duplicate_settings())
-        return executed
-
-    def _collapse_duplicate_settings(self) -> list[str]:
+    # ---------- 健康检查 ----------
+    def collapse_duplicate_settings(self) -> list[str]:
         """把 `settings` 收敛回「每个用户恰好一行」。**幂等**，返回本次动作描述。
+
+        🚨 这段**数据清理**刻意没有随``sync_schema()`` 一起删掉，但也不再由
+        Alembic 迁移承担 —— 它修的是「历史上某版本代码有bug 导致脏数据」，
+        而不是「schema 该长成什么样」。混进schema 迁移会有两个坏处：
+        一是 Alembic 的定位是版本化的 DDL，往里塞数据 DML 会让
+        「这个版本做了什么」变得不可知；二是它对**每个**库都跑一遍清理 SQL，
+        而基线迁移只该在老库接管时执行一次。
 
         为什么要有一段数据清理（不只是改代码）：`SettingRepository` 一度漏了
         `ledger_scoped = False`，而 `Setting` 上有个从不使用的 `ledger_id` 列 ⇒
@@ -400,9 +139,9 @@ class Database:
         id_list = ",".join(str(i) for i in doomed)
         with self.engine.begin() as conn:
             conn.exec_driver_sql(f"DELETE FROM settings WHERE id IN ({id_list})")
-        ddl = f"清理 settings 重复行 {len(doomed)} 行（保留 id={sorted(seen.values())[:5]} 等）"
-        log.info("轻量迁移：%s", ddl)
-        return [ddl]
+        action = f"清理 settings 重复行 {len(doomed)} 行（保留 id={sorted(seen.values())[:5]} 等）"
+        log.info("数据清理：%s", action)
+        return [action]
 
     def health(self) -> dict:
         info = self.backend.healthcheck(self.engine)
@@ -514,3 +253,26 @@ def probe_target(url: str, *, driver: str, db_config: dict,
 
 #: 全局单例
 db = Database()
+
+
+# ------------------------------------------------------------------
+# 为什么不再手写迁移（历史说明，别再加回来）
+# ------------------------------------------------------------------
+# 本文件曾有三张手工登记表：``LIGHT_COLUMNS``（补列）、``LIGHT_WIDTHS``（列宽对齐）、
+# ``LIGHT_INDEXES``（补索引），外加 ``sync_schema()`` 在每次启动时幂等执行。
+# 现在全部由 Alembic 接管（``db/migrations.py``）。它们的问题不是"写得不对"，
+# 而是**结构上做不到**：
+#
+# 1. **删列 / 改列名 / 改列类型无处表达。**
+#    登记表只增不减 —— 想删一个列，只能写一次性脚本手改，
+#    于是"库结构变更"这件事分裂成两套机制（Alembic 之外的影子脚本）。
+# 2. **没有版本号。** 只有一个布尔式的「补齐了没有」，
+#    无法回答"这个库现在处于哪个版本""上一步改了什么"，
+#    也无法 ``downgrade``。备份恢复、跨环境对齐都缺一个基准。
+# 3. **每次启动全表扫描。** ``sync_schema()`` 启动时对每张表
+#    ``get_columns`` + ``get_indexes``，随库增长线性变慢，而绝大多数时候什么也不用改。
+# 4. **静默失败。** SQLite 上 ``ALTER COLUMN TYPE`` 不支持（靠方言能力位跳过），
+#    但"该做的事没做"这件事本身没有任何提示。
+#
+# 唯一保留下来的是 :meth:`Database.collapse_duplicate_settings` —— 它是**数据**清理
+# （历史 bug 造成的重复行），不是 schema 变更，理由见它的 docstring。

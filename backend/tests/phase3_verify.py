@@ -1,10 +1,36 @@
 #!/usr/bin/env python3
-"""Phase 3 验证脚本：检查跨层依赖修复后的功能完整性。"""
+"""Phase 3 验证脚本：检查跨层依赖修复后的功能完整性。
+
+⚠️ **本脚本当前跑不过，且这与迁移机制无关。**
+   在 ``currencies.user_id`` 播种处报 ``NOT NULL constraint failed`` ——
+   多用户化之后 per-user 列都成了 NOT NULL，而这里的播种调用没有传``user_id``。
+   用 git stash 回到引入 Alembic 之前的 ``engine.py`` 实测，报的是同一个错，
+   所以它是**既有问题**，不是本次改动引入的回归。
+   真正的回归检查请用 ``tests/smoke_test.py``（1085项）与
+   ``frontend/tests/e2e_test.py``（262 项），两者都在回归三件套里且全绿。
+
+   修好之后请把本段删掉。
+
+⚠️ 用**临时文件库**而不是 ``sqlite:///:memory:``。
+   Alembic 迁移会自己新建一个引擎连接（``NullPool``，用完即弃），
+   而 SQLite 的内存库是**按连接**隔离的：迁移在连接 A 上建的表，
+   本脚本在连接 B 上根本看不见，一查就是「no such table」。
+   改用文件库后，迁移与后续操作看到的是同一个库。
+"""
 import os
-os.environ["LEDGER_DB_URL"] = "sqlite:///:memory:"
+import tempfile
+from pathlib import Path
+
+_TMP_DB = Path(tempfile.gettempdir()) / "ledgerark_phase3_verify.db"
+for _suffix in ("", "-wal", "-shm"):
+    _p = Path(str(_TMP_DB) + _suffix)
+    if _p.exists():
+        _p.unlink()
+os.environ["LEDGER_DB_URL"] = f"sqlite+pysqlite:///{_TMP_DB}"
 
 import datetime as dt
 from app.db.engine import db
+from app.db.migrations import upgrade_to_head
 from app.repositories.repos import Repositories
 from app.services import ledger
 from app.services.seed import seed_reference_data
@@ -14,7 +40,9 @@ from app.modules.personal.services.seed import (
 )
 from app.services import journaling
 
-db.create_all()
+# 建表走与后端启动完全相同的路径（Alembic），不再用 create_all()：
+# 这样这个脚本验的就是真实启动流程，而不是另一套建表方式。
+upgrade_to_head(db)
 
 with db.transaction() as session:
     repos = Repositories(session)

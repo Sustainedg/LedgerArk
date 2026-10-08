@@ -59,7 +59,7 @@ export const VIEWS = [
  * `badge` 由 :func:`settingsTabBadge` 动态给出（如回收站待处理笔数）。
  *
  * 两个曾各自占一个标签的页面被合并 / 新增：
- *   · **`storage`（存储与数据）** 合并了原来的「数据管理」与「数据库」。两者是
+ *   · **`storage`（系统设置）** 合并了原来的「数据管理」与「数据库」。两者是
  *     同一个问题的两半 —— 账本**内容**（备份 / 导入 / 清空）与这些内容的
  *     **存放位置**（SQLite 文件还是 PostgreSQL）。分开时，
  *     「清空所有数据」与「清除账本数据」这两个只差两个字、后果却不一样的按钮
@@ -76,7 +76,12 @@ export const SETTINGS_TABS = [
   { t: 'appearance', lbl: '外观', grp: 'config' },
   { t: 'currency', lbl: '币种与汇率', grp: 'config' },
   { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
-  { t: 'storage', lbl: '存储与数据', grp: 'config' },
+  /* 「系统设置」= 原「存储与数据」。改名是因为这一页如今不止讲存储：
+     它同时是数据库切换、对象存储配置、**系统信息（版本号）**与危险操作的入口，
+     叫「存储与数据」已经框不住「系统信息」那块内容。
+     ⚠️ 内部 id 仍是 `storage`（不改）—— 改了会让收藏夹与聊天记录里的
+     旧链接 `#/settings/storage` 全部失效（见下方 TAB_ALIASES 的说明）。 */
+  { t: 'storage', lbl: '系统设置', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
 
   { t: 'trash', lbl: '回收站', grp: 'ledger' },

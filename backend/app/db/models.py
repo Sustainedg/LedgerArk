@@ -432,8 +432,8 @@ class Currency(Base):
     #: 标的代码。列宽 **必须与 ``schemas/contracts.py`` 的 ``CurrencyCode``
     #: （max_length=24）保持一致** —— 曾经是 8，于是 ``SH.600519`` 这类
     #: 「交易所前缀 + 点号 + 数字」的代码存不进去。SQLite 不强制 VARCHAR 长度
-    #: （所以老库不用迁），PostgreSQL 会直接报 overflow，靠
-    #: ``db/engine.py::sync_schema`` 的列宽对齐补齐。
+    #: （所以老库不用迁），PostgreSQL 会直接报 overflow，
+    #: 靠 Alembic 迁移里的 ``op.alter_column`` 补齐（见 alembic/versions/）。
     code: Mapped[str] = mapped_column(String(24), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), nullable=False, index=True)
     ledger_id: Mapped[str] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=False, primary_key=True, index=True)
@@ -543,8 +543,15 @@ class Account(TimestampMixin, Base):
     #: 系统自动科目（汇兑损益 / 期初权益 / 结转损益），不面向用户列表
     is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     #: 邻接表的父指针，NULL = 根节点
+    #:
+    #: ⚠️ ``index=True`` 是**必需**的，不是优化：按父查子是渲染科目树最频繁的
+    #: 查询（折叠树 / 下拉都要先按 parent_id 分组）。这条索引以前只存在于
+    #: 手写迁移表 ``LIGHT_INDEXES`` 里，新库走 ``create_all()`` 从来没建过 ——
+    #: 即「老库有、新库没有」的不一致。改用 Alembic 后模型就是唯一真相源，
+    #: 不在模型里声明就会在 baseline 里漏掉。
     parent_id: Mapped[str | None] = mapped_column(
-        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"),
+        nullable=True, index=True,
     )
     #: 同级排序（同 parent_id 内升序，缺省按 name 兜底）
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -1045,7 +1052,7 @@ class Attachment(TimestampMixin, Base):
     )
     #: 预留企业级多租户隔离字段。第一期个人记账不启用（恒为 NULL），
     #: 企业版启用后按它过滤。**不建外键**：tenant 表尚未存在，建了反而
-    #: 让个人版启动时 create_all 失败。
+    #: 让个人版的建表迁移失败。
     tenant_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
     # ── 外部存储定位 ──

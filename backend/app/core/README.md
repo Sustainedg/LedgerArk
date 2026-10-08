@@ -28,6 +28,7 @@
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `security.py` | `hash_password`、`verify_password`、`create_access_token`、`decode_token` | 认证安全：**pbkdf2_sha256** 口令哈希（bcrypt 仅用于校验历史哈希）+ JWT 签发 / 校验（注册 / 登录 / `/api/auth/me` 用） |
 | `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(name, fn, trigger)`、`remove_job(name)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` 两个模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例** |
+| `version.py` | `VERSION`、`VERSION_PREFIX`、`version_label()`、`version_info()` | **系统版本号的唯一真相源**（当前 `V0.01`）。`main.py` 的 `FastAPI(version=)` 与设置页「系统信息」卡片都从这里读 —— 版本号过去硬编码在 `main.py` 两处，改一处漏一处**不报错**，只是界面与接口各说各话 |
 | `__init__.py` | — | 层说明 |
 
 ### scheduler.py · 全局调度器
@@ -69,7 +70,7 @@
 | `module_env_lock(name)` | 哪个环境变量接管了这个模块（`LEDGER_MODULES_<NAME>`），没接管返回 `None` |
 | `MODULES` / `module_ids()` | 可关停模块的**唯一清单**（模块级常量，不是 `Settings` 成员）：`_DEFAULTS["modules"]` 的键、设置页「模块管理」的卡片、`main.py` 的装配白名单都从它长出来 |
 
-#### 运行期回写配置（存储与数据 / 模块管理）
+#### 运行期回写配置（系统设置 / 模块管理）
 
 设置页有两个标签会在运行期改写 `config.yaml`，这件事落在 `config.py` 而不是服务层，
 因为「怎么在不破坏注释的前提下改一行 YAML」是配置格式问题，不是业务问题。

@@ -328,7 +328,7 @@ function renderSetupDone(app) {
           <div class="setup-done-icon">✓</div>
           <h2>初始化完成！</h2>
           <p>管理员账户已创建，数据库已配置。</p>
-          <p class="muted">如需切换数据库，可稍后在「设置 → 存储与数据」中修改。</p>
+          <p class="muted">如需切换数据库，可稍后在「设置 → 系统设置」中修改。</p>
           <button type="button" class="auth-submit" id="setup-enter-btn">进入 LedgerArk</button>
         </div>
       </div>

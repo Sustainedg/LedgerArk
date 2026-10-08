@@ -79,7 +79,7 @@ app/
 
 | 段落 | 内容 |
 | --- | --- |
-| 生命周期 | `lifespan()`：启动时 `db.create_all()` + `db.sync_schema()`（对老库补新列）+ `_bootstrap(session)`，关闭时释放连接池。⚠️ **`_bootstrap` 启动期只播全局数据**（`seed_instrument_kinds` + 把老库的 `users.is_active` 回填为 `True`）—— **per-user 数据不在启动期播种**。真正的「先核心层 `seed_reference_data`、再个人模块 `seed_personal_reference_data`」那个编排点在**注册路径**：`services/seed.py::seed_user_data(session, user_id)`（放在那里是为了避开 `routers.auth → main` 的循环导入）。逐字代码见 `docs/核心/多用户.md` §七 |
+| 生命周期 | `lifespan()`：启动时 `upgrade_to_head(db)`（Alembic 自动迁移到最新，老库自动 stamp 基线）+ `_bootstrap(session)` + `collapse_duplicate_settings()`，关闭时释放连接池。迁移**必须最先跑** —— 全新库此时连 `users` 表都还没有。⚠️ **`_bootstrap` 启动期只播全局数据**（`seed_instrument_kinds` + 把老库的 `users.is_active` 回填为 `True`）—— **per-user 数据不在启动期播种**。真正的「先核心层 `seed_reference_data`、再个人模块 `seed_personal_reference_data`」那个编排点在**注册路径**：`services/seed.py::seed_user_data(session, user_id)`（放在那里是为了避开 `routers.auth → main` 的循环导入）。逐字代码见 `docs/核心/多用户.md` §七 |
 | 中间件 | **`SessionCommitMiddleware`（内层）+ CORS（外层）**。前者把请求级会话的提交从「响应发出之后」提前到「响应体发出之前」，否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据（详见 `core/README.md`） |
 | 错误处理 | `RepositoryError` → JSON（用异常自带的 `status_code`，仓储/服务层的 400/404 直接透出） |
 | 路由装配 | 逐个 `include_router`，最后挂载 `frontend/` 静态资源 |

@@ -7,6 +7,9 @@
 
 本地开发可只跑后端 + 独立的前端静态服务器（CORS 已放开）；
 也可以让后端顺带托管前端（``server.serve_static: true``），单进程部署。
+
+数据库结构由 **Alembic** 版本控制，启动时自动升到最新（用户无感，
+不需要手动跑任何命令）—— 见 ``db/migrations.py``。
 """
 from __future__ import annotations
 
@@ -22,7 +25,9 @@ from fastapi.staticfiles import StaticFiles
 from .core.config import module_ids, modules_enabled, settings
 from .core.modules_runtime import module_runtime
 from .core.session_commit import SessionCommitMiddleware
+from .core.version import VERSION, version_info, version_label
 from .db.engine import db
+from .db.migrations import MigrationError, upgrade_to_head
 from .repositories.base import RepositoryError
 from .routers import (
     accounts,
@@ -91,23 +96,52 @@ def _bootstrap(session) -> None:
         log.info("多账本迁移 | 已为 %d 个老用户创建默认账本", n)
 
 
+def _cleanup_duplicate_settings() -> None:
+    """清理历史 bug 留下的 ``settings`` 重复行（幂等，每次启动都跑）。
+
+    与 schema 迁移分开：它动的是**数据**不是结构，理由见
+    ``db/engine.py::Database.collapse_duplicate_settings`` 的文档。
+    独立事务：它不依赖 session 也不该和播种逻辑回滚到一起。
+    """
+    for action in db.collapse_duplicate_settings():
+        log.info("数据清理 | %s", action)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """启动时建表、补齐轻量迁移，并写入基础目录数据。"""
-    db.create_all()
-    # create_all 不会改动已存在的表：老库新增列靠这里补
-    for ddl in db.sync_schema():
-        log.info("已应用轻量迁移 | %s", ddl)
+    """启动时把数据库结构升到最新，并写入基础目录数据。
+
+    🚨 **顺序是硬约束**：必须先迁移、后跑任何依赖 schema 的逻辑。
+    迁移之前，库里可能连 ``users`` 表都没有（全新库）；此时任何查询都会炸
+    「no such table」，而报错点离真正的原因很远。
+    """
+    # ---- 1. 数据库迁移（Alembic，用户无感）----
+    # 取代原来的 create_all() + sync_schema()：那套手写轻量迁移无法表达
+    # 删列 / 改列名，也没有版本号。详见 db/engine.py 末尾的说明。
+    #
+    # 失败时**不让服务带着坏结构起来**：抛出去由 uvicorn 报出来，
+    # 好过「服务起来了但一读就no such column」——那种症状会被误判成数据坏了。
+    try:
+        revision = upgrade_to_head(db)
+    except MigrationError as exc:
+        # 迁移失败通常是可自查的问题（库被占用 / 文件损坏 / 磁盘满），
+        # 所以给一条能照着做的提示，而不是裸 Traceback。
+        log.error("%s", exc)
+        raise
+
+    # ---- 2. 基础目录数据 ----
     with db.transaction() as session:
         _bootstrap(session)
-    # 启动全局调度器，各模块往它注册自己的定时 job
+    _cleanup_duplicate_settings()
+
+    # ---- 3. 调度器 ----
     from .core.scheduler import start_scheduler, shutdown_scheduler
     start_scheduler()
     from .modules.recurring.services.scheduler import register_jobs as register_recurring_jobs
     register_recurring_jobs()
     from .modules.todo.services.scheduler import register_jobs as register_todo_jobs
     register_todo_jobs()
-    log.info("后端已就绪 | %s", db.describe()["url"])
+    log.info("后端已就绪 | %s | schema=%s", db.describe()["url"], revision)
     yield
     shutdown_scheduler()
     db.engine.dispose()
@@ -122,7 +156,7 @@ app = FastAPI(
         "（改写 `config/config.yaml`，**重启后生效**），"
         "也可直接改 `config/config.yaml` 或用环境变量 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER`。"
     ),
-    version="2.0.0",
+    version=VERSION,
     lifespan=lifespan,
 )
 
@@ -207,7 +241,9 @@ app.include_router(settings_stats.closing_router)
 def api_root() -> dict:
     return {
         "name": "LedgerArk API",
-        "version": "2.0.0",
+        #版本号来自 core/version.py（唯一真相源），不硬编码
+        "version": VERSION,
+        "versionLabel": version_label(),
         "docs": "/docs",
         "database": db.describe(),
     }

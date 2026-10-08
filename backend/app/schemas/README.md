@@ -90,7 +90,7 @@
 | 设置 | `WallpaperIn` | `SettingsPatch`（含 `settlementRateSource`、`costMethod`、`returnMethod`、`gainColor`） |
 | 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |
-| 数据库设定（存储与数据） | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |
+| 数据库设定（系统设置） | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |
 | 模块管理 | `ModuleSwitchIn`（`name: str` + `enabled: bool`，`PUT /api/modules` 的入参） | — |
 | 账本导入 | `StateImportIn` | — |
 

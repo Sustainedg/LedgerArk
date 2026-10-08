@@ -79,7 +79,7 @@ export function buildStorageActions({ act, id, guard }) {
       return openDbPurgeDialog();
     },
 
-    /* ---------- 云存储配置（设置页「存储与数据」标签） ----------
+    /* ---------- 云存储配置（设置页「系统设置」标签） ----------
        与 db-switch 同一模式：只改 config.yaml，重启后生效。
        引擎选择改为 <select>（local / cloudreve / webdav），点「保存配置」生效。 */
     'storage-test': async () => withBusyButton(act, guard, async () => {
