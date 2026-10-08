@@ -3,7 +3,7 @@
  * 应用入口：装配全局 click 委托、顶栏交互与启动流程。
  * ============================================================ */
 import { API } from './core/api.js';
-import { isLoggedIn, clearAuth, getUser, getToken, setAuth } from './core/auth.js';
+import { isLoggedIn, clearAuth, getUser } from './core/auth.js';
 import { showLogin, showSetup, logout } from './core/auth-view.js';
 import { $, escapeHtml, num } from './core/dom.js';
 import { compressImage } from './core/image.js';
@@ -11,7 +11,7 @@ import { handleError, toast } from './core/notify.js';
 import { initPWA } from './core/pwa.js';
 import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
-import { loadState, reload } from './core/session.js';
+import { loadState, reload, syncAuthUser, switchLedger } from './core/session.js';
 import { DB, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
 import { applyTheme } from './core/theme.js';
 import { fmtDateTime } from './core/format.js';
@@ -49,9 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   bind('#ledger-switcher', 'change', async e => {
     try {
-      await API.setDefaultLedger(e.target.value);
-      const me = await API.me();
-      setAuth(getToken(), me);
+      await switchLedger(e.target.value);
       await reload();
       toast('已切换账本', 'success');
     } catch (err) { handleError(err); }
@@ -183,6 +181,10 @@ export async function init() {
 
   try {
     setMETA(await API.meta());
+    /* 先把用户缓存对齐服务端，再拉快照 —— 顶栏下拉框和设置页的「当前账本」
+       都读这份缓存，若不先对齐就会拿旧账本 id 去渲染（且此后一直错下去）。
+       放这里而不是 reload() 里：启动同步一次就够，每次写操作都多打一个接口不划算。 */
+    await syncAuthUser();
     await loadState();
 
     // 地址栏是真相源：先按 hash 建状态，再把空 / 非法 / 简写地址规范化

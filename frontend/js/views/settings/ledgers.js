@@ -10,7 +10,7 @@ import { getUser } from '../../core/auth.js';
 import { $, escapeHtml } from '../../core/dom.js';
 import { openModal, closeModal } from '../../core/modal.js';
 import { toast, handleError } from '../../core/notify.js';
-import { reload } from '../../core/session.js';
+import { reload, switchLedger } from '../../core/session.js';
 import { LEDGERS, setLEDGERS, DB } from '../../core/store.js';
 
 const ROLE_LABELS = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' };
@@ -302,7 +302,9 @@ export async function mountSetLedgers(body) {
       openEditModal(body, led);
     } else if (act === 'ledger-set-default') {
       try {
-        await API.setDefaultLedger(id);
+        await switchLedger(id);
+        /* 顺序要紧：switchLedger 已回写 defaultLedgerId，
+           reload() 后的 renderShell 才能把顶栏下拉框选中项一起切过来 */
         await reload();
         await refreshLedgers();
         await mountSetLedgers(body);

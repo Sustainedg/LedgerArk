@@ -5,6 +5,7 @@
  * 塞进任何一边都会让两边互相 import。
  * ============================================================ */
 import { API } from '../core/api.js';
+import { getToken, setAuth } from '../core/auth.js';
 import { requestRender } from '../core/render-hook.js';
 import { setDB, setMETA, setLEDGERS } from '../core/store.js';
 import { applyAccent, applyGainColor, applyTheme, applyWallpaper } from '../core/theme.js';
@@ -20,6 +21,28 @@ export async function loadState() {
 export async function reload() {
   await loadState();
   await requestRender();
+}
+
+/* ------------------------------------------------------------
+ * 账本切换
+ *
+ * 界面上「当前是哪个账本」只有一个判据：localStorage 里
+ * `user.defaultLedgerId`（顶栏下拉框的选中项、设置页的「当前」徽章都读它）。
+ * `PUT /api/ledgers/default/{id}` 只改服务端的 `default_ledger_id`，
+ * 不碰这份缓存 —— 只调它就会出现「数据换了、界面没换」的分裂，
+ * 而且因为启动流程从不重取用户信息，刷新页面也纠正不过来。
+ * 所以切换一律走下面这个入口，别再单独调 setDefaultLedger。
+ * ------------------------------------------------------------ */
+
+/** 拉最新用户信息回写缓存。启动时兜底同步一次（失败就沿用旧缓存，别挡启动）。 */
+export async function syncAuthUser() {
+  try { setAuth(getToken(), await API.me()); } catch { /* 保持旧缓存 */ }
+}
+
+/** 切换默认账本：改服务端 + 回写用户缓存，两件事必须成对出现。 */
+export async function switchLedger(id) {
+  await API.setDefaultLedger(id);
+  setAuth(getToken(), await API.me());
 }
 
 /**

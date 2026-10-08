@@ -14,6 +14,7 @@
 
 import { API } from './api.js';
 import { setAuth, clearAuth, getToken } from './auth.js';
+import { switchLedger } from './session.js';
 import { toast } from './notify.js';
 import { escapeHtml } from './dom.js';
 
@@ -89,7 +90,9 @@ async function showLedgerPicker() {
     card.addEventListener('click', async () => {
       const id = card.dataset.id;
       try {
-        await API.setDefaultLedger(id);
+        /* 走统一入口：顺带把 defaultLedgerId 回写进缓存，
+           否则登录后整个会话的「当前账本」都停留在登录那一刻的快照 */
+        await switchLedger(id);
       } catch { /* 设置默认失败也允许进入 */ }
       location.reload();
     });
