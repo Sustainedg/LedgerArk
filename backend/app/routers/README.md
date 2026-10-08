@@ -52,7 +52,7 @@
 
 ---
 
-## 接口总览（路径 124 条 / 操作 171 个）
+## 接口总览（路径 129 条 / 操作 181 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。

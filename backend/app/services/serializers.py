@@ -28,6 +28,8 @@ from ..db.models import (
     Todo,
     TodoRule,
     Transaction,
+    WardrobeItem,
+    WardrobeTag,
 )
 from ..domain import balances as balances_domain
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
@@ -432,6 +434,53 @@ def attachment_out(row: Attachment) -> dict:
     }
 
 
+# ------------------------------------------------------------------
+# 电子衣柜（wardrobe 模块）
+# ------------------------------------------------------------------
+def wardrobe_tag_out(row: WardrobeTag, *, usage: int | None = None) -> dict:
+    """衣柜标签序列化。``usage`` 非空时附 ``usageCount``（被多少件衣物引用）。"""
+    data = {
+        "id": row.id,
+        "name": row.name,
+        "color": row.color,
+        "sort": row.sort,
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+    if usage is not None:
+        data["usageCount"] = usage
+    return data
+
+
+def wardrobe_item_out(row: WardrobeItem) -> dict:
+    """衣物序列化（camelCase）。
+
+    ``priceMinor`` 是**最小单位整数**，``price`` 是它换算出的元值（展示用）；
+    入参用元、出参会给最小单位，与项目其余资源的金额惯例一致。
+
+    衣物照片**不进这个结构** —— 图片走附件接口按 ``ref_type="wardrobe"``
+    单独取（``GET /api/attachments?refType=wardrobe&refId=...``），
+    这样一张衣物可以挂多张图，而列表接口不必为每件衣物再查一次附件表。
+    """
+    price_minor = int(row.price_minor or 0)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "category": row.category,
+        "color": row.color,
+        "brand": row.brand,
+        "size": row.size,
+        "status": row.status,
+        "acquiredAt": _day(row.acquired_at),
+        "priceMinor": price_minor,
+        "price": _num(from_minor(price_minor)),
+        "note": row.note,
+        "tagIds": [t.id for t in (row.tags or [])],
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
 __all__ = [
     "account_out",
     "attachment_out",
@@ -451,4 +500,6 @@ __all__ = [
     "notification_out",
     "transaction_out",
     "trash_transaction_out",
+    "wardrobe_item_out",
+    "wardrobe_tag_out",
 ]

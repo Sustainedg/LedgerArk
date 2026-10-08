@@ -54,6 +54,9 @@ TRANSIENT_ERRORS = (
 #: 前端传的 folder 一律先过 :func:`safe_folder`，未知类型退回落根目录。
 REF_TYPE_FOLDERS: dict[str, str] = {
     "todo": "待办",
+    #: 电子衣柜：衣物照片落到云存储默认路径下的「电子衣柜」目录
+    #: （local 引擎 = ``data/attachments/电子衣柜/``）。
+    "wardrobe": "电子衣柜",
 }
 
 

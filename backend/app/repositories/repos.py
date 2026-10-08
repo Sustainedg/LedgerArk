@@ -33,10 +33,13 @@ from ..db.models import (
     Todo,
     TodoRule,
     Transaction,
+    WardrobeItem,
+    WardrobeTag,
     installment_tags,
     party_tags,
     recurring_tags,
     transaction_tags,
+    wardrobe_item_tags,
 )
 from .base import BaseRepository, NotFound, RepositoryError
 
@@ -92,6 +95,25 @@ class TaggedRepository(BaseRepository):
 class SettingRepository(BaseRepository):
     model = Setting
     pk_field = "id"
+    #: 🚨 **必须是 `False`。** 设置是**用户级单行表**，不是账本数据 ——
+    #: 主题 / 壁纸 / 菜单顺序 / 投资分组 / AI 凭据对「这个人的界面」生效，
+    #: 不该随账本切换而变。
+    #:
+    #: 漏掉这一行的后果**极其隐蔽**（2026-10-08 实测）：`scope()` 会按
+    #: `Setting.ledger_id == repos.ledger_id` 过滤，而 `get_singleton()` 建新行时
+    #: **只写 `user_id`、`ledger_id` 留 NULL** ⇒ 每次请求都「查不到 → 建一行默认」
+    #: ⇒ **任何设置都存不下来**（写进了一行此后再也读不到的新行），
+    #: 而且每读一次设置就多一行垃圾。实测真实账本里已经堆了 **47 行**全默认的 settings。
+    #: 接口全程 200、页面不报错，只是「改完刷新就回去了」。
+    #:
+    #: `Setting` 上那个 `ledger_id` 列是 a3e21b5 批量加列时顺带加的，
+    #: 本表从未使用它；`Ledger` / `LedgerMember` / 两个全局目录表同样声明了
+    #: `ledger_scoped = False`（见 `db/README.md` 的「用户级 vs 账本级」）。
+    ledger_scoped = False
+    #: 定序取最旧的那一行 —— 上面那个事故会留下多行同 user 的记录，
+    #: 不定序的话「读哪一行」全看数据库的返回顺序（换驱动 / 换版本就换行），
+    #: 属于「本地正常、线上偶发」的那类不确定性。
+    default_order = "id"
 
     def get_singleton(self) -> Setting:
         """读取当前用户的设置，不存在则建默认行。"""
@@ -992,6 +1014,155 @@ class LedgerMemberRepository(BaseRepository):
 
 
 # ------------------------------------------------------------------
+# 电子衣柜（wardrobe 模块）
+# ------------------------------------------------------------------
+#: 衣柜标签的关联表是 ``wardrobe_item_tags`` 而非核心 ``transaction_tags`` ——
+#: 衣柜数据与账务数据**不共用任何一张表**。所以这里不继承 ``TaggedRepository``
+#: （那个是写核心 ``tags`` 关联表用的），标签同步另写一份。
+class WardrobeItemRepository(BaseRepository):
+    """衣物仓储。
+
+    软删除：``deleted_at IS NULL`` 默认过滤（与 ``TransactionRepository`` /
+    ``AttachmentRepository`` 同一模式）。``tag_ids`` 走 ``wardrobe_item_tags``
+    关联表，**不碰核心 ``tags`` 表**。
+    """
+
+    model = WardrobeItem
+    default_order = "created_at"
+    default_order_desc = True
+
+    def __init__(self, session, database=None, user_id=None, ledger_id=None) -> None:
+        super().__init__(session, database, user_id, ledger_id)
+        self._pending_tag_ids: list[str] | None = None
+        #: 同一个会话里的标签仓储 —— `_resolve_tags` 借它取数，
+        #: 这样「标签怎么按用户 / 账本隔离」**只有 `WardrobeTagRepository.scope()` 一份判据**，
+        #: 不在本类里再手写一遍 user_id / ledger_id 判断。
+        self._tags = WardrobeTagRepository(session, database, user_id, ledger_id)
+
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        conditions = super().scope(include_deleted=include_deleted)
+        if not include_deleted:
+            conditions.append(WardrobeItem.deleted_at.is_(None))
+        return conditions
+
+    def get(self, pk: Any) -> WardrobeItem | None:
+        """按 id 取**当前作用域内、且未被软删除**的衣物。
+
+        🚨 必须覆写，否则有两个真实缺陷（2026-10-08 由冒烟测试 §19b 抓出来）：
+
+        ① **软删除失效** —— `BaseRepository.get()` 走 `session.get()`（主键直查），
+           **不叠加 `scope()`**，于是 `GET /api/wardrobe/items/{id}` 对一件已删的衣物
+           照样 200，用户删完还能点开它。本项目「软删除的唯一出口是 `scope()`」，
+           而 `get_or_404()` / `update()` / `delete()` 全都建立在 `get()` 上 ——
+           覆写这一处，三个下游一起被纠正。
+        ② **越权读取** —— 同一条 `session.get()` 也绕过了 `user_id` / `ledger_id`，
+           拿别人的衣物 id 打进来会返回**别人的数据**。
+
+        ⚠️ 只读路径的过滤器用 `scope()` 表达；这里因为拿不到 `SELECT` 语句，
+        退回逐列比对，判据与 `scope()` 一致（`ledger_id` 优先于 `user_id`）。
+        与核心 `CurrencyRepository.get()` 覆写是同一动机。
+        """
+        obj = self.session.get(WardrobeItem, pk)
+        if obj is None or obj.deleted_at is not None:
+            return None
+        if self.ledger_id:
+            if obj.ledger_id and obj.ledger_id != self.ledger_id:
+                return None
+        elif self.user_id and obj.user_id and obj.user_id != self.user_id:
+            return None
+        return obj
+
+    # ---------- 标签同步（写 wardrobe_item_tags） ----------
+    def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
+        return self._extract_tags(super().before_create(data))
+
+    def before_update(self, obj, data: dict[str, Any]) -> dict[str, Any]:
+        return self._extract_tags(super().before_update(obj, data))
+
+    def after_write(self, obj) -> None:
+        if self._pending_tag_ids is not None:
+            obj.tags = self._resolve_tags(self._pending_tag_ids)
+            self.session.flush()
+            self._pending_tag_ids = None
+
+    def _extract_tags(self, data: dict[str, Any]) -> dict[str, Any]:
+        payload = dict(data)
+        if "tag_ids" in payload:
+            self._pending_tag_ids = list(payload.pop("tag_ids") or [])
+        return payload
+
+    def _resolve_tags(self, tag_ids: Sequence[str]) -> list[WardrobeTag]:
+        """把 tag_ids 解析成标签对象，**并收敛到当前作用域内**。
+
+        ⚠️ 与核心 ``TaggedRepository._resolve_tags`` 不同，这里**不**用裸
+        ``select``（那会绕过 user_id / ledger_id），而是转交
+        `WardrobeTagRepository.by_ids()` —— 隔离判据只有 `scope()` 一份。
+        不收敛的后果不是报错，而是**越权写入**：传别人的标签 id 就能把标签挂到
+        我的衣物上，「我的衣柜里莫名多了一个不属于我的标签」。查不到的 id 直接丢弃。
+        """
+        return self._tags.by_ids(tag_ids)
+
+    # ---------- 查询 ----------
+    def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[WardrobeItem]:
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(filters=[WardrobeItem.id.in_(clean)], include_deleted=include_deleted)
+
+    def tag_counts(self) -> dict[str, int]:
+        """每个标签被多少件（当前作用域内、未删除的）衣物用到。删标签前的引用校验 + 前端展示。
+
+        「哪些衣物算数」直接复用 `self.scope()`（它同时管 user/ledger 隔离与软删除），
+        **不在这里重写一遍条件** —— 否则又多一份会漂的判据。
+        """
+        live = select(WardrobeItem.id)
+        for expr in self.scope():
+            live = live.where(expr)
+        rows = self.session.execute(
+            select(wardrobe_item_tags.c.tag_id, func.count())
+            .where(wardrobe_item_tags.c.wardrobe_id.in_(live))
+            .group_by(wardrobe_item_tags.c.tag_id)
+        ).all()
+        return {tid: int(cnt) for tid, cnt in rows if tid}
+
+    def detach_tag(self, tag_id: str) -> int:
+        """把某个标签从所有衣物上摘掉（删标签时调用）。
+
+        关联表没有数据库级联保证（SQLite 默认不开外键），显式清理才能保证
+        SQLite 与 PostgreSQL 行为一致 —— 与 ``TransactionRepository.purge`` 同理。
+        """
+        result = self.session.execute(
+            delete(wardrobe_item_tags).where(wardrobe_item_tags.c.tag_id == tag_id)
+        )
+        self.session.flush()
+        return int(result.rowcount or 0)
+
+
+class WardrobeTagRepository(BaseRepository):
+    """衣柜标签仓储。**硬删**（不是可恢复实体），删前由服务层校验引用。"""
+
+    model = WardrobeTag
+    default_order = "sort"
+
+    def by_ids(self, ids: Sequence[str]) -> list[WardrobeTag]:
+        """按 id 批量取标签，**自动收敛到当前作用域**（经 `list()` → `scope()`）。
+
+        给 `WardrobeItemRepository._resolve_tags` 用：挂标签时必须挡掉
+        不属于当前用户 / 账本的标签 id。
+        """
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(filters=[WardrobeTag.id.in_(clean)])
+
+    def name_exists(self, name: str, exclude_id: str | None = None) -> bool:
+        filters = [WardrobeTag.name == name]
+        if exclude_id:
+            filters.append(WardrobeTag.id != exclude_id)
+        return self.count(filters=filters) > 0
+
+
+# ------------------------------------------------------------------
 # 仓储集合：一次装配，随会话注入
 # ------------------------------------------------------------------
 class Repositories:
@@ -1020,6 +1191,8 @@ class Repositories:
         self.notifications = NotificationRepository(session, database, user_id, ledger_id)
         self.todo_rules = TodoRuleRepository(session, database, user_id, ledger_id)
         self.attachments = AttachmentRepository(session, database, user_id, ledger_id)
+        self.wardrobe_items = WardrobeItemRepository(session, database, user_id, ledger_id)
+        self.wardrobe_tags = WardrobeTagRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
 
@@ -1047,6 +1220,8 @@ __all__ = [
     "NotificationRepository",
     "TodoRuleRepository",
     "AttachmentRepository",
+    "WardrobeItemRepository",
+    "WardrobeTagRepository",
     "LedgerRepository",
     "LedgerMemberRepository",
 ]

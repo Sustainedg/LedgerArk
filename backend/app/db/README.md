@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`LIGHT_COLUMNS`、**`LIGHT_WIDTHS`**、`LIGHT_INDEXES`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 建表 / 轻量迁移（补列 + **列宽对齐** + 补索引）/ 健康检查 / **试连目标库** |
-| `models.py` | **24 张业务表** + 4 张关联表（合计 `Base.metadata` 28 张） | ORM 模型 |
+| `models.py` | **26 张业务表** + 5 张关联表（合计 `Base.metadata` 31 张） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -52,7 +52,9 @@
 | `todo_rules` | `TodoRule` | 待办派生规则：`name`、**`condition_type`**（`threshold` / `frequency` / `schedule` 三选一，判别符）、`params`（各类型专属参数 JSON，经 `schemas` 的三个 `*ParamsSchema` 校验后 snake_case 存库）、`template`（派生任务模板 JSON：`title` 占位符模板 + `priority`；⚠️ **模板文本在 `template` 列里，不是独立一列**）、`enabled`、`last_evaluated_at`（每次扫描后刷新） |
 | `notifications` | `Notification` | 站内信：`todo_id`（外键 → `todos.id`，**`ondelete="CASCADE"`** —— 任务删了通知跟着走）、`title` / `body`、`is_read` + `read_at`。第一期只有站内信一种通道，**刻意不加 `channel` 列**；后置邮件 / Web Push 时再加 |
 | `attachments` | `Attachment` | 附件**元数据**（13 列，🚨 **不存文件内容** —— 附件字节走存储引擎，本表只存元数据；上传经后端中转按 `storage.engine` 分派，见 `services/attachments.py`）：`file_key`（**后端生成** —— `StorageProvider.store()` 的返回值：`local` 是 `att_` 随机名、Cloudreve 是 `cloudreve://my/...` URI、WebDAV 是相对路径）、`provider`（记录**这一条当初**用了哪个存储引擎 —— 与 `config.yaml` 的 `storage.engine`（决定**新上传**走哪个）可以不同，**这是切了存储商后老附件仍能打开的关键**）、`file_name` / `mime_type` / `size_bytes`（元数据三元组）、`ref_type` + `ref_id`（**多态关联**，不建外键，存在性校验由服务层按 `ref_type` 分派）、`deleted_at`（**软删除**；网盘物理文件的清理第一期不实现）、`tenant_id`（预留企业多租户，**第一期恒为 NULL 且不建外键** —— `tenant` 表还不存在，建了会让个人版 `create_all` 失败） |
-| `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护 |
+| `wardrobe_tags` | `WardrobeTag` | **衣柜季节标签**（秋装 / 冬装 / 夏装，设置页可增删改）：`name`、`color`、`sort`。🚨 **与账本完全脱钩** —— 它不进 `/api/tags`（那是账本标签），删账本也不删它 |
+| `wardrobe_items` | `WardrobeItem` | 衣物：`name`、`category`（`clothes` 衣服 / `pants` 裤子 / `shoes` 鞋子，**契约层 `Literal` 拒野值 ⇒ 422**）、`status`（`in_use` 在穿 / `idle` 闲置 / `retired` 已淘汰）、`color` / `brand` / `size`、`acquired_at`（入手日期）、`price_minor`（**入手价，最小单位整数 —— 只记录，不生成任何流水**）、`note`；`deleted_at`（**软删除**）。照片走 `attachments`（`ref_type='wardrobe'`）。🚨 **不是资产**：不参与余额 / 净资产 / 试算平衡 |
+| `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` / `wardrobe_item_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护；`wardrobe_item_tags` 随电子衣柜模块落地（衣物 ↔ 季节标签，**与账本标签无关**） |
 
 ---
 

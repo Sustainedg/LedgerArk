@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **20 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **22 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -59,6 +59,8 @@
 | `NotificationRepository` | `notifications` | 站内信：`unread_count()`（未读数，侧栏红点用）。⚠️ 与 `Todo` 是 `ondelete="CASCADE"` 外键，任务删了通知跟着走 |
 | `TodoRuleRepository` | `todo_rules` | 待办规则：`enabled_rules()`（`enabled=True`，按创建时间排序 —— 扫描时的遍历顺序） |
 | `AttachmentRepository` | `attachments` | 附件元数据：`scope()` **默认追加 `deleted_at IS NULL`**（软删除，与 `TransactionRepository` 同一模式）+ `list_by_ref(ref_type, ref_id)`（按业务实体查，自动叠加软删除与 `user_id` 作用域）。⚠️ `(ref_type, ref_id)` 是**多态关联、不建外键**，这里不做存在性校验 —— 那是服务层按 `ref_type` 分派到对应仓储的事 |
+| `WardrobeItemRepository` | `wardrobe_items` | 衣物：**覆写 `get()`** —— 软删除与作用域隔离必须在这一层一起管，否则 `get_or_404()` / `update()` / `delete()` 全走基类 `get()` 会**绕开 `scope()`**，读到已软删的行或别人的行（实测踩过）。另加 `tag_counts()`（每个季节标签挂了多少件，经 `self.scope()` 数）、`by_ids()`、`detach_tag(tag_id)`（删标签时把引用摘掉，**不删衣物**）| 
+| `WardrobeTagRepository` | `wardrobe_tags` | 季节标签（秋装 / 冬装 / 夏装）：`by_ids()`（批量取，经 `list()` 走 `scope()`）、`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）| 
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把

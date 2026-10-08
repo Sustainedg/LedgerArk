@@ -47,6 +47,7 @@ from .routers import (
     todo,
     transactions,
     users,
+    wardrobe,
 )
 from .services.seed import (
     seed_reference_data,
@@ -184,6 +185,7 @@ module_runtime.bind(app, {
     "recurring": recurring.router,
     "ai_panel": ai_panel.router,
     "todo": todo.router,
+    "wardrobe": wardrobe.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

@@ -95,7 +95,7 @@ for router_module in (meta, state, accounts, transactions,
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）：经 module_runtime 注册，开关在 config.yaml 的 modules 段
-# ⚠️ 六个可关停模块都要在这里登记 —— 漏一个，那个模块的开关就点了没反应
+# ⚠️ 七个可关停模块都要在这里登记 —— 漏一个，那个模块的开关就点了没反应
 #    （`core/config.py::MODULES` 有它、前端有菜单，但路由从没被 bind 进去）。
 module_runtime.bind(app, {
     "investment": investment.router,
@@ -104,6 +104,7 @@ module_runtime.bind(app, {
     "recurring": recurring.router,
     "ai_panel": ai_panel.router,
     "todo": todo.router,
+    "wardrobe": wardrobe.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

@@ -6,7 +6,7 @@
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
-| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 980 项接口断言 |
+| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1033 项接口断言 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `upload_chunked_test.py` | **独立脚本**，`python tests/upload_chunked_test.py`（不联网、不起服务，秒级） | 62 条断言，把 `storage_providers.py` 里 Cloudreve 分片上传的判据钉死（见下） |
@@ -21,8 +21,8 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 124/171、冒烟 980、前端 254、模块 86、
-动作表 108、表 24、仓储 20、`get_singleton()` 35 处、`parse_date` 11 处……）。
+各层 README 里有一批「写死的数字」（接口 129/181、冒烟 1033、前端 258、模块 90、
+动作表 120、表 26、仓储 22、`get_singleton()` 35 处、`parse_date` 11 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -31,7 +31,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 124/171，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 129/181，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -114,14 +114,14 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `temp` 里**没有** `tmp`，真临时库也会被误拒；而它打印的建议命令用 `C:/Temp/smoke.db`，
 > 按它自己的判据同样被拒 —— 自相矛盾。
 
-预期输出结尾：`通过 980 项 / 失败 0 项` → `全部通过 ✅`
+预期输出结尾：`通过 1033 项 / 失败 0 项` → `全部通过 ✅`
 
 ### 两个数字，别混（2026-09-29 实测）
 
 | 启动方式 | 断言数 | 为什么 |
 | --- | --- | --- |
-| 默认：自起临时实例（临时**配置文件**） | **980** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
-| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **964** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
+| 默认：自起临时实例（临时**配置文件**） | **1033** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
+| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **1017** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
 
 差 16 不是巧合：跳的是同一段。**以自己实际跑出来的数字为准。**
 

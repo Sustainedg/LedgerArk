@@ -942,3 +942,55 @@ class LedgerMemberAdd(CamelModel):
 
 class LedgerMemberPatch(CamelModel):
     role: LedgerMemberRole
+
+
+# ==================================================================
+# 电子衣柜（wardrobe 模块）
+# ==================================================================
+#: 衣物类别 —— 必须与 ``modules/wardrobe/domain/catalog.py::WARDROBE_CATEGORIES``
+#: 对齐。这里**保留 Literal**（与 ``InstrumentKindCode`` 的松绑取舍相反）：
+#: 「衣服 / 裤子 / 鞋子」是模块定义的固定三分类，不是用户可以增删的目录项。
+WardrobeCategory = Literal["clothes", "pants", "shoes"]
+#: 衣物状态：在穿 / 闲置 / 已淘汰。
+WardrobeStatus = Literal["in_use", "idle", "retired"]
+
+
+class WardrobeItemIn(CamelModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: WardrobeCategory = "clothes"
+    color: str = Field(default="", max_length=32)
+    brand: str = Field(default="", max_length=64)
+    size: str = Field(default="", max_length=32)
+    status: WardrobeStatus = "in_use"
+    acquired_at: dt.date | None = None
+    #: 入手价（元）。**纯衣柜属性，不入账** —— 服务层转成最小单位整数存
+    #: ``price_minor``，但**不生成任何流水、不进账面口径**（与账本数据解耦）。
+    price: Decimal | None = None
+    note: str = Field(default="", max_length=2000)
+    #: 关联的**衣柜标签** id（``wardrobe_tags.id``），不是记账用标签。
+    tag_ids: list[str] = Field(default_factory=list)
+
+
+class WardrobeItemPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    category: WardrobeCategory | None = None
+    color: str | None = Field(default=None, max_length=32)
+    brand: str | None = Field(default=None, max_length=64)
+    size: str | None = Field(default=None, max_length=32)
+    status: WardrobeStatus | None = None
+    acquired_at: dt.date | None = None
+    price: Decimal | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    tag_ids: list[str] | None = None
+
+
+class WardrobeTagIn(CamelModel):
+    name: str = Field(min_length=1, max_length=32)
+    color: HexColor = "#737b95"
+    sort: int = 0
+
+
+class WardrobeTagPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    color: HexColor | None = None
+    sort: int | None = None

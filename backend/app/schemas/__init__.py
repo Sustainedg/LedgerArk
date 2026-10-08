@@ -83,6 +83,13 @@ from .contracts import (
     LedgerPatch,
     LedgerMemberAdd,
     LedgerMemberPatch,
+    # 电子衣柜（wardrobe 模块）
+    WardrobeCategory,
+    WardrobeStatus,
+    WardrobeItemIn,
+    WardrobeItemPatch,
+    WardrobeTagIn,
+    WardrobeTagPatch,
 )
 
 __all__ = [
@@ -152,4 +159,10 @@ __all__ = [
     "LedgerPatch",
     "LedgerMemberAdd",
     "LedgerMemberPatch",
+    "WardrobeCategory",
+    "WardrobeStatus",
+    "WardrobeItemIn",
+    "WardrobeItemPatch",
+    "WardrobeTagIn",
+    "WardrobeTagPatch",
 ]
