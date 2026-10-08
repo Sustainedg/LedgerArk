@@ -80,11 +80,31 @@ def _require_role(session: Session, ledger_id: str, user_id: str, min_role: str)
     return role
 
 
+#: 有 ``ledger_id`` 列、但**不是账本数据**的表 —— 删账本时**不能**连带清掉。
+#:
+#: 目前只有 ``settings``：它是**用户级单行表**（`SettingRepository.ledger_scoped = False`），
+#: 主题 / 壁纸 / 菜单顺序 / 投资分组 / AI 凭据都是「这个人的界面偏好」，
+#: 与账本无关。它之所以会出现在下面的推导结果里，只是因为 a3e21b5 批量加列时
+#: `settings` 也跟着拿到了一个 `ledger_id` 列 + 外键，**而这个列从未被使用**。
+#:
+#: 不排除的后果很隐蔽：删掉任意一个账本（哪怕是个空账本），用户的主题 / 壁纸 /
+#: AI 凭据 / 菜单顺序会一起消失 —— 接口返回 200、页面上没有任何提示，
+#: 用户只会觉得「换个账本一切都被重置了」。
+#:
+#: ⚠️ 这份名单必须与仓储层的 ``ledger_scoped = False`` 保持一致（同一件事的两个出口）。
+LEDGER_CASCADE_SKIP = frozenset({"settings"})
+
+
 def _ledger_scoped_tables() -> tuple:
-    """所有带 ``ledger_id`` 外键指向 ``ledgers.id`` 的表，按先子后父排序。"""
+    """所有带 ``ledger_id`` 外键指向 ``ledgers.id`` 的表，按先子后父排序。
+
+    用户级表（`LEDGER_CASCADE_SKIP`）不在其中 —— 它们的 `ledger_id` 列是历史残留，
+    不代表「这是账本数据」。
+    """
     tables = [
         t for t in Base.metadata.sorted_tables
         if "ledger_id" in t.columns
+        and t.name not in LEDGER_CASCADE_SKIP
         and any(fk.column.table.name == "ledgers"
                 for fk in t.columns["ledger_id"].foreign_keys)
     ]
@@ -92,7 +112,12 @@ def _ledger_scoped_tables() -> tuple:
 
 
 def _cascade_delete_ledger_data(session: Session, ledger_id: str) -> None:
-    """级联删除账本的**全部**数据（17 张 per-ledger 表 + 成员记录）。"""
+    """级联删除账本的**全部**数据（表清单由 `_ledger_scoped_tables()` 现推 + 成员记录）。
+
+    ⚠️ 刻意**不写死表数**：这份清单必须是 `Base.metadata` 的投影，
+    写死的数字每加一张账本表就腐烂一次（`users.py` 那侧的手写清单就栽过 ——
+    漏掉后加的表 ⇒ 「建过待办的用户删不掉」，而且只对建过数据的用户发作）。
+    """
     for table in _ledger_scoped_tables():
         session.execute(delete(table).where(table.c.ledger_id == ledger_id))
     session.execute(delete(LedgerMember).where(LedgerMember.ledger_id == ledger_id))

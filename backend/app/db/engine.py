@@ -356,7 +356,53 @@ class Database:
             executed.append(ddl)
             log.info("轻量迁移：%s", ddl)
 
+        executed.extend(self._collapse_duplicate_settings())
         return executed
+
+    def _collapse_duplicate_settings(self) -> list[str]:
+        """把 `settings` 收敛回「每个用户恰好一行」。**幂等**，返回本次动作描述。
+
+        为什么要有一段数据清理（不只是改代码）：`SettingRepository` 一度漏了
+        `ledger_scoped = False`，而 `Setting` 上有个从不使用的 `ledger_id` 列 ⇒
+        `scope()` 按账本过滤、`get_singleton()` 建行时又只写 `user_id` ⇒
+        **每次读取设置都判定「没有行」并新建一行默认**。实测真实账本里堆了 47 行。
+
+        只删**与保留行逐列完全相同**的重复行 —— 这条清理不是在「猜哪一行是对的」，
+        而是在删「同一行被复制出来的副本」：值有任何不同的一律保留，交给人判断。
+        因此它既幂等，也不可能删掉真正的用户配置。
+        """
+        if "settings" not in inspect(self.engine).get_table_names():
+            return []
+
+        with self.engine.begin() as conn:
+            cols = [c["name"] for c in inspect(self.engine).get_columns("settings")]
+            # 比较用的列：排除主键与时间戳 —— 副本之间只有它们不同
+            cmp_cols = [c for c in cols if c not in ("id", "created_at", "updated_at")]
+            rows = conn.exec_driver_sql(
+                "SELECT " + ", ".join(cols) + " FROM settings ORDER BY id"
+            ).fetchall()
+
+        seen: dict[tuple, int] = {}
+        doomed: list[int] = []
+        for row in rows:
+            values = dict(zip(cols, row))
+            key = tuple(repr(values.get(c)) for c in cmp_cols)
+            if key in seen:
+                doomed.append(int(values["id"]))
+            else:
+                seen[key] = int(values["id"])
+
+        if not doomed:
+            return []
+        # 直接拼整数列表：这些 id 是从库里读出来的 int，拼进 SQL 不可能注入；
+        # 而 `exec_driver_sql` 的占位符是**驱动相关**的（SQLite `?` / psycopg `%s`），
+        # 用任何一种都会在另一种库上炸 —— 本项目两库都要能跑。
+        id_list = ",".join(str(i) for i in doomed)
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql(f"DELETE FROM settings WHERE id IN ({id_list})")
+        ddl = f"清理 settings 重复行 {len(doomed)} 行（保留 id={sorted(seen.values())[:5]} 等）"
+        log.info("轻量迁移：%s", ddl)
+        return [ddl]
 
     def health(self) -> dict:
         info = self.backend.healthcheck(self.engine)
