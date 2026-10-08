@@ -1196,6 +1196,15 @@ html.boot-auth #boot{
 .setup-done p{font-size:14px;color:var(--muted);margin-bottom:4px}
 .setup-done .muted{font-size:12px;margin-bottom:20px}
 
+/* —— 账本选择（登录后） —— */
+.ledger-pick-list{display:flex;flex-direction:column;gap:10px}
+.ledger-pick-card{display:flex;align-items:center;gap:14px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2);cursor:pointer;transition:var(--t1)}
+.ledger-pick-card:hover{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 3px var(--accent-soft);transform:translateY(-1px)}
+.ledger-pick-icon{font-size:28px;flex:none}
+.ledger-pick-info{min-width:0;flex:1}
+.ledger-pick-name{font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px}
+.ledger-pick-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
 /* 窄屏：卡片贴满可用宽度，内边距收一收 */
 @media (max-width:480px){
   .auth-page{padding:24px 14px}

@@ -221,7 +221,7 @@ async function openMembersModal(body, led) {
     }
     return `<div class="db-opt">
       <div class="db-opt-main">
-        <div class="db-opt-t"><strong>${escapeHtml(m.userId)}</strong><span class="badge">${roleLabel}</span></div>
+        <div class="db-opt-t"><strong>${escapeHtml(m.username || m.userId)}</strong><span class="badge">${roleLabel}</span></div>
         <div class="muted small">加入于 ${escapeHtml((m.joinedAt || '').slice(0, 10))}</div>
       </div>
       <div class="db-opt-act">${actions}</div>

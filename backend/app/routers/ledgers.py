@@ -44,11 +44,12 @@ def _ledger_dict(ledger: Ledger, role: str | None = None) -> dict:
     }
 
 
-def _member_dict(member: LedgerMember) -> dict:
+def _member_dict(member: LedgerMember, username: str | None = None) -> dict:
     return {
         "id": member.id,
         "ledgerId": member.ledger_id,
         "userId": member.user_id,
+        "username": username,
         "role": member.role,
         "invitedBy": member.invited_by,
         "joinedAt": member.joined_at.isoformat() if member.joined_at else None,
@@ -246,10 +247,12 @@ def list_members(
     session: Session = Depends(get_session),
 ) -> dict:
     _require_role(session, ledger_id, current_user.id, "read")
-    members = session.execute(
-        select(LedgerMember).where(LedgerMember.ledger_id == ledger_id)
-    ).scalars().all()
-    return {"members": [_member_dict(m) for m in members]}
+    rows = session.execute(
+        select(LedgerMember, User.username)
+        .join(User, LedgerMember.user_id == User.id, isouter=True)
+        .where(LedgerMember.ledger_id == ledger_id)
+    ).all()
+    return {"members": [_member_dict(m, uname) for m, uname in rows]}
 
 
 @router.post("/{ledger_id}/members", summary="添加成员")
@@ -285,7 +288,7 @@ def add_member(
     )
     session.add(member)
     session.flush()
-    return {"member": _member_dict(member)}
+    return {"member": _member_dict(member, target.username)}
 
 
 @router.patch("/{ledger_id}/members/{user_id}", summary="修改成员角色")
@@ -310,7 +313,8 @@ def patch_member(
         raise HTTPException(status_code=404, detail="成员不存在")
     member.role = payload.role
     session.flush()
-    return {"member": _member_dict(member)}
+    target = session.get(User, user_id)
+    return {"member": _member_dict(member, target.username if target else None)}
 
 
 @router.delete("/{ledger_id}/members/{user_id}", summary="移除成员")

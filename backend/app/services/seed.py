@@ -369,12 +369,13 @@ def seed_user_data(session, user_id: str) -> None:
     from .journaling import rebuild_journal
     from ..db.models import Ledger, LedgerMember, User
 
-    # 1. 创建默认个人账本
+    # 1. 创建演示账本（含示例数据，帮助新用户了解功能）
     ledger = Ledger(
-        name="默认账本",
+        name="演示账本",
         kind="personal",
         owner_user_id=user_id,
         base_currency="CNY",
+        description="包含示例账户与流水，帮助您快速了解功能。可随时删除或归档后创建自己的账本。",
     )
     session.add(ledger)
     session.flush()

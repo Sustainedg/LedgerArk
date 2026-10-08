@@ -15,6 +15,7 @@
 import { API } from './api.js';
 import { setAuth, clearAuth, getToken } from './auth.js';
 import { toast } from './notify.js';
+import { escapeHtml } from './dom.js';
 
 let mode = 'login'; /* 'login' | 'register' */
 
@@ -35,6 +36,64 @@ function endBoot() {
 function paint(app, html) {
   app.innerHTML = html;
   endBoot();
+}
+
+/* ============================================================
+ * 账本选择（登录后 / 注册后）
+ * ============================================================ */
+async function showLedgerPicker() {
+  const app = document.getElementById('app');
+  if (!app) return;
+
+  let ledgers = [];
+  try {
+    const data = await API.ledgers();
+    ledgers = (data.ledgers || []).filter(l => !l.isArchived);
+  } catch { /* 接口不可用，直接进入应用 */ }
+
+  if (ledgers.length <= 1) {
+    location.reload();
+    return;
+  }
+
+  const cards = ledgers.map(l => {
+    const kindLabel = l.kind === 'personal' ? '个人' : (l.kind === 'team' ? '团队' : '企业');
+    const roleLabel = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' }[l.role] || l.role || '';
+    return `<div class="ledger-pick-card" data-id="${l.id}">
+      <div class="ledger-pick-icon">📓</div>
+      <div class="ledger-pick-info">
+        <div class="ledger-pick-name">${escapeHtml(l.name)}</div>
+        <div class="ledger-pick-meta">
+          <span class="badge">${kindLabel}</span>
+          <span class="badge">${roleLabel}</span>
+          ${l.baseCurrency ? `<span class="muted small">${escapeHtml(l.baseCurrency)}</span>` : ''}
+        </div>
+        ${l.description ? `<div class="muted small">${escapeHtml(l.description)}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+
+  paint(app, `
+    <div class="auth-page">
+      <div class="auth-card auth-card-wide">
+        <div class="auth-brand">
+          <div class="brand-logo">记</div>
+          <div class="brand-name">选择账本</div>
+          <div class="brand-sub">选择一个账本开始记账</div>
+        </div>
+        <div class="ledger-pick-list">${cards}</div>
+      </div>
+    </div>`);
+
+  app.querySelectorAll('.ledger-pick-card').forEach(card => {
+    card.addEventListener('click', async () => {
+      const id = card.dataset.id;
+      try {
+        await API.setDefaultLedger(id);
+      } catch { /* 设置默认失败也允许进入 */ }
+      location.reload();
+    });
+  });
 }
 
 export function showLogin() {
@@ -348,8 +407,8 @@ function render() {
       }
       setAuth(resp.token, resp.user);
       toast(mode === 'login' ? '登录成功' : '注册成功', 'success');
-      /* 刷新页面，重新走 app.js 启动流程 */
-      location.reload();
+      /* 登录/注册后先选账本，再进入应用 */
+      await showLedgerPicker();
     } catch (err) {
       toast(err.message || '操作失败', 'error');
       submitBtn.disabled = false;
