@@ -1,9 +1,12 @@
 /* ============================================================
- * 云存储 · 简易文件浏览器（WebDAV）
+ * 存储 · 简易文件浏览器（WebDAV）
  * ------------------------------------------------------------
  * 走后端的 WebDAV 适配器，提供查看 / 上传 / 下载 / 删除 / 重命名。
  * 文件流经后端中转（管理工具场景）：WebDAV 用 HTTP Basic Auth，
  * 凭据只存在后端，前端拿不到也不需要。
+ *
+ * 菜单名（原「云存储」→ 现「存储」）只由 core/catalog.js 的 `lbl` 决定，
+ * 本文件的视图 id 仍是 `clouddrive`。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml } from '../core/dom.js';
@@ -128,7 +131,7 @@ export function renderClouddrive(view) {
       : `云盘管理页不支持当前引擎：${engine}。`;
     view.innerHTML = `
       <div class="card">
-        <div class="card-h"><h3>云存储</h3></div>
+        <div class="card-h"><h3>存储</h3></div>
         <div class="notice warn" style="margin-bottom:14px">${hint}</div>
         <a class="btn primary" href="#/settings/storage">前往设置</a>
       </div>`;
@@ -144,7 +147,7 @@ export function renderClouddrive(view) {
     <div class="cloud-drive">
       <div class="card">
         <div class="card-h">
-          <h3>云存储</h3>
+          <h3>存储</h3>
           <div class="row" style="gap:8px">
             <button class="btn sm" data-act="drive-mkdir-btn">新建文件夹</button>
             <label class="btn sm primary" style="cursor:pointer">

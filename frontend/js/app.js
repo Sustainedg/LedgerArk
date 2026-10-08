@@ -106,6 +106,18 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('change', async e => {
     const t = e.target;
     if (!(t instanceof HTMLInputElement)) return;
+
+    /* 存储引擎改成两张可点卡片后，选中 WebDAV 要顺手把配置区展开 ——
+       否则点完卡片，屏幕上还是「本地存储」那一屏内容（那屏此刻根本用不上），
+       看起来像没反应。展开 / 收起只能动 <details> 的 open 属性，CSS 办不到，
+       所以在这里补一下；切回本地存储则自动收起（配置值保留在 input 里，不丢）。 */
+    if (t.type === 'radio' && t.name === 'storage-engine') {
+      const card = t.closest('.card');
+      const sec = card && card.querySelector('.storage-section');
+      if (sec) sec.open = t.value === 'webdav';
+      return;
+    }
+
     if (t.type !== 'file' || !t.dataset.act) return;
 
     if (t.dataset.act === 'import-json') {

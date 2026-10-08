@@ -1,5 +1,5 @@
 /* ============================================================
- * 动作分片 · 数据管理、数据库设定、云存储配置、云盘文件操作。
+ * 动作分片 · 数据管理、数据库设定、存储配置、存储文件操作。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $ } from '../core/dom.js';
@@ -32,6 +32,15 @@ async function withBusyButton(act, guard, fn) {
 function passwordToSend(inputEl, masked) {
   const v = (inputEl || {}).value || '';
   return v === (masked || '') ? undefined : v;
+}
+
+/** 当前选中的存储引擎。
+ *  引擎选择是两张可点卡片（`input[type=radio][name=storage-engine]`），
+ *  不是原先那条 `<select id="storage-engine">` —— 所以取值也跟着改成读 radio。
+ *  卡片是渲染时按 `DBINFO.storage.engine` 打勾的，这里读到的就是用户在页面上
+ *  看到的那张选中卡片（还没保存没关系，保存时才写配置文件）。 */
+function pickedEngine() {
+  return (document.querySelector('input[name="storage-engine"]:checked') || {}).value || '';
 }
 
 export function buildStorageActions({ act, id, guard }) {
@@ -78,11 +87,11 @@ export function buildStorageActions({ act, id, guard }) {
       return openDbPurgeDialog();
     },
 
-    /* ---------- 云存储配置（设置页「系统设置」标签） ----------
+    /* ---------- 存储配置（设置页「系统设置」标签） ----------
        与 db-switch 同一模式：只改 config.yaml，重启后生效。
-       引擎选择改为 <select>（local / webdav），点「保存配置」生效。 */
+       引擎选择改为两张可点卡片（local / webdav），点「保存配置」生效。 */
     'storage-test': async () => withBusyButton(act, guard, async () => {
-      const engine = ($('#storage-engine') || {}).value || '';
+      const engine = pickedEngine();
       const st = (DBINFO && DBINFO.storage) || {};
       const wd = st.webdav || {};
       /* local 没有对端可连，别把这堆 WebDAV 字段白发过去 ——
@@ -100,7 +109,7 @@ export function buildStorageActions({ act, id, guard }) {
       }
     }),
     'storage-save': async () => {
-      const engine = ($('#storage-engine') || {}).value || '';
+      const engine = pickedEngine();
       const st = (DBINFO && DBINFO.storage) || {};
       const wd = st.webdav || {};
       return guard(async () => {
@@ -117,7 +126,7 @@ export function buildStorageActions({ act, id, guard }) {
       });
     },
 
-    /* ---------- 云存储文件管理（云盘页面） ---------- */
+    /* ---------- 存储文件管理（存储页面） ---------- */
     'drive-open': async () => handleDriveAction(act, id),
     'drive-refresh': async () => handleDriveAction(act, id),
     'drive-view': async () => handleDriveAction(act, id),

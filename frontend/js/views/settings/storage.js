@@ -103,18 +103,37 @@ export function mountSetStorage(body) {
   const pool = info.pool || {};
   const canSwitch = info.configWritable !== false;
 
-  // 云存储配置（由 database.snapshot 的 storage 字段带回，与 dbInfo 同一请求）
+  // 存储引擎配置（由 database.snapshot 的 storage 字段带回，与 dbInfo 同一请求）
   const st = info.storage || {};
   const stEngine = st.engine || 'local';
-  const stRunning = st.runningEngine || 'local';
   const stRestart = st.restartRequired || false;
   const wd = st.webdav || {};
-  const isLocal = stEngine === 'local';
   const isWebdav = stEngine === 'webdav';
   const engineLabel = e => e === 'webdav' ? 'WebDAV' : '本地存储';
-  const engineBadge = e => e === 'webdav'
-    ? '<span class="badge accent">WebDAV</span>'
-    : '<span class="badge">本地存储</span>';
+
+  /* 引擎选择渲染成**两张可点卡片**，而不是一条 <select>。
+     好处有两层：
+       · 每张卡片自带一句「它是什么 / 什么时候选它」，不必另写一段说明；
+       · **当前配置的那张自带徽标**（生效中 / 待重启生效）——
+         原先「当前引擎 + 运行中引擎」两行键值表里的信息于是直接长在选项上，
+         既省掉一张表，也不会出现「说明和下拉框对不上」的割裂感。
+     选中态由 CSS 的 `:has()` 从 radio 的 checked 推导（见 style.css 的
+     `.engine-opt:has(input:checked)`），所以这里不需要维护任何 class。 */
+  const engineOpt = (id, name, desc) => {
+    const on = stEngine === id;
+    return `<label class="engine-opt">
+      <input type="radio" name="storage-engine" value="${id}"${on ? ' checked' : ''}>
+      <div class="engine-opt-main">
+        <div class="engine-opt-t">
+          <strong>${escapeHtml(name)}</strong>
+          ${on ? (stRestart
+            ? '<span class="badge warn">待重启生效</span>'
+            : '<span class="badge accent">生效中</span>') : ''}
+        </div>
+        <div class="muted small">${escapeHtml(desc)}</div>
+      </div>
+    </label>`;
+  };
 
   /* 系统信息（版本号等）。数据来自 /api/db/info 的 system 字段
      —— 后端 core/version.py 是版本号的唯一真相源，前端不自己存一份，
@@ -224,50 +243,43 @@ export function mountSetStorage(body) {
     </div>
 
     <div class="card" style="margin-top:14px">
-      <div class="card-h"><h3>云存储</h3><span class="muted small">附件存储引擎 · 重启后生效</span></div>
-      <div class="muted small" style="margin-bottom:10px">
-        附件（发票、合同等文件）可存储在 WebDAV 服务器上，不占用本地空间。
-        切换存储引擎<b>只改写配置文件</b>，重启后端后才会生效。
-        已落库的附件按当初的存储商生成预览链接，切回本地存储后老附件仍能访问。
+      <div class="card-h"><h3>存储</h3><span class="muted small">附件存放位置 · 重启后生效</span></div>
+      <div class="muted small" style="margin-bottom:12px">
+        附件（发票、合同、照片等文件）默认存在后端本机，也可以改存到 WebDAV 服务器（如 Nextcloud），不占本地空间。
+        换存放位置<b>只改写配置文件</b>，重启后端后才生效，且<b>只影响之后新上传的附件</b> ——
+        已落库的附件仍按当初的存放位置生成预览链接，切回来也照样打得开。
       </div>
       ${stRestart ? `
-      <div class="notice warn" style="margin-bottom:10px">
+      <div class="notice warn" style="margin-bottom:12px">
         <strong>已改配置，等待重启。</strong>
-        配置文件里写的是 <strong>${escapeHtml(engineLabel(stEngine))}</strong>，
-        但当前进程仍用 <strong>${escapeHtml(engineLabel(stRunning))}</strong>。
-        重启后端之后才会真正切换。
+        重启后端之后，新上传的附件才会改走 <strong>${escapeHtml(engineLabel(stEngine))}</strong>。
       </div>` : ''}
-      <div class="sheet">
-        ${sheetRow('当前引擎', engineBadge(stEngine))}
-        ${sheetRow('运行中引擎', escapeHtml(engineLabel(stRunning)))}
+
+      <div class="engine-opts">
+        ${engineOpt('local', '本地存储', '存在后端本机的附件目录下，零配置、速度最快。')}
+        ${engineOpt('webdav', 'WebDAV', '存到 WebDAV 服务器（Nextcloud 等），不占本地空间；需要先在下面填好端点与账号。')}
       </div>
-      <div class="sep"></div>
-      <label class="field">
-        <span class="k">存储引擎</span>
-        <select class="input" id="storage-engine">
-          <option value="local"${isLocal ? ' selected' : ''}>本地存储</option>
-          <option value="webdav"${isWebdav ? ' selected' : ''}>WebDAV</option>
-        </select>
-      </label>
-      <div class="muted small" style="margin-top:-4px;margin-bottom:6px">
-        选择新上传走哪个存储后端。已落库的附件不受此切换影响（按当初的存储商生成预览链接）。
+      <div class="muted small" style="margin-top:8px">
+        选「本地存储」时下面的 WebDAV 配置会被保留但不使用，随时可以切回来。
       </div>
 
       <details class="storage-section"${isWebdav ? ' open' : ''}>
         <summary>WebDAV 配置 <span class="muted small">${wd.hasUsername ? '· 已设置' : '· 未设置'}</span></summary>
-        <div class="col" style="gap:10px;margin-top:8px">
+        <div class="col" style="gap:10px;margin-top:10px">
           <label class="field">
             <span class="k">端点地址</span>
             <input class="input" type="url" id="storage-webdav-base-url" value="${escapeHtml(wd.baseUrl || '')}" placeholder="https://dav.example.com/remote.php/dav/files/user">
           </label>
-          <label class="field">
-            <span class="k">用户名</span>
-            <input class="input" type="text" id="storage-webdav-username" value="${escapeHtml(wd.username || '')}" placeholder="WebDAV 账号">
-          </label>
-          <label class="field">
-            <span class="k">密码</span>
-            <input class="input" type="password" id="storage-webdav-password" value="${escapeHtml(wd.password || '')}" placeholder="${wd.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
-          </label>
+          <div class="grid grid-2" style="gap:10px">
+            <label class="field">
+              <span class="k">用户名</span>
+              <input class="input" type="text" id="storage-webdav-username" value="${escapeHtml(wd.username || '')}" placeholder="WebDAV 账号">
+            </label>
+            <label class="field">
+              <span class="k">密码</span>
+              <input class="input" type="password" id="storage-webdav-password" value="${escapeHtml(wd.password || '')}" placeholder="${wd.hasPassword ? '已设置（输入新值覆盖，留空不改）' : '未设置'}">
+            </label>
+          </div>
           <label class="field">
             <span class="k">默认存储路径</span>
             <input class="input" type="text" id="storage-webdav-base-path" value="${escapeHtml(wd.basePath || '')}" placeholder="留空=根目录，如 附件 或 附件/账本">
@@ -279,7 +291,7 @@ export function mountSetStorage(body) {
         </div>
       </details>
 
-      <div class="row" style="gap:8px;margin-top:10px">
+      <div class="row" style="gap:8px;margin-top:12px">
         <button class="btn sm" data-act="storage-test">测试连接</button>
         <button class="btn sm primary" data-act="storage-save">保存配置</button>
       </div>
