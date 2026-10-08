@@ -51,7 +51,7 @@ async function showLedgerPicker() {
     ledgers = (data.ledgers || []).filter(l => !l.isArchived);
   } catch { /* 接口不可用，直接进入应用 */ }
 
-  if (ledgers.length <= 1) {
+  if (ledgers.length === 0) {
     location.reload();
     return;
   }

@@ -192,7 +192,7 @@ class BaseRepository(Generic[ModelT]):
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
         if self.ledger_scoped and self.ledger_id and "ledger_id" not in data and hasattr(self.model, "ledger_id"):
             data["ledger_id"] = self.ledger_id
-        elif self.user_scoped and self.user_id and "user_id" not in data and hasattr(self.model, "user_id"):
+        if self.user_scoped and self.user_id and "user_id" not in data and hasattr(self.model, "user_id"):
             data["user_id"] = self.user_id
         return data
 

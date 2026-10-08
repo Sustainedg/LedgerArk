@@ -281,12 +281,16 @@ export async function mountSetLedgers(body) {
     if (!btn) return;
     const act = btn.dataset.act;
     const id = btn.dataset.id;
-    const led = ledgers.find(l => l.id === id);
-    if (!led) return;
 
     if (act === 'ledger-create') {
       openCreateModal(body);
-    } else if (act === 'ledger-edit') {
+      return;
+    }
+
+    const led = ledgers.find(l => l.id === id);
+    if (!led) return;
+
+    if (act === 'ledger-edit') {
       openEditModal(body, led);
     } else if (act === 'ledger-set-default') {
       try {
