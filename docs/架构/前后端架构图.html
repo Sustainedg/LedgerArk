@@ -262,7 +262,7 @@
       <div class="box">
         <span class="tag" style="background:var(--fe-views)">前端 · 93 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 17 项（3 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>13 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储 / 电子衣柜 / 资产管理）<strong>+ AI 分析 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 14 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 10 个标签。入口 <code>app.js</code> 仅 <span class="num">310</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 17 项（3 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>13 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 存储 / 电子衣柜 / 资产管理）<strong>+ AI 分析 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 14 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 10 个标签。入口 <code>app.js</code> 仅 <span class="num">322</span> 行。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--routers)">后端 · 134 路径</span>
@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 94 个模块，入口只剩 310 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 94 个模块，入口只剩 322 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -302,7 +302,7 @@
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，262 项断言）
 └── js/  ← 94 个模块
-    ├── app.js            入口：启动、顶栏交互（310 行）
+    ├── app.js            入口：启动、顶栏交互（322 行）
     ├── actions.js        动作表：data-act → 处理函数（132 条）。入口只挂委托与合并，实体在下面 11 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 14 · plan 17 · recon 8 · todo 15
 │                     taxonomy 14 · storage 18 · appearance 7 · investment 3 · wardrobe 12 · assets 12 · ctx 公共
@@ -335,7 +335,7 @@
     </div>
 
     <div class="layer fe-app">
-      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 310 行</span></div>
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 322 行</span></div>
       <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -349,7 +349,7 @@
 
     <div class="layer fe-views">
       <div class="lname">views/ <span style="font-weight:400;font-size:12px;opacity:.85">· 一个页面一个文件</span></div>
-      <div class="lresp">总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 云存储 / 电子衣柜 / 资产管理 / AI 分析（另有隐藏的 recon / account / ai_panel 只参与标题与面包屑），以及回收站与凭证（收在设置页标签里），设置页再拆 12 个文件（8 个标签渲染器 + <code>index.js</code> / <code>load.js</code> 两个装配文件 + <code>ai_panel.js</code> / <code>closing.js</code> 两个旧标签残留）。</div>
+      <div class="lresp">总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 统计 / 存储 / 电子衣柜 / 资产管理 / AI 分析（另有隐藏的 recon / account / ai_panel 只参与标题与面包屑），以及回收站与凭证（收在设置页标签里），设置页再拆 12 个文件（8 个标签渲染器 + <code>index.js</code> / <code>load.js</code> 两个装配文件 + <code>ai_panel.js</code> / <code>closing.js</code> 两个旧标签残留）。</div>
       <div class="mods"><span class="mod">dashboard</span><span class="mod">accounts</span><span class="mod">investment/</span><span class="mod">tx</span><span class="mod">fx</span><span class="mod">installments</span><span class="mod">depreciations</span><span class="mod">recurring</span><span class="mod">todo</span><span class="mod">stats</span><span class="mod">clouddrive</span><span class="mod">wardrobe</span><span class="mod">assets</span><span class="mod">ai_panel/</span><span class="mod">trash</span><span class="mod">journal</span><span class="mod">recon</span><span class="mod">account</span><span class="mod">settings/</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -508,7 +508,7 @@
       </div>
       <div class="box">
         <h4><span style="color:var(--core)">●</span> main.py（装配根）</h4>
-        <p><code>FastAPI</code> 应用入口：lifespan 内建表 + 轻量迁移 + 播种；<code>include_router</code> 装配所有路由；静态前端最后挂载，避免抢占 <code>/api</code>。</p>
+        <p><code>FastAPI</code> 应用入口：lifespan 内 Alembic 升库（<code>upgrade_to_head</code>）+ 播种；<code>include_router</code> 装配所有路由；静态前端最后挂载，避免抢占 <code>/api</code>。</p>
       </div>
     </div>
 
@@ -518,10 +518,10 @@
         <thead><tr><th style="width:80px">层</th><th style="width:120px">目录</th><th>关键模块（职责）</th></tr></thead>
         <tbody>
           <tr><td class="k" style="color:var(--routers)">路由</td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水 · <b>positions 持仓读模型</b> · <b>investment 投资模块（可关停）</b> · installment 分期（可关停） · <b>depreciation 折旧（可关停）</b> · <b>recurring 定期交易（可关停）</b> · <b>todo 待办提醒（可关停）</b> · <b>wardrobe 电子衣柜（可关停）</b> · <b>assets 资产管理（可关停）</b> · reconciliations 对账 · fx_rates 汇率 · journal 分录 · <b>attachments 附件（云盘上传）</b> · database 数据库设置 · modules <b>模块管理（热切换）</b> · meta 元信息 · state 状态 · auth 认证 · users 用户管理 · <b>ai_panel AI 面板（可关停）</b> · taxonomy（分组/标签/对象/币种/标的类型 5 个子路由） · settings_stats（设置/分析/结账 3 个）</td></tr>
-          <tr><td class="k" style="color:var(--services)">业务</td><td><code>services/</code></td><td>ledger 核心记账 · balances <b>余额唯一出口</b> · state 核心读操作（全量快照） · <b>positions 持仓聚合</b> · <b>asset_mix 资产构成归组（账户详情与投资分析共用出口）</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · plans 排期服务（分期/折旧共用） · <b>attachments 附件读写</b> · <b>backup 备份/导出</b> · <b>storage_providers 云存储驱动（local / WebDAV）</b> · serializers 金额转浮点 · seed 播种 · database 驱动管理 · modules 模块开关快照/落盘</td></tr>
+          <tr><td class="k" style="color:var(--services)">业务</td><td><code>services/</code></td><td>ledger 核心记账 · balances <b>余额唯一出口</b> · state 核心读操作（全量快照） · <b>positions 持仓聚合</b> · <b>asset_mix 资产构成归组（账户详情与投资分析共用出口）</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · plans 排期服务（分期/折旧共用） · <b>attachments 附件读写</b> · <b>backup 备份/导出</b> · <b>storage_providers 存储驱动（local / WebDAV）</b> · serializers 金额转浮点 · seed 播种 · database 驱动管理 · modules 模块开关快照/落盘</td></tr>
           <tr><td class="k" style="color:var(--domain)">纯函数</td><td><code>domain/</code></td><td>double_entry 构建分录 · <b>cost_basis 成本结转（wavg/fifo）</b> · money 金额精度 · cycles 账期 · catalog <b>核心常量</b> · <b>plans 期间排期内核（分期/折旧共用）</b> · hierarchy 科目层级 · closing 结账 · balances 余额计算</td></tr>
           <tr><td class="k" style="color:var(--repos)">数据</td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库（<b>24 个</b> + <code>TaggedRepository</code> 中间基类）</td></tr>
-          <tr><td class="k" style="color:var(--db)">存储</td><td><code>db/</code></td><td>engine <code>Database</code> 门面/轻量迁移/探测 · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
+          <tr><td class="k" style="color:var(--db)">存储</td><td><code>db/</code></td><td>engine <code>Database</code> 门面/探测 · migrations <code>upgrade_to_head</code>（Alembic 升库） · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
           <tr><td class="k" style="color:var(--core)">核心</td><td><code>core/</code></td><td>config <b>配置唯一入口 + 可关停模块唯一清单 MODULES</b> · deps <b>依赖注入 / 日期解析唯一出口</b> · modules_runtime <b>模块热切换</b> · security 密码哈希 + JWT · session_commit 提交时机 · scheduler <b>后台定时任务（提醒/定期交易触发）</b></td></tr>
           <tr><td class="k" style="color:var(--schemas)">契约</td><td><code>schemas/</code></td><td>contracts camelCase 字段别名 / <code>DbDriver</code> 等枚举</td></tr>
           <tr><td class="k" style="color:var(--ok)">模块</td><td><code>modules/</code></td><td>personal <b>个人记账（常驻）</b>：analytics 统计 / reconciliation 对账 / catalog 分类树种子 · investment <b>投资（可关停）</b>：scope 范围派生 / returns 收益率与恒等式 · <b>installment 分期（可关停）</b>：专属写操作 pay/settle/toggle · <b>depreciation 折旧（可关停）</b>：专属写操作 accrue/toggle · <b>recurring 定期交易（可关停）</b>：排期生成与执行 · <b>todo 待办提醒（可关停）</b>：任务与规则 / notify 通知 · <b>wardrobe 电子衣柜（可关停）</b>：items 衣物 / tags 季节标签（与账本脱钩） · <b>assets 资产管理（可关停）</b>：categories 分类目录 / items 资产条目（与账本脱钩） · ai_panel <b>AI 面板（可关停）</b>：prompts / widget_schema / intent / llm</td></tr>
@@ -880,7 +880,7 @@
           <tr><td class="k">加一个侧边栏菜单/页面</td><td><code>js/core/catalog.js</code> 的 <code>VIEWS</code> + <code>registry.js</code> 的 <code>VIEW_RENDERERS</code> + 新建 <code>views/xxx.js</code>。要沉到底部那一组就加 <code>bottom: true</code>；只参与标题/面包屑、不进菜单就加 <code>hidden: true</code>；属可关停模块再加 <code>module: '&lt;id&gt;'</code>。</td></tr>
           <tr><td class="k">改侧边栏菜单顺序</td><td>用户拖动即改（顺序存 <code>settings.navOrder</code>）；改默认顺序动 <code>VIEWS</code> 的声明次序。</td></tr>
           <tr><td class="k">加一个设置标签</td><td><code>js/core/catalog.js</code> 的 <code>SETTINGS_TABS</code> + 新建 <code>views/settings/xxx.js</code>（<code>grp</code> 决定它落在「配置」还是「账务」那一组）。</td></tr>
-          <tr><td class="k">改云存储 / 附件相关行为</td><td><strong>后端</strong> <code>services/storage_providers.py</code>（驱动）+ <code>services/attachments.py</code>（文件读写）；前端 <code>views/clouddrive.js</code> + <code>views/settings/storage.js</code>。</td></tr>
+          <tr><td class="k">改存储 / 附件相关行为</td><td><strong>后端</strong> <code>services/storage_providers.py</code>（驱动）+ <code>services/attachments.py</code>（文件读写）；前端 <code>views/clouddrive.js</code> + <code>views/settings/storage.js</code>。</td></tr>
           <tr><td class="k">加一个定时任务</td><td><strong>核心层</strong> <code>core/scheduler.py</code> 的 <code>add_job</code>（全局单例），别自己 new 一个 scheduler；job 内部要自检 <code>module_enabled()</code>。</td></tr>
           <tr><td class="k">给某个接口加登录校验</td><td><strong>路由层</strong>叠 <code>Depends(get_current_user)</code>。<strong>判据在路由层、不在仓储层</strong>——仓储的 <code>before_create()</code> 会自动注入 <code>user_id</code>，所以「漏传身份」不会当场报错，只会静默用别人的身份写进去。<code>backend/tests/auth_guard_test.py</code> 遍历 <code>app.routes</code> 兜底：新路由漏写 <code>get_current_user</code> 又不在白名单里，测试当场红。</td></tr>
           <tr><td class="k">加一个接口</td><td><code>routers/</code> 加路由（记得 <code>main.py</code> 里 <code>include_router</code>），逻辑放 <code>services/</code>。</td></tr>
@@ -924,7 +924,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-08 实测：后端 <strong>134 路径 / 191 操作</strong>（8 个可关停模块全开），前端 <strong>94 个 JS 模块</strong> / 入口 310 行 / 动作表 132 条，功能模块 9 个（8 个可关停），数据表 28 张业务 + 5 张关联 = 33 张，多账本隔离已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-08 实测：后端 <strong>134 路径 / 191 操作</strong>（8 个可关停模块全开），前端 <strong>94 个 JS 模块</strong> / 入口 322 行 / 动作表 132 条，功能模块 9 个（8 个可关停），数据表 28 张业务 + 5 张关联 = 33 张，多账本隔离已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

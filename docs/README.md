@@ -13,7 +13,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | **[`架构/`](架构/)** | **已实施**的架构说明（横向：讲**为什么**这样分层） | 文档里的每一条机制，代码里都找得到 |
 | **[`核心/`](核心/)** | **已实施**的领域模型说明（横向：讲**账务内核与业务模型**） | 同上 |
 | **[`模块/`](模块/)** | **已实施**的功能模块说明（纵向：**一个模块一份**） | 同上，但按模块切分：目录树 / 逐文件职责 / 代码实现 / 接口 / 实测基线 |
-| **（暂无）** | **未实施**的设计稿 / 规划稿（`docs/待开发/`，**当前 0 篇且已空**） | **照着文档去找代码会扑空**，落地前请先回读 |
+| **（暂无）** | **未实施**的设计稿 / 规划稿（`docs/待开发/`，**当前 0 篇、目录尚不存在**） | **照着文档去找代码会扑空**，落地前请先回读 |
 
 > **前两层是横切面**：`架构/` 讲「为什么这样分层」（拆分判据、import 契约、调用链），
 > `核心/` 讲「账务内核怎么算」（金额精度、复式记账、余额口径、结账、分类与账户模型）。
@@ -44,8 +44,11 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/核心账务系统.md](核心/核心账务系统.md) | **账务内核**：六层与规模、**金额/汇率/数量三套缩放**、**账户判据**、**余额与价值的两个口径**、**复式记账引擎**、**成本结转四条口径**、**月末结账两条不可动摇的口径**、事务提交时机 |
 | [核心/分类与账户统一模型.md](核心/分类与账户统一模型.md) | **分类 = 账户**（5 类科目）、备抵科目、复式记账、月末结账 |
 | [核心/多用户.md](核心/多用户.md) | **多用户**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + 表级联清单 |
+| [核心/多账本与企业级用户体系设计.md](核心/多账本与企业级用户体系设计.md) | **多账本**：账本 / 组织 / 成员三层模型、`ledger_id` 隔离边界、17 表加列与五种作用域判定 |
 | [核心/标的与持仓模型.md](核心/标的与持仓模型.md) | 统一标的 / 持仓模型 |
 | [核心/PWA 与离线策略.md](核心/PWA 与离线策略.md) | 应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
+| [核心/记一笔附件功能设计.md](核心/记一笔附件功能设计.md) | 附件机制设计（方案 A：统一后端中转）与上传链路；含 2026-10-08 随 Cloudreve 移除的历史设计段落 |
+| [核心/Cloudreve网盘API集成.md](核心/Cloudreve网盘API集成.md) | Cloudreve v4 接口契约、鉴权、出网代理踩坑 —— **历史存档**：适配器已于 2026-10-08 移除，代码里已无对应实现 |
 
 ## 集成（`集成/`）
 
@@ -94,6 +97,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
 | ⑧–⑯ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [todo](../backend/app/modules/todo/README.md) / [ai_panel](../backend/app/modules/ai_panel/README.md) / [wardrobe](../backend/app/modules/wardrobe/README.md) / [assets](../backend/app/modules/assets/README.md) |
+| 数据库版本控制 `alembic/` | [backend/alembic/README.md](../backend/alembic/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 | 前端 | [frontend/README.md](../frontend/README.md) |
 
@@ -171,8 +175,8 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 ### 页面路由（hash 子链接）
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
-下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 16 项**
-（12 项进侧栏 + 1 项 `bottom`（设置）+ 3 项 `hidden`；AI 分析另由 `registry.js` 动态生成）。
+下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 17 项**
+（13 项进侧栏 + 1 项 `bottom`（设置）+ 3 项 `hidden`；AI 分析另由 `registry.js` 动态生成）。
 
 | 子链接 | 页面 |
 | --- | --- |
@@ -186,7 +190,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/recurring` | 定期交易（**模块可关停**，关停时退总览） |
 | `#/todo` | 待办提醒（**模块可关停**，关停时退总览） |
 | `#/stats?period=…` | 统计 |
-| `#/clouddrive` | 云存储（云盘文件浏览器） |
+| `#/clouddrive` | 存储（文件浏览器，**原名「云存储」**；菜单 `lbl` 已改，路由 id 不变） |
 | `#/wardrobe` | 电子衣柜（衣物 / 裤子 / 鞋子 + 季节标签；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/assets` | 资产管理（家当登记 + 自定义分类目录；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
@@ -219,8 +223,11 @@ LedgerArk/
     ├── 架构/          已实施：为什么这样分层（+ 可视化架构图）
     ├── 核心/          已实施：账务内核与业务模型
     ├── 模块/          已实施：功能模块，一个模块一份
-    └── 待开发/        未实施的设计稿 / 规划稿（**当前空目录**，git 不跟踪）
+    └── 集成/          外部协议档案（WebDAV 实战 + 两份未接入的第三方 API）
 ```
+
+> 📌 曾有第四层 `docs/待开发/`（未实施的设计稿）：**当前 0 篇、目录不存在**，
+> 空目录 git 不跟踪。将来要放规划稿时按上面第四行的位置建目录，并在「待开发」一节补索引。
 
 ### 文档改动的两条硬规矩
 
@@ -251,14 +258,15 @@ LedgerArk/
    >   `backend/app/modules/recurring/README.md`、`docs/核心/README.md`、
    >   `docs/模块/{README, 投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, AI分析面板模块, 电子衣柜模块}.md`。
    >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
-   > - **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   > - **20 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   >   `backend/alembic/README.md`、
    >   `backend/app/{domain, schemas}/README.md`、
    >   `backend/app/modules/{personal, investment, installment, depreciation, todo, ai_panel, wardrobe, assets}/README.md`、
-   >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计}.md`、
-   >   `docs/模块/资产管理模块.md`、`docs/多账本与企业级用户体系设计.md`、
-   >   `docs/集成/{CloudDrive2_gRPC_API_Guide_zh-CN, WebDAV协议集成}.md`。
+   >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计, Cloudreve网盘API集成, 多账本与企业级用户体系设计}.md`、
+   >   `docs/模块/资产管理模块.md`、
+   >   `docs/集成/{CloudDrive2_gRPC_API_Guide_zh-CN, Cloudreve_v4_API_聚合文档, WebDAV协议集成}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
-   > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿）与已移除的 `docs/归档/**`。
+   > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿，**目录当前不存在**）与已移除的 `docs/归档/**`。
 
    >🚨 **2026-10-08 新增第三类检查：`check_completeness()`（5 项）——「清单完整性」。**
    >
@@ -274,6 +282,15 @@ LedgerArk/
    > 契约类 / 路由文件 / 功能模块目录，逐个拿到对应 README 里整词搜一遍。
    > 判据：**假装把某个文档删掉一行，脚本必须立刻变红** —— 已反向验证过。
    > ⚠️ 但它**只保证「每个东西都被提到」**，不保证「这段说明与实现一致」，后者仍要靠人读。
+   >
+   > 🚨 **同日再加两类检查（合计 7 项）**，都是被同一批漏项逼出来的：
+   >
+   > | 检查 | 项数 | 补的是什么 | 当天抓到的漏项 |
+   > | --- | --- | --- | --- |
+   > | `check_tree_line_counts()` | 3 | `核心账务系统.md` §二 目录树里**每个文件**的行数逐个与磁盘对；外加「树里不许有失效文件名」+「六层每个 `.py` 都必须列出」 | `config.py` 1014→945、`engine.py` 516→278、`dialects.py` 235→240、`attachments.py` 405→388、`database.py` 294→306，以及 **`version.py` 根本没列进树** |
+   > | `check_action_shards()` | 4 | `frontend/README.md` 的动作分片清单：无重复行 / 无漏登记 / **清单之和 = 动作表总数** / 逐个条数与源码一致 | `assets.js 资产管理 12` **被连写两遍**（清单和 144，总数断言照样绿） |
+   >
+   > 两类都做过**反向验证**（改坏一个数 / 复制一行 ⇒ 脚本立刻变红）。
 
 ### 改造前的单体前端在哪（`legacy/` 已删除）
 

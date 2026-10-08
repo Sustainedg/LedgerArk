@@ -29,10 +29,12 @@
     - 只受 `FORBIDDEN` 保护（**12 个**，旧值会被拦、新数字无人校对）：`backend/README.md`、
       `backend/app/modules/recurring/README.md`、`docs/核心/README.md`、
       `docs/模块/{README, 投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, AI分析面板模块, 电子衣柜模块}.md`。
-    - 另有 **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
-      逐份清单见 `docs/README.md` 的「文档纪律」一节。
+    - 另有 **20 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
+      逐份清单见 `docs/README.md` 的「文档纪律」一节。📌 2026-10-08 起这个数是 **20**：
+      新增了 `backend/alembic/README.md`（Alembic 落地时加的文档，忘了登记进这份清单）。
     `docs/待开发/**`（未实施的设计稿）**故意不参与 CHECKS** ——
     它不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
+    （📌 该目录**当前根本不存在**：空目录 git 不跟踪，`docs/README.md` 已注明。）
     原 `docs/归档/**`（一次性快照）已于 2026-10-05 整层移除。
 
 🚨 **2026-10-08 新增第三类检查：`check_completeness()`（5 项）——「清单完整性」。**
@@ -51,6 +53,31 @@
 
     ⚠️ **清单完整性 ≠ 文档写对了**：它只保证「每个东西都被提到」，
     不保证「这段说明与实现一致」。后者仍要靠人读。
+
+🚨 **同日新增第四类检查：`check_tree_line_counts()`（3 项）——「目录树逐文件行数」。**
+
+    `CHECKS` 逐个钉住的是**层合计**（core/db/schemas/services）与 4 个单文件，
+    而 `docs/核心/核心账务系统.md` §二 那张目录树给**每个文件**都标了行数。
+    2026-10-08 审计时那些数字有 **6 处漂移**（config 1014→945、engine 516→278、
+    dialects 235→240、attachments 405→388、database 294→306，
+    外加 **`version.py` 根本没列进树**），而脚本当时 254 项全绿。
+
+    现在那三行树注记**逐个**与磁盘对（同一把 `wc -l` 尺子），另外两件事：
+    ① 树里出现**磁盘上已改名/已删除**的文件 ⇒ 报「名字对不上」
+       （指向不存在文件的说明比过期数字更毒）；
+    ② 核心六层的每个 `.py` 都**必须**在树里被列出 ⇒ 防止「新增文件忘了写进文档」，
+       这正是 `version.py` 漏掉的那一类。
+    同样做过反向验证：把 `config.py` 标成 946 / 删掉 `migrations.py` 那行 ⇒ 各自变红。
+
+🚨 **同日再加第五类检查：`check_action_shards()`（4 项）—— 「动作分片清单」。**
+
+    `frontend/README.md` 把 `js/actions/` 每个分片的条数**逐个列了出来**，
+    而 `CHECKS` 只钉**总数 132**。**总数对、清单错**完全可能发生 ——
+    审计当天就抓到 `assets.js 资产管理 12` 被**连写两遍**，清单加起来 144，
+    而总数断言一路绿灯。
+    现在判四件事：每个分片**恰好出现一次**、没有漏登记、
+    清单之和 **等于** 动作表总数、每个分片的数字 **等于** 该文件实际注册数。
+    同样做过反向验证：把那一行复制一遍 ⇒ 立刻报「被列了不止一次」。
 
 📌 **`docs/架构/前后端架构图.html`：条目曾于 2026-10-04 整体摘除，2026-10-05 已加回。**
 摘除不是因为它不重要，恰恰相反 —— **它是 `.html`，不在 `.md` 扫描范围内**，历史上抄过
@@ -492,6 +519,127 @@ def check_completeness() -> None:
 
 
 # ----------------------------------------------------------------------
+# 🚨 2026-10-08 第四类检查：`check_tree_line_counts()` —— 「目录树里的逐文件行数」
+#
+# 为什么必须单独一组：`CHECKS` 里逐个钉住的只有**层合计**（core/db/schemas/services）
+# 与 4 个单文件（storage_providers / ledger / models / contracts），
+# 而 `docs/核心/核心账务系统.md` §二 那张目录树给**每一个文件**都标了行数 ——
+# 2026-10-08 审计时那些数字有 6 处漂移（config 1014→945、engine 516→278、
+# dialects 235→240、attachments 405→388、database 294→306，以及
+# **`version.py` 根本没列**），而脚本 254 项全绿。
+#
+# 与 `truth_core_layer_lines` 同把尺子（`wc -l`，数换行符）——
+# 理由见那个函数的 docstring：不以换行结尾的文件会差 1。
+#
+# 判据：把树里任意一行的数字改错、或删掉某个文件行，脚本必须立刻变红。
+# ⚠️ 树里若出现磁盘上**已改名/已删除**的文件，`_resolve_tree_name()` 会直接报
+# 「名字对不上」而不是静默跳过 —— 指向不存在文件的说明比过期数字更毒。
+# ----------------------------------------------------------------------
+_TREE_LAYERS = ("core", "db", "domain", "repositories", "schemas", "services")
+
+
+def _resolve_tree_name(layer: str, name: str) -> pathlib.Path | None:
+    """把树里的一个条目名解析成磁盘路径；解析不出来返回 `None`（= 失效名字）。"""
+    cand = ROOT / "backend/app" / layer / name
+    if cand.exists():
+        return cand
+    return None
+
+
+def check_tree_line_counts() -> None:
+    """`核心账务系统.md` §二 目录树里每个 `#  NNN 行` 标注都必须与磁盘一致。"""
+    src = read("docs/核心/核心账务系统.md")
+    m = re.search(r"## 二、目录结构与规模.*?```text\n(.*?)```", src, re.S)
+    if not m:
+        check("目录树逐文件行数（核心账务系统.md §二）", False, "找不到 §二 的 ```text 目录树（标题改了？）")
+        return
+    bad: list[str] = []
+    unknown: list[str] = []
+    seen: set[str] = set()
+    layer: str | None = None          # 当前所在的层目录（由 `├── core/` 那种行设置）
+    for line in m.group(1).splitlines():
+        # 层目录行：`├── core/                      #  1472 行 · 内核层`
+        hit = re.match(r"^[^A-Za-z0-9]*[├└]──\s+([a-z_]+)/\s+#\s*(\d+) 行", line)
+        if hit:
+            layer, declared = hit.group(1), int(hit.group(2))
+            if layer not in _TREE_LAYERS:
+                continue
+            path = ROOT / "backend/app" / layer
+            if not path.is_dir():
+                unknown.append(f"{layer}/")
+            else:
+                got = sum(_wc_l(f) for f in py_files(f"backend/app/{layer}"))
+                if got != declared:
+                    bad.append(f"{layer}/ 标 {declared} / 实际 {got}")
+            continue
+        # 文件行：`│   ├── config.py              #   945 行 · 配置读写唯一入口`
+        hit = re.match(r"^[^A-Za-z0-9]*[├└]──\s+([\w.]+\.py)\s+#\s*(\d+) 行", line)
+        if not hit or layer is None:
+            continue
+        name, declared = hit.group(1), int(hit.group(2))
+        seen.add(f"{layer}/{name}")
+        path = _resolve_tree_name(layer, name)
+        if path is None:
+            unknown.append(f"{layer}/{name}")
+        elif _wc_l(path) != declared:
+            bad.append(f"{layer}/{name} 标 {declared} / 实际 {_wc_l(path)}")
+    check("目录树逐文件行数（核心账务系统.md §二）", not bad,
+          f"{len(bad)} 处漂移：{'；'.join(bad)}")
+    check("目录树无失效文件名（核心账务系统.md §二）", not unknown,
+          f"树里这些名字在磁盘上找不到：{'、'.join(unknown)}")
+    # 反向：核心六层的每个 .py 都必须在树里被提到（防「新增文件忘了写进文档」）。
+    missing = [f"{layer}/{p.name}"
+               for layer in _TREE_LAYERS for p in py_files(f"backend/app/{layer}")
+               if f"{layer}/{p.name}" not in seen]
+    check("目录树清单完整性（六层每个 .py 都被列出）", not missing,
+          f"{len(missing)} 个文件没列进树：{'、'.join(missing)}")
+
+
+# ----------------------------------------------------------------------
+# 🚨 2026-10-08 第五类检查：`check_action_shards()` —— 「动作分片清单」
+#
+# 为什么单列：`frontend/README.md` 把 `js/actions/` 每个分片的动作条数**逐个列了出来**，
+# 而 `CHECKS` 只钉**总数 132**。总数对、清单错的情形完全可能发生 ——
+# 2026-10-08 审计时 `assets.js 资产管理 12` 就被**连写了两遍**，
+# 清单加起来是 144，而总数断言照样通过。
+#
+# 三件事一起判：每个分片文件**恰好出现一次**（多一次 = 重复行，少一次 = 漏登记）、
+# 清单里的和**等于**动作表总数、每个分片的数字**等于**该文件实际注册数。
+# 判据同前：删一行 / 加一行 / 改一个数，脚本都必须变红。
+# ----------------------------------------------------------------------
+def check_action_shards() -> None:
+    doc = read("frontend/README.md")
+    # 清单行形如：`    account.js        账户与分类树 14`
+    listed: dict[str, int] = {}
+    dup: list[str] = []
+    for name, cnt in re.findall(r"^\s{2,}([a-z_]+\.js)\s+\S.*?(\d+)\s*$", doc, re.M):
+        if name in listed:
+            dup.append(name)
+        listed[name] = int(cnt)
+    shard_dir = ROOT / "frontend/js/actions"
+    real = {p.name for p in shard_dir.glob("*.js") if p.name != "ctx.js"}
+    check("动作分片清单：无重复行（frontend/README.md）", not dup,
+          f"这些分片被列了不止一次：{'、'.join(dup)}")
+    missing = sorted(real - set(listed))
+    check("动作分片清单完整性（frontend/README.md）", not missing,
+          f"{len(missing)} 个分片没登记：{'、'.join(missing)}")
+    check("动作分片条数之和 = 动作表总数（frontend/README.md）",
+          sum(listed.values()) == truth_actions(),
+          f"清单加起来 {sum(listed.values())}，动作表实际 {truth_actions()}")
+    drift = [f"{n} 标 {c} / 实际 {truth_shard_count(n)}"
+             for n, c in sorted(listed.items())
+             if n in real and truth_shard_count(n) != c]
+    check("动作分片逐个条数（frontend/README.md）", not drift,
+          f"{len(drift)} 处漂移：{'；'.join(drift)}")
+
+
+def truth_shard_count(name: str) -> int:
+    """单个分片文件注册的 `data-act` 键数（口径与 `truth_actions` 相同）。"""
+    return len(set(re.findall(r"^\s*'([a-z][a-z0-9-]*)'\s*:",
+                              read(f"frontend/js/actions/{name}"), re.M)))
+
+
+# ----------------------------------------------------------------------
 # 文档声明（正则必须恰好抠出**一个**数字，否则视为写法变了、需要人来核对）
 # ----------------------------------------------------------------------
 def doc_single(rel: str, pattern: str, label: str):
@@ -624,7 +772,7 @@ CHECKS = [
     # ---- 根 README：同一批事实的第二处抄写点 ----
     ("前端 js 模块数（根 README）", 94, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 310, truth_app_js_lines,
+    ("app.js 行数（根 README）", 322, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
     ("接口路径数（根 README）", 134, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
@@ -700,7 +848,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
     ("设置页标签数（架构图 · 前端层）", 10, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
-    ("app.js 行数（架构图 · 前端层）", 310, truth_app_js_lines,
+    ("app.js 行数（架构图 · 前端层）", 322, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html",
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
@@ -723,7 +871,7 @@ CHECKS = [
     # ---- ③ 前端目录树 ----
     ("前端 e2e 断言数（架构图 · 目录树）", 262, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
-    ("app.js 行数（架构图 · 目录树）", 310, truth_app_js_lines,
+    ("app.js 行数（架构图 · 目录树）", 322, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 48, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
@@ -762,7 +910,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
     ("前端 js 模块数（架构图 · 页脚）", 94, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
-    ("app.js 行数（架构图 · 页脚）", 310, truth_app_js_lines,
+    ("app.js 行数（架构图 · 页脚）", 322, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
     ("动作表条数（架构图 · 页脚）", 132, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
@@ -1101,7 +1249,7 @@ FORBIDDEN = [
     ("docs/架构/模块化架构.md", r"七个可关停模块的路由", "旧可关停模块数 7"),
     ("docs/核心/README.md", r"八个模块清单", "旧模块数 8"),
     ("docs/模块/README.md",
-     r"\b129 路径|\b181 操作|七模块合计|7 个可关停|共 \*\*8 个\*\*功能模块|合计 50 个 py|八个模块的关系",
+     r"\b129 路径|\b181 操作|七模块合计|7 个可关停|共 \*\*8 个\*\*功能模块|合计 (?:50|52) 个 py|八个模块的关系",
      "旧接口面 129/181 / 旧可关停数 7 / 旧模块数 8 / 旧代码量"),
     ("docs/模块/投资模块.md",
      r"\b129 路径|\b181 操作|七模块合计|七模块全开态|129 − 44|八个模块里",
@@ -1136,6 +1284,42 @@ FORBIDDEN = [
     ("docs/架构/前后端架构图.html",
      r"\b90 个模块|\b26 张业务表|具体仓库（22 个|22 个具体仓库",
      "旧 js 模块数 90 / 旧表数 26 / 旧仓储 22"),
+
+    # ------------------------------------------------------------------
+    # 2026-10-08 本轮（存储改名 + Alembic + 系统版本号）淘汰的值。
+    # ① **顶部徽章表**是全库最隐蔽的一处抄写点：它把「模块数 / 冒烟数 / e2e 数」
+    #    又抄了一遍，而 `零构建 · (\d+) 个模块` 这条正面断言**抓不到它** ——
+    #    徽章写「87 模块」（少一个「个」字），架构图写「94 个模块」，
+    #    正则只命中后者，于是徽章可以静默停在旧值上。
+    #    禁的是**形状**（徽章那行的写法），不是某个数字。
+    # ② app.js 310 → 322：入口近半年里又长了一轮，四个抄写点里有 5 处
+    #    （其中 2 处不在 CHECKS 视线内），所以连**旧行数**一起禁。
+    # ③ `LIGHT_COLUMNS` / `LIGHT_WIDTHS` / `sync_schema()`：随 Alembic 引入删除的
+    #    手工登记表。**失效符号比过期数字更毒** —— 照着它去改代码的人会找不到。
+    #    ⚠️ 只禁**「照着它做」的那类写法**（「登记到 `LIGHT_COLUMNS`」），
+    #    **不禁**「它们已被删除」的历史说明 —— 那种句子是必要的，一刀切会把
+    #    正确的历史记录判红（同 FORBIDDEN 里「故意不含 350 行」那段教训）。
+    # ------------------------------------------------------------------
+    ("README.md",
+     r"后端 980 \+ 前端 254 断言|零构建 · 87 模块|app\.js\s+入口（310 行）",
+     "旧徽章表计数（87 模块 / 980 冒烟 / 254 e2e）/ 旧 app.js 行数 310"),
+    ("docs/架构/前后端架构图.html",
+     r"仅 <span class=\"num\">310</span> 行|入口只剩 310 行|顶栏交互（310 行）|· 入口 · 310 行|入口 310 行",
+     "旧 app.js 行数 310"),
+    ("backend/app/db/README.md",
+     r"登记(?:到|进)[^|\n]{0,30}LIGHT_(?:COLUMNS|WIDTHS|INDEXES)",
+     "失效符号（Alembic 引入时删除的三张手工登记表；「已删除」的历史说明不在禁列）"),
+    ("README.md", r"跑轻量迁移|建表 → 轻量迁移", "旧启动序列（建表 / 轻量迁移，Alembic 之后已无此步骤）"),
+    ("docs/架构/前后端架构图.html", r"内建表 \+ 轻量迁移|门面/轻量迁移/探测", "旧启动序列（轻量迁移）"),
+    ("backend/README.md", r"自动建表并补齐基础目录数据", "旧启动序列（seed 负责建表）"),
+    # 「云存储」已改名为「存储」（2026-10-08）：**菜单 / 页面名**不许再写回旧名。
+    # 只禁「菜单名」那几处，**描述性用法**（照片存到云端某目录）不在禁列。
+    ("docs/架构/前后端架构图.html", r"一级菜单</strong>（[^<]*云存储|统计 / 云存储|改云存储 /", "旧菜单名「云存储」（已改名「存储」）"),
+    ("docs/架构/后端架构.md", r"\*\*待办提醒\*\* / \*\*云存储\*\*", "旧菜单名「云存储」（已改名「存储」）"),
+    ("backend/app/routers/README.md", r"前端「云存储」页", "旧菜单名「云存储」（已改名「存储」）"),
+    ("README.md", r"\*\*云存储附件\*\*", "旧功能名「云存储附件」（已改名「存储与附件」）"),
+    # 「可关停模块」的个数：后端架构那句曾写「五个」（AI 分析 / 电子衣柜 / 资产管理落地前）。
+    ("docs/架构/后端架构.md", r"五个是\*\*可关停模块\*\*", "旧可关停模块数（现 7 个进侧栏 + AI 分析 = 8）"),
 ]
 
 
@@ -1204,6 +1388,8 @@ def main() -> None:
 
     check_forbidden()
     check_completeness()
+    check_tree_line_counts()
+    check_action_shards()
 
     if not args.no_api:
         check_openapi()

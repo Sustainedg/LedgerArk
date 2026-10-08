@@ -9,10 +9,11 @@
 
 **做**
 - 按连接串识别并构造方言执行后端（Backend）
-- 管理 Engine、会话工厂、事务上下文、建表、健康检查
+- 管理 Engine、会话工厂、事务上下文、健康检查
 - 定义 ORM 模型与公共列（主键、时间戳、命名约定）
 
 **不做**
+- 建表与 schema 迁移（→ `migrations.py` / [`backend/alembic/README.md`](../../alembic/README.md)）
 - 业务规则判断（→ `domain/`）
 - 具体资源的查询组合（→ `repositories/`）
 
@@ -39,7 +40,7 @@
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
 | `users` | `User` | 多用户账号：`username`（唯一）、`password_hash`、`display_name`、`is_admin`。**多用户隔离的根** —— per-user 表都挂 `user_id` 外键指向它 |
-| `ledgers` | `Ledger` | **账本 = 数据隔离的边界单位**，一套独立的科目树 / 流水 / 凭证 / 设置。`kind`（**`personal` / `team` / `enterprise`**，语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL，`team`/`enterprise` ⇒ `org_id` 必填）、`owner_user_id`、`org_id`、`base_currency`、`icon`、`is_archived`。⚠️ **主键 `id` 前缀 `led_`**。它与其他所有表是**反的关系** —— 别表按 `ledger_id` 挂它，是它定义了隔离边界。设计见 [多账本与企业级用户体系设计.md](../../../docs/多账本与企业级用户体系设计.md) |
+| `ledgers` | `Ledger` | **账本 = 数据隔离的边界单位**，一套独立的科目树 / 流水 / 凭证 / 设置。`kind`（**`personal` / `team` / `enterprise`**，语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL，`team`/`enterprise` ⇒ `org_id` 必填）、`owner_user_id`、`org_id`、`base_currency`、`icon`、`is_archived`。⚠️ **主键 `id` 前缀 `led_`**。它与其他所有表是**反的关系** —— 别表按 `ledger_id` 挂它，是它定义了隔离边界。设计见 [多账本与企业级用户体系设计.md](../../../docs/核心/多账本与企业级用户体系设计.md) |
 | `ledger_members` | `LedgerMember` | 账本成员授权行（把账本分享给别人）：`ledger_id` + `user_id` + `role`（**`owner` / `admin` / `write` / `read`** 从高到低）。⚠️ **跨边界的表** —— 按 `ledger_id` 或 `user_id` 单独过滤都会漏掉「别人分享给我的」那半条数据，故两个仓储都不自动 scope |
 | `organizations` | `Organization` | 企业组织（**为多租户预留**）。第一期**没有路由读它**，personal 账本的 `org_id` 恒为 NULL |
 | `org_members` | `OrgMember` | 组织成员与组织角色（同上，预留） |
@@ -170,7 +171,7 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 4. **主键无特殊需求时用 `String(32)`**，与 `new_id()` 生成的 ID 长度匹配。
 
-5. **模型命名约定统一**（`NAMING_CONVENTION`），保证跨库生成的约束名一致，便于将来接 Alembic。
+5. **模型命名约定统一**（`NAMING_CONVENTION`），保证跨库生成的约束名一致 —— 这是 Alembic  autogenerate 能稳定比对的前提。
 
 ---
 
@@ -178,8 +179,8 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 | 需求 | 改哪里 |
 | --- | --- |
-| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository。**新表不用删库**：启动时 `create_all()` 会建缺失的表。近期先例：`instrument_kinds`（标的类型目录，纯新表 → 只需 `create_all`）；而它配套的 `currencies.kind` / `transactions.kind` 两个**列**走的是 `LIGHT_COLUMNS`，两条路径不要混 |
-| 给已有表加字段 | `models.py` 加列 → **同时登记到 `engine.py` 的 `LIGHT_COLUMNS`**（启动时自动 `ALTER TABLE ADD COLUMN`，老库才不会被新列打成 `no such column`）。`LIGHT_INDEXES` 同理。删列仍需手工或重建库。**有语义默认值的新列必须配回填路径**：`ADD COLUMN` 不带默认值 ⇒ 老库补出来是 `NULL`（先例：`instrument_kinds.unit`，由 `seed.seed_instrument_kinds` 只认 `NULL` 回填 —— 认空串会把用户手动清掉的单位又塞回去） |
-| **放宽已有列的宽度** | `models.py` 改列宽 → 登记到 **`LIGHT_WIDTHS`**（启动时按需 `ALTER TABLE … ALTER COLUMN … TYPE …`）。这是第三种迁移，前两种都管不到「已存在列的宽度」：`create_all()` 整表跳过、`LIGHT_COLUMNS` 只 `ADD COLUMN`。先例：标的代码 `VARCHAR(8)` → `VARCHAR(24)`（支持 `SH.600519`）。**只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
+| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 33 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
+| 给已有表加字段 | `models.py` 加列 → **写 Alembic 迁移**。`ADD COLUMN` 不带默认值 ⇒ 老库补出来是 `NULL`，**有语义默认值的新列必须在迁移里配回填**（先例：`instrument_kinds.unit`，由 `seed.seed_instrument_kinds` 只认 `NULL` 回填 —— 认空串会把用户手动清掉的单位又塞回去）。删列 / 改列名同样交给 Alembic（`op.drop_column` / `op.alter_column`），别再手工重建库 |
+| **放宽已有列的宽度** | `models.py` 改列宽 → 写迁移 `op.alter_column(..., type_=...)`。⚠️ **只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`，迁移脚本里按它分支。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/架构/后端架构.md` 场景 E） |
 | 打开 SQL 日志 | `config.yaml` 里 `database.echo: true`，或 `LEDGER_DB_ECHO=1` |

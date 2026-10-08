@@ -425,7 +425,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1825 行
 | Widget 类型 | **6** | `WIDGET_TYPES` |
 | provider | **2**（`openai` / `local`） | `call_llm` 的分派 |
 | 接口 | **9 路径 / 11 操作** | `app.openapi()['paths']` 按 `/api/ai_panel` 前缀统计 |
-| 前端 | **11 文件 / 1721 行**（含 6 个渲染器 + 1 个注册表） | `find frontend/js/views/ai_panel -name '*.js'` |
+| 前端 | **11 文件 / 1825 行**（含 6 个渲染器 + 1 个注册表） | `find frontend/js/views/ai_panel -name '*.js'` |
 | 组件 id 前缀 | `wg_` | `new_id("wg_")` |
 | 强制走代理的环境变量 | `LEDGER_LLM_TRUST_ENV` | `llm.py::TRUST_ENV_FORCE` |
 

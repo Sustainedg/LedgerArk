@@ -84,10 +84,13 @@ LEDGER_DB_DRIVER=postgresql python run.py
 backend/
 ├── run.py                 # 启动入口：解析参数 → 打印横幅 → 拉起 uvicorn
 ├── requirements.txt       # 依赖清单
+├── alembic.ini            # Alembic 配置（script_location 指向 alembic/）
+├── alembic_baseline.py    # 基线快照：老库盖章用（见 alembic/README.md）
+├── alembic/               # 数据库版本控制：env.py · versions/ · README.md
 ├── app/                   # 应用包（见 app/README.md）
 │   ├── main.py            # 组装根：中间件 / 错误处理 / 路由装配 / 静态托管
 │   ├── core/              # ① 内核层：配置 + 依赖注入
-│   ├── db/                # ② 数据层：方言 + 引擎 + ORM 模型
+│   ├── db/                # ② 数据层：方言 + 引擎 + ORM 模型（建表与迁移在 migrations.py）
 │   ├── repositories/      # ③ 仓储层：统一数据访问
 │   ├── domain/            # ④ 领域层：纯业务算法（无 IO）
 │   ├── services/          # ⑤ 服务层：编排仓储与领域
@@ -106,8 +109,14 @@ backend/
 ├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
 │                          #   功能模块之间不得互相 import）
 └── tests/
-    └── smoke_test.py      # 接口冒烟测试（1085 项断言；默认自起临时实例）
+    ├── smoke_test.py      # 接口冒烟测试（1085 项断言；默认自起临时实例）
+    ├── auth_guard_test.py # 鉴权守卫（pytest 风格，2 项）
+    └── check_doc_counts.py # 文档计数守卫（把写死的数字变成可执行断言）
 ```
+
+> 📌 `alembic/` 与 `alembic.ini` **必须跟着代码一起发布** ——
+> 少了它们，新部署根本起不来（启动第一步就是 `upgrade_to_head()`）。
+> 迁移怎么写见 [`alembic/README.md`](alembic/README.md)。
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
 同样是「加东西改哪里」的入口 —— 九个模块**各自一份**：
@@ -156,5 +165,6 @@ python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已�
 
 ## 数据安全
 
-`data/*.db*` **永不入库**（`.gitignore` 已排除）。里面是真实账目，且首次启动会由
-`app/services/seed.py` 自动建表并补齐基础目录数据，删掉也能重建。
+`data/*.db*` **永不入库**（`.gitignore` 已排除）。里面是真实账目；表结构由 **Alembic**
+版本控制管理（删库后重启会自动重建到最新版本），基础目录数据由
+`app/services/seed.py` 播种，删掉也能重建。

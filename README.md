@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 87 模块 | SQLite ⇄ PostgreSQL | 后端 980 + 前端 254 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 94 模块 | SQLite ⇄ PostgreSQL | 后端 1085 + 前端 262 断言 |
 
 <br>
 
@@ -59,7 +59,7 @@ python run.py --reload
 | <http://127.0.0.1:8000/> | 前端页面（后端同源托管） |
 | <http://127.0.0.1:8000/docs> | 交互式接口文档（Swagger） |
 
-首次启动会自动建表、跑轻量迁移、播种基础科目与目录，开箱即用。默认用 SQLite（`data/ledger.db`，已开 WAL），**不需要额外装数据库**。
+首次启动会自动跑 Alembic 迁移（建表 / 把老库升到最新版本）、播种基础科目与目录，开箱即用。默认用 SQLite（`data/ledger.db`，已开 WAL），**不需要额外装数据库**。
 
 <details>
 <summary><b>换成 PostgreSQL</b></summary>
@@ -128,13 +128,15 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🤖 | **AI 动态分析面板** | 自然语言生成数据分析组件，支持多面板、Chart.js 图表、可关停模块 |
 | 🔁 | **定期交易** | 按周期自动生成流水（房租 / 通勤 / 工资）：排期引擎 + APScheduler 调度，可关停模块 |
 | ✅ | **待办与提醒** | 手动任务 + 三类规则自动派生（余额阈值 / 频次越线 / 到期实体）+ 站内信，可关停模块 |
-| ☁️ | **云存储附件** | 对象存储适配层（WebDAV / 本地）：附件经后端中转按 `storage.engine` 分派落盘或 PUT 到网盘 + WebDAV 云盘文件浏览器 |
-| 👔 | **电子衣柜** | 衣服 / 裤子 / 鞋子三类归档 + 季节标签（秋装 / 冬装 / 夏装），照片存云存储的「电子衣柜」目录；**与账本数据完全脱钩**，可关停模块 |
+| ☁️ | **存储与附件** | 对象存储适配层（WebDAV / 本地）：附件经后端中转按 `storage.engine` 分派落盘或 PUT 到网盘 + WebDAV 云盘文件浏览器（菜单名已由「云存储」改为「存储」，路由仍是 `#/clouddrive`） |
+| 👔 | **电子衣柜** | 衣服 / 裤子 / 鞋子三类归档 + 季节标签（秋装 / 冬装 / 夏装），照片存「电子衣柜」目录；**与账本数据完全脱钩**，可关停模块 |
 | 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
+| 🗂️ | **多账本** | 账本 CRUD / 归档 / 级联删除 + 成员分享，所有 per-ledger 数据按 `ledger_id` 隔离 |
+| 🧭 | **版本与迁移** | **Alembic** 版本控制（`backend/alembic/`）+ 系统版本号（设置 → 系统设置，版本真相源 `app/core/version.py`） |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **14 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易 / 待办提醒 / 云存储 / 电子衣柜 / 资产管理** / 统计 / **AI 分析**）
+侧栏 **14 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易 / 待办提醒 / 存储 / 电子衣柜 / 资产管理** / 统计 / **AI 分析**）
 + 底部独立一组「设置」
 （拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **10 个标签**。
 > 「投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
@@ -152,12 +154,12 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
-│   │   ├── main.py         装配根：建表 → 轻量迁移 → 播种 → 挂路由
+│   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
 │   │   ├── routers/        HTTP 边界        → 134 路径 / 191 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
-│   │   ├── db/             引擎 · 方言 · ORM 模型
+│   │   ├── db/             引擎 · 方言 · ORM 模型（建表与迁移已移交 `migrations.py`）
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
 │   │   └── modules/        功能模块层（personal 常驻 + 八个可关停模块，见 docs/模块/）
@@ -170,10 +172,13 @@ LedgerArk/
 │   │       ├── todo/       待办与提醒（可关停；任务状态机 + 规则引擎 + 站内信）
 │   │       ├── wardrobe/   电子衣柜（可关停；衣物 + 季节标签，**与账本脱钩**）
 │   │       └── assets/     资产管理（可关停；家当登记 + 可自定义分类，**与账本脱钩**）
+│   ├── alembic.ini         Alembic 配置（`script_location` 指向 alembic/）
+│   ├── alembic/            数据库版本控制：env.py · versions/ · README.md（**必须随代码一起发布**）
+│   ├── alembic_baseline.py  基线快照（老库盖章用，见 alembic/README.md）
 │   ├── requirements.txt
 │   ├── setup.cfg           import-linter 依赖契约（`lint-imports` 在此目录跑）
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（1085 断言）
+│   └── tests/              接口级冒烟测试（1085 断言）+ 文档计数守卫
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
@@ -181,28 +186,31 @@ LedgerArk/
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
 │   ├── js/                 94 个模块（core / ui / views / forms / actions），按层依赖
-│   │   ├── app.js          入口（310 行）
-│   │   ├── actions.js      动作表（132 条）
+│   │   ├── app.js          入口（322 行）
+│   │   ├── actions.js      动作表（132 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，262 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
-├── data/                   数据文件（SQLite 账本 + 头像，不入库）
+├── data/                   数据文件（SQLite 账本 + 附件 + 头像，不入库）
 │   ├── ledger.db
+│   ├── attachments/        本地存储引擎的附件落盘目录
 │   └── avatars/
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 架构/                架构设计 + 可视化架构图
 │   ├── 核心/                领域模型与账务规则
 │   ├── 模块/                各功能模块细则
-│   └── 待开发/              未实施：设计稿 / 规划稿 / 评估
-├── run_server.sh            自重启启动包装脚本（崩溃后自动拉起，并清代理）
-└── docs/架构/前后端架构图.html   ★ 可视化架构图（新手友好）
+│   └── 集成/                外部协议档案（WebDAV 实战 + 两份未接入的第三方 API）
+└── run_server.sh            自重启启动包装脚本（**本地脚本，`.gitignore` 排除、不随仓库分发**）
 ```
 
 > 根目录只有五个区：**`backend/` 后端 · `frontend/` 前端 · `data/` 数据 ·
 > `config/` 配置 · `docs/` 文档**。配置独立成目录后，`backend/` 里只剩代码与测试。
+> （另有 `run_server.sh` 一个本地启动包装脚本，被 `.gitignore` 排除。）
+> 📌 **`docs/待开发/` 当前不存在**（空目录 git 不跟踪）—— 未实施的设计稿请另建该目录，
+> 约定见 [`docs/README.md`](docs/README.md) 的「待开发」一节。
 
 ---
 
@@ -288,22 +296,34 @@ python frontend/tests/e2e_test.py                        # 预期：通过 262 �
 | `docs/架构/后端架构.md` | 后端架构总览 |
 | `docs/架构/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
 | `docs/架构/前端架构.md` | 前端分层架构 |
+| `docs/核心/README.md` | 核心层总览：与模块层的边界、判据唯一出口清单 |
 | `docs/核心/PWA 与离线策略.md` | **PWA**：应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | `docs/核心/标的与持仓模型.md` | 统一标的 / 持仓模型 |
 | `docs/核心/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
 | `docs/核心/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
+| `docs/核心/多账本与企业级用户体系设计.md` | **多账本体系**：账本 / 组织 / 成员模型与 `ledger_id` 隔离边界 |
 | `docs/核心/核心账务系统.md` | **核心账务系统**：三套缩放、复式记账引擎、余额与价值的两个口径、成本结转、月末结账 |
-| `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考，**未接入**） |
+| `docs/核心/记一笔附件功能设计.md` | 附件机制设计（方案 A 后端中转；含已随 Cloudreve 移除的历史设计） |
+| `docs/核心/Cloudreve网盘API集成.md` | Cloudreve v4 接口契约（**历史存档**：适配器已于 2026-10-08 移除） |
 | `docs/集成/WebDAV协议集成.md` | **WebDAV 协议适配**：PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
+| `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考，**未接入**） |
+| `docs/集成/Cloudreve_v4_API_聚合文档.md` | Cloudreve v4 API 聚合文档（**外部协议档案**，适配器已移除，纯留档） |
+| `docs/模块/README.md` | 九个模块清单（1 常驻 + 8 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
+| `docs/模块/分期模块.md` | 分期模块：三个专属写操作、排期算法与尾期兜底 |
+| `docs/模块/折旧模块.md` | 折旧模块：与分期的唯一差别在记账腿（备抵科目） |
+| `docs/模块/定期交易模块.md` | 定期交易：排期引擎抽象 + APScheduler 调度 + 状态机 |
 | `docs/模块/待办提醒模块.md` | **待办与提醒模块**（`todo`）：任务状态机 + 规则引擎（阈值 / 频次 / 时间）+ 站内信 + 调度器（含 **10 条实测出的已知问题**） |
-| `docs/模块/电子衣柜模块.md` | **电子衣柜模块**（`wardrobe`）：衣服 / 裤子 / 鞋子 + 季节标签、云存储「电子衣柜」目录、**与账本数据三重脱钩** |
-| `docs/模块/资产管理模块.md` | **资产管理模块**（`assets`）：家当登记 + 可自定义分类目录、云存储「资产管理」目录、**与账本完全脱钩**（只记购入价、不做估值折旧） |
-| `docs/模块/README.md` | 九个模块清单（1 常驻 + 8 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
-| `docs/待开发/` | **尚未实施**的设计稿 / 规划稿（**当前 0 篇** —— 目录已空，git 不跟踪） |
+| `docs/模块/AI分析面板模块.md` | **AI 动态分析面板**（`ai_panel`）：五步数据流、协议 + 注入、Widget 有限枚举 |
+| `docs/模块/电子衣柜模块.md` | **电子衣柜模块**（`wardrobe`）：衣服 / 裤子 / 鞋子 + 季节标签、存储「电子衣柜」目录、**与账本数据三重脱钩** |
+| `docs/模块/资产管理模块.md` | **资产管理模块**（`assets`）：家当登记 + 可自定义分类目录、存储「资产管理」目录、**与账本完全脱钩**（只记购入价、不做估值折旧） |
+| `backend/README.md` | 后端运行手册：启动、配置、测试、数据安全 |
+| `backend/alembic/README.md` | **数据库版本控制**：迁移怎么写、基线怎么盖、发布要带哪些文件 |
+| `backend/tests/README.md` | 测试机制（冒烟 / e2e / 鉴权守卫 / 文档计数守卫）与临时库安全约定 |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
-| `backend/app/*/README.md` | 各层职责说明 |
+| `backend/app/README.md` | 组装根 `main.py` 的职责与启动序列 |
+| `backend/app/*/README.md` | 核心六层 + 接口层各层职责说明（`core` / `db` / `domain` / `repositories` / `services` / `schemas` / `routers`） |
 | `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel` / `todo` / `wardrobe` / `assets`） |
 
 ---

@@ -149,7 +149,7 @@ WebDAVProvider 走流式代理，`get_preview_url()` 恒返回 `None`。
 
 ### 4.1 设置页（`frontend/js/views/settings/storage.js`）
 
-云存储卡片改造：
+存储卡片（代码里标题就是「存储」）：
 
 - **引擎选择**：`<select>` 下拉（local / webdav）
 - **配置表单**：WebDAV 一组配置用 `<details>` 折叠，当前引擎是 webdav 时默认展开

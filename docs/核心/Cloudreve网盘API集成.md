@@ -1,5 +1,13 @@
 # Cloudreve v4 网盘 API 集成
 
+> 🚨 **历史存档 —— 本项目的 Cloudreve 适配器已于 2026-10-08 整体删除。**
+> 存储引擎现在只剩 `local` 与 `webdav`（见
+> [`../集成/WebDAV协议集成.md`](../集成/WebDAV协议集成.md)）。
+> 留这份文档是为了**将来若重新接入时有据可依**；**代码里已无对应实现**，
+> 照着它改代码前先看 `backend/app/services/storage_providers.py` 里还剩什么。
+> 下文一律按「**当时的方案**」理解：其中的 `CloudreveProvider`、分片上传、
+> 上传会话锁、S3 收尾三件套**均已随代码删掉**，端点路径与字段名也可能与现状不同。
+
 > 本文档记录 LedgerArk 附件存储系统对接 Cloudreve v4 的全部 API 用法，
 > 供后续实现上传/下载/预览功能时参考。
 >

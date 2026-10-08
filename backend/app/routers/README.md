@@ -47,7 +47,7 @@
 | `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
 | `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**：衣物 5 条 + 季节标签 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 5 条 + 分类 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）。服务层在 `modules/assets/services/`） |
-| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/多账本与企业级用户体系设计.md`](../../../docs/多账本与企业级用户体系设计.md) |
+| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -63,7 +63,7 @@
 > `wardrobe.py` 的 5 条路径 / 10 个操作，129 / 181 → 134 / 191 是**资产管理模块**
 > `assets.py` 的 5 条路径 / 10 个操作；再往前的 118 / 160 → 124 / 171 是**多账本体系**
 > `ledgers.py` 的 11 个端点：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条
-> + 成员管理 2 条 —— 详见 `docs/多账本与企业级用户体系设计.md`）。
+> + 成员管理 2 条 —— 详见 `docs/核心/多账本与企业级用户体系设计.md`）。
 > 旧变更：58 / 83 → 59 / 84 是**收益率明细表**
 > `GET /api/investment/returns/series` —— 它单独开一条路径不是为了「拆接口」，
 > 而是因为**必须按页取数**：明细表逐日展开有上千行，而每一行都要独立回放一次组合估值，
@@ -208,6 +208,11 @@
 > `GET /api/db/info` **不在**本组：数据库设定相关接口已迁到 `database.py`
 > （见下方 `database · 数据库设定`）。`routers/meta.py` 仍 import `db`，但只给
 > `health()` 用。
+>
+> 📌 **根端点 `GET /api` 也不在本清单里**：它定义在 `backend/app/main.py::api_root`
+> （`include_in_schema=False`，不进 OpenAPI），返回运行时信息 —— `version` /
+> `versionLabel` / `docs` / `database`。**版本号真相源 = `app/core/version.py`**，
+> 与 `/api/db/info` 的 `system` 字段同源。
 
 ### state · 账本状态
 
@@ -397,7 +402,7 @@
 
 ### attachments / drive · WebDAV 云盘文件浏览器
 
-> 前端「云存储」页（`#/clouddrive`）的 7 条端点。除 upload 外全部是 `dict` 请求体
+> 前端「存储」页（`#/clouddrive`，原名「云存储」）的 7 条端点。除 upload 外全部是 `dict` 请求体
 > （**不共用 Pydantic 模型** —— 路径与字段都随 WebDAV 的实际形态走，
 > 共用模型反而会绑住改版）。统一用 `uri` 定位文件，格式 `webdav://<路径>`。
 > 📌 **2026-10-08 移除 Cloudreve 后，这 7 条只对 `engine=webdav` 有意义**
@@ -697,7 +702,7 @@
 
 ### ledgers · 多账本（核心常驻，不可关停）
 
-> 11 个操作。设计文档见 [`docs/多账本与企业级用户体系设计.md`](../../../docs/多账本与企业级用户体系设计.md)。
+> 11 个操作。设计文档见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md)。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

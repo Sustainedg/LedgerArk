@@ -26,11 +26,10 @@ js/                   共 94 个模块
     recon.js          账户对账 8
     todo.js           待办任务与规则 15
     taxonomy.js       分组 / 标签 / 对象 / 币种 / 标的类型 14
-    storage.js        数据管理 / 数据库 / 云存储 / 云盘 18
+    storage.js        系统设置 / 存储 / 云盘 18
     appearance.js     外观与模块管理 7
     investment.js     投资分组勾选 3
     wardrobe.js       电子衣柜 12
-    assets.js         资产管理 12
     assets.js         资产管理 12
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
   core/               基础设施（无业务语义）
@@ -180,7 +179,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：17 个视图（14 个进侧栏 + 3 个 hidden，其中 AI 分析那一项按面板动态生成）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
+覆盖：17 个视图（`VIEWS` 声明 13 项进侧栏 + AI 分析 1 项按面板动态生成 = 侧栏 14 项，另有 3 项 hidden）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
 「设置」、底部那几行状态信息确已移除、合成 DragEvent 拖动后顺序变化 → 落库 `settings.navOrder`
 → **整页刷新后仍是新顺序**、`navOrder` 只含部分 id 时未排过的视图补在后面、清空后回落默认顺序）、
 **侧栏折叠**（点击折叠按钮 → 侧栏缩为图标-only → 刷新后仍保持折叠状态）、
@@ -244,7 +243,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 
 ### 浮层组件不要长在 `#view` 里（`#drive-upload-dock`）
 
-云存储的上传进度浮窗挂在 `document.body` 下的 `#drive-upload-dock`，**不拼进 `#view` 的
+存储页（`#/clouddrive`）的上传进度浮窗挂在 `document.body` 下的 `#drive-upload-dock`，**不拼进 `#view` 的
 innerHTML**。这不是风格偏好，是 `render()` 的机制决定的：
 
 ```js
