@@ -20,11 +20,14 @@
  *
  *    · **附件是主角**：整面相册墙放在中间，拖进来就传，不限格式不限数量，
  *      拖到哪个类型下就归哪一类（图片出缩略图、PDF/合同出类型徽标）。
- *    · **文字能少就少**：默认只留「名称 / 购入日期 / 备注」三个输入框。
- *      分类是一个**可输入新建**的选项框（`ui/combo.js`，与「记一笔」的交易对象
- *      同一个组件）—— 后端必填它删不掉，但「我家有哪些东西要分类」本来就是
- *      边登记边长出来的，让用户为了记一件东西先去「分类管理」另开一页建一轮，
- *      是把顺序要求反了；状态 / 购入价 / 位置 / 标识折进「更多信息」，默认收起。
+ *    · **第一行只有三样**：名称 / 分类 / 购入日期。分类是一个**可输入新建**的
+ *      选项框（`ui/combo.js`，与「记一笔」的交易对象同一个组件）—— 后端必填它
+ *      删不掉，但「我家有哪些东西要分类」本来就是边登记边长出来的，让用户为了
+ *      记一件东西先去「分类管理」另开一页建一轮，是把顺序要求反了。
+ *    · **自定义字段**（`./asset-fields.js`）：原先那个需要点开才能看见的「更多信息」
+ *      折叠区**删掉了** —— 藏起来的东西等于没有。现在字段名由用户当场起，想加就加。
+ *      购入价 / 状态 / 存放位置 / 车牌号 做成**常用快捷项**：一键加一行，但值仍然
+ *      写进后端的结构化列，所以 KPI 合计、状态筛选、卡片上的 📍🔖 都不会退化。
  *
  *  附件走**既有附件机制**（`refType='asset'`），与衣柜 / 待办表单同一套流程 ——
  *  选文件立即上传，新建时挂到临时 `temp_xxx`，保存成功后 `rebind` 归位到真实 id；
@@ -39,20 +42,8 @@ import { handleError, toast } from '../core/notify.js';
 import { ASSETS } from '../core/store.js';
 import { createCombo } from '../ui/combo.js';
 import { mountGallery } from '../ui/gallery.js';
+import { mountCustomFields } from './asset-fields.js';
 import { refreshAssets } from '../views/assets.js';
-
-/** 状态字典的兜底 —— 与后端 `modules/assets/domain/catalog.py` 保持一致。
- *  正常情况下用的是 `GET /api/assets` 下发的 `statuses`，
- *  这个只在极端情况（字典没下来）兜一把，避免下拉是空的。 */
-const FALLBACK_STATUSES = [
-  { value: 'in_use', label: '在用' },
-  { value: 'idle', label: '闲置' },
-  { value: 'disposed', label: '已处置' },
-];
-
-const opts = (list, cur) => (list || [])
-  .map(o => `<option value="${o.value}" ${o.value === cur ? 'selected' : ''}>${escapeHtml(o.label)}</option>`)
-  .join('');
 
 /* ============================================================
  * 资产表单
@@ -61,15 +52,12 @@ export function openAssetItemForm(id) {
   const data = ASSETS || {};
   const item = id ? (data.items || []).find(x => x.id === id) : null;
   const cats = (data.categories || []);
-  const statuses = (data.statuses && data.statuses.length) ? data.statuses : FALLBACK_STATUSES;
+  const statuses = data.statuses || [];
 
   const d = item ? { ...item } : {
     name: '', categoryId: (cats[0] || {}).id || '', status: 'in_use',
     acquiredAt: null, price: null, location: '', identifier: '', note: '',
   };
-  const hasPrice = d.priceMinor || d.price;
-  const priceStr = hasPrice ? String(d.price ?? '') : '';
-
   /* 分类是一个**可输入新建**的选项框（`ui/combo.js`，与「记一笔」的交易对象 /
      标签同一个组件）：既能从既有分类里挑，也能敲一个库里没有的名字当场新建。
      之前是一排只能点的药丸 —— 分类是必填项、用户必须先有分类才能登记资产，
@@ -81,28 +69,22 @@ export function openAssetItemForm(id) {
      要么都不建成，中途取消不会在分类目录里留一个没人用的空壳。 */
   const catName = (cats.find(c => c.id === d.categoryId) || {}).name || '';
 
-  /* 折叠区标题上的计数：编辑一件已有位置 / 标识的资产时，那两项藏在折叠里，
-     没人记得自己填过。写个「已填 2 项」在标题上，一眼知道里面不是空的。 */
-  const extraFilled = ['status', 'price', 'location', 'identifier']
-    .filter(k => (k === 'status' ? d.status && d.status !== 'in_use' : d[k] !== '' && d[k] !== null && d[k] !== undefined)).length;
-
   openModal({
     title: item ? '编辑资产' : '新增资产',
     large: true,
     body: `
       <div class="asset-form">
-        <div class="field">
-          <label>名称</label>
-          <input class="input asset-name" id="ai-name" value="${escapeHtml(d.name)}"
-            placeholder="如：丰田凯美瑞 / 自住房 / 相机">
-        </div>
-
         <div class="asset-form-row">
+          <div class="field asset-form-name">
+            <label>名称</label>
+            <input class="input asset-name" id="ai-name" value="${escapeHtml(d.name)}"
+              placeholder="如：丰田凯美瑞 / 自住房 / 相机">
+          </div>
           <div class="field asset-form-cat">
             <label>分类 <span class="muted small">可输入新名字直接建</span></label>
             <div class="combo">
               <input class="input" id="ai-cat" value="${escapeHtml(catName)}"
-                placeholder="如 房产 / 汽车 / 相机" autocomplete="off" maxlength="32">
+                placeholder="如 房产 / 汽车" autocomplete="off" maxlength="32">
               <div class="combo-panel" id="ai-cat-panel" hidden></div>
             </div>
           </div>
@@ -117,28 +99,30 @@ export function openAssetItemForm(id) {
           <div id="ai-gallery"></div>
         </div>
 
+        <div class="field" id="ai-fields-box">
+          <label>自定义字段</label>
+          <div class="af-bar">
+            <button type="button" class="btn af-add" data-af-add>+ 添加字段</button>
+            <span class="af-quick">
+              常用：
+              <button type="button" class="af-chip" data-af-quick="price">购入价</button>
+              <button type="button" class="af-chip" data-af-quick="status">状态</button>
+              <button type="button" class="af-chip" data-af-quick="location">存放位置</button>
+              <button type="button" class="af-chip" data-af-quick="identifier">车牌号 / 唯一标识</button>
+            </span>
+          </div>
+          <div class="af-rows" id="ai-fields"></div>
+          <div class="muted small" style="margin-top:4px">
+            字段名随便起（品牌 / 车牌号 / 保险到期日 / 产权证号…），值按类型填。留空不保存。
+          </div>
+        </div>
+
         <div class="field">
           <label>备注</label>
           <textarea class="input" id="ai-note" rows="2" placeholder="选填"
             style="resize:vertical">${escapeHtml(d.note || '')}</textarea>
         </div>
 
-        <details class="fold" id="ai-fold">
-          <summary>更多信息${extraFilled ? `（已填 ${extraFilled} 项）` : ''}</summary>
-          <div class="grid grid-2" style="margin-top:10px">
-            <div class="field"><label>状态</label>
-              <select class="select" id="ai-status">${opts(statuses, d.status)}</select></div>
-            <div class="field"><label>购入价（元）</label>
-              <input class="input num" type="number" step="0.01" min="0" id="ai-price"
-                value="${escapeHtml(priceStr)}" placeholder="选填">
-              <div class="muted small" style="margin-top:4px">只作资产展示，不会生成流水，也不进任何账面口径。</div>
-            </div>
-            <div class="field"><label>存放位置</label>
-              <input class="input" id="ai-location" value="${escapeHtml(d.location)}" placeholder="如：家里 / 车库 / 老家"></div>
-            <div class="field"><label>唯一标识</label>
-              <input class="input" id="ai-identifier" value="${escapeHtml(d.identifier)}" placeholder="如：车牌号 / 序列号 / 产权证号"></div>
-          </div>
-        </details>
       </div>
     `,
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ai-save">保存</button>`,
@@ -187,7 +171,8 @@ export function openAssetItemForm(id) {
       /* 分组是**异步**拉回来的，而保存按钮可能先被点。`mountGallery` 每次都把状态
          写在 `host._gallery` 上，所以保存时现取即可（见 `galleryOf`）——
          拉到之前就点保存，等于「这次不建分组」，不会崩。 */
-      mountItemSave(item, galHost, catBox);
+      const collectFields = mountCustomFields($('#ai-fields-box', modal), { item, statuses });
+      mountItemSave(item, galHost, catBox, collectFields);
     },
   });
 }
@@ -195,19 +180,23 @@ export function openAssetItemForm(id) {
 /** 读相册墙的实时状态（它可能比弹窗晚一步挂上/重建过）。 */
 const galleryOf = host => (host && host._gallery) || null;
 
-function mountItemSave(item, galHost, catBox) {
+function mountItemSave(item, galHost, catBox, collectFields) {
   const save = $('#ai-save');
   if (!save) return;
   save.addEventListener('click', async () => {
-    const rawPrice = $('#ai-price').value.trim();
+    /* 自定义字段区里那几行：四个「常用」快捷项的值分流回结构化列，
+       其余的进 customFields（JSON）。所以这一行既是数据源，也是「用户到底
+       填了什么」的唯一真相 —— 后面不再单独读 #ai-price 之类的节点。 */
+    const f = collectFields ? collectFields() : { price: null, status: 'in_use', location: '', identifier: '', custom: {} };
     const v = {
       name: $('#ai-name').value.trim(),
-      status: $('#ai-status').value,
       acquiredAt: $('#ai-acquired').value || null,
-      // 空串 = 清空购入价（PATCH 的「我要把它去掉」语义，后端把 null 归零）
-      price: rawPrice === '' ? null : rawPrice,
-      location: $('#ai-location').value.trim(),
-      identifier: $('#ai-identifier').value.trim(),
+      // 空串 / null = 清空（PATCH 的「我要把它去掉」语义，后端把 null 归零）
+      price: f.price,
+      status: f.status,
+      location: f.location,
+      identifier: f.identifier,
+      customFields: f.custom,
       note: $('#ai-note').value,
     };
     if (!v.name) return toast('请填写名称', 'error');

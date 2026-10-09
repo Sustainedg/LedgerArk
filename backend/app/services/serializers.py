@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 from decimal import Decimal
 from typing import Mapping, Sequence
 
@@ -548,9 +549,30 @@ def asset_item_out(row: AssetItem) -> dict:
         "location": row.location,
         "identifier": row.identifier,
         "note": row.note,
+        "customFields": _asset_fields(row.custom_fields),
         "createdAt": _ts(row.created_at),
         "updatedAt": _ts(row.updated_at),
     }
+
+
+def _asset_fields(raw: str | None) -> dict[str, str]:
+    """资产自定义字段：JSON 文本 -> ``{字段名: 值}``。
+
+    🚨 **损坏的 JSON 当空 dict，不抛** —— 这列是用户自由输入的容器，出现脏数据
+    （手工改过库、旧版本写入的格式、截断）不该让整个资产列表页 500。
+    「读不出来就当没有」和 ``_thumbCache`` 读不到缩略图时的取舍是同一条：
+    展示层的东西不该挡着用户继续用。
+    """
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        # 静默降级：这列是用户自由输入的容器，脏数据不该挡住整个列表页
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if k}
 
 
 __all__ = [

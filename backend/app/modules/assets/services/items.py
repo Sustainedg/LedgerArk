@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -24,6 +25,34 @@ from .categories import ensure_default_categories, list_categories
 
 #: 可由 PATCH 直接覆盖的纯文本字段（空串是合法值，代表「清空」）。
 _TEXT_FIELDS = ("location", "identifier")
+
+#: 自定义字段的硬上限。契约层已有 ``max_length=40``，这里再兜一层是因为
+#: **PATCH 的 JSON 体积不受字段数以外的限制** —— 前端 bug 传进来 5000 个键时，
+#: 落进 TEXT 列就是几 MB 的垃圾，还会让每一次列表查询都多读一截。
+_MAX_FIELDS = 40
+_MAX_KEY = 40
+_MAX_VALUE = 200
+
+
+def _normalize_fields(value: Any) -> str:
+    """自定义字段 dict -> 落库用的 JSON 文本。
+
+    剔掉**空键、空值、超长项** —— 前端会留下大量「用户开了一行但没填内容」的半成品，
+    原样存进去就等于给每一件资产攒一列垃圾。全部为空时返回 ``""``
+    （而不是 ``"{}"``）：空字符串与 NULL 在读取端都当「没有自定义字段」。
+    """
+    if not isinstance(value, dict):
+        return ""
+    out: dict[str, str] = {}
+    for raw_key, raw_val in list(value.items())[:_MAX_FIELDS]:
+        key = str(raw_key or "").strip()[:_MAX_KEY]
+        if not key:
+            continue
+        val = "" if raw_val is None else str(raw_val).strip()[:_MAX_VALUE]
+        if not val:
+            continue
+        out[key] = val
+    return json.dumps(out, ensure_ascii=False) if out else ""
 
 
 def _clean_text(value: Any) -> str:
@@ -81,6 +110,8 @@ def _normalize(repos: Repositories, data: dict, *, partial: bool) -> dict:
             out[field] = _clean_text(data.get(field))
     if not partial or "note" in data:
         out["note"] = data.get("note") or ""
+    if not partial or "custom_fields" in data:
+        out["custom_fields"] = _normalize_fields(data.get("custom_fields"))
     if not partial or "acquired_at" in data:
         out["acquired_at"] = data.get("acquired_at")
     if not partial or "price" in data:

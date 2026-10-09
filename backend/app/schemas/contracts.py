@@ -1039,6 +1039,16 @@ class AssetItemIn(CamelModel):
     location: str = Field(default="", max_length=120)
     identifier: str = Field(default="", max_length=64)
     note: str = Field(default="", max_length=2000)
+    #: 🚨 **自定义字段**：``{"品牌": "索尼", "保险到期日": "2027-01-01"}``。
+    #:
+    #: 刻意**不做「字段定义表 + 值表」两段式** —— 那样字段就变成「要先建好才能填」，
+    #: 自由度被砍一半，还得额外做一套目录管理 UI。用户要的是「随便自定义」，
+    #: 所以字段名直接由用户当场起，key 就是字段名本身。
+    #:
+    #: 长度限制在契约层卡住（key ≤ 40、value ≤ 200），别指望前端自觉 ——
+    #: 这一列是 JSON 文本，没有约束的话几百个空键就能把它撑到几 MB。
+    #: 空值 / 空键在服务层 ``_normalize_fields`` 里剔掉。
+    custom_fields: dict[str, str] | None = Field(default=None, max_length=40)
     #: 🚨 **仅创建时可用**：随资产一起建的附件分组（合同 / 发票 / …）。
     #: 有了它，「新建一件带分组的资产」是**一次请求** —— 前端不必先建空资产
     #: 拿到 id 再回来补分组。出参里会带上真实分组 id 与 ``tmpKey`` 的对应关系，
@@ -1056,3 +1066,6 @@ class AssetItemPatch(PatchModel):
     location: str | None = Field(default=None, max_length=120)
     identifier: str | None = Field(default=None, max_length=64)
     note: str | None = Field(default=None, max_length=2000)
+    #: 自定义字段。传 ``{}`` = 清空全部（PATCH 的「我要把它去掉」语义）；
+    #: **省略不传** = 保持原样不动 —— 与本模型其余字段同一套语义。
+    custom_fields: dict[str, str] | None = Field(default=None, max_length=40)

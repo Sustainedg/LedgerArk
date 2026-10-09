@@ -162,6 +162,12 @@ function itemCardHTML(item, cat, statusLabel) {
   const loc = item.location ? `<span class="muted small">📍${escapeHtml(item.location)}</span>` : '';
   const ident = item.identifier ? `<span class="muted small">🔖${escapeHtml(item.identifier)}</span>` : '';
   const spec = [loc, ident].filter(Boolean).join(' ');
+  /* 自定义字段：卡片上按「名: 值」平铺，**不限条数**（用户自己加的字段就是他要看的）；
+     过滤空值是因为后端可能存到空串（老数据 / 手工改过库）。 */
+  const custom = Object.entries(item.customFields || {})
+    .filter(([, v]) => v !== '' && v != null)
+    .map(([k, v]) => `<span class="af-tag" title="${escapeHtml(k)}">${escapeHtml(k)}${escapeHtml(v)}</span>`)
+    .join('');
   return `<div class="card">
     <div class="between" style="margin-bottom:8px">
       <div>
@@ -184,6 +190,7 @@ function itemCardHTML(item, cat, statusLabel) {
     </div>
     <div data-asset-attachments="${item.id}" class="asset-albums" style="margin-bottom:8px"></div>
     ${spec ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:6px">${spec}</div>` : ''}
+    ${custom ? `<div class="af-tags">${custom}</div>` : ''}
     ${item.note ? `<div class="muted small" style="margin-bottom:6px;white-space:pre-wrap">${escapeHtml(item.note)}</div>` : ''}
     <div class="row" style="gap:10px;flex-wrap:wrap">${price}${acquired}</div>
   </div>`;

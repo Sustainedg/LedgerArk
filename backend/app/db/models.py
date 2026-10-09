@@ -1271,6 +1271,21 @@ class AssetItem(TimestampMixin, Base):
     #: 唯一标识（车牌号 / 序列号 / 产权证号），自由文本
     identifier: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: 🚨 **自定义字段**：``{"品牌": "索尼", "保险到期日": "2027-01-01"}``。
+    #:
+    #: **为什么是 JSON 列而不是「字段定义表 + 值表」两段式**：用户要的是
+    #: 「随便自定义」，那就**不该有字段定义这一步** —— 一旦有了目录，字段就变成
+    #: 「要先建好才能填」，自由度立刻被砍一半、还得额外做一套目录管理 UI。
+    #: 字段名直接由用户当场起，key 就是字段名本身。
+    #:
+    #: **这么选的代价（明说，别当没有）**：按某个自定义字段筛选 / 排序 / 聚合做不了
+    #: —— JSON 里的 key 没有索引。所以真要「按品牌筛资产」时得改成值表
+    #: （``asset_field_values``）+ 一次迁移。当前没有这个需求，于是选简单的那条。
+    #:
+    #: **取值**：读写都过 ``serializers._fields``（损坏的 JSON 当空 dict，
+    #: 不让一行脏数据把整个列表页打挂）；**写入**：服务层 ``_normalize_fields``
+    #: 会去掉空值与超长项，避免前端传进来一堆空键把这一列撑成垃圾。
+    custom_fields: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # ── 软删除 ──
     #: NULL = 正常；非 NULL = 已删除。``AssetItemRepository.scope()`` 默认过滤。

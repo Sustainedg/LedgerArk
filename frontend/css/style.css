@@ -2410,16 +2410,60 @@ html.boot-auth #boot{
 .asset-form-date{width:160px;flex:none}
 @media (max-width:680px){.asset-form-date{width:100%}}
 
-/* ---- 折叠区（「更多信息」：观感与设置页的 .storage-section 折叠一致） ---- */
-.fold{border-top:1px solid var(--border);padding-top:10px}
-.fold > summary{
-  display:flex;align-items:center;gap:7px;
-  font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;list-style:none;
+/* ---- 自定义字段区（forms/asset-fields.js）----
+   行布局：字段名 | 类型 | 值 | 删除。类型 select 只有 3 个选项，68px 足够 ——
+   给宽了它会比值输入框还抢眼，而它其实是次要选择。 */
+.af-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.af-add{font-size:13px;padding:5px 12px}
+.af-quick{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.af-chip{
+  padding:3px 9px;border:1px dashed var(--border-strong);border-radius:999px;
+  background:transparent;color:var(--text-2);font-size:11px;cursor:pointer;transition:var(--t1);
 }
-.fold > summary::-webkit-details-marker{display:none}
-.fold > summary::before{content:'▸';font-size:11px;transition:transform var(--t1)}
-.fold[open] > summary::before{transform:rotate(90deg)}
-.fold > summary:hover{color:var(--text)}
+.af-chip:hover{border-style:solid;border-color:var(--accent);color:var(--accent-strong)}
+.af-rows{display:flex;flex-direction:column;gap:6px}
+.af-row{
+  position:relative;display:flex;align-items:center;gap:6px;
+  padding:5px 6px;border:1px solid var(--border);border-radius:var(--radius-xs);
+  background:var(--panel-2);
+}
+.af-k{width:150px;flex:none;font-size:13px}
+/* 固定标签（快捷项）竖排：名称在上、说明在下。
+   ⚠️ 说明**不能**用绝对定位挂在行的 `bottom` —— 那会溢出到下一行、
+   压在下一行的输入框上（实测如此）。放进标签内部就没这个问题。 */
+.af-k-fixed{
+  display:flex;flex-direction:column;justify-content:center;gap:1px;
+  padding:4px 10px;min-height:36px;
+  color:var(--text-2);font-weight:600;font-size:12px;
+  background:var(--panel-3);border-radius:7px;
+}
+.af-t{width:68px;flex:none;font-size:12px}
+.af-v{flex:1;min-width:0;font-size:13px}
+.af-x{
+  width:22px;height:22px;line-height:1;flex:none;padding:0;border:0;border-radius:50%;
+  background:rgba(20,22,34,.10);color:var(--muted);font-size:12px;cursor:pointer;
+  transition:var(--t1);
+}
+.af-x:hover{background:var(--exp);color:#fff}
+.af-hint{font-style:normal;font-size:10px;font-weight:400;color:var(--muted);line-height:1.2}
+@media (max-width:680px){
+  .af-row{flex-wrap:wrap}
+  .af-k{width:100%}
+  .af-t{width:76px}
+}
+
+/* 卡片上的自定义字段：名值连写成一个 chip，比「名: 值」两段更省横向空间 */
+.af-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.af-tag{
+  font-size:11px;color:var(--text-2);background:var(--panel-3);
+  border:1px solid var(--border);border-radius:6px;padding:2px 7px;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+/* 「更多信息」折叠区**已删**（2026-10-09）：藏起来的东西等于没有。那四项
+   （状态 / 购入价 / 存放位置 / 唯一标识）改成自定义字段区的常用快捷项，见上面
+   .af-* 一节。留这条注释，是为了让后来的人知道「资产表单为什么没有第二层
+   折叠」—— 不是漏做，是刻意去掉的。 */
 
 /* ---- 大图灯箱 ----
    ⚠️ 不能复用 .modal-bg：灯箱是挂在 body 上的一层，盖在资产弹窗**之上** ——
