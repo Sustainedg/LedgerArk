@@ -37,6 +37,8 @@ const STATUS_CLASS = { in_use: 'info', idle: 'warn', disposed: '' };
  *  大图灯箱），这里只负责把数据拉回来。 */
 const _attByItem = new Map();
 const _albumsByItem = new Map();
+/** itemId -> 关联流水笔数（卡片上的「流水 N」）。 */
+const _txCountByItem = new Map();
 
 /** 按 id 取一件资产（registry 的详情 guard 用：路由指向一件不存在的资产时退回列表）。 */
 export const assetById = id => ((ASSETS || {}).items || []).find(x => x.id === id) || null;
@@ -72,20 +74,30 @@ export async function refreshAssets() {
 async function loadAttachments(itemIds) {
   clearAttachmentThumbs();
   await Promise.all(itemIds.map(async id => {
-    /* 分组与附件一起拉：卡片上要分区展示（合同 2 / 发票 3），
-       少一个都会退化成「一坨小方块」。分组失败不该挡住附件显示。 */
-    const [atts, albums] = await Promise.all([
+    /* 分组、附件、关联流水一起拉：卡片上要分区展示（合同 2 / 发票 3），
+       还要显示「流水 N」提示详情页里有什么。任一失败都不该挡住其余两项。 */
+    const [atts, albums, links] = await Promise.all([
       API.attachmentsList('asset', id).catch(() => []),
       API.assetAlbums(id).catch(() => []),
+      API.assetLinks(id).catch(() => []),
     ]);
     _attByItem.set(id, Array.isArray(atts) ? atts : []);
     _albumsByItem.set(id, Array.isArray(albums) ? albums : []);
+    _txCountByItem.set(id, Array.isArray(links) ? links.length : 0);
   }));
   /* 按卡片顺序**逐个**画：每张缩略图都是一次带鉴权的 blob 请求，
      串行推进能让前面的卡片先出图；一次性全铺开反而互相抢带宽、一起变慢。 */
   for (const itemId of itemIds) {
     const host = document.querySelector(`[data-asset-attachments="${itemId}"]`);
     if (host) paintThumbs(host, _attByItem.get(itemId) || [], _albumsByItem.get(itemId) || []);
+  }
+  /* ⚠️ 卡片是**先**渲染、附件与流水计数**后**回来的，所以「附件 N / 流水 N」那行
+     一开始是「暂无」。这里只换掉那一小块，不重画整张卡 —— 重画会把刚填好的
+     缩略图也冲掉（缩略图节点是复用的，重画等于白填一遍）。 */
+  for (const itemId of itemIds) {
+    const item = assetById(itemId);
+    const bar = document.querySelector(`.card[data-asset-open="${itemId}"] .asset-more`);
+    if (item && bar) bar.outerHTML = moreBar(item);
   }
 }
 
@@ -196,6 +208,26 @@ function itemCardHTML(item, cat, statusLabel) {
     ${custom ? `<div class="af-tags">${custom}</div>` : ''}
     ${item.note ? `<div class="muted small" style="margin-bottom:6px;white-space:pre-wrap">${escapeHtml(item.note)}</div>` : ''}
     <div class="row" style="gap:10px;flex-wrap:wrap">${price}${acquired}</div>
+    ${moreBar(item)}
+  </div>`;
+}
+
+/** 卡片底部的「详情」条。
+ *
+ *  🚨 这条不是装饰：**详情页（附件 / 流水两个 tab）唯一的入口原本是「整卡可点」，
+ *  那是隐式的 —— 用户完全看不出点进去有什么，资产少的时候更容易以为功能没做。
+ *  所以这里把「有几份附件 / 几笔流水」直接写在卡上，并给一个显式按钮。
+ */
+function moreBar(item) {
+  const attN = (_attByItem.get(item.id) || []).length;
+  const txN = _txCountByItem.get(item.id) || 0;
+  const bits = [
+    attN ? `📎 附件 ${attN}` : '',
+    txN ? `🔗 流水 ${txN}` : '',
+  ].filter(Boolean).join('');
+  return `<div class="asset-more">
+    <span class="muted small">${bits || '暂无附件与流水'}</span>
+    <button class="btn sm" data-act="asset-open" data-id="${item.id}">详情 ›</button>
   </div>`;
 }
 
@@ -211,8 +243,14 @@ function renderItems() {
 
   const items = data.items || [];
   if (!items.length) {
-    $('#assets-content').innerHTML =
-      '<div class="empty">还没有资产，<a data-act="new-asset-item" style="cursor:pointer">立即新增</a></div>';
+    $('#assets-content').innerHTML = `<div class="empty">
+      还没有资产，<a data-act="new-asset-item" style="cursor:pointer">立即新增</a>
+      <div class="muted small" style="margin-top:14px;line-height:1.9">
+        新建时可以往<b>相册墙</b>里按类型上传凭证（合同 / 发票 / 保单…，类型自己起名）；<br>
+        建好之后点卡片进入<b>详情</b>，那里有两个标签：<b>附件</b>与<b>流水</b>，<br>
+        流水可以手动关联 —— 「这件资产的钱是从哪几笔支出来的」。
+      </div>
+    </div>`;
     return;
   }
   $('#assets-content').innerHTML =

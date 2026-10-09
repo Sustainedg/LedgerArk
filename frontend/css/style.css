@@ -2483,6 +2483,13 @@ html.boot-auth #boot{
 /* 勾选框本身不放大，但整行可点（label 包裹）—— 手机上 44px 的目标更容易点中 */
 .tk-row input[type=checkbox]{width:16px;height:16px;flex:none;cursor:pointer}
 
+/* 卡片底部的「详情」条：把「有几份附件 / 几笔流水」摆在明面上，
+   免得详情页那个唯一入口（点卡片）看起来像没有别的用处。 */
+.asset-more{
+  display:flex;align-items:center;gap:8px;justify-content:space-between;
+  margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);
+}
+
 /* 卡片上的自定义字段：名值连写成一个 chip，比「名: 值」两段更省横向空间 */
 .af-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
 .af-tag{
