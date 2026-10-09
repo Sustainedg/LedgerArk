@@ -299,18 +299,11 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
         <button class="btn" data-gal-newcancel>取消</button>
       </div>
       <div class="gal-list" data-gal-albums></div>
-      <div class="gal-drop" data-gal-drop>
-        <div class="gal-drop-icon">🖼️</div>
-        <div class="gal-drop-title">把照片、保单、合同拖到这里</div>
-        <div class="gal-drop-sub">不限格式 · 不限数量 —— 拖到某个类型里就归到那一类</div>
-        <button type="button" class="btn primary" data-gal-pick>选择文件</button>
-      </div>
       <input type="file" multiple hidden data-gal-input>
       <div class="gal-stat muted small" data-gal-stat></div>
     </div>`;
 
   const listEl = $('[data-gal-albums]', host);
-  const drop = $('[data-gal-drop]', host);
   const input = $('[data-gal-input]', host);
   const stat = $('[data-gal-stat]', host);
   const newrow = $('[data-gal-newrow]', host);
@@ -455,8 +448,6 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
     if (total) parts.push(`共 ${total} 个附件${totalSize ? ' · ' + fmtSize(totalSize) : ''}`);
     if (st.uploading.length) parts.push(`${st.uploading.length} 个上传中`);
     stat.textContent = parts.join('　');
-    /* 已经传过东西了就把拖拽区收成一条窄提示，把版面让给相册墙。 */
-    drop.classList.toggle('is-compact', total + st.uploading.length > 0);
     notify();
   };
 
@@ -536,8 +527,6 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
       if (att) openAttachment(att, attsOf(key));
       return;
     }
-    if (e.target.closest('[data-gal-pick]')) return pickInto(UNGROUPED);
-
     const fold = e.target.closest('[data-gal-fold]');
     if (fold) {
       const key = fold.dataset.galFold;
@@ -618,7 +607,6 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
   const isFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
   const albumNodeOf = e => e.target.closest?.('[data-album]') || null;
   const clearDropHints = () => {
-    drop.classList.remove('is-over');
     $$('.gal-album', listEl).forEach(a => a.classList.remove('is-drop', 'is-drop-move'));
   };
 
@@ -639,7 +627,6 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
   host.addEventListener('dragenter', e => {
     if (!isFiles(e)) return;
     depth++;
-    if (!_dragAttId) drop.classList.add('is-over');
   });
   host.addEventListener('dragover', e => {
     if (_dragAttId) {

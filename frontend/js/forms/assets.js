@@ -21,8 +21,10 @@
  *    · **附件是主角**：整面相册墙放在中间，拖进来就传，不限格式不限数量，
  *      拖到哪个类型下就归哪一类（图片出缩略图、PDF/合同出类型徽标）。
  *    · **文字能少就少**：默认只留「名称 / 购入日期 / 备注」三个输入框。
- *      分类改成一行**点选药丸**（不是文字输入，且后端必填，不能没有），
- *      状态 / 购入价 / 位置 / 标识折进「更多信息」，默认收起。
+ *      分类是一个**可输入新建**的选项框（`ui/combo.js`，与「记一笔」的交易对象
+ *      同一个组件）—— 后端必填它删不掉，但「我家有哪些东西要分类」本来就是
+ *      边登记边长出来的，让用户为了记一件东西先去「分类管理」另开一页建一轮，
+ *      是把顺序要求反了；状态 / 购入价 / 位置 / 标识折进「更多信息」，默认收起。
  *
  *  附件走**既有附件机制**（`refType='asset'`），与衣柜 / 待办表单同一套流程 ——
  *  选文件立即上传，新建时挂到临时 `temp_xxx`，保存成功后 `rebind` 归位到真实 id；
@@ -35,6 +37,7 @@ import { $, escapeHtml, num } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
 import { ASSETS } from '../core/store.js';
+import { createCombo } from '../ui/combo.js';
 import { mountGallery } from '../ui/gallery.js';
 import { refreshAssets } from '../views/assets.js';
 
@@ -67,12 +70,16 @@ export function openAssetItemForm(id) {
   const hasPrice = d.priceMinor || d.price;
   const priceStr = hasPrice ? String(d.price ?? '') : '';
 
-  /* 分类是一排药丸而不是 <select>：它是必填项，删不掉；但「选一个」不该
-     占据一个输入框的位置 —— 点一下比开下拉再点一下快。 */
-  const catChips = cats.length
-    ? cats.map(c => `<button type="button" class="gal-chip ${c.id === d.categoryId ? 'on' : ''}"
-        data-cat="${c.id}">${escapeHtml((c.icon || '📦') + ' ' + c.name)}</button>`).join('')
-    : '<span class="muted small">还没有分类 —— 请先到「分类管理」建一个。</span>';
+  /* 分类是一个**可输入新建**的选项框（`ui/combo.js`，与「记一笔」的交易对象 /
+     标签同一个组件）：既能从既有分类里挑，也能敲一个库里没有的名字当场新建。
+     之前是一排只能点的药丸 —— 分类是必填项、用户必须先有分类才能登记资产，
+     而「我家有哪些东西要分类」本来就是边登记边长出来的，让用户为了记一件东西
+     先去「分类管理」建一轮，是把顺序要求反了。
+
+     ⚠️ 新建**不在选中时立刻建**：combo 只管交互不管落库。真正 `createAssetCategory`
+     放在保存资产之前（`mountItemSave`）—— 这样「资产 + 它的分类」要么都建成、
+     要么都不建成，中途取消不会在分类目录里留一个没人用的空壳。 */
+  const catName = (cats.find(c => c.id === d.categoryId) || {}).name || '';
 
   /* 折叠区标题上的计数：编辑一件已有位置 / 标识的资产时，那两项藏在折叠里，
      没人记得自己填过。写个「已填 2 项」在标题上，一眼知道里面不是空的。 */
@@ -91,9 +98,13 @@ export function openAssetItemForm(id) {
         </div>
 
         <div class="asset-form-row">
-          <div class="asset-form-cats">
-            <label class="asset-form-k">分类</label>
-            <div class="asset-chips" id="ai-cats">${catChips}</div>
+          <div class="field asset-form-cat">
+            <label>分类 <span class="muted small">可输入新名字直接建</span></label>
+            <div class="combo">
+              <input class="input" id="ai-cat" value="${escapeHtml(catName)}"
+                placeholder="如 房产 / 汽车 / 相机" autocomplete="off" maxlength="32">
+              <div class="combo-panel" id="ai-cat-panel" hidden></div>
+            </div>
           </div>
           <div class="field asset-form-date">
             <label>购入日期</label>
@@ -135,13 +146,32 @@ export function openAssetItemForm(id) {
       const nameEl = $('#ai-name', modal);
       if (nameEl) nameEl.focus();
 
-      /* 分类药丸：单选，改 `on` 类即可（不存在「未选中」态 —— 默认已选中第一个）。 */
-      const chips = $('#ai-cats', modal);
-      if (chips) chips.addEventListener('click', e => {
-        const b = e.target.closest('[data-cat]');
-        if (!b) return;
-        chips.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b));
-      });
+      /* 分类选项框：既选既建。
+         `pickedId` = 选中的**已有**分类；`pickedName` = 它显示在输入框里的名字。
+         两者一起交给保存逻辑 —— 只看输入框文字没法区分「选中了房产」和
+         「敲了房产两个字」，得记住「选中时那个名字」才能判断输入框被改过没有。 */
+      const catBox = { pickedId: d.categoryId || '', pickedName: catName };
+      const catInput = $('#ai-cat', modal);
+      if (catInput) {
+        createCombo({
+          input: catInput,
+          list: $('#ai-cat-panel', modal),
+          getItems: () => cats.map(c => ({
+            id: c.id, name: c.name, color: c.color,
+            picked: c.id === catBox.pickedId,
+            hint: c.usageCount ? `${c.usageCount} 件` : '',
+          })),
+          onPick: (it) => {
+            /* `__new` = 库里没有这个名字，combo 给的是「新建 xxx」那条。
+               此时**不**清空 pickedId 之外的东西：先把选中态清空，保存时
+               才据此判断「要新建」。立刻建分类的话，用户取消弹窗就会在
+               分类目录里留一个没人用的空壳。 */
+            catBox.pickedId = it.__new ? '' : (it.id || '');
+            catBox.pickedName = it.name;
+          },
+          clearOnPick: false,
+        });
+      }
 
       const galHost = $('#ai-gallery', modal);
       /* 编辑态：分组已经存在，先拉回来（连同各自的附件数）。
@@ -157,7 +187,7 @@ export function openAssetItemForm(id) {
       /* 分组是**异步**拉回来的，而保存按钮可能先被点。`mountGallery` 每次都把状态
          写在 `host._gallery` 上，所以保存时现取即可（见 `galleryOf`）——
          拉到之前就点保存，等于「这次不建分组」，不会崩。 */
-      mountItemSave(item, galHost);
+      mountItemSave(item, galHost, catBox);
     },
   });
 }
@@ -165,14 +195,13 @@ export function openAssetItemForm(id) {
 /** 读相册墙的实时状态（它可能比弹窗晚一步挂上/重建过）。 */
 const galleryOf = host => (host && host._gallery) || null;
 
-function mountItemSave(item, galHost) {
+function mountItemSave(item, galHost, catBox) {
   const save = $('#ai-save');
   if (!save) return;
   save.addEventListener('click', async () => {
     const rawPrice = $('#ai-price').value.trim();
     const v = {
       name: $('#ai-name').value.trim(),
-      categoryId: (($('#ai-cats .gal-chip.on') || {}).dataset || {}).cat || '',
       status: $('#ai-status').value,
       acquiredAt: $('#ai-acquired').value || null,
       // 空串 = 清空购入价（PATCH 的「我要把它去掉」语义，后端把 null 归零）
@@ -182,7 +211,13 @@ function mountItemSave(item, galHost) {
       note: $('#ai-note').value,
     };
     if (!v.name) return toast('请填写名称', 'error');
-    if (!v.categoryId) return toast('请先选择分类', 'error');
+
+    /* 分类：既可能「选中了已有的」，也可能「敲了个新名字」。
+       判据是**输入框文字 vs 选中时那个名字** —— 只看输入框没法区分
+       「选了房产」和「自己敲了房产」。两者不一致 ⇒ 用户要新建。 */
+    const typed = ($('#ai-cat') ? $('#ai-cat').value : '').trim();
+    if (!typed) return toast('请选择或输入一个分类', 'error');
+    const wantNew = !catBox.pickedId || typed !== catBox.pickedName;
 
     const gal = galleryOf(galHost);
     /* 没等传完就点保存：正在传的那几个就到此为止，别让它们悄悄变成云盘里的孤儿。 */
@@ -198,6 +233,16 @@ function mountItemSave(item, galHost) {
     }
 
     try {
+      /* ⚠️ 分类必须**先建后存**：categoryId 是必填外键，拿不到新分类的 id 就没法存资产。
+         把这一步放在 try 里、紧贴保存 —— 中途失败（重名 / 网络）时资产还没建，
+         不会留下「有资产但分类是空的」这种半截数据。 */
+      if (wantNew) {
+        const created = await API.createAssetCategory({ name: typed });
+        v.categoryId = created.id;
+      } else {
+        v.categoryId = catBox.pickedId;
+      }
+
       let saved;
       if (item) {
         saved = await API.updateAssetItem(item.id, v);

@@ -2316,29 +2316,10 @@ html.boot-auth #boot{
 }
 .gal-sec-h em{font-style:normal;opacity:.7;font-variant-numeric:tabular-nums}
 
-/* ---- 拖拽区 ---- */
-.gal-drop{
-  border:1.5px dashed var(--border-strong);border-radius:var(--radius-sm);
-  background:var(--panel-2);padding:24px 16px;text-align:center;
-  transition:border-color var(--t1),background var(--t1),padding var(--t1);
-}
-.gal-drop.is-over{border-color:var(--accent);background:var(--accent-soft)}
-.gal-drop-icon{font-size:26px;line-height:1;margin-bottom:8px}
-.gal-drop-title{font-size:14px;font-weight:700}
-.gal-drop-sub{font-size:12px;color:var(--muted);margin:4px 0 12px}
-.gal-when-full{display:none}
-/* 已经传过东西：收成一条窄提示，把版面让给照片墙 ——
-   「新建时最想干的事是传东西」和「传完之后最想干的事是看东西」，两件事要分开版面。 */
-.gal-drop.is-compact{
-  padding:10px 14px;text-align:left;
-  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-}
-.gal-drop.is-compact .gal-drop-icon{font-size:16px;margin:0}
-.gal-drop.is-compact .gal-drop-title{font-size:13px;font-weight:600}
-.gal-drop.is-compact .gal-drop-sub{display:none}
-.gal-drop.is-compact .gal-when-empty{display:none}
-.gal-drop.is-compact .gal-when-full{display:inline}
-.gal-drop.is-compact .btn{margin-left:auto}
+/* 曾经有过一整块「把照片、保单、合同拖到这里」的大拖拽区，现已删除 ——
+   分组头本身就是 drop 落点（拖到哪个类型下就归哪一类），额外再放一个
+   「无归属」的拖拽区只会让人多问一句「拖到这里算哪一类」。未分类区
+   保留了「+」，所以「暂时不归类」的文件照样有入口。 */
 
 /* ---- 网格 ---- */
 .gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
@@ -2418,28 +2399,14 @@ html.boot-auth #boot{
 
 .gal-stat:empty{display:none}
 
-/* ---- 分类药丸（点选，替代 <select>） ---- */
-.gal-chip{
-  padding:5px 11px;border:1px solid var(--border);border-radius:999px;
-  background:var(--panel);color:var(--text-2);font-size:12px;cursor:pointer;
-  white-space:nowrap;transition:var(--t1);
-}
-.gal-chip:hover{border-color:var(--border-strong)}
-.gal-chip.on{
-  background:var(--accent-soft);border-color:var(--accent);
-  color:var(--accent-strong);font-weight:700;
-}
+/* 分类是**可输入新建**的选项框（`.combo` + `.combo-panel` 是全局组件，样式
+   在 combo 那节）。这里只调宽度：与旁边的购入日期并排时不能占满整行。 */
+.asset-form-cat{flex:1;min-width:200px}
 
 /* ---- 资产表单版式：附件占大头，文字字段收紧 ---- */
 .asset-form{display:flex;flex-direction:column;gap:14px}
 .asset-name{font-size:16px;font-weight:600}
 .asset-form-row{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
-.asset-form-cats{flex:1;min-width:220px}
-.asset-form-k{
-  display:block;margin-bottom:6px;
-  font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px;
-}
-.asset-chips{display:flex;gap:6px;flex-wrap:wrap}
 .asset-form-date{width:160px;flex:none}
 @media (max-width:680px){.asset-form-date{width:100%}}
 
