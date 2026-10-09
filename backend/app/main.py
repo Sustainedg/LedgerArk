@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -107,6 +108,42 @@ def _cleanup_duplicate_settings() -> None:
         log.info("数据清理 | %s", action)
 
 
+#: `config.yaml` 没写 `auth.secret` 时的占位值。与 ``_DEFAULTS`` 里的保持一致。
+INSECURE_JWT_SECRET = "change-me-in-production"
+
+
+def _warn_insecure_deployment() -> None:
+    """启动自检：把「能跑但不该上公网」的配置**在日志里喊出来**。
+
+    为什么只告警、不拒绝启动：这两条都还是**本机开发的正常配置**
+    （localhost 单进程、无跨域需求），直接 raise 会让本地开发被迫先配密钥。
+    但它们一旦跟着部署到公网域名下就是真实漏洞，而且症状极其隐蔽 ——
+    默认密钥不改变任何功能，界面完全正常，**只有知道密钥的人才能伪造任意
+    用户的令牌**去登入。所以必须在启动那一刻就看见，而不是等出事。
+
+    与 ``db/migrations.py`` 同一思路：宁可让问题早点暴露，也不留到线上。
+    """
+    if str(settings.auth_secret) == INSECURE_JWT_SECRET:
+        log.warning(
+            "⚠️  安全 | auth.secret 仍是默认占位值 '%s'。"
+            "本机开发没问题，但**部署到公网前必须改**："
+            "换成随机长串（python3 -c \"import secrets;"
+            " print(secrets.token_urlsafe(48))\"），否则任何人可伪造任意用户的令牌。",
+            INSECURE_JWT_SECRET,
+        )
+
+    origins = settings.cors_origins
+    if "*" in origins and settings.serve_static:
+        # 同源部署（nginx 与前端同域）根本不需要 CORS；这条警告只在
+        # 「看起来真的暴露给别的站点」时才值得喊。
+        log.warning(
+            "⚠️  安全 | server.cors_origins 含 '*' 且启用了静态托管。"
+            "前后端**同源**部署时这是多余的；公网部署建议改成实际域名或留空，"
+            "因为 CORS 的 allow_credentials 与 '*' 组合等于允许任意站点"
+            "发起带凭证的跨域请求（见 backend/app/main.py 的 CORSMiddleware）。",
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """启动时把数据库结构升到最新，并写入基础目录数据。
@@ -141,6 +178,10 @@ async def lifespan(app: FastAPI):
     register_recurring_jobs()
     from .modules.todo.services.scheduler import register_jobs as register_todo_jobs
     register_todo_jobs()
+
+    # 部署形态自检：默认密钥 / 过宽 CORS 不影响功能，漏掉就会一路带到公网
+    _warn_insecure_deployment()
+
     log.info("后端已就绪 | %s | schema=%s", db.describe()["url"], revision)
     yield
     shutdown_scheduler()
@@ -163,10 +204,14 @@ app = FastAPI(
 # ------------------------------------------------------------------
 # 中间件
 # ------------------------------------------------------------------
-# ⚠️ 顺序有意义：SessionCommitMiddleware 要**包在 CORS 之内**（更靠近应用），
-# 这样它看到的 send 就是真正发往客户端的那一层，提交时机才准确。
-# 它把「请求级会话的提交」从「响应发出之后」提前到「响应体发出之前」——
-# 详见 core/session_commit.py 的模块文档。
+# ⚠️ 顺序有意义，两处都要当心：
+#   ① SessionCommitMiddleware 要**包在 CORS 之内**（更靠近应用），这样它看到的 send
+#      就是真正发往客户端的那一层，提交时机才准确。它把「请求级会话的提交」从
+#      「响应发出之后」提前到「响应体发出之前」——详见 core/session_commit.py。
+#   ② GZipMiddleware 必须排在最外层：它要在**其它中间件拿到响应之后**才压缩，
+#      排在里面会被 CORS 先改写响应、也会让 SessionCommit 看到的是压缩前的响应。
+#      压不压缩的判据是 Accept-Encoding 与自己的 content-type 门槛（min_size=500），
+#      图片/已压缩的字体不在列表里，所以不会二次压缩。
 app.add_middleware(SessionCommitMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -175,6 +220,81 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 前端是无构建步骤的原生 ES 模块：首屏一次要拉 ~98 个 .js（实测未压缩约 674 KB），
+# 全是纯文本，gzip 后只剩约 190 KB。这一个中间件就是硬刷新耗时里最大的一块。
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
+
+# ------------------------------------------------------------------
+# 静态资源缓存策略
+# ------------------------------------------------------------------
+# 为什么要分级，而不是给 js/css 一律挂 immutable：
+#
+# `index.html` 里只有 `js/app.js` 带 `?v=N` 缓存闸，**子模块的 URL 是稳定的**。
+# 如果对 /js/ 发 `immutable`，改完某个子模块后浏览器会一直用老副本，
+# 用户刷新多少次都看不到（这正是 sw.js 注释里警告过的那个坑的浏览器侧版本）。
+# 所以分两类：
+#
+#   · /vendor/  第三方库，版本随目录锁定、极少变动，且同源托管 → 可以放心长缓存。
+#   · /js/ /css/  我们自己的源码 → `must-revalidate`：每次都做条件请求，
+#     没变就回 304（几十字节）。**改代码即时生效**这一点比省流量重要。
+#
+# 另：硬刷新（Shift+Command+R）本来就会绕过这些缓存，所以压缩 + 减少模块数才是
+# 硬刷新的真正抓手；这里的缓存头是给上云后的**日常**访问用的。
+IMMUTABLE_DIRS = ("/vendor", "/icons")
+
+REVALIDATE_CACHE_CONTROL = "public, max-age=0, must-revalidate"
+IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
+
+class StaticCacheControlMiddleware:
+    """给静态资源补 ``Cache-Control``（Starlette 的 ``StaticFiles`` 不提供这个开关）。
+
+    ⚠️ 这里用**纯 ASGI 中间件**而不是 ``@app.middleware("http")``：
+       后者基于 ``BaseHTTPMiddleware``，而 ``StaticFiles`` 返回的是流式响应，
+       在那一层改 ``response.headers`` 到不了客户端（响应头在
+       ``http.response.start`` 发出时就定死了，之后再改只改到本地对象）。
+       项目里``core/session_commit.py`` 踩过同一类坑，结论一致：改响应头要在
+       ``send_wrapper`` 里拦``http.response.start``。
+
+    只在响应头里**追加**、且不覆盖已有的 ``Cache-Control``：
+    ``sw.js`` 那条 ``Cache-Control: no-cache`` 是有意为之（见它的文档），
+    不该被这里改掉。
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        # 目录形态的路径（"/"、"/js/"）由 StaticFiles 自己处理，不动
+        policy = None
+        if path and not path.endswith("/"):
+            if path.startswith(IMMUTABLE_DIRS):
+                policy = IMMUTABLE_CACHE_CONTROL
+            elif path.startswith(("/js/", "/css/")):
+                policy = REVALIDATE_CACHE_CONTROL
+        if policy is None:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_wrapper(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                # 大小写不敏感地找一次有没有现成的 Cache-Control
+                has = any(k.lower() == b"cache-control" for k, _ in headers)
+                if not has:
+                    headers.append((b"cache-control", policy.encode("latin-1")))
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+app.add_middleware(StaticCacheControlMiddleware)
 
 
 # ------------------------------------------------------------------
