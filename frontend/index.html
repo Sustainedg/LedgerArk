@@ -20,12 +20,21 @@
 
 <link rel="stylesheet" href="css/style.css">
 
-<!-- Gridstack.js：AI 动态分析面板的网格布局引擎（拖拽/缩放/碰撞检测） -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/gridstack@11.2.0/dist/gridstack.min.css">
-<script src="https://cdn.jsdelivr.net/npm/gridstack@11.2.0/dist/gridstack-all.js"></script>
+<!-- Gridstack.js：AI 动态分析面板的网格布局引擎（拖拽/缩放/碰撞检测）
+     Chart.js：AI 动态分析面板的图表渲染引擎
 
-<!-- Chart.js：AI 动态分析面板的图表渲染引擎 -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+     ⚠️ 这两个库**必须本地托管，不要改回 CDN**（曾经踩过的坑）：
+     ① 跨域资源被 sw.js 明确跳过（`url.origin !== self.location.origin` 直接 return），
+        所以每次冷加载/硬刷新都要重新走外网，缓存一次也留不下；
+     ② 原来是 `<script src=...>` 不带 defer，**同步阻塞 HTML 解析与首次绘制**，
+        首屏白屏时长完全取决于 jsdelivr 的网络状况（实测冷启动单个约 1s，
+        网络不通时更会等到 DNS/TCP 超时）；
+     ③ 它们只有「AI 动态分析面板」在用，却让全站首屏为它买单。
+     改本地后由本服务同源提供，能被 SW 缓存、也能吃到 gzip。
+     vendor/ 下的文件版本随目录名锁定，见 vendor/README.md 的再生成方式。 -->
+<link rel="stylesheet" href="vendor/gridstack.min.css">
+<script src="vendor/gridstack-all.js" defer></script>
+<script src="vendor/chart.umd.min.js" defer></script>
 
 <!-- ============================================================
      启动态标记 —— **必须内联且同步**，不能挪进 js/app.js
@@ -124,6 +133,6 @@
 <!-- ?v= 是模块图的缓存闸：**改过任何被静态引入的模块就加一**，
      否则用户浏览器里的旧 app.js 会继续带着旧模块图跑一段时间（SW 是网络优先，
      但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。 -->
-<script type="module" src="js/app.js?v=8"></script>
+<script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>

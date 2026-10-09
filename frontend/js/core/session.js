@@ -10,9 +10,27 @@ import { requestRender } from '../core/render-hook.js';
 import { setDB, setMETA, setLEDGERS } from '../core/store.js';
 import { applyAccent, applyGainColor, applyTheme, applyWallpaper } from '../core/theme.js';
 
-export async function loadState() {
-  setDB(await API.state());
-  try { setLEDGERS((await API.ledgers()).ledgers || []); } catch { /* 单账本模式：接口可能不存在 */ }
+/**
+ * 拉快照 → 应用主题/壁纸 → （由调用方）重绘。
+ *
+ * `themeReady` 是**给META 让路的**（可选，但启动流程必须传）：
+ * 下面四个 apply* 会读 `META`（`theme.js` 的 applyWallpaper 直接访问
+ * `META.wallpaperPresets`），META 还是 null 时会抛 TypeError、
+ * 整屏渲染不出来。所以并发拉数可以，但**应用外观前必须等 META 就位** ——
+ * 这两件事的顺序是硬约束，别为了"少一个 await"把它并掉。
+ */
+export async function loadState(themeReady) {
+  /* state 与 ledgers 互不依赖，**并行发出**而不是顺序 await：
+     串行写法在本地无感（一个 RTT 也就几毫秒），但部署到云服务器后
+     每个 RTT 都是真实往返，N 个串行请求就是 N 倍首屏等待。
+     ledgers 仍按原口径静默失败（单账本模式下接口可能不存在）。 */
+  const [snapshot, ledgers] = await Promise.all([
+    API.state(),
+    API.ledgers().catch(() => null),
+  ]);
+  setDB(snapshot);
+  setLEDGERS(ledgers?.ledgers || []);
+  if (themeReady) await themeReady;
   applyTheme(); applyAccent(); applyGainColor(); applyWallpaper();
 }
 

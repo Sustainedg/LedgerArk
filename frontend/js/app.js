@@ -180,12 +180,22 @@ export async function init() {
   }
 
   try {
-    setMETA(await API.meta());
-    /* 先把用户缓存对齐服务端，再拉快照 —— 顶栏下拉框和设置页的「当前账本」
-       都读这份缓存，若不先对齐就会拿旧账本 id 去渲染（且此后一直错下去）。
-       放这里而不是 reload() 里：启动同步一次就够，每次写操作都多打一个接口不划算。 */
-    await syncAuthUser();
-    await loadState();
+    /* 这几个请求互不依赖，所以**并行发出**。原先是逐个 await：
+       meta → me → state → ledgers → dashboard，五个串行往返。
+       本机 localhost 上一个 RTT 不到 1ms，看不出差别；放到云服务器上
+       每个 RTT 都是真实网络往返，串行会把首屏等待直接乘以倍数。
+
+       ⚠️ 但**发出并行 ≠ 应用并行**：META 必须在主题/壁纸应用之前就位
+       （`core/theme.js` 的 applyWallpaper 会访问 `META.wallpaperPresets`），
+       所以 setMETA 不能挪到 loadState 之后 —— 那会抛 TypeError 并让整屏空白。
+       因此这里让 meta 自己 resolve 时就地 setMETA，再把这个 Promise 作为
+       「外观就绪」的门槛交给 loadState。user 缓存同理只需在 renderShell 前到位。 */
+    const themeReady = API.meta().then(meta => { setMETA(meta); });
+    const [, ,] = await Promise.all([
+      themeReady,
+      syncAuthUser(),   // 内部已 catch：失败沿用旧缓存，不挡启动
+      loadState(themeReady),  // 内部已是 state + ledgers 并行
+    ]);
 
     // 地址栏是真相源：先按 hash 建状态，再把空 / 非法 / 简写地址规范化
     // （#/settings → #/settings/appearance，空地址 → #/dashboard），然后才挂监听。
