@@ -43,6 +43,29 @@ function pickedEngine() {
   return (document.querySelector('input[name="storage-engine"]:checked') || {}).value || '';
 }
 
+/**
+ * 读「通知设置」卡片上的当前输入。
+ *
+ * 只收集**确实存在**的控件 —— 卡片没渲染时（例如以后把它挪到别的标签）
+ * 返回空对象，而不是把缺失的复选框当成「未勾选」把已开的功能误关掉。
+ */
+function collectNotifySettings() {
+  const out = {};
+  const inApp = $('#notify-in-app');
+  if (inApp) out.todoNotifyInApp = inApp.checked;
+  const bark = $('#notify-bark');
+  if (bark) out.notifyBarkEnabled = bark.checked;
+  const server = $('#notify-bark-server');
+  if (server) out.notifyBarkServer = server.value || '';
+  const key = $('#notify-bark-key');
+  if (key) out.notifyBarkKey = key.value || '';
+  const group = $('#notify-bark-group');
+  if (group) out.notifyBarkGroup = group.value || '';
+  const sound = $('#notify-bark-sound');
+  if (sound) out.notifyBarkSound = sound.value || '';
+  return out;
+}
+
 export function buildStorageActions({ act, id, guard }) {
   return {
     /* ---------- 数据管理 ---------- */
@@ -125,6 +148,25 @@ export function buildStorageActions({ act, id, guard }) {
         toast(r.restartRequired ? '配置已保存，重启后端后生效' : '配置已保存', 'success');
       });
     },
+
+    /* ---------- 通知设置（设置页「系统设置 → 通知设置」卡片） ----------
+       与存储配置不同：这里改的是**库里的设置**，点了立刻生效，不需要重启。 */
+    'notify-save': async () => guard(async () => {
+      await API.updateSettings(collectNotifySettings());
+      await reload();
+      toast('通知设置已保存', 'success');
+    }),
+    /* 测试推送。⚠️ **先保存再测**：测试接口读的是库里已保存的配置，
+       拿还没落库的输入去测，测通了而保存失败，用户会以为已经配好。 */
+    'bark-test': async () => withBusyButton(act, guard, async () => {
+      await API.updateSettings(collectNotifySettings());
+      const r = await API.barkTest();
+      if (r.ok) {
+        toast(r.message || '测试推送已发送', 'success');
+      } else {
+        toast(`推送失败：${r.error || r.message || '未知原因'}`, 'error');
+      }
+    }),
 
     /* ---------- 存储文件管理（存储页面） ---------- */
     'drive-open': async () => handleDriveAction(act, id),

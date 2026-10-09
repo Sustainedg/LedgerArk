@@ -593,6 +593,20 @@ class SettingsPatch(PatchModel):
     ai_panel_local_model: str | None = Field(default=None, max_length=64)
     ai_panel_local_base_url: str | None = Field(default=None, max_length=200)
 
+    #: —— 通知设置（设置页「系统设置 → 通知设置」卡片）——
+    #: 站内信开关（todo 模块）。不传 = 不改。
+    todo_notify_in_app: bool | None = None
+    #: Bark 推送总开关。不传 = 不改。
+    notify_bark_enabled: bool | None = None
+    #: Bark 服务地址，空串 = 回落官方地址（服务层归一成 ``None``）
+    notify_bark_server: str | None = Field(default=None, max_length=200)
+    #: Bark 设备 Key，**空串 = 清空**（服务层归一成 ``None``）
+    notify_bark_key: str | None = Field(default=None, max_length=200)
+    #: Bark 推送分组，空串 = 不分组
+    notify_bark_group: str | None = Field(default=None, max_length=64)
+    #: Bark 推送铃声，空串 = 用 Bark 默认铃声
+    notify_bark_sound: str | None = Field(default=None, max_length=64)
+
 
 # ==================================================================
 # 每日汇率中间价
@@ -737,12 +751,11 @@ class TodoCreate(CamelModel):
     title: str = Field(min_length=1, max_length=200)
     priority: TodoPriority = 2
     note: str = Field(default="", max_length=2000)
+    #: 到期日（可空 = 不设到期，永不提醒）
     due_date: dt.date | None = None
-    #: 具体提醒时刻（精确到分钟）。与 ``due_date`` 的关系见
-    #: ``modules/todo/services/notify.py::effective_remind_at``。
-    remind_at: dt.datetime | None = None
-    #: 提前提醒分钟数，0 = 到点才提醒
-    remind_early_minutes: int = Field(default=0, ge=0, le=60 * 24 * 30)
+    #: 到期当天的时刻（精确到分钟，**可空**）。不填就是当天 09:00，
+    #: 口径见 ``modules/todo/services/notify.py::effective_remind_at``。
+    due_time: dt.time | None = None
     ref_type: TodoRefType = "none"
     ref_id: OptionalId = None
 
@@ -752,8 +765,7 @@ class TodoPatch(PatchModel):
     priority: TodoPriority | None = None
     note: str | None = Field(default=None, max_length=2000)
     due_date: dt.date | None = None
-    remind_at: dt.datetime | None = None
-    remind_early_minutes: int | None = Field(default=None, ge=0, le=60 * 24 * 30)
+    due_time: dt.time | None = None
     ref_type: TodoRefType | None = None
     ref_id: OptionalId = None
 

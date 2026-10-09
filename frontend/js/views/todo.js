@@ -5,7 +5,8 @@
  * ============================================================ */
 import { $, escapeHtml } from '../core/dom.js';
 import { API } from '../core/api.js';
-import { fmtDate, fmtDateTime } from '../core/format.js';
+import { fmtDate } from '../core/format.js';
+import { renderMarkdown } from '../core/markdown.js';
 import { TODO_RULES, TODO_TASKS } from '../core/store.js';
 
 let _tab = 'tasks';
@@ -74,20 +75,14 @@ function todoCardHTML(t) {
   const priBadge = PRIORITY_BADGES[t.priority] || PRIORITY_BADGES[2];
   const statusBadge = STATUS_BADGES[t.status] || '';
   const sourceBadge = isManual ? '' : '<span class="badge">规则</span>';
-  /* 逾期判据用「提醒时刻」而不是 dueDate —— 只设了具体时间、没设日期的任务
-     也要能标红。两者都没设则永远不算逾期。 */
-  const fireAt = t.remindAt || null;
-  const overdue = t.status === 'open' && fireAt && new Date(fireAt) < new Date();
+  /* 到期时刻 = due_date + due_time，没填时刻就是当天 09:00（与后端
+     `notify.effective_remind_at` 同一口径）。没有 due_date 则永远不算逾期。 */
+  const dueAt = t.dueDate ? new Date(`${t.dueDate}T${t.dueTime || '09:00'}`) : null;
+  const overdue = t.status === 'open' && dueAt && dueAt < new Date();
 
-  /* 提醒时间文案：优先显示精确到分钟的 remindAt，其次退回 dueDate */
-  const remindLine = t.remindAt
-    ? `<span style="${overdue ? 'color:var(--exp);font-weight:600' : ''}">${overdue ? '已逾期 · ' : '提醒 · '}${fmtDateTime(t.remindAt)}</span>`
-    : (t.dueDate
-      ? `<span style="${t.dueDate < new Date().toDateString() ? 'color:var(--exp);font-weight:600' : ''}">到期 · ${fmtDate(t.dueDate)}</span>`
-      : '<span class="muted">无提醒时间</span>');
-  const earlyBadge = t.remindEarlyMinutes
-    ? `<span class="badge info">提前 ${t.remindEarlyMinutes >= 1440 ? `${Math.round(t.remindEarlyMinutes / 1440)} 天` : `${t.remindEarlyMinutes} 分钟`}</span>`
-    : '';
+  const dueLine = t.dueDate
+    ? `<span style="${overdue ? 'color:var(--exp);font-weight:600' : ''}">${overdue ? '已逾期 · ' : '到期 · '}${fmtDate(t.dueDate)}${t.dueTime ? ` ${t.dueTime}` : ''}</span>`
+    : '<span class="muted">无到期时间</span>';
   const remindedBadge = t.remindedAt && t.status === 'open'
     ? '<span class="badge">已提醒</span>'
     : '';
@@ -96,7 +91,7 @@ function todoCardHTML(t) {
     <div class="between" style="margin-bottom:8px">
       <div>
         <div style="font-weight:700;font-size:15px">${escapeHtml(t.title)}</div>
-        <div class="muted small">${priBadge} ${sourceBadge} ${earlyBadge} ${remindedBadge} ${remindLine}</div>
+        <div class="muted small">${priBadge} ${sourceBadge} ${remindedBadge} ${dueLine}</div>
       </div>
       <div class="row" style="gap:4px">
         ${statusBadge}
@@ -105,7 +100,7 @@ function todoCardHTML(t) {
       </div>
     </div>
 
-    ${t.note ? `<div class="muted small" style="margin-bottom:8px;white-space:pre-wrap">${escapeHtml(t.note)}</div>` : ''}
+    ${t.note ? `<div class="md-body" style="margin-bottom:8px">${renderMarkdown(t.note)}</div>` : ''}
 
     <div data-todo-att-host="${t.id}" style="margin-bottom:6px">${attachmentChipsHTML(t.id)}</div>
 

@@ -1446,6 +1446,17 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
         if _field in data:
             data[_field] = str(data[_field] or "").strip()[:_limit] or None
 
+    # Bark 推送配置：空串同样归一成 None（「清空 = 用默认 / 不推送」只有一个表示法）。
+    # server 是例外 —— 它的 NULL 语义是「用官方地址」，由序列化层兜底成
+    # ``DEFAULT_BARK_SERVER``，所以这里照样归一成 None。
+    _bark_fields = {
+        "notify_bark_server": 200, "notify_bark_key": 200,
+        "notify_bark_group": 64, "notify_bark_sound": 64,
+    }
+    for _field, _limit in _bark_fields.items():
+        if _field in data:
+            data[_field] = str(data[_field] or "").strip()[:_limit] or None
+
     row = repos.settings.update(row, data)
     _rebuild_journal(repos)
     return S.settings_out(row)

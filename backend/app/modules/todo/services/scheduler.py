@@ -60,11 +60,12 @@ def _scan_rules() -> None:
 
 
 def _check_due() -> None:
-    """检查到期任务，产生站内信。
+    """检查到期任务，产生通知（站内信 + Bark 推送）。
 
     跨用户跑（``Repositories`` 不带 user_id），所以**不能**用
     ``repos.settings.get_singleton()`` 取总开关 —— 那取的是 ``Setting.id == 1``
-    那一行。逐任务的开关判定在 ``notify._in_app_enabled`` 里按 ``task.user_id`` 做。
+    那一行。逐任务的开关判定在 ``notify._user_setting`` 里按 ``task.user_id`` 做
+    （站内信看 ``todo_notify_in_app``、Bark 看 ``notify_bark_enabled``）。
     """
     from ....db.engine import db
     from ....repositories.repos import Repositories

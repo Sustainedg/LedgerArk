@@ -293,6 +293,7 @@ def scan_rules(repos: Repositories, today: dt.date | None = None) -> int:
                 todo_id=task.id,
                 title=c.title,
                 body=f"规则「{rule.name}」触发",
+                user_id=rule.user_id,
             )
 
         repos.todo_rules.update(rule, {"last_evaluated_at": dt.datetime.now()})

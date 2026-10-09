@@ -30,8 +30,11 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    Time,
     UniqueConstraint,
+    false,
     func,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -376,6 +379,20 @@ class Setting(TimestampMixin, Base):
     #: 站内信通知开关（todo 模块）
     todo_notify_in_app: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
+    #: —— Bark 推送（iOS 系统通知，设置页「通知设置」卡片）——
+    #: 推送到手机的**总开关**。默认关闭：没配 device key 时发出去只会 404/400，
+    #: 与其让用户以为「配好了」，不如默认关着、由他在设置里显式打开。
+    notify_bark_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: Bark 服务地址（自建 Bark 服务器时改这里，默认走官方 ``https://api.day.app``）。
+    #: 可空 —— NULL 时由服务层兜底成官方地址。
+    notify_bark_server: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    #: Bark 设备 Key（App 详情页那一串）。可空 = 没配；开关打开但没配 key 时静默跳过。
+    notify_bark_key: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    #: 推送分组（Bark 通知中心的 ``group``，便于把待办提醒归到一起）。
+    notify_bark_group: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    #: 推送铃声（Bark 的 ``sound`` 参数，如 alarm / birdsong），空 = 用 Bark 默认。
+    notify_bark_sound: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+
     @classmethod
     def defaults(cls) -> dict:
         return {
@@ -414,6 +431,11 @@ class Setting(TimestampMixin, Base):
             "ai_panel_global_time_range": "6m",
             "ai_panel_panels": None,
             "todo_notify_in_app": True,
+            "notify_bark_enabled": False,
+            "notify_bark_server": None,
+            "notify_bark_key": None,
+            "notify_bark_group": None,
+            "notify_bark_sound": None,
         }
 
 
@@ -931,21 +953,18 @@ class Todo(TimestampMixin, Base):
     #: 1=紧急 2=普通 3=低
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    #: 截止日（手动任务可设；派生任务由规则决定，时间类有值，阈值/频次类为 NULL）
+    #: 到期日（手动任务可设；派生任务由规则决定，时间类有值，阈值/频次类为 NULL）
     due_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
-    #: 提醒时刻（精确到分钟）。**到期判定的唯一依据** —— 只填了
-    #: ``due_date`` 没填它时，由服务层按当天 09:00 兜底（见
-    #: ``modules/todo/services/notify.py::effective_remind_at``）。
-    #: 单列 DateTime 而不是复用 ``due_date``，是因为「10-08 下午三点提醒我交电费」
-    #: 这种需求在只存日期的模型里表达不出来。
-    remind_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    #: 到期时刻（**当天几点**，精确到分钟）。可空 —— 用户不填就是「当天 09:00」，
+    #: 由服务层兜底（见 ``modules/todo/services/notify.py::effective_remind_at``）。
+    #: 与 ``due_date`` 拆成两列而不是合成一个 DateTime，是因为「今天该做、但不必掐点」
+    #: 是常态：只填日期时前端就是一个纯日期控件，不该被逼着选一个时间。
+    due_time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)
     #: 已提醒时刻 —— 到期通知的**幂等标记**。发过通知就写上，重扫时据此跳过。
     #: ⚠️ 不要用「notifications 表里有没有同标题记录」来判重（那是 2026-10-07
     #: 修复前的做法）：用户改标题后同一条任务会被重复提醒，而两个不同任务
     #: 共用标题又会被误判成「已提醒」而漏发。
     reminded_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
-    #: 提前提醒分钟数：0 = 到点才提醒（默认），>0 = 提前这么久就提醒。
-    remind_early_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     # ── 来源 ──
     #: manual=手动创建 | rule=规则派生

@@ -38,6 +38,7 @@ from ..db.models import (
 from ..domain import balances as balances_domain
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.money import from_micro, from_minor, from_qty_minor
+from .bark import DEFAULT_BARK_SERVER
 
 
 def _num(value: Decimal | int | float | None) -> float:
@@ -53,6 +54,11 @@ def _day(value: dt.date | None) -> str | None:
 
 def _ts(value: dt.datetime | None) -> str | None:
     return value.isoformat(timespec="seconds") if value else None
+
+
+def _time(value: dt.time | None) -> str | None:
+    """``HH:MM``（不带秒）—— 与 ``<input type="time">`` 的 value 格式一致。"""
+    return value.strftime("%H:%M") if value else None
 
 
 # ------------------------------------------------------------------
@@ -134,6 +140,13 @@ def settings_out(row: Setting) -> dict:
         "aiPanelLocalModel": row.ai_panel_local_model,
         "aiPanelLocalBaseUrl": row.ai_panel_local_base_url,
         "todoNotifyInApp": row.todo_notify_in_app is not False,
+        # —— Bark 推送（设置页「通知设置」卡片）——
+        # server / key 原样下发：设置页要回填，方便用户核对自己填的是不是那一串。
+        "notifyBarkEnabled": row.notify_bark_enabled is True,
+        "notifyBarkServer": row.notify_bark_server or DEFAULT_BARK_SERVER,
+        "notifyBarkKey": row.notify_bark_key,
+        "notifyBarkGroup": row.notify_bark_group,
+        "notifyBarkSound": row.notify_bark_sound,
     }
 
 
@@ -377,9 +390,8 @@ def todo_out(row: Todo) -> dict:
         "priority": row.priority,
         "note": row.note,
         "dueDate": _day(row.due_date),
-        "remindAt": _ts(row.remind_at),
+        "dueTime": _time(row.due_time),
         "remindedAt": _ts(row.reminded_at),
-        "remindEarlyMinutes": row.remind_early_minutes,
         "source": row.source,
         "sourceRuleId": row.source_rule_id,
         "refType": row.ref_type,

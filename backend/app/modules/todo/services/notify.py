@@ -1,7 +1,12 @@
-"""站内信通知的服务层。
+"""通知的服务层：**站内信 + Bark 系统推送**两条通道。
 
-第一期只有站内信一种通道，不引入 channel 字段。
-任务创建 / 到期时调用 ``create_notification`` 产生通知记录。
+任务创建 / 到期时调用 ``create_notification`` —— 它一次负责两条通道：
+
+* **站内信** —— 写 ``notifications`` 表，受 ``Setting.todo_notify_in_app`` 控制；
+* **Bark**   —— 推到手机的系统通知，受 ``Setting.notify_bark_enabled`` 控制
+  （发送逻辑在核心层 ``app/services/bark.py``，本模块只负责按用户的配置调它）。
+
+两通道互不阻塞：Bark 推失败不影响站内信落库，反之亦然。
 
 通知清理（Retention）在 Phase 3 的调度器中实现（物理删除 90 天前已读通知）。
 """
@@ -11,11 +16,12 @@ import datetime as dt
 import logging
 
 from ....repositories.repos import Repositories
+from ....services import bark as bark_service
 from ....services import serializers as S
 
 log = logging.getLogger("ledger.todo.notify")
 
-#: 只填了 due_date、没填具体提醒时刻时的**兜底时刻**（当天 09:00）。
+#: 只填了 ``due_date``、没填 ``due_time`` 时的**兜底时刻**（当天 09:00）。
 #:
 #: 为什么是 09:00 而不是 00:00：``_check_due`` 从「每天 08:00 跑一次」
 #: 改成「每分钟跑一次」之后，00:00 会让「今天到期」的任务在午夜就弹提醒，
@@ -28,29 +34,24 @@ DEFAULT_REMIND_MINUTE = 0
 def effective_remind_at(task) -> dt.datetime | None:
     """算出任务实际该在什么时刻提醒。
 
-    优先级：
+    ``due_date`` 是日期、``due_time`` 是**当天几点**（可空）：
 
-    1. ``remind_at`` 有值 —— 直接用（精确到分钟，用户显式设的）
-    2. 只有 ``due_date`` —— 当天 09:00（:data:`DEFAULT_REMIND_HOUR`）
-    3. 两者都没有 —— ``None``（永不提醒，如阈值类派生任务）
+    1. ``due_date`` + ``due_time`` → 那一刻；
+    2. 只有 ``due_date`` → 当天 09:00（:data:`DEFAULT_REMIND_HOUR`）；
+    3. ``due_date`` 为空 → ``None``（永不提醒，如阈值 / 频次类派生任务）。
 
-    再往前扣 ``remind_early_minutes`` 得到**实际触发时刻**。
+    ``due_time`` 单独存在（没有 ``due_date``）时不参与 —— 没有日期就无从谈起几点。
 
-    ⚠️ ``remind_at`` 与 ``due_date`` 各自可能被规则派生任务只设其一
-    （时间类规则只给 due_date），所以这个函数是**全库唯一的到期时刻口径**，
-    别处不许再写第二份「due_date 转 datetime」的逻辑。
+    ⚠️ 这是**全库唯一的到期时刻口径**：``due_date`` 与 ``due_time`` 两列都可能
+    被规则派生任务只设其一（时间类规则只给 ``due_date``），别处不许再写第二份
+    「due_date 转 datetime」的逻辑。
     """
-    if task.remind_at:
-        base = task.remind_at
-    elif task.due_date:
-        base = dt.datetime.combine(
-            task.due_date,
-            dt.time(DEFAULT_REMIND_HOUR, DEFAULT_REMIND_MINUTE),
-        )
-    else:
+    if not task.due_date:
         return None
-    early = int(getattr(task, "remind_early_minutes", 0) or 0)
-    return base - dt.timedelta(minutes=early) if early > 0 else base
+    return dt.datetime.combine(
+        task.due_date,
+        task.due_time or dt.time(DEFAULT_REMIND_HOUR, DEFAULT_REMIND_MINUTE),
+    )
 
 
 def list_notifications(
@@ -98,42 +99,83 @@ def create_notification(
     todo_id: str | None,
     title: str,
     body: str = "",
+    user_id: str | None = None,
 ) -> dict:
-    """创建站内信（内部函数，任务创建 / 到期时调用）。
+    """发通知：站内信 + Bark 系统推送（内部函数，任务创建 / 到期时调用）。
 
-    受 ``Setting.todo_notify_in_app`` 开关控制：关闭时不产生通知。
+    两条通道各有自己的开关，**任一条开就发那一条**：
+
+    * 站内信 —— ``Setting.todo_notify_in_app``；
+    * Bark   —— ``Setting.notify_bark_enabled``（发送细节见 ``services/bark.py``）。
+
+    ``user_id`` 用在**跨用户调度**路径上：不传时退回 ``get_singleton()``
+    （接口路径下就是当前用户）。两条通道都关时返回 ``{"skipped": True}``。
     """
-    setting = repos.settings.get_singleton()
-    if setting.todo_notify_in_app is False:
-        return {"skipped": True}
+    setting = _user_setting(repos, user_id) or repos.settings.get_singleton()
 
-    ntf = repos.notifications.create({
-        "todo_id": todo_id,
-        "title": title,
-        "body": body,
-    })
-    return S.notification_out(ntf)
+    created: dict | None = None
+    if setting.todo_notify_in_app is not False:
+        ntf = repos.notifications.create({
+            "todo_id": todo_id,
+            "title": title,
+            "body": body,
+        })
+        created = S.notification_out(ntf)
+
+    _push_bark(setting, title=title, body=body)
+    return created or {"skipped": True}
 
 
 # ------------------------------------------------------------------
 # 到期检查（调度器与读时兜底共用）
 # ------------------------------------------------------------------
-def _in_app_enabled(repos: Repositories, user_id: str | None) -> bool:
-    """该用户的站内信总开关是否打开。
+def _user_setting(repos: Repositories, user_id: str | None):
+    """取某用户的设置行；没有该行返回 ``None``（调用方各自决定默认值）。
 
-    不能直接复用 :func:`create_notification` 里的 ``get_singleton()``：
-    调度器是**跨用户**跑的（``Repositories`` 没带 user_id），
-    ``get_singleton()`` 在那种情况下取的是 ``Setting.id == 1`` 那一行，
-    等于拿 A 用户的开关决定 B 用户收不收得到提醒。多用户下这是错的。
+    不能直接用 ``get_singleton()``：调度器是**跨用户**跑的（``Repositories``
+    没带 user_id），``get_singleton()`` 在那种情况下取的是 ``Setting.id == 1``
+    那一行，等于拿 A 用户的开关决定 B 用户收不收得到提醒。多用户下这是错的。
     """
     if user_id:
-        row = repos.settings.find_one(user_id=user_id)
-    else:
-        row = repos.settings.find_one(id=1)
-    # 没有设置行 = 该用户还没建过设置 = 用默认值（开）
+        return repos.settings.find_one(user_id=user_id)
+    return repos.settings.find_one(id=1)
+
+
+def _push_bark(setting, *, title: str, body: str) -> bool:
+    """按某行设置的配置做 Bark 推送。异常全部吞掉 —— 推送是锦上添花，
+    绝不能让它把任务落库 / 站内信这条主路径带崩。"""
+    try:
+        return bark_service.send_from_settings(setting, title=title, body=body)
+    except Exception as exc:                                  # noqa: BLE001
+        log.warning("Bark 推送异常（忽略）| %s: %s", type(exc).__name__, exc)
+        return False
+
+
+def _in_app_enabled(repos: Repositories, user_id: str | None) -> bool:
+    """该用户的站内信总开关是否打开（没有设置行 = 默认开）。"""
+    row = _user_setting(repos, user_id)
     if row is None:
         return True
     return row.todo_notify_in_app is not False
+
+
+def _bark_enabled(repos: Repositories, user_id: str | None) -> bool:
+    """该用户的 Bark 推送是否可用（开关开 **且** 服务地址 + key 都配了）。
+
+    没有设置行 = 默认**关** —— 与站内信相反：Bark 没配 device key 时发出去只会
+    404/400，默认开等于一上线就报错。
+    """
+    row = _user_setting(repos, user_id)
+    if row is None:
+        return False
+    return row.notify_bark_enabled is True and bark_service.is_configured(
+        row.notify_bark_server, row.notify_bark_key
+    )
+
+
+def _notify_enabled(repos: Repositories, user_id: str | None) -> bool:
+    """到期提醒的总闸：站内信或 Bark **任一条**能用就值得提醒。"""
+    return _in_app_enabled(repos, user_id) or _bark_enabled(repos, user_id)
 
 
 def _due_body(task, fire_at: dt.datetime) -> str:
@@ -175,8 +217,8 @@ def check_due_tasks(
         fire_at = effective_remind_at(task)
         if fire_at is None or fire_at > now:
             continue
-        if not _in_app_enabled(repos, task.user_id):
-            # 开关关着也**要打标记**，否则用户关掉提醒期间任务到期，
+        if not _notify_enabled(repos, task.user_id):
+            # 两条通道都关着也**要打标记**，否则用户关掉提醒期间任务到期，
             # 之后重新打开开关会被补发一堆过期提醒（时间点已过，语义失真）。
             repos.todos.update(task, {"reminded_at": now})
             continue
@@ -185,6 +227,7 @@ def check_due_tasks(
             todo_id=task.id,
             title=task.title,
             body=_due_body(task, fire_at),
+            user_id=task.user_id,
         )
         repos.todos.update(task, {"reminded_at": now})
         created += 1

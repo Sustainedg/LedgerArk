@@ -8,7 +8,7 @@
 import { API } from '../core/api.js';
 import { $, escapeHtml } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
-import { fromLocalInput, toLocalInput } from '../core/format.js';
+import { renderMarkdown } from '../core/markdown.js';
 import { handleError, toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
 import { TODO_TASKS } from '../core/store.js';
@@ -19,21 +19,12 @@ const PRIORITIES = [
   { v: 3, lbl: '高' },
 ];
 
-/* 提前提醒的档位（分钟）。0 = 到点才提醒。 */
-const EARLY_OPTIONS = [
-  { v: 0, lbl: '准时' },
-  { v: 15, lbl: '提前 15 分钟' },
-  { v: 60, lbl: '提前 1 小时' },
-  { v: 1440, lbl: '提前 1 天' },
-];
-
 export function openTodoForm(id) {
   const task = id
     ? (TODO_TASKS || []).find(x => x.id === id)
     : null;
   const data = task ? { ...task } : {
-    title: '', priority: 2, note: '', dueDate: '', remindAt: '',
-    remindEarlyMinutes: 0,
+    title: '', priority: 2, note: '', dueDate: '', dueTime: '',
     refType: 'none', refId: null,
   };
 
@@ -43,17 +34,19 @@ export function openTodoForm(id) {
       <div class="grid grid-2">
         <div class="field" style="grid-column:1/-1"><label>标题</label><input class="input" id="todo-title" value="${escapeHtml(data.title)}" placeholder="如：核对信用卡账单"></div>
         <div class="field"><label>优先级</label><select class="select" id="todo-priority">${PRIORITIES.map(p => `<option value="${p.v}" ${p.v === data.priority ? 'selected' : ''}>${p.lbl}</option>`).join('')}</select></div>
-        <div class="field"><label>到期日期</label><input class="input" type="date" id="todo-due" value="${data.dueDate || ''}"></div>
-        <div class="field" style="grid-column:1/-1">
-          <label>提醒时间</label>
-          <input class="input" type="datetime-local" id="todo-remind" value="${toLocalInput(data.remindAt)}">
-          <div class="muted small" style="margin-top:4px">留空则不单独提醒；只填「到期日期」时默认当天 09:00 提醒。</div>
-        </div>
         <div class="field">
-          <label>提前提醒</label>
-          <select class="select" id="todo-early">${EARLY_OPTIONS.map(o => `<option value="${o.v}" ${o.v === (data.remindEarlyMinutes || 0) ? 'selected' : ''}>${o.lbl}</option>`).join('')}</select>
+          <label>到期时间</label>
+          <div class="row" style="gap:8px">
+            <input class="input" type="date" id="todo-due" value="${data.dueDate || ''}" style="flex:1.5">
+            <input class="input" type="time" id="todo-due-time" value="${data.dueTime || ''}" style="flex:1">
+          </div>
+          <div class="muted small" style="margin-top:4px">时间可留空 —— 只填日期时按当天 09:00 提醒。</div>
         </div>
-        <div class="field" style="grid-column:1/-1"><label>备注</label><textarea class="input" id="todo-note" rows="3" style="resize:vertical">${escapeHtml(data.note || '')}</textarea></div>
+        <div class="field" style="grid-column:1/-1">
+          <label>备注 <span class="muted small">支持 Markdown</span></label>
+          <textarea class="input" id="todo-note" rows="4" style="resize:vertical" placeholder="支持 Markdown：**加粗**、*斜体*、- 列表、'代码'、[链接](https://…)">${escapeHtml(data.note || '')}</textarea>
+          <div class="md-body md-preview" id="todo-note-preview" style="margin-top:6px"></div>
+        </div>
         <div class="field" style="grid-column:1/-1">
           <label>附件</label>
           <div class="attachment-area">
@@ -67,6 +60,18 @@ export function openTodoForm(id) {
     `,
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="todo-save">保存</button>`,
     onMount(modal) {
+      /* ---------- 备注：Markdown 实时预览 ---------- */
+      const noteEl = $('#todo-note', modal);
+      const previewEl = $('#todo-note-preview', modal);
+      const renderPreview = () => {
+        if (!previewEl) return;
+        const html = renderMarkdown(noteEl.value);
+        previewEl.innerHTML = html;
+        previewEl.style.display = html ? '' : 'none';
+      };
+      noteEl.addEventListener('input', renderPreview);
+      renderPreview();
+
       /* ---------- 附件：选文件即传，不等保存 ---------- */
       const tempRefId = task ? task.id : ('temp_' + Math.random().toString(36).slice(2, 10));
       let currentAttachments = [];
@@ -145,13 +150,15 @@ export function openTodoForm(id) {
 
       /* ---------- 保存 ---------- */
       $('#todo-save').addEventListener('click', async () => {
+        const dueDate = $('#todo-due').value || null;
         const v = {
           title: $('#todo-title').value.trim(),
           priority: Number($('#todo-priority').value),
           note: $('#todo-note').value,
-          dueDate: $('#todo-due').value || null,
-          remindAt: fromLocalInput($('#todo-remind').value),
-          remindEarlyMinutes: Number($('#todo-early').value),
+          dueDate,
+          /* 没有到期日时「几点」没有意义，一并清掉 —— 否则库里会留下一列
+             无从解释的 due_time（后端到期判定也会因缺日期直接跳过它）。 */
+          dueTime: dueDate ? ($('#todo-due-time').value || null) : null,
           refType: 'none',
           refId: null,
         };

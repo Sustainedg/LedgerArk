@@ -496,6 +496,9 @@ export const API = (() => {
     /* ---------- 设置 ---------- */
     settings: () => get('/api/settings'),
     updateSettings: (body) => patch('/api/settings', body),
+    /* 按**已保存**的通知设置发一条 Bark 测试推送。前端固定「先保存、再测试」，
+       否则测通了而保存失败，用户会以为已经配好。 */
+    barkTest: () => post('/api/settings/bark/test', {}),
 
     /* ---------- 账本管理 ---------- */
     ledgers: () => get('/api/ledgers'),

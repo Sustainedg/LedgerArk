@@ -140,6 +140,17 @@ export function mountSetStorage(body) {
      否则两处会各自漂移（改了一处、界面还显示旧的，而且不报错）。 */
   const sys = info.system || {};
 
+  /* 通知设置：数据来自 /api/state 快照里的 settings 段（`DB.settings`），
+     与待办模块共用同一份真相 —— 不要另开接口，否则会出现「设置页显示已开、
+     提醒却不来」这种两处漂移。 */
+  const s = DB.settings || {};
+  const notifyInApp = s.todoNotifyInApp !== false;
+  const barkEnabled = s.notifyBarkEnabled === true;
+  const barkServer = s.notifyBarkServer || 'https://api.day.app';
+  const barkKey = s.notifyBarkKey || '';
+  const barkGroup = s.notifyBarkGroup || '';
+  const barkSound = s.notifyBarkSound || '';
+
   /* ⚠️ 下面 WebDAV 那几个 input 必须带 `class="input"`：
      裸 input 不会继承面板配色（`.input` 才带 background/color），
      而系统开了暗色偏好时浏览器会把裸 input 渲染成**黑底**，
@@ -294,6 +305,58 @@ export function mountSetStorage(body) {
       <div class="row" style="gap:8px;margin-top:12px">
         <button class="btn sm" data-act="storage-test">测试连接</button>
         <button class="btn sm primary" data-act="storage-save">保存配置</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="card-h"><h3>通知设置</h3><span class="muted small">站内信 · Bark 推送</span></div>
+      <div class="muted small" style="margin-bottom:12px">
+        待办到期或规则触发时按下面的开关发提醒：<b>站内信</b>留在应用里（顶栏铃铛 + 未读角标），
+        <b>Bark</b> 直接推到手机（需在手机上安装 Bark App 并拿到设备 Key）。两条通道各自独立，
+        可以只开一条。
+      </div>
+
+      <label class="row" style="gap:8px;cursor:pointer;margin-bottom:8px">
+        <input type="checkbox" id="notify-in-app"${notifyInApp ? ' checked' : ''}>
+        <span>站内信通知 <span class="muted small">应用内铃铛，永远保留记录</span></span>
+      </label>
+      <label class="row" style="gap:8px;cursor:pointer">
+        <input type="checkbox" id="notify-bark"${barkEnabled ? ' checked' : ''}>
+        <span>Bark 推送 <span class="muted small">推送到 iPhone / iPad</span></span>
+      </label>
+
+      <details class="storage-section" style="margin-top:10px"${barkKey ? ' open' : ''}>
+        <summary>Bark 配置 <span class="muted small">${barkKey ? '· 已设置设备 Key' : '· 未设置'}</span></summary>
+        <div class="col" style="gap:10px;margin-top:10px">
+          <label class="field">
+            <span class="k">服务地址</span>
+            <input class="input" type="text" id="notify-bark-server" value="${escapeHtml(barkServer)}" placeholder="https://api.day.app">
+          </label>
+          <label class="field">
+            <span class="k">设备 Key</span>
+            <input class="input" type="text" id="notify-bark-key" value="${escapeHtml(barkKey)}" placeholder="Bark App 首页地址里的那一串">
+          </label>
+          <div class="grid grid-2" style="gap:10px">
+            <label class="field">
+              <span class="k">分组（可选）</span>
+              <input class="input" type="text" id="notify-bark-group" value="${escapeHtml(barkGroup)}" placeholder="如 记账">
+            </label>
+            <label class="field">
+              <span class="k">铃声（可选）</span>
+              <input class="input" type="text" id="notify-bark-sound" value="${escapeHtml(barkSound)}" placeholder="如 alarm">
+            </label>
+          </div>
+          <div class="muted small">
+            在 App Store 安装 <b>Bark</b> 并打开，首页会给出
+            <code>https://api.day.app/你的Key</code> 这样的地址，把最后的 Key 填进上面即可。
+            自建 Bark 服务器时改「服务地址」；分组与铃声留空就用 Bark 默认。
+          </div>
+        </div>
+      </details>
+
+      <div class="row" style="gap:8px;margin-top:12px">
+        <button class="btn sm" data-act="bark-test">发送测试推送</button>
+        <button class="btn sm primary" data-act="notify-save">保存通知设置</button>
       </div>
     </div>
 

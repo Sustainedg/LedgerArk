@@ -39,6 +39,29 @@ def update_settings(payload: SettingsPatch,
     return ledger.update_settings(repos, patch_payload(payload))
 
 
+@settings_router.post("/bark/test", summary="发送一条 Bark 测试推送")
+def test_bark_push(repos: Repositories = Depends(get_repos)) -> dict:
+    """按**已保存**的通知设置发一条测试推送。
+
+    刻意不接收请求体里的临时值：测试的意义就是「保存下来的这串 key 到底通不通」，
+    拿还没落库的输入去测，测通了保存失败也没用。前端因此是「先保存、再测试」。
+    """
+    from ..services import bark as bark_service
+
+    setting = repos.settings.get_singleton()
+    if not bark_service.is_configured(setting.notify_bark_server, setting.notify_bark_key):
+        return {"ok": False, "error": "请先填写 Bark 设备 Key 并保存"}
+    ok, message = bark_service.send(
+        setting.notify_bark_server,
+        setting.notify_bark_key,
+        "LedgerArk 测试通知",
+        "如果你在手机上看到了这条，说明 Bark 配置正确。",
+        group=setting.notify_bark_group,
+        sound=setting.notify_bark_sound,
+    )
+    return {"ok": ok, "message": message}
+
+
 # ------------------------------------------------------------------
 # 聚合
 # ------------------------------------------------------------------
