@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
-from ....db.models import AssetItem, AssetTxLink
+from ....db.models import AssetItem, AssetTxLink, Attachment
 from ....domain.money import from_minor, to_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
@@ -182,27 +182,100 @@ def update_item(repos: Repositories, item_id: str, data: dict) -> dict:
 def delete_item(repos: Repositories, item_id: str) -> dict:
     """删除资产（软删除：置 ``deleted_at``，与流水 / 附件 / 衣柜同一模式）。
 
-    ⚠️ 本方法**只登记删除标记，不通知外部网盘删除附件** —— 与
-    ``services.attachments.delete_attachment`` 同一取舍：外部文件的清理走
-    专门的清理任务，避免误删后无法恢复。
+    🚨 **只置标记，什么都不连带删** —— 这条与 2026-10-08 那一版是**刻意相反**的。
+    之前这里会在软删时顺手 ``hard delete`` 掉 ``asset_albums`` 与
+    ``asset_tx_links``（当时的理由是「防孤儿行」）。加了回收站之后才意识到那是错的：
+    软删是**可恢复**的，一旦把分组和关联删了，``restore`` 就只能还原资产本体，
+    用户会发现「我建好的『合同 / 发票』分类和关联的流水全没了」——
+    恢复回来的东西是残缺的，比不恢复更让人困惑。
 
-    🚨 但**附件分组（``asset_albums``）与流水关联（``asset_tx_links``）会一并硬删**，
-    这跟附件的处理不一样：它们都是**纯数据库关系行**，既没有文件也不承载任何价值。
-    资产没了，「合同 / 发票 / 产权证」这三个名字、以及「哪几笔流水算这件资产的」
-    这条对应关系，留着毫无意义，只会成为指向已软删资产的孤儿行，越攒越多。
-    删分组之前先把该组附件的 ``album_id`` 置空（回落未分类）—— 与删分组时的
-    取舍完全一致：**文件永远留着，只摘掉归类**。
+    现在与流水回收站同一套语义：
 
-    🚨 流水关联**只删关联行，流水本身一个字都不动** —— 这是本模块对账本的
-    唯一「写」，而它写的不是账本表。见 ``services/links.py`` 的模块说明。
+    * ``delete_item``（软删）—— 只置 ``deleted_at``，分组 / 关联 / 附件**原地不动**
+    * ``purge_items``（彻底删）—— 才连带硬删分组与关联、软删附件元数据
+
+    孤儿行问题也就不存在了：它们只在真正「彻底删除」时才被清理，而那本来就是
+    用户明确说了「不用了」的场景。
+
+    ⚠️ 附件在任何路径下都**只软删元数据、不删物理文件**（云盘文件的清理走专门的
+    任务，见 ``services/attachments.py::delete_attachment`` 的同一取舍）。
     """
     row = repos.asset_items.get_or_404(item_id, "资产")
-    for album in repos.asset_albums.list_by_asset(row.id):
-        repos.attachments.detach_album(album.id)
-        repos.asset_albums.delete(album.id)
-    repos.asset_tx_links.delete_where(AssetTxLink.asset_id == row.id)
     repos.asset_items.update(row, {"deleted_at": dt.datetime.now()})
     return {"id": item_id, "deleted": True}
+
+
+def restore_items(repos: Repositories, item_ids: Any) -> dict:
+    """从回收站恢复资产。
+
+    🚨 **不需要级联恢复** —— 因为软删时分组 / 关联 / 附件全都原地未动，
+    把 ``deleted_at`` 清空它们就自动回来了（这与流水恢复同源：分期、标签
+    都是同表列或保留的关联行，恢复时无需额外动作）。
+
+    真正要小心的是**分类**：资产软删期间分类可能被删掉，而「删分类」在有资产
+    引用时是拒绝的（``delete_category``）—— 但**软删的资产不计入引用**
+    （``category_counts`` 走 scope 过滤），所以存在「资产在回收站、分类被删掉」
+    的窗口。恢复时必须校验一次，否则会留下一件指向不存在分类的资产。
+    """
+    clean = list(dict.fromkeys(str(i).strip() for i in (item_ids or []) if str(i or "").strip()))[:100]
+    if not clean:
+        raise RepositoryError("请选择要恢复的资产")
+    rows = repos.asset_items.by_ids(clean, include_deleted=True)
+    if not rows:
+        raise RepositoryError("这些资产不存在")
+    alive_cats = {c.id for c in repos.asset_categories.list()}
+    for r in rows:
+        if r.category_id and r.category_id not in alive_cats:
+            raise RepositoryError(
+                f"资产「{r.name}」所属的分类已被删除，请先在「分类管理」里重建该分类再恢复"
+            )
+    restored = repos.asset_items.restore(clean)
+    if restored == 0:
+        raise RepositoryError("这些资产已不在回收站中（可能已被恢复）")
+    return {"restored": restored, "ids": clean, "trashed": repos.asset_items.trashed_count()}
+
+
+def purge_items(repos: Repositories, item_ids: Any, *, all_rows: bool = False) -> dict:
+    """彻底删除回收站里的资产（**不可恢复**）。
+
+    这里才做「连带清理」：附件分组（``asset_albums``）、流水关联（``asset_tx_links``）
+    硬删；附件**只软删元数据**、物理文件留在云盘 —— 与流水回收站
+    ``purge_transactions`` 同一口径（附件是多态关联、无外键级联，两边都只能软删）。
+    """
+    if all_rows:
+        targets = [r.id for r in repos.asset_items.trashed(limit=1000)]
+    else:
+        clean = list(dict.fromkeys(str(i).strip() for i in (item_ids or []) if str(i or "").strip()))[:200]
+        if not clean:
+            raise RepositoryError("请选择要彻底删除的资产")
+        targets = [r.id for r in repos.asset_items.by_ids(clean, include_deleted=True)
+                   if r.deleted_at is not None]
+        if not targets:
+            raise RepositoryError("这些资产已不在回收站中")
+
+    for aid in targets:
+        for album in repos.asset_albums.list_by_asset(aid):
+            repos.attachments.detach_album(album.id)
+            repos.asset_albums.delete(album.id)
+        repos.asset_tx_links.delete_where(AssetTxLink.asset_id == aid)
+        for att in repos.attachments.list(filters=[Attachment.ref_type == "asset", Attachment.ref_id == aid]):
+            repos.attachments.update(att, {"deleted_at": dt.datetime.now()})
+
+    purged = repos.asset_items.purge(targets)
+    return {"purged": purged, "trashed": repos.asset_items.trashed_count()}
+
+
+def build_trash_page(repos: Repositories, *, keyword: str | None = None) -> dict:
+    """回收站列表：已软删除的资产，按删除时间倒序。
+
+    ⚠️ 这是**唯一**允许读已删除资产的路径 —— 必须显式 ``include_deleted``。
+    """
+    rows = repos.asset_items.trashed(keyword=keyword)
+    total = repos.asset_items.trashed_count(keyword=keyword)
+    items = [S.asset_item_out(r) for r in rows]
+    for r, d in zip(rows, items):
+        d["deletedAt"] = S.asset_deleted_at(r)
+    return {"items": items, "total": total}
 
 
 def stats(repos: Repositories) -> dict:

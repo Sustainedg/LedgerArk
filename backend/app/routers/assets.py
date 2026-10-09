@@ -33,6 +33,7 @@ from ..schemas import (
     AssetAlbumIn,
     AssetAlbumPatch,
     AssetCategoryIn,
+    AssetPurgeIn,
     AssetCategoryPatch,
     AssetItemIn,
     AssetItemPatch,
@@ -60,6 +61,42 @@ def assets_snapshot(
 # ------------------------------------------------------------------
 # 资产
 # ------------------------------------------------------------------
+# ------------------------------------------------------------------
+# 回收站
+# ------------------------------------------------------------------
+# 🚨 `/trash` **必须声明在 `/items/{item_id}` 之前** —— 否则 "trash" 会被
+#    当成 item_id 匹配走（路径参数吃掉它），端点形同虚设。
+#    项目里 `/api/transactions/trash` 有同样的坑与同样的解法。
+@router.get("/trash", summary="回收站列表（已软删除的资产）")
+def list_asset_trash(
+    q: str | None = Query(None, description="关键字：名称 / 位置 / 标识"),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return item_service.build_trash_page(repos, keyword=q)
+
+
+@router.post("/trash/restore", summary="从回收站恢复资产")
+def restore_asset_items(
+    payload: dict = Body(...),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return item_service.restore_items(repos, payload.get("ids"))
+
+
+@router.post("/trash/purge", summary="彻底删除回收站资产（不可恢复）")
+def purge_asset_items(
+    payload: AssetPurgeIn,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return item_service.purge_items(
+        repos, payload.model_dump(by_alias=False).get("ids"),
+        all_rows=bool(payload.all),
+    )
+
+
 @router.get("/items", summary="资产列表")
 def list_items(
     category_id: str | None = Query(default=None, alias="categoryId"),

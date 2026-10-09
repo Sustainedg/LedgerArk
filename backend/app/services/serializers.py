@@ -555,6 +555,15 @@ def asset_item_out(row: AssetItem) -> dict:
     }
 
 
+def asset_deleted_at(row: AssetItem) -> str | None:
+    """回收站里的删除时间（``YYYY-MM-DD HH:MM:SS``）。
+
+    单独一个函数而不是给 ``asset_item_out`` 加参数：正常资产的出参**永远不该**
+    带 ``deletedAt``，否则前端很难判断一个字段到底是「有值」还是「已删除」。
+    """
+    return _ts(row.deleted_at)
+
+
 def _asset_fields(raw: str | None) -> dict[str, str]:
     """资产自定义字段：JSON 文本 -> ``{字段名: 值}``。
 

@@ -11,12 +11,12 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $ } from '../core/dom.js';
-import { ASSET_DETAIL } from '../core/store.js';
+import { ASSET_DETAIL, ASSET_TRASH } from '../core/store.js';
 import { handleError, toast } from '../core/notify.js';
 import { closeModal } from '../core/modal.js';
 import { requestRender } from '../core/render-hook.js';
 import { navTo } from '../core/router.js';
-import { ASSETS_FILTER, refreshAssets, setAssetsTab } from '../views/assets.js';
+import { ASSETS_FILTER, refreshAssets, refreshAssetsTab, setAssetsTab } from '../views/assets.js';
 import { loadAssetDetail } from '../views/asset-detail.js';
 import { openTxPicker } from '../views/tx-picker.js';
 import { openAssetCategoryForm, openAssetItemForm } from '../forms/assets.js';
@@ -96,6 +96,45 @@ export function buildAssetsActions({ id, act, guard }) {
         toast('已删除', 'success');
       });
     },
+    /* ---------- 回收站 ---------- */
+    /* ⚠️ 必须走 `requestRender()`（整页重绘）而不是只 `paintContent()`：
+       外壳里的「新增资产」按钮、KPI 卡片都随 tab 变 —— 只重画内容区的话，
+       切到回收站后页头还留着「新增资产」，像是漏了没删。
+       registry 的 load 会按 `currentAssetsTab()` 自己去拉回收站数据。 */
+    'assets-tab-trash': async () => {
+      setAssetsTab('trash');
+      return requestRender();
+    },
+    /* 恢复：附件分组与关联的流水**原地未动**，所以这里只需把 deleted_at 清空
+       —— 恢复回来的一定是完整的，不需要级联处理任何东西。 */
+    'asset-trash-restore': async () => {
+      return guard(async () => {
+        const r = await API.restoreAssetItems([id]);
+        await refreshAssets();
+        await refreshAssetsTab();
+        toast(`已恢复 ${r.restored} 件`, 'success');
+      });
+    },
+    'asset-trash-purge': async () => {
+      if (!confirm('彻底删除这件资产？\n\n删除后**无法找回**，它的附件分组与关联流水会一并消失。\n（云盘里的文件仍会保留，清理走单独的任务。）')) return;
+      return guard(async () => {
+        const r = await API.purgeAssetItems({ ids: [id] });
+        await refreshAssetsTab();
+        toast('已彻底删除', 'success');
+        return r;
+      });
+    },
+    'asset-trash-clear': async () => {
+      const n = (ASSET_TRASH || {}).total || 0;
+      if (!n) return;
+      if (!confirm(`将清空回收站，彻底删除全部 ${n} 件资产，删除后**无法找回**。\n\n确定继续？`)) return;
+      return guard(async () => {
+        const r = await API.purgeAssetItems({ all: true });
+        await refreshAssetsTab();
+        toast(`回收站已清空（${r.purged} 件）`, 'success');
+      });
+    },
+
     /* ---------- 分类 ---------- */
     'new-asset-category': async () => openAssetCategoryForm(),
     'edit-asset-category': async () => openAssetCategoryForm(id),

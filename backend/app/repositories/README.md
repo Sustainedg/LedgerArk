@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **24 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **26 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -65,6 +65,8 @@
 | `LedgerMemberRepository` | `ledger_members` | 账本成员（把账本分享给别人的授权行，`user_id` + `ledger_id` + `role`）。同样 `user_scoped = False` / `ledger_scoped = False` —— 它是**跨越边界的表**，按任一边过滤都会漏掉「别人分享给我的」那半条数据 | 
 | `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_tags` 多值标签是两种形状。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
 | `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTagRepository` 同一形状 | 
+| `AssetAlbumRepository` | `asset_albums` | 资产附件分组（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，同名冲突只在**同一资产内**判定（「自住房」和「车」都可以有「合同」）。**硬删**，删前由服务层把附件 `album_id` 置空回落未分类 |
+| `AssetTxLinkRepository` | `asset_tx_links` | 资产 ↔ 流水关联（**资产管理模块**）：表里**只有两个 id**，不存流水字段。`list_by_assets()` 一次查询返回 `{asset_id: [...]}`（列表页用，避免 N+1）；`delete_for_asset()` 带上 `asset_id` 一起过滤，防止端点动到别的资产的关联 |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把

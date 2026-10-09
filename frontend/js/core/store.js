@@ -146,6 +146,8 @@ export let ASSET_CTX = { assetId: '' };
 export let ASSET_DETAIL_TAB = 'attachments';
 /** 详情页数据（`{ item, albums, links }`），单独一个可变全局。 */
 export let ASSET_DETAIL = null;
+/** 资产回收站（已软删除的资产）。 */
+export let ASSET_TRASH = null;
 
 /** 设置页当前标签。设置里每块互不相干的功能各占一个标签，
  *  免得为了改一个汇率把整页从头滚到尾。 */
@@ -389,6 +391,7 @@ export function setACCOUNT_CTX(v) { ACCOUNT_CTX = v; }
 export function setASSET_CTX(v) { ASSET_CTX = v; }
 export function setASSET_DETAIL_TAB(v) { ASSET_DETAIL_TAB = v; }
 export function setASSET_DETAIL(v) { ASSET_DETAIL = v; }
+export function setASSET_TRASH(v) { ASSET_TRASH = v; }
 export function setSET_TAB(v) { SET_TAB = v; }
 export function setCurrentView(v) { currentView = v; }
 export function setROUTE_HASH(v) { ROUTE_HASH = v; }

@@ -33,6 +33,7 @@ import {
     setTODO_RULES,
     setWARDROBE,
     ASSET_CTX,
+    setASSET_TRASH,
     setASSETS,
     setRECONS,
     setRECON_BOARD,
@@ -49,7 +50,7 @@ import { renderRecurring } from './views/recurring.js';
 import { renderTodo } from './views/todo.js';
 import { renderWardrobe, wardrobeQuery } from './views/wardrobe.js';
 import { renderAssetDetail, loadAssetDetail } from './views/asset-detail.js';
-import { assetById, renderAssets, assetsQuery } from './views/assets.js';
+import { assetById, currentAssetsTab, renderAssets, assetsQuery } from './views/assets.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
@@ -391,7 +392,10 @@ export const VIEW_RENDERERS = {
       /* 详情页也要连全局快照一起取：卡片上的分类徽标、以及 `txTitle` /
          `txMetaText` 用的分类 / 账户 / 标签对照表都在 ASSETS 里，缺了会渲染成空白。 */
       setASSETS(await API.assets(assetsQuery()));
-      if (ASSET_CTX.assetId) await loadAssetDetail(ASSET_CTX.assetId);
+      if (ASSET_CTX.assetId) { await loadAssetDetail(ASSET_CTX.assetId); return; }
+      /* 回收站是**独立**的数据源（`/api/assets/trash`），不进 `/api/assets` 快照 ——
+         所以切到那个 tab 时必须单独拉。失败时保持上一次的值为空，不挡页面。 */
+      if (currentAssetsTab() === 'trash') setASSET_TRASH(await API.assetTrash({}).catch(() => ({ items: [], total: 0 })));
     },
     /* ⚠️ 必须是**函数**而不是 `cond ? A : B`：对象字面量在模块加载时就求值了，
        那时 `ASSET_CTX.assetId` 还是空的 —— 于是 detail 分支永远进不去，

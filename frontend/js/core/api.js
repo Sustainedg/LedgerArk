@@ -465,6 +465,14 @@ export const API = (() => {
     /* 把附件挪到别的分组（albumId 传 null = 未分类）。
        ⚠️ 路径带 itemId 不是冗余：服务端要靠它校验「附件属于这件资产」+
        「目标分组也属于这件资产」，核心附件层做不了这个校验。 */
+    /* ---------- 资产回收站（软删除，可恢复） ---------- */
+    assetTrash: (params) => get('/api/assets/trash', params),
+    restoreAssetItems: (ids) => post('/api/assets/trash/restore', { ids }),
+    /* 彻底删除不可恢复；传 { all: true } 清空整个回收站。
+       ⚠️ 附件的**物理文件不会**被删（云盘清理走专门任务），这里只硬删
+       数据库里的资产 / 分组 / 关联行，并软删附件元数据 —— 与流水回收站同口径。 */
+    purgeAssetItems: (body) => post('/api/assets/trash/purge', body),
+
     /* ---------- 资产 ↔ 流水 关联（**只读**账本：只写 asset_tx_links） ---------- */
     assetLinks: (itemId) => get(`/api/assets/items/${itemId}/links`),
     createAssetLinks: (itemId, txIds, note) =>

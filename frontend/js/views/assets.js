@@ -11,9 +11,9 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml } from '../core/dom.js';
-import { fmtAmount, fmtDate } from '../core/format.js';
+import { fmtAmount, fmtDate, fmtDateTime } from '../core/format.js';
 import { handleError } from '../core/notify.js';
-import { ASSETS, setASSETS } from '../core/store.js';
+import { ASSETS, ASSET_TRASH, setASSETS, setASSET_TRASH } from '../core/store.js';
 import { clearAttachmentThumbs, paintThumbs } from '../ui/gallery.js';
 
 /** 当前标签页：items（资产）/ categories（分类管理）。 */
@@ -44,6 +44,16 @@ const _txCountByItem = new Map();
 export const assetById = id => ((ASSETS || {}).items || []).find(x => x.id === id) || null;
 
 export function setAssetsTab(tab) { _tab = tab; }
+
+/** 当前是哪个 tab（registry 取数时要知道要不要拉回收站）。 */
+export const currentAssetsTab = () => _tab;
+
+/** 切到回收站 / 离开时重取该 tab 的数据。 */
+export async function refreshAssetsTab() {
+  if (_tab !== 'trash') return;
+  setASSET_TRASH(await API.assetTrash({}).catch(() => ({ items: [], total: 0 })));
+  paintContent();
+}
 
 /** 供 registry 取数用（筛选条件跟着链接之外的模块状态走）。 */
 export function assetsQuery() {
@@ -303,9 +313,63 @@ function renderCategories() {
  *  这个函数也被 `refreshAssets()` 调用，而那一份可能在**用户已经切到别的视图之后**
  *  才回来（接口慢 / 用户手快）—— 此时页面骨架已经不在了，`$()` 全是 null。
  *  所以先检查锚点存在，不存在就直接返回，不要往 null 上写 innerHTML。 */
+/* ------------------------------------------------------------
+ * 回收站
+ * ------------------------------------------------------------ */
+/** 回收站里的资产行。**不复用列表卡片的 HTML** —— 删除态要多一个删除时间、
+ *  按钮从「编辑 / 删除」换成「恢复 / 彻底删除」，语义不同，硬塞进同一个函数
+ *  会到处是 if（与 ``ui/tx-common.js`` 把 ``txRow`` / ``trashRow`` 分开的理由一样）。 */
+function trashRowHTML(t) {
+  const catName = ((ASSETS || {}).categories || []).find(c => c.id === t.categoryId) || {};
+  return `<div class="row2">
+    <div style="min-width:0;flex:1">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <strong style="font-size:13.5px">${escapeHtml(catName.icon || '📦')} ${escapeHtml(t.name)}</strong>
+        <span class="badge warn">已删除</span>
+        ${t.customFields && Object.keys(t.customFields).length
+          ? `<span class="muted small">${escapeHtml(
+              Object.entries(t.customFields).slice(0, 3).map(([k, v]) => `${k} ${v}`).join(' · '))}</span>`
+          : ''}
+      </div>
+      <div class="muted small" style="margin-top:2px">
+        ${t.priceMinor ? `购入价 ¥${fmtAmount(t.price)}　` : ''}
+        ${t.acquiredAt ? `购入 ${fmtDate(t.acquiredAt)}　` : ''}
+        ${t.location ? `📍${escapeHtml(t.location)}　` : ''}
+        删除于 ${escapeHtml(t.deletedAt ? fmtDateTime(t.deletedAt) : '—')}
+      </div>
+    </div>
+    <div class="row" style="gap:4px">
+      <button class="btn sm" data-act="asset-trash-restore" data-id="${t.id}">恢复</button>
+      <button class="btn sm danger" data-act="asset-trash-purge" data-id="${t.id}">彻底删除</button>
+    </div>
+  </div>`;
+}
+
+function renderTrash() {
+  const tr = ASSET_TRASH || { items: [], total: 0 };
+  /* 回收站 tab **不显示筛选条与 KPI** —— 那两个是给「活着的资产」用的。
+     在这里显示 KPI 尤其误导：它们统计的是**未删除**的资产，于是回收站里躺着
+     3 件时，页面顶上会写着「资产总数 0」，看着像出了 bug。 */
+  $('#assets-filters').innerHTML = '';
+  $('#assets-kpis').innerHTML = '';
+  const body = tr.items && tr.items.length
+    ? `<div class="list-card">${tr.items.map(trashRowHTML).join('')}</div>`
+    : '<div class="empty" style="border:0;background:transparent">回收站是空的</div>';
+  $('#assets-content').innerHTML = `
+    <div class="between" style="margin-bottom:12px">
+      <span class="muted small" style="max-width:640px;line-height:1.8">
+        删除的资产先进回收站：不再出现在资产列表里，<b>附件分组与关联的流水都原样保留</b>，
+        随时可以恢复。彻底删除后无法找回 —— 但云盘里的文件仍然保留（清理走单独的任务）。
+      </span>
+      <button class="btn danger" data-act="asset-trash-clear" ${tr.total ? '' : 'disabled'}>清空回收站</button>
+    </div>
+    ${body}`;
+}
+
 function paintContent() {
   if (!$('#assets-content')) return;
   if (_tab === 'items') renderItems();
+  else if (_tab === 'trash') renderTrash();
   else renderCategories();
 }
 
@@ -313,19 +377,23 @@ function paintContent() {
  * 外壳
  * ------------------------------------------------------------ */
 export function renderAssets(view) {
+  const trashN = (ASSET_TRASH && ASSET_TRASH.total) || 0;
   view.innerHTML = `
     <div class="tabs" style="margin-bottom:14px">
       <button class="${_tab === 'items' ? 'active' : ''}" data-act="assets-tab-items">资产</button>
       <button class="${_tab === 'categories' ? 'active' : ''}" data-act="assets-tab-categories">分类管理</button>
+      <button class="${_tab === 'trash' ? 'active' : ''}" data-act="assets-tab-trash">
+        回收站${trashN ? ` (${trashN})` : ''}
+      </button>
     </div>
-    <div class="between" style="margin-bottom:14px">
+    ${_tab === 'trash' ? '' : `<div class="between" style="margin-bottom:14px">
       <div class="muted small">${_tab === 'items'
         ? '按分类登记家当（汽车 / 房子 / 数码…），附件存到云存储的「资产管理」目录。资产数据与账本无关，不影响任何账务口径。'
         : '管理资产分类（房产 / 汽车 / 数码…），可自建。分类下还有资产时不能删除，先把资产改到别的分类。'}</div>
       <button class="btn primary" data-act="${_tab === 'items' ? 'new-asset-item' : 'new-asset-category'}">
         ${_tab === 'items' ? '新增资产' : '新增分类'}
       </button>
-    </div>
+    </div>`}
     <div id="assets-kpis"></div>
     <div id="assets-filters"></div>
     <div id="assets-content"></div>

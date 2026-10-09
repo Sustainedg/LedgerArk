@@ -1027,6 +1027,16 @@ class AssetAlbumPatch(PatchModel):
     sort: int | None = None
 
 
+class AssetPurgeIn(CamelModel):
+    """彻底删除回收站里的资产；``all=True`` 时清空整个回收站。
+
+    与 ``TransactionPurgeIn`` 同一形状，保持两个回收站的手感一致。
+    """
+
+    ids: list[str] = Field(default_factory=list)
+    all: bool = False
+
+
 class AssetItemIn(CamelModel):
     name: str = Field(min_length=1, max_length=120)
     #: 所属分类 id（``asset_categories.id``）。**必填** —— 服务层校验它属于当前作用域。

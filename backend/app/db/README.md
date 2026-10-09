@@ -26,7 +26,7 @@
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
 | `migrations.py` | `upgrade_to_head()`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章） |
-| `models.py` | **28 张业务表** + 5 张关联表（合计 `Base.metadata` 33 张） | ORM 模型 |
+| `models.py` | **30 张业务表** + 5 张关联表（合计 `Base.metadata` 33 张） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -67,6 +67,8 @@
 | `wardrobe_items` | `WardrobeItem` | 衣物：`name`、`category`（`clothes` 衣服 / `pants` 裤子 / `shoes` 鞋子，**契约层 `Literal` 拒野值 ⇒ 422**）、`status`（`in_use` 在穿 / `idle` 闲置 / `retired` 已淘汰）、`color` / `brand` / `size`、`acquired_at`（入手日期）、`price_minor`（**入手价，最小单位整数 —— 只记录，不生成任何流水**）、`note`；`deleted_at`（**软删除**）。照片走 `attachments`（`ref_type='wardrobe'`）。🚨 **不是资产**：不参与余额 / 净资产 / 试算平衡 |
 | `asset_categories` | `AssetCategory` | 资产分类（房产 / 汽车 / 数码…，**用户可自建**，故是真表而非枚举）：`name`（同用户下唯一，重名 400）、`icon`、`color`、`sort`。**与 `instrument_kinds` 同一个思路** —— 把「可增删的目录」从代码里的 `Literal` 挪进表里 |
 | `asset_items` | `AssetItem` | 家当登记：`name`、**`category_id`（单值外键 → `asset_categories`，一件资产只属于一个分类）**、`status`（`in_use` 在用 / `idle` 闲置 / **`disposed` 已处置** —— 与衣柜的 `retired` 刻意不同：衣柜是「淘汰」，资产是「卖掉/报废」）、`acquired_at`、`price_minor`（**购入价，最小单位整数 —— 只记录，不生成任何流水**）、`location`、`identifier`、`note`；`deleted_at`（**软删除**）。🚨 **与账本完全脱钩、不是账务资产**：不参与余额 / 净资产 / 试算平衡。照片走 `attachments`（`ref_type='assets'`）|
+| `asset_albums` | `AssetAlbum` | 资产下的**自定义附件类型**（合同 / 发票 / 保单…，每件资产各建一套，故同名只在**同一资产内**冲突）：`asset_id`、`name`、`icon`、`sort`。⚠️ `asset_id` **不建外键**（资产是软删的，建约束会在删资产时撞 FK） |
+| `asset_tx_links` | `AssetTxLink` | 资产 ↔ 流水的**手动关联**：`asset_id` + `tx_id` + `note`，**只有两个 id，不存任何流水字段**（金额实时读，改流水关联不会过期）。🚨 这是模块**唯一**读 `transactions` 的地方（**只读**，从不写账本表）；`uq_asset_tx_links(user_id, asset_id, tx_id)` 保证不重复关联 |
 | `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` / `wardrobe_item_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护；`wardrobe_item_tags` 随电子衣柜模块落地（衣物 ↔ 季节标签，**与账本标签无关**）。⚠️ **资产管理不走关联表** —— `asset_items.category_id` 是单值外键（一件资产只属于一个分类），这是它与衣柜唯一的形状差异 |
 
 ---

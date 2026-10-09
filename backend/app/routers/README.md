@@ -55,12 +55,12 @@
 
 ---
 
-## 接口总览（路径 134 条 / 操作 191 个）
+## 接口总览（路径 141 条 / 操作 202 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
 > **最近复核：2026-10-08，实测 134 / 191**（124 / 171 → 129 / 181 是**电子衣柜模块**
-> `wardrobe.py` 的 5 条路径 / 10 个操作，129 / 181 → 134 / 191 是**资产管理模块**
+> `wardrobe.py` 的 5 条路径 / 10 个操作，129 / 181 → 141 / 202 是**资产管理模块**
 > `assets.py` 的 5 条路径 / 10 个操作；再往前的 118 / 160 → 124 / 171 是**多账本体系**
 > `ledgers.py` 的 11 个端点：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条
 > + 成员管理 2 条 —— 详见 `docs/核心/多账本与企业级用户体系设计.md`）。

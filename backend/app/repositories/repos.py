@@ -1281,6 +1281,74 @@ class AssetItemRepository(BaseRepository):
         return {cid: int(cnt) for cid, cnt in rows if cid}
 
 
+
+    # ------------------------------------------------------------------
+    # 回收站：软删除 / 恢复 / 彻底删除
+    # ------------------------------------------------------------------
+    # 与 ``TransactionRepository`` 同一套语义，**刻意保持一致**：
+    # 软删只置 ``deleted_at``，连带清理只在 ``purge`` 里做 —— 所以「恢复」
+    # 只需把标记清空，附件分组与流水关联原地就回来了。
+
+    def restore(self, ids: Sequence[str]) -> int:
+        """从回收站恢复资产。幂等：不在回收站里的不会被重复恢复。"""
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return 0
+        result = self.session.execute(
+            update(AssetItem)
+            .where(AssetItem.id.in_(clean), AssetItem.deleted_at.is_not(None))
+            .values(deleted_at=None, updated_at=dt.datetime.now())
+            .execution_options(synchronize_session=False)
+        )
+        # 批量 UPDATE 绕过��� ORM，同请求内再读会拿到过期属性（静默错值）
+        self.session.expire_all()
+        self.session.flush()
+        return int(result.rowcount or 0)
+
+    def purge(self, ids: Sequence[str]) -> int:
+        """彻底删除（不可恢复）。**只允许删回收站里的行**，避免误删正常资产。"""
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return 0
+        target = select(AssetItem.id).where(
+            AssetItem.id.in_(clean), AssetItem.deleted_at.is_not(None)
+        )
+        # ⚠️ `include_deleted=True` 不能省：默认 scope 会把 deleted_at 非空的行
+        #    过滤掉，那样 WHERE 条件互相打架，rowcount 恒为 0（基类有同样的警告）。
+        return self.delete_where(AssetItem.id.in_(target), include_deleted=True)
+
+    def trashed(self, *, keyword: str | None = None,
+                limit: int | None = None, offset: int | None = None) -> list[AssetItem]:
+        """回收站列表：只含已软删除的资产，按**删除时间**倒序。
+
+        ⚠️ 这是唯一允许读已删除资产的路径 —— 必须显式 ``include_deleted``。
+        """
+        filters: list[Any] = [AssetItem.deleted_at.is_not(None)]
+        kw = (keyword or "").strip().lower()
+        if kw:
+            filters.append(or_(
+                func.lower(AssetItem.name).like(f"%{kw}%"),
+                func.lower(AssetItem.location).like(f"%{kw}%"),
+                func.lower(AssetItem.identifier).like(f"%{kw}%"),
+            ))
+        return self.list(
+            filters=filters,
+            order_by=[AssetItem.deleted_at.desc(), AssetItem.id.desc()],
+            limit=limit, offset=offset,
+            include_deleted=True,
+        )
+
+    def trashed_count(self, *, keyword: str | None = None) -> int:
+        kw = (keyword or "").strip().lower()
+        filters: list[Any] = [AssetItem.deleted_at.is_not(None)]
+        if kw:
+            filters.append(or_(
+                func.lower(AssetItem.name).like(f"%{kw}%"),
+                func.lower(AssetItem.location).like(f"%{kw}%"),
+                func.lower(AssetItem.identifier).like(f"%{kw}%"),
+            ))
+        return self.count(filters=filters, include_deleted=True)
+
 class AssetCategoryRepository(BaseRepository):
     """资产分类仓储。**硬删**（不是可恢复实体），删前由服务层校验引用。
 

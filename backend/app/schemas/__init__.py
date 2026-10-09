@@ -93,6 +93,7 @@ from .contracts import (
     # 资产管理（assets 模块）
     AssetStatus,
     AssetAlbumIn,
+    AssetPurgeIn,
     AssetAlbumPatch,
     AssetCategoryIn,
     AssetCategoryPatch,
