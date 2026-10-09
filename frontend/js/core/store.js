@@ -139,6 +139,14 @@ export let RECON_CTX = { accountId: '', on: '' };
 
 export let ACCOUNT_CTX = { accountId: '' };
 
+/** 资产详情的路由上下文：当前在看哪一件（`#/assets/<assetId>`）。
+ *  与 `ACCOUNT_CTX` 同一套做法 —— 路径参数解码进这里，视图渲染时现取。 */
+export let ASSET_CTX = { assetId: '' };
+/** 资产详情页的当前标签：attachments（附件）/ tx（关联流水）。 */
+export let ASSET_DETAIL_TAB = 'attachments';
+/** 详情页数据（`{ item, albums, links }`），单独一个可变全局。 */
+export let ASSET_DETAIL = null;
+
 /** 设置页当前标签。设置里每块互不相干的功能各占一个标签，
  *  免得为了改一个汇率把整页从头滚到尾。 */
 
@@ -378,6 +386,9 @@ export function setMODULES(v) { MODULES = v; }
 export function setLEDGERS(v) { LEDGERS = v; }
 export function setRECON_CTX(v) { RECON_CTX = v; }
 export function setACCOUNT_CTX(v) { ACCOUNT_CTX = v; }
+export function setASSET_CTX(v) { ASSET_CTX = v; }
+export function setASSET_DETAIL_TAB(v) { ASSET_DETAIL_TAB = v; }
+export function setASSET_DETAIL(v) { ASSET_DETAIL = v; }
 export function setSET_TAB(v) { SET_TAB = v; }
 export function setCurrentView(v) { currentView = v; }
 export function setROUTE_HASH(v) { ROUTE_HASH = v; }

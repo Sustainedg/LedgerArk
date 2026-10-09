@@ -14,6 +14,7 @@ import { handleError } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import {
     ACCOUNT_CTX,
+    ASSET_CTX,
     FX_FILTER,
     INVEST_TAB,
     JR_FILTER,
@@ -25,6 +26,8 @@ import {
     TX_FILTER,
     currentView,
     setACCOUNT_CTX,
+    setASSET_CTX,
+    setASSET_DETAIL_TAB,
     setCurrentView,
     setINVEST_TAB,
     setRECON_CTX,
@@ -76,6 +79,19 @@ export const VIEW_ROUTES = {
   },
   /* 账户详情：整卡可点进去的那一页。**没有查询参数** —— 详情页上不做筛选，
      要看某一段流水由流水页（#/tx?accountId=…）承担，两个页面各司其职。 */
+  /* 资产详情：`#/assets` 就是列表（无 id），`#/assets/<assetId>` 是那一件。
+   * 刻意**复用同一个 view id** 而不是新开 `asset_detail`：侧栏高亮、面包屑、
+   * 模块开关 guard 全都自动对，不用在两处各写一遍。 */
+  assets: {
+    encode: ({ seg }) => {
+      if (ASSET_CTX.assetId) seg.push(encodeURIComponent(ASSET_CTX.assetId));
+    },
+    decode: ({ seg }) => {
+      /* 回到 `#/assets`（无 id）时顺手清掉上一个的上下文，
+       * 否则「从详情返回列表」后 ASSET_CTX 还指着已离开的那一件。 */
+      setASSET_CTX({ assetId: decodeURIComponent(seg[1] || '') });
+    },
+  },
   account: {
     encode: ({ seg }) => {
       if (ACCOUNT_CTX.accountId) seg.push(encodeURIComponent(ACCOUNT_CTX.accountId));
@@ -198,6 +214,8 @@ export async function navTo(view, opts = {}) {
     RECON_SEL.clear();
   }
   if (opts.account) setACCOUNT_CTX({ accountId: '', ...opts.account });
+  if (opts.asset) setASSET_CTX({ assetId: '', ...opts.asset });
+  if (opts.assetTab) setASSET_DETAIL_TAB(opts.assetTab);
   syncRoute(!!opts.replace);
   await requestRender();
 }

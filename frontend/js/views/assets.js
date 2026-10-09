@@ -38,6 +38,9 @@ const STATUS_CLASS = { in_use: 'info', idle: 'warn', disposed: '' };
 const _attByItem = new Map();
 const _albumsByItem = new Map();
 
+/** 按 id 取一件资产（registry 的详情 guard 用：路由指向一件不存在的资产时退回列表）。 */
+export const assetById = id => ((ASSETS || {}).items || []).find(x => x.id === id) || null;
+
 export function setAssetsTab(tab) { _tab = tab; }
 
 /** 供 registry 取数用（筛选条件跟着链接之外的模块状态走）。 */
@@ -168,7 +171,7 @@ function itemCardHTML(item, cat, statusLabel) {
     .filter(([, v]) => v !== '' && v != null)
     .map(([k, v]) => `<span class="af-tag" title="${escapeHtml(k)}">${escapeHtml(k)}${escapeHtml(v)}</span>`)
     .join('');
-  return `<div class="card">
+  return `<div class="card" data-asset-open="${item.id}" style="cursor:pointer">
     <div class="between" style="margin-bottom:8px">
       <div>
         <div style="font-weight:700;font-size:15px">

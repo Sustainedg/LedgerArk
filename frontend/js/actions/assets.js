@@ -11,13 +11,17 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $ } from '../core/dom.js';
-import { toast } from '../core/notify.js';
+import { ASSET_DETAIL } from '../core/store.js';
+import { handleError, toast } from '../core/notify.js';
 import { closeModal } from '../core/modal.js';
 import { requestRender } from '../core/render-hook.js';
+import { navTo } from '../core/router.js';
 import { ASSETS_FILTER, refreshAssets, setAssetsTab } from '../views/assets.js';
+import { loadAssetDetail } from '../views/asset-detail.js';
+import { openTxPicker } from '../views/tx-picker.js';
 import { openAssetCategoryForm, openAssetItemForm } from '../forms/assets.js';
 
-export function buildAssetsActions({ id, guard }) {
+export function buildAssetsActions({ id, act, guard }) {
   return {
     /* ---------- 标签页切换 ---------- */
     'assets-tab-items': async () => { setAssetsTab('items'); requestRender(); },
@@ -39,6 +43,46 @@ export function buildAssetsActions({ id, guard }) {
       ASSETS_FILTER.status = '';
       ASSETS_FILTER.keyword = '';
       return refreshAssets();
+    },
+
+    /* ---------- 资产详情 ---------- */
+    /* 资产卡片整卡可点（`data-asset-open`，与账户卡 `data-acc-open` 同一做法）。
+       弹窗里那两个按钮 stopPropagation，不受影响。 */
+    'asset-open': async () => {
+      if (!id) return;
+      await navTo('assets', { asset: { assetId: id } });
+    },
+    /* tab 名在 `data-tab` 上（不是 `data-id`）—— 分片的 `id` 取的是 `data-id`。 */
+    'asset-detail-tab': async () => {
+      const tab = (act && act.dataset.tab) === 'tx' ? 'tx' : 'attachments';
+      await navTo('assets', { assetTab: tab });
+    },
+    /* 关联流水：弹窗里勾选 → 一次 POST。幂等，所以重复点不会插重复行。 */
+    'asset-link-tx': async () => {
+      /* 把「已关联的」传进去：弹窗里标记出来。已关联的再勾一次会被后端幂等
+         忽略（不会插重复行），但界面得让人知道 —— 否则用户会以为没生效。 */
+      const linked = new Set(((ASSET_DETAIL || {}).links || []).map(l => l.txId));
+      const picked = await openTxPicker({ linked });
+      if (!picked || !picked.length) return;
+      try {
+        const r = await API.createAssetLinks(id, picked, '');
+        toast(r.added ? `已关联 ${r.added} 笔流水` : '这些流水已经关联过了', 'success');
+        await loadAssetDetail(id);
+        await requestRender();
+      } catch (err) { handleError(err); }
+    },
+    /* 解除关联：⚠️ 删的是**关联行**，流水本身不动 —— 确认文案必须说清这一点。
+       `linkId` 从 `data-link` 取（分片拿到的是触发元素 `act` 本身）。 */
+    'asset-unlink': async () => {
+      const linkId = (act && act.dataset.link) || '';
+      if (!linkId) return;
+      if (!confirm('解除这处关联？\n\n**流水本身不会被删除**，只是不再出现在这件资产的流水列表里。')) return;
+      try {
+        await API.deleteAssetLinks(id, [linkId]);
+        toast('已解除关联', 'success');
+        await loadAssetDetail(id);
+        await requestRender();
+      } catch (err) { handleError(err); }
     },
 
     /* ---------- 资产 ---------- */

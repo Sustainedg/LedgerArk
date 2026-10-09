@@ -27,6 +27,7 @@ from ..db.models import User
 from ..modules.assets.services import albums as album_service
 from ..modules.assets.services import categories as category_service
 from ..modules.assets.services import items as item_service
+from ..modules.assets.services import links as link_service
 from ..repositories.repos import Repositories
 from ..schemas import (
     AssetAlbumIn,
@@ -212,3 +213,37 @@ def move_attachment(
     return album_service.move_attachment(
         repos, item_id, attachment_id, payload.get("albumId")
     )
+
+
+# ------------------------------------------------------------------
+# 资产 ↔ 流水 关联（**只读**账本：只写本模块的 asset_tx_links）
+# ------------------------------------------------------------------
+@router.get("/items/{item_id}/links", summary="某件资产关联的流水")
+def list_asset_links(
+    item_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> list[dict]:
+    return link_service.list_links(repos, item_id)
+
+
+@router.post("/items/{item_id}/links", status_code=201, summary="关联流水到资产（幂等）")
+def create_asset_links(
+    item_id: str,
+    payload: dict = Body(...),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return link_service.create_links(
+        repos, item_id, payload.get("txIds"), payload.get("note") or ""
+    )
+
+
+@router.delete("/items/{item_id}/links", summary="解除关联（**不删流水**）")
+def delete_asset_links(
+    item_id: str,
+    payload: dict = Body(...),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return link_service.remove_links(repos, item_id, payload.get("linkIds"))

@@ -15,6 +15,7 @@ from ..db.models import (
     Account,
     AccountGroup,
     AssetAlbum,
+    AssetTxLink,
     AssetCategory,
     AssetItem,
     Attachment,
@@ -1346,6 +1347,52 @@ class AssetAlbumRepository(BaseRepository):
 # ------------------------------------------------------------------
 # 仓储集合：一次装配，随会话注入
 # ------------------------------------------------------------------
+
+class AssetTxLinkRepository(BaseRepository):
+    """资产 ↔ 流水 关联仓储。**硬删**（解除关联就是删一行，没��软删的必要）。
+
+    作用域是「当前用户 + 某一件资产」。表里只有两个 id，不存任何流水字段 ——
+    金额 / 分类 / 备注一律实时从 ``transactions`` 读，所以流水改了这里不会过期。
+    """
+
+    model = AssetTxLink
+    default_order = "created_at"
+
+    def list_by_asset(self, asset_id: str) -> list[AssetTxLink]:
+        """列某件资产的全部关联（当前作用域内）。"""
+        if not asset_id:
+            return []
+        # 排序走 `default_order`（created_at），**不要**传 order_by="created_at" ——
+        # 那个参数收的是「列对象列表」，传字符串会被 list() 逐字符拆成 ['c','r',...]
+        # 再被当成列名，SQLAlchemy 抛 KeyError: 'c'。
+        return self.list(filters=[AssetTxLink.asset_id == asset_id])
+
+    def list_by_assets(self, asset_ids: Sequence[str]) -> dict[str, list[AssetTxLink]]:
+        """批量取多件资产的关联，返回 ``{asset_id: [链接…]}``（列表页用）。
+
+        一次查询而不是每件资产一次 —— 列表页有几十件资产，N+1 会很难看。
+        """
+        clean = [i for i in dict.fromkeys(asset_ids or []) if i]
+        if not clean:
+            return {}
+        out: dict[str, list[AssetTxLink]] = {}
+        for row in self.list(filters=[AssetTxLink.asset_id.in_(clean)]):
+            out.setdefault(row.asset_id, []).append(row)
+        return out
+
+    def delete_for_asset(self, asset_id: str, link_ids: Sequence[str]) -> int:
+        """按 id 批量删关联行，返回删掉几条。
+
+        带上 ``asset_id`` 一起过滤：光按 id 删的话，传别的资产的 link id 也能删掉
+        （虽然同属一个用户，但那是另一件资产的关联关系，不该由这个端点动）。
+        """
+        clean = [i for i in dict.fromkeys(link_ids or []) if i]
+        if not clean or not asset_id:
+            return 0
+        return self.delete_where(
+            AssetTxLink.asset_id == asset_id, AssetTxLink.id.in_(clean)
+        )
+
 class Repositories:
     """把全部仓储打包，方便按依赖注入传递。"""
 
@@ -1377,6 +1424,7 @@ class Repositories:
         self.asset_items = AssetItemRepository(session, database, user_id, ledger_id)
         self.asset_categories = AssetCategoryRepository(session, database, user_id, ledger_id)
         self.asset_albums = AssetAlbumRepository(session, database, user_id, ledger_id)
+        self.asset_tx_links = AssetTxLinkRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
 

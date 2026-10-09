@@ -32,6 +32,7 @@ import {
     setTODO_TASKS,
     setTODO_RULES,
     setWARDROBE,
+    ASSET_CTX,
     setASSETS,
     setRECONS,
     setRECON_BOARD,
@@ -47,7 +48,8 @@ import { renderDepreciations } from './views/depreciations.js';
 import { renderRecurring } from './views/recurring.js';
 import { renderTodo } from './views/todo.js';
 import { renderWardrobe, wardrobeQuery } from './views/wardrobe.js';
-import { renderAssets, assetsQuery } from './views/assets.js';
+import { renderAssetDetail, loadAssetDetail } from './views/asset-detail.js';
+import { assetById, renderAssets, assetsQuery } from './views/assets.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
@@ -378,10 +380,23 @@ export const VIEW_RENDERERS = {
     /* 关停闸第三道：模块关掉时后端根本不注册 `/api/assets`（404 不是 500），
        所以必须在这里挡住取数，否则用户会看到「加载失败：404」——
        那是把「按设计关停」渲染成了「服务出故障」。 */
-    guard: () => moduleEnabled('assets'),
-    fallback: 'dashboard',
-    load: async () => setASSETS(await API.assets(assetsQuery())),
-    render: renderAssets,
+    guard: () => moduleEnabled('assets')
+      /* `#/assets/<id>` 指向一件不存在（已被删 / 不是自己的）的资产时，
+         别停在白屏上 —— 退回列表，让用户看见自己有哪些资产。 */
+      && (!ASSET_CTX.assetId || !!assetById(ASSET_CTX.assetId)),
+    fallback: 'assets',
+    /* `#/assets` = 列表；`#/assets/<id>` = 详情。**同一个 view id** 扛两种页面，
+       靠 `ASSET_CTX.assetId` 分流 —— 侧栏高亮 / 面包屑 / 模块 guard 不用写第二遍。 */
+    load: async () => {
+      /* 详情页也要连全局快照一起取：卡片上的分类徽标、以及 `txTitle` /
+         `txMetaText` 用的分类 / 账户 / 标签对照表都在 ASSETS 里，缺了会渲染成空白。 */
+      setASSETS(await API.assets(assetsQuery()));
+      if (ASSET_CTX.assetId) await loadAssetDetail(ASSET_CTX.assetId);
+    },
+    /* ⚠️ 必须是**函数**而不是 `cond ? A : B`：对象字面量在模块加载时就求值了，
+       那时 `ASSET_CTX.assetId` 还是空的 —— 于是 detail 分支永远进不去，
+       点卡片只会「URL 变了、页面还是列表」（实测踩过）。 */
+    render: (v) => (ASSET_CTX.assetId ? renderAssetDetail(v) : renderAssets(v)),
   },
   ai_panel: {
     guard: () => moduleEnabled('ai_panel'),

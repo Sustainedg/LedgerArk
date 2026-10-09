@@ -465,6 +465,14 @@ export const API = (() => {
     /* 把附件挪到别的分组（albumId 传 null = 未分类）。
        ⚠️ 路径带 itemId 不是冗余：服务端要靠它校验「附件属于这件资产」+
        「目标分组也属于这件资产」，核心附件层做不了这个校验。 */
+    /* ---------- 资产 ↔ 流水 关联（**只读**账本：只写 asset_tx_links） ---------- */
+    assetLinks: (itemId) => get(`/api/assets/items/${itemId}/links`),
+    createAssetLinks: (itemId, txIds, note) =>
+      post(`/api/assets/items/${itemId}/links`, { txIds, note: note || '' }),
+    /* 解除关联。⚠️ 用的是 `del` + body —— 语义上是「删关联行」而不是「删流水」，
+       流水本身一个字都不动（后端 services/links.py 里刻意不碰 transactions）。 */
+    deleteAssetLinks: (itemId, linkIds) =>
+      request('DELETE', `/api/assets/items/${itemId}/links`, { linkIds }),
     moveAssetAttachment: (itemId, attId, albumId) =>
       patch(`/api/assets/items/${itemId}/attachments/${attId}/album`, { albumId: albumId || null }),
 

@@ -2452,6 +2452,37 @@ html.boot-auth #boot{
   .af-t{width:76px}
 }
 
+/* ---- 资产详情页（#/assets/<id>）---- */
+.ad-head{
+  padding:16px 18px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--glass-bg);
+}
+.ad-gone{opacity:.75}
+.ad-gone .muted{margin-top:2px}
+
+/* ---- 「关联流水」选择弹窗 ---- */
+.tk-list{display:flex;flex-direction:column;gap:4px;max-height:min(52vh,420px);overflow:auto}
+.tk-row{
+  display:flex;align-items:center;gap:10px;
+  padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-xs);
+  background:var(--panel-2);cursor:pointer;transition:var(--t1);
+}
+.tk-row:hover{border-color:var(--border-strong)}
+.tk-row.on{border-color:var(--accent);background:var(--accent-soft)}
+.tk-row.linked{border-style:dashed}
+.tk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tk-title{
+  font-size:13px;font-weight:600;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.tk-amt{font-size:13px;font-variant-numeric:tabular-nums;font-family:var(--font-num);color:var(--text-2)}
+.tk-tag{
+  font-size:10px;color:var(--muted);border:1px dashed var(--border-strong);
+  border-radius:999px;padding:1px 6px;flex:none;
+}
+/* 勾选框本身不放大，但整行可点（label 包裹）—— 手机上 44px 的目标更容易点中 */
+.tk-row input[type=checkbox]{width:16px;height:16px;flex:none;cursor:pointer}
+
 /* 卡片上的自定义字段：名值连写成一个 chip，比「名: 值」两段更省横向空间 */
 .af-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
 .af-tag{

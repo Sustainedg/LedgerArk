@@ -30,6 +30,8 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -1295,6 +1297,54 @@ class AssetItem(TimestampMixin, Base):
 
     __table_args__ = (
         Index("ix_asset_items_user_category", "user_id", "category_id"),
+    )
+
+
+class AssetTxLink(Base):
+    """资产 ↔ 流水 的**手动关联**（哪几笔流水是这件资产来的）。
+
+    🚨🚨 **本表是「资产与账本彻底脱钩」这条纪律的一个例外，且是有意的** ——
+    它只存**两个 id**，不存任何流水字段（金额 / 分类 / 备注一律不复制过来）。
+
+    为什么打破这条纪律：模块原本的硬边界是「一行 SQL 都不碰 ``transactions``」，
+    出发点是**数据隔离**（用户原话「这个模块的数据不要和账户数据混在一起」）。
+    但「买房那笔支出」和「这套房子」在现实中就是一件事，**不让用户把它们连起来，
+    资产页就只是���张办证照片的相册**。所以这里开一个**只读关联**：用户手工指定
+    「���几笔流水属于这件资产」，资产侧只写本表，读流水走
+    ``repos.transactions.by_ids``。
+
+    这条纪律**剩下的部分一条没破**：
+
+    * 资产侧**从不写** ``transactions`` / ``journal_*`` —— 关联是「贴标签」，不是记账
+    * **不生成任何流水**：登记资产依然不产生任何账务动作（``price_minor`` 口径不变）
+    * 流水被删（软删）后，关联行**留着**：链接指向一个查不到的 id，前端显示「流水已删除」，
+      而不是把用户的关联记录一起吞掉
+
+    ⚠️ ``asset_id`` / ``tx_id`` **都不建外键**，与 ``asset_items.category_id`` 同款理由：
+    两边都是**软删除**的，加了 ``ondelete`` 约束会在对方被删时撞
+    ``FOREIGN KEY constraint failed``（该模块实测踩过）。完整性由服务层校验。
+    """
+
+    __tablename__ = "asset_tx_links"
+
+    id: Mapped[str] = StrId("atl_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    #: 关联到哪一件资产
+    asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 关联到哪一笔流水
+    tx_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 关联时的备注（可选，如「首付款」「第 3 期」）
+    note: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_asset_tx_links_asset_id", "asset_id"),
+        # 同一对**不允许重复关联**：唯一索引是最强的防线，比服务层先查后插可靠 ——
+        # 并发双击「关联」时后者会撞 IntegrityError，而不是插出两条重复行。
+        UniqueConstraint("user_id", "asset_id", "tx_id", name="uq_asset_tx_links"),
     )
 
 

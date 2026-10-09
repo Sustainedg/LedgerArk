@@ -104,6 +104,16 @@ document.addEventListener('click', async e => {
     return;
   }
 
+  // 资产卡整卡可点进详情（`#/assets/<id>`）。同样用 `!closest('[data-act]')` 排除
+  // 卡内的编辑 / 删除按钮 —— 那两个是 `data-act`，会被上面的分支先接走。
+  const aCard = e.target.closest('[data-asset-open]');
+  if (aCard && !e.target.closest('[data-act]')) {
+    if (!plain) return;
+    e.preventDefault();
+    await navTo('assets', { asset: { assetId: aCard.dataset.assetOpen } });
+    return;
+  }
+
   // 分期列表行可点开详情弹窗。同样用 `!closest('[data-act]')` 排除行内编辑/删除按钮。
   const instRow = e.target.closest('[data-inst-open]');
   if (instRow && !e.target.closest('[data-act]')) {

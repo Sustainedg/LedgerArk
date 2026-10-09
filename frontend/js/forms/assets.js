@@ -94,11 +94,6 @@ export function openAssetItemForm(id) {
           </div>
         </div>
 
-        <div class="field">
-          <label>照片 / 保单 / 合同</label>
-          <div id="ai-gallery"></div>
-        </div>
-
         <div class="field" id="ai-fields-box">
           <label>自定义字段</label>
           <div class="af-bar">
@@ -115,6 +110,11 @@ export function openAssetItemForm(id) {
           <div class="muted small" style="margin-top:4px">
             字段名随便起（品牌 / 车牌号 / 保险到期日 / 产权证号…），值按类型填。留空不保存。
           </div>
+        </div>
+
+        <div class="field">
+          <label>照片 / 保单 / 合同</label>
+          <div id="ai-gallery"></div>
         </div>
 
         <div class="field">

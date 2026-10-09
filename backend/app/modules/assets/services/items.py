@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
-from ....db.models import AssetItem
+from ....db.models import AssetItem, AssetTxLink
 from ....domain.money import from_minor, to_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
@@ -186,17 +186,21 @@ def delete_item(repos: Repositories, item_id: str) -> dict:
     ``services.attachments.delete_attachment`` 同一取舍：外部文件的清理走
     专门的清理任务，避免误删后无法恢复。
 
-    🚨 但**附件分组（``asset_albums``）会一并硬删**，这跟附件的处理不一样：
-    分组是**纯数据库实体**，既没有文件也不承载任何价值 —— 它只是「这件资产
-    下面那几份材料叫什么名字」。资产没了，「合同 / 发票 / 产权证」这三个名字
-    留着毫无意义，只会成为 ``asset_id`` 指着已软删资产的孤儿行，越攒越多。
-    删之前先把该组附件的 ``album_id`` 置空（回落未分类）—— 与删分组时的
+    🚨 但**附件分组（``asset_albums``）与流水关联（``asset_tx_links``）会一并硬删**，
+    这跟附件的处理不一样：它们都是**纯数据库关系行**，既没有文件也不承载任何价值。
+    资产没了，「合同 / 发票 / 产权证」这三个名字、以及「哪几笔流水算这件资产的」
+    这条对应关系，留着毫无意义，只会成为指向已软删资产的孤儿行，越攒越多。
+    删分组之前先把该组附件的 ``album_id`` 置空（回落未分类）—— 与删分组时的
     取舍完全一致：**文件永远留着，只摘掉归类**。
+
+    🚨 流水关联**只删关联行，流水本身一个字都不动** —— 这是本模块对账本的
+    唯一「写」，而它写的不是账本表。见 ``services/links.py`` 的模块说明。
     """
     row = repos.asset_items.get_or_404(item_id, "资产")
     for album in repos.asset_albums.list_by_asset(row.id):
         repos.attachments.detach_album(album.id)
         repos.asset_albums.delete(album.id)
+    repos.asset_tx_links.delete_where(AssetTxLink.asset_id == row.id)
     repos.asset_items.update(row, {"deleted_at": dt.datetime.now()})
     return {"id": item_id, "deleted": True}
 
