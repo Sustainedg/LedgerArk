@@ -28,11 +28,14 @@ from ..modules.assets.services import albums as album_service
 from ..modules.assets.services import categories as category_service
 from ..modules.assets.services import items as item_service
 from ..modules.assets.services import links as link_service
+from ..modules.assets.services import rules as rule_service
 from ..repositories.repos import Repositories
 from ..schemas import (
     AssetAlbumIn,
     AssetAlbumPatch,
     AssetCategoryIn,
+    AssetLinkRuleIn,
+    AssetLinkRulePatch,
     AssetPurgeIn,
     AssetCategoryPatch,
     AssetItemIn,
@@ -255,12 +258,12 @@ def move_attachment(
 # ------------------------------------------------------------------
 # 资产 ↔ 流水 关联（**只读**账本：只写本模块的 asset_tx_links）
 # ------------------------------------------------------------------
-@router.get("/items/{item_id}/links", summary="某件资产关联的流水")
+@router.get("/items/{item_id}/links", summary="某件资产关联的流水（明细 + 金额汇总）")
 def list_asset_links(
     item_id: str,
     _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
-) -> list[dict]:
+) -> dict:
     return link_service.list_links(repos, item_id)
 
 
@@ -284,3 +287,55 @@ def delete_asset_links(
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     return link_service.remove_links(repos, item_id, payload.get("linkIds"))
+
+
+# ------------------------------------------------------------------
+# 流水关联规则（同样是「只读账本」：匹配只读 transactions，只写本模块两张表）
+# ------------------------------------------------------------------
+@router.get("/items/{item_id}/rules", summary="某件资产的关联规则")
+def list_asset_rules(
+    item_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> list[dict]:
+    return rule_service.list_rules(repos, item_id)
+
+
+@router.post("/items/{item_id}/rules", status_code=201, summary="新增关联规则")
+def create_asset_rule(
+    item_id: str,
+    payload: AssetLinkRuleIn,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return rule_service.create_rule(repos, item_id, patch_payload(payload))
+
+
+@router.patch("/items/{item_id}/rules/{rule_id}", summary="修改关联规则")
+def update_asset_rule(
+    item_id: str,
+    rule_id: str,
+    payload: AssetLinkRulePatch,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return rule_service.update_rule(repos, item_id, rule_id, patch_payload(payload))
+
+
+@router.delete("/items/{item_id}/rules/{rule_id}", summary="删除关联规则（已关联的流水不动）")
+def delete_asset_rule(
+    item_id: str,
+    rule_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return rule_service.delete_rule(repos, item_id, rule_id)
+
+
+@router.post("/items/{item_id}/rules/apply", summary="立即应用规则（幂等，只增不减）")
+def apply_asset_rules(
+    item_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return rule_service.apply_rules(repos, item_id)

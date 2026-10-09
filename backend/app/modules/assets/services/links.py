@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ....domain.money import from_minor, to_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import serializers as S
@@ -56,16 +57,50 @@ def _link_payload(link, row) -> dict:
 
     金额给 ``amount``（原币）与 ``baseAmount``（本位币）两个口径 ——
     资产可能登记在多币种账本里，只给一个数字用户会以为自己记错了。
+
+    🚨 ``note`` 必须是**流水自己的备注**（跟 `/api/transactions` 的出参同一个字段），
+      关联本身那个备注改名 ``linkNote``。早先这里拿 ``link.note`` 覆盖了 ``note``，
+      而前端关联时不传它 ⇒ 它永远是空串 ⇒ 资产页那些行**永远显示不出流水备注**
+      （实测：库里明明是「买了台相机」，页面上那一行什么都没有），
+      点开详情弹窗也会看到空备注。
     """
     if row is None:
-        return {"id": link.id, "txId": link.tx_id, "note": link.note, "missing": True}
+        return {"id": link.id, "txId": link.tx_id, "linkNote": link.note, "missing": True}
     out = S.transaction_out(row)
-    out.update({"id": link.id, "txId": link.tx_id, "note": link.note, "missing": False})
+    out.update({"id": link.id, "txId": link.tx_id, "linkNote": link.note, "missing": False})
     return out
 
 
-def list_links(repos: Repositories, asset_id: str) -> list[dict]:
+def _link_totals(items: list[dict]) -> dict:
+    """关联流水的**金额汇总** —— 详情页那个「历史成本」的数字取自这里。
+
+    为什么口径必须由后端定（而不是让前端把 ``baseAmount`` 加起来）：
+
+    · **哪些算成本**：只有 ``expense``。``income`` 是**抵扣**（理赔 / 卖掉时的回款），
+      ``transfer``（同一账本里钱从 A 账户挪到 B）根本不是成本 —— 这层判断散到前端的话，
+      换个页面就得再抄一遍，抄漏一个 type 就会多算钱。
+    · **汇率**：只累计 ``baseAmount``（后端已按当日汇率折成本位币），前端不碰汇率。
+    · **已删除的流水**（``missing``）不计入 —— 它们连明细都不显示。
+
+    ``count`` 是**计入成本口径的笔数**（不含已删除的），前端拿它决定要不要显示这一块。
+    """
+    rows = [d for d in items if not d.get("missing")]
+    expense = sum(to_minor(d.get("baseAmount")) for d in rows if d.get("type") == "expense")
+    income = sum(to_minor(d.get("baseAmount")) for d in rows if d.get("type") == "income")
+    return {
+        "count": len(rows),
+        "expense": float(from_minor(expense)),
+        "income": float(from_minor(income)),
+        "net": float(from_minor(expense - income)),
+    }
+
+
+def list_links(repos: Repositories, asset_id: str) -> dict:
     """列某件资产的全部关联流水（**按流水日期倒序**，与流水页的习惯一致）。
+
+    出参是 ``{"items": [...], "totals": {...}}``：明细归 ``items``，
+    「历史成本」那一小块归 ``totals``（见 ``_link_totals``）。**两者一起下发**是为了
+    少一次请求 —— 详情页永远要同时用到它们，而这个接口本来就是「这件资产的流水」。
 
     ⚠️ 流水是**只读**的：这里只调 ``by_ids``，绝不写 ``transactions``。
     """
@@ -85,7 +120,8 @@ def list_links(repos: Repositories, asset_id: str) -> list[dict]:
         reverse=True,
     )
     gone = [d for d in out if d.get("missing")]
-    return visible + gone
+    ordered = visible + gone
+    return {"items": ordered, "totals": _link_totals(ordered)}
 
 
 def create_links(repos: Repositories, asset_id: str, tx_ids: Any, note: str = "") -> dict:
@@ -93,30 +129,43 @@ def create_links(repos: Repositories, asset_id: str, tx_ids: Any, note: str = ""
 
     为什么幂等而不是报错：前端是「勾选 → 确定」，用户很容易重复点。
     唯一索引 ``uq_asset_tx_links`` 兜住并发，服务层再兜一次幂等语义。
+
+    ⚠️ 手动关联要**把墓碑行复活**：用户先前解除过这一笔（``excluded=True``），
+    现在又把它勾回来 —— 只插新行会撞唯一索引，只跳过则「勾了没反应」。
     """
     _get_asset(repos, asset_id)
     wanted = _resolve_tx_ids(repos, tx_ids)
     if not wanted:
         raise RepositoryError("没有可关联的流水（可能已被删除）")
-    exist = {l.tx_id for l in repos.asset_tx_links.list_by_asset(asset_id)}
+    exist = repos.asset_tx_links.tx_ids_for_asset(asset_id)   # 含墓碑行
     fresh = [t for t in wanted if t not in exist]
     payload = (note or "").strip()[:120]
     for tx_id in fresh:
         repos.asset_tx_links.create({"asset_id": asset_id, "tx_id": tx_id, "note": payload})
-    return {"assetId": asset_id, "added": len(fresh), "skipped": len(wanted) - len(fresh)}
+    revived = repos.asset_tx_links.revive_for_asset(asset_id, wanted)
+    return {
+        "assetId": asset_id,
+        "added": len(fresh),
+        "revived": revived,
+        "skipped": len(wanted) - len(fresh) - revived,
+    }
 
 
 def remove_links(repos: Repositories, asset_id: str, link_ids: Any) -> dict:
-    """解除关联（**只删关联行**，流水本身一个字都不动）。
+    """解除关联（**流水本身一个字都不动**）。返回解除了几处。
 
     ⚠️ 这条是本模块对账本的**唯一**写操作，而它写的是**自己的表** ——
     「解除关联」绝不能变成「删除流水」，所以这里刻意不碰 ``transactions``。
+
+    🚨 **实现是打标记（``excluded``），不是删行**。原因只有一个：关联规则会自动
+    补关联，用户手动解除的流水如果被规则反复加回来，「解除」按钮就是摆设。
+    墓碑行同时占住了 ``uq_asset_tx_links``，规则因此也不会重复插入。
     """
     _get_asset(repos, asset_id)
     ids = [str(x).strip() for x in (link_ids or []) if str(x or "").strip()]
     if not ids:
         raise RepositoryError("缺少要解除的关联 id")
-    removed = repos.asset_tx_links.delete_for_asset(asset_id, ids)
+    removed = repos.asset_tx_links.exclude_for_asset(asset_id, ids)
     return {"assetId": asset_id, "removed": removed}
 
 

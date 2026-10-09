@@ -33,7 +33,8 @@ import {
     setRECON_CTX,
     setROUTE_HASH,
     setSET_TAB,
-} from '../core/store.js';
+    ASSET_SUB_SETTINGS,
+  } from '../core/store.js';
 
 
 export function resetTxFilter() {
@@ -84,12 +85,21 @@ export const VIEW_ROUTES = {
    * 模块开关 guard 全都自动对，不用在两处各写一遍。 */
   assets: {
     encode: ({ seg }) => {
-      if (ASSET_CTX.assetId) seg.push(encodeURIComponent(ASSET_CTX.assetId));
+      /* 第二段是**子页**优先：站上 `#/assets/settings` 时不该再拼 assetId
+         （那个 id 属于「刚看过的那一件」，拼上去会变成 `#/assets/settings/as_xxx`）。 */
+      if (ASSET_CTX.sub) seg.push(ASSET_CTX.sub);
+      else if (ASSET_CTX.assetId) seg.push(encodeURIComponent(ASSET_CTX.assetId));
     },
     decode: ({ seg }) => {
-      /* 回到 `#/assets`（无 id）时顺手清掉上一个的上下文，
+      const s = decodeURIComponent(seg[1] || '');
+      /* ⚠️ `settings` 是**子页**而不是资产 id，必须在这里就分开 ——
+         当成 id 传下去的话，registry 会拿它去 `assetById()` 里查，
+         查不到 ⇒ 命中「该资产已被删除」的兜底 ⇒ 地址栏被改写 + 弹一个
+         与事实不符的 toast（页面还是能开，但用户会以为自己的东西没了）。 */
+      if (s === ASSET_SUB_SETTINGS) setASSET_CTX({ sub: s, assetId: '' });
+      /* 回到 `#/assets`（无参数）时顺手清掉上一个的上下文，
        * 否则「从详情返回列表」后 ASSET_CTX 还指着已离开的那一件。 */
-      setASSET_CTX({ assetId: decodeURIComponent(seg[1] || '') });
+      else setASSET_CTX({ sub: '', assetId: s });
     },
   },
   account: {
@@ -214,7 +224,7 @@ export async function navTo(view, opts = {}) {
     RECON_SEL.clear();
   }
   if (opts.account) setACCOUNT_CTX({ accountId: '', ...opts.account });
-  if (opts.asset) setASSET_CTX({ assetId: '', ...opts.asset });
+  if (opts.asset) setASSET_CTX({ assetId: '', sub: '', ...opts.asset });
   if (opts.assetTab) setASSET_DETAIL_TAB(opts.assetTab);
   syncRoute(!!opts.replace);
   await requestRender();

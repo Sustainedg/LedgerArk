@@ -306,7 +306,17 @@ function txCommonFields(data, withParty = true) {
         </div>`;
 }
 
-export function openTxForm(id, preset = {}) {
+/**
+ * 打开「记一笔 / 编辑交易」弹窗。
+ * @param {string|null} id  传 id = 编辑那一笔；不传 = 新增
+ * @param {object} [preset] 预填字段（切类型 / 加完标的回到表单时用）
+ * @param {() => Promise<void>|void} [onSaved] 这笔流水的数据**变了**（保存成功 /
+ *        删除成功）之后的回调。给「从别处打开这个表单」的调用方用 ——
+ *        例如资产详情页的流水详情弹窗：那笔流水改完之后，资产页手上那份
+ *        `ASSET_DETAIL.links` 还是旧金额 / 旧备注，得重新拉一次。
+ *        ⚠️ 在 `reload()` **之后**调用（回调里想读全局快照也能读到新的）。
+ */
+export function openTxForm(id, preset = {}, onSaved = null) {
   const t = id ? DB.transactions.find(x => x.id === id) : null;
 
   openModal({
@@ -738,7 +748,7 @@ export function openTxForm(id, preset = {}) {
               const cur2 = DB.currencies.find(c => c.code === code);
               openTxForm(t ? t.id : null, {
                 ...keep, kind: (cur2 && cur2.kind) || keep.kind, instrument: code,
-              });
+              }, onSaved);   // 重开表单也要带着回调，否则这一趟的保存又「没人通知」
             });
           });
 
@@ -956,6 +966,10 @@ export function openTxForm(id, preset = {}) {
           closeModal();
           await reload();
           toast(t ? '已更新' : '已保存', 'success');
+          /* 调用方的页面可能手上还攥着旧数据（资产页的 `ASSET_DETAIL.links`
+             就是一份独立取的快照）—— 保存后让它自己补一次。失败不阻断：
+             数据已经存好了，回调嗝屁最多是那个页面显示旧值到下次刷新。 */
+          if (onSaved) { try { await onSaved(); } catch (e) { /* 见上 */ } }
         } catch (err) { handleError(err); }
       });
 
@@ -967,6 +981,9 @@ export function openTxForm(id, preset = {}) {
           closeModal();
           await reload();
           toast('已删除', 'success');
+          /* 删除也是「这笔流水的数据变了」——资产页那边它会变成一条
+             「流水已删除」，同样得让它重取一次。 */
+          if (onSaved) { try { await onSaved(); } catch (e) { /* 不阻断 */ } }
         } catch (err) { handleError(err); }
       });
 

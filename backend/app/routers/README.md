@@ -55,11 +55,12 @@
 
 ---
 
-## 接口总览（路径 141 条 / 操作 202 个）
+## 接口总览（路径 145 条 / 操作 208 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-08，实测 134 / 191**（124 / 171 → 129 / 181 是**电子衣柜模块**
+> **最近复核：2026-10-10，实测 145 / 208**（144 / 207 → 145 / 208 是**通知设置**新增的
+> `POST /api/settings/bark/test`（Bark 测试推送）；124 / 171 → 129 / 181 是**电子衣柜模块**
 > `wardrobe.py` 的 5 条路径 / 10 个操作，129 / 181 → 141 / 202 是**资产管理模块**
 > `assets.py` 的 5 条路径 / 10 个操作；再往前的 118 / 160 → 124 / 171 是**多账本体系**
 > `ledgers.py` 的 11 个端点：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条
@@ -491,7 +492,8 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET / PATCH | `/api/settings` | 读取 / 更新全局设置（主题、强调色、壁纸、基准币种、结算汇率来源） |
+| GET / PATCH | `/api/settings` | 读取 / 更新全局设置（主题、强调色、壁纸、基准币种、结算汇率来源、**通知设置**：站内信开关 + Bark 推送配置） |
+| POST | `/api/settings/bark/test` | 按**已保存**的 Bark 配置发一条测试推送（前端固定「先保存、再测试」） |
 | GET | `/api/dashboard` | 总览页聚合 |
 | GET | `/api/stats?period=year` | 统计页聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出） |
 | GET | `/api/net-worth?date=` | 净资产明细（外币按 `fx_rates` 中间价折算） |

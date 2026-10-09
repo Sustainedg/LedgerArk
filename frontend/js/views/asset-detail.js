@@ -16,24 +16,53 @@
  * 想改那笔流水，请去流水页。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { $, escapeHtml } from '../core/dom.js';
-import { fmtAmount, fmtDate } from '../core/format.js';
+import { $, escapeHtml, num } from '../core/dom.js';
+import { fmtAmount, fmtBase, fmtDate, fmtYM } from '../core/format.js';
+import { handleError, toast } from '../core/notify.js';
+import { requestRender } from '../core/render-hook.js';
 import {
-  ASSET_CTX, ASSET_DETAIL, ASSET_DETAIL_TAB, setASSET_DETAIL,
+  ASSET_CTX, ASSET_DETAIL, ASSET_DETAIL_TAB, ASSET_MONTH_MISSING, ASSET_MONTH_OPEN,
+  ASSET_STATUS_CLASS, ASSET_TX_SEARCH, assetStatusLabel, setASSET_DETAIL, toBase,
 } from '../core/store.js';
-import { paintThumbs } from '../ui/gallery.js';
-import { txAmountHTML, txMetaText, txTitle } from '../ui/tx-common.js';
+import { mountGallery } from '../ui/gallery.js';
+import { txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
 
 /** 资产详情页需要的全部数据：基础信息 + 分组 + 附件 + 关联流水。
  *  **一个接口都不少地并行拉**：分组与流水互相独立，串行会让首屏慢一倍。 */
 export async function loadAssetDetail(assetId) {
-  const [item, albums, atts, links] = await Promise.all([
+  const [item, albums, atts, linksResp] = await Promise.all([
     API.assetItem(assetId),
     API.assetAlbums(assetId).catch(() => []),
     API.attachmentsList('asset', assetId).catch(() => []),
-    API.assetLinks(assetId).catch(() => []),
+    API.assetLinks(assetId).catch(() => ({ items: [], totals: null })),
   ]);
-  setASSET_DETAIL({ item, albums: albums || [], attachments: atts || [], links: links || [] });
+  /* ⚠️ 这个接口的出参是 `{ items, totals }`：明细 + 金额汇总一起给
+     （汇总口径在后端 `services/links.py::_link_totals`，前端不自己加总）。
+     这里**拆开存**：`links` 保持**数组**形状，页面上那 8 处 `d.links.length` /
+     月份分组一行都不用改；「历史成本」那块读 `linkTotals`。
+     `Array.isArray` 那道兜底是给缓存里的旧响应留的（老形状就是数组）。 */
+  const links = Array.isArray(linksResp) ? linksResp : (linksResp.items || []);
+  setASSET_DETAIL({
+    item,
+    albums: albums || [],
+    attachments: atts || [],
+    links,
+    linkTotals: (linksResp && linksResp.totals) || null,
+  });
+}
+
+/**
+ * 重取并重绘当前这件资产的详情页。
+ *
+ * 给「在别处改了这笔关联流水」的调用方用（流水详情弹窗里编辑 / 删除之后）：
+ * 这一页的流水是**独立拉的一份快照**（`ASSET_DETAIL.links`），账本那边的
+ * `reload()` 不会顺带更新它 —— 不重新拉的话，页面上的金额、备注还是改之前的值。
+ */
+export async function refreshAssetDetail() {
+  const id = (ASSET_CTX || {}).assetId;
+  if (!id) return;
+  await loadAssetDetail(id);
+  await requestRender();
 }
 
 /* ------------------------------------------------------------
@@ -41,15 +70,49 @@ export async function loadAssetDetail(assetId) {
  * ------------------------------------------------------------ */
 function headHTML(d) {
   const it = d.item || {};
-  const custom = Object.entries(it.customFields || {})
-    .filter(([, v]) => v !== '' && v != null)
-    .map(([k, v]) => `<span class="af-tag">${escapeHtml(k)}${escapeHtml(v)}</span>`).join('');
+  /* 自定义字段 ------------------------------------------------------------
+     🚨 曾经是「名值连写」的 chip（`<span class="af-tag">品牌索尼</span>`）：
+     那个形态在**卡片**上勉强能用（一行小字扫过去），但到了详情页就很糟 ——
+     字段一多变成一排色块，用户既读不出哪个字是键、哪个是值，也没法对齐比较。
+     现在改成**键值表**：左列字段名、右列值，用**位置**说明关系，
+     与流水详情弹窗同一套观感（`.ad-kv` 的样式抄自 `.tx-detail-grid`）。
+
+     ⚠️ 空值过滤掉：后端可能存到空串（老数据 / 手工改过库），
+     渲染成「品牌：」比不显示更让人困惑。 */
+  const rows = Object.entries(it.customFields || {}).filter(([, v]) => v !== '' && v != null);
+  const custom = rows.length
+    ? `<div class="ad-kv">${rows.map(([k, v]) =>
+        `<div class="ad-kv-row"><span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(v)}</span></div>`
+      ).join('')}</div>`
+    : '';
   const bits = [
     it.acquiredAt ? `<span class="muted small">购入 ${fmtDate(it.acquiredAt)}</span>` : '',
     it.priceMinor ? `<span class="muted small">购入价 ¥${fmtAmount(it.price)}</span>` : '',
     it.location ? `<span class="muted small">📍${escapeHtml(it.location)}</span>` : '',
     it.identifier ? `<span class="muted small">🔖${escapeHtml(it.identifier)}</span>` : '',
   ].filter(Boolean).join(' ');
+  /* 状态徽标：状态 2026-10-09 回到了「新增资产」表单里，那详情页就必须显示它 ——
+     否则用户改完状态进来一看没有任何痕迹（「我明明改过」）。 */
+  const status = it.status
+    ? `<span class="badge ${ASSET_STATUS_CLASS[it.status] || ''}">${escapeHtml(assetStatusLabel(it.status))}</span>`
+    : '';
+  /* 历史成本：**有关联流水时才显示**（2026-10-10 用户要求）。
+     它是「这件资产一共投进去多少钱」—— 数字来自**关联流水**，不是资产自己那个
+     `price` 字段（那个是登记时手填的购入价，且表单里早已没有入口）。
+     口径全部由后端算好下发（`services/links.py::_link_totals`）：
+     只有 expense 计入成本、income 作抵扣、已删除的流水不计、一律折本位币。 */
+  const t = d.linkTotals;
+  const cost = (t && t.count)
+    ? `<div class="ad-cost">
+        <div class="ad-cost-k">历史成本</div>
+        <div class="ad-cost-v">${fmtBase(t.net)}</div>
+        <div class="ad-cost-sub muted small">
+          由 ${t.count} 笔关联流水汇总${t.income
+            ? `：支出 ${fmtBase(t.expense)} − 收入 ${fmtBase(t.income)}`
+            : ''}
+        </div>
+      </div>`
+    : '';
   return `<div class="ad-head">
     <div class="between" style="margin-bottom:10px">
       <button class="btn sm" data-act="asset-back-to-list">← 资产列表</button>
@@ -58,10 +121,14 @@ function headHTML(d) {
         <button class="btn sm" data-act="del-asset-item" data-id="${it.id}">删除</button>
       </div>
     </div>
-    <div style="font-weight:700;font-size:19px">${escapeHtml(it.name || '')}</div>
+    <div class="ad-title-row">
+      <div style="font-weight:700;font-size:19px">${escapeHtml(it.name || '')}</div>
+      ${status}
+    </div>
     ${bits ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${bits}</div>` : ''}
-    ${custom ? `<div class="af-tags" style="margin-top:8px">${custom}</div>` : ''}
-    ${it.note ? `<div class="muted small" style="margin-top:8px;white-space:pre-wrap">${escapeHtml(it.note)}</div>` : ''}
+    ${cost}
+    ${custom}
+    ${it.note ? `<div class="muted small" style="margin-top:10px;white-space:pre-wrap">${escapeHtml(it.note)}</div>` : ''}
   </div>`;
 }
 
@@ -69,52 +136,170 @@ function headHTML(d) {
  * 附件标签
  * ------------------------------------------------------------ */
 function attachmentsTabHTML(d) {
-  /* ⚠️ 宿主必须挂 `asset-albums`（`display:flex;flex-direction:column`）：
-     不挂的话几个分区会被当成一排横排，缩略图挤成一列 —— 列表页挂了这个类，
-     详情页漏了（实测才发现：两个分区并排、格子被压扁）。 */
   const host = `<div class="asset-albums" data-asset-detail-albums></div>`;
   return `<div class="muted small" style="margin-bottom:10px">
-      凭证按类型分区，点文件看大图。要增删附件或改类型，请到「编辑」里的相册墙操作。
+      凭证按类型分区（合同 / 发票 / 保单…，类型自己建）：点分组右侧的「+」上传，
+      点文件看大图，拖到别的类型头上即可换组。<br>
+      鼠标移到图片上会出现「设为封面」—— 资产列表里的卡片只显示这一张图。
     </div>${host}`;
 }
 
 /* ------------------------------------------------------------
- * 流水标签
- * ------------------------------------------------------------ */
+ * 流水标签：搜索框 + 按月折叠（默认全折叠）
+ * ------------------------------------------------------------
+ * ⚠️ **搜索是纯前端过滤**，不发请求：这一页的流水已经整份在 `ASSET_DETAIL.links`
+ *    里（后端按日期倒序给全量），几百行以内。再走一次接口既慢又没意义。
+ *
+ * 折叠状态与搜索词在 `store.js::ASSET_MONTH_OPEN / ASSET_TX_SEARCH`：解除关联
+ * 之后是**整页重绘**，放模块级变量会被当场重置。
+ *
+ * 🚨 **两块 DOM 分开，别合并**（踩过）：
+ *    · `.foldbar`（搜索框 / 统计 / 展开按钮）**只画一次**，后续所有变化都只更新
+ *      它的文字与显隐 —— 因为搜索是边打边搜，重画整条工具条会把输入框换掉，
+ *      用户敲第二个字时**焦点就没了**（而且光标位置也丢）。
+ *    · `#ad-tx-list`（月份组）会被反复重画，所以它的点击靠**事件委托**挂在容器上，
+ *      而不是每次重画后重新 `addEventListener`。最初写成「重画后就地重绑」，
+ *      结果是「展开一次之后就点不动了」—— 重画换掉了按钮，监听还挂在旧的上面。
+ */
 function txTabHTML(d) {
-  const links = d.links || [];
-  const bar = `<div class="between" style="margin-bottom:12px">
-      <span class="muted small">关联 ${links.length} 笔流水 —— 只读，改流水请去流水页</span>
-      <button class="btn primary sm" data-act="asset-link-tx" data-id="${d.item.id}">+ 关联流水</button>
+  const bar = `<div class="foldbar">
+      <input class="input" id="ad-tx-q" maxlength="50" autocomplete="off" style="max-width:360px"
+        placeholder="搜索已关联的流水：备注 / 分类 / 交易对象 / 账户 / 金额"
+        value="${escapeHtml(ASSET_TX_SEARCH.q)}">
+      <button class="btn sm" id="ad-tx-q-clear" title="清空搜索" style="${ASSET_TX_SEARCH.q.trim() ? '' : 'display:none'}">×</button>
+      <div class="row" style="gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap">
+        <span class="muted small" id="ad-tx-stat"></span>
+        ${(d.links || []).length ? '<button class="btn sm" id="ad-tx-fold-all"></button>' : ''}
+        <button class="btn sm" data-act="asset-link-rules" data-id="${d.item.id}"
+          title="符合条件的流水自动关联到这件资产">关联规则</button>
+        <button class="btn primary sm" data-act="asset-link-tx" data-id="${d.item.id}">+ 关联流水</button>
+      </div>
     </div>`;
-  if (!links.length) {
-    return bar + `<div class="empty">还没有关联流水。<br><br>
-      <span class="muted small">关联之后，这里能看到「这件资产的钱是从哪几笔支出进来的」，
-      以及后来又花在它身上多少。<b>不会</b>因此改动流水本身。</span></div>`;
-  }
-  return bar + `<div class="list-card">${links.map(rowHTML).join('')}</div>`;
+  return bar + `<div id="ad-tx-list">${txListHTML(d)}</div>`;
 }
 
-/** 一条关联流水。⚠️ 复用 `ui/tx-common.js` 的三个纯函数（与流水页同一套渲染），
+/** 列表部分（月份组 / 各种空态）。**会被反复重画**，所以只能放纯渲染，不许绑事件。 */
+function txListHTML(d) {
+  const links = d.links || [];
+  if (!links.length) {
+    return `<div class="empty">还没有关联流水。<br><br>
+      <span class="muted small">关联之后，这里能看到「这件资产的钱是从哪几笔支出出来的」，
+      以及后来又花在它身上多少。<b>不会</b>因此改动流水本身。</span></div>`;
+  }
+  const hit = filterLinks(links);
+  if (!hit.length) {
+    return `<div class="empty" style="border:0;background:transparent">
+      没有匹配「${escapeHtml(ASSET_TX_SEARCH.q.trim())}」的关联流水</div>`;
+  }
+
+  /* 按月分组。`links` 由后端按日期倒序给（`services/links.py::list_links`），
+     所以同一月的行是连续的 —— 只跟上一组比键就够。`missing` 的行没有日期，
+     单独归到一组沉到最后（它们本来就是「等着被还原或解绑」的）。 */
+  const groups = monthGroups(hit);
+  const allOpen = isAllOpen(groups);
+
+  return `<div class="months">${groups.map(g => {
+    const open = allOpen || ASSET_MONTH_OPEN.has(g.key);
+    return `<div>
+      <button class="month-head" data-ad-month="${escapeHtml(g.key)}" aria-expanded="${open}">
+        <span class="month-caret">${open ? '▾' : '▸'}</span>
+        <span>${escapeHtml(g.key === ASSET_MONTH_MISSING ? '已删除的流水' : fmtYM(g.key))}</span>
+        <span class="muted small">${g.rows.length} 笔</span>
+        ${monthSumHTML(g.rows)}
+      </button>
+      <div class="month-body"${open ? '' : ' hidden'}>
+        <div class="list-card">${g.rows.map(rowHTML).join('')}</div>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+/**
+ * 折叠月那一行右侧的**金额汇总**。
+ *
+ * 口径与流水页的 KPI 一致：只把 `expense` / `income` 两类累加，并**按基准币种折算**
+ * （`fmtBase` + `store.toBase`）—— 一件资产可能关联到多币种的流水，混在一行里相加
+ * 是错的，而不折算的话「¥100 + $200」也没法看。转账 / 兑币 / 买卖不计入（它们不是
+ * 「花在这件资产上的钱」），这类月份就只显示笔数。
+ */
+function monthSumHTML(rows) {
+  const sum = { exp: 0, inc: 0 };
+  for (const l of rows) {
+    const amt = num(l.amount);
+    if (l.type === 'expense') sum.exp += toBase(amt, l.currency);
+    else if (l.type === 'income') sum.inc += toBase(amt, l.currency);
+  }
+  if (!sum.exp && !sum.inc) return '';
+  const bits = [];
+  if (sum.exp) bits.push(`<span class="month-sum exp">-${fmtBase(sum.exp)}</span>`);
+  if (sum.inc) bits.push(`<span class="month-sum inc">+${fmtBase(sum.inc)}</span>`);
+  return `<span class="month-sums">${bits.join('')}</span>`;
+}
+
+/** 当前搜索词命中的行（空搜索 = 全部）。 */
+const filterLinks = links => {
+  const kw = ASSET_TX_SEARCH.q.trim().toLowerCase();
+  return kw ? links.filter(l => searchText(l).includes(kw)) : links;
+};
+
+/** 按月分组（顺序即入参顺序，后端已经按日期倒序）。 */
+function monthGroups(links) {
+  const groups = [];
+  for (const l of links || []) {
+    const key = l.missing || !l.date ? ASSET_MONTH_MISSING : String(l.date).slice(0, 7);
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) { g = { key, rows: [] }; groups.push(g); }
+    g.rows.push(l);
+  }
+  return groups;
+}
+
+/** 「当前是否算全展开」—— 搜索期间恒为 true（见 txListHTML 里那条⚠️）。 */
+const isAllOpen = groups =>
+  !!ASSET_TX_SEARCH.q.trim() || groups.every(g => ASSET_MONTH_OPEN.has(g.key));
+
+/** 一行能被搜到的文字：标题（分类/交易对象）+ 副信息（日期/账户/备注）+ 金额 + 币种。 */
+function searchText(l) {
+  if (l.missing) return '流水已删除 已删除';
+  return `${txTitle(l)} ${txMetaText(l)} ${l.amount ?? ''} ${l.currency || ''}`.toLowerCase();
+}
+
+
+/** 一条关联流水。⚠️ 复用 `ui/tx-common.js` 的那几个纯函数（与流水页同一套渲染），
  *  但**不复用 `txRow`** —— 它尾部硬编码了编辑 / 删除按钮，而这里的语境是
- *  「这笔流水属于这件资产」，那个「删除」按钮会让人误以为要删流水。 */
+ *  「这笔流水属于这件资产」，那个「删除」按钮会让人误以为要删流水。
+ *
+ *  🚨 行容器是 `.row2`（`.list-card` 里唯一定义过的那一个），**不是 `.list-row`**
+ *     —— 后者在样式表里**一条规则都没有**：一行流水会退回成裸 div，标题、日期、
+ *     金额、按钮各占一行竖着堆，`.amt` 也拿不到「粗体 + 收支色」，实测截图里
+ *     整个流水 tab 就是一片散字（用户报「流水页面显示样式非常糟糕」）。 */
 function rowHTML(l) {
   if (l.missing) {
-    return `<div class="list-row ad-gone">
-        <div>
+    return `<div class="row2 ad-gone">
+        <div class="meta">
           <div style="font-weight:600">流水已删除</div>
           <div class="muted small">关联还在，但那笔流水已被删除（可在回收站还原）</div>
         </div>
         <button class="btn sm" data-act="asset-unlink" data-id="${currentAssetId()}" data-link="${l.id}">解除关联</button>
       </div>`;
   }
-  return `<div class="list-row">
-      <div>
-        <div style="font-weight:600">${txTitle(l)}</div>
-        <div class="muted small">${txMetaText(l)}${l.note ? ' · ' + escapeHtml(l.note) : ''}</div>
+  /* 整行可点 → 弹出这笔流水的**详情弹窗**（`views/tx-detail.js`），
+     弹窗上有「编辑这笔流水」按钮，点开就是同一个 `openTxForm`。
+     为什么不再跳去流水页定位：看一眼关联流水的细节是**就地**的事 ——
+     跳走会丢掉资产上下文，用户还得自己找路回来。
+     ⚠️ 行内那个「解除」按钮**不用**手动 stopPropagation：动作派发取的是
+     `e.target.closest('[data-act]')` —— 点按钮时命中的是按钮自己（最近的那个）。 */
+  return `<div class="row2 ad-tx-row" data-act="asset-tx-detail" data-id="${l.txId}"
+      style="cursor:pointer" title="查看这笔流水的详情">
+      <div class="meta">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <strong style="font-size:13.5px">${escapeHtml(txTitle(l))}</strong>
+          ${txBadges(l)}
+        </div>
+        <div class="muted small" style="margin-top:2px">${txMetaText(l)}</div>
       </div>
+      ${txAmountHTML(l)}
       <div class="row" style="gap:8px;align-items:center">
-        ${txAmountHTML(l)}
         <button class="btn sm" data-act="asset-unlink" data-id="${currentAssetId()}" data-link="${l.id}">解除</button>
       </div>
     </div>`;
@@ -146,15 +331,212 @@ export function renderAssetDetail(view) {
     </div>
     <div id="asset-detail-body">${tab === 'tx' ? txTabHTML(d) : attachmentsTabHTML(d)}</div>`;
 
-  /* 附件按分区画：复用相册墙的只读渲染（缩略图鉴权 + 大图灯箱都在那一处）。 */
-  if (tab === 'attachments') {
-    const host = $('[data-asset-detail-albums]', view);
-    if (host) {
-      if (!d.attachments.length) {
-        host.innerHTML = '<div class="empty">还没有附件。在「编辑」里往相册墙上传。</div>';
-      } else {
-        paintThumbs(host, d.attachments, d.albums, { limit: 8 });
-      }
-    }
+  if (tab === 'tx') { bindTxTab(view); return; }
+  bindAttachmentsTab(view, d);
+}
+
+/* ------------------------------------------------------------
+ * 附件标签：可编辑的相册墙（上传 / 自定义类型 / 拖动换组 / 删除）
+ * ------------------------------------------------------------
+ * 用的是 `ui/gallery.js::mountGallery()`（可编辑）；列表卡片上那张「封面」走
+ * 同一个文件的 `paintCover()`（只读、只画一张）。
+ *
+ * 为什么把入口放在详情页而不是恢复「新增资产弹窗里的相册墙」（那是 2026-10-09
+ * 按用户要求删掉的）：新增流程里有「保存」这个明确节点，**编辑已有资产时没有** ——
+ * 挂在这里的相册墙必须是**即时生效**的，所以三件事都得当场落库：
+ *   · 上传         → `mountGallery` 自己传（`refId` 是真实资产 id，上传即绑定）
+ *   · 新建/改/删类型、拖动换组 → `mountGallery` 自己打 API
+ *   · 删除某个附件 → 它只把 id 记进 `removedIds`（给「保存时统一删」的表单用），
+ *                    这里由 `onChange` 当场删掉 —— 否则点了 ✕ 关掉页面又回来，
+ *                    文件还在（用户会认为删除坏了）。
+ */
+function bindAttachmentsTab(view, d) {
+  /* ⚠️ 宿主必须留 `asset-albums`（`display:flex;flex-direction:column`）：
+     不挂的话几个分区会被当成一排横排，缩略图挤成一列（列表页挂了这个类，
+     详情页当初漏了，实测才发现：两个分区并排、格子被压扁）。 */
+  const host = $('[data-asset-detail-albums]', view);
+  if (!host || !d.item) return;
+  /* ⚠️ 不要在这里往 `host` 里补任何「空态文案」：`mountGallery` 的局部重画只换
+     `.gal-list` 的内部，补在 host 上的节点**永远不会被清掉** —— 实测过，
+     上传两个文件之后那句「还没有附件」还杵在统计行下面。引导写在标题那句说明里。 */
+  mountGallery(host, {
+    refType: 'asset',
+    refId: d.item.id,
+    albums: d.albums || [],
+    coverId: d.item.coverAttachmentId || null,
+    onChange: gallery => syncGallery(gallery),
+    /* 设为封面（`null` = 取消封面，例如删掉的正好是封面那张）：
+       落库走资产的 PATCH —— 封面是**资产的一个属性**，不是附件的属性
+       （见 `models.AssetItem.cover_attachment_id` 的注释）。 */
+    onCover: async attId => {
+      await API.updateAssetItem(d.item.id, { coverAttachmentId: attId || null });
+      if (ASSET_DETAIL && ASSET_DETAIL.item) ASSET_DETAIL.item.coverAttachmentId = attId || null;
+    },
+  });
+}
+
+/**
+ * 相册墙是这一屏的**本地真相**（它自己维护 `current` / `albums`），每次变化回写 store。
+ *
+ * 不回写的话，「切到流水标签再切回来」会拿 `ASSET_DETAIL` 里那份旧数据重建相册墙 ——
+ * 刚删掉的附件又冒出来、刚建的分类不见了。
+ */
+function syncGallery(gallery) {
+  const d = ASSET_DETAIL;
+  if (d) {
+    d.attachments = (gallery.current || []).slice();
+    d.albums = (gallery.albums || []).map(a => ({ id: a.id, name: a.name, icon: a.icon, sort: a.sort }));
+    /* 封面也要回写：不然「切到流水标签再切回来」之后角标消失，
+       用户会以为封面没设上（而列表卡片上其实已经是那张了）。 */
+    if (d.item) d.item.coverAttachmentId = gallery.coverId || null;
   }
+  drainRemoved(gallery);
+}
+
+/** 正在删附件的请求（防重入：`onChange` 每次重画都会调一次）。 */
+let drainingRemoved = false;
+
+/**
+ * 把 `removedIds` 里的附件**当场删掉**（详情页没有「保存」这一步）。
+ *
+ * 取走即清空（`splice`）：`mountGallery` 在每次 `render()` 末尾都会 `onChange`，
+ * 不取走的话同一个 id 会被反复删、控制台刷 404。
+ */
+async function drainRemoved(gallery) {
+  if (drainingRemoved || !gallery.removedIds.length) return;
+  drainingRemoved = true;
+  const ids = gallery.removedIds.splice(0);
+  try {
+    for (const id of ids) await API.attachmentDelete(id);
+  } catch (err) {
+    handleError(err);
+  } finally {
+    drainingRemoved = false;
+  }
+}
+
+/* ------------------------------------------------------------
+ * 流水标签的交互：搜索 / 清除 / 展开收起
+ * ------------------------------------------------------------
+ * ⚠️ 只**重画列表那一段**（`#ad-tx-list`），两条红线：
+ *   ① **不重画 `.foldbar`** —— 里面的搜索框正被编辑，换掉 DOM 就丢焦点、丢光标位置；
+ *   ② **不走 `requestRender()`** —— 整页重绘会连头部、tab 一起重建，滚动位置与
+ *      当前 tab 都得重新对一遍，而这里改的只是几十行列表。
+ * 于是工具条上那些会变的东西（统计文字 / 展开按钮文案 / 清除按钮）由 `syncBar()`
+ * 单独更新 —— 它们**不能**靠重画。
+ */
+function bindTxTab(view) {
+  const body = $('#asset-detail-body', view);
+  const list = $('#ad-tx-list', body);
+  if (!body || !list) return;
+
+  const paint = () => {
+    list.innerHTML = txListHTML(ASSET_DETAIL || {});
+    syncBar();
+  };
+  /** 同步工具条上会变的三样东西（它们所在的 DOM 不会被重画）。 */
+  const syncBar = () => {
+    const links = (ASSET_DETAIL || {}).links || [];
+    const kw = ASSET_TX_SEARCH.q.trim();
+    const stat = $('#ad-tx-stat', body);
+    if (stat) {
+      /* 只在**搜索时**给一句反馈（「匹配 3 / 12 笔」）。
+         没搜索时那行原本写着「关联 12 笔 —— 只读，改流水请去流水页」，
+         按用户要求删掉了：那句话占了工具栏最显眼的位置，说的却是页面已经
+         写明的事（这是详情页、右边就是编辑入口）。 */
+      stat.textContent = kw ? `匹配 ${filterLinks(links).length} / ${links.length} 笔` : '';
+    }
+    const clear = $('#ad-tx-q-clear', body);
+    if (clear) clear.style.display = kw ? '' : 'none';
+    const foldAll = $('#ad-tx-fold-all', body);
+    if (foldAll) {
+      const groups = links.length ? monthGroups(filterLinks(links)) : [];
+      foldAll.textContent = groups.length && !isAllOpen(groups) ? '全部展开' : '全部收起';
+      /* 搜索期间折叠是**没有意义**的（有命中就全部强制展开），给个说明免得
+         用户点了没反应以为按钮坏了 —— 点它其实会先清掉搜索。 */
+      foldAll.title = kw ? '清空搜索后即可折叠' : '';
+    }
+  };
+
+  const q = $('#ad-tx-q', body);
+  let timer = null;
+  const applySoon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { ASSET_TX_SEARCH.q = q.value; paint(); }, 220);
+  };
+  if (q) {
+    q.addEventListener('input', applySoon);
+    q.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      clearTimeout(timer);
+      ASSET_TX_SEARCH.q = q.value;
+      paint();
+    });
+  }
+  const clear = $('#ad-tx-q-clear', body);
+  if (clear) {
+    clear.addEventListener('click', () => {
+      clearTimeout(timer);
+      ASSET_TX_SEARCH.q = '';
+      if (q) { q.value = ''; q.focus(); }
+      paint();
+    });
+  }
+
+  /* 月份头的点击**委托在容器上**：`list.innerHTML` 会被反复换掉，
+     挂到按钮自己身上就只在第一次有效（这就是「展开之后就折叠不了」的原因）。 */
+  list.addEventListener('click', e => {
+    const head = e.target.closest('[data-ad-month]');
+    if (!head) return;
+    const k = head.dataset.adMonth;
+    if (ASSET_MONTH_OPEN.has(k)) ASSET_MONTH_OPEN.delete(k);
+    else ASSET_MONTH_OPEN.add(k);
+    paint();
+  });
+
+  /* 打开这一屏就**自动应用一次关联规则** —— 用户要的「自动关联」落在这里。
+     为什么不放在「加载详情页」时：用户可能只是来看附件的，没必要每次都扫一遍
+     账本；而「打开流水列表」这个动作本身就说明他在关心流水。
+
+     ⚠️ 不为它整页重绘（那会递归：重绘 → bindTxTab → 又 apply）。改为：有新增时
+        调 `refreshAssetDetail()`，而它重绘后再 apply 一次只会得到 `added = 0`，
+        于是收敛 —— 最多两轮。 */
+  autoApplyRules();
+
+  const foldAll = $('#ad-tx-fold-all', body);
+  if (foldAll) {
+    foldAll.addEventListener('click', () => {
+      /* 搜索期间先撤掉搜索再折叠 —— 否则点了「全部收起」什么都没发生。 */
+      if (ASSET_TX_SEARCH.q.trim()) {
+        ASSET_TX_SEARCH.q = '';
+        if (q) q.value = '';
+        paint();
+        return;
+      }
+      const keys = monthGroups((ASSET_DETAIL || {}).links || []).map(g => g.key);
+      if (isAllOpen(monthGroups((ASSET_DETAIL || {}).links || []))) ASSET_MONTH_OPEN.clear();
+      else keys.forEach(k => ASSET_MONTH_OPEN.add(k));
+      paint();
+    });
+  }
+  syncBar();
+}
+
+/**
+ * 打开流水列表时**自动应用一次关联规则**（幂等、只增不减）。
+ *
+ * 有新增就整页刷新一次（「加了多少笔」要立刻看得见）；第二轮 apply 必然是
+ * `added = 0`，于是收敛。失败静默 —— 规则跑不动不该挡住看流水这件事本身。
+ */
+async function autoApplyRules() {
+  const id = (ASSET_CTX || {}).assetId;
+  if (!id) return;
+  try {
+    const r = await API.applyAssetLinkRules(id);
+    if (r && r.added > 0) {
+      toast(`关联规则自动补了 ${r.added} 笔流水`, 'success');
+      await refreshAssetDetail();
+    }
+  } catch (e) { /* 静默：见上 */ }
 }

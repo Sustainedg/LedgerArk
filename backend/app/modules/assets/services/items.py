@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
-from ....db.models import AssetItem, AssetTxLink, Attachment
+from ....db.models import AssetItem, AssetLinkRule, AssetTxLink, Attachment
 from ....domain.money import from_minor, to_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
@@ -81,6 +81,30 @@ def _resolve_category_id(repos: Repositories, category_id: Any) -> str:
     if not repos.asset_categories.by_ids([cid]):
         raise RepositoryError(f"资产分类不存在（categoryId={cid}）")
     return cid
+
+
+#: 附件挂在本模块上的 `ref_type`（核心附件层认的业务实体名）
+ASSET_REF = "asset"
+
+
+def _resolve_cover_id(repos: Repositories, asset_id: str, raw: Any) -> str | None:
+    """把入参的封面附件 id 收敛成「**确实属于这件资产**的那条附件」的 id。
+
+    空串 / null = **取消封面**（PATCH 的「我要把它去掉」语义）。
+
+    🚨 归属校验不能省：不校验的话，拿**别人的附件 id**（或别件资产的附件 id）
+    打进来就能把它当自己的封面读出来 —— 附件出参带文件名与 `fileKey`，这是
+    实打实的越权读取。`get_in_ref` 走三重约束（id + ref_type + ref_id）并自动
+    叠加作用域与软删过滤，正好干这件事。
+    这是本模块「软删 + 不建外键」代价的第二处兜底（第一处是 `_resolve_category_id`）。
+    """
+    att_id = str(raw or "").strip()
+    if not att_id:
+        return None
+    row = repos.attachments.get_in_ref(ASSET_REF, asset_id, att_id)
+    if not row:
+        raise RepositoryError("封面必须选这件资产自己的附件")
+    return row.id
 
 
 def _normalize(repos: Repositories, data: dict, *, partial: bool) -> dict:
@@ -174,6 +198,10 @@ def update_item(repos: Repositories, item_id: str, data: dict) -> dict:
     """更新资产（PATCH 语义：只改显式提交的字段）。"""
     row = repos.asset_items.get_or_404(item_id, "资产")
     payload = _normalize(repos, data, partial=True)
+    if "cover_attachment_id" in data:
+        # ⚠️ 封面**不进 `_normalize`**：校验附件归属要拿 `row.id` 当语境，
+        # 而 `_normalize` 是「纯整形」（不参与某一行资产的语义）。见 `_resolve_cover_id`。
+        payload["cover_attachment_id"] = _resolve_cover_id(repos, row.id, data.get("cover_attachment_id"))
     if payload:
         repos.asset_items.update(row, payload)
     return S.asset_item_out(row)
@@ -238,9 +266,10 @@ def restore_items(repos: Repositories, item_ids: Any) -> dict:
 def purge_items(repos: Repositories, item_ids: Any, *, all_rows: bool = False) -> dict:
     """彻底删除回收站里的资产（**不可恢复**）。
 
-    这里才做「连带清理」：附件分组（``asset_albums``）、流水关联（``asset_tx_links``）
-    硬删；附件**只软删元数据**、物理文件留在云盘 —— 与流水回收站
-    ``purge_transactions`` 同一口径（附件是多态关联、无外键级联，两边都只能软删）。
+    这里才做「连带清理」：附件分组（``asset_albums``）、流水关联（``asset_tx_links``）、
+    关联规则（``asset_link_rules``）硬删；附件**只软删元数据**、物理文件留在云盘 ——
+    与流水回收站 ``purge_transactions`` 同一口径（附件是多态关联、无外键级联，
+    两边都只能软删）。
     """
     if all_rows:
         targets = [r.id for r in repos.asset_items.trashed(limit=1000)]
@@ -258,6 +287,9 @@ def purge_items(repos: Repositories, item_ids: Any, *, all_rows: bool = False) -
             repos.attachments.detach_album(album.id)
             repos.asset_albums.delete(album.id)
         repos.asset_tx_links.delete_where(AssetTxLink.asset_id == aid)
+        # 规则也一起清：它挂在资产下，资产都没了就没有「自动补关联」的对象，
+        # 留一行孤儿只会在别处（按 asset_id 查规则时）变成一段解释不清的死数据。
+        repos.asset_link_rules.delete_where(AssetLinkRule.asset_id == aid)
         for att in repos.attachments.list(filters=[Attachment.ref_type == "asset", Attachment.ref_id == aid]):
             repos.attachments.update(att, {"deleted_at": dt.datetime.now()})
 

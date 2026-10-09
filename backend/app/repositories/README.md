@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **26 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **27 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -41,7 +41,7 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **35 处调用**） |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **36 处调用**） |
 | `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
 | `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
@@ -66,13 +66,14 @@
 | `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_tags` 多值标签是两种形状。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
 | `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTagRepository` 同一形状 | 
 | `AssetAlbumRepository` | `asset_albums` | 资产附件分组（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，同名冲突只在**同一资产内**判定（「自住房」和「车」都可以有「合同」）。**硬删**，删前由服务层把附件 `album_id` 置空回落未分类 |
-| `AssetTxLinkRepository` | `asset_tx_links` | 资产 ↔ 流水关联（**资产管理模块**）：表里**只有两个 id**，不存流水字段。`list_by_assets()` 一次查询返回 `{asset_id: [...]}`（列表页用，避免 N+1）；`delete_for_asset()` 带上 `asset_id` 一起过滤，防止端点动到别的资产的关联 |
+| `AssetTxLinkRepository` | `asset_tx_links` | 资产 ↔ 流水关联（**资产管理模块**）：表里**只有两个 id**，不存流水字段。`list_by_assets()` 一次查询返回 `{asset_id: [...]}`（列表页用，避免 N+1）；`delete_for_asset()` 带上 `asset_id` 一起过滤，防止端点动到别的资产的关联。🔄 解除关联是**打 `excluded` 标记（软删）**而不是删行：关联规则会自动补关联，墓碑行同时挡住「规则把用户解除过的流水加回来」与唯一索引重复插入 |
+| `AssetLinkRuleRepository` | `asset_link_rules` | 流水关联规则（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，`list_by_asset()` 一次取全（启用的与停用的都要——界面要能看见并改回来） |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那几处字面出现**也算进去。真实调用点是 **35 处** ——
+> **本文档自身那几处字面出现**也算进去。真实调用点是 **36 处** ——
 > 只数 `.py` 并排除定义行才准：`grep -rn "get_singleton()" app/ --include="*.py" | grep -v "def get_singleton" | wc -l`。分布：
-> `app/routers/` 12（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 1）、
+> `app/routers/` 13（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 2）、
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
 > `journaling` 1 / `state` 1）、`app/modules/personal/services/` 3（`seed` 2 / **`state` 1**）、
 > `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）、

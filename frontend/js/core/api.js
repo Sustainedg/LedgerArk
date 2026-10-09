@@ -458,6 +458,17 @@ export const API = (() => {
     /* ---------- 资产附件分组（合同 / 发票 / 保单…，每件资产各建一套） ----------
        ⚠️ 删除是**回落**不是删文件：后端把该组附件的 album_id 置空，它们回到
        「未分类」。所以确认文案要说清这一点，否则用户以为凭证一起没了。 */
+    /* ---------- 流水关联规则（每件资产各自一套） ----------
+       规则 = 条件（标签 / 分类 / 关键词，**全部满足**），命中的流水会被自动关联。
+       `apply` 幂等且**只增不减**：用户手动解除过的流水不会被它加回来
+       （后端 `asset_tx_links.excluded` 墓碑行记着这件事）。 */
+    assetLinkRules: (itemId) => get(`/api/assets/items/${itemId}/rules`),
+    createAssetLinkRule: (itemId, body) => post(`/api/assets/items/${itemId}/rules`, body),
+    updateAssetLinkRule: (itemId, ruleId, body) =>
+      patch(`/api/assets/items/${itemId}/rules/${ruleId}`, body),
+    deleteAssetLinkRule: (itemId, ruleId) => del(`/api/assets/items/${itemId}/rules/${ruleId}`),
+    applyAssetLinkRules: (itemId) => post(`/api/assets/items/${itemId}/rules/apply`, {}),
+
     assetAlbums: (itemId) => get(`/api/assets/items/${itemId}/albums`),
     createAssetAlbum: (itemId, body) => post(`/api/assets/items/${itemId}/albums`, body),
     updateAssetAlbum: (id, body) => patch(`/api/assets/albums/${id}`, body),

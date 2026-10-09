@@ -98,6 +98,8 @@ from .contracts import (
     AssetCategoryIn,
     AssetCategoryPatch,
     AssetItemIn,
+    AssetLinkRuleIn,
+    AssetLinkRulePatch,
     AssetItemPatch,
 )
 
@@ -181,5 +183,7 @@ __all__ = [
     "AssetCategoryIn",
     "AssetCategoryPatch",
     "AssetItemIn",
+    "AssetLinkRuleIn",
+    "AssetLinkRulePatch",
     "AssetItemPatch",
 ]

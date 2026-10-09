@@ -312,7 +312,11 @@
   .btn.warn{color:var(--warn);border-color:var(--warn-soft);background:var(--warn-soft)}
   .btn.sm{padding:5px 10px;font-size:12px;border-radius:8px;box-shadow:none}
   .btn.sm:hover{transform:none}
-  .btn.icon{padding:7px 9px}
+  /* 只有图标的主按钮：与 `.btn` **等高**（上下 padding 都是 8px 就必然等高，
+     不必写死 height），左右收窄让它接近方形。
+     🚨 并排的主按钮旁边**别用 `.iconbtn`**（30×30）：它比 `.btn` 矮一截，
+     看着像次要到快被忽略（「新增资产 ⚙」这组踩过，用户反馈「设置按钮偏小」）。 */
+  .btn.icon{padding:8px 11px}
 
   .input,.select,.textarea{
     width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);
@@ -717,6 +721,192 @@
   .list-card .row2 .amt{font-variant-numeric:tabular-nums;font-weight:700}
   .list-card .row2 .amt.exp{color:var(--exp)}
   .list-card .row2 .amt.inc{color:var(--inc)}
+
+  /* ---- 「按月折叠」通用件（资产详情页 · 关联流水标签）----
+     工具条 + 月份标题 + 组内列表卡三层。月份标题是**真实的 button** 而不是
+     带 data-act 的 div：它要能被 Tab 到、能把 Enter 敲开（组数可能十几个，
+     鼠标点得到不等于键盘可用）。类名不带模块前缀，因为它是通用件。 */
+  .foldbar{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);
+    background:var(--panel-2);
+  }
+  .months{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .month-head{
+    display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+    padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);
+    background:var(--panel-2);color:var(--text);
+    font-size:13px;font-weight:600;cursor:pointer;transition:var(--t1);
+  }
+  .month-head:hover{border-color:var(--border-strong);background:var(--panel-3)}
+  .month-caret{width:10px;flex:none;font-size:11px;color:var(--muted)}
+  /* 显式写这一条：`.month-body` 自己没有 display 声明，现在靠 UA 的
+     `[hidden]{display:none}` 生效；哪天给它加了 `display:flex` 就会像
+     `.btn` 压过 `[hidden]` 那样突然折不住。 */
+  .month-body{margin-top:6px}
+  .month-body[hidden]{display:none}
+  /* 月份标题右侧的金额汇总：等宽数字 + 收支色，让同一竖列的数字对得齐。 */
+  .month-sums{display:flex;gap:10px;margin-left:auto;font-variant-numeric:tabular-nums}
+  .month-sum{font-weight:600;font-size:12.5px}
+  .month-sum.exp{color:var(--exp)}
+  .month-sum.inc{color:var(--inc)}
+
+  /* ---- 关联规则列表（forms/asset-rule.js）---- */
+  .ar-row{
+    display:flex;align-items:center;gap:12px;padding:10px 12px;
+    border:1px solid var(--border);border-radius:var(--radius-sm);
+    background:var(--panel-2);margin-bottom:8px;
+  }
+  .ar-row.off{opacity:.6}
+  .ar-main{flex:1;min-width:0}
+  .ar-cond{font-size:13px;font-weight:600;word-break:break-word}
+  /* 多条件时的「同时满足 / 满足一条」徽标 —— 摘要里那串「且 / 或」需要它点题，
+     否则用户读到「A 或 B」也拿不准整条规则到底是哪种组合。 */
+  .ar-logic{
+    display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;
+    background:var(--panel-3);color:var(--text-2);font-size:11px;font-weight:600;
+  }
+
+  /* ---- 关联规则·条件行编辑器（forms/asset-rule.js）----
+     一行 = 主体 · 操作符 · 值 · 删除。前两栏给**定宽**，值吃掉剩下的全部：
+     值可能是一个长分类名或交易对象名，它才是最需要空间的那个。
+     （旧的 `#ar-tags` 标签药丸样式已随固定三条件一起删掉。） */
+  .rc-rows{display:flex;flex-direction:column;gap:6px}
+  .rc-row{display:flex;align-items:center;gap:6px}
+  .rc-f{width:186px;flex:none;font-size:13px}
+  .rc-op{width:104px;flex:none;font-size:13px}
+  .rc-val{flex:1;min-width:0;display:flex}
+  .rc-val > .select,.rc-val > .input{width:100%;font-size:13px}
+  .rc-tip{flex:1}
+  .rc-x{
+    width:22px;height:22px;line-height:1;flex:none;padding:0;border:0;border-radius:50%;
+    background:rgba(20,22,34,.10);color:var(--muted);font-size:12px;cursor:pointer;
+    transition:var(--t1);
+  }
+  .rc-x:hover{background:var(--exp);color:#fff}
+  .rc-add{margin-top:8px;font-size:13px;padding:5px 12px}
+  .rc-foot{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+  .rc-foot-k{font-size:13px;font-weight:600}
+  /* 只有一条条件时「同时满足 / 满足一条」没有区别：置灰（见 forms/asset-rule.js
+     的注释 —— 藏起来用户会以为功能没做）。 */
+  .seg.is-disabled{opacity:.45}
+  .seg button:disabled{cursor:default}
+  /* 旧版规则（三个固定列的老数据）的提示条：它的「关键词」匹配范围比收窄后的
+     「标题包含」宽，不提示的话用户会以为保存前后行为一样。 */
+  .rc-legacy{
+    margin-bottom:12px;padding:8px 10px;border-radius:var(--radius-xs);
+    background:var(--warn-bg,rgba(214,150,60,.12));border:1px solid rgba(214,150,60,.35);
+    font-size:12px;line-height:1.7;
+  }
+  @media (max-width:680px){
+    .rc-row{flex-wrap:wrap}
+    .rc-f{width:100%}
+    .rc-op{width:120px}
+  }
+
+  /* ---- 资产详情：标题行 + 自定义字段键值表（views/asset-detail.js）----
+     自定义字段原来是「名值连写」的 chip（`品牌索尼`）：字段一多就变成一排色块，
+     分不清哪几个字是名字、哪几个是值。改成键值表 —— 用**位置**说明关系，
+     观感与流水详情弹窗（`.tx-detail-grid`）保持一致。 */
+  .ad-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .ad-kv{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
+    gap:8px 18px;margin-top:10px;padding:10px 12px;
+    background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-sm);
+  }
+  .ad-kv-row{display:flex;gap:10px;align-items:baseline;min-width:0}
+  /* 标签列定宽：同一列里各行的「值」才会对齐成一条竖线（否则每行都在飘） */
+  .ad-kv-row .k{flex:0 0 68px;color:var(--muted);font-size:12.5px;word-break:break-word}
+  .ad-kv-row .v{flex:1;min-width:0;font-size:13px;font-weight:600;word-break:break-word}
+  @media (max-width:680px){.ad-kv{grid-template-columns:1fr}}
+
+  /* 历史成本（详情页头部，**有关联流水时才出现**）：
+     一个显眼的数字 + 一行口径说明（几笔流水汇总、有没有抵扣）。
+     数字比旁边的属性大一档 —— 它是这一页里唯一需要「一眼看到」的钱。 */
+  .ad-cost{
+    display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+    margin-top:12px;padding:10px 12px;
+    background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-sm);
+  }
+  .ad-cost-k{color:var(--muted);font-size:12.5px;flex:none}
+  .ad-cost-v{
+    font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;
+    color:var(--text);flex:none;
+  }
+  .ad-cost-sub{flex:1 1 100%;margin-top:-2px}
+
+  /* ---- 资产列表卡片的封面（ui/gallery.js::paintCover）----
+     定高 + `object-fit:cover`：卡片高度一致，图片既不拉伸也不留空。
+     非图片封面（把一份 PDF 设成封面）不硬撑成一张图，用文件徽标占位。 */
+  .asset-cover-box{
+    position:relative;width:100%;height:148px;overflow:hidden;
+    border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-2);
+  }
+  .asset-cover-img{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+  .asset-cover-img img{display:block;width:100%;height:100%;object-fit:cover}
+  /* 「共 N」：卡片只画一张，但得让人知道里头还有别的（否则像附件丢了） */
+  .asset-cover-n{
+    position:absolute;right:8px;bottom:8px;padding:2px 8px;border-radius:999px;
+    background:rgba(20,22,34,.62);color:#fff;font-size:11px;font-weight:600;
+  }
+
+  /* ---- 资产页：卡片按分类分组（views/assets.js::groupHTML）----
+     2026-10-09：分类筛选药丸换成「分组铺开」——标题一行（图标 + 名称 + 件数），
+     下面是这一组的卡片网格。**分组之间**留大间距、**同组卡片**间距小，
+     「哪些是一伙的」靠留白就说清了，不必再给每组套一层边框（套了页面会很碎）。 */
+  .asset-group + .asset-group{margin-top:24px}
+  /* 标题**可点**（展开 / 收起整组）：所以它是 role=button，鼠标也变成手型。
+     hover 时给一层很淡的底色 + 圆角，让人看得出「这里能点」——
+     纯文字标题不给任何反馈的话，没人会去试它能不能点。 */
+  .asset-group-h{
+    display:flex;align-items:center;gap:9px;margin-bottom:10px;
+    padding:4px 8px;margin-left:-8px;border-radius:var(--radius-xs);
+    cursor:pointer;transition:var(--t1);
+  }
+  .asset-group-h:hover{background:var(--panel-2)}
+  .asset-group-a{color:var(--muted);font-size:11px;width:10px;flex:none}
+  .asset-group-i{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border-radius:9px;font-size:13px;flex:none;
+  }
+  .asset-group-n{font-weight:700;font-size:14px}
+  .asset-group-c{color:var(--muted);font-size:12px;flex:none}
+  /* 标题右侧那条细线：把「这是一组」的视觉重心拉满整行 */
+  .asset-group-h::after{content:'';flex:1;height:1px;background:var(--border)}
+  /* 收起后标题下面没有内容了，别再留一段空隙 */
+  .asset-group.is-closed .asset-group-h{margin-bottom:0}
+
+  /* ---- 设置页「资产管理」标签里的两个区块（views/assets-admin.js）----
+     分类管理与资产回收站上下排（都是低频动作，不值得再套一层子标签），
+     用一条虚线分隔；区块标题的说明文字贴着左，操作按钮贴右。 */
+  .aa-sec + .aa-sec{margin-top:26px;padding-top:22px;border-top:1px dashed var(--border)}
+
+  /* ---- 流水详情弹窗（views/tx-detail.js）----
+     上半：标题 + 徽标 + 金额；下半：字段表（左标签右值）。 */
+  .tx-detail-top{
+    display:flex;align-items:flex-start;gap:14px;justify-content:space-between;
+    flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;
+    border-bottom:1px dashed var(--border);
+  }
+  .tx-detail-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:15px}
+  /* 🚨 `.amt` 的「粗体 + 收支色」是挂在 `.list-card .row2` 下的**后代**规则，
+     弹窗里没有那个祖先，光靠 `txAmountHTML` 的输出会是一坨普通黑字
+     （同 `.tx-focus` 那次踩的坑）。这里把这几个属性补齐。 */
+  .tx-detail-top .amt{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+  .tx-detail-top .amt.exp{color:var(--exp)}
+  .tx-detail-top .amt.inc{color:var(--inc)}
+  .tx-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px}
+  .tx-detail-row{display:flex;gap:10px;align-items:baseline;min-width:0}
+  /* 标签列定宽：两列的「值」才能对齐成一条竖线，否则每行都在飘 */
+  .tx-detail-row .k,.tx-detail-note .k{
+    flex:0 0 62px;color:var(--muted);font-size:12.5px;
+  }
+  .tx-detail-row .v{flex:1;min-width:0;font-size:13px;word-break:break-word}
+  .tx-detail-note{
+    display:flex;gap:10px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);
+  }
+  .tx-detail-note .v{flex:1;min-width:0;font-size:13px;white-space:pre-wrap;word-break:break-word}
+  @media (max-width:680px){.tx-detail-grid{grid-template-columns:1fr}}
 
   .switch{position:relative;display:inline-block;width:38px;height:22px}
   .switch input{opacity:0;width:0;height:0}
@@ -2377,6 +2567,29 @@ html.boot-auth #boot{
 /* 触屏没有 hover，✕ 必须常驻；只有鼠标环境才藏起来免得显脏 */
 @media (hover:hover){.gal-x{opacity:0}.gal-cell:hover .gal-x,.gal-cell:focus-within .gal-x{opacity:1}}
 
+/* 「设为封面」：悬停在**图片**格子上才出现的按钮（与 ✕ 同一套「鼠标环境才藏」的模式，
+   触屏没有 hover，所以那种设备上它常驻 —— 藏起来就永远点不到）。
+   ⚠️ 只给图片格子生成：非图片（PDF / 合同 / 保单）当封面没有意义，
+   列表卡片上要的就是一眼认出「这是哪件东西」的那张图。
+   z-index:2 与 ✕ 同层、压在 `.gal-open` 透明热区（z-index:1）之上，
+   否则点它会变成「打开大图」。 */
+.gal-cover{
+  position:absolute;left:4px;bottom:4px;z-index:2;
+  padding:3px 8px;border:0;border-radius:999px;
+  background:rgba(20,22,34,.62);color:#fff;font-size:10.5px;font-weight:600;
+  cursor:pointer;transition:background var(--t1),opacity var(--t1);
+}
+.gal-cover:hover{background:var(--accent)}
+@media (hover:hover){.gal-cover{opacity:0}.gal-cell:hover .gal-cover,.gal-cell:focus-within .gal-cover{opacity:1}}
+/* 已经是封面的那张：左上角常显角标 + 描边。
+   角标**必须常显** —— 鼠标不在这张图上时，用户也要看得出列表卡片上那张图是哪来的。 */
+.gal-cover-tag{
+  position:absolute;left:4px;top:4px;z-index:2;
+  padding:2px 7px;border-radius:999px;
+  background:var(--accent);color:#fff;font-size:10px;font-weight:700;
+}
+.gal-cell.is-cover{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+
 /* 上传中 */
 .gal-cell.is-uploading{border-color:var(--warn)}
 .gal-spinner{
@@ -2400,27 +2613,33 @@ html.boot-auth #boot{
 .gal-stat:empty{display:none}
 
 /* 分类是**可输入新建**的选项框（`.combo` + `.combo-panel` 是全局组件，样式
-   在 combo 那节）。这里只调宽度：与旁边的购入日期并排时不能占满整行。 */
-.asset-form-cat{flex:1;min-width:200px}
+   在 combo 那节）。这里只调宽度：与旁边的购入日期并排时不能占满整行 ——
+   而分类用到的内容少（都是「房产 / 汽车」这种两三个字），所以给死窄，
+   宽出来的空间全留给名称那一栏。 */
+.asset-form-cat{flex:none;width:150px;min-width:130px}
 
-/* ---- 资产表单版式：附件占大头，文字字段收紧 ---- */
+/* ---- 资产表单版式：宽度让给名称，纵向收紧（附件区已删）---- */
 .asset-form{display:flex;flex-direction:column;gap:14px}
 .asset-name{font-size:16px;font-weight:600}
 .asset-form-row{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
+/* 名称是这一行里唯一需要看清的字：不限上限，`flex:1` 吃掉状态 / 分类 / 日期之外的全部 */
+.asset-form-name{flex:1;min-width:200px}
+/* 状态只放「在用 / 闲置 / 已处置」四个字，118px 够放下最宽的那个 + 箭头；
+   给宽了它会跟名称抢地方，而它一秒钟就看完了。 */
+.asset-form-status{width:118px;flex:none}
 .asset-form-date{width:160px;flex:none}
-@media (max-width:680px){.asset-form-date{width:100%}}
+@media (max-width:680px){
+  .asset-form-date{width:100%}
+  .asset-form-status{width:calc(50% - 7px)}
+  .asset-form-cat{width:auto;flex:1;min-width:0}
+}
 
 /* ---- 自定义字段区（forms/asset-fields.js）----
-   行布局：字段名 | 类型 | 值 | 删除。类型 select 只有 3 个选项，68px 足够 ——
-   给宽了它会比值输入框还抢眼，而它其实是次要选择。 */
+   行布局：字段名 | 类型 | 值 | 删除。类型 select 现在有 5 个选项、最宽的两个
+   是「多选 / 金额」（三个字），84px 刚好放下又不至于比值输入框还抢眼 ——
+   它其实是次要选择。 */
 .af-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .af-add{font-size:13px;padding:5px 12px}
-.af-quick{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
-.af-chip{
-  padding:3px 9px;border:1px dashed var(--border-strong);border-radius:999px;
-  background:transparent;color:var(--text-2);font-size:11px;cursor:pointer;transition:var(--t1);
-}
-.af-chip:hover{border-style:solid;border-color:var(--accent);color:var(--accent-strong)}
 .af-rows{display:flex;flex-direction:column;gap:6px}
 .af-row{
   position:relative;display:flex;align-items:center;gap:6px;
@@ -2428,16 +2647,7 @@ html.boot-auth #boot{
   background:var(--panel-2);
 }
 .af-k{width:150px;flex:none;font-size:13px}
-/* 固定标签（快捷项）竖排：名称在上、说明在下。
-   ⚠️ 说明**不能**用绝对定位挂在行的 `bottom` —— 那会溢出到下一行、
-   压在下一行的输入框上（实测如此）。放进标签内部就没这个问题。 */
-.af-k-fixed{
-  display:flex;flex-direction:column;justify-content:center;gap:1px;
-  padding:4px 10px;min-height:36px;
-  color:var(--text-2);font-weight:600;font-size:12px;
-  background:var(--panel-3);border-radius:7px;
-}
-.af-t{width:68px;flex:none;font-size:12px}
+.af-t{width:84px;flex:none;font-size:12px}
 .af-v{flex:1;min-width:0;font-size:13px}
 .af-x{
   width:22px;height:22px;line-height:1;flex:none;padding:0;border:0;border-radius:50%;
@@ -2445,11 +2655,18 @@ html.boot-auth #boot{
   transition:var(--t1);
 }
 .af-x:hover{background:var(--exp);color:#fff}
-.af-hint{font-style:normal;font-size:10px;font-weight:400;color:var(--muted);line-height:1.2}
+
+/* 「多选」的值控件：一行 pill + 一个「接着往下敲」的输入框。
+   竖排而不是并排 —— 一行里塞两种宽度的东西，pill 一多就把输入框挤没了。 */
+.af-multi{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.af-multi-tags:empty{display:none}
+.af-multi-in{width:100%;font-size:13px}
+.af-pill{font-size:11.5px;padding:3px 9px}
+
 @media (max-width:680px){
   .af-row{flex-wrap:wrap}
   .af-k{width:100%}
-  .af-t{width:76px}
+  .af-t{width:92px}
 }
 
 /* ---- 资产详情页（#/assets/<id>）---- */
@@ -2475,7 +2692,13 @@ html.boot-auth #boot{
   font-size:13px;font-weight:600;color:var(--text);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.tk-amt{font-size:13px;font-variant-numeric:tabular-nums;font-family:var(--font-num);color:var(--text-2)}
+/* 金额块：直接复用 `ui/tx-common.js::txAmountHTML` 的输出（与流水页同一段标记），
+   所以这里只补 `.amt` 的定位 —— `.amt` 没有基础样式，它只在 `.list-card .row2 .amt`
+   与 `.hbar-row .amt` 这两个语境里被定义过。固定宽度让一列金额右对齐。 */
+.tk-row .amt{font-size:13px;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.tk-row .amt.exp{color:var(--exp)}
+.tk-row .amt.inc{color:var(--inc)}
+.tk-row .muted.small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tk-tag{
   font-size:10px;color:var(--muted);border:1px dashed var(--border-strong);
   border-radius:999px;padding:1px 6px;flex:none;
@@ -2490,18 +2713,32 @@ html.boot-auth #boot{
   margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);
 }
 
-/* 卡片上的自定义字段：名值连写成一个 chip，比「名: 值」两段更省横向空间 */
-.af-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
-.af-tag{
-  font-size:11px;color:var(--text-2);background:var(--panel-3);
-  border:1px solid var(--border);border-radius:6px;padding:2px 7px;
-  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
+/* 卡片上的「📎 附件 N / 🔗 流水 N」：两个计数**各自成块**、由 gap 拉开。
+   原来是把它们拼成一个字符串（中间只有一个空格），两个数字糊成一团 ——
+   用户反馈「离得太近，很不协调」。数字加粗，让「有几个」先跳出来。 */
+.am-bits{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.am-ic{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
+.am-ic b{color:var(--text-2);font-variant-numeric:tabular-nums}
 
-/* 「更多信息」折叠区**已删**（2026-10-09）：藏起来的东西等于没有。那四项
-   （状态 / 购入价 / 存放位置 / 唯一标识）改成自定义字段区的常用快捷项，见上面
-   .af-* 一节。留这条注释，是为了让后来的人知道「资产表单为什么没有第二层
-   折叠」—— 不是漏做，是刻意去掉的。 */
+/* （`.af-tags` / `.af-tag` 已删：卡片上的自定义字段 2026-10-09 按用户要求去掉，
+   详情页改用键值表 `.ad-kv`，那两个类没有使用者了。） */
+
+/* ---- 资产页顶栏：筛选 + 新增资产 + 设置，**同一行** ----
+   筛选按钮在最左、两个操作按钮靠右（`margin-left:auto`，见 `views/assets.js` 的模板）。 */
+.asset-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* 展开后的筛选面板落在这一行**下方**；收起时不占任何高度（`:empty` 兜住空面板） */
+#assets-filter-panel:not(:empty){margin-bottom:14px}
+/* 面板内一行：「状态窄 + 搜索长」——状态只有四个取值，定宽就够；
+   搜索框要装下位置 / 车牌 / 备注那种长词，吃掉剩下的宽度 */
+.asf-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.asf-status{width:120px;flex:none}
+.asf-kw{flex:1;min-width:200px}
+
+/* 「更多信息」折叠区**已删**（2026-10-09）：藏起来的东西等于没有。同一天又拿掉了
+   那一带原「常用快捷项」（状态 / 购入价 / 存放位置 / 唯一标识）的样式 ——
+   弹窗里不再有这些入口。留这条注释，是为了让后来的人知道「资产表单为什么只剩
+   名称 / 分类 / 购入日期 + 自定义字段」—— 不是漏做，是刻意去掉的；
+   顺带说明：那几个结构化列仍被 KPI / 状态筛选 / 卡片 📍🔖 读着，历史值仍在库里。 */
 
 /* ---- 大图灯箱 ----
    ⚠️ 不能复用 .modal-bg：灯箱是挂在 body 上的一层，盖在资产弹窗**之上** ——

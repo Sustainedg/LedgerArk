@@ -3715,6 +3715,206 @@ check("🚨 资产的增删改**不产生任何流水**（购入价不是支出�
 check("🚨 资产操作不改动账户集合（不建科目、不动余额）",
       len(_a_accs1 or []) == _a_acc_n0, f"{_a_acc_n0} → {len(_a_accs1 or [])}")
 
+# ---------------- 流水关联规则：条件命中 → 自动关联 ----------------
+# **为什么补这一段**：规则是「自动补关联」的唯一入口，而它有两个容易写坏的语义：
+#   ① 一个条件都没有的规则会把**全部流水**灌进资产页（必须 400）；
+#   ② 用户手动解除过的流水**不许被规则加回来**（靠 `asset_tx_links.excluded` 墓碑），
+#      否则那个「解除」按钮点一次、下次进页面又回来了 —— 用户会认为解除坏了。
+#
+# 条件本身在 2026-10-09 换成了**条件行**模型（主体 · 操作符 · 值 + 同时满足 / 满足一条），
+# 所以这里同时钉住：脏条件行必须被丢掉（而不是留个永远匹配不上的行）、主体与操作符
+# 只在契约枚举内、以及「不等于」这类排除条件真的能建出来。
+# ⚠️ 旧格式（三个固定列）的**只读兼容**没法在这里测 —— 它要直接往库里写旧形状的数据，
+#    由 `frontend/tests` 之外的真库脚本核实过（见模块文档「关联规则」一节）。
+_st, _a_page = call("GET", "/api/transactions?size=1", expect=200)
+_first_tx = ((_a_page or {}).get("items") or [{}])[0]
+_first_tx_id = _first_tx.get("id")
+_first_cat = _first_tx.get("category") or ""
+
+_st, _arule = call("POST", f"/api/assets/items/{_car_id}/rules",
+                   {"conditions": [{"field": "category", "op": "eq", "value": _first_cat}],
+                    "logic": "all"}, expect=201)
+_arule_id = (_arule or {}).get("id")
+check("新增关联规则返回 201，并回显条件行（主体 / 操作符 / 值）",
+      bool(_arule_id)
+      and [(c.get("field"), c.get("op")) for c in (_arule or {}).get("conditions") or []] == [("category", "eq")]
+      and (_arule or {}).get("logic") == "all" and (_arule or {}).get("enabled") is True,
+      str(_arule)[:200])
+
+_st, _ = call("POST", f"/api/assets/items/{_car_id}/rules", {"conditions": []}, expect=400)
+check("🚨 一个条件都没有的规则 ⇒ 400（它会命中全部流水，等于把账本灌进资产页）",
+      _st == 400, f"http={_st}")
+
+_st, _ = call("POST", f"/api/assets/items/{_car_id}/rules",
+              {"conditions": [{"field": "title", "op": "eq", "value": "   "}]}, expect=400)
+check("值为空的行被丢掉，全丢光一样是 400（不留「永远匹配不上」的行）",
+      _st == 400, f"http={_st}")
+
+_st, _ = call("POST", f"/api/assets/items/{_car_id}/rules",
+              {"conditions": [{"field": "note", "op": "eq", "value": "x"}]}, expect=422)
+check("主体只认 标签 / 标题 / 分类 / 交易对象（换个字段名 ⇒ 422，不是静默忽略）",
+      _st == 422, f"http={_st}")
+_st, _ = call("POST", f"/api/assets/items/{_car_id}/rules",
+              {"conditions": [{"field": "title", "op": "like", "value": "x"}]}, expect=422)
+check("操作符只认 包含 / 等于 / 不等于 / 不包含", _st == 422, f"http={_st}")
+
+_st, _arules = call("GET", f"/api/assets/items/{_car_id}/rules", expect=200)
+check("规则列表返回刚建的那条", isinstance(_arules, list) and len(_arules) == 1, str(_arules)[:160])
+
+_st, _aapp = call("POST", f"/api/assets/items/{_car_id}/rules/apply", expect=200)
+check("应用规则按分类命中并自动关联（added > 0）",
+      (_aapp or {}).get("added", 0) > 0, str(_aapp)[:160])
+_st, _alinks1 = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
+_altot = (_alinks1 or {}).get("totals") or {}
+check("关联流水出参带**金额汇总**（详情页的「历史成本」就是它）",
+      _altot.get("count", 0) >= 1 and _altot.get("expense", 0) > 0
+      and abs(_altot.get("net", 0) - (_altot.get("expense", 0) - _altot.get("income", 0))) < 0.005,
+      str(_altot))
+check("命中的那笔流水确实被关联上了",
+      _first_tx_id in {x.get("txId") for x in ((_alinks1 or {}).get("items") or [])}, str(_first_tx_id))
+
+_st, _aapp2 = call("POST", f"/api/assets/items/{_car_id}/rules/apply", expect=200)
+check("规则应用是幂等的（第二次 added == 0）", (_aapp2 or {}).get("added") == 0, str(_aapp2)[:160])
+
+_a_link = next((x for x in ((_alinks1 or {}).get("items") or []) if x.get("txId") == _first_tx_id), None)
+call("DELETE", f"/api/assets/items/{_car_id}/links",
+     {"linkIds": [(_a_link or {}).get("id")]}, expect=200)
+_st, _alinks2 = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
+check("手动解除后这笔不再出现在关联列表里",
+      _first_tx_id not in {x.get("txId") for x in ((_alinks2 or {}).get("items") or [])}, "仍可见")
+
+_st, _aapp3 = call("POST", f"/api/assets/items/{_car_id}/rules/apply", expect=200)
+_st, _alinks3 = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
+check("🚨 解除过的流水**不会**被规则加回来（否则「解除」按钮就是摆设）",
+      (_aapp3 or {}).get("added") == 0
+      and _first_tx_id not in {x.get("txId") for x in ((_alinks3 or {}).get("items") or [])},
+      f"apply={str(_aapp3)[:120]}")
+
+_st, _arev = call("POST", f"/api/assets/items/{_car_id}/links",
+                  {"txIds": [_first_tx_id]}, expect=201)
+check("手动重新关联会把墓碑行复活（added + revived ≥ 1）",
+      ((_arev or {}).get("added", 0) + (_arev or {}).get("revived", 0)) >= 1, str(_arev)[:160])
+
+_st, _ = call("PATCH", f"/api/assets/items/{_car_id}/rules/{_arule_id}",
+              {"conditions": []}, expect=400)
+check("把条件整体清空 ⇒ 400（校验拿**改完之后**的组合判，不是原值）",
+      _st == 400, f"http={_st}")
+
+_st, _ane = call("PATCH", f"/api/assets/items/{_car_id}/rules/{_arule_id}",
+                 {"conditions": [{"field": "party", "op": "ne", "value": "不可能存在的对象"}],
+                  "logic": "all"}, expect=200)
+check("条件能整体换成「交易对象 不等于 X」（旧的固定三条件根本写不出排除条件）",
+      [c.get("op") for c in (_ane or {}).get("conditions") or []] == ["ne"], str(_ane)[:200])
+
+_st, _alogic = call("PATCH", f"/api/assets/items/{_car_id}/rules/{_arule_id}",
+                    {"conditions": [{"field": "party", "op": "contains", "value": "不可"},
+                                    {"field": "title", "op": "contains", "value": "不可"}],
+                     "logic": "any"}, expect=200)
+check("多条条件 + 「满足一条」（OR）与「同时满足」（AND）是同一个字段控制的",
+      (_alogic or {}).get("logic") == "any"
+      and len((_alogic or {}).get("conditions") or []) == 2, str(_alogic)[:200])
+
+call("PATCH", f"/api/assets/items/{_car_id}/rules/{_arule_id}", {"enabled": False}, expect=200)
+_st, _aapp4 = call("POST", f"/api/assets/items/{_car_id}/rules/apply", expect=200)
+check("停用后的规则不参与应用（rules 计数为 0）",
+      (_aapp4 or {}).get("rules") == 0, str(_aapp4)[:160])
+
+_st, _alinks4 = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
+call("DELETE", f"/api/assets/items/{_car_id}/rules/{_arule_id}", expect=200)
+_st, _alinks5 = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
+check("删规则不会带走已关联的流水（规则只管「以后补哪些」）",
+      len((_alinks5 or {}).get("items") or []) == len((_alinks4 or {}).get("items") or []),
+      f"{len((_alinks4 or {}).get("items") or [])} → {len((_alinks5 or {}).get("items") or [])}")
+
+_st, _ = call("POST", f"/api/assets/items/{_car_id}/rules",
+              {"conditions": [{"field": "tag", "op": "contains", "value": "tg_not_exist"}]}, expect=201)
+check("带无效标签 id 的规则允许创建（标签可能事后被删，不该卡住建规则）", _st == 201, f"http={_st}")
+_st, _arules2 = call("GET", f"/api/assets/items/{_car_id}/rules", expect=200)
+for _r in (_arules2 or []):
+    call("DELETE", f"/api/assets/items/{_car_id}/rules/{_r.get('id')}", expect=200)
+
+_st, _a_tx2 = call("GET", "/api/transactions?size=1", expect=200)
+check("🚨 关联规则不产生任何流水（匹配走只读查询）",
+      (_a_tx2 or {}).get("total") == _a_tx_n1,
+      f"{_a_tx_n1} → {(_a_tx2 or {}).get('total')}")
+
+# ---------------- 附件分组（asset_albums）----------------
+# **为什么补这一段**：附件分组是「上传时归到哪一类、删类型时文件怎么办」的唯一路径，
+# 而它此前**零测试覆盖**。
+# ⚠️ 这里刻意**不上传真实文件**：上传会真的写进当前配置的云盘，冒烟不该往外发东西。
+#    「上传 → 附件带着正确的 albumId 落库」那条链路由无头 Chrome 脚本人工核实过
+#    （见 `docs/模块/资产管理模块.md` 的「附件」一节）。
+_st, _al = call("POST", f"/api/assets/items/{_car_id}/albums", {"name": "合同"}, expect=201)
+_album_id = (_al or {}).get("id")
+check("新建附件类型返回 201 且回显名称",
+      bool(_album_id) and (_al or {}).get("name") == "合同", str(_al)[:160])
+
+_st, _ = call("POST", f"/api/assets/items/{_car_id}/albums", {"name": "合同"}, expect=400)
+check("同一资产内附件类型重名 ⇒ 400（同名类型只会让人把文件传错地方）", _st == 400, f"http={_st}")
+
+_st, _als = call("GET", f"/api/assets/items/{_car_id}/albums", expect=200)
+check("类型列表返回刚建的那条（**空类型也要返回** —— 界面要能往里传文件）",
+      [x.get("name") for x in (_als or [])] == ["合同"], str(_als)[:200])
+
+_st, _aren = call("PATCH", f"/api/assets/albums/{_album_id}", {"name": "合同（改）"}, expect=200)
+check("PATCH 类型改名生效", (_aren or {}).get("name") == "合同（改）", str(_aren)[:160])
+
+_st, _aicon = call("PATCH", f"/api/assets/albums/{_album_id}", {"icon": "🧾"}, expect=200)
+check("类型图标可改（分组头上那个 emoji）", (_aicon or {}).get("icon") == "🧾", str(_aicon)[:160])
+
+_st, _ = call("PATCH", f"/api/assets/items/{_car_id}/attachments/att_not_exist/album",
+              {"albumId": _album_id}, expect=400)
+check("🚨 移动一个不存在的附件 ⇒ 400（路径带 itemId 就是为了兜越权，不是直接 UPDATE 附件行）",
+      _st == 400, f"http={_st}")
+
+_st, _del = call("DELETE", f"/api/assets/albums/{_album_id}", expect=200)
+check("删除类型返回 detachedAttachments 计数（本次没有附件 ⇒ 0）",
+      (_del or {}).get("detachedAttachments") == 0, str(_del)[:160])
+_st, _als3 = call("GET", f"/api/assets/items/{_car_id}/albums", expect=200)
+check("删掉的类型不再出现在列表里", (_als3 or []) == [], str(_als3)[:160])
+
+# ---------------- 封面（coverAttachmentId）----------------
+# **为什么钉这一段**：封面是「列表卡片只画一张图」的数据来源，写入路径有两个
+# 容易写坏的地方 ——
+#   ① 必须校验那条附件**属于这件资产**，否则拿别人的附件 id 就能把它当自己的封面
+#      读出来（附件出参带文件名与 fileKey，是实打实的越权）；
+#   ② 传 null 要能**取消封面**（PATCH 的「去掉」语义）。
+# ⚠️ 附件用 `POST /api/attachments/bind` 造（只登记一行元数据，**不写云盘**）——
+#    冒烟测试不该往存储里发东西。
+_st, _catt = call("POST", "/api/attachments/bind",
+                  {"fileKey": "smoke-cover.png", "fileName": "smoke-cover.png",
+                   "provider": "local", "refType": "asset", "refId": _car_id}, expect=201)
+_cover_att_id = (_catt or {}).get("id")
+_st, _hatt = call("POST", "/api/attachments/bind",
+                  {"fileKey": "smoke-other.png", "fileName": "smoke-other.png",
+                   "provider": "local", "refType": "asset", "refId": _house_id}, expect=201)
+
+_st, _set = call("PATCH", f"/api/assets/items/{_car_id}",
+                 {"coverAttachmentId": _cover_att_id}, expect=200)
+check("设封面：出参回显 coverAttachmentId（列表卡片画哪张图就靠它）",
+      (_set or {}).get("coverAttachmentId") == _cover_att_id, str(_set)[:200])
+
+_st, _ = call("PATCH", f"/api/assets/items/{_car_id}",
+              {"coverAttachmentId": (_hatt or {}).get("id")}, expect=400)
+check("🚨 拿**别的资产**的附件当封面 ⇒ 400（不校验就是越权读别人的文件）",
+      _st == 400, f"http={_st}")
+_st, _ = call("PATCH", f"/api/assets/items/{_car_id}",
+              {"coverAttachmentId": "att_not_exist"}, expect=400)
+check("不存在的附件 id 也拒（同一条防线）", _st == 400, f"http={_st}")
+
+_st, _snap = call("GET", "/api/assets", expect=200)
+_car_out = next((x for x in (_snap or {}).get("items") or [] if x.get("id") == _car_id), {})
+check("快照里的资产也带 coverAttachmentId（卡片渲染读的是快照，不是详情接口）",
+      _car_out.get("coverAttachmentId") == _cover_att_id, str(_car_out)[:200])
+
+_st, _unset = call("PATCH", f"/api/assets/items/{_car_id}",
+                   {"coverAttachmentId": None}, expect=200)
+check("传 null ⇒ 取消封面（PATCH 的「去掉」语义，不是「不传」）",
+      (_unset or {}).get("coverAttachmentId") is None, str(_unset)[:200])
+# 收尾：把造出来的两条附件元数据软删掉，别污染后面的统计
+call("DELETE", f"/api/attachments/{_cover_att_id}")
+call("DELETE", f"/api/attachments/{(_hatt or {}).get('id')}")
+
 # ---------------- 概览统计 ----------------
 _st, _asnap3 = call("GET", "/api/assets", expect=200)
 _astats = (_asnap3 or {}).get("stats") or {}

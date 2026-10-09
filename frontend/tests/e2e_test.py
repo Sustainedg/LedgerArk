@@ -344,6 +344,11 @@ PROBE = """
     crumb: crumb ? crumb.textContent : '',
     nav: document.querySelectorAll('#nav a').length,
     navBottom: document.querySelectorAll('#nav-bottom a').length,
+    /* 底部里的**路由链接**（登出那个是 href="javascript:void(0)" 的 <a>，
+       不算菜单项）。断言「底部只有设置」要数的是这个 —— 直接数 <a> 会把
+       登出按钮也算进去，于是登录态下永远多 1（实测踩过：断言写 ==1，
+       页面报 2 项，看半天看不出是「尺子旧了」还是自己改坏了侧栏）。 */
+    navBottomNav: document.querySelectorAll('#nav-bottom a[href^="#/"]').length,
     navBottomLbl: (document.querySelector('#nav-bottom a span') || {}).textContent || '',
     /* 侧栏底部的「数据存储 / 身份 / 账户 N / 流水 N / API · …」几行已移除。
        这里数的是那几个旧锚点：回归时一眼能看出它们是不是又冒出来了。 */
@@ -684,9 +689,9 @@ async def run(args) -> None:
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
             check("主菜单渲染出 14 项（设置已移出主菜单，新增 todo / 云存储 / 电子衣柜 / 资产管理）", first["nav"] == 14, f"实际 {first['nav']}")
-            check("底部独立一组里只有「设置」",
-                  first["navBottom"] == 1 and first["navBottomLbl"] == "设置",
-                  f"{first['navBottom']} 项 / 「{first['navBottomLbl']}」")
+            check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
+                  first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
+                  f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
             check("侧栏底部信息已移除（数据存储 / 账户 N / 流水 N / API · …）",
                   first["footLeft"] == 0, f"实际还剩 {first['footLeft']} 个旧锚点")
             navs = await nav_ids(cdp)
@@ -746,12 +751,33 @@ async def run(args) -> None:
                 check(f"#{route} 未落到错误态",
                       not (empty.startswith("加载失败") or empty == "未实现"), empty)
 
-            section("3. 设置页九个标签")
+            section("3. 设置页各标签")
             for tab in TABS:
                 r = await visit(cdp, base, f"#/settings/{tab}", "设置")
                 check(f"设置/{tab} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
                 check(f"设置/{tab} 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
                 check(f"设置/{tab} 面包屑含标签名", bool(r.get("crumb")), r.get("crumb", ""))
+
+            # ------------------------------------------------------------------
+            # 资产模块的**独立设置子页**（`#/assets/settings`，2026-10-09）
+            # ⚠️ 它**不在设置中心**：分类与回收站是「这件东西怎么归类」，
+            # 贴着资产本身；放进设置中心的话「返回」语境就乱了（那边返回到上一个设置标签）。
+            # ------------------------------------------------------------------
+            r = await visit(cdp, base, "#/assets/settings", "资产管理")
+            aa = json.loads(await cdp.eval("""JSON.stringify({
+              secs: document.querySelectorAll('.aa-sec').length,
+              newCat: !!document.querySelector('[data-act="new-asset-category"]'),
+              clear: !!document.querySelector('[data-act="asset-trash-clear"]'),
+              back: !!document.querySelector('[data-act="asset-back-to-list"]'),
+              // 资产页那三个标签页**不该**在这里复活（它们已经删了）
+              oldTabs: document.querySelectorAll('[data-act^="assets-tab-"]').length,
+              // 也不该挂在设置中心里
+              inSettings: (location.hash || '').startsWith('#/settings'),
+            })"""))
+            check("资产设置子页（#/assets/settings）里有分类管理与资产回收站两块",
+                  aa.get("secs") == 2 and aa.get("newCat") and aa.get("clear")
+                  and aa.get("back") and not aa.get("inSettings"), str(aa))
+            check("资产页那三个标签页没有复活（它们已经删掉了）", aa.get("oldTabs") == 0, str(aa))
 
             # 凭证明细是**按会计凭证版式**渲染的（不是普通列表行）：凭证号 / 摘要 /
             # 会计科目 × 借方 × 贷方 / 合计。这里盯住三件容易悄悄退化的东西：
@@ -1937,6 +1963,273 @@ async def run(args) -> None:
             check("⭐ 侧栏「投资」回来了", "investment" in nav_back, str(nav_back))
             check("配置文件写回 true（与页面一致）",
                   "  investment: true" in cfg.read_text(encoding="utf-8"))
+
+            # ------------------------------------------------------------------
+            # 资产管理 · 附件标签（2026-10-09）
+            # **为什么钉这一条**：资产附件的上传入口整块消失过一次 —— 精简「新增资产」
+            # 弹窗时连相册墙一起删了，而详情页当时只剩只读缩略图，于是「传凭证」这件事
+            # 在界面上**完全没有入口**（用户报「上传附件的功能没了」）。
+            # ⚠️ 这里只断言**入口在**：真上传会往当前配置的云盘写文件，
+            #    冒烟测试不该往外发东西（上传链路由无头脚本人工核实，见模块文档）。
+            # ------------------------------------------------------------------
+            section("6d. 资产管理 · 附件标签（上传 / 自定义类型入口）")
+            # ⚠️ 顺手给这件资产带上**自定义字段与状态**：详情页头部那两条断言
+            #    （键值表 / 状态徽标）靠它们才有东西可断言。
+            _st, _acat = http_json("POST", f"{base}/api/assets/categories",
+                                   {"name": "冒烟附件分类"}, token=token)
+            _st, _aitem = http_json("POST", f"{base}/api/assets/items",
+                                    {"name": "冒烟附件资产", "categoryId": _acat["id"],
+                                     "status": "idle", "customFields": {"品牌": "索尼"}}, token=token)
+            check("资产造数成功（下面几条断言都靠它）",
+                  _st == 201 and bool(_aitem.get("id")), f"{_st} {str(_aitem)[:160]}")
+            await visit(cdp, base, f"#/assets/{_aitem['id']}", "资产管理")
+            att = json.loads(await cdp.eval("""JSON.stringify((() => ({
+              gal: !!document.querySelector('.gal'),
+              newAlbum: !!document.querySelector('[data-gal-new-album]'),
+              uploadBtns: document.querySelectorAll('[data-gal-add]').length,
+              fileInput: !!document.querySelector('[data-gal-input]'),
+              albums: [...document.querySelectorAll('.gal-album-name')].map(e => e.textContent.trim()),
+            }))())"""))
+            check("详情页「附件」标签挂的是**可编辑**相册墙（不是只能看的缩略图）",
+                  att.get("gal") and att.get("newAlbum") and att.get("fileInput"), str(att))
+            check("相册墙有上传入口，且有「未分类」分组兜底",
+                  att.get("uploadBtns", 0) >= 1 and "未分类" in (att.get("albums") or []), str(att))
+            # 自定义字段的**显示形态**：键值表，不是「名值连写」的 chip。
+            # 这条钉住的是「别再退回去」——chip 版本在详情页就是一片读不懂的色块。
+            head = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const row = document.querySelector('.ad-kv-row');
+              return {
+                kvRows: document.querySelectorAll('.ad-kv-row').length,
+                k: row ? row.querySelector('.k').textContent.trim() : '',
+                v: row ? row.querySelector('.v').textContent.trim() : '',
+                chips: document.querySelectorAll('.ad-head .af-tag').length,
+                status: (document.querySelector('.ad-title-row .badge')||{}).textContent || '',
+              };
+            })())"""))
+            check("详情页自定义字段渲染成**键值表**（左字段名右值），不再是 chip",
+                  head.get("kvRows") == 1 and head.get("k") == "品牌" and head.get("v") == "索尼"
+                  and head.get("chips") == 0, str(head))
+            check("详情页头部显示状态徽标（状态回到了表单，就得看得见）",
+                  head.get("status") == "闲置", str(head))
+
+            # ------------------------------------------------------------------
+            # 历史成本（2026-10-10）：有关联流水时才显示，数字来自流水汇总
+            # ------------------------------------------------------------------
+            # 先确认「没流水 ⇒ 不显示」
+            no_cost = json.loads(await cdp.eval("""JSON.stringify({
+              has: !!document.querySelector('.ad-cost') })"""))
+            check("没关联流水时详情页**不显示**历史成本（不能给个 0）",
+                  no_cost.get("has") is False, str(no_cost))
+            # 造一笔支出流水 + 关联
+            st, txpage = http_json("GET", base + "/api/transactions?type=expense&size=1", token=token)
+            _tx = ((txpage or {}).get("items") or [{}])[0]
+            check("取到一笔已有支出流水用来关联", bool(_tx.get("id")), str(_tx)[:120])
+            http_json("POST", f"{base}/api/assets/items/{_aitem['id']}/links",
+                      {"txIds": [_tx["id"]]}, token=token)
+            # ⚠️ 必须**先离开再进**：对同一个 hash 再 `visit` 浏览器**不会重新加载**，
+            #    页面不跑 `loadAssetDetail` ⇒ 关联后的汇总拿不到（实测过，成本块不出现）。
+            await visit(cdp, base, "#/assets", "资产管理")
+            await visit(cdp, base, f"#/assets/{_aitem['id']}", "资产管理")
+            await asyncio.sleep(2.0)
+            cost = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const c = document.querySelector('.ad-cost');
+              return { has: !!c,
+                       v: c ? (c.querySelector('.ad-cost-v')||{}).textContent : '',
+                       sub: c ? (c.querySelector('.ad-cost-sub')||{}).textContent.trim() : '' };
+            })())"""))
+            # ⚠️ 金额要按**页面上的格式**比：`fmtBase` 走 `toLocaleString('zh-CN')`
+            #    ⇒ 千分位逗号 + 两位小数（`str(42.0)` 是 "42.0"，页面是 "42.00"，
+            #    直接 in 判断会永远不匹配 —— 这种断言错了很难看出是哪边错）。
+            _expect_amt = "{:,.2f}".format(float(_tx.get("amount") or 0))
+            check("有关联流水时详情页显示历史成本（金额来自流水汇总）",
+                  cost.get("has") and _expect_amt in str(cost.get("v", ""))
+                  and "笔关联流水" in cost.get("sub", ""), f"{cost} 期望金额 {_expect_amt}")
+
+            # ------------------------------------------------------------------
+            # 资产管理 · 关联规则的条件行编辑器（2026-10-09）
+            # **为什么钉这一条**：规则原来的表单是「标签 + 分类 + 关键词」三个固定框、
+            # 硬编码 AND —— 用户连「不等于」都写不出来。改成条件行（主体 · 操作符 · 值）
+            # 之后，**主体与操作符的选项集就是这套设计的全部**，被人「顺手简化」掉
+            # 一两项（比如觉得「不等于」没人用）界面上看不出来，功能却没了。
+            # ------------------------------------------------------------------
+            section("6e. 资产 · 关联规则的条件行编辑器")
+            await cdp.eval("""document.querySelector('[data-act="asset-detail-tab"][data-tab="tx"]').click(); 1""")
+            await asyncio.sleep(1.0)
+            await cdp.eval("""document.querySelector('[data-act="asset-link-rules"]').click(); 1""")
+            await asyncio.sleep(1.2)
+            await cdp.eval("""document.querySelector('#ar-new').click(); 1""")
+            await asyncio.sleep(1.0)
+            rc = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const rows = [...document.querySelectorAll('.rc-row')];
+              const seg = document.querySelector('#rc-logic');
+              const f = rows[0] && rows[0].querySelector('[data-f]');
+              const o = rows[0] && rows[0].querySelector('[data-op]');
+              const v = rows[0] && rows[0].querySelector('[data-v]');
+              return {
+                rows: rows.length,
+                fieldOpts: f ? [...f.options].map(x => x.value) : [],
+                opOpts: o ? [...o.options].map(x => x.value) : [],
+                valKind: v ? v.tagName : null,
+                logicDisabled: seg ? seg.classList.contains('is-disabled') : null,
+              };
+            })())"""))
+            check("条件行的主体 = 标签 / 标题 / 分类 / 交易对象",
+                  rc.get("fieldOpts") == ["tag", "title", "category", "party"], str(rc)[:200])
+            check("条件行的操作符 = 包含 / 等于 / 不等于 / 不包含",
+                  rc.get("opOpts") == ["contains", "eq", "ne", "not_contains"], str(rc)[:200])
+            check("只有一条条件时「同时满足 / 满足一条」置灰（此刻选它没有意义）",
+                  rc.get("rows") == 1 and rc.get("logicDisabled") is True and rc.get("valKind") == "INPUT",
+                  str(rc)[:200])
+            await cdp.eval("""document.querySelector('#rc-add').click(); 1""")
+            await asyncio.sleep(0.6)
+            rc2 = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const seg = document.querySelector('#rc-logic');
+              return { rows: document.querySelectorAll('.rc-row').length,
+                       disabled: seg.querySelector('button').disabled };
+            })())"""))
+            check("加上第二条条件后逻辑关系可选（同时满足 / 满足一条）",
+                  rc2.get("rows") == 2 and rc2.get("disabled") is False, str(rc2)[:160])
+            await cdp.eval("""document.querySelector('[data-close]').click(); 1""")
+            await asyncio.sleep(0.5)
+
+            # ------------------------------------------------------------------
+            # 列表卡片：**只留一个封面宿主**（2026-10-09）
+            # 原来卡片是按分组铺 4 张缩略图，几件资产排下来满屏小图、反而看不出
+            # 资产之间的区别。「一张封面」是那次改动的全部意义，退回去就等于没改。
+            # ------------------------------------------------------------------
+            await visit(cdp, base, "#/assets", "资产管理")
+            await asyncio.sleep(1.0)
+            cardcover = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const c = document.querySelector('.card[data-asset-open="%s"]');
+              if (!c) return {found: false};
+              return { found: true, hosts: c.querySelectorAll('[data-asset-cover]').length,
+                       secs: c.querySelectorAll('.gal-sec').length,
+                       cells: c.querySelectorAll('.gal-cell').length };
+            })())""" % _aitem["id"]))
+            check("列表卡片只留一个封面宿主，不再铺分区缩略图",
+                  cardcover.get("found") and cardcover.get("hosts") == 1
+                  and cardcover.get("secs") == 0 and cardcover.get("cells") == 0, str(cardcover))
+
+            # ------------------------------------------------------------------
+            # 资产页外壳：砍掉的四样东西别长回来（2026-10-09 按用户要求）
+            # 这一页现在只有：说明 + 新增资产 + ⚙ + 状态/关键词筛选 + **按分类分组的卡片**。
+            # 每条都写成断言，是因为「删掉的东西被后人顺手加回来」是最常见的退化。
+            # ------------------------------------------------------------------
+            shell = json.loads(await cdp.eval("""JSON.stringify((() => ({
+              kpis: document.querySelectorAll('#assets-content .kpi, #assets-kpis .kpi').length,
+              kpiHost: !!document.querySelector('#assets-kpis'),
+              oldTabs: document.querySelectorAll('[data-act^="assets-tab-"]').length,
+              catFilter: document.querySelectorAll('[data-act="assets-filter-category"]').length,
+              gear: (document.querySelector('a[href="#/assets/settings"]') || {}).href || '',
+              groupsN: document.querySelectorAll('.asset-group').length,
+              groups: [...document.querySelectorAll('.asset-group-n')].map(e => e.textContent.trim()),
+              cards: document.querySelectorAll('.card[data-asset-open]').length,
+            }))())"""))
+            check("资产页顶部不再有 KPI 卡片（进这一页是想看家当，不是看四个数字）",
+                  shell.get("kpis") == 0 and not shell.get("kpiHost"), str(shell))
+            check("资产页不再有「分类管理 / 回收站」标签，也没有分类筛选药丸",
+                  shell.get("oldTabs") == 0 and shell.get("catFilter") == 0, str(shell))
+            check("「新增资产」旁的 ⚙ 指向**资产模块自己的**设置子页",
+                  str(shell.get("gear", "")).endswith("#/assets/settings"), str(shell))
+            check("卡片按分类分组显示（每组一个标题 + 组内卡片）",
+                  shell.get("groupsN", 0) >= 1 and bool(shell.get("groups"))
+                  and shell.get("cards", 0) >= 1, str(shell))
+
+            # ------------------------------------------------------------------
+            # 折叠：筛选条**默认收起**，分组标题可点开合（2026-10-09 按用户要求）
+            # ------------------------------------------------------------------
+            fold = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const btn = document.querySelector('[data-act="assets-toggle-filters"]');
+              return { openLine: !!document.querySelector('.asf-line'),
+                       hasBtn: !!btn, label: btn ? btn.textContent.trim() : '' };
+            })())"""))
+            check("筛选条**默认折叠**（只留一个「筛选」按钮）",
+                  fold.get("hasBtn") and not fold.get("openLine"), str(fold))
+            await cdp.eval("""document.querySelector('[data-act="assets-toggle-filters"]').click(); 1""")
+            await asyncio.sleep(0.6)
+            opened = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const line = document.querySelector('.asf-line');
+              const st = document.querySelector('.asf-status');
+              const kw = document.querySelector('.asf-kw');
+              return { line: !!line,
+                       statusW: st ? Math.round(st.getBoundingClientRect().width) : 0,
+                       kwW: kw ? Math.round(kw.getBoundingClientRect().width) : 0 };
+            })())"""))
+            check("展开后状态与搜索**同一行**，且搜索框明显更长（状态窄、搜索长）",
+                  opened.get("line") and opened.get("statusW", 0) > 0
+                  and opened.get("kwW", 0) > opened.get("statusW", 0) * 2, str(opened))
+
+            # 顶栏一行三件事（筛选 / 新增资产 / ⚙），面板落在这一行**下方**
+            geo = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const g = s => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null; };
+              const f = g('[data-act="assets-toggle-filters"]');
+              const n = g('[data-act="new-asset-item"]');
+              const c = g('a[href="#/assets/settings"]');
+              const p = g('.asf-line');
+              return { sameRow: !!(f && n && c)
+                         && Math.abs(f.top - n.top) < 4 && Math.abs(n.top - c.top) < 4,
+                       panelBelow: !!(f && p) && p.top >= f.bottom - 1,
+                       tops: [f && Math.round(f.top), n && Math.round(n.top), c && Math.round(c.top)] };
+            })())"""))
+            check("筛选 / 新增资产 / ⚙ 三个按钮在**同一行**", geo.get("sameRow"), str(geo))
+            check("筛选面板出现在「筛选」按钮**下方**（不是把按钮挤走）",
+                  geo.get("panelBelow"), str(geo))
+            await cdp.eval("""document.querySelector('[data-act="assets-toggle-filters"]').click(); 1""")
+            await asyncio.sleep(0.6)
+            again = json.loads(await cdp.eval("""JSON.stringify({
+              line: !!document.querySelector('.asf-line'),
+              btn: !!document.querySelector('[data-act="assets-toggle-filters"]') })"""))
+            check("展开态再点「筛选」按钮 ⇒ 收起（面板消失、按钮还在原地）",
+                  again.get("line") is False and again.get("btn") is True, str(again))
+
+            grp = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const h = document.querySelector('.asset-group-h');
+              const sec = h ? h.closest('.asset-group') : null;
+              return { clickable: h ? h.dataset.act === 'assets-toggle-group' : false,
+                       cards: sec ? sec.querySelectorAll('.card[data-asset-open]').length : 0 };
+            })())"""))
+            check("分组标题可点击（带 assets-toggle-group 动作）",
+                  grp.get("clickable") and grp.get("cards", 0) >= 1, str(grp))
+            await cdp.eval("""document.querySelector('.asset-group-h').click(); 1""")
+            await asyncio.sleep(0.6)
+            collapsed = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const h = document.querySelector('.asset-group-h');
+              const sec = h ? h.closest('.asset-group') : null;
+              return { closed: sec ? sec.classList.contains('is-closed') : false,
+                       cards: sec ? sec.querySelectorAll('.card[data-asset-open]').length : 0 };
+            })())"""))
+            check("点分组标题收起该组（卡片不再渲染，不是单纯藏起来）",
+                  collapsed.get("closed") and collapsed.get("cards") == 0, str(collapsed))
+            await cdp.eval("""document.querySelector('.asset-group-h').click(); 1""")
+            await asyncio.sleep(0.8)
+            reopened = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const sec = document.querySelector('.asset-group');
+              return { cards: sec ? sec.querySelectorAll('.card[data-asset-open]').length : 0 };
+            })())"""))
+            check("再点一次展开，卡片回来", reopened.get("cards", 0) >= 1, str(reopened))
+
+            # ------------------------------------------------------------------
+            # 新增资产弹窗：状态下拉的位置（2026-10-09 按用户要求加回）
+            # ------------------------------------------------------------------
+            await cdp.eval("""document.querySelector('[data-act="new-asset-item"]').click(); 1""")
+            await asyncio.sleep(1.0)
+            f = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const row = document.querySelector('.asset-form-row');
+              if (!row) return {order: []};
+              return { order: [...row.children].map(d => d.querySelector('#ai-name') ? 'name'
+                        : d.querySelector('#ai-status') ? 'status'
+                        : d.querySelector('#ai-cat') ? 'cat' : 'other'),
+                       opts: [...document.querySelector('#ai-status').options].map(o => o.value) };
+            })())"""))
+            check("「新增资产」里状态下拉在**名称与分类之间**",
+                  f.get("order") == ["name", "status", "cat", "other"], str(f))
+            check("状态下拉三个取值来自后端字典（in_use / idle / disposed）",
+                  f.get("opts") == ["in_use", "idle", "disposed"], str(f))
+            await cdp.eval("""document.querySelector('[data-close]').click(); 1""")
+            await asyncio.sleep(0.5)
+
+            http_json("DELETE", f"{base}/api/assets/items/{_aitem['id']}", token=token)
+            http_json("DELETE", f"{base}/api/assets/categories/{_acat['id']}", token=token)
 
             section("7. PWA（清单 / Service Worker / 离线自举）")
 

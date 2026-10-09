@@ -86,7 +86,7 @@
 | 附件 / 对象存储 | `AttachmentBindIn`（`fileKey` + `fileName` / `mimeType` / `sizeBytes` + `refType` + `refId`）、`StorageConfigIn`（写 `config.yaml`：`engine` + 各厂商凭据。⚠️ **当前进程不换引擎**，只写配置）、`StorageTestIn`（连通性测试：**不写配置、不传文件**） | — |
 | 多账本（**核心常驻**） | `LedgerCreateIn`（`name` / **`kind`（`personal` / `team` / `enterprise`，服务层校验语义约束）** / `baseCurrency` / `description` / `icon`）、`LedgerMemberAdd`（**按 `username` 加人**，不是 user_id —— 前端只有用户名） | `LedgerPatch`（只 `name` / `description` / `icon` / `isArchived` —— ⚠️ **不收 `baseCurrency`**：账本已有流水后换本位币会让历史分录的汇率失去意义）、`LedgerMemberPatch`（**只 `role` 一个字段**：`owner` / `admin` / `write` / `read`） |
 | 电子衣柜（可关停） | `WardrobeItemIn`（`category` **Literal 三选一** `clothes`/`pants`/`shoes` / `status` / `acquiredAt` / `price` / `tagIds`（**衣柜标签**，不是记账标签））、`WardrobeTagIn`（`name` / `color` / `sort`） | `WardrobeItemPatch`、`WardrobeTagPatch` |
-| 资产管理（可关停） | `AssetCategoryIn`（`name` / `icon` / `color` / `sort` —— **分类是可自建的真表**，同用户下重名 400）、`AssetItemIn`（**`categoryId` 必填** —— 服务层校验它属于当前作用域；另有 `status`（`in_use` / `idle` / **`disposed` 已处置**，与衣柜的 `retired` 刻意不同）/ `acquiredAt` / `price` / `location` / `identifier`） | `AssetCategoryPatch`、`AssetItemPatch` |
+| 资产管理（可关停） | `AssetCategoryIn`（`name` / `icon` / `color` / `sort` —— **分类是可自建的真表**，同用户下重名 400）、`AssetItemIn`（**`categoryId` 必填** —— 服务层校验它属于当前作用域；另有 `status`（`in_use` / `idle` / **`disposed` 已处置**，与衣柜的 `retired` 刻意不同）/ `acquiredAt` / `price` / `location` / `identifier`） | `AssetCategoryPatch`、`AssetItemPatch`、`AssetLinkRuleIn` / `AssetLinkRulePatch` / `AssetLinkRuleCondition`（关联规则：**条件行** = 主体（标签 / 标题 / 分类 / 交易对象）· 操作符（包含 / 等于 / 不等于 / 不包含）· 值，行间由 `logic` 定「同时满足 / 满足一条」，且至少要有一个条件） |
 - `AssetPurgeIn`
 - `AssetAlbumPatch`
 - `AssetAlbumIn`

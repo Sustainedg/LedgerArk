@@ -4,20 +4,23 @@
  * 为什么不用现成的 `ui/selection.js`
  * ---------------------------------
  * 那个是**给流水页的批量操作条**用的（批量删除 / 分类 / 打标签），它假设「当前
- * 已经在流水页、筛选条件是页面自己的」。这里是**从资产页跳过来选**，没有页���
+ * 已经在流水页、筛选条件是页面自己的」。这里是**从资产页跳过来选**，没有页面
  * 筛选上下文，要自己带搜索与分页，所以独立写一个。
  *
- * 两条克制：
+ * 三条克制：
  *  · 只列**最近 100 笔**并支持搜索 —— 不是要做流水浏览器，用户只是来点几笔
  *    「和这件资产有关」的。找不到就说明用搜索，而不是把几千笔倒出来。
  *  · 已经关联过的那几笔**照常列出但标记出来**：用户可能想确认「我关联过哪些」，
  *    勾上重复的会被后端幂等忽略（不会插重复行），但界面要让他知道。
+ *  · 行内信息**复用流水页那三个纯函数**（`ui/tx-common.js`）：标题 / 副信息 /
+ *    金额。这里自己拼一遍的结果是「分类」显示成 `exp_food_lunch__u_xxx` 这种
+ *    内部 id、金额不带币种也没有收支颜色 —— 同一笔流水在两个页面长得不一样。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml } from '../core/dom.js';
-import { fmtDate } from '../core/format.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { toast } from '../core/notify.js';
+import { txAmountHTML, txMetaText, txTitle } from '../ui/tx-common.js';
 
 const PAGE = 50;
 
@@ -48,9 +51,27 @@ export function openTxPicker({ linked } = {}) {
       footer: `<span style="flex:1"></span>
         <button class="btn" data-close>取消</button>
         <button class="btn primary" id="tk-ok">确定关联</button>`,
-      onMount(modal) {
-        const listEl = $('#tk-list', modal);
-        const foot = $('#tk-foot', modal);
+      onMount(bg) {
+        const listEl = $('#tk-list', bg);
+        const foot = $('#tk-foot', bg);
+
+        /* ⚠️ 关闭这个弹窗的**每一条路径**都必须 resolve，否则调用方
+           （`actions/assets.js` 的 `asset-link-tx`）会永远 await 在这里：
+           弹窗关了、关联没发生、也没有任何提示 —— 用户以为是自己操作错了。
+           背景点击原来漏了（`openModal` 的 onMount 传进来的**就是** `.modal-bg`
+           本身，里面再 `querySelector('.modal-bg')` 恒为 null），Esc 那条由
+           `core/modal.js` 的全局兜底关闭，所以这里也要自己收一次。
+           ⚠️ `done()` 里**必须**摘掉 Esc 监听：否则确定关联之后这个监听一直挂着，
+           下次随便按一次 Esc 就会 `closeModal()` 掉当时打开的**另一个**弹窗。
+           两个都写成函数声明（会提升），否则 `done` 与 `onKey` 互相引用会踩 TDZ。 */
+        function done(ids) {
+          document.removeEventListener('keydown', onKey);
+          closeModal();
+          resolve(ids || []);
+        }
+        function onKey(e) {
+          if (e.key === 'Escape') done([]);
+        }
 
         const paint = () => {
           const k = keyword.trim().toLowerCase();
@@ -64,11 +85,11 @@ export function openTxPicker({ linked } = {}) {
               <label class="tk-row${picked.has(r.id) ? ' on' : ''}${linked && linked.has(r.id) ? ' linked' : ''}">
                 <input type="checkbox" data-tk-id="${r.id}"${picked.has(r.id) ? ' checked' : ''}>
                 <span class="tk-main">
-                  <span class="tk-title">${escapeHtml(r.note || r.category || '（无备注）')}</span>
-                  <span class="muted small">${fmtDate(r.date)} · ${escapeHtml(r.category || '未分类')}</span>
+                  <span class="tk-title">${escapeHtml(txTitle(r))}</span>
+                  <span class="muted small">${txMetaText(r)}</span>
                 </span>
-                <span class="tk-amt">¥${r.amount}</span>
                 ${linked && linked.has(r.id) ? '<span class="tk-tag">已关联</span>' : ''}
+                ${txAmountHTML(r)}
               </label>`).join('')}</div>`;
           }
           const n = picked.size;
@@ -84,21 +105,19 @@ export function openTxPicker({ linked } = {}) {
           paint();
         });
 
-        const q = $('#tk-q', modal);
+        const q = $('#tk-q', bg);
         q.addEventListener('input', () => { keyword = q.value; paint(); });
 
-        $('#tk-ok', modal).addEventListener('click', () => {
+        $('#tk-ok', bg).addEventListener('click', () => {
           if (!picked.size) return toast('请至少勾选一笔流水', 'error');
-          closeModal();
-          resolve([...picked]);
+          done([...picked]);
         });
-        /* 取消 / 点背景 / Esc 都要 resolve，否则调用方 await 永远悬着。 */
-        modal.addEventListener('click', e => {
-          if (e.target.closest('[data-close]')) resolve([]);
+
+        /* 取消 / × / 点背景 / Esc —— 四条路径都走 `done()`。 */
+        bg.addEventListener('click', e => {
+          if (e.target.closest('[data-close]') || e.target === bg) done([]);
         });
-        modal.querySelector('.modal-bg')?.addEventListener('click', e => {
-          if (e.target === modal.querySelector('.modal-bg')) resolve([]);
-        });
+        document.addEventListener('keydown', onKey);
 
         API.transactions({ page: 0, size: PAGE })
           .then(res => { rows = (res && res.items) || []; paint(); })

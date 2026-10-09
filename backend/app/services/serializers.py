@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from decimal import Decimal
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from pydantic.alias_generators import to_camel
 
@@ -17,6 +17,7 @@ from ..db.models import (
     Account,
     AccountGroup,
     AssetAlbum,
+    AssetLinkRule,
     AssetCategory,
     AssetItem,
     Attachment,
@@ -562,9 +563,104 @@ def asset_item_out(row: AssetItem) -> dict:
         "identifier": row.identifier,
         "note": row.note,
         "customFields": _asset_fields(row.custom_fields),
+        # 封面附件 id（可能指向一条**已被删除**的附件 —— 删附件走核心层，
+        # 它不认识资产表，所以这里不做清理）。消费方要容错：
+        # 取不到那条附件就当没设过封面（列表卡片会回退成「第一张图」）。
+        "coverAttachmentId": row.cover_attachment_id,
         "createdAt": _ts(row.created_at),
         "updatedAt": _ts(row.updated_at),
     }
+
+
+def asset_link_rule_out(row: AssetLinkRule) -> dict:
+    """流水关联规则序列化（camelCase）。
+
+    ``conditions`` 是**条件行数组**（库里是 JSON 文本），前端只认这一种形态：
+    每行 ``{field, op, value}``，``logic`` 决定行之间是 AND 还是 OR。
+
+    ⚠️ **旧格式在这里被翻译**：``conditions`` 为空但三个旧列有值的老规则，会
+    翻译成等价的几行（``tagIds`` → 每标签一行「标签 包含」、``category`` →
+    「分类 等于」、``keyword`` → 「标题 包含」），界面因此不必知道库里有两种格式。
+    但翻译**有损**（``keyword`` 原本是五字段模糊），所以同时返回 ``legacy: True``，
+    界面据此提示「保存后将按列出的条件匹配」—— 用户不点保存，旧规则按老路径跑，
+    行为一个字不变（见 ``modules/assets/services/rules.py::match_tx_ids``）。
+    """
+    conditions = _rule_conditions(row)
+    return {
+        "id": row.id,
+        "assetId": row.asset_id,
+        "conditions": conditions,
+        "logic": (row.logic or "all") if conditions else "all",
+        "legacy": _rule_is_legacy(row),
+        "enabled": bool(row.enabled),
+        "sort": int(row.sort or 0),
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
+def _rule_conditions(row: AssetLinkRule) -> list[dict]:
+    """规则的条件行：新格式直接解析，旧格式（三个固定列）翻译成等价的行。"""
+    raw = getattr(row, "conditions", "") or ""
+    rows: list[dict] = []
+    if raw.strip() and raw.strip() != "[]":
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            data = []
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, dict):
+                continue
+            field = str(item.get("field") or "").strip()
+            value = str(item.get("value") or "").strip()
+            if not field or not value:
+                continue
+            rows.append({
+                "field": field,
+                "op": str(item.get("op") or "contains").strip() or "contains",
+                "value": value,
+            })
+    if rows:
+        return rows
+    # 旧格式 → 条件行。顺序与界面上原来的三个条件一致（标签 → 分类 → 关键词）。
+    for tag_id in _asset_tag_ids(row.tag_ids):
+        rows.append({"field": "tag", "op": "contains", "value": tag_id})
+    if row.category:
+        rows.append({"field": "category", "op": "eq", "value": row.category})
+    if row.keyword:
+        # ⚠️ 有损：旧 keyword 还匹配备注 / 账户名 / 标签名，这里只能收窄成标题。
+        #    所以下面要打 legacy 标记让界面提示用户。
+        rows.append({"field": "title", "op": "contains", "value": row.keyword})
+    return rows
+
+
+def _rule_is_legacy(row: AssetLinkRule) -> bool:
+    """这条规则是否还是**旧格式**（三个固定列有值、``conditions`` 为空）。
+
+    界面用它显示一句「保存后会按列出的条件匹配」的提示 —— 旧 ``keyword`` 的
+    匹配范围比「标题包含」宽，不提示的话用户会以为保存前后行为一样。
+    """
+    raw = getattr(row, "conditions", "") or ""
+    if raw.strip() and raw.strip() != "[]":
+        return False
+    return bool(_asset_tag_ids(row.tag_ids) or row.category or row.keyword)
+
+
+def _asset_tag_ids(raw: Any) -> list[str]:
+    """规则里的标签 id 列表（库里是 JSON 文本；坏数据一律降级成空列表）。
+
+    与 ``_asset_fields`` 同款取舍：这一列是用户自由输入落下的，脏数据不该让
+    整个列表页 500。
+    """
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(x) for x in data if str(x or "").strip()]
 
 
 def asset_deleted_at(row: AssetItem) -> str | None:
@@ -619,4 +715,5 @@ __all__ = [
     "wardrobe_tag_out",
     "asset_category_out",
     "asset_item_out",
+    "asset_link_rule_out",
 ]

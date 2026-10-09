@@ -267,7 +267,7 @@ function tmpKey() { return 't' + (++_tmpSeq) + '_' + Math.random().toString(36).
  * @param {Function} [opts.onChange] 分组或附件变化时的回调（保存逻辑用）
  * @returns {object|null} 状态对象，同时挂在 `host._gallery` 上
  */
-export function mountGallery(host, { refType, refId, albums = [], onChange } = {}) {
+export function mountGallery(host, { refType, refId, albums = [], onChange, coverId = null, onCover } = {}) {
   if (!host) return null;
 
   const isEdit = !!refId;
@@ -284,6 +284,11 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
     removedIds: [],
     uploading: [],
     collapsed: new Set(),
+    /* 封面（只有资产在用）：`coverId` 指向其中一条附件。传 `onCover` 才会出现
+       「设为封面」的按钮 —— 别的宿主（未来若有）不传就没有这个概念。
+       ⚠️ 指向一条**已被删除**的附件是允许的（删附件走核心层，它不认识资产表）：
+       那种 id 在 `current` 里找不到，格子上不会出现封面角标，界面自然容错。 */
+    coverId: coverId || null,
   };
   host._gallery = st;
 
@@ -331,7 +336,10 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
 
   const doneCell = a => {
     const el = document.createElement('span');
-    el.className = 'gal-cell';
+    /* 封面格子：常显一个「封面」角标（鼠标不在这张图上时也要看得出来，
+       否则用户过一会儿就分不清列表卡片上那张图是哪来的）。 */
+    const isCover = !!st.coverId && a.id === st.coverId;
+    el.className = 'gal-cell' + (isCover ? ' is-cover' : '');
     /* `draggable` 是**移动已有附件**的唯一入口：传错了类型不必删了重传，
        直接把格子拖到另一个分组头上即可（分组头是 drop 落点）。
        没有别的理由做成「点一下选目标」的下拉 —— 移动文件的直觉就是拖。 */
@@ -341,8 +349,14 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
       ${isImageFile(a)
         ? `<span class="gal-face gal-img" data-gal-thumb="${a.id}"><span class="gal-skeleton"></span></span>`
         : fileFace(a)}
+      ${isCover && onCover
+        ? `<span class="gal-cover-tag">封面</span>`
+        : ''}
       <span class="gal-name" title="${escapeHtml(a.fileName || '')}">${escapeHtml(a.fileName || '未命名')}</span>
       ${fmtSize(a.sizeBytes) ? `<span class="gal-size">${fmtSize(a.sizeBytes)}</span>` : ''}
+      ${onCover && isImageFile(a) && !isCover
+        ? `<button type="button" class="gal-cover" data-gal-cover="${a.id}">设为封面</button>`
+        : ''}
       <button type="button" class="gal-x" data-gal-del="${a.id}" title="移除">✕</button>
       <button type="button" class="gal-open" data-gal-view="${a.id}" title="查看"></button>`;
     return el;
@@ -510,12 +524,34 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
       if (u) u.controller.abort();
       return;
     }
+    /* 设为封面：**先改本地再落库**（角标要立刻跳过去，不然用户会以为没点上），
+       落库交给宿主（详情页的 `onCover` 打 PATCH）。
+       ⚠️ 只有传了 `onCover` 的宿主才有这个按钮（别的宿主没有「封面」这个概念）。 */
+    const cover = e.target.closest('[data-gal-cover]');
+    if (cover) {
+      const aid = cover.dataset.galCover;
+      st.coverId = aid;
+      /* 🚨 必须清 `cellMap`：封面角标 / 「设为封面」按钮都是格子 **innerHTML** 的一部分，
+         而 `paintAlbum` 会**复用**已建好的节点（只搬位置、不重建）—— 不清的话类名与
+         角标永远停在第一次渲染时的样子：点了「设为封面」，后端已经存上了，
+         界面却一点反应都没有（实测踩过，看着像按钮坏了）。 */
+      cellMap.clear();
+      render();                     // render 末尾会 notify()，封面一起被宿主回写
+      if (onCover) { try { await onCover(aid); } catch (err) { handleError(err); } }
+      return;
+    }
     const del = e.target.closest('[data-gal-del]');
     if (del) {
       const aid = del.dataset.galDel;
+      const wasCover = st.coverId === aid;
       st.current = st.current.filter(a => a.id !== aid);
       st.removedIds.push(aid);      // 真正删除推迟到保存成功后 —— 点了取消还能找回来
+      if (wasCover) { st.coverId = null; cellMap.clear(); }   // 角标在 innerHTML 里，见上
       render();
+      /* 删掉的正好是封面 ⇒ 顺手把库里那一列也清掉（`onCover(null)` 由宿主落库）。
+         不清的话它是一条**悬空引用**：界面靠容错照样能活，但数据上「封面」指着
+         一个不存在的东西，下一个读的人只会困惑。 */
+      if (wasCover && onCover) { try { await onCover(null); } catch (err) { handleError(err); } }
       return;
     }
     const view = e.target.closest('[data-gal-view]');
@@ -589,8 +625,26 @@ export function mountGallery(host, { refType, refId, albums = [], onChange } = {
       if (st.albums.some(a => a.name === name)) return toast(`已有「${name}」类型`, 'error');
       newrow.hidden = true;
       $('[data-gal-newname]', newrow).value = '';
-      st.albums.push({ key: tmpKey(), id: null, name, icon: DEFAULT_ALBUM_ICON, sort: st.albums.length });
-      return render();
+      const album = { key: tmpKey(), id: null, name, icon: DEFAULT_ALBUM_ICON, sort: st.albums.length };
+      st.albums.push(album);
+      render();
+      /* 编辑态**立刻落库**。这个组件在编辑态的每个动作（改名 / 删组 / 拖拽换组）
+         都是即时的，唯独这一支原来只改内存 —— 后果很隐蔽：新分组的 `key` 是个
+         临时串，而 `uploadOne()` 传给后端的 `albumId` **就是这个 key**，于是往新
+         分组里传的文件在库里带着一个**永远不会有对应分组行**的 id；
+         界面看着正常（内存里 key 对得上），刷新后全掉进「未分类」。
+         ⚠️ 落库成功后必须**把 key 一起换成真实 id**，后续上传才带对 id。 */
+      if (!isEdit) return;
+      try {
+        const created = await API.createAssetAlbum(refId, {
+          name, icon: DEFAULT_ALBUM_ICON, sort: album.sort,
+        });
+        const oldKey = album.key;
+        album.id = created.id;
+        album.key = created.id;
+        st.current.forEach(a => { if (a.albumId === oldKey) a.albumId = created.id; });
+        render();
+      } catch (err) { handleError(err); }
     }
   });
 
@@ -718,41 +772,19 @@ function cleanupIfAbandoned(st) {
  * @param {object} [opts]
  * @param {number} [opts.limit] 每个分区最多显示几张
  */
-export function paintThumbs(host, atts, albums = [], { limit = 4 } = {}) {
+export function paintCover(host, atts, coverId) {
   if (!host) return;
   const list = Array.isArray(atts) ? atts : [];
-  if (!list.length) { host.innerHTML = ''; return; }
-
-  const groups = [
-    ...(albums || []).map(a => ({ key: a.id, name: a.name, icon: a.icon || DEFAULT_ALBUM_ICON, items: list.filter(x => x.albumId === a.id) })),
-    { key: UNGROUPED, name: '未分类', icon: '📎', items: list.filter(x => !x.albumId || !albums.some(a => a.id === x.albumId)) },
-  ].filter(g => g.items.length);
-
-  host.innerHTML = groups.map(g => {
-    const shown = g.items.slice(0, limit);
-    const rest = g.items.length - shown.length;
-    return `<div class="gal-sec">
-      <div class="gal-sec-h">${escapeHtml(g.icon)} ${escapeHtml(g.name)} <em>${g.items.length}</em></div>
-      <div class="gal-grid gal-grid-sm">
-        ${shown.map(a => `
-          <button type="button" class="gal-cell gal-readonly" data-gal-open="${a.id}" title="${escapeHtml(a.fileName || '')}">
-            ${isImageFile(a)
-              ? `<span class="gal-face gal-img" data-gal-thumb="${a.id}"><span class="gal-skeleton"></span></span>`
-              : fileFace(a)}
-          </button>`).join('')}
-        ${rest > 0 ? `<span class="gal-cell gal-more">+${rest}</span>` : ''}
-      </div>
-    </div>`;
-  }).join('');
-
+  const cover = list.find(a => a.id === coverId) || list.find(a => isImageFile(a)) || list[0] || null;
+  if (!cover) { host.innerHTML = ''; return; }
+  /* 「共 N」：卡片上只画一张，但要让人知道里面还有别的 ——
+     不然用户会以为其余附件丢了（底部「📎 附件 N」离这张图很远，扫一眼看不到）。 */
+  const rest = list.length > 1 ? `<span class="asset-cover-n">共 ${list.length}</span>` : '';
+  host.innerHTML = `<div class="asset-cover-box">
+    ${isImageFile(cover)
+      ? `<span class="asset-cover-img" data-gal-thumb="${cover.id}"><span class="gal-skeleton"></span></span>`
+      : `<span class="asset-cover-img is-file" title="${escapeHtml(cover.fileName || '')}">${fileFace(cover)}</span>`}
+    ${rest}
+  </div>`;
   fillThumbs(host);
-  host.addEventListener('click', e => {
-    const btn = e.target.closest('[data-gal-open]');
-    if (!btn) return;
-    const att = list.find(a => a.id === btn.dataset.galOpen);
-    if (!att) return;
-    const key = att.albumId || UNGROUPED;
-    const grp = groups.find(g => g.key === key);
-    openAttachment(att, grp ? grp.items : list);
-  });
 }

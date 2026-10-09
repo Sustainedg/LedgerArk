@@ -33,8 +33,8 @@ import {
     setTODO_RULES,
     setWARDROBE,
     ASSET_CTX,
+    ASSET_SUB_SETTINGS,
     setASSET_CTX,
-    setASSET_TRASH,
     setASSETS,
     setRECONS,
     setRECON_BOARD,
@@ -83,6 +83,7 @@ const loadTodo = lazy('./views/todo.js');
 const loadWardrobe = lazy('./views/wardrobe.js');
 const loadAssetDetail = lazy('./views/asset-detail.js');
 const loadAssets = lazy('./views/assets.js');
+const loadAssetAdmin = lazy('./views/assets-admin.js');
 const loadAiPanel = lazy('./views/ai_panel/index.js');
 const loadInvestment = lazy('./views/investment/index.js');
 const loadRecon = lazy('./views/recon.js');
@@ -420,8 +421,9 @@ export const VIEW_RENDERERS = {
        拿到的还是同一个渲染器，接着照样跑 load。
     资产有效性必须在 load 里、**store 刷新之后**判（见下）。 */
     fallback: 'dashboard',
-    /* `#/assets` = 列表；`#/assets/<id>` = 详情。**同一个 view id** 扛两种页面，
-       靠 `ASSET_CTX.assetId` 分流 —— 侧栏高亮 / 面包屑 / 模块 guard 不用写第二遍。 */
+    /* **同一个 view id** 扛三个页面，靠 `ASSET_CTX` 分流：
+       `#/assets` 列表 / `#/assets/settings` 资产管理设置 / `#/assets/<id>` 详情。
+       复用同一个 view id 是为了让侧栏高亮 / 面包屑 / 模块 guard 都不用写第二遍。 */
     load: async () => {
           /* 两个模块的懒加载器都在这里首次用到，因此这个视图的模块图
              （assets.js + asset-detail.js）在进入本页时才被拉下来。 */
@@ -438,23 +440,19 @@ export const VIEW_RENDERERS = {
 
              顺带说明为什么不能在 guard 里判：`fallback: 'assets'` 就是它自己，
              判失败后回退到的还是同一个渲染器，guard 不会被再检查一次。 */
+          /* 子页 `#/assets/settings`（分类管理 + 资产回收站）要的是另一份数据，
+             提前返回，不走下面「详情」那一套。 */
+          if (ASSET_CTX.sub === ASSET_SUB_SETTINGS) {
+            await (await loadAssetAdmin()).loadAssetAdminData();
+            return;
+          }
+
           if (ASSET_CTX.assetId && !A.assetById(ASSET_CTX.assetId)) {
-            /* 纠回列表时**顺手把标签复位**：`ASSETS_TAB` 是模块级状态、粘着的。
-              不复位的话，用户停在回收站标签时点进某件资产（或在这里被纠回），
-              回到 `#/assets` 看到的仍是回收站 —— 列表是空的，像「资产全没了」。
-              （这里能安全地复位，正是因为 lazy() 与静态 import 共享同一模块实例。）*/
-            A.setAssetsTab('items');
             setASSET_CTX({ assetId: '' });
             syncRoute(true);
             toast('该资产已被删除，或现在在回收站里', 'error');
           }
 
-          /* 回收站是**独立**的数据源（`/api/assets/trash`），不进 `/api/assets` 快照 ——
-             所以切到那个 tab 时必须单独拉。失败时保持上一次的值为空，不挡页面。 */
-          if (A.currentAssetsTab() === 'trash') {
-            setASSET_TRASH(await API.assetTrash({}).catch(() => ({ items: [], total: 0 })));
-            return;
-          }
           if (ASSET_CTX.assetId) {
             await (await loadAssetDetail()).loadAssetDetail(ASSET_CTX.assetId);
           }
@@ -462,9 +460,12 @@ export const VIEW_RENDERERS = {
         /* ⚠️ 必须是**函数**而不是 `cond ? A : B`：对象字面量在模块加载时就求值了，
            那时 `ASSET_CTX.assetId` 还是空的 —— 于是 detail 分支永远进不去，
            点卡片只会「URL 变了、页面还是列表」（实测踩过）。 */
-        render: async (v) => (ASSET_CTX.assetId
-          ? (await loadAssetDetail()).renderAssetDetail(v)
-          : (await loadAssets()).renderAssets(v)),
+        render: async (v) => {
+          if (ASSET_CTX.sub === ASSET_SUB_SETTINGS) return (await loadAssetAdmin()).renderAssetSettings(v);
+          return ASSET_CTX.assetId
+            ? (await loadAssetDetail()).renderAssetDetail(v)
+            : (await loadAssets()).renderAssets(v);
+        },
       },
       ai_panel: {
         guard: () => moduleEnabled('ai_panel'),

@@ -1079,6 +1079,58 @@ class AssetItemIn(CamelModel):
     albums: list[AssetAlbumIn] = Field(default_factory=list, max_length=30)
 
 
+class AssetLinkRuleCondition(CamelModel):
+    """一条**条件行**：主体 · 操作符 · 值。
+
+    · ``field``：``tag`` 标签 / ``title`` 标题 / ``category`` 分类 / ``party`` 交易对象
+      —— ``title`` 是**界面上那行标题**的口径：有交易对象就用交易对象名，
+      没有就用分类名（与前端 ``ui/tx-common.js::txTitle`` 同款定义）。
+    · ``op``：``contains`` 包含 / ``eq`` 等于 / ``ne`` 不等于 / ``not_contains`` 不包含
+    · ``value``：**只有一个值**。要「同时含 A 和 B」就写两行 —— 行内塞多值会让
+      「同时满足 / 满足一条」失去意义（分不清「A 或 B」到底要不要跟别的条件一起 AND）。
+    """
+
+    field: Literal["tag", "title", "category", "party"]
+    op: Literal["contains", "eq", "ne", "not_contains"]
+    value: str = Field(default="", max_length=60)
+
+
+class AssetLinkRuleIn(CamelModel):
+    """流水关联规则（挂在某件资产下，见 ``modules/assets/services/rules.py``）。
+
+    一条规则 = **多行条件** + 一个**组合逻辑**（``logic``）：
+
+    · ``all`` **同时满足**（AND，默认）—— 行的顺序无关，空条件表示不限
+    · ``any`` **满足一条**（OR）
+
+    🚨 **至少要有一个条件** —— 服务层校验，一个都没有就是 400。理由不是洁癖：
+    那种规则会把**全部流水**关联到这件资产上，用户点一下保存就等于把账本灌进资产页。
+
+    旧格式（``tagIds`` / ``category`` / ``keyword`` 三个固定列）**不再接受**：
+    唯一消费方是前端规则弹窗，已随本契约一起改。库里的旧数据仍读得出来 ——
+    出参会把它们翻译成 ``conditions``（见 ``services/serializers.py``）。
+    """
+
+    conditions: list[AssetLinkRuleCondition] = Field(default_factory=list, max_length=10)
+    logic: Literal["all", "any"] = "all"
+    enabled: bool = True
+    sort: int = 0
+
+
+class AssetLinkRulePatch(PatchModel):
+    """改规则。**PATCH 语义**：省略的字段保持原样（``exclude_unset``）。
+
+    ⚠️ 条件是**整体替换**（前端一次发全量条件行），没有「只改第 2 行」这种粒度 ——
+    为了让「至少要有一个条件」这条校验有个明确的判点：改完之后 ``conditions``
+    为空就是 400，不必去拼「保留第几行」的逻辑。
+    """
+
+    conditions: list[AssetLinkRuleCondition] | None = Field(default=None, max_length=10)
+    logic: Literal["all", "any"] | None = None
+    enabled: bool | None = None
+    sort: int | None = None
+
+
 class AssetItemPatch(PatchModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     category_id: str | None = Field(default=None, min_length=1, max_length=32)
@@ -1091,3 +1143,9 @@ class AssetItemPatch(PatchModel):
     #: 自定义字段。传 ``{}`` = 清空全部（PATCH 的「我要把它去掉」语义）；
     #: **省略不传** = 保持原样不动 —— 与本模型其余字段同一套语义。
     custom_fields: dict[str, str] | None = Field(default=None, max_length=40)
+    #: 封面附件 id（列表卡片只画这一张）。传 ``null`` / 空串 = 取消封面。
+    #: ⚠️ 服务层会校验这条附件**确实属于本资产**（`items._resolve_cover_id`），
+    #: 否则拿别人的附件 id 就能把它当封面读出来。
+    #:
+    #: 🚨 只在 PATCH 上：新建资产时它还没有任何附件，没有可当封面的东西。
+    cover_attachment_id: str | None = Field(default=None, max_length=32)

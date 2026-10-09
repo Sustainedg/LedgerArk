@@ -16,30 +16,32 @@ import { handleError, toast } from '../core/notify.js';
 import { closeModal } from '../core/modal.js';
 import { requestRender } from '../core/render-hook.js';
 import { navTo } from '../core/router.js';
-import { ASSETS_FILTER, refreshAssets, refreshAssetsTab, setAssetsTab } from '../views/assets.js';
-import { loadAssetDetail } from '../views/asset-detail.js';
+import { ASSETS_FILTER, refreshAssets, toggleAssetFilters, toggleAssetGroup } from '../views/assets.js';
+import { refreshAssetAdmin } from '../views/assets-admin.js';
+import { loadAssetDetail, refreshAssetDetail } from '../views/asset-detail.js';
+import { openTxDetail } from '../views/tx-detail.js';
 import { openTxPicker } from '../views/tx-picker.js';
 import { openAssetCategoryForm, openAssetItemForm } from '../forms/assets.js';
+import { openAssetRules } from '../forms/asset-rule.js';
 
 export function buildAssetsActions({ id, act, guard }) {
   return {
-    /* ---------- 标签页切换 ---------- */
-    'assets-tab-items': async () => { setAssetsTab('items'); requestRender(); },
-    'assets-tab-categories': async () => { setAssetsTab('categories'); requestRender(); },
-
-    /* ---------- 筛选 ---------- */
-    'assets-filter-category': async () => {
-      // 再点一次已选中的分类 = 取消该筛选（药丸上的「全部」是同类操作的显式入口）
-      ASSETS_FILTER.categoryId = ASSETS_FILTER.categoryId === id ? '' : (id || '');
-      return refreshAssets();
-    },
+    /* ---------- 筛选 ----------
+       ⚠️ 2026-10-09 起**没有「按分类筛选」**了：分类改成在资产页上**分组显示**
+       （`views/assets.js::groupItems`），所以 `assets-filter-category` 与
+       `ASSETS_FILTER.categoryId` 一起退役。留下的两个筛选回答的是
+       「哪几件我要找」，而分类已经用分组表达过了。 */
+    /* 筛选条的展开 / 收起：**只重画筛选条**（`toggleAssetFilters` 内部做），
+       不重取数据 —— 折叠状态与列表内容无关。 */
+    'assets-toggle-filters': async () => toggleAssetFilters(),
+    /* 分组标题的展开 / 收起（`data-id` = 分类 id，空串 = 未分类组）。 */
+    'assets-toggle-group': async () => toggleAssetGroup(id),
     'assets-search': async () => {
       const box = $('#assets-search');
       ASSETS_FILTER.keyword = box ? box.value.trim() : '';
       return refreshAssets();
     },
     'assets-reset': async () => {
-      ASSETS_FILTER.categoryId = '';
       ASSETS_FILTER.status = '';
       ASSETS_FILTER.keyword = '';
       return refreshAssets();
@@ -57,6 +59,24 @@ export function buildAssetsActions({ id, act, guard }) {
       const tab = (act && act.dataset.tab) === 'tx' ? 'tx' : 'attachments';
       await navTo('assets', { assetTab: tab });
     },
+    /* 点关联流水的那一行 → 弹出这笔流水的**详情**（`views/tx-detail.js`）。
+       `id` 取的是行上的 `data-id`，也就是**流水 id**（不是关联行 id）。
+       详情弹窗上有「编辑这笔流水」按钮，点开就是同一个 `openTxForm`；
+       编辑 / 删除成功之后回调 `refreshAssetDetail()` —— 这一页的流水是独立
+       拉的一份快照，账本的 `reload()` 不会顺带更新它。 */
+    'asset-tx-detail': async () => {
+      if (!id) return;
+      openTxDetail(id, { onSaved: refreshAssetDetail });
+    },
+
+    /* 关联规则：条件（标签 / 分类 / 关键词）命中的流水**自动关联**。
+       `onApplied` 交给资产详情页 —— 规则跑完必然要重取那件资产的关联列表，
+       否则页面上还是规则生效前那几行。 */
+    'asset-link-rules': async () => {
+      if (!id) return;
+      await openAssetRules(id, { onApplied: refreshAssetDetail });
+    },
+
     /* 关联流水：弹窗里勾选 → 一次 POST。幂等，所以重复点不会插重复行。 */
     'asset-link-tx': async () => {
       /* 把「已关联的」传进去：弹窗里标记出来。已关联的再勾一次会被后端幂等
@@ -85,15 +105,13 @@ export function buildAssetsActions({ id, act, guard }) {
       } catch (err) { handleError(err); }
     },
 
-    /* 返回列表。**不复用通用 `data-nav`** —— 那样标签不会被复位：
-       用户停在「回收站」时点进某件资产，返回后看到的仍是回收站（空的），
-       像「我的资产全没了」。 */
+    /* 返回列表。详情页与「资产管理设置」子页都用它。 */
     'asset-back-to-list': async () => {
-      setAssetsTab('items');
-      /* ⚠️ 必须显式传 `asset: { assetId: '' }`：不传的话 `navTo` 不会碰
-         ASSET_CTX，地址栏变成了 `#/assets` 但页面仍然按详情页渲染
-         （`render` 判的是 ASSET_CTX，不是 hash）。 */
-      return navTo('assets', { asset: { assetId: '' } });
+      /* ⚠️ 必须显式传 `asset: { assetId: '', sub: '' }`：不传的话 `navTo` 不会碰
+         ASSET_CTX，地址栏变成了 `#/assets` 但页面仍然按详情页 / 设置子页渲染
+         （`render` 判的是 ASSET_CTX，不是 hash）。
+         `sub: ''` 一并清掉 —— 否则从 `#/assets/settings` 返回后仍是设置页。 */
+      return navTo('assets', { asset: { assetId: '', sub: '' } });
     },
 
     /* ---------- 资产 ---------- */
@@ -107,22 +125,16 @@ export function buildAssetsActions({ id, act, guard }) {
         toast('已删除', 'success');
       });
     },
-    /* ---------- 回收站 ---------- */
-    /* ⚠️ 必须走 `requestRender()`（整页重绘）而不是只 `paintContent()`：
-       外壳里的「新增资产」按钮、KPI 卡片都随 tab 变 —— 只重画内容区的话，
-       切到回收站后页头还留着「新增资产」，像是漏了没删。
-       registry 的 load 会按 `currentAssetsTab()` 自己去拉回收站数据。 */
-    'assets-tab-trash': async () => {
-      setAssetsTab('trash');
-      return requestRender();
-    },
+    /* ---------- 回收站（在设置页的「资产管理」标签里操作）----------
+       ⚠️ 收尾一律走 `refreshAssetAdmin()`，**不是** `refreshAssets()`：
+       后者只重画资产页的 `#assets-content`，而设置页里根本没有那个锚点 ——
+       用户点了「恢复」，界面上那行还在，看着像没生效。 */
     /* 恢复：附件分组与关联的流水**原地未动**，所以这里只需把 deleted_at 清空
        —— 恢复回来的一定是完整的，不需要级联处理任何东西。 */
     'asset-trash-restore': async () => {
       return guard(async () => {
         const r = await API.restoreAssetItems([id]);
-        await refreshAssets();
-        await refreshAssetsTab();
+        await refreshAssetAdmin();
         toast(`已恢复 ${r.restored} 件`, 'success');
       });
     },
@@ -130,7 +142,7 @@ export function buildAssetsActions({ id, act, guard }) {
       if (!confirm('彻底删除这件资产？\n\n删除后**无法找回**，它的附件分组与关联流水会一并消失。\n（云盘里的文件仍会保留，清理走单独的任务。）')) return;
       return guard(async () => {
         const r = await API.purgeAssetItems({ ids: [id] });
-        await refreshAssetsTab();
+        await refreshAssetAdmin();
         toast('已彻底删除', 'success');
         return r;
       });
@@ -141,7 +153,7 @@ export function buildAssetsActions({ id, act, guard }) {
       if (!confirm(`将清空回收站，彻底删除全部 ${n} 件资产，删除后**无法找回**。\n\n确定继续？`)) return;
       return guard(async () => {
         const r = await API.purgeAssetItems({ all: true });
-        await refreshAssetsTab();
+        await refreshAssetAdmin();
         toast(`回收站已清空（${r.purged} 件）`, 'success');
       });
     },
@@ -156,7 +168,7 @@ export function buildAssetsActions({ id, act, guard }) {
         // 删分类只能从分类卡片上发起，此时可能开着它的编辑弹窗（同一张卡的两个按钮）
         // —— 关掉，否则那个弹窗里的「保存」会打到一个已经删掉的 id 上。
         closeModal();
-        await refreshAssets();
+        await refreshAssetAdmin();     // 分类只在设置页里管理
         toast('已删除', 'success');
       });
     },

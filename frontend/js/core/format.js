@@ -17,6 +17,19 @@ export const fmtMD = d => {
   if (isNaN(x)) return d;
   return `${x.getMonth() + 1}月${x.getDate()}日`;
 };
+
+/**
+ * 月份标题：`2026-09` 或 `2026-09-13` → `2026 年 9 月`。
+ * 目前用在资产详情页「关联流水」的按月折叠组标题上。
+ *
+ * ⚠️ **纯字符串切分，不走 `new Date()`**：折叠分组键就是日期的前 7 位，
+ *    用 `new Date('2026-09')` 会按 UTC 解析，在东八区偏成 8 月 —— 月份标题会莫
+ *    名其妙地少一个月。（`fmtDate` 传进来的是完整日期所以没事，这里两个形态都要接。）
+ */
+export const fmtYM = d => {
+  const m = /^(\d{4})-(\d{2})/.exec(String(d || ''));
+  return m ? `${m[1]} 年 ${Number(m[2])} 月` : String(d || '');
+};
 /** 日期+时间（回收站要显示「删除于 2026-09-14 12:30」）。 */
 
 export const fmtDateTime = d => {

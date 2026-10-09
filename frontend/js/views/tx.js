@@ -191,15 +191,16 @@ export function paintTxSummary() {
 export function paintTxList() {
   const list = $('#tx-list');
   if (!list || !TXPAGE) return;
-  PAGE_IDS.tx = TXPAGE.items.map(t => t.id);
+  const items = TXPAGE.items || [];
+  PAGE_IDS.tx = items.map(t => t.id);
 
-  if (!TXPAGE.items.length) {
+  if (!items.length) {
     PAGE_IDS.tx = [];
     list.innerHTML = '<div class="empty" style="border:0;background:transparent">没有匹配的交易</div>';
     return;
   }
   let h = selBarHTML('tx', `全选本页（${PAGE_IDS.tx.length}）`);
-  h += '<div class="list-card">' + TXPAGE.items.map(t => txRow(t, { selectable: true })).join('') + '</div>';
+  h += '<div class="list-card">' + items.map(t => txRow(t, { selectable: true })).join('') + '</div>';
   if (TXPAGE.pages > 1) {
     h += `<div class="between" style="padding:10px;border-top:1px solid var(--border)">
       <span class="muted small">第 ${TXPAGE.page + 1} / ${TXPAGE.pages} 页 · 共 ${TXPAGE.total} 笔</span>

@@ -26,7 +26,7 @@
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
 | `migrations.py` | `upgrade_to_head()`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章） |
-| `models.py` | **30 张业务表** + 5 张关联表（合计 `Base.metadata` 33 张） | ORM 模型 |
+| `models.py` | **31 张业务表** + 5 张关联表（合计 `Base.metadata` 34 张） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
 | `__init__.py` | — | 层说明 |
 
@@ -68,7 +68,8 @@
 | `asset_categories` | `AssetCategory` | 资产分类（房产 / 汽车 / 数码…，**用户可自建**，故是真表而非枚举）：`name`（同用户下唯一，重名 400）、`icon`、`color`、`sort`。**与 `instrument_kinds` 同一个思路** —— 把「可增删的目录」从代码里的 `Literal` 挪进表里 |
 | `asset_items` | `AssetItem` | 家当登记：`name`、**`category_id`（单值外键 → `asset_categories`，一件资产只属于一个分类）**、`status`（`in_use` 在用 / `idle` 闲置 / **`disposed` 已处置** —— 与衣柜的 `retired` 刻意不同：衣柜是「淘汰」，资产是「卖掉/报废」）、`acquired_at`、`price_minor`（**购入价，最小单位整数 —— 只记录，不生成任何流水**）、`location`、`identifier`、`note`；`deleted_at`（**软删除**）。🚨 **与账本完全脱钩、不是账务资产**：不参与余额 / 净资产 / 试算平衡。照片走 `attachments`（`ref_type='assets'`）|
 | `asset_albums` | `AssetAlbum` | 资产下的**自定义附件类型**（合同 / 发票 / 保单…，每件资产各建一套，故同名只在**同一资产内**冲突）：`asset_id`、`name`、`icon`、`sort`。⚠️ `asset_id` **不建外键**（资产是软删的，建约束会在删资产时撞 FK） |
-| `asset_tx_links` | `AssetTxLink` | 资产 ↔ 流水的**手动关联**：`asset_id` + `tx_id` + `note`，**只有两个 id，不存任何流水字段**（金额实时读，改流水关联不会过期）。🚨 这是模块**唯一**读 `transactions` 的地方（**只读**，从不写账本表）；`uq_asset_tx_links(user_id, asset_id, tx_id)` 保证不重复关联 |
+| `asset_tx_links` | `AssetTxLink` | 资产 ↔ 流水的**手动关联**：`asset_id` + `tx_id` + `note` + `excluded`，**只有两个 id，不存任何流水字段**（金额实时读，改流水关联不会过期）。🚨 这是模块**唯一**读 `transactions` 的地方（**只读**，从不写账本表）；`uq_asset_tx_links(user_id, asset_id, tx_id)` 保证不重复关联。`excluded=True` 是**墓碑行**（用户手动解除过），规则应用时见到它就跳过 —— 见 `asset_link_rules` |
+| `asset_link_rules` | `AssetLinkRule` | **流水关联规则**：`asset_id` + `tag_ids`（JSON 数组，须**全部包含**）+ `category` + `keyword` + `enabled`。条件命中的流水会**自动关联**到这件资产。**只增不减**（靠 `asset_tx_links.excluded` 记住用户解除过哪些）；至少要有一个条件，否则会把全部流水关联进来（服务层 400） |
 | `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` / `wardrobe_item_tags` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护；`wardrobe_item_tags` 随电子衣柜模块落地（衣物 ↔ 季节标签，**与账本标签无关**）。⚠️ **资产管理不走关联表** —— `asset_items.category_id` 是单值外键（一件资产只属于一个分类），这是它与衣柜唯一的形状差异 |
 
 ---
@@ -181,7 +182,7 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 | 需求 | 改哪里 |
 | --- | --- |
-| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 33 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
+| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 34 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
 | 给已有表加字段 | `models.py` 加列 → **写 Alembic 迁移**。`ADD COLUMN` 不带默认值 ⇒ 老库补出来是 `NULL`，**有语义默认值的新列必须在迁移里配回填**（先例：`instrument_kinds.unit`，由 `seed.seed_instrument_kinds` 只认 `NULL` 回填 —— 认空串会把用户手动清掉的单位又塞回去）。删列 / 改列名同样交给 Alembic（`op.drop_column` / `op.alter_column`），别再手工重建库 |
 | **放宽已有列的宽度** | `models.py` 改列宽 → 写迁移 `op.alter_column(..., type_=...)`。⚠️ **只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`，迁移脚本里按它分支。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/架构/后端架构.md` 场景 E） |

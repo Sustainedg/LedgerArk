@@ -125,6 +125,23 @@ export const RECON_SEL = new Set();
 export const PAGE_IDS = { tx: [], trash: [], recon: [] };
 
 /**
+ * 资产详情页「关联流水」标签的两个**视图状态**（2026-10-09）。
+ *
+ * ⚠️ 为什么放 store 而不是 `views/asset-detail.js` 的模块级变量：
+ *    「解除关联 / 关联新流水 / 切 tab」之后走的是 `loadAssetDetail()` +
+ *    `requestRender()` **整页重绘**，模块级变量会被重新初始化 —— 用户刚输到
+ *    一半的搜索词、刚展开的那个月会当场消失。
+ *    两者都是**就地 mutate** 的对象 / 容器，按本文件规矩不需要 setter（同 `TX_SEL`）。
+ */
+
+/** 关联流水列表的搜索词。**纯前端过滤**：数据已经整份在 `ASSET_DETAIL` 里了。 */
+export const ASSET_TX_SEARCH = { q: '' };
+/** 按月折叠：**展开**的月份键（`YYYY-MM`；缺失流水的那些归到 `MISSING` 组），空 = 全折叠。 */
+export const ASSET_MONTH_OPEN = new Set();
+/** 「流水已删除」那几行没有日期，单独成组时用的分组键。 */
+export const ASSET_MONTH_MISSING = 'deleted';
+
+/**
  * 对账页的上下文：看哪个账户、锚在哪个日期（后端据此推算周期）。
  * `on` 为空表示「本期」——不用前端自己算周期，翻期也由后端回的锚点驱动。
  */
@@ -139,9 +156,17 @@ export let RECON_CTX = { accountId: '', on: '' };
 
 export let ACCOUNT_CTX = { accountId: '' };
 
-/** 资产详情的路由上下文：当前在看哪一件（`#/assets/<assetId>`）。
+/** 资产视图的路由上下文。`#/assets/<seg>` 的第二段有两种含义，靠这两个键区分：
+ *  · `assetId` —— 在看哪一件资产（`#/assets/as_xxx`）
+ *  · `sub`     —— 站在哪个**子页**上：`''` = 列表 / `'settings'` = 资产管理设置
+ *                （`#/assets/settings`，分类管理与资产回收站在那儿）
+ *  ⚠️ `sub` 不能省成「把 settings 当 assetId 传」：那样它会被当成一件资产去查，
+ *  查不到就命中 registry 那条「该资产已被删除」的兜底，弹一个莫名其妙的 toast。
  *  与 `ACCOUNT_CTX` 同一套做法 —— 路径参数解码进这里，视图渲染时现取。 */
-export let ASSET_CTX = { assetId: '' };
+export let ASSET_CTX = { assetId: '', sub: '' };
+/** `ASSET_CTX.sub` 的唯一取值（此刻只有这一个子页）—— 路由与视图共用同一份字面量，
+ *  别在两处各写一遍 `'settings'`（改一处漏一处，表现是「点进去落在列表上」）。 */
+export const ASSET_SUB_SETTINGS = 'settings';
 /** 资产详情页的当前标签：attachments（附件）/ tx（关联流水）。 */
 export let ASSET_DETAIL_TAB = 'attachments';
 /** 详情页数据（`{ item, albums, links }`），单独一个可变全局。 */
@@ -162,6 +187,20 @@ export const accById = id => DB.accounts.find(a => a.id === id);
 export const tagById = id => DB.tags.find(t => t.id === id);
 
 export const partyById = id => DB.parties.find(p => p.id === id);
+
+/** 资产状态的中文名（「在用 / 闲置 / 已处置」）。
+ *
+ *  字典由 `GET /api/assets` 的 `statuses` 下发（后端 `domain/catalog.py` 是唯一真相）。
+ *  认不出的值**原样返回 id** —— 界面上显示 `in_use` 很难看，但比显示空白好：
+ *  空白会让人以为「这件资产没有状态」。
+ *  列表卡片、详情页头部、表单下拉三处都用它，别各写一份（改字典时只改一处）。
+ */
+export const assetStatusLabel = v => ((ASSETS.statuses || []).find(s => s.value === v) || {}).label || v || '';
+
+/** 状态徽标的配色（`badge` 的修饰类）。
+ *  `disposed`（已处置）刻意用**默认灰** —— 它是「退场」，给个彩色反而像是还在用。
+ *  与 `assetStatusLabel` 成对：列表卡片和详情页头部都用这一份，别各写一份。 */
+export const ASSET_STATUS_CLASS = { in_use: 'info', idle: 'warn', disposed: '' };
 
 export const groupById = id => DB.groups.find(g => g.id === id);
 

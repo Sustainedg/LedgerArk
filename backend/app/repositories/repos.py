@@ -8,13 +8,14 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Sequence
 
-from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy import and_, case, delete, false, func, or_, select, update
 
 from ..domain.catalog import HOLDING_FLAG
 from ..db.models import (
     Account,
     AccountGroup,
     AssetAlbum,
+    AssetLinkRule,
     AssetTxLink,
     AssetCategory,
     AssetItem,
@@ -442,6 +443,118 @@ class TransactionRepository(TaggedRepository):
             )
             filters.append(Transaction.id.in_(sub))
         return filters
+
+    # ------------------------------------------------------------------
+    # 关联规则的条件行（见 ``modules/assets/services/rules.py``）
+    # ------------------------------------------------------------------
+    #: 条件行里的三个「文本主体」→ 一个能拿来比较的文本表达式。
+    #: 标签不走这里：一笔流水有多个标签，没有单一值可比，走 ``EXISTS`` 子查询。
+    @staticmethod
+    def rule_value_expr(field: str):
+        """条件行里某个主体的**文本表达式**（``party`` 交易对象 / ``category`` 分类 /
+        ``title`` 标题）。
+
+        · ``title`` = 交易对象名（有则用）否则**分类名** —— 与前端
+          ``ui/tx-common.js::txTitle()`` 同一个定义，否则「界面上显示的那行字」
+          和「规则匹配的那行字」会是两个东西，用户根本没法预测规则命中什么。
+        · ⚠️ 一律 ``coalesce(..., '')`` 兜成空串：「不等于 / 不包含」要能把
+          **没有交易对象 / 没有分类**的流水算成命中（它们确实不是那个对象），
+          而 SQL 的三值逻辑会让 NULL 参与的比较整体变成 NULL —— 那些行会被静默
+          漏掉，用户看到的现象是「规则没生效」。
+        """
+        if field == "party":
+            sub = (
+                select(Party.name)
+                .where(Party.id == Transaction.party_id)
+                .correlate(Transaction)
+                .scalar_subquery()
+            )
+            return func.coalesce(sub, "")
+        if field == "category":
+            sub = (
+                select(Account.name)
+                .where(Account.id == Transaction.category)
+                .correlate(Transaction)
+                .scalar_subquery()
+            )
+            return func.coalesce(sub, "")
+        party_name = (
+            select(Party.name)
+            .where(Party.id == Transaction.party_id)
+            .correlate(Transaction)
+            .scalar_subquery()
+        )
+        cat_name = (
+            select(Account.name)
+            .where(Account.id == Transaction.category)
+            .correlate(Transaction)
+            .scalar_subquery()
+        )
+        return func.coalesce(party_name, cat_name, "")
+
+    def rule_condition_filters(self, conditions: Sequence[Any], logic: str = "all") -> list[Any]:
+        """把规则的条件行翻译成过滤表达式列表（``all`` = AND / ``any`` = OR）。
+
+        与 ``build_filters`` 的分工：那条路服务「流水页搜索 / 批量操作」，参数是
+        固定的一组扁平字段；这条路服务「关联规则」，参数是「主体 · 操作符 · 值」
+        的行列表 —— 四个操作符在 SQL 上是四种写法，所以收在 repository 里，
+        规则服务层不必碰查询（``repos`` 之外不写 SQL）。
+
+        ⚠️ 条件是**空**的时候返回 ``[false()]`` 而不是 ``[]``：调用方拿到空 filters
+        就等于「没有 WHERE」= **命中全表**。一条条件是空的规则把全部流水关联到
+        资产上是事故，这里兜住，服务层的校验是第二道。
+        """
+        exprs = [e for e in (self._rule_condition_expr(c) for c in (conditions or [])) if e is not None]
+        if not exprs:
+            return [false()]
+        return [or_(*exprs)] if logic == "any" else [and_(*exprs)]
+
+    @staticmethod
+    def _rule_condition_expr(cond: Any):
+        """一行条件 → SQLAlchemy 表达式；主体 / 值不合法时返回 ``None``（调用方丢弃）。"""
+        if not isinstance(cond, dict):
+            return None
+        field = str(cond.get("field") or "")
+        op = str(cond.get("op") or "contains")
+        value = str(cond.get("value") or "").strip()
+        if not value:
+            return None
+        low = value.lower()
+
+        # 标签：EXISTS(transaction_tags) —— 含 / 不含
+        if field == "tag":
+            sub = (
+                select(transaction_tags.c.transaction_id)
+                .where(transaction_tags.c.tag_id == value)
+                .distinct()
+            )
+            hit = Transaction.id.in_(sub)
+            return ~hit if op in ("ne", "not_contains") else hit
+
+        # 分类：界面「等于」选的是**科目 id**，手输的是**名字** —— 两种都翻成 id 集合。
+        # （分类名不是唯一键，同名科目可能有多个，所以按名字比的是集合。）
+        if field == "category":
+            col = func.coalesce(Transaction.category, "")
+            if op in ("eq", "ne"):
+                ids = select(Account.id).where(or_(Account.id == value, func.lower(Account.name) == low))
+                hit = col.in_(ids)
+                return ~hit if op == "ne" else hit
+            ids = select(Account.id).where(func.lower(Account.name).like(f"%{low}%"))
+            hit = col.in_(ids)
+            return ~hit if op == "not_contains" else hit
+
+        if field not in ("title", "party"):
+            return None
+
+        expr = func.lower(TransactionRepository.rule_value_expr(field))
+        if op == "eq":
+            return expr == low
+        if op == "ne":
+            # ⚠️ coalesce 兜过空串，所以「没有交易对象」的行在这里算**命中**
+            return expr != low
+        if op == "not_contains":
+            return ~expr.like(f"%{low}%")
+        return expr.like(f"%{low}%")
 
     def query(
         self,
@@ -1417,7 +1530,12 @@ class AssetAlbumRepository(BaseRepository):
 # ------------------------------------------------------------------
 
 class AssetTxLinkRepository(BaseRepository):
-    """资产 ↔ 流水 关联仓储。**硬删**（解除关联就是删一行，没��软删的必要）。
+    """资产 ↔ 流水 关联仓储。
+
+    🔄 2026-10-09 起解除关联**不再是硬删**：改成给 ``excluded`` 打标记（软删），
+       因为「关联规则」会自动补关联 —— 用户手动解除的流水若被规则反复加回来，
+       那个「解除」按钮就变成了摆设。墓碑行还有个副作用是好的：唯一索引
+       ``uq_asset_tx_links`` 因此能继续占位，规则不会重复插入。
 
     作用域是「当前用户 + 某一件资产」。表里只有两个 id，不存任何流水字段 ——
     金额 / 分类 / 备注一律实时从 ``transactions`` 读，所以流水改了这里不会过期。
@@ -1426,40 +1544,88 @@ class AssetTxLinkRepository(BaseRepository):
     model = AssetTxLink
     default_order = "created_at"
 
-    def list_by_asset(self, asset_id: str) -> list[AssetTxLink]:
-        """列某件资产的全部关联（当前作用域内）。"""
+    def list_by_asset(self, asset_id: str, *, include_excluded: bool = False) -> list[AssetTxLink]:
+        """列某件资产的全部关联（当前作用域内）。**默认不含墓碑行**。"""
         if not asset_id:
             return []
         # 排序走 `default_order`（created_at），**不要**传 order_by="created_at" ——
         # 那个参数收的是「列对象列表」，传字符串会被 list() 逐字符拆成 ['c','r',...]
         # 再被当成列名，SQLAlchemy 抛 KeyError: 'c'。
-        return self.list(filters=[AssetTxLink.asset_id == asset_id])
+        filters = [AssetTxLink.asset_id == asset_id]
+        if not include_excluded:
+            filters.append(AssetTxLink.excluded.is_(False))
+        return self.list(filters=filters)
 
     def list_by_assets(self, asset_ids: Sequence[str]) -> dict[str, list[AssetTxLink]]:
         """批量取多件资产的关联，返回 ``{asset_id: [链接…]}``（列表页用）。
 
         一次查询而不是每件资产一次 —— 列表页有几十件资产，N+1 会很难看。
+        ⚠️ 同样**不含墓碑行**：卡片上的「🔗 流水 N」要跟详情页里数得出来的行数一致。
         """
         clean = [i for i in dict.fromkeys(asset_ids or []) if i]
         if not clean:
             return {}
         out: dict[str, list[AssetTxLink]] = {}
-        for row in self.list(filters=[AssetTxLink.asset_id.in_(clean)]):
+        for row in self.list(filters=[
+            AssetTxLink.asset_id.in_(clean), AssetTxLink.excluded.is_(False)
+        ]):
             out.setdefault(row.asset_id, []).append(row)
         return out
 
-    def delete_for_asset(self, asset_id: str, link_ids: Sequence[str]) -> int:
-        """按 id 批量删关联行，返回删掉几条。
+    def tx_ids_for_asset(self, asset_id: str) -> set[str]:
+        """该资产**已有记录**的全部流水 id —— **含墓碑行**。
 
-        带上 ``asset_id`` 一起过滤：光按 id 删的话，传别的资产的 link id 也能删掉
+        规则应用时靠它判「这笔要不要插」：墓碑也算「已有」，插进去只会撞唯一索引。
+        """
+        if not asset_id:
+            return set()
+        return {row.tx_id for row in self.list_by_asset(asset_id, include_excluded=True)}
+
+    def exclude_for_asset(self, asset_id: str, link_ids: Sequence[str]) -> int:
+        """按 id 批量标记「已排除」（= 用户手动解除），返回改了几行。
+
+        带上 ``asset_id`` 一起过滤：光按 id 改的话，传别的资产的 link id 也能改
         （虽然同属一个用户，但那是另一件资产的关联关系，不该由这个端点动）。
         """
         clean = [i for i in dict.fromkeys(link_ids or []) if i]
         if not clean or not asset_id:
             return 0
-        return self.delete_where(
-            AssetTxLink.asset_id == asset_id, AssetTxLink.id.in_(clean)
-        )
+        rows = self.list(filters=[
+            AssetTxLink.asset_id == asset_id, AssetTxLink.id.in_(clean),
+            AssetTxLink.excluded.is_(False),
+        ])
+        # 逐行走 `update()`（而不是 UPDATE ... WHERE）：这样会经过 before_update /
+        # after_write 两个钩子并各自 flush —— 与其余仓储的写路径保持同一条路。
+        for row in rows:
+            self.update(row, {"excluded": True})
+        return len(rows)
+
+    def revive_for_asset(self, asset_id: str, tx_ids: Sequence[str]) -> int:
+        """把墓碑行**复活**（用户重新手动关联同一笔时），返回改了几行。"""
+        clean = [i for i in dict.fromkeys(tx_ids or []) if i]
+        if not clean or not asset_id:
+            return 0
+        rows = self.list(filters=[
+            AssetTxLink.asset_id == asset_id, AssetTxLink.tx_id.in_(clean),
+            AssetTxLink.excluded.is_(True),
+        ])
+        for row in rows:
+            self.update(row, {"excluded": False})
+        return len(rows)
+
+
+class AssetLinkRuleRepository(BaseRepository):
+    """流水关联规则仓储。作用域是「当前用户 + 某一件资产」。"""
+
+    model = AssetLinkRule
+    default_order = "sort"
+
+    def list_by_asset(self, asset_id: str) -> list[AssetLinkRule]:
+        """列某件资产的全部规则（启用的与停用的都要，界面要能看见并改回来）。"""
+        if not asset_id:
+            return []
+        return self.list(filters=[AssetLinkRule.asset_id == asset_id])
+
 
 class Repositories:
     """把全部仓储打包，方便按依赖注入传递。"""
@@ -1493,6 +1659,7 @@ class Repositories:
         self.asset_categories = AssetCategoryRepository(session, database, user_id, ledger_id)
         self.asset_albums = AssetAlbumRepository(session, database, user_id, ledger_id)
         self.asset_tx_links = AssetTxLinkRepository(session, database, user_id, ledger_id)
+        self.asset_link_rules = AssetLinkRuleRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
 
@@ -1524,6 +1691,8 @@ __all__ = [
     "WardrobeTagRepository",
     "AssetItemRepository",
     "AssetCategoryRepository",
+    "AssetTxLinkRepository",
+    "AssetLinkRuleRepository",
     "LedgerRepository",
     "LedgerMemberRepository",
 ]

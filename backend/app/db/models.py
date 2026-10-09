@@ -1307,6 +1307,21 @@ class AssetItem(TimestampMixin, Base):
     #: 不让一行脏数据把整个列表页打挂）；**写入**：服务层 ``_normalize_fields``
     #: 会去掉空值与超长项，避免前端传进来一堆空键把这一列撑成垃圾。
     custom_fields: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: **封面**：`attachments.id`（`ref_type="asset"` 且属于本资产的那一条）。
+    #:
+    #: 为什么是资产上的一列、而不是附件上的 `is_cover` 布尔：封面是**每件资产唯一**
+    #: 的一个位置，放在资产这一侧天然只有一行，「两行同时是封面」这种脏状态
+    #: 在结构上就不可能出现（布尔列版本得靠服务层每次写入前清掉旧的，多做一步且会漏）。
+    #:
+    #: ⚠️ 与 `category_id` 同款：**不建外键**（附件是软删除的，加约束会撞
+    #: `FOREIGN KEY constraint failed`）。完整性由服务层兜：写入时校验那条附件
+    #: 确实属于本资产（`_resolve_cover_id`）。
+    #:
+    #: ⚠️ 附件被删时**不做清理**，任它悬空：删除走的是核心层
+    #: `services/attachments.py`，而核心层不许 import 模块层。读出来的悬挂引用
+    #: 是安全的 —— 列表卡片拿不到那条附件时回退成「第一张图」，界面不会破
+    #: （见 `docs/模块/资产管理模块.md` 的「封面」一节）。
+    cover_attachment_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # ── 软删除 ──
     #: NULL = 正常；非 NULL = 已删除。``AssetItemRepository.scope()`` 默认过滤。
@@ -1355,6 +1370,20 @@ class AssetTxLink(Base):
     tx_id: Mapped[str] = mapped_column(String(32), nullable=False)
     #: 关联时的备注（可选，如「首付款」「第 3 期」）
     note: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    #: 🚨 **用户手动解除过的标记**（软删，默认 ``False``）。
+    #:
+    #: 「关联规则」（``AssetLinkRule``）会**自动**把符合条件的流水加进来，于是
+    #: 就撞上一个必须回答的问题：用户手动解除了一笔、而规则明明匹配它，
+    #: 下次规则一跑又回来了 —— 「解除」按钮就变成了摆设。
+    #: 所以解除**不删行**，只把这里置真：规则只增不改，见到墓碑行就跳过。
+    #: 用户重新手动关联同一笔时，服务层把墓碑**复活**（置回 ``False``）。
+    #: （server_default 与项目其余布尔列不同，是**有意**的：这一列要加在
+    #: 一张已有数据的表上，SQLite 的 `ALTER TABLE ADD COLUMN` 对 NOT NULL 列
+    #: 要求带默认值，否则迁移直接失败。`false()` 在 SQLite 渲染成 `0`、
+    #: 在 PostgreSQL 渲染成 `false`，两边都对。）
+    excluded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now()
     )
@@ -1363,7 +1392,73 @@ class AssetTxLink(Base):
         Index("ix_asset_tx_links_asset_id", "asset_id"),
         # 同一对**不允许重复关联**：唯一索引是最强的防线，比服务层先查后插可靠 ——
         # 并发双击「关联」时后者会撞 IntegrityError，而不是插出两条重复行。
+        # 有了 ``excluded`` 这列之后它更关键：墓碑行占位，规则才不会重复插入。
         UniqueConstraint("user_id", "asset_id", "tx_id", name="uq_asset_tx_links"),
+    )
+
+
+class AssetLinkRule(TimestampMixin, Base):
+    """**流水关联规则**：条件命中的流水自动关联到这件资产。
+
+    为什么要有这一层
+    ----------------
+    「哪几笔流水是这件资产来的」只有用户知道（见 ``AssetTxLink`` 的注释），所以
+    第一条路一定是**手动勾选**。但同一件资产的流水往往**同质**：车险那几笔都带
+    「保险」标签、都是「交通」分类、备注里都写着「车」；手动勾了三次之后，
+    第四次用户就不想再勾了 —— 于是资产页的流水列表永远缺着最近那几笔。
+    规则就是把「我已经勾过的那一类」写成条件，之后**自动续上**。
+
+    条件语义（2026-10-09 起）
+    ------------------------
+    ``conditions`` 是一串**条件行**，每行 = 「主体 · 操作符 · 值」：
+
+    · 主体 ``field``：``tag`` 标签 / ``title`` 标题 / ``category`` 分类 / ``party`` 交易对象
+    · 操作符 ``op``：``contains`` 包含 / ``eq`` 等于 / ``ne`` 不等于 / ``not_contains`` 不包含
+    · 值 ``value``：一行一个值（要「同时含 A 和 B」就写两行 —— 行内多值会让 AND/OR 失去意义）
+
+    ``logic`` 决定行与行之间：``all`` 全部满足（AND）/ ``any`` 满足一条（OR）。
+    这比原来「三个固定条件、硬编码 AND」表达力大得多，也让「不等于」这类排除条件
+    第一次能写出来。
+
+    🚨 **至少要有一个条件**（服务层校验，400）：一条什么条件都没有的规则会把
+    **全部流水**关联进来 —— 那不是「规则」，是事故。
+
+    ⚠️ 旧的三个列（``tag_ids`` / ``category`` / ``keyword``）**保留不删**，它们是
+    历史规则的实际存放处，也是一条兼容路径：``conditions`` 为空 ⇒ 读的时候由
+    ``serializers.asset_link_rule_out`` 把它们翻译成条件行、匹配的时候走
+    ``rules.match_tx_ids`` 的老分支。**刻意不迁移数据** —— 旧规则（尤其 ``keyword``
+    那种跨五个字段的模糊口径）在用户主动保存之前，行为一个字都不变。
+
+    ⚠️ ``asset_id`` 不建外键，与 ``AssetTxLink`` 同款理由（软删除 + 级联约束会撞
+    ``FOREIGN KEY constraint failed``）。
+    """
+
+    __tablename__ = "asset_link_rules"
+
+    id: Mapped[str] = StrId("alr_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    #: 归属资产（``asset_items.id``）。规则不能脱离资产独立存在。
+    asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 条件行（JSON 数组文本：``[{"field","op","value"}]``；空 = 这条规则还是旧格式）
+    conditions: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    #: 条件行之间的逻辑：``all``（同时满足） / ``any``（满足一条）
+    logic: Mapped[str] = mapped_column(String(8), nullable=False, default="all")
+    #: 【旧格式 · 只读兼容】条件一：流水必须**包含**这些标签 id（JSON 数组文本，空 = 不限）
+    tag_ids: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    #: 【旧格式 · 只读兼容】条件二：流水分类 = 这个科目 id（空 = 不限）
+    category: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    #: 【旧格式 · 只读兼容】条件三：关键词（匹配备注 / 分类名 / 交易对象 / 账户名 / 标签名）
+    keyword: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    #: 关掉但保留条件（比删掉再重输省事）
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    #: 排序权重（小的在前）
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        Index("ix_asset_link_rules_asset_id", "asset_id"),
     )
 
 

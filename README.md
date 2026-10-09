@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 98 模块 | SQLite ⇄ PostgreSQL | 后端 1085 + 前端 262 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 100 模块 | SQLite ⇄ PostgreSQL | 后端 1159 + 前端 304 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 98 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 102 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -155,7 +155,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 134 路径 / 191 操作
+│   │   ├── routers/        HTTP 边界        → 145 路径 / 208 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -185,9 +185,9 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 94 个模块（core / ui / views / forms / actions），按层依赖
-│   │   ├── app.js          入口（324 行）
-│   │   ├── actions.js      动作表（140 条）· 按域拆在 actions/ 子目录
+│   ├── js/                 102 个模块（core / ui / views / forms / actions），按层依赖
+│   │   ├── app.js          入口（334 行）
+│   │   ├── actions.js      动作表（142 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，262 项）
 ├── config/                 配置（跑的东西与配的东西分开）
