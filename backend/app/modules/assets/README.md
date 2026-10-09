@@ -30,16 +30,40 @@
 - ❌ **不引用核心科目 / 标签 / `instrument_kinds`** —— 分类住在自己的 `asset_categories` 里。
   复用核心目录就等于把资产并进了记账的分类体系。
 - ❌ **不自带 `routers/`** —— 接口写在核心 `app/routers/assets.py`。
-- ❌ **不自己实现附件上传** —— 走既有的通用附件接口（`refType="asset"`），
+- ❌ **不自己实现附件上传** —— **文件流**走既有的通用附件接口（`refType="asset"`），
   后端按 `storage.engine` 落到云存储默认路径下的「资产管理」目录。
+  但「附件的**分组**」是本模块自己的概念（`asset_albums`），所以那几个端点归本模块：
+  它们只写 `asset_albums` 与 `attachments.album_id` 两个字段，**不碰文件流**。
+
+## 附件的两层结构
+
+```text
+资产（房产）
+  └─ 附件分组 asset_albums（合同 / 发票 / 保单 / 产权证…，每件资产各建一套）
+       └─ 文件 attachments.album_id
+```
+
+- **分组是每件资产各建一套**，不是全局目录 —— 「自住房」和「出租房」要的合同不一样，
+  「这辆车」和「那辆车」要的保单也不一样。所以同名只在**同一资产内**冲突。
+- **删分组是「回落」不是删文件**：该组附件的 `album_id` 置空、回到「未分类」。
+  用户删一个分组，动机是「这个分类建错了」，绝不是「这些凭证我不要了」。
+- **删资产会硬删它的全部分组**（附件仍然保留）—— 分组是纯数据库实体，
+  既没有文件也不承载价值，留着只会成为 `asset_id` 指着已软删资产的孤儿行。
+- **分组归属的校验在本模块**，不在核心附件层：`setup.cfg` 的 `core-no-modules`
+  禁止 `app.services` import `app.modules`，核心层根本不认识 `asset_albums`，
+  所以它把 `album_id` **当纯数据**存下（详见 `services/attachments.py::upload_and_bind`）。
+  「挂别人的分组 id 也拦不住」不构成越权：分组按 `asset_id` 列出，对不上就是未分类。
+  真正的防线是 `services/albums.py::resolve_album` 与
+  `PATCH /items/{item_id}/attachments/{att_id}/album`（路径强制带 `itemId`）。
 
 ## 文件
 
 | 文件 | 内容 |
 | --- | --- |
 | `domain/catalog.py` | 状态白名单与中文名、默认分类常量 —— **业务枚举只活在这里** |
-| `services/items.py` | 资产 CRUD + 三路筛选 + 统计 + 聚合读模型 `build_snapshot()` |
+| `services/items.py` | 资产 CRUD + 三路筛选 + 统计 + 聚合读模型 `build_snapshot()`（创建时顺带建分组；删资产时连带清分组） |
 | `services/categories.py` | 默认分类幂等播种 + 分类 CRUD（含重名校验、**有引用拒绝删**） |
+| `services/albums.py` | 附件分组 CRUD + 归属校验 + 附件换组 + 随资产批量建（**删分组是回落**） |
 | `services/__init__.py` | 空 |
 | `domain/__init__.py` | 空 |
 

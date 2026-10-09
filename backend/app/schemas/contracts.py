@@ -1008,6 +1008,25 @@ class AssetCategoryPatch(PatchModel):
     sort: int | None = None
 
 
+class AssetAlbumIn(CamelModel):
+    """资产下的**自定义附件类型**（合同 / 发票 / 保单 / 产权证…）。同一资产下重名 400。"""
+
+    name: str = Field(min_length=1, max_length=32)
+    icon: str = Field(default="📁", max_length=8)
+    sort: int = 0
+    #: 🚨 **仅「新建分组」用**：前端临时键（``t1`` / ``t2``…）。
+    #: 新建资产时分组必须挂到某个资产上（``asset_id`` 必填），而资产保存前还没有 id，
+    #: 所以弹窗里先用临时键上传附件、存好资产后再用 ``/rebind`` 的 ``albumMap``
+    #: 换成真实分组 id。**编辑态不传**（直接用真实 id）。
+    tmp_key: str | None = Field(default=None, max_length=32, alias="tmpKey")
+
+
+class AssetAlbumPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    icon: str | None = Field(default=None, max_length=8)
+    sort: int | None = None
+
+
 class AssetItemIn(CamelModel):
     name: str = Field(min_length=1, max_length=120)
     #: 所属分类 id（``asset_categories.id``）。**必填** —— 服务层校验它属于当前作用域。
@@ -1020,6 +1039,12 @@ class AssetItemIn(CamelModel):
     location: str = Field(default="", max_length=120)
     identifier: str = Field(default="", max_length=64)
     note: str = Field(default="", max_length=2000)
+    #: 🚨 **仅创建时可用**：随资产一起建的附件分组（合同 / 发票 / …）。
+    #: 有了它，「新建一件带分组的资产」是**一次请求** —— 前端不必先建空资产
+    #: 拿到 id 再回来补分组。出参里会带上真实分组 id 与 ``tmpKey`` 的对应关系，
+    #: 前端拿它去 ``/api/attachments/rebind`` 一次性完成附件归位。
+    #: PATCH **没有**这个字段：分组增删改走自己的端点，语义更清楚。
+    albums: list[AssetAlbumIn] = Field(default_factory=list, max_length=30)
 
 
 class AssetItemPatch(PatchModel):

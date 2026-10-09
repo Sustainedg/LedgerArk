@@ -99,6 +99,8 @@ def bind_attachment(repos: Repositories, payload: dict) -> dict:
         "size_bytes": int(payload.get("size_bytes", 0)),
         "ref_type": payload.get("ref_type", "transaction"),
         "ref_id": ref_id,
+        # 同 upload_and_bind：可选分组，当纯数据存，不校验归属（核心层不认识 asset_albums）
+        "album_id": payload.get("album_id") or None,
     }
     row = repos.attachments.create(data)
     log.info(
@@ -188,6 +190,7 @@ def upload_and_bind(
     *,
     ref_type: str = "transaction",
     ref_id: str = "",
+    album_id: str | None = None,
 ) -> dict:
     """接收文件流，按 ``storage.engine`` 落地并登记元数据（方案 A 统一中转）。
 
@@ -199,6 +202,13 @@ def upload_and_bind(
     - ``file_name``：原始文件名（落 ``Attachment.file_name``，仅展示用）
     - ``mime_type``：MIME 类型
     - ``ref_type`` / ``ref_id``：多态关联，如 ``("transaction", "t_xxx")``
+    - ``album_id``：**可选**附件分组（只有资产模块用：合同 / 发票 / 保单各归一档）。
+      🚨 这里**当纯数据存下、不校验它属于谁** —— 本模块是核心层，
+      ``setup.cfg`` 的 ``core-no-modules`` 禁止 ``app.services`` import
+      ``app.modules``，它根本不认识 ``asset_albums`` 这张表。
+      代价是「挂别人的分组 id 也拦不住」，但那个 id 对读取端毫无意义
+      （分组按 ``asset_id`` 列出，匹配不上就是未分类），所以不构成越权。
+      真正的归属校验在**资产侧**：分组只有通过资产自己的端点才能增删改。
     - 返回：序列化后的附件元数据（含 ``id`` / ``fileKey`` / ``provider`` 等）
 
     **按 ``ref_type`` 自动归集子目录**：待办附件（``ref_type="todo"``）会落到
@@ -223,31 +233,63 @@ def upload_and_bind(
         "size_bytes": len(content),
         "ref_type": ref_type,
         "ref_id": ref_id,
+        "album_id": album_id or None,
     }
     row = repos.attachments.create(data)
     log.info(
-        "附件已上传并绑定 | id=%s provider=%s ref=%s/%s size=%s",
-        row.id, row.provider, row.ref_type, row.ref_id, row.size_bytes,
+        "附件已上传并绑定 | id=%s provider=%s ref=%s/%s size=%s album=%s",
+        row.id, row.provider, row.ref_type, row.ref_id, row.size_bytes, row.album_id or "-",
     )
     return attachment_out(row)
 
 
 def rebind_attachments(
-    repos: Repositories, ref_type: str, from_ref_id: str, to_ref_id: str,
+    repos: Repositories,
+    ref_type: str,
+    from_ref_id: str,
+    to_ref_id: str,
+    *,
+    album_map: dict[str, str] | None = None,
+    album_assign: dict[str, str | None] | None = None,
 ) -> dict:
     """批量改绑：把 ``ref_id=from_ref_id`` 的附件全部改绑到 ``to_ref_id``。
 
     用于「选文件时立即上传到临时 ref_id，保存流水后再改绑到真实 tx.id」的流程。
     新建流水时还没有 tx.id，附件先上传到 ``temp_xxx``，流水保存后调本方法归位。
+
+    ``album_map`` 与 ``album_assign`` 一起解决**「新建资产时分组还没有真实 id」**：
+
+    * ``album_map`` —— ``{前端临时分组键: 真实分组 id}``。上传时分组只能用临时键
+      （``t1`` / ``t2``…）当 ``album_id``，因为分组必须属于某个资产而资产保存前还没有 id。
+      资产存好后用它把临时键换成真实分组 id。
+    * ``album_assign`` —— ``{附件 id: 分组 id 或 null}``，**优先级高于** ``album_map``。
+      🚨 为什么必须有它：用户在弹窗里**拖动附件换组**（新建态还没法打 API，改动只在前端内存里），
+      这时数据库里的 ``album_id`` 仍是上传时的值。只靠 ``album_map`` 的话，
+      那张被拖动的附件会按**旧值**映射回去 —— 用户的拖拽被静默丢弃。
+      所以前端必须把「每个附件最终该归哪个分组」一并交上来，这是唯一真相源。
+
+    同样当纯数据处理，不校验目标分组存在 —— 那是资产侧的事。
     """
     rows = repos.attachments.list_by_ref(ref_type, from_ref_id)
+    mapping = album_map or {}
+    assign = album_assign or {}
     for row in rows:
-        repos.attachments.update(row, {"ref_id": to_ref_id})
+        payload: dict[str, object] = {"ref_id": to_ref_id}
+        if row.id in assign:
+            # 前端给了明确归属（可能与库里现值不同，也可能显式为 null = 移回未分类）
+            payload["album_id"] = assign[row.id] or None
+        elif row.album_id and row.album_id in mapping:
+            payload["album_id"] = mapping[row.album_id]
+        repos.attachments.update(row, payload)
     log.info(
-        "附件改绑 | ref=%s/%s → %s count=%s",
-        ref_type, from_ref_id, to_ref_id, len(rows),
+        "附件改绑 | ref=%s/%s → %s count=%s album_map=%s album_assign=%s",
+        ref_type, from_ref_id, to_ref_id, len(rows), len(mapping), len(assign),
     )
     return {"rebound": len(rows)}
+
+# ==================================================================
+# 存储配置管理（设置页「存储与数据」标签）
+# ==================================================================
 
 # ==================================================================
 # 存储配置管理（设置页「存储与数据」标签）

@@ -19,6 +19,7 @@ from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import serializers as S
 from ..domain import catalog as C
+from . import albums as albums_svc
 from .categories import ensure_default_categories, list_categories
 
 #: 可由 PATCH 直接覆盖的纯文本字段（空串是合法值，代表「清空」）。
@@ -120,11 +121,22 @@ def get_item(repos: Repositories, item_id: str) -> dict:
 
 
 def create_item(repos: Repositories, data: dict) -> dict:
-    """新增资产。"""
+    """新增资产。可选地**随资产一起建好附件分组**（合同 / 发票 / …）。
+
+    🚨 ``albums`` 不进 ``_normalize`` —— 它不是 ``asset_items`` 的列，而是
+    「顺手再建几行 ``asset_albums``」。这样「新建一件带分组的资产」是**一次请求**：
+    前端不必先建空资产拿到 id 再回来补分组（那会让用户看见一件没名字的资产）。
+    出参多带一个 ``albums`` 数组（含真实 id 与 ``tmpKey`` 的对应关系），
+    前端拿它去 ``/api/attachments/rebind`` 一次性完成附件归位。
+    """
     ensure_default_categories(repos)
     payload = _normalize(repos, data, partial=False)
     row = repos.asset_items.create(payload)
-    return S.asset_item_out(row)
+    out = S.asset_item_out(row)
+    albums = data.get("albums") or []
+    if albums:
+        out["albums"] = albums_svc.create_albums_bulk(repos, row.id, albums)
+    return out
 
 
 def update_item(repos: Repositories, item_id: str, data: dict) -> dict:
@@ -142,8 +154,18 @@ def delete_item(repos: Repositories, item_id: str) -> dict:
     ⚠️ 本方法**只登记删除标记，不通知外部网盘删除附件** —— 与
     ``services.attachments.delete_attachment`` 同一取舍：外部文件的清理走
     专门的清理任务，避免误删后无法恢复。
+
+    🚨 但**附件分组（``asset_albums``）会一并硬删**，这跟附件的处理不一样：
+    分组是**纯数据库实体**，既没有文件也不承载任何价值 —— 它只是「这件资产
+    下面那几份材料叫什么名字」。资产没了，「合同 / 发票 / 产权证」这三个名字
+    留着毫无意义，只会成为 ``asset_id`` 指着已软删资产的孤儿行，越攒越多。
+    删之前先把该组附件的 ``album_id`` 置空（回落未分类）—— 与删分组时的
+    取舍完全一致：**文件永远留着，只摘掉归类**。
     """
     row = repos.asset_items.get_or_404(item_id, "资产")
+    for album in repos.asset_albums.list_by_asset(row.id):
+        repos.attachments.detach_album(album.id)
+        repos.asset_albums.delete(album.id)
     repos.asset_items.update(row, {"deleted_at": dt.datetime.now()})
     return {"id": item_id, "deleted": True}
 

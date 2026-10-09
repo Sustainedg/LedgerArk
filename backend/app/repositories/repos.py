@@ -14,6 +14,7 @@ from ..domain.catalog import HOLDING_FLAG
 from ..db.models import (
     Account,
     AccountGroup,
+    AssetAlbum,
     AssetCategory,
     AssetItem,
     Attachment,
@@ -678,6 +679,58 @@ class AttachmentRepository(BaseRepository):
             filters=[Attachment.ref_type == ref_type, Attachment.ref_id == ref_id]
         )
 
+    def detach_album(self, album_id: str) -> int:
+        """把某分组下的附件**整体回落成未分类**（``album_id=NULL``），返回条数。
+
+        删资产分组时调用。**不是删附件** —— 那些文件是真金白银的凭证，
+        用户删的只是「这个分组」，不是「这些文件」（同 ``delete_category``
+        对资产的取舍：摘掉分类不能让凭证凭空消失）。
+
+        带 ``include_deleted=True`` 是刻意的：已软删的附件行也顺手摘掉分组，
+        否则回收站里会留一批指着已不存在分组的行。走 ``album_id`` 索引。
+        """
+        rows = self.list(
+            filters=[Attachment.album_id == album_id],
+            include_deleted=True,
+        )
+        for row in rows:
+            row.album_id = None
+        return len(rows)
+
+    def get_in_ref(self, ref_type: str, ref_id: str, attachment_id: str) -> Attachment | None:
+        """按 ``(ref_type, ref_id, id)`` **三重约束**取附件，越权与错挂都取不到。
+
+        为什么不用 ``get(pk)``：``BaseRepository.get()`` 走 ``session.get()``（主键直查），
+        **不叠加** ``scope()`` —— 既绕过 ``user_id`` 隔离，也绕过软删除过滤。
+        拿别人的附件 id 打进来会返回别人的数据。走 ``list()`` 就自动带上了隔离与软删。
+        """
+        rows = self.list(filters=[
+            Attachment.id == attachment_id,
+            Attachment.ref_type == ref_type,
+            Attachment.ref_id == ref_id,
+        ])
+        return rows[0] if rows else None
+
+    def album_counts(self, album_ids: Sequence[str]) -> dict[str, int]:
+        """每个分组下有多少条**未删除**附件（分组列表要显示「合同 (2)」）。
+
+        「哪些附件算数」直接复用 ``self.scope()``（它同时管 user/ledger 隔离与
+        软删除），**不在这里重写一遍条件** —— 否则又多一份会漂的判据。
+
+        只查传入的那几个分组（``IN``），不是把整件资产的附件全拉回来在内存里数 ——
+        一件房产挂几十个文件是常事，按需聚合更省。
+        """
+        clean = [i for i in dict.fromkeys(album_ids or []) if i]
+        if not clean:
+            return {}
+        stmt = select(Attachment.album_id, func.count()).select_from(Attachment)
+        for expr in self.scope():
+            stmt = stmt.where(expr)
+        rows = self.session.execute(
+            stmt.where(Attachment.album_id.in_(clean)).group_by(Attachment.album_id)
+        ).all()
+        return {aid: int(cnt) for aid, cnt in rows if aid}
+
 
 # ------------------------------------------------------------------
 # 会计分录（复式记账）
@@ -1256,6 +1309,40 @@ class AssetCategoryRepository(BaseRepository):
         return self.count(filters=filters) > 0
 
 
+class AssetAlbumRepository(BaseRepository):
+    """资产附件分组（合同 / 发票 / 保单…）仓储。**硬删**，删前由服务层把附件回落成未分类。
+
+    作用域是「**当前用户 + 某一件资产**」：同名冲突只在同一件资产内判定
+    （「自住房」有「合同」，「车」也有「合同」，两者互不干扰）。
+    """
+
+    model = AssetAlbum
+    default_order = "sort"
+
+    def list_by_asset(self, asset_id: str) -> list[AssetAlbum]:
+        """列某件资产下的全部分组（当前作用域内），按 ``sort`` 排。"""
+        if not asset_id:
+            return []
+        return self.list(filters=[AssetAlbum.asset_id == asset_id])
+
+    def by_ids(self, ids: Sequence[str]) -> list[AssetAlbum]:
+        """按 id 批量取，**自动收敛到当前作用域**（经 ``list()`` → ``scope()``）。
+
+        给服务层校验 ``album_id`` 用：必须挡掉不属于当前用户 / 账本的分组 id。
+        """
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(filters=[AssetAlbum.id.in_(clean)])
+
+    def name_exists(self, name: str, asset_id: str, exclude_id: str | None = None) -> bool:
+        """同一资产下是否已有同名分组。**不跨资产** —— 两个资产各有「合同」是正常的。"""
+        filters = [AssetAlbum.name == name, AssetAlbum.asset_id == asset_id]
+        if exclude_id:
+            filters.append(AssetAlbum.id != exclude_id)
+        return self.count(filters=filters) > 0
+
+
 # ------------------------------------------------------------------
 # 仓储集合：一次装配，随会话注入
 # ------------------------------------------------------------------
@@ -1289,6 +1376,7 @@ class Repositories:
         self.wardrobe_tags = WardrobeTagRepository(session, database, user_id, ledger_id)
         self.asset_items = AssetItemRepository(session, database, user_id, ledger_id)
         self.asset_categories = AssetCategoryRepository(session, database, user_id, ledger_id)
+        self.asset_albums = AssetAlbumRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
 

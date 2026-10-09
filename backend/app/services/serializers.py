@@ -15,6 +15,7 @@ from pydantic.alias_generators import to_camel
 from ..db.models import (
     Account,
     AccountGroup,
+    AssetAlbum,
     AssetCategory,
     AssetItem,
     Attachment,
@@ -431,6 +432,10 @@ def attachment_out(row: Attachment) -> dict:
         "sizeBytes": row.size_bytes,
         "refType": row.ref_type,
         "refId": row.ref_id,
+        # 🚨 只有资产模块认这个字段（合同 / 发票 / 保单分组），其余 ref_type 恒为 None。
+        #    下发它是为了让前端能自己判断「这个附件有没有归类」，不必再发一次分组表
+        #    去对账；**不认得的 id 前端要当未分类处理**，别当成脏数据报警。
+        "albumId": row.album_id,
         "createdAt": _ts(row.created_at),
         "updatedAt": _ts(row.updated_at),
     }
@@ -499,6 +504,22 @@ def asset_category_out(row: AssetCategory, *, usage: int | None = None) -> dict:
     }
     if usage is not None:
         data["usageCount"] = usage
+    return data
+
+
+def asset_album_out(row: AssetAlbum, *, att_count: int | None = None) -> dict:
+    """资产附件分组（合同 / 发票 / 保单…）序列化。``att_count`` 非空时附 ``attachmentCount``。"""
+    data = {
+        "id": row.id,
+        "assetId": row.asset_id,
+        "name": row.name,
+        "icon": row.icon,
+        "sort": int(row.sort or 0),
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+    if att_count is not None:
+        data["attachmentCount"] = att_count
     return data
 
 

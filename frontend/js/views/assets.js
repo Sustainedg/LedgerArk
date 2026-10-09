@@ -6,16 +6,15 @@
  *    （`GET /api/assets` 一个聚合读模型），前端不维护第二套映射。
  *
  * 附件：走**既有附件机制**（refType='asset'），后端按 storage.engine 落到
- * 云存储默认路径下的「资产管理」目录。缩略图必须**带 Authorization 头**取回
- * 再转 blob URL —— `/api/attachments/{id}/view` 要鉴权，直接塞进 <img src>
- * 会 401（同源请求不带 localStorage 里的 JWT）。
+ * 云存储默认路径下的「资产管理」目录。附件的网格展示、缩略图鉴权、大图预览
+ * 统一交给 `ui/gallery.js`（表单与列表共用一套，相册墙的样式与交互只写一遍）。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { getToken } from '../core/auth.js';
 import { $, escapeHtml } from '../core/dom.js';
 import { fmtAmount, fmtDate } from '../core/format.js';
 import { handleError } from '../core/notify.js';
 import { ASSETS, setASSETS } from '../core/store.js';
+import { clearAttachmentThumbs, paintThumbs } from '../ui/gallery.js';
 
 /** 当前标签页：items（资产）/ categories（分类管理）。 */
 let _tab = 'items';
@@ -33,10 +32,11 @@ const FALLBACK_CATEGORIES = [
 
 const STATUS_CLASS = { in_use: 'info', idle: 'warn', disposed: '' };
 
-/** 缩略图缓存：attId -> blob URL。重取时把旧的 revoke 掉，避免内存泄漏。 */
-let _thumbCache = new Map();
-/** 每件资产的附件 id 列表：itemId -> [attId]。 */
-let _attIndex = new Map();
+/** 每件资产的附件 / 分组：itemId -> [附件对象] / itemId -> [分组]。
+ *  取缩略图、预览、分区展示的活全交给 `ui/gallery.js`（带鉴权取 blob URL +
+ *  大图灯箱），这里只负责把数据拉回来。 */
+const _attByItem = new Map();
+const _albumsByItem = new Map();
 
 export function setAssetsTab(tab) { _tab = tab; }
 
@@ -64,59 +64,25 @@ export async function refreshAssets() {
 }
 
 /* ------------------------------------------------------------
- * 附件：带鉴权头取回 -> blob URL
+ * 附件：拉清单 -> 交给相册墙画
  * ------------------------------------------------------------ */
-async function thumbUrl(attId) {
-  if (_thumbCache.has(attId)) return _thumbCache.get(attId);
-  try {
-    const resp = await fetch(API.attachmentViewUrl(attId), {
-      headers: { 'Authorization': 'Bearer ' + getToken() },
-      redirect: 'follow',
-    });
-    if (!resp.ok) return null;
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
-    _thumbCache.set(attId, url);
-    return url;
-  } catch {
-    return null;   // 读不到就当没有附件，绝不挡住整个列表渲染
-  }
-}
-
-function clearThumbs() {
-  for (const url of _thumbCache.values()) {
-    try { URL.revokeObjectURL(url); } catch { /* ignore */ }
-  }
-  _thumbCache = new Map();
-  _attIndex = new Map();
-}
-
 async function loadAttachments(itemIds) {
-  clearThumbs();
+  clearAttachmentThumbs();
   await Promise.all(itemIds.map(async id => {
-    try {
-      const list = await API.attachmentsList('asset', id);
-      _attIndex.set(id, (Array.isArray(list) ? list : []).map(a => a.id));
-    } catch {
-      _attIndex.set(id, []);
-    }
+    /* 分组与附件一起拉：卡片上要分区展示（合同 2 / 发票 3），
+       少一个都会退化成「一坨小方块」。分组失败不该挡住附件显示。 */
+    const [atts, albums] = await Promise.all([
+      API.attachmentsList('asset', id).catch(() => []),
+      API.assetAlbums(id).catch(() => []),
+    ]);
+    _attByItem.set(id, Array.isArray(atts) ? atts : []);
+    _albumsByItem.set(id, Array.isArray(albums) ? albums : []);
   }));
-  // 先摆好占位，再逐张把 blob URL 填进去（图片解码比 DOM 慢，不让它挡首屏）
-  document.querySelectorAll('[data-asset-attachments]').forEach(host => {
-    const ids = _attIndex.get(host.dataset.assetAttachments) || [];
-    if (!ids.length) { host.innerHTML = ''; return; }
-    host.innerHTML = ids.map(aid =>
-      `<span class="asset-photo" data-act="asset-view-att" data-id="${aid}" title="点击查看">…</span>`).join('');
-  });
-  for (const [itemId, ids] of _attIndex) {
-    for (const aid of ids) {
-      const url = await thumbUrl(aid);
-      const host = document.querySelector(`[data-asset-attachments="${itemId}"] [data-id="${aid}"]`);
-      if (!host) continue;
-      host.innerHTML = url
-        ? `<img src="${url}" alt="资产附件" style="width:100%;height:100%;object-fit:cover;border-radius:8px">`
-        : '<span class="muted small">读取失败</span>';
-    }
+  /* 按卡片顺序**逐个**画：每张缩略图都是一次带鉴权的 blob 请求，
+     串行推进能让前面的卡片先出图；一次性全铺开反而互相抢带宽、一起变慢。 */
+  for (const itemId of itemIds) {
+    const host = document.querySelector(`[data-asset-attachments="${itemId}"]`);
+    if (host) paintThumbs(host, _attByItem.get(itemId) || [], _albumsByItem.get(itemId) || []);
   }
 }
 
@@ -216,7 +182,7 @@ function itemCardHTML(item, cat, statusLabel) {
         </button>
       </div>
     </div>
-    <div data-asset-attachments="${item.id}" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+    <div data-asset-attachments="${item.id}" class="asset-albums" style="margin-bottom:8px"></div>
     ${spec ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:6px">${spec}</div>` : ''}
     ${item.note ? `<div class="muted small" style="margin-bottom:6px;white-space:pre-wrap">${escapeHtml(item.note)}</div>` : ''}
     <div class="row" style="gap:10px;flex-wrap:wrap">${price}${acquired}</div>

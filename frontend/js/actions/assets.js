@@ -52,10 +52,6 @@ export function buildAssetsActions({ id, guard }) {
         toast('已删除', 'success');
       });
     },
-    /* 附件点开：`/api/attachments/{id}/view` 要鉴权，必须新窗口带上
-       localStorage 里的 token（前端路由跳转带不了），所以走 window.open。 */
-    'asset-view-att': async () => { window.open(API.attachmentViewUrl(id), '_blank'); },
-
     /* ---------- 分类 ---------- */
     'new-asset-category': async () => openAssetCategoryForm(),
     'edit-asset-category': async () => openAssetCategoryForm(id),

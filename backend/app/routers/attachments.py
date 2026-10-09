@@ -116,6 +116,11 @@ async def upload_attachment(
     file: UploadFile = File(..., description="附件文件（multipart/form-data）"),
     refType: str = Query("transaction", alias="refType", max_length=32, description="关联实体类型"),
     refId: str = Query(..., alias="refId", min_length=1, max_length=32, description="关联实体 ID"),
+    albumId: str | None = Query(
+        None, alias="albumId", max_length=32,
+        description="可选的附件分组 ID（仅资产模块用：合同 / 发票 / 保单）。"
+                    "新建资产时这里传的是前端临时键，资产存好后由 /rebind 的 albumMap 换成真实 ID",
+    ),
     _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
@@ -132,7 +137,7 @@ async def upload_attachment(
     mime_type = file.content_type or "application/octet-stream"
     return attachments_service.upload_and_bind(
         repos, content, file_name, mime_type,
-        ref_type=refType, ref_id=refId,
+        ref_type=refType, ref_id=refId, album_id=albumId,
     )
 
 
@@ -149,12 +154,24 @@ def rebind_attachments(
 
     新建流水时附件先上传到临时 ref_id（``temp_xxx``），流水保存后调本方法
     把附件归位到真实的 ``tx.id``。
+
+    ``albumMap``（可选）把附件分组从**前端临时键**换成**真实分组 id**；
+    ``albumAssign``（可选，``{附件id: 分组id或null}``）直接指定每个附件的最终归属，
+    **优先级高于 albumMap**。
+
+    两者配合解决「新建资产时分组还没有真实 id」：分组必须挂在某个资产上
+    （``asset_albums.asset_id`` 必填），而资产保存前还没有 id，所以弹窗里先用
+    ``t1`` / ``t2`` 当 ``album_id`` 上传。用户在弹窗里拖动附件换组时改动只在前端
+    内存里（那时资产还不存在，没法打 API），所以 ``albumAssign`` 是那次拖拽
+    **唯一**能落库的途径。
     """
     return attachments_service.rebind_attachments(
         repos,
         payload.get("refType", "transaction"),
         payload["fromRefId"],
         payload["toRefId"],
+        album_map=payload.get("albumMap") or {},
+        album_assign=payload.get("albumAssign") or {},
     )
 
 

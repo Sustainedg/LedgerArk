@@ -182,13 +182,24 @@ export const API = (() => {
     },
     /* 附件核心：上传（后端中转）/ 列表 / 删除 / 预览 URL。
        上传走 multipart/form-data，后端按 storage.engine 分派（local 落盘 / webdav PUT）。
-       refType+refId 是多态关联，如 ('transaction', 't_xxx') 绑定到某笔流水。 */
-    attachmentUpload: (file, refType, refId, signal) => {
+       refType+refId 是多态关联，如 ('transaction', 't_xxx') 绑定到某笔流水。
+       albumId 可选：附件分组，**目前只有资产模块用**（合同 / 发票 / 保单各归一档）。
+       新建资产时分组还没有真实 id，先传前端临时键（t1/t2…），资产存好后
+       用 attachmentRebind 的 albumMap 换成真实分组 id。 */
+    attachmentUpload: (file, refType, refId, opts, signal) => {
+      /* `opts` 两种形态都收：
+         · 新写法 `{ albumId }` —— 附件分组（只有资产模块用）
+         · 旧写法直接传 AbortSignal —— 流水 / 待办 / 衣柜三个模块还在这么调，
+           少改一处是一处，真要改也该由各自单独做（它们不传分组，多一个
+           位置参数就是无声的错位 bug）。 */
+      const o = (opts && typeof opts === 'object' && !(opts instanceof AbortSignal)) ? opts : {};
+      const sig = (opts instanceof AbortSignal) ? opts : signal;
       const fd = new FormData();
       fd.append('file', file);
       const params = new URLSearchParams({ refType, refId });
+      if (o.albumId) params.set('albumId', o.albumId);
       return fetch(`${BASE}/api/attachments/upload?${params}`, {
-        method: 'POST', headers: { 'Authorization': 'Bearer ' + getToken() }, body: fd, signal,
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + getToken() }, body: fd, signal: sig,
       }).then(async r => {
         const data = await r.json();
         if (!r.ok) throw new ApiError(data.detail || '附件上传失败', r.status, '/api/attachments/upload');
@@ -198,7 +209,15 @@ export const API = (() => {
     attachmentsList: (refType, refId) => get('/api/attachments', { refType, refId }),
     attachmentDelete: (id) => del(`/api/attachments/${id}`),
     attachmentViewUrl: (id) => `${BASE}/api/attachments/${id}/view`,
-    attachmentRebind: (refType, fromRefId, toRefId) => post('/api/attachments/rebind', { refType, fromRefId, toRefId }),
+    /* 临时 refId 归位到真实 id。
+       albumMap    —— {前端临时分组键: 真实分组 id}，换掉上传时的临时键。
+       albumAssign —— {附件id: 分组id或null}，**优先级更高**：新建资产时用户可以在
+                      弹窗里拖动附件换组，那时改动只在前端内存（资产还不存在，
+                      打不了 API），这份清单是那次拖拽唯一能落库的途径。 */
+    attachmentRebind: (refType, fromRefId, toRefId, albumMap, albumAssign) =>
+      post('/api/attachments/rebind', {
+        refType, fromRefId, toRefId, albumMap: albumMap || {}, albumAssign: albumAssign || {},
+      }),
     /* 功能模块开关（设置页「模块管理」标签）。
        ⚠️ 与上面那组「数据库设定」的关键差别：切换驱动是「写配置 + 重启生效」，
        而这里是「写配置 + **本进程立即生效**」—— 后端会把该模块的路由从运行期
@@ -436,6 +455,18 @@ export const API = (() => {
     createAssetCategory: (body) => post('/api/assets/categories', body),
     updateAssetCategory: (id, body) => patch(`/api/assets/categories/${id}`, body),
     deleteAssetCategory: (id) => del(`/api/assets/categories/${id}`),
+    /* ---------- 资产附件分组（合同 / 发票 / 保单…，每件资产各建一套） ----------
+       ⚠️ 删除是**回落**不是删文件：后端把该组附件的 album_id 置空，它们回到
+       「未分类」。所以确认文案要说清这一点，否则用户以为凭证一起没了。 */
+    assetAlbums: (itemId) => get(`/api/assets/items/${itemId}/albums`),
+    createAssetAlbum: (itemId, body) => post(`/api/assets/items/${itemId}/albums`, body),
+    updateAssetAlbum: (id, body) => patch(`/api/assets/albums/${id}`, body),
+    deleteAssetAlbum: (id) => del(`/api/assets/albums/${id}`),
+    /* 把附件挪到别的分组（albumId 传 null = 未分类）。
+       ⚠️ 路径带 itemId 不是冗余：服务端要靠它校验「附件属于这件资产」+
+       「目标分组也属于这件资产」，核心附件层做不了这个校验。 */
+    moveAssetAttachment: (itemId, attId, albumId) =>
+      patch(`/api/assets/items/${itemId}/attachments/${attId}/album`, { albumId: albumId || null }),
 
     /* ---------- 对账 ---------- */
     reconciliations: (params) => get('/api/reconciliations', params),

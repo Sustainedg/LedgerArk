@@ -8,22 +8,34 @@
 🚨 每一条路径都**不读写任何账务表**：资产不是科目，购入价不生成流水。
    把「买车的钱」记成一笔支出请走流水页 —— 两件事刻意不联动。
 
-⚠️ **资产附件没有专属端点**：它走既有的通用附件接口
+⚠️ **附件「文件」没有专属端点**：文件流走既有的通用附件接口
 （``POST /api/attachments/upload?refType=asset&refId=as_xxx``），
 由 ``services/attachments.py`` 按 ``storage.engine`` 落到云存储默认路径下的
 ``资产管理/`` 子目录（映射见 ``services/storage_providers.REF_TYPE_FOLDERS``）。
 不在这里再开一套上传端点 —— 那等于给「同一个附件机制」写第二份实现。
+
+   但「附件的**分组**」是本模块自己的概念（合同 / 发票 / 保单…），所以
+   ``/items/{id}/albums`` 这几个端点归本模块：它们只写 ``asset_albums`` 与
+   ``attachments.album_id``，不碰文件流。
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 
 from ..core.deps import get_current_user, get_repos, patch_payload
 from ..db.models import User
+from ..modules.assets.services import albums as album_service
 from ..modules.assets.services import categories as category_service
 from ..modules.assets.services import items as item_service
 from ..repositories.repos import Repositories
-from ..schemas import AssetCategoryIn, AssetCategoryPatch, AssetItemIn, AssetItemPatch
+from ..schemas import (
+    AssetAlbumIn,
+    AssetAlbumPatch,
+    AssetCategoryIn,
+    AssetCategoryPatch,
+    AssetItemIn,
+    AssetItemPatch,
+)
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -134,3 +146,69 @@ def delete_category(
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     return category_service.delete_category(repos, category_id)
+
+
+# ------------------------------------------------------------------
+# 附件分组（合同 / 发票 / 保单 …，每件资产各建一套，用户可自建）
+# ------------------------------------------------------------------
+#: ⚠️ 路径里 ``itemId`` 必填 —— 分组是**挂在某件资产下**的（``asset_albums.asset_id``
+#: 必填），不接受「不带资产的分组」。作用域判定在服务层（``get_or_404`` 叠加
+#: user_id / ledger_id），所以传别人的 itemId 会得到 404 而不是空列表。
+@router.get("/items/{item_id}/albums", summary="某件资产的附件分组列表")
+def list_albums(
+    item_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> list[dict]:
+    return album_service.list_albums(repos, item_id)
+
+
+@router.post("/items/{item_id}/albums", status_code=201, summary="新增附件分组")
+def create_album(
+    item_id: str,
+    payload: AssetAlbumIn,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return album_service.create_album(repos, item_id, payload.model_dump(by_alias=False))
+
+
+@router.patch("/albums/{album_id}", summary="更新附件分组（改名 / 改图标 / 改排序）")
+def update_album(
+    album_id: str,
+    payload: AssetAlbumPatch,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return album_service.update_album(repos, album_id, patch_payload(payload))
+
+
+@router.delete("/albums/{album_id}", summary="删除附件分组（其下附件回落为未分类）")
+def delete_album(
+    album_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return album_service.delete_album(repos, album_id)
+
+
+# ------------------------------------------------------------------
+# 附件换组（把某个文件从「合同」挪到「发票」）
+# ------------------------------------------------------------------
+#: ⚠️ 路径**必须带 itemId**：这不只是个「改个标签」的操作，服务层要拿它校验
+#:    「这个附件确实属于这件资产」+「目标分组也属于这件资产」——
+#:    核心附件层不认识分组表，校验不了，少了这层就是越权。
+@router.patch(
+    "/items/{item_id}/attachments/{attachment_id}/album",
+    summary="把附件移到某个分组（albumId 传空 = 未分类）",
+)
+def move_attachment(
+    item_id: str,
+    attachment_id: str,
+    payload: dict = Body(...),
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return album_service.move_attachment(
+        repos, item_id, attachment_id, payload.get("albumId")
+    )

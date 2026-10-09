@@ -1075,6 +1075,20 @@ class Attachment(TimestampMixin, Base):
     ref_type: Mapped[str] = mapped_column(String(32), nullable=False, default="transaction")
     #: 关联的业务实体 ID。不建外键（多态关联无法用单一外键表达）。
     ref_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 🚨 **可选**的附件分组：NULL = 未分类。本字段**只有资产模块在用**
+    #: （合同 / 发票 / 保单各归一档，见 ``asset_albums`` 表），其余 ref_type
+    #: （流水 / 待办 / 衣柜…）恒为 NULL。
+    #:
+    #: 之所以敢让核心表挂一个模块语义的字段：``album_id`` 在这里**只是纯数据**。
+    #: 核心附件层不认识 ``asset_albums``、也不校验它（``setup.cfg`` 的
+    #: ``core-no-modules`` 禁止 ``app.services`` import ``app.modules``）。
+    #: 于是「挂了别人的 album_id」最多是个无效标签 —— 读取时按「同一 ``ref_id``
+    #: 下、且属于该资产的分组」匹配，匹配不上的自动当未分类，不会泄露任何东西。
+    #: 这比在核心层加一次跨模块校验便宜得多，代价只是「分组归属由资产侧保证」。
+    #:
+    #: 建了索引：删分组要把该组附件整体回落成未分类（``album_id=NULL``），
+    #: 那是一条 ``WHERE album_id=...`` 的批量 UPDATE，走不上 ``ix_attachments_ref``。
+    album_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
     # ── 软删除 ──
     #: NULL = 正常；非 NULL = 已删除。``AttachmentRepository.scope()`` 默认过滤。
@@ -1267,3 +1281,49 @@ class AssetItem(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_asset_items_user_category", "user_id", "category_id"),
     )
+
+
+class AssetAlbum(TimestampMixin, Base):
+    """资产下的**自定义附件类型**（合同 / 发票 / 保单 / 产权证 …；用户可自建）。
+
+    两层结构：::
+
+        资产（大类，如「房产」）
+          └─ 附件类型（小类，如「合同」）   ← 本表
+               └─ 文件（正本 + 补充协议两份）
+
+    为什么要有这一层：登记一件资产时最有价值的信息是那些凭证，而凭证**天然分类**
+    ——「一套房子有合同、有发票、有产权证、有保修单」，每类还不止一份。
+    早先把附件平铺在一面墙上，三份保单和三十张照片长得一样，扫一眼看不出
+    「这套房到底有哪些材料、齐不齐」。平铺还逼着前端加一个「类型」下拉去归类，
+    那是假整齐：用户的真实需求只是「都传上去，按类型分开放」。
+
+    与 ``AssetCategory`` 的关键差别：分类是**全局目录**（所有房产 / 汽车 / 数码
+    共用一套「房产 / 汽车 / 数码」），而附件类型是**每件资产各建一套** ——
+    「自住房」和「出租房」要的合同不一样，「这辆车」和「那辆车」要的保单也不一样。
+    同名不冲突，因为作用域是 ``asset_id``。
+
+    🚨 **刻意不建数据库外键到 ``attachments.album_id``**，与 ``AssetItem.category_id``
+    是同一条惯例（见那里的踩坑史）：删一个分组时，那个分组的附件**回落到未分类**
+    而不是级联删掉，附件行会继续存在一段时间，DB 外键会让这种「历史行仍指着
+    旧 id」的状态直接写不进去。完整性由服务层兜：写入 / 改挂时校验分组属于当前资产，
+    删除时由服务层把附件批量置空。
+
+    删除是**硬删**（同 ``AssetCategory``）：分组本身不是可恢复实体，留一行隐形记录
+    只会让分组列表多出一个已删项。
+    """
+
+    __tablename__ = "asset_albums"
+
+    id: Mapped[str] = StrId("alb_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    #: 归属资产（``asset_items.id``）。**必填** —— 分组不能脱离资产独立存在。
+    #: 同样不建外键（软删的资产行仍在表里并指着它，见类注释）。
+    asset_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    #: 类型名（合同 / 发票 / 保单…）—— **同一资产下同名 400**
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 展示用图标（一个 emoji，如 📄 🧾 📋），前端渲染成分组头的小徽章
+    icon: Mapped[str] = mapped_column(String(8), nullable=False, default="📁")
+    #: 排序权重（小的在前）
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

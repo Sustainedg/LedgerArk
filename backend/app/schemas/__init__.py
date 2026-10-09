@@ -92,6 +92,8 @@ from .contracts import (
     WardrobeTagPatch,
     # 资产管理（assets 模块）
     AssetStatus,
+    AssetAlbumIn,
+    AssetAlbumPatch,
     AssetCategoryIn,
     AssetCategoryPatch,
     AssetItemIn,
@@ -173,6 +175,8 @@ __all__ = [
     "WardrobeTagPatch",
     # 资产管理（assets 模块）
     "AssetStatus",
+    "AssetAlbumIn",
+    "AssetAlbumPatch",
     "AssetCategoryIn",
     "AssetCategoryPatch",
     "AssetItemIn",

@@ -2229,3 +2229,267 @@ html.boot-auth #boot{
 .attachment-item.uploading .att-icon { animation: att-spin 1s linear infinite; display: inline-block; }
 @keyframes att-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 .attachment-add-btn { align-self: flex-start; font-size: 13px; }
+
+/* ============================================================
+   相册墙（ui/gallery.js）· 附件的网格化展示 + 自由上传
+   ------------------------------------------------------------
+   配色一律走 CSS 变量，深色主题自动跟随；尺寸 / 间距不写死到像素堆砌，
+   格子用 `aspect-ratio:1/1` 保证缩略图与类型徽标**同高**（徽标也撑成正方形，
+   PDF 和照片混排时才不会参差不齐）。
+   ============================================================ */
+.gal{display:flex;flex-direction:column;gap:10px}
+
+/* ---- 分组工具条 + 新建分组 ---- */
+.gal-bar{display:flex;align-items:center;gap:10px}
+.gal-bar-k{
+  font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px;
+}
+.gal-new-album{margin-left:auto;font-size:13px;padding:5px 12px}
+.gal-newrow{display:flex;gap:6px;align-items:center}
+/* 同上：`display:flex` 会盖掉 UA 的 `[hidden]{display:none}`。 */
+.gal-newrow[hidden]{display:none}
+.gal-newrow-in{flex:1;min-width:0}
+/* 建完之后组名再在「⋯」里补图标 —— 新建那一行只留一个输入框，
+   多塞个 emoji 选择器会让「加个类型」变成一件需要读说明的事。 */
+
+/* ---- 分组（相簿）---- */
+.gal-list{display:flex;flex-direction:column;gap:8px}
+.gal-album{
+  border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--panel-2);padding:8px 10px;
+  transition:border-color var(--t1),background var(--t1);
+}
+.gal-album.is-drop{border-color:var(--accent);background:var(--accent-soft)}
+.gal-album.is-drop-move{border-color:var(--accent);background:var(--accent-soft)}
+.gal-album-h{display:flex;align-items:center;gap:7px;min-height:26px}
+.gal-fold{
+  border:0;background:transparent;color:var(--muted);cursor:pointer;
+  font-size:11px;line-height:1;padding:3px;transition:transform var(--t1);
+}
+.gal-album.is-closed .gal-fold{transform:rotate(-90deg)}
+.gal-album-icon{font-size:15px;line-height:1}
+.gal-album-name{font-size:13px;font-weight:600;color:var(--text)}
+.gal-album-n{
+  font-size:11px;color:var(--muted);background:var(--panel-3);
+  border-radius:999px;padding:1px 7px;font-variant-numeric:tabular-nums;
+}
+.gal-album-ops{margin-left:auto;display:flex;gap:4px}
+.gal-mini{
+  width:24px;height:24px;line-height:1;padding:0;border-radius:7px;
+  border:1px solid var(--border);background:var(--panel);
+  color:var(--muted);font-size:13px;cursor:pointer;transition:var(--t1);
+}
+.gal-mini:hover{color:var(--text);border-color:var(--border-strong)}
+.gal-album .gal-grid{margin-top:8px}
+.gal-album.is-closed .gal-grid,
+.gal-album.is-closed .gal-editrow{display:none}
+.gal-cell.is-moving{opacity:.45}
+/* 空分组给一行引导而不是留白：「我建好了类型但还没传」得看得见。
+   ⚠️ 这一条**取代**了原先的 `.gal-grid:empty{display:none}` —— 那条会让
+   占位提示永远不显示（元素整体都不渲染了）。只读墙不会命中这里：
+   `paintThumbs` 只渲染有附件的分区。 */
+.gal-grid:empty{
+  padding:12px;text-align:center;font-size:12px;color:var(--muted);
+  border:1px dashed var(--border);border-radius:var(--radius-xs);
+}
+.gal-grid:empty::before{content:'把文件拖到这里，或点分组右侧的 +'}
+
+/* 分组改名 / 换图标：**内联一行**，不用弹窗 ——
+   openModal 会重写 #modal-root，把正开着的资产弹窗一起销毁。
+   ⚠️ `[hidden]` 这两条必须有：`.gal-editrow{display:flex}` 的特异性高于
+   UA 样式表里 `[hidden]{display:none}`，不显式写回来，隐藏的编辑行会**全部常驻可见**。 */
+.gal-editrow{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.gal-editrow[hidden]{display:none}
+.gal-edit-in{flex:1;min-width:90px;font-size:13px}
+.gal-edit-icon{width:52px;flex:none;text-align:center;font-size:14px}
+.gal-del-btn{color:var(--exp)}
+
+/* ---- 只读分区（列表卡片）：图标 + 名称 + 数量 ----
+   ⚠️ 卡片里的宿主**不能**挂 `.gal-grid`（那是 display:grid），否则几个分区
+   会被当成 grid item 横排一行 —— 分区标题与格子全乱。它只要求是个竖排块容器。 */
+.asset-albums{display:flex;flex-direction:column;gap:8px}
+.gal-sec{margin-bottom:8px}
+.gal-sec:last-child{margin-bottom:0}
+.gal-sec-h{
+  display:flex;align-items:center;gap:5px;margin-bottom:5px;
+  font-size:11px;color:var(--muted);font-weight:600;
+}
+.gal-sec-h em{font-style:normal;opacity:.7;font-variant-numeric:tabular-nums}
+
+/* ---- 拖拽区 ---- */
+.gal-drop{
+  border:1.5px dashed var(--border-strong);border-radius:var(--radius-sm);
+  background:var(--panel-2);padding:24px 16px;text-align:center;
+  transition:border-color var(--t1),background var(--t1),padding var(--t1);
+}
+.gal-drop.is-over{border-color:var(--accent);background:var(--accent-soft)}
+.gal-drop-icon{font-size:26px;line-height:1;margin-bottom:8px}
+.gal-drop-title{font-size:14px;font-weight:700}
+.gal-drop-sub{font-size:12px;color:var(--muted);margin:4px 0 12px}
+.gal-when-full{display:none}
+/* 已经传过东西：收成一条窄提示，把版面让给照片墙 ——
+   「新建时最想干的事是传东西」和「传完之后最想干的事是看东西」，两件事要分开版面。 */
+.gal-drop.is-compact{
+  padding:10px 14px;text-align:left;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+}
+.gal-drop.is-compact .gal-drop-icon{font-size:16px;margin:0}
+.gal-drop.is-compact .gal-drop-title{font-size:13px;font-weight:600}
+.gal-drop.is-compact .gal-drop-sub{display:none}
+.gal-drop.is-compact .gal-when-empty{display:none}
+.gal-drop.is-compact .gal-when-full{display:inline}
+.gal-drop.is-compact .btn{margin-left:auto}
+
+/* ---- 网格 ---- */
+.gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+/* 列表卡片里的窄版：格子更小，且不显示体积 —— 卡片上关心「有几张」，
+   不关心「多少 MB」，那行字留给文件名。 */
+.gal-grid-sm{grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:6px}
+.gal-grid-sm .gal-size{display:none}
+.gal-grid-sm .gal-name{font-size:10px}
+.gal-grid:empty{display:none}
+
+/* ---- 格子 ---- */
+.gal-cell{
+  position:relative;display:flex;flex-direction:column;gap:5px;min-width:0;
+  padding:6px;border:1px solid var(--border);border-radius:var(--radius-xs);
+  background:var(--panel);
+}
+.gal-face{
+  position:relative;aspect-ratio:1/1;border-radius:6px;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--panel-3);transition:transform var(--t1);
+}
+.gal-face.gal-img img{width:100%;height:100%;object-fit:cover;display:block}
+/* 骨架微光：图片解码慢，先摆个占位别让格子空着 */
+.gal-skeleton{
+  position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 20%,rgba(127,127,127,.12) 50%,transparent 80%);
+  background-size:200% 100%;animation:gal-shimmer 1.2s linear infinite;
+}
+@keyframes gal-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.gal-nope{font-size:11px;color:var(--muted)}
+/* 非图片：类型徽标，同样撑成正方形，跟照片对齐 */
+.gal-face.gal-badge{flex-direction:column;gap:3px;font-size:26px;line-height:1}
+.gal-badge em{font-style:normal;font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.5px}
+
+.gal-name{
+  position:relative;z-index:0;font-size:11px;line-height:1.3;color:var(--text-2);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.gal-size{position:relative;z-index:0;font-size:10px;color:var(--muted);margin-top:-3px}
+.gal-size:empty{display:none}
+
+/* 点开大图的透明热区：盖满整格（z-index:1 压在文件名之上，所以点哪儿都能开）。
+   删除按钮 z-index:2 在它之上，所以右上角的 ✕ 不会误触发预览。 */
+.gal-open{
+  position:absolute;inset:0;z-index:1;padding:0;border:0;border-radius:var(--radius-xs);
+  background:transparent;cursor:zoom-in;
+}
+.gal-x{
+  position:absolute;top:4px;right:4px;z-index:2;
+  width:20px;height:20px;line-height:1;padding:0;border:0;border-radius:50%;
+  background:rgba(20,22,34,.62);color:#fff;font-size:11px;cursor:pointer;
+  transition:background var(--t1),opacity var(--t1);
+}
+.gal-x:hover{background:var(--exp)}
+/* 触屏没有 hover，✕ 必须常驻；只有鼠标环境才藏起来免得显脏 */
+@media (hover:hover){.gal-x{opacity:0}.gal-cell:hover .gal-x,.gal-cell:focus-within .gal-x{opacity:1}}
+
+/* 上传中 */
+.gal-cell.is-uploading{border-color:var(--warn)}
+.gal-spinner{
+  width:20px;height:20px;border-radius:50%;
+  border:2px solid var(--border-strong);border-top-color:var(--accent);
+  animation:gal-spin .8s linear infinite;
+}
+@keyframes gal-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+
+/* 只读墙（列表卡片里）：去掉边框和底色，只留缩略图，别跟卡片抢视觉 */
+.gal-readonly{
+  padding:0;border:0;background:transparent;cursor:zoom-in;text-align:left;
+}
+.gal-readonly:hover .gal-face{transform:scale(1.04)}
+.gal-more{
+  align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;color:var(--muted);
+  background:var(--panel-3);border:1px dashed var(--border-strong);
+}
+
+.gal-stat:empty{display:none}
+
+/* ---- 分类药丸（点选，替代 <select>） ---- */
+.gal-chip{
+  padding:5px 11px;border:1px solid var(--border);border-radius:999px;
+  background:var(--panel);color:var(--text-2);font-size:12px;cursor:pointer;
+  white-space:nowrap;transition:var(--t1);
+}
+.gal-chip:hover{border-color:var(--border-strong)}
+.gal-chip.on{
+  background:var(--accent-soft);border-color:var(--accent);
+  color:var(--accent-strong);font-weight:700;
+}
+
+/* ---- 资产表单版式：附件占大头，文字字段收紧 ---- */
+.asset-form{display:flex;flex-direction:column;gap:14px}
+.asset-name{font-size:16px;font-weight:600}
+.asset-form-row{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
+.asset-form-cats{flex:1;min-width:220px}
+.asset-form-k{
+  display:block;margin-bottom:6px;
+  font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px;
+}
+.asset-chips{display:flex;gap:6px;flex-wrap:wrap}
+.asset-form-date{width:160px;flex:none}
+@media (max-width:680px){.asset-form-date{width:100%}}
+
+/* ---- 折叠区（「更多信息」：观感与设置页的 .storage-section 折叠一致） ---- */
+.fold{border-top:1px solid var(--border);padding-top:10px}
+.fold > summary{
+  display:flex;align-items:center;gap:7px;
+  font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;list-style:none;
+}
+.fold > summary::-webkit-details-marker{display:none}
+.fold > summary::before{content:'▸';font-size:11px;transition:transform var(--t1)}
+.fold[open] > summary::before{transform:rotate(90deg)}
+.fold > summary:hover{color:var(--text)}
+
+/* ---- 大图灯箱 ----
+   ⚠️ 不能复用 .modal-bg：灯箱是挂在 body 上的一层，盖在资产弹窗**之上** ——
+      openModal 会重写 #modal-root 的 innerHTML，用它开灯箱会把表单一起销毁。 */
+.lightbox{
+  position:fixed;inset:0;z-index:60;padding:40px 62px;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  background:rgba(12,14,22,.92);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  animation:fade .18s ease;
+}
+.lb-stage{
+  position:relative;margin:0;max-width:100%;max-height:100%;
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+}
+.lb-stage img{
+  max-width:100%;max-height:78vh;object-fit:contain;cursor:zoom-out;
+  border-radius:var(--radius-xs);transition:opacity var(--t2);
+}
+.lb-cap{
+  font-size:12px;color:rgba(255,255,255,.72);text-align:center;word-break:break-all;
+}
+/* 居中用 top/left 算，不叠 transform：旋转动画要独占 transform，否则会互相覆盖 */
+.lb-spinner{
+  position:absolute;top:calc(50% - 14px);left:calc(50% - 14px);
+  width:28px;height:28px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.22);border-top-color:#fff;
+  animation:gal-spin .8s linear infinite;
+}
+.lb-x,.lb-nav{
+  position:absolute;padding:0;border:0;border-radius:50%;
+  background:rgba(255,255,255,.12);color:#fff;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:background var(--t1);
+}
+.lb-x{top:16px;right:20px;width:38px;height:38px;font-size:15px}
+.lb-nav{top:50%;transform:translateY(-50%);width:46px;height:46px;font-size:26px;line-height:1}
+.lb-prev{left:14px}
+.lb-next{right:14px}
+.lb-x:hover,.lb-nav:hover{background:rgba(255,255,255,.26)}
+@media (max-width:680px){.lightbox{padding:40px 16px}.lb-nav{width:38px;height:38px;font-size:20px}}
