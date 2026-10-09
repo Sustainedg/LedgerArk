@@ -52,7 +52,7 @@ function headHTML(d) {
   ].filter(Boolean).join(' ');
   return `<div class="ad-head">
     <div class="between" style="margin-bottom:10px">
-      <a class="btn sm" href="#/assets" data-nav="assets">← 资产管理</a>
+      <button class="btn sm" data-act="asset-back-to-list">← 资产列表</button>
       <div class="row" style="gap:6px">
         <button class="btn sm" data-act="edit-asset-item" data-id="${it.id}">编辑</button>
         <button class="btn sm" data-act="del-asset-item" data-id="${it.id}">删除</button>
@@ -128,7 +128,13 @@ const currentAssetId = () => (ASSET_CTX || {}).assetId || '';
 export function renderAssetDetail(view) {
   const d = ASSET_DETAIL;
   if (!d || !d.item) {
-    view.innerHTML = `<div class="empty">正在加载资产详情…</div>`;
+    /* 「加载中」与「取不到」要分开：registry 的 load 会先把失效的 id 纠正掉
+       再渲染列表，所以走到这里拿不到数据，正常的解释只有一个 —— 还在路上。
+       兜底文案里给了出路，免得真出问题时用户只看到一个空页面。 */
+    view.innerHTML = `<div class="empty">
+      正在加载资产详情…<br><br>
+      <a class="btn sm" href="#/assets" data-nav="assets">← 返回资产列表</a>
+    </div>`;
     return;
   }
   const tab = ASSET_DETAIL_TAB || 'attachments';

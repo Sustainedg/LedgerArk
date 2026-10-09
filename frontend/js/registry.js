@@ -8,7 +8,7 @@ import { API } from './core/api.js';
 import { getUser } from './core/auth.js';
 import { VIEWS, settingsTabLabel, panelIconSvg, isPanelView } from './core/catalog.js';
 import { $, escapeHtml } from './core/dom.js';
-import { handleError } from './core/notify.js';
+import { handleError, toast } from './core/notify.js';
 import { syncRoute, viewHref } from './core/router.js';
 import {
     DB,
@@ -33,6 +33,7 @@ import {
     setTODO_RULES,
     setWARDROBE,
     ASSET_CTX,
+    setASSET_CTX,
     setASSET_TRASH,
     setASSETS,
     setRECONS,
@@ -50,7 +51,7 @@ import { renderRecurring } from './views/recurring.js';
 import { renderTodo } from './views/todo.js';
 import { renderWardrobe, wardrobeQuery } from './views/wardrobe.js';
 import { renderAssetDetail, loadAssetDetail } from './views/asset-detail.js';
-import { assetById, currentAssetsTab, renderAssets, assetsQuery } from './views/assets.js';
+import { assetById, currentAssetsTab, renderAssets, assetsQuery, setAssetsTab } from './views/assets.js';
 import { renderAiPanel } from './views/ai_panel/index.js';
 import { renderInvestment } from './views/investment/index.js';
 import { renderReconBoard } from './views/recon.js';
@@ -381,21 +382,44 @@ export const VIEW_RENDERERS = {
     /* 关停闸第三道：模块关掉时后端根本不注册 `/api/assets`（404 不是 500），
        所以必须在这里挡住取数，否则用户会看到「加载失败：404」——
        那是把「按设计关停」渲染成了「服务出故障」。 */
-    guard: () => moduleEnabled('assets')
-      /* `#/assets/<id>` 指向一件不存在（已被删 / 不是自己的）的资产时，
-         别停在白屏上 —— 退回列表，让用户看见自己有哪些资产。 */
-      && (!ASSET_CTX.assetId || !!assetById(ASSET_CTX.assetId)),
-    fallback: 'assets',
+    guard: () => moduleEnabled('assets'),
+    /* ⚠️ 这里**只判模块开关**，不判「资产 id 是否有效」——
+       fallback 指向自己是**没有用的**：registry 判完 guard 失败后回退到 fallback，
+       拿到的还是同一个渲染器，接着照样跑 load。
+    资产有效性必须在 load 里、**store 刷新之后**判（见下）。 */
+    fallback: 'dashboard',
     /* `#/assets` = 列表；`#/assets/<id>` = 详情。**同一个 view id** 扛两种页面，
        靠 `ASSET_CTX.assetId` 分流 —— 侧栏高亮 / 面包屑 / 模块 guard 不用写第二遍。 */
     load: async () => {
       /* 详情页也要连全局快照一起取：卡片上的分类徽标、以及 `txTitle` /
          `txMetaText` 用的分类 / 账户 / 标签对照表都在 ASSETS 里，缺了会渲染成空白。 */
       setASSETS(await API.assets(assetsQuery()));
-      if (ASSET_CTX.assetId) { await loadAssetDetail(ASSET_CTX.assetId); return; }
+
+      /* 🚨 资产 id 的有效性**必须在这里、且在 store 刷新之后**判。
+         之前放在 guard 里是错的：guard 跑的时候 store 可能还是**上一次的快照**，
+         甚至是空的（首次直接访问详情页），于是「列表里没有它」被误判成
+         「资产不存在」→ fallback 到自己 → load 又照旧发详情请求 → 404
+         「加载失败：资产 不存在」（实测踩过：打开回收站里那件资产的详情页必现）。
+
+         顺带说明为什么不能在 guard 里判：`fallback: 'assets'` 就是它自己，
+         判失败后回退到的还是同一个渲染器，guard 不会被再检查一次。 */
+      if (ASSET_CTX.assetId && !assetById(ASSET_CTX.assetId)) {
+        /* 纠回列表时**顺手把标签复位**：`ASSETS_TAB` 是模块级状态、粘着的。
+           不复位的话，用户停在回收站标签时点进某件资产（或在这里被纠回），
+           回到 `#/assets` 看到的仍是回收站 —— 列表是空的，像「资产全没了」。 */
+        setAssetsTab('items');
+        setASSET_CTX({ assetId: '' });
+        syncRoute(true);
+        toast('该资产已被删除，或现在在回收站里', 'error');
+      }
+
       /* 回收站是**独立**的数据源（`/api/assets/trash`），不进 `/api/assets` 快照 ——
          所以切到那个 tab 时必须单独拉。失败时保持上一次的值为空，不挡页面。 */
-      if (currentAssetsTab() === 'trash') setASSET_TRASH(await API.assetTrash({}).catch(() => ({ items: [], total: 0 })));
+      if (currentAssetsTab() === 'trash') {
+        setASSET_TRASH(await API.assetTrash({}).catch(() => ({ items: [], total: 0 })));
+        return;
+      }
+      if (ASSET_CTX.assetId) await loadAssetDetail(ASSET_CTX.assetId);
     },
     /* ⚠️ 必须是**函数**而不是 `cond ? A : B`：对象字面量在模块加载时就求值了，
        那时 `ASSET_CTX.assetId` 还是空的 —— 于是 detail 分支永远进不去，

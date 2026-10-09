@@ -85,6 +85,17 @@ export function buildAssetsActions({ id, act, guard }) {
       } catch (err) { handleError(err); }
     },
 
+    /* 返回列表。**不复用通用 `data-nav`** —— 那样标签不会被复位：
+       用户停在「回收站」时点进某件资产，返回后看到的仍是回收站（空的），
+       像「我的资产全没了」。 */
+    'asset-back-to-list': async () => {
+      setAssetsTab('items');
+      /* ⚠️ 必须显式传 `asset: { assetId: '' }`：不传的话 `navTo` 不会碰
+         ASSET_CTX，地址栏变成了 `#/assets` 但页面仍然按详情页渲染
+         （`render` 判的是 ASSET_CTX，不是 hash）。 */
+      return navTo('assets', { asset: { assetId: '' } });
+    },
+
     /* ---------- 资产 ---------- */
     'new-asset-item': async () => openAssetItemForm(),
     'edit-asset-item': async () => openAssetItemForm(id),

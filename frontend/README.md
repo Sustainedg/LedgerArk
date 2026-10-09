@@ -18,7 +18,7 @@ css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
 js/                   共 98 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作派发入口：动作表 data-act → 处理函数（139 条），实体按域拆进下面 11 个分片
+  actions.js          动作派发入口：动作表 data-act → 处理函数（140 条），实体按域拆进下面 11 个分片
     ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
     tx.js             流水与回收站 12
     account.js        账户与分类树 14
@@ -30,7 +30,7 @@ js/                   共 98 个模块
     appearance.js     外观与模块管理 7
     investment.js     投资分组勾选 3
     wardrobe.js       电子衣柜 12
-    assets.js         资产管理 19
+    assets.js         资产管理 20
   registry.js         视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
   core/               基础设施（无业务语义）
     api.js            后端接口客户端，唯一数据出入口
@@ -187,7 +187,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 **新增科目的性质 tab 动线**（五个 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、
 换到「支出」后资金字段是否整块收起、标题是否跟着变成「新增分类」、保存后是否成为正式分类），
 外加一条**静态校验**——模板里用到的 `data-act` 必须在动作表里有对应项
-（浏览器点不到全部 139 个动作，全靠这条兜底）。
+（浏览器点不到全部 140 个动作，全靠这条兜底）。
 
 > 验「刷新后还在」这类断言必须用 `hard_reload()`（`Page.reload`）而不是 `visit()`：
 > 后者走 `Page.navigate`，**目标 URL 与当前 URL 只差一个 hash 时是同文档导航**，
