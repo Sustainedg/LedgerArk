@@ -63,6 +63,49 @@ _PERIODS_PER_YEAR = {
     YEARLY: 1,
 }
 
+# ------------------------------------------------------------------
+# 计息基准（day count）
+# ------------------------------------------------------------------
+#: 按月/年：期利率 = 年利率 ÷ 期数。等额本息的月供是**合同固定金额**，
+#: 本来就按这个口径算，所以基准日对它没有影响。
+BASIS_MONTHLY = "monthly"
+#: 按 360 天（部分银行 / 民间借贷口径）：期利率 = 年利率 × 该期实际天数 ÷ 360
+BASIS_360 = "360"
+#: 按 365 天：期利率 = 年利率 × 该期实际天数 ÷ 365
+BASIS_365 = "365"
+
+DAY_COUNT_BASES: dict[str, str] = {
+    BASIS_MONTHLY: "按月（年利率 ÷ 期数）",
+    BASIS_360: "按 360 天 / 年",
+    BASIS_365: "按 365 天 / 年",
+}
+
+
+def period_rate(annual, plan, index: int, basis: str | None = None) -> Decimal:
+    """第 ``index`` 期的期利率。
+
+    ``basis`` 为 360/365 时按「年利率 × 该期实际天数 ÷ 基准」逐期计算 ——
+    各期天数不同（28~31 天），所以期利率**逐期不同**，这正是按日计息口径
+    的特征；``monthly``（默认）则是恒定的「年利率 ÷ 期数」。
+
+    ⚠️ 这条曲线对**等额本息无效**：等额本息的月供是合同约定的固定金额，
+    换基准日不会让月供变一变少，反而会让「合同额」与「按基准日算的利息」
+    自相矛盾。所以 ``schedule`` 对等额本息强制回落到 ``monthly``，
+    服务层也拒绝这种组合（见 ``services/plans.prepare_plan``）。
+    """
+    basis = basis or getattr(plan, "day_count_basis", None) or BASIS_MONTHLY
+    if basis in (BASIS_360, BASIS_365):
+        days = _period_days(plan, index)
+        return annual * Decimal(days) / Decimal(int(basis))
+    return annual / _PERIODS_PER_YEAR.get(plan.interval, 12)
+
+
+def _period_days(plan, index: int) -> int:
+    """第 ``index`` 期跨越的实际天数（首期为「起始日 → 首个还款日」）。"""
+    start = _add_periods(plan.start_date, index - 1, plan.interval)
+    end = _add_periods(plan.start_date, index, plan.interval)
+    return max(1, (end - start).days)
+
 
 def _add_periods(start: dt.date, periods: int, mode: str) -> dt.date:
     """从起始日推进 ``periods`` 期后的日期（与原 ``addPeriods`` 语义一致）。"""
@@ -97,7 +140,13 @@ def calculate_next_date(ctx: ScheduleContext) -> dt.date:
     return _add_periods(ctx.next_date, 1, ctx.cycle)
 
 
-def _row(index: int, principal: Decimal, fee: Decimal, due_date: dt.date, paid: bool) -> dict:
+def _row(index: int, principal: Decimal, fee: Decimal, due_date: dt.date, paid: bool,
+         rate: Decimal = Decimal(0)) -> dict:
+    """一期排期。
+
+    ``rate`` 是该期**实际使用的期利率**：按日计息基准（360/365）下逐期不同，
+    服务层「按实际已还本金重算后续期」时直接复用它，不重算一遍基准日逻辑。
+    """
     return {
         "index": index,
         "principal": principal,
@@ -105,13 +154,14 @@ def _row(index: int, principal: Decimal, fee: Decimal, due_date: dt.date, paid: 
         "total": round2(principal + fee),
         "dueDate": due_date,
         "paid": paid,
+        "rate": rate,
     }
 
 
 def schedule(plan) -> list[dict]:
     """产出完整还款 / 计提计划表。
 
-    :returns: ``[{index, principal, fee, total, dueDate, paid}, ...]``
+    :returns: ``[{index, principal, fee, total, dueDate, paid, rate}, ...]``
 
     按 ``repay_method`` 分派算式：
 
@@ -119,80 +169,137 @@ def schedule(plan) -> list[dict]:
       总手续费一次算出再均摊到各期。
     * ``equal_payment``（等额本息）：每期还款额 ``A = P·r(1+r)^n / ((1+r)^n - 1)``；
       ``fee_rate`` 是**年利率**，按周期拆成期利率 ``r``，利息按剩余本金逐期计。
+      **强制按 ``monthly`` 基准**（月供是合同固定额，与基准日无关）。
     * ``equal_principal``（等额本金）：每期本金固定，利息按剩余本金逐期计，
-      月供逐期递减。
+      月供逐期递减；按日基准下逐期计息。
     * ``interest_first``（先息后本）：前 ``n-1`` 期只还利息，末期一次还本 + 末期利息。
     """
     n = max(1, int(plan.periods or 1))
     total = from_minor(plan.total_amount_minor)
-    rate = from_micro(plan.fee_rate_micro)
+    annual = from_micro(plan.fee_rate_micro)
     paid_periods = int(plan.paid_periods or 0)
     method = getattr(plan, "repay_method", None) or FLAT
+    basis = getattr(plan, "day_count_basis", None) or BASIS_MONTHLY
+    if method == EQUAL_PAYMENT:
+        #: 月供 = 合同金额；换成按日基准只会让「合同额」与「按基准日算的息」打架
+        basis = BASIS_MONTHLY
 
     def due(i: int) -> dt.date:
         return _add_periods(plan.start_date, i, plan.interval)
 
     if method == FLAT:
         per_principal = round2(total / n)
-        fee_total = round2(total * rate)
+        fee_total = round2(total * annual)
         per_fee = round2(fee_total / n)
-        return [
-            _row(
-                i,
-                round2(total - per_principal * (n - 1)) if i == n else per_principal,
-                round2(fee_total - per_fee * (n - 1)) if i == n else per_fee,
-                due(i),
-                i <= paid_periods,
-            )
-            for i in range(1, n + 1)
-        ]
-
-    #: 贷款类方式：年利率 → 期利率（月供按 r/12，季度按 r/4，以此类推）
-    r = rate / _PERIODS_PER_YEAR.get(plan.interval, 12)
-
-    if method == EQUAL_PRINCIPAL:
-        per = round2(total / n)
-        return [
-            _row(
-                i,
-                round2(total - per * (n - 1)) if i == n else per,
-                round2(round2(total - per * (i - 1)) * r),
-                due(i),
-                i <= paid_periods,
-            )
-            for i in range(1, n + 1)
-        ]
-
-    if method == EQUAL_PAYMENT:
-        if r == 0:
-            payment = round2(total / n)
-        else:
-            growth = (Decimal(1) + r) ** n
-            payment = round2(total * r * growth / (growth - Decimal(1)))
+        #: 🚨 末期手续费用「**倒扣已排期之和**」再夹到 ≥0，不能写成
+        #: ``fee_total - per_fee * (n - 1)``：费率极小时每期手续费不足半分
+        #: （如总费率 0.05% 分 60 期，每期 0.01），倒扣会算出**负数**手续费
+        #: ——账上出现「还你 9 分钱」。Σ手续费因此可能略小于 fee_total
+        #: （差 ≤ n×0.5 分），这是逐期取整的固有代价，与其它还款方式同口径。
         rows: list[dict] = []
-        remain = total
+        fee_left = fee_total
         for i in range(1, n + 1):
             if i == n:
-                principal = round2(remain)
-                fee = round2(payment - principal)
+                principal = round2(total - per_principal * (n - 1))
+                fee = fee_left if fee_left > 0 else Decimal("0.00")
             else:
-                fee = round2(remain * r)
-                principal = round2(payment - fee)
-                remain = round2(remain - principal)
+                principal = per_principal
+                fee = per_fee
+                fee_left = round2(fee_left - fee)
             rows.append(_row(i, principal, fee, due(i), i <= paid_periods))
         return rows
 
-    # INTEREST_FIRST：前期只还息，末期一次还本
-    fee = round2(total * r)
-    return [
-        _row(i, total if i == n else Decimal("0"), fee, due(i), i <= paid_periods)
-        for i in range(1, n + 1)
-    ]
+    #: 恒定期利率（按月/年基准）：年金公式与逐期计息都用它
+    r = annual / _PERIODS_PER_YEAR.get(plan.interval, 12)
+
+    if method == EQUAL_PRINCIPAL:
+        #: 🚨 **余额不能用「取整后的每期本金」推。** 早期版本写的是
+        #: ``round2(total - per * (i - 1))``（``per`` 已 ``round2``），于是余额
+        #: 每期只降 83.33 而非精确的 83.3333…，余额偏高 → 利息**逐期少算**，
+        #: 且误差随时长放大：1000 元 / 12 期，年利率 1% 差 1 分、2% 差 13 分、
+        #: 5% 差 85 分。教科书口径是「第 i 期利息 =（本金 − (i−1)×本金/期数）× 利率」，
+        #: 余额必须精确，取整只作用于**展示与入账**的两条腿。
+        per_exact = total / n
+        per = round2(per_exact)
+        rows: list[dict] = []
+        remain = total          # 🚨 高精度余额：全程不 round2
+        principal_done = Decimal("0")
+        for i in range(1, n + 1):
+            rate_i = period_rate(annual, plan, i, basis)
+            fee = round2(remain * rate_i)
+            if i == n:
+                principal = round2(total - principal_done)   # 末期吃残差
+            else:
+                principal = per
+                principal_done = principal_done + principal
+                remain = remain * (Decimal(1) + rate_i) - per_exact
+            rows.append(_row(i, principal, fee, due(i), i <= paid_periods, rate_i))
+        return rows
+
+    if method == EQUAL_PAYMENT:
+        #: 🚨 **月供绝不 ``round2``。** 早期版本先把月供取整到分、再按这个取整值
+        #: 拆每一期，于是每期都固定多（或少）收 5 厘，12 期就是 6 分：
+        #: 1000 元 12 期年利率约 1%，计算器给 1005.42，本程序给 1005.48 ——
+        #: 差的正是 ``n × 0.005``，与利率无关的**系统性偏差**。
+        #:
+        #: 正确口径（四条同时成立才算对）：
+        #:   1. 月供保留精度，只在**展示**时取整；
+        #:   2. **剩余本金按高精度递推，绝不逐期 round2** —— 每期 round2 一次的
+        #:      取整误差会顺着余额滚到最后：10 万 / 360 期 / 年利率 8% 时末期利息
+        #:      多算 4 分、总额多算 5.22 元（试算与银行都对不上）；
+        #:   3. 每期利息 = 当期（精确）剩余本金 × 期利率，逐期取整到分（银行口径）；
+        #:   4. 各期本金之和**严格等于**本金 —— 末期一次性吃掉余额残差。
+        #: 如此总利息 = Σ 每期取整后的利息，与等额本息计算器（连乘未取整月供）
+        #: 只差几分的逐期取整，不是算法偏差。
+        payment = (total / n) if r == 0 else (
+            total * r * (Decimal(1) + r) ** n / ((Decimal(1) + r) ** n - Decimal(1))
+        )
+        rows: list[dict] = []
+        remain = total          # 🚨 高精度余额：全程不 round2
+        principal_done = Decimal("0")
+        for i in range(1, n + 1):
+            if i == n:
+                #: 末期吃残差 ⇒ Σ各期本金 ≡ 总本金（不是「≈」）
+                principal = round2(total - principal_done)
+                fee = round2(remain * r) if remain > 0 else Decimal("0.00")
+            else:
+                fee = round2(remain * r)
+                principal = round2(payment - fee)
+                #: 🚨 本金为负要夹 0：``round2`` 可能因「末期之外的期数取整」
+                #: 给出负数或 -0.00（余额会跟着变负，下一期利息就成了负数）。
+                #: 年利率高到「首期利息取整后 ≥ 月供」（期利率 ≳ 2%，即
+                #: 年利率 ≳ 24%）时确实会发生，真实房贷碰不到，但用户手填错
+                #: 一个数就会碰到，所以在算法层兜死。
+                if principal <= 0:
+                    principal = Decimal("0.00")
+                principal_done = principal_done + principal
+                remain = remain * (Decimal(1) + r) - payment
+            rows.append(_row(i, principal, fee, due(i), i <= paid_periods, r))
+        return rows
+
+    # INTEREST_FIRST：前期只还息，末期一次还本（按日基准下逐期计息）
+    rows = []
+    principal_done = Decimal("0")
+    for i in range(1, n + 1):
+        rate_i = period_rate(annual, plan, i, basis)
+        if i == n:
+            principal = round2(total - principal_done)
+        else:
+            principal = Decimal("0.00")
+            principal_done = principal_done + principal
+        rows.append(_row(i, principal, round2(total * rate_i), due(i),
+                         i <= paid_periods, rate_i))
+    return rows
 
 
-def summary(plan) -> dict:
-    """计划的汇总视图。"""
-    rows = schedule(plan)
+def summary(plan, rows: list[dict] | None = None) -> dict:
+    """计划的汇总视图。
+
+    ``rows`` 由调用方传入时（服务层按**已记账的实际金额**重算过的排期），
+    汇总结论一律以传入的排期为准 —— 这样「实际口径」与「合同口径」共用
+    同一套汇总公式，不会出现两处算法。
+    """
+    rows = rows if rows is not None else schedule(plan)
     periods = max(1, int(plan.periods or 1))
     paid_periods = int(plan.paid_periods or 0)
     total = from_minor(plan.total_amount_minor)

@@ -27,15 +27,20 @@ from decimal import Decimal
 
 from ..domain.balances import is_contra_account, is_funding_account
 from ..domain.catalog import NON_FUNDING_ASSET_TYPES, scoped_id
-from ..domain.money import from_minor, to_minor, to_micro
+from ..domain.money import from_minor, round2, to_minor, to_micro
 from ..domain.plans import (
     ScheduleContext,
     calculate_next_date,
     schedule,
     summary,
     INTERVAL_LABELS,
+    DAY_COUNT_BASES,
     REPAY_METHODS,
+    BASIS_MONTHLY,
     FLAT,
+    EQUAL_PAYMENT,
+    EQUAL_PRINCIPAL,
+    INTEREST_FIRST,
     WEEKLY,
     YEARLY,
 )
@@ -120,15 +125,20 @@ def require_plan_kind(repos: Repositories, plan_id: str, expected: str, action: 
     return plan
 
 
-def due_soon(plan, ref_date: dt.date | None = None, within_days: int = 7) -> dict | None:
+def due_soon(repos: Repositories, plan, ref_date: dt.date | None = None,
+             within_days: int = 7) -> dict | None:
     """若下一期在 ``within_days`` 天内（或已逾期）到期，返回提醒项。
 
     折旧计划（``kind="depreciation"``）不进待办 —— 它没有到期 / 逾期的概念。
+
+    ⚠️ 金额取 ``plan_rows``（按实际已还金额重算过的排期）而不是纯合同值：
+    用户按银行账单改过某一期后，下一期的应还金额已经变了，提醒里必须显示
+    真实金额，否则 todo 提示的数会与用户实际要还的钱不一致。
     """
     if kind_of(plan) != "payment":
         return None
     ref = ref_date or dt.date.today()
-    next_row = next((r for r in schedule(plan) if not r["paid"]), None)
+    next_row = next((r for r in plan_rows(repos, plan) if not r["paid"]), None)
     if next_row is None:
         return None
     days = (next_row["dueDate"] - ref).days
@@ -150,7 +160,112 @@ def due_soon(plan, ref_date: dt.date | None = None, within_days: int = 7) -> dic
 # ------------------------------------------------------------------
 # 计划明细整形（分期 / 折旧共用）
 # ------------------------------------------------------------------
-def installment_detail_out(row) -> dict:
+# ------------------------------------------------------------------
+# 排期重算：合同排期 + 按「实际已还金额」调整未还期
+# ------------------------------------------------------------------
+def _recorded_legs(repos: Repositories, plan) -> dict[int, dict]:
+    """从已记账流水还原每期的实际本金 / 实际利息。
+
+    数据来源是 ``transactions.installment_leg``（principal / fee）—— 分期记账
+    会把一期拆成两条流水，光看金额或分类都认不出哪条是利息（分类可被用户改、
+    金额会因银行口径差几分钱），所以在记账源头打标，这里只做聚合不做推断。
+
+    存量数据（该列全 NULL）退化为「整笔归本金腿」，与改造前行为一致。
+    """
+    out: dict[int, dict] = {}
+    for tx in repos.transactions.by_installment(plan.id):   # 默认已过滤软删除
+        if tx.period_index is None:
+            continue
+        leg = getattr(tx, "installment_leg", None) or "principal"
+        slot = out.setdefault(int(tx.period_index),
+                              {"principal": Decimal(0), "fee": Decimal(0)})
+        slot[leg] = slot.get(leg, Decimal(0)) + from_minor(tx.amount_minor)
+    return out
+
+
+def plan_rows(repos: Repositories, plan) -> list[dict]:
+    """还款 / 计提排期：合同算法 + 用**实际已还金额**重算未还期。
+
+    为什么要这一层：银行账单与本程序口径必然有零头差（计息基准、月供取整
+    方式各家不同）。用户的做法是「按账单填实际金额」，于是**流水里已经存着
+    真实已还本金**；把它作为剩余本金继续推算，后面每一期就自动跟着调整 ——
+    这正是「改了第一期，后面自动对齐」。
+
+    两条纪律：
+
+    1. **不改计划本身。** 计划表永远按合同口径算；实际值只作为「已发生事实」
+       参与余额推算，所以同一笔差额不会因为重算而反复放大。
+    2. **利率不动。** 调整只经由「剩余本金」传导 —— 利率是合同条款，动它等于
+       换了一份合同，账实会一起漂。
+    """
+    rows = schedule(plan)
+    if getattr(plan, "kind", None) not in (None, "payment"):
+        return rows                      # 折旧按月计提，无「实际还款」概念
+    actual = _recorded_legs(repos, plan)
+    if not actual:
+        return rows
+
+    total = from_minor(plan.total_amount_minor)
+    method = getattr(plan, "repay_method", None) or FLAT
+    per_period_principal = round2(total / max(1, int(plan.periods or 1)))
+    #: 等额本息的月供是合同额，重算只改拆分、不改月供
+    payment = rows[0]["total"] if rows else Decimal("0")
+
+    plan_left = total                    # 合同口径的剩余本金
+    real_left = total                    # 实际口径的剩余本金
+    out: list[dict] = []
+    for row in rows:
+        i = row["index"]
+        act = actual.get(i)
+        if act is not None:
+            plan_left = round2(plan_left - row["principal"])
+            real_left = round2(real_left - act["principal"])
+            out.append({
+                **row,
+                "principal": act["principal"],
+                "fee": act["fee"],
+                "total": round2(act["principal"] + act["fee"]),
+                "plannedPrincipal": row["principal"],
+                "plannedFee": row["fee"],
+                "plannedTotal": row["total"],
+                "diff": round2(act["principal"] + act["fee"] - row["total"]),
+            })
+            continue
+        if method == FLAT or plan_left <= 0 or real_left <= 0:
+            #: flat 的手续费按总额比例，与余额无关；余额已还清则照抄合同值
+            plan_left = round2(plan_left - row["principal"])
+            real_left = round2(real_left - row["principal"])
+            out.append(row)
+            continue
+        #: 未还期：按**实际余额**重算这一期的利息与本金
+        rate_i = row.get("rate") or Decimal(0)
+        if method == EQUAL_PAYMENT:
+            fee = round2(real_left * rate_i)
+            principal = round2(payment - fee)
+            if principal <= 0:
+                principal, fee = Decimal("0.00"), payment
+        elif method == EQUAL_PRINCIPAL:
+            principal = per_period_principal
+            fee = round2(real_left * rate_i)
+        else:                                   # INTEREST_FIRST
+            principal = Decimal("0.00")
+            fee = round2(real_left * rate_i)
+        principal = min(principal, real_left)
+        plan_left = round2(plan_left - row["principal"])
+        real_left = round2(real_left - principal)
+        out.append({
+            **row,
+            "principal": principal,
+            "fee": fee,
+            "total": round2(principal + fee),
+            "plannedPrincipal": row["principal"],
+            "plannedFee": row["fee"],
+            "plannedTotal": row["total"],
+        })
+    return out
+
+
+def installment_detail_out(repos: Repositories, row) -> dict:
     """计划 + 完整排期表 + 汇总。
 
     列表（``GET /api/installments``）与详情（``GET /api/installments/{id}``）
@@ -158,9 +273,10 @@ def installment_detail_out(row) -> dict:
     折旧的列表 / 详情走的是同一个函数，两处口径因此不可能漂。
     """
     data = S.installment_out(row)
-    info = summary(row)
+    rows = plan_rows(repos, row)
+    info = summary(row, rows)
     data["schedule"] = [
-        {**srow, "dueDate": srow["dueDate"].isoformat()} for srow in info["rows"]
+        {**srow, "dueDate": srow["dueDate"].isoformat()} for srow in rows
     ]
     data["summary"] = {
         key: (float(value) if isinstance(value, Decimal) else value)
@@ -171,13 +287,13 @@ def installment_detail_out(row) -> dict:
 
 def installment_with_summary(repos: Repositories, inst) -> dict:
     """计划 + 还款 / 计提计划表 + 汇总（JSON 安全）。"""
-    return S.decimal_payload(installment_detail_out(inst))
+    return S.decimal_payload(installment_detail_out(repos, inst))
 
 
 @json_safe
 def build_installment_detail(repos: Repositories, installment_id: str) -> dict:
     inst = repos.installments.get_or_404(installment_id, "分期计划")
-    return installment_detail_out(inst)
+    return installment_detail_out(repos, inst)
 
 
 # ------------------------------------------------------------------
@@ -272,6 +388,11 @@ def prepare_plan(repos: Repositories, payload: dict,
     #: 与 category 同一个坑：宽 32、默认空串（非空但无效的科目 id 会让
     #: 「or default_category」兜底永远不触发）。
     interest_category = payload.get("interest_category") or payload.get("interestCategory") or ""
+    #: 同上双键：PATCH 的合并基线是 camelCase 的序列化输出。
+    day_count_basis = (payload.get("day_count_basis") or payload.get("dayCountBasis")
+                       or BASIS_MONTHLY)
+    if day_count_basis not in DAY_COUNT_BASES:
+        raise RepositoryError(f"未知计息基准：{day_count_basis}", 400)
 
     contra_account_id = payload.get("contra_account_id")
     party_id = payload.get("party_id")
@@ -292,11 +413,17 @@ def prepare_plan(repos: Repositories, payload: dict,
             raise RepositoryError("折旧计划无交易对手", 400)
         if repay_method != FLAT:
             raise RepositoryError("折旧计划无还款方式", 400)
+        day_count_basis = BASIS_MONTHLY
     else:
         if not is_funding_account(account):
             raise RepositoryError("分期付款的扣款账户必须是资金账户", 400)
         if contra_account_id:
             raise RepositoryError("分期付款计划不应指定备抵科目", 400)
+        #: 等额本息的月供是**合同约定固定额**，换计息基准不会让月供变多变少，
+        #: 只会让「合同额」与「按基准日算出来的息」互相矛盾。直接拒绝，
+        #: 而不是给一个形同虚设的开关。
+        if day_count_basis != BASIS_MONTHLY and repay_method == EQUAL_PAYMENT:
+            raise RepositoryError("等额本息的月供按合同固定，不支持按日计息基准", 400)
 
     if party_id and repos.parties.get(party_id) is None:
         party_id = None
@@ -316,6 +443,7 @@ def prepare_plan(repos: Repositories, payload: dict,
         "fee_rate_micro": to_micro(fee_rate),
         "repay_method": repay_method,
         "interest_category": interest_category if kind == "payment" else "",
+        "day_count_basis": day_count_basis if kind == "payment" else BASIS_MONTHLY,
         # 🚨 这里是**第三个**「裸短码」残留：写死 ``"other"`` 的后果与
         # ``services.ledger.default_category`` docstring 里那段一模一样 ——
         # 多用户化之后 ``"other"`` 不是任何科目的 id，它还是个**非空字符串**，

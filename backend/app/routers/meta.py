@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query
 
@@ -18,10 +19,21 @@ from ..modules.investment.domain.returns import DEFAULT_RETURN_METHOD, RETURN_ME
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
 from ..modules.personal.domain import catalog as personal_catalog
-from ..domain.plans import INTERVAL_LABELS, REPAY_METHODS
+from ..domain.plans import (
+    BASIS_MONTHLY,
+    DAY_COUNT_BASES,
+    EQUAL_PAYMENT,
+    EQUAL_PRINCIPAL,
+    INTEREST_FIRST,
+    INTERVAL_LABELS,
+    REPAY_METHODS,
+    summary,
+)
+from ..domain.money import to_micro, to_minor
+from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..services import fx as fx_service
-from ..services.state import STATE_VERSION
+from ..services.state import STATE_VERSION, json_safe
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
@@ -74,6 +86,12 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         #: 分期还款方式目录（均摊 / 等额本息 / 等额本金 / 先息后本），
         #: 表单下拉与视图标签的唯一真相源在 ``domain.plans.REPAY_METHODS``。
         "repayMethods": [{"v": key, "lbl": lbl} for key, lbl in REPAY_METHODS.items()],
+        #: 分期计息基准（按月 / 360 天 / 365 天）。**等额本息不支持**——
+        #: 它的月供是合同约定固定额，换基准日只会让「合同额」与「按基准日
+        #: 算出来的息」互相矛盾，所以表单里对等额本息置灰并说明原因。
+        "dayCountBases": [{"v": key, "lbl": lbl} for key, lbl in DAY_COUNT_BASES.items()],
+        #: 哪些还款方式支持按日计息基准（前端据此置灰下拉）
+        "dayCountMethods": [EQUAL_PRINCIPAL, INTEREST_FIRST],
         "reconciliationStatuses": personal_catalog.RECON_STATUSES,
         #: 持仓成本结转方法（注册表在 ``domain.cost_basis.METHODS``）——
         #: 前端设置页照它渲染下拉，因此新增一种方法只需改领域层一处
@@ -146,6 +164,59 @@ def fx_preview(
         repos, from_currency, to_currency,
         on_date=ref, amount=amount, to_amount=to_amount,
     )
+
+
+@router.get("/meta/plan-preview", summary="分期还款计划试算（不落库）")
+@json_safe
+def plan_preview(
+    total_amount: Decimal = Query(Decimal("0"), alias="totalAmount", ge=0),
+    periods: int = Query(12, ge=1, le=600),
+    fee_rate: Decimal = Query(Decimal("0"), ge=0, alias="feeRate",
+                              description="小数形式：0.01 表示 1%"),
+    interval: str = Query("monthly"),
+    repay_method: str = Query("flat", alias="repayMethod"),
+    day_count_basis: str = Query(BASIS_MONTHLY, alias="dayCountBasis"),
+    start_date: dt.date | None = Query(None, alias="startDate"),
+) -> dict:
+    """按还款方式试算排期，**不落库**，供分期表单边填边看。
+
+    🚨 试算必须调 ``domain.plans`` 这一个算法实现，不能在前端另写一份：
+    复制一份公式就会出现「表单预览与保存后的计划对不上」，而用户没有任何办法
+    判断哪一份是对的 —— 这正是本次功能返工的根因（利率单位在前端被当成百分数
+    填写、后端按小数解释，相差 100 倍，试算若各算各的就永远查不出来）。
+
+    ``feeRate`` 的单位与 ``InstallmentIn.fee_rate`` 一致（**小数**：0.01 = 1%）；
+    表单负责把「用户填的百分数」换算成小数再传进来。
+    """
+    if interval not in {"monthly", "biweekly", "quarterly"}:
+        raise RepositoryError(f"未知分期间隔：{interval}", 400)
+    if repay_method not in REPAY_METHODS:
+        raise RepositoryError(f"未知还款方式：{repay_method}", 400)
+    if day_count_basis not in DAY_COUNT_BASES:
+        raise RepositoryError(f"未知计息基准：{day_count_basis}", 400)
+
+    #: 用 ``SimpleNamespace`` 而不是「class 体里赋同名字段」：类体不参与闭包，
+    #: ``class P: periods = periods`` 会直接 NameError（同名的 cycle-preview
+    #: 探针之所以写成 `_Probe` + 独立属性名，就是踩过这个坑）。
+    probe = SimpleNamespace(
+        periods=periods,
+        total_amount_minor=to_minor(total_amount),
+        fee_rate_micro=to_micro(fee_rate),
+        paid_periods=0,
+        start_date=start_date or dt.date.today(),
+        interval=interval,
+        repay_method=repay_method,
+        day_count_basis=day_count_basis,
+    )
+
+    info = summary(probe)
+    rows = info.pop("rows")
+    return {
+        "rows": [
+            {**row, "dueDate": row["dueDate"].isoformat()} for row in rows
+        ],
+        "summary": {k: v for k, v in info.items()},
+    }
 
 
 # 注：`GET /api/db/info` 已迁到 `routers/database.py` —— 它现在返回的是

@@ -67,6 +67,8 @@ InstStatus = Literal["active", "done"]
 InstallmentKind = Literal["payment", "depreciation"]
 #: 还款方式（与 ``domain.plans.REPAY_METHODS`` 一一对应）
 RepayMethod = Literal["flat", "equal_payment", "equal_principal", "interest_first"]
+#: 计息基准（与 ``domain.plans.DAY_COUNT_BASES`` 一一对应）
+DayCountBasis = Literal["monthly", "360", "365"]
 RecurringTxType = Literal["expense", "income", "transfer"]
 RecurringStatus = Literal["active", "paused", "done"]
 Theme = Literal["light", "dark"]
@@ -413,7 +415,10 @@ class InstallmentIn(CamelModel):
     account_id: OptionalId = None
     total_amount: Decimal = Decimal("0")
     currency: CurrencyCode = "CNY"
-    periods: int = Field(default=1, ge=1, le=240)
+    #: 上限 600 期：**房贷按月还就是 30 年 360 期**，原来的 240 期
+    #: （20 年）会把 30 年期房贷直接 422 掉 —— 而分期模块的主要用途就是房贷。
+    #: 600 期 = 50 年，够任何贷款；再多则失去「人工可核对」的意义。
+    periods: int = Field(default=1, ge=1, le=600)
     paid_periods: int = Field(default=0, ge=0)
     start_date: dt.date = Field(default_factory=dt.date.today)
     interval: Interval = "monthly"
@@ -424,6 +429,8 @@ class InstallmentIn(CamelModel):
     repay_method: RepayMethod = "flat"
     #: 利息分类（科目 id）。为空时利息并入 ``category`` 同一笔记账。
     interest_category: str = Field(default="", max_length=32)
+    #: 计息基准，默认按月（年利率 ÷ 期数）。等额本息强制 monthly。
+    day_count_basis: DayCountBasis = "monthly"
     #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
     #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
     #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
@@ -459,13 +466,14 @@ class InstallmentPatch(PatchModel):
     account_id: OptionalId = None
     total_amount: Decimal | None = None
     currency: CurrencyCode | None = None
-    periods: int | None = Field(default=None, ge=1, le=240)
+    periods: int | None = Field(default=None, ge=1, le=600)
     paid_periods: int | None = Field(default=None, ge=0)
     start_date: dt.date | None = None
     interval: Interval | None = None
     fee_rate: Decimal | None = None
     repay_method: RepayMethod | None = None
     interest_category: str | None = Field(default=None, max_length=32)
+    day_count_basis: DayCountBasis | None = None
     category: str | None = Field(default=None, max_length=32)
     tag_ids: list[str] | None = None
     note: str | None = None
@@ -484,8 +492,28 @@ class InstallmentPatch(PatchModel):
 # 设置
 # ==================================================================
 class PayPeriodIn(CamelModel):
-    """记一期 / 计提一期的请求体（分期与折旧共用）。"""
+    """记一期 / 计提一期的请求体（分期与折旧共用）。
+
+    ``principal`` / ``fee`` 是**实际金额覆盖**：银行账单与本程序口径差几分钱到
+    几元（计息基准、月供取整方式各家不同），用户按账单填真实数字即可。覆盖只
+    影响这一期的**流水**与**剩余本金**；后续期由服务层按实际余额重算（见
+    ``services.plans.plan_rows``）—— 计划本身永远按合同口径算，不被改写。
+    """
     period: int = Field(ge=1, description="要记账的期数序号")
+    #: 实际归还本金（不传 = 用计划值）
+    principal: Decimal | None = Field(default=None, ge=0)
+    #: 实际支付利息（不传 = 用计划值）
+    fee: Decimal | None = Field(default=None, ge=0)
+
+
+class SettleIn(CamelModel):
+    """提前结清请求体：``amount`` = 银行实际结清金额（不传 = 按计划余额算）。
+
+    结清金额几乎必然与计划余额差几分到几元（银行常收违约金 / 结算日利息），
+    所以必须允许填真实数字 —— 这也是「计划是预测、流水是事实」的分层。
+    """
+
+    amount: Decimal | None = Field(default=None, gt=0)
 
 
 # ==================================================================

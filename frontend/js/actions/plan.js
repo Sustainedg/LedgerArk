@@ -6,12 +6,11 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { num } from '../core/dom.js';
-import { fmtMoney } from '../core/format.js';
 import { toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
-import { INSTS } from '../core/store.js';
 import { openDeprForm } from '../forms/depreciation.js';
 import { openInstForm } from '../forms/installment.js';
+import { openInstPayForm, openInstSettleForm } from '../forms/inst-pay.js';
 import { openRecForm } from '../forms/recurring.js';
 import { openInstDetail } from '../views/installments.js';
 
@@ -24,23 +23,11 @@ export function buildPlanActions({ act, id, guard }) {
       if (!confirm('确定删除该分期付款计划？已记的流水不会被自动删除。')) return;
       return guard(async () => { await API.deleteInstallment(id); await reload(); toast('已删除', 'success'); });
     },
-    'inst-pay': async () => {
-      const period = num(act.dataset.period);
-      return guard(async () => {
-        await API.payInstallment(id, period);
-        await reload();
-        toast(`第 ${period} 期已记账`, 'success');
-        openInstDetail(id);
-      });
-    },
-    'inst-settle': async () => {
-      const inst = (INSTS || []).find(x => x.id === id);
-      const msg = inst && inst.summary
-        ? `确认提前结清？剩余 ${inst.periods - inst.paidPeriods} 期共 ${fmtMoney(inst.summary.remainSum, inst.currency)}。`
-        : '确认提前结清该分期？';
-      if (!confirm(msg)) return;
-      return guard(async () => { await API.settleInstallment(id); await reload(); toast('已结清', 'success'); openInstDetail(id); });
-    },
+    /* 记一期 / 提前结清都走「实际金额」弹窗：银行的报价口径（计息基准、
+       月供取整方式）各家不同，与其让用户对不上账，不如让他按账单填 ——
+       填进去的就是事实，后续期由后端按实际剩余本金自动重算。 */
+    'inst-pay': async () => openInstPayForm(id, num(act.dataset.period)),
+    'inst-settle': async () => openInstSettleForm(id),
     'inst-toggle': async () => {
       return guard(async () => { await API.toggleInstallment(id); await reload(); toast('已更新', 'success'); openInstDetail(id); });
     },

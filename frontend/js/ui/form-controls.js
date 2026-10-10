@@ -186,6 +186,13 @@ export const optRepayMethods = selected => (META.repayMethods || [])
   .map(m => `<option value="${m.v}" ${m.v === selected ? 'selected' : ''}>${m.lbl}</option>`).join('');
 
 export const repayMethodLabel = v => ((META.repayMethods || []).find(m => m.v === v) || {}).lbl || '均摊';
+
+/** 分期计息基准下拉（按月 / 360 天 / 365 天）。选项来自后端 `META.dayCountBases`。 */
+export const optDayCountBases = selected => (META.dayCountBases || [])
+  .map(b => `<option value="${b.v}" ${b.v === selected ? 'selected' : ''}>${b.lbl}</option>`).join('');
+
+export const dayCountBasisLabel = v =>
+  ((META.dayCountBases || []).find(b => b.v === v) || {}).lbl || '按月（年利率 ÷ 期数）';
 export function optNonFundingAccounts(selectedId) {
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   const used = new Set();

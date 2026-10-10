@@ -229,6 +229,9 @@ export const API = (() => {
     cyclePreview: (params) => get('/api/meta/cycle-preview', params),
     /* 兑币折算预览：汇率与折本位币口径与落库一致，仅推算不落库 */
     fxPreview: (params) => get('/api/meta/fx-preview', params),
+    /* 分期还款试算：后端同一套排期算法，仅推算不落库（表单项是**百分数**，
+       调用前必须自己换算成小数，见 forms/installment.js） */
+    planPreview: (params) => get('/api/meta/plan-preview', params),
 
     /* ---------- 状态 ---------- */
     state: () => get('/api/state'),
@@ -374,8 +377,13 @@ export const API = (() => {
     createInstallment: (body) => post('/api/installments', body),
     updateInstallment: (id, body) => patch(`/api/installments/${id}`, body),
     deleteInstallment: (id) => del(`/api/installments/${id}`),
-    payInstallment: (id, period) => post(`/api/installments/${id}/pay`, { period }),
-    settleInstallment: (id) => post(`/api/installments/${id}/settle`),
+    /* 记一期。`actual` = {principal, fee} 实际金额覆盖（按银行账单填），
+       不传则用计划值；覆盖后剩余本金变化，后续期由后端按实际余额重算。 */
+    payInstallment: (id, period, actual) =>
+      post(`/api/installments/${id}/pay`, { period, ...(actual || {}) }),
+    /* 提前结清。`amount` = 银行实际结清金额（含违约金），不传按计划余额算。 */
+    settleInstallment: (id, amount) =>
+      post(`/api/installments/${id}/settle`, amount ? { amount } : {}),
     toggleInstallment: (id) => post(`/api/installments/${id}/toggle`),
 
     /* ---------- 折旧 ---------- */

@@ -683,6 +683,12 @@ class Transaction(TimestampMixin, Base):
         String(32), ForeignKey("recurring_plans.id", ondelete="SET NULL"), nullable=True
     )
     period_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 分期记账的**腿**：principal 本金腿 | fee 利息腿 | NULL（非分期流水）。
+    #: 存在的唯一理由是「按实际已还金额重算后续期」需要还原某期的真实本金与
+    #: 利息：分期记账会把一期拆成两条流水，光看金额或分类都认不出哪条是利息
+    #: （分类可被用户改、金额会因银行口径差几分钱），所以在源头打标，
+    #: 服务层才能 ``group by period_index`` 后准确聚合，而不是去猜。
+    installment_leg: Mapped[str | None] = mapped_column(String(8), nullable=True)
     #: 软删除时间戳（NULL = 正常；非 NULL = 已进回收站，所有读取路径都必须过滤掉）
     deleted_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime, nullable=True, index=True
@@ -754,6 +760,13 @@ class Installment(TimestampMixin, Base):
     #: 利息记账分类（科目 id）。为空时利息并入 ``category`` 记在同一笔流水；
     #: 非空且当期有利息时，利息拆成独立流水挂这个分类（如「房贷利息」）。
     interest_category: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    #: 计息基准：monthly（年利率 ÷ 期数，默认）| 360 | 365（按日计息）。
+    #: 不同银行的报价口径确实不同（360 天 / 365 天 / 折月），把它做成**计划级
+    #: 属性**而不是逐期修正：基准日改的是**利率本身**，影响每一期；反之用户
+    #: 改某一期实际还款额只改「剩余本金」，只影响后续期（见 services/plans.py
+    #: 的 plan_rows）。两者混在一起会让「已记账期」与「计划期」互相污染。
+    #: 等额本息强制 monthly —— 它的月供是合同约定固定额，与基准日无关。
+    day_count_basis: Mapped[str] = mapped_column(String(8), nullable=False, default="monthly")
     # 🚨 分类列必须与 ``Account.id`` 等宽（32）。「分类 = 账户」之后这里存的就是
     # 账户主键，而多用户版把主键加域成 ``<base>__u_<uid>``（``exp_food_lunch`` →
     # 29 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__u_x`

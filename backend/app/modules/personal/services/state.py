@@ -533,7 +533,7 @@ def _build_todos(repos: Repositories,
     for inst in repos.installments.list():
         if inst.status != "active":
             continue
-        item = due_soon(inst, today, within_days=7)
+        item = due_soon(repos, inst, today, within_days=7)
         if item:
             todos.append({
                 "kind": "installment",

@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends
 
 from ..core.deps import get_repos, patch_payload
 from ..repositories.repos import Repositories
-from ..schemas import InstallmentIn, InstallmentPatch, PayPeriodIn
+from ..schemas import InstallmentIn, InstallmentPatch, PayPeriodIn, SettleIn
 from ..modules.installment.services import plans as installment_service
 from ..services import plans as plan_service
 from ..services.plans import kind_of
@@ -66,15 +66,24 @@ def delete_installment(inst_id: str, repos: Repositories = Depends(get_repos)) -
     return plan_service.delete_installment(repos, inst_id)
 
 
-@router.post("/{inst_id}/pay", summary="记一期")
+@router.post("/{inst_id}/pay", summary="记一期（可填实际金额）")
 def pay_period(inst_id: str, payload: PayPeriodIn,
                repos: Repositories = Depends(get_repos)) -> dict:
-    return installment_service.pay_installment_period(repos, inst_id, payload.period)
+    """记一期。``principal`` / ``fee`` 为**实际金额覆盖**（按银行账单填）。
+
+    覆盖只改这一期的流水与剩余本金，后续期由 ``plan_rows`` 按实际余额自动重算；
+    计划本身（利率 / 期数 / 还款方式）永远按合同口径不被改写。
+    """
+    return installment_service.pay_installment_period(
+        repos, inst_id, payload.period, payload.principal, payload.fee)
 
 
-@router.post("/{inst_id}/settle", summary="提前结清")
-def settle(inst_id: str, repos: Repositories = Depends(get_repos)) -> dict:
-    return installment_service.settle_installment(repos, inst_id)
+@router.post("/{inst_id}/settle", summary="提前结清（可填实际金额）")
+def settle(inst_id: str, payload: SettleIn | None = None,
+           repos: Repositories = Depends(get_repos)) -> dict:
+    """提前结清。``amount`` = 银行实际结清金额，缺省按计划余额算。"""
+    return installment_service.settle_installment(
+        repos, inst_id, payload.amount if payload else None)
 
 
 @router.post("/{inst_id}/toggle", summary="切换进行中 / 已结清")

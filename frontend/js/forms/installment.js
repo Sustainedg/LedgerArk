@@ -2,7 +2,7 @@
  * 模态表单：分期。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { $, escapeHtml, num } from '../core/dom.js';
+import { $, debounce, escapeHtml, num } from '../core/dom.js';
 import { todayStr } from '../core/format.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
@@ -13,10 +13,24 @@ import {
     optAccounts,
     optCategories,
     optCurrencies,
+    optDayCountBases,
     optIntervals,
     optParties,
     optRepayMethods,
   } from '../ui/form-controls.js';
+
+/* ============================================================
+ * 费率单位：**表单按百分数收，后端按小数存**。
+ *
+ * 2026-10-10 修一个 100 倍的单位事故：输入框标签写着「年利率（%）」，
+ * 提交时却原样把用户填的数字当小数发出去 —— 填 `1`（本意 1%）被后端
+ * 解释成年利率 100%，利息直接放大到本金的 29 倍。所以：
+ *   · 读：库里的 0.01（= 1%）→ 表单显示 1
+ *   · 写：表单的 1（用户写的就是百分数）→ 提交 0.01
+ * 换算只在这两个函数里发生，别处一律不许碰 feeRate。
+ * ============================================================ */
+const rateToPercent = v => num(v) * 100;
+const rateToFraction = v => num(v) / 100;
 
 export function openInstForm(id) {
   const inst = id
@@ -27,7 +41,8 @@ export function openInstForm(id) {
     accountId: DB.accounts.find(isFundingAcc)?.id || DB.accounts[0]?.id || '',
     totalAmount: 0, currency: 'CNY',
     periods: 12, paidPeriods: 0, startDate: todayStr(), interval: 'monthly',
-    feeRate: 0, repayMethod: 'flat', category: firstCategory('expense'),
+    feeRate: 0, repayMethod: 'flat', dayCountBasis: 'monthly',
+    category: firstCategory('expense'),
     interestCategory: '', tagIds: [], note: '', status: 'active',
   };
   openModal({
@@ -40,8 +55,13 @@ export function openInstForm(id) {
         <div class="field"><label>扣款账户</label><select class="select" id="in-acc">${optAccounts(data.accountId)}</select></div>
         <div class="field"><label>币种</label><select class="select" id="in-cur">${optCurrencies(data.currency)}</select></div>
         <div class="field"><label>总金额（本金）</label><input class="input num" type="number" step="0.01" id="in-total" value="${data.totalAmount}"></div>
-        <div class="field"><label id="in-fee-label">总手续费率（%）</label><input class="input num" type="number" step="0.0001" id="in-fee" value="${data.feeRate || 0}"></div>
+        <div class="field">
+          <label id="in-fee-label">总手续费率（%）</label>
+          <input class="input num" type="number" step="0.0001" id="in-fee" value="${rateToPercent(data.feeRate)}">
+          <div class="muted small" id="in-fee-hint"></div>
+        </div>
         <div class="field"><label>还款方式</label><select class="select" id="in-method">${optRepayMethods(data.repayMethod || 'flat')}</select></div>
+        <div class="field"><label>计息基准</label><select class="select" id="in-basis">${optDayCountBases(data.dayCountBasis || 'monthly')}</select><div class="muted small" id="in-basis-hint"></div></div>
         <div class="field"><label>期数</label><input class="input num" type="number" id="in-periods" value="${data.periods}"></div>
         <div class="field"><label>已还期数</label><input class="input num" type="number" id="in-paid" value="${data.paidPeriods}"></div>
         <div class="field"><label>起始日期</label><input class="input" type="date" id="in-start" value="${data.startDate}"></div>
@@ -49,6 +69,7 @@ export function openInstForm(id) {
         <div class="field"><label>本金分类</label><select class="select" id="in-cat">${optCategories(data.category || firstCategory('expense'), 'expense')}</select></div>
         <div class="field" id="f-icat" style="display:none"><label>利息分类</label><select class="select" id="in-icat"><option value="">— 并入本金分类 —</option>${optCategories(data.interestCategory || '', 'expense')}</select></div>
         <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="in-note" value="${escapeHtml(data.note || '')}"></div>
+        <div class="field" style="grid-column:1/-1"><label>还款试算</label><div class="muted small" id="in-preview">—</div></div>
       </div>
     `,
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="in-save">保存</button>`,
@@ -56,14 +77,77 @@ export function openInstForm(id) {
       $('#in-acc').addEventListener('change', () => {
         const a = accById($('#in-acc').value); if (a) $('#in-cur').value = a.currency;
       });
-      // 还款方式切换：贷款类方式下费率字段是「年利率」，并放开利息分类
+      /* 还款方式切换时的三件事：费率字段语义、利息分类可见性、计息基准可用性。
+         ⚠️ 等额本息必须**锁死**按月基准并说明原因，而不是给一个形同虚设的开关：
+         它的月供是合同约定固定额，换基准日只会让「合同额」与「按基准日算出来的
+         息」互相矛盾（后端 prepare_plan 也会 400 拒绝）。 */
       const syncMethod = () => {
-        const isLoan = $('#in-method').value !== 'flat';
+        const method = $('#in-method').value;
+        const isLoan = method !== 'flat';
         $('#in-fee-label').textContent = isLoan ? '年利率（%）' : '总手续费率（%）';
+        $('#in-fee-hint').textContent = isLoan
+          ? '填 1 = 年利率 1%。按还款周期逐期计息，累计利息 ≠ 1% × 年数（如 100 万 360 期等额本息约 15.8%）。'
+          : '填 1.5 = 整个分期的总手续费是本金的 1.5%（不是每年）。';
         $('#f-icat').style.display = isLoan ? '' : 'none';
+        const basis = $('#in-basis');
+        const lockBasis = method === 'equal_payment';
+        basis.disabled = lockBasis;
+        if (lockBasis && basis.value !== 'monthly') basis.value = 'monthly';
+        $('#in-basis-hint').textContent = lockBasis
+          ? '等额本息的月供按合同固定，不受计息基准影响'
+          : '按 360 / 365 天计息时，每期利息 = 剩余本金 × 年利率 × 该期天数 ÷ 基准';
       };
-      $('#in-method').addEventListener('change', syncMethod);
+      $('#in-method').addEventListener('change', () => { syncMethod(); refreshPreview(); });
+      $('#in-basis').addEventListener('change', refreshPreview);
+
+      /* 试算一律向后端要（/api/meta/plan-preview），不在前端复算公式 ——
+         两份算法必然漂移，而用户没法判断哪一份是对的。 */
+      const refreshPreview = debounce(async () => {
+        const total = num($('#in-total').value);
+        const periods = num($('#in-periods').value);
+        const box = $('#in-preview');
+        if (total <= 0 || periods <= 0) { box.textContent = '请先填写本金与期数'; return; }
+        try {
+          const r = await API.planPreview({
+            totalAmount: total,
+            periods,
+            feeRate: rateToFraction($('#in-fee').value),
+            interval: $('#in-intv').value,
+            repayMethod: $('#in-method').value,
+            dayCountBasis: $('#in-basis').value,
+            startDate: $('#in-start').value || todayStr(),
+          });
+          const s = r.summary || {};
+          const rows = r.rows || [];
+          const method = $('#in-method').value;
+          const isLoan = method !== 'flat';
+          const last = rows[rows.length - 1] || {};
+          // 每期金额的含义随还款方式变：先息后本首期只还息，
+          // 拿「首期总额」当月供显示会让人以为少算了本金。
+          let perText;
+          if (method === 'interest_first') {
+            perText = `每期利息 ${num(last.fee)} · 末期还本付息 ${num(last.total)}`;
+          } else if (method === 'equal_principal') {
+            perText = `首期 ${num(s.perPeriod)} · 末期 ${num(last.total)}`;
+          } else {
+            perText = `每期应还 ${num(s.perPeriod)}`;
+          }
+          box.textContent = [
+            perText,
+            `${isLoan ? '利息' : '手续费'}合计 ${num(s.interestTotal)}`,
+            `还款总额 ${num(s.grandTotal)}`,
+            `利息占本金 ${num(s.totalAmount) > 0 ? (num(s.interestTotal) / num(s.totalAmount) * 100).toFixed(2) : '0.00'}%`,
+          ].join(' · ');
+        } catch (err) {
+          box.textContent = err && err.message ? err.message : '试算失败';
+        }
+      }, 300);
+      ['in-total', 'in-fee', 'in-periods'].forEach(id =>
+        $('#' + id).addEventListener('input', refreshPreview));
+      $('#in-intv').addEventListener('change', refreshPreview);
       syncMethod();
+      refreshPreview();
+
       $('#in-save').addEventListener('click', async () => {
         const v = {
           name: $('#in-name').value.trim(),
@@ -71,8 +155,9 @@ export function openInstForm(id) {
           accountId: $('#in-acc').value,
           currency: $('#in-cur').value,
           totalAmount: num($('#in-total').value),
-          feeRate: num($('#in-fee').value),
+          feeRate: rateToFraction($('#in-fee').value),
           repayMethod: $('#in-method').value,
+          dayCountBasis: $('#in-basis').value || 'monthly',
           periods: num($('#in-periods').value),
           paidPeriods: num($('#in-paid').value),
           startDate: $('#in-start').value || todayStr(),
@@ -88,7 +173,11 @@ export function openInstForm(id) {
         if (v.totalAmount <= 0) return toast('请输入总金额', 'error');
         if (v.periods <= 0) return toast('请输入正确的期数', 'error');
         if (v.paidPeriods > v.periods) return toast('已还期数不能大于总期数', 'error');
-        if (v.repayMethod !== 'flat' && v.feeRate < 0) return toast('年利率不能为负数', 'error');
+        if (v.feeRate < 0) return toast('费率不能为负数', 'error');
+        // 年利率 100% 起步基本是「把百分数当小数填了」或手误，直接拦下并说清楚
+        if (v.repayMethod !== 'flat' && v.feeRate > 1) {
+          return toast('年利率超过 100%，请确认填的是百分数（如年利率 1% 填 1）', 'error');
+        }
         try {
           if (inst) await API.updateInstallment(inst.id, v);
           else await API.createInstallment(v);

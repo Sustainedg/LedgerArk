@@ -8,7 +8,7 @@ import { $, escapeHtml, num } from '../core/dom.js';
 import { fmtDate, fmtMoney } from '../core/format.js';
 import { INSTS, META, accById, partyById } from '../core/store.js';
 import { openModal } from '../core/modal.js';
-import { repayMethodLabel } from '../ui/form-controls.js';
+import { dayCountBasisLabel, repayMethodLabel } from '../ui/form-controls.js';
 
 /** flat（均摊）的费率是「全程总费率」；贷款类方式的费率是「年利率」。 */
 const rateLabel = inst => {
@@ -52,6 +52,8 @@ export function instRowHTML(inst) {
     acc ? escapeHtml(acc.name) : '',
     inst.currency,
     repayMethodLabel(inst.repayMethod),
+    (inst.dayCountBasis && inst.dayCountBasis !== 'monthly')
+      ? dayCountBasisLabel(inst.dayCountBasis).replace(/（.*?）/g, '') : '',
     label,
     rateLabel(inst),
   ].filter(Boolean).join(' · ');
@@ -90,6 +92,8 @@ export function instDetailHTML(inst) {
   const isActive = inst.status === 'active';
   const isLoan = (inst.repayMethod || 'flat') !== 'flat';
   const feeWord = isLoan ? '息' : '费';
+  const basis = (META.dayCountBases || []).find(b => b.v === (inst.dayCountBasis || 'monthly'));
+  const basisLabel = basis && basis.v !== 'monthly' ? `，计息基准 ${basis.lbl}` : '';
 
   return `
     <div class="between" style="margin-bottom:10px">
@@ -112,20 +116,33 @@ export function instDetailHTML(inst) {
 
     <div class="muted small" style="font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px">还款计划</div>
     <div class="schedule">
-      ${sched.map(r => `
+      ${sched.map(r => {
+        /* 已按银行账单改过的期：显示实际值，并标出与合同口径的差额。
+           差额 ≤ 1 分不提示 —— 逐期取整到分本身就会产生这种零头。 */
+        const d = num(r.diff);
+        const showDiff = !!r.plannedTotal && Math.abs(d) >= 0.01;
+        return `
         <div class="row ${r.paid ? 'paid' : ''}">
           <div class="idx">${r.index}</div>
           <div>
-            <div style="font-weight:600">${fmtMoney(r.total, inst.currency)}</div>
-            <div class="due">本金 ${fmtMoney(r.principal, inst.currency)}${r.fee ? ` · ${feeWord} ${fmtMoney(r.fee, inst.currency)}` : ''}</div>
+            <div style="font-weight:600">${fmtMoney(r.total, inst.currency)}${
+              showDiff ? ` <span class="muted small">（计划 ${fmtMoney(r.plannedTotal, inst.currency)}）</span>` : ''}</div>
+            <div class="due">本金 ${fmtMoney(r.principal, inst.currency)}${r.fee ? ` · ${feeWord} ${fmtMoney(r.fee, inst.currency)}` : ''}${
+              showDiff ? ` · <span class="muted small">实际（差 ${d > 0 ? '+' : ''}${d.toFixed(2)}）</span>` : ''}</div>
           </div>
           <div class="due">到期 ${fmtDate(r.dueDate)}</div>
           <div>${r.paid ? '<span class="badge success">已付</span>' : '<span class="badge warn">待付</span>'}</div>
           <div>
             ${!r.paid && isActive ? `<button class="btn sm primary" data-act="inst-pay" data-id="${inst.id}" data-period="${r.index}">记一笔</button>` : ''}
           </div>
-        </div>
-      `).join('')}
+        </div>`;
+      }).join('')}
+    </div>
+
+    <div class="muted small" style="margin-top:12px;line-height:1.6">
+      计划按「逐期计息、四舍五入到分、末期一次性调整」计算${basisLabel}。
+      银行报价口径各家不同（计息基准 360/365、月供取整方式），所以<b>记账时按银行账单填实际金额</b>：
+      差额会摆在明面上，后续期按新的剩余本金自动重算，计划本身不被改写。
     </div>
 
     <div class="row" style="gap:6px;margin-top:14px;flex-wrap:wrap">

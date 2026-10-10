@@ -324,6 +324,7 @@ def installment_out(row: Installment) -> dict:
         "feeRate": _num(from_micro(row.fee_rate_micro)),
         "repayMethod": getattr(row, "repay_method", None) or "flat",
         "interestCategory": getattr(row, "interest_category", None) or "",
+        "dayCountBasis": getattr(row, "day_count_basis", None) or "monthly",
         "category": row.category,
         "tagIds": [t.id for t in row.tags],
         "note": row.note,
