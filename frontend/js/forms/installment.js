@@ -97,11 +97,16 @@ export function openInstForm(id) {
           ? '等额本息的月供按合同固定，不受计息基准影响'
           : '按 360 / 365 天计息时，每期利息 = 剩余本金 × 年利率 × 该期天数 ÷ 基准';
       };
-      $('#in-method').addEventListener('change', () => { syncMethod(); refreshPreview(); });
-      $('#in-basis').addEventListener('change', refreshPreview);
-
       /* 试算一律向后端要（/api/meta/plan-preview），不在前端复算公式 ——
-         两份算法必然漂移，而用户没法判断哪一份是对的。 */
+         两份算法必然漂移，而用户没法判断哪一份是对的。
+
+         🚨 声明必须排在**所有**引用它的 addEventListener **之前**：
+         `refreshPreview` 作为实参会被立即求值，而 `const` 在声明之前处于
+         暂时性死区（TDZ）——`addEventListener('change', refreshPreview)`
+         那行会抛 `Cannot access 'refreshPreview' before initialization`，
+         把 onMount 剩下的代码**全部截断**（包括保存按钮的点击监听）。
+         症状极其隐蔽：弹窗已经渲染好了，表单看上去完全正常，试算区永远停在
+         「—」，用户点「保存」却毫无反应（既不发请求也不报错）。 */
       const refreshPreview = debounce(async () => {
         const total = num($('#in-total').value);
         const periods = num($('#in-periods').value);
@@ -146,6 +151,11 @@ export function openInstForm(id) {
           box.textContent = err && err.message ? err.message : '试算失败';
         }
       }, 300);
+
+      /* 监听注册统一放在 refreshPreview 声明**之后**（TDZ 的理由见上面那段注释）——
+         顺序不能反，反了就是「保存按钮点不动」的那个静默故障。 */
+      $('#in-method').addEventListener('change', () => { syncMethod(); refreshPreview(); });
+      $('#in-basis').addEventListener('change', refreshPreview);
       ['in-total', 'in-fee', 'in-periods'].forEach(id =>
         $('#' + id).addEventListener('input', refreshPreview));
       $('#in-intv').addEventListener('change', refreshPreview);
