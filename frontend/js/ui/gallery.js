@@ -14,12 +14,14 @@
  *      └─ 📄 合同 (2)      正本.pdf / 补充协议.pdf
  *      └─ 🧾 发票 (3)      首付.pdf / 尾款.pdf / 按揭.pdf
  *      └─ 📋 产权证 (1)    不动产权.pdf
- *      └─ 📎 未分类 (0)
+ *      └─ 📎 未分类 (0)    ← 空的时候整块不显示（见纪律 1 例外）
  *
  * 四条纪律：
  *  1. **类型完全自定义**：合同 / 发票 / 保单 / 保修单 / 完税证明… 名字和图标
  *     都由用户当场定，**不设枚举**。空分组也留着（「我建好了类型，还没传」），
  *     过滤掉空分组只会让人以为没建成功。
+ *     ⚠️ 例外：「未分类」是兜底桶不是用户建的类型，空了就整个藏起来，
+ *     不占一屏；一旦有附件（含删分组回落、上传中）立刻出现。
  *  2. **分组只影响「显示成什么」，不影响能不能传**：不限格式、不限数量、
  *     不设 accept。拖到「未分类」也照样传。
  *  3. **选文件即传、存临时 refId**，新建时还多存一层**临时分组键**（t1/t2…），
@@ -449,6 +451,11 @@ export function mountGallery(host, { refType, refId, albums = [], onChange, cove
       const node = $(`[data-album="${CSS.escape(a.key)}"]`, listEl);
       if (!node) continue;
       const n = attsOf(a.key).length + upsOf(a.key).length;
+      /* 「未分类」只是兜底桶：一个附件都没有（也没在传）时整块藏起来，
+         别让它顶着 (0) 占一屏。用 hidden 而不是重建 DOM —— 签名不含数量，
+         附件一挪走它自动消失，挪回来（如删分组回落）又自动出现。
+         用户自建的分组不受此条约束：空着也要显示（见文件头纪律 1）。 */
+      node.hidden = a.key === UNGROUPED && n === 0;
       node.classList.toggle('is-closed', st.collapsed.has(a.key));
       const badge = $('.gal-album-n', node);
       if (badge) badge.textContent = n;
