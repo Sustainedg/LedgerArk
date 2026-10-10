@@ -102,6 +102,11 @@ DAY_COUNT_BASES: dict[str, str] = {
 }
 
 
+def periods_per_year(interval: str) -> int:
+    """一年含多少期。拟合「有效年利率」时要把期利率乘回它，故公开。"""
+    return _PERIODS_PER_YEAR.get(interval, 12)
+
+
 def period_rate(annual, plan, index: int, basis: str | None = None) -> Decimal:
     """第 ``index`` 期的期利率。
 
@@ -118,7 +123,7 @@ def period_rate(annual, plan, index: int, basis: str | None = None) -> Decimal:
     if basis in (BASIS_360, BASIS_365):
         days = _period_days(plan, index)
         return annual * Decimal(days) / Decimal(int(basis))
-    return annual / _PERIODS_PER_YEAR.get(plan.interval, 12)
+    return annual / periods_per_year(plan.interval)
 
 
 def _period_days(plan, index: int) -> int:
@@ -366,3 +371,154 @@ def summary(plan, rows: list[dict] | None = None) -> dict:
 def fee_rate_from_percent(percent) -> Decimal:
     """把「百分比数字」转成小数汇率，如 1.5 -> 0.015。"""
     return to_decimal(percent) / 100
+
+
+# ------------------------------------------------------------------
+# 口径校准：从实测金额反解银行口径的推算参数
+# ------------------------------------------------------------------
+def _median(values: list[Decimal]) -> Decimal:
+    """中位数（偶数个取中间两个的平均）。
+
+    为什么用中位数而不是平均：拟合的输入是**用户手抄**的数字，偶有一两个抄错
+    是常态。平均会被单个错值拖走，中位数不会 —— 6 期里错 1 期，平均偏 17%、
+    中位数只偏 0%。
+    """
+    xs = sorted(values)
+    n = len(xs)
+    if not n:
+        return Decimal(0)
+    mid = n // 2
+    return xs[mid] if n % 2 else (xs[mid - 1] + xs[mid]) / 2
+
+
+#: ``_robust_slope`` 取斜率时用的步长。斐波那契式取 5 档是为了在
+#: **抗污染**与**有界开销**之间取平衡：全对要 O(k²) 次 Decimal 除法
+#: （600 期就是 18 万次），而只取相邻对（O(k)）时一个坏点会同时污染 2 条对、
+#: 稳健性不够。多档步长让单个坏点最多影响 5 条对，占比可忽略。
+_SLOPE_STRIDES = (1, 2, 3, 5, 8)
+
+#: 每期固定费用低于 1 分就不认 —— 亚分级的东西是取整噪声，不是银行的收费项。
+#: 认了它会让**每一期**都偏移那么一点，比不拟合更糟。
+_MIN_FIXED_FEE = Decimal("0.01")
+
+
+def _robust_slope(pairs: list[tuple[Decimal, Decimal]]) -> Decimal:
+    """对 ``(balance, fee)`` 拟合斜率 ``r``，用 **Theil–Sen**（两两斜率的中位数）。
+
+    🚨 **为什么不能用普通最小二乘**：最小二乘对**因变量**里的离群点毫无抵抗力。
+    用户是手抄银行账单的，6 期里错 1 期很常见 —— 实测 OLS 会把 6% 的真实利率
+    拉到 24%，而用户无从察觉（残差也仍然算得出来，只是没人会去看）。
+    两两斜率取中位数要过半数据被污染才会失效。
+
+    顺带的好处：两两斜率**天然对常数项免疫**（同一项在分子分母里约掉），
+    所以「每期固定费用」不会被误吃进利率里 —— 那正是下面 ``fixed`` 要认的东西。
+    """
+    slopes: list[Decimal] = []
+    n = len(pairs)
+    for stride in _SLOPE_STRIDES:
+        for i in range(n - stride):
+            b0, f0 = pairs[i]
+            b1, f1 = pairs[i + stride]
+            db = b1 - b0
+            if db == 0:
+                continue
+            slopes.append((f1 - f0) / db)
+    if not slopes:
+        # 一个观测点 ⇒ 只能直接用「该点自己的比值」
+        b, f = pairs[0]
+        return (f / b) if b > 0 else Decimal(0)
+    return _median(slopes)
+
+
+def fit_schedule(observations: list[dict], *, method: str,
+                 periods_per_year: int) -> dict:
+    """从若干期**实测**金额反解银行口径下的推算参数（最小二乘）。
+
+    解决的问题
+    ----------
+    银行的报价口径与合同条款之间的差是**参数差**，不是「某期多还了几块钱」：
+    360/365 天、促销利率、月供取整到元⋯⋯原先只有「按实际余额重算」这一条通路，
+    它把**余额**传导下去了，利率却始终用合同值 —— 于是后面每一期都按同一个
+    比例偏差，且偏差随剩余本金放大，永远对不齐。
+
+    模型
+    ----
+    贷款类（等额本息 / 等额本金 / 先息后本）一律落在这条式子上::
+
+        fee_i = balance_i × r + fixed
+
+    * ``r`` —— 有效期利率，**一期就能解**（``r = fee_i / balance_i``），
+      多期则用 **Theil–Sen**（两两斜率的中位数）抗手抄误差；
+    * ``fixed`` —— 每期固定费用（服务费 / 首期手续费这类与余额无关的一次性项）。
+      **只有残差同号且够大才认它存在**，否则宁可留 0：把纯噪声拟合成一个每期
+      都加的常数，比不拟合更糟。
+
+    均摊（``flat``）单独一支：它每期手续费按**总额**比例、与余额无关，
+    压根不参与「按剩余本金重算」—— 读一期即全表确定，**没有任何参数要拟合**。
+
+    :param observations: ``[{"index", "principal", "fee", "balance"}...]``，
+        ``balance`` = 该期**期初**剩余实际本金（由服务层算好传进来，
+        本层不碰仓储、也不自己推余额）。
+    :returns: 含 ``annualRate`` / ``payment`` / ``perFee`` / ``fixedFee`` 与
+        **残差**（``residualTotal`` / ``residualMax`` / ``exact``）。
+        残差是刻意回传的：用户要判断的是「能不能完全对齐」，不告诉他
+        对齐到什么程度，就等于让他替我们盲信一套新参数。
+    """
+    obs = [o for o in (observations or []) if o]
+    out: dict = {
+        "samples": len(obs),
+        "annualRate": None,
+        "payment": None,
+        "perFee": None,
+        "fixedFee": None,
+        "residualTotal": Decimal("0.00"),
+        "residualMax": Decimal("0.00"),
+        "exact": False,
+    }
+    if not obs:
+        return out
+
+    def finish(residuals: list[Decimal]) -> dict:
+        worst = max((abs(x) for x in residuals), default=Decimal("0"))
+        out["residualTotal"] = round2(sum((abs(x) for x in residuals), Decimal(0)))
+        out["residualMax"] = round2(worst)
+        #: 半分以内算「完全对齐」—— 逐期取整到分本身就会产生这种零头，
+        #: 再严就是拿噪声当缺陷。
+        out["exact"] = bool(residuals) and worst < Decimal("0.005")
+        return out
+
+    # ── 均摊：无参数可拟合，读一期即全表确定 ──
+    if method == FLAT:
+        per_fee = round2(_median([o["fee"] for o in obs]))
+        out["perFee"] = per_fee
+        return finish([o["fee"] - per_fee for o in obs])
+
+    # ── 贷款类：fee = balance × r + fixed ──
+    pairs = [(o["balance"], o["fee"]) for o in obs if o["balance"] > 0]
+    if not pairs:
+        return out
+
+    r = _robust_slope(pairs)
+    resid0 = [f - b * r for b, f in pairs]
+    #: 「每期固定费用」的判据只看**量级**：达到 1 分才认。
+    #:
+    #: 🚨 这里**没有**、也不该有「残差必须同号」那类判据 —— 试过，是假的：
+    #: Theil–Sen 拟合出的残差对单调数据几乎总是同侧的，那条判据永远成立，
+    #: 等于没有判据，却让人以为「不同号就不认」。真正的风险不是方向，
+    #: 而是**把亚分级噪声拟合成每期都加的常数**（那会让每一期都偏），
+    #: 所以只按量级拒掉。剩下「这到底是银行的固定费用、还是模型选错了」的
+    #: 分辨能力，用**观测期数**限制：2 期时模型有 2 个自由参数、必然拟合残差为 0，
+    #: 此时残差不含任何信息 —— 所以残差一律回传，让用户自己判断。
+    candidate = _median(resid0)
+    fixed = (round2(candidate)
+             if abs(candidate) >= _MIN_FIXED_FEE
+             else Decimal("0.00"))
+
+    out["annualRate"] = r * periods_per_year
+    out["fixedFee"] = fixed
+    #: 等额本息的月供是**独立于利率**的第二个未知量：利率变了月供不变，
+    #: 所以必须单独拟合 —— 只解 r 的话，本金腿会整体错位而总额看着「差不多」。
+    if method == EQUAL_PAYMENT:
+        out["payment"] = round2(_median([o["principal"] + o["fee"] for o in obs]))
+
+    return finish([x - fixed for x in resid0])

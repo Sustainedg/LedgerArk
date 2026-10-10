@@ -9,6 +9,7 @@ import { num } from '../core/dom.js';
 import { toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
 import { openDeprForm } from '../forms/depreciation.js';
+import { openInstCalibrateForm, openInstPeriodForm } from '../forms/inst-calibrate.js';
 import { openInstForm } from '../forms/installment.js';
 import { openInstPayForm, openInstSettleForm } from '../forms/inst-pay.js';
 import { openRecForm } from '../forms/recurring.js';
@@ -27,6 +28,11 @@ export function buildPlanActions({ act, id, guard }) {
        月供取整方式）各家不同，与其让用户对不上账，不如让他按账单填 ——
        填进去的就是事实，后续期由后端按实际剩余本金自动重算。 */
     'inst-pay': async () => openInstPayForm(id, num(act.dataset.period)),
+    /* 单期金额：**未记账期**写覆盖值、**已记账期**改流水 —— 同一个入口，
+       由后端按「该期有没有流水」分流（前端不猜，猜错就会写错地方）。
+       没有它，用户就只能删掉流水重记，而删流水不会自动回退已还期数。 */
+    'inst-period': async () => openInstPeriodForm(id, num(act.dataset.period)),
+    'inst-calibrate': async () => openInstCalibrateForm(id),
     'inst-settle': async () => openInstSettleForm(id),
     'inst-toggle': async () => {
       return guard(async () => { await API.toggleInstallment(id); await reload(); toast('已更新', 'success'); openInstDetail(id); });

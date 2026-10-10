@@ -386,6 +386,25 @@ export const API = (() => {
       post(`/api/installments/${id}/settle`, amount ? { amount } : {}),
     toggleInstallment: (id) => post(`/api/installments/${id}/toggle`),
 
+    /* ---------- 分期 · 单期金额与口径校准（2026-10-10）---------- */
+    /* 设置某一期的本金 / 利息。**同一个入口按「该期有没有流水」分流**：
+       已记账 ⇒ 改那一期已记流水的金额；未记账 ⇒ 写成单期覆盖值，
+       参与后续期推算。所以「先按账单把整张排期表校准好、再逐期记账」做得到。 */
+    setInstallmentPeriod: (id, period, body) =>
+      put(`/api/installments/${id}/periods/${period}`, body || {}),
+    /* 撤销某一期：已记账的删流水（进回收站可恢复），未记账的清覆盖值。
+       进度 `paidPeriods` 随之回退 —— 它按「实际有几笔流水」算，不按计数器。 */
+    clearInstallmentPeriod: (id, period) =>
+      del(`/api/installments/${id}/periods/${period}`),
+    /* 按指定的若干期**实测金额**拟合银行口径的推算参数。
+       🚨 `dryRun: true` 只试算不落库：先看拟合出的有效年利率与**残差**再决定。
+       残差必须展示给用户 —— 他要判断的正是「能不能完全对齐」。 */
+    calibrateInstallment: (id, periods, dryRun) =>
+      put(`/api/installments/${id}/calibration`, { periods, dryRun: !!dryRun }),
+    /* 清除校准参数、一键还原成合同口径。手填的单期覆盖值**保留**
+       （那是另一件事，混在一起清会连带丢掉用户逐期填的金额）。 */
+    resetInstallmentCalibration: (id) => del(`/api/installments/${id}/calibration`),
+
     /* ---------- 折旧 ---------- */
     depreciations: (params) => get('/api/depreciations', params),
     depreciation: (id) => get(`/api/depreciations/${id}`),

@@ -17,6 +17,19 @@ const rateLabel = inst => {
   return (isLoan ? '年利率 ' : '费率 ') + (inst.feeRate * 100).toFixed(2) + '%';
 };
 
+/* 每期数字的来源徽标（`plan_rows` 的 source 字段）。
+   为什么必须在界面上标出来：同一条「¥4,320.00」可能来自银行账单、也可能来自
+   合同推算 —— 长得一模一样时，用户没法判断自己看到的是不是账单上的数，
+   也就无从判断「到底还差多少」。
+   ⚠️ 配色只用 style.css 里**真正定义过**的 badge 类（inc / accent / info）——
+   写一个不存在的（如 `success`）会静默退化成无样式胶囊，不报错但看不出层级。 */
+const SOURCE_BADGE = {
+  recorded:   { lbl: '已记账', cls: 'inc',     tip: '这一期已记账，金额来自流水（银行账单口径）' },
+  override:   { lbl: '已手填', cls: 'accent', tip: '你为这一期手填过金额，未记账，不产生流水' },
+  calibrated: { lbl: '已校准', cls: 'info',    tip: '按实测拟合出的银行口径（有效利率/每期费用）推算' },
+  contract:   { lbl: '',         cls: '',      tip: '' },
+};
+
 /* ============================================================
  * 十二、视图：分期（还款计划由后端推算）
  * ============================================================ */
@@ -121,19 +134,26 @@ export function instDetailHTML(inst) {
            差额 ≤ 1 分不提示 —— 逐期取整到分本身就会产生这种零头。 */
         const d = num(r.diff);
         const showDiff = !!r.plannedTotal && Math.abs(d) >= 0.01;
+        /* 每期数字的**来源**必须写出来：已记账=事实、手填=用户指定、
+           校准=按实测参数推算、合同=原始推算。四种来路在界面上长得一样，
+           用户就没法判断「这个数为什么和我以为的不一样」。 */
+        const src = SOURCE_BADGE[r.source];
         return `
         <div class="row ${r.paid ? 'paid' : ''}">
           <div class="idx">${r.index}</div>
           <div>
             <div style="font-weight:600">${fmtMoney(r.total, inst.currency)}${
+              src ? ` <span class="badge ${src.cls}" title="${src.tip}">${src.lbl}</span>` : ''}${
               showDiff ? ` <span class="muted small">（计划 ${fmtMoney(r.plannedTotal, inst.currency)}）</span>` : ''}</div>
             <div class="due">本金 ${fmtMoney(r.principal, inst.currency)}${r.fee ? ` · ${feeWord} ${fmtMoney(r.fee, inst.currency)}` : ''}${
               showDiff ? ` · <span class="muted small">实际（差 ${d > 0 ? '+' : ''}${d.toFixed(2)}）</span>` : ''}</div>
           </div>
           <div class="due">到期 ${fmtDate(r.dueDate)}</div>
           <div>${r.paid ? '<span class="badge success">已付</span>' : '<span class="badge warn">待付</span>'}</div>
-          <div>
+          <div style="display:flex;gap:6px;justify-content:flex-end">
             ${!r.paid && isActive ? `<button class="btn sm primary" data-act="inst-pay" data-id="${inst.id}" data-period="${r.index}">记一笔</button>` : ''}
+            <button class="btn sm" data-act="inst-period" data-id="${inst.id}" data-period="${r.index}"
+              title="${r.paid ? '修改这一期的金额（会改已记流水）' : '手填这一期的金额（覆盖计划值）'}">金额</button>
           </div>
         </div>`;
       }).join('')}
@@ -146,9 +166,15 @@ export function instDetailHTML(inst) {
     </div>
 
     <div class="row" style="gap:6px;margin-top:14px;flex-wrap:wrap">
+      <button class="btn sm" data-act="inst-calibrate" data-id="${inst.id}">
+        ${inst.calibrated ? '重新校准口径' : '按银行账单校准'}</button>
       ${isActive ? `<button class="btn success sm" data-act="inst-settle" data-id="${inst.id}">提前结清</button>` : ''}
       <button class="btn sm" data-act="inst-toggle" data-id="${inst.id}">${isActive ? '标记结清' : '重新激活'}</button>
     </div>
+    ${inst.calibrated ? `<div class="muted small" style="margin-top:8px;line-height:1.6">
+      当前按<b>实测校准口径</b>推算未还期${inst.calibRate ? `（有效年利率 ${(inst.calibRate * 100).toFixed(4)}%）` : ''}。
+      <b>合同条款没有被改动</b>（总额 / 期数 / 合同利率原样保留），可随时一键还原。
+    </div>` : ''}
   `;
 }
 

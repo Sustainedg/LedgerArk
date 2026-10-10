@@ -1905,12 +1905,31 @@ _st, _real = call("POST", f"/api/installments/{_real_id}/pay",
 check("记一期可按银行账单覆盖实际金额（本金 / 利息分开填）",
       (_real or {}).get("actual") == {"principal": 100.0, "fee": 1.5},
       str((_real or {}).get("actual")))
-check("覆盖后那笔流水 = 本金 + 利息",
-      abs((_real.get("transaction") or {}).get("amount", 0) - 101.5) < 0.001,
-      str((_real.get("transaction") or {}).get("amount")))
+# 🚨 2026-10-10 起「有利息就拆两条腿」是**无条件**的（原先只在配了利息分类时拆）。
+#    这不是为了好看：`installment_leg` 是「按实际已还金额重算后续期」与
+#    「口径校准」还原每期本金/利息的**唯一**依据，合并成一笔就再也还原不出来。
+#    所以这里断言的是**拆分后仍能分别还原**，而不是「合并成一条」。
+_st, _after = call("GET", f"/api/installments/{_real_id}", expect=200)
+_r1 = next(r for r in (_after or {}).get("schedule", []) if r["index"] == 1)
+check("覆盖后该期能分别还原出本金与利息（两条腿落库）",
+      abs(_r1["principal"] - 100) < 0.001 and abs(_r1["fee"] - 1.5) < 0.001,
+      f'principal={_r1["principal"]} fee={_r1["fee"]}')
+check("覆盖后该期合计 = 本金 + 利息",
+      abs(_r1["total"] - 101.5) < 0.001, str(_r1["total"]))
+check("该期 source = recorded（是已发生事实，不是推算值）",
+      _r1["source"] == "recorded", str(_r1.get("source")))
+_stt, _state = call("GET", "/api/state", expect=200)
+_legs = [t for t in (_state or {}).get("transactions", [])
+         if t.get("installmentId") == _real_id]
+check("分期记账按腿拆分（principal + fee 两条）",
+      len(_legs) == 2 and {t.get("installmentLeg") for t in _legs} == {"principal", "fee"},
+      str([(t.get("installmentLeg"), t.get("amount")) for t in _legs]))
+check("两条腿金额之和 = 本金 + 利息",
+      abs(sum(t.get("amount", 0) for t in _legs) - 101.5) < 0.001,
+      str(sum(t.get("amount", 0) for t in _legs)))
 check("覆盖时流水备注标「（实际金额）」（事后一眼能认出这条是手填的）",
-      "（实际金额）" in ((_real.get("transaction") or {}).get("note") or ""),
-      str((_real.get("transaction") or {}).get("note")))
+      any("（实际金额）" in (t.get("note") or "") for t in _legs),
+      str([t.get("note") for t in _legs]))
 check("🚨 本金超过实际口径的剩余本金 ⇒ 400（还的比欠的多，这种账不该记下来）",
       call("POST", f"/api/installments/{_real_id}/pay", {"period": 2, "principal": 99999})[0] == 400)
 check("实际金额全 0 ⇒ 400（本金+利息必须大于 0）",

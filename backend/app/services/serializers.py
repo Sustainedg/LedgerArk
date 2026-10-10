@@ -276,6 +276,11 @@ def transaction_out(row: Transaction) -> dict:
         "note": row.note,
         "installmentId": row.installment_id,
         "periodIndex": row.period_index,
+        #: 分期记账的**腿标识**：``principal`` / ``fee`` / None（非分期流水）。
+        #: 有利息的一期会被拆成两条腿，这一列让「这笔还款里多少是本金」是
+        #: **查出来的**而不是靠金额或分类猜 —— 口径校准（``domain.plans.fit_schedule``）
+        #: 与「按实际已还金额重算后续期」全都从它还原，缺了它这两件事都做不了。
+        "installmentLeg": getattr(row, "installment_leg", None),
         # 逐笔核对标记：NULL = 未核对。对账页据此回显勾选状态，
         # 流水页也据此打「已核对」徽标 —— 所以放在通用出参里而不是单开一个函数。
         "reconciledAt": _ts(row.reconciled_at),
@@ -331,6 +336,28 @@ def installment_out(row: Installment) -> dict:
         "status": row.status,
         "kind": row.kind or "payment",
         "contraAccountId": row.contra_account_id,
+        # ── 口径校准与单期覆盖（2026-10-10）──
+        # 只**读不改**：`prepare_plan` 不收这几个字段，写接口一律走
+        # 「单期覆盖」与「校准」那两个专用端点。这样合同条款（上一行的
+        # totalAmount / feeRate / periods…）与实测推算参数在接口层就是分开的，
+        # 前端也能一眼看出「这个计划现在是按合同算的，还是按实测校准过的」。
+        "calibrated": (
+            getattr(row, "calib_rate_micro", None) is not None
+            or getattr(row, "calib_payment_minor", None) is not None
+            or getattr(row, "calib_per_fee_minor", None) is not None
+        ),
+        "calibRate": _num(from_micro(row.calib_rate_micro))
+                     if getattr(row, "calib_rate_micro", None) is not None else None,
+        "calibPayment": _num(from_minor(row.calib_payment_minor))
+                        if getattr(row, "calib_payment_minor", None) is not None else None,
+        "calibPerFee": _num(from_minor(row.calib_per_fee_minor))
+                       if getattr(row, "calib_per_fee_minor", None) is not None else None,
+        "calibFixedFee": _num(from_minor(row.calib_fixed_fee_minor))
+                         if getattr(row, "calib_fixed_fee_minor", None) is not None else None,
+        "periodOverrides": sorted(
+            (int(k) for k in (getattr(row, "period_overrides", None) or {})
+             if str(k).lstrip("-").isdigit())
+        ),
     }
 
 

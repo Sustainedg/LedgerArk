@@ -16,13 +16,13 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 103 个模块
+js/                   共 104 个模块
   app.js              入口：启动、顶栏交互
-  actions.js          动作派发入口：动作表 data-act → 处理函数（144 条），实体按域拆进下面 11 个分片
+  actions.js          动作派发入口：动作表 data-act → 处理函数（146 条），实体按域拆进下面 11 个分片
     ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
     tx.js             流水与回收站 12
     account.js        账户与分类树 14
-    plan.js           分期 / 折旧 / 定期交易 17
+    plan.js           分期 / 折旧 / 定期交易 19
     recon.js          账户对账 8
     todo.js           待办任务与规则 15
     taxonomy.js       分组 / 标签 / 对象 / 币种 / 标的类型 14
@@ -91,7 +91,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`。实测口径：`frontend/js` 共 103 个模块、481 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-10 实测），逆分层 1（`forms/wardrobe.js`，待收口）、依赖环 0。
+`actions/`。实测口径：`frontend/js` 共 104 个模块、481 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-10 实测），逆分层 1（`forms/wardrobe.js`，待收口）、依赖环 0。
 
 ## 状态
 
@@ -187,7 +187,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 **新增科目的性质 tab 动线**（五个 tab 是否带齐、换到「负债」后类型下拉是否只剩负债类、
 换到「支出」后资金字段是否整块收起、标题是否跟着变成「新增分类」、保存后是否成为正式分类），
 外加一条**静态校验**——模板里用到的 `data-act` 必须在动作表里有对应项
-（浏览器点不到全部 144 个动作，全靠这条兜底）。
+（浏览器点不到全部 146 个动作，全靠这条兜底）。
 
 > 验「刷新后还在」这类断言必须用 `hard_reload()`（`Page.reload`）而不是 `visit()`：
 > 后者走 `Page.navigate`，**目标 URL 与当前 URL 只差一个 hash 时是同文档导航**，

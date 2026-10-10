@@ -27,8 +27,12 @@ import datetime as dt
 from decimal import Decimal
 
 from ....domain.double_entry import base_minor
-from ....domain.money import from_minor, to_minor
-from ....domain.plans import summary
+from ....domain.money import from_minor, to_minor, to_micro
+from ....domain.plans import (
+    fit_schedule,
+    periods_per_year,
+    summary,
+)
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import closing as closing_service
@@ -41,7 +45,9 @@ from ....services.plans import (
     rebuild_journal,
     require_plan_kind,
     symbol_of,
+    sync_paid_periods,
     system_tag_ids,
+    period_observations,
 )
 
 
@@ -139,22 +145,29 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int,
     overridden = principal is not None or fee is not None
     note = f"{inst.name} 第 {row['index']}/{inst.periods} 期"
 
-    if real_f and fee_category:
+    if real_f > 0:
+        #: 🚨 **只要有利息就必须拆两条腿**，哪怕没配利息分类 ——
+        #: ``installment_leg`` 这一列存在的意义就是「精确还原每期的本金与利息」
+        #: （``services/plans.py::_recorded_legs`` 全靠它反读）。合并成一笔的话，
+        #: 流水里只剩「本金 + 利息」的合计，**用户明明分两栏填了却被丢掉**，
+        #: 口径校准永远拟合不出有效利率 —— 而那正是「按银行账单对齐金额」
+        #: 这条需求的全部前提。
+        #:
+        #: 未配利息分类时利息腿挂到主分类：统计口径与合并时**逐项相同**
+        #: （同账户、同分类、同金额），只是流水多一行。
         tx = _create_leg(repos, inst, real_p, category=main_category, note=note,
                          tag_ids=tag_ids, leg="principal", period_index=row["index"])
-        _create_leg(repos, inst, real_f, category=fee_category,
+        _create_leg(repos, inst, real_f, category=fee_category or main_category,
                     note=f"{note}{fee_label}" + ("（实际金额）" if overridden else ""),
                     tag_ids=tag_ids, leg="fee", period_index=row["index"])
     else:
-        detail = f"（含{fee_label} {symbol}{real_f:,.2f}）" if real_f else ""
-        tx = _create_leg(repos, inst, real_p + real_f, category=main_category,
-                         note=note + detail + ("（实际金额）" if overridden else ""),
+        tx = _create_leg(repos, inst, real_p, category=main_category,
+                         note=note + ("（实际金额）" if overridden else ""),
                          tag_ids=tag_ids, leg="principal", period_index=row["index"])
 
-    if inst.paid_periods < row["index"]:
-        inst.paid_periods = row["index"]
-    if inst.paid_periods >= inst.periods:
-        inst.status = "done"
+    #: 进度按**实际流水**重算，不做「记第 N 期 ⇒ paid_periods = N」——
+    #: 那是计数器语义，跳记会把前面未还的期一并标成已付、从而永久锁死。
+    sync_paid_periods(repos, inst)
     repos.session.flush()
     rebuild_journal(repos)
 
@@ -236,5 +249,223 @@ def settle_installment(repos: Repositories, inst_id: str,
 def toggle_installment_status(repos: Repositories, inst_id: str) -> dict:
     inst = require_plan_kind(repos, inst_id, "payment", "切换状态")
     inst.status = "done" if inst.status == "active" else "active"
+    repos.session.flush()
+    return installment_with_summary(repos, inst)
+
+
+# ------------------------------------------------------------------
+# 单期金额 / 口径校准（2026-10-10）
+# ------------------------------------------------------------------
+def _period_transactions(repos: Repositories, inst_id: str, period: int) -> list:
+    """该期已记的流水（默认已过滤软删除 ⇒ 回收站里的不算「已记」）。"""
+    return [tx for tx in repos.transactions.by_installment(inst_id)
+            if tx.period_index == period]
+
+
+def _leg_of(tx) -> str:
+    """``principal`` / ``fee``；老数据没有该列时整笔算本金腿（与读侧同口径）。"""
+    return getattr(tx, "installment_leg", None) or "principal"
+
+
+def _set_leg_amount(tx, amount: Decimal, rate_micro: int) -> None:
+    """改一条腿的金额，**本币与本位币同时改**。
+
+    ``base_amount_minor`` 必须一起重算：只改 ``amount_minor`` 会让这条流水
+    的原币与折本位对不上，试算平衡表当场不平 —— 而症状是「某个账户余额莫名
+    偏了几毛」，报错点离原因很远。
+    """
+    tx.amount_minor = to_minor(amount)
+    tx.base_amount_minor = base_minor(to_minor(amount), rate_micro)
+
+
+def _effective_amounts(row: dict, principal, fee) -> tuple[Decimal, Decimal]:
+    """不传的腿沿用该期**当前**取值（推算值或已有覆盖值）。"""
+    real_p = row["principal"] if principal is None else principal
+    real_f = row["fee"] if fee is None else fee
+    if real_p < 0 or real_f < 0:
+        raise RepositoryError("金额不能为负数", 400)
+    if real_p + real_f <= 0:
+        raise RepositoryError("金额必须大于 0", 400)
+    return real_p, real_f
+
+
+def _row_of(repos: Repositories, inst, period: int) -> dict:
+    row = next((r for r in plan_rows(repos, inst) if r["index"] == period), None)
+    if row is None:
+        raise RepositoryError(f"第 {period} 期不存在", 404)
+    return row
+
+
+def set_period_amount(repos: Repositories, inst_id: str, period: int,
+                      principal: Decimal | None = None,
+                      fee: Decimal | None = None) -> dict:
+    """设置某一期的本金 / 利息。
+
+    **同一个入口，两种语义**，按「该期有没有流水」分流：
+
+    ==================  ==========================================================
+    情形                做什么
+    ==================  ==========================================================
+    **已记账**          改那一期已记流水的金额（钱已出账，改的是**事实**）
+    **未记账**          写进 ``period_overrides``，参与后续期的推算
+    ==================  ==========================================================
+
+    为什么要有「未记账也能填」：银行账单往往一次给全年，而用户是**逐期记账**的。
+    若只能记账时填，那么「按账单把整张排期表先校准好」这件事就永远做不到。
+    """
+    inst = require_plan_kind(repos, inst_id, "payment", "修改单期金额")
+    row = _row_of(repos, inst, period)
+    real_p, real_f = _effective_amounts(row, principal, fee)
+
+    txs = _period_transactions(repos, inst_id, period)
+    if txs:
+        rate_micro = fx_service.resolve_settlement_rate(
+            repos, inst.currency, dt.date.today())
+        principal_leg = next((t for t in txs if _leg_of(t) == "principal"), None)
+        fee_leg = next((t for t in txs if _leg_of(t) == "fee"), None)
+        if principal_leg is None:
+            raise RepositoryError("该期的本金腿流水已不存在，请先撤销这一期再重记", 400)
+        if fee_leg is not None:
+            _set_leg_amount(principal_leg, real_p, rate_micro)
+            _set_leg_amount(fee_leg, real_f, rate_micro)
+        else:
+            #: 单腿口径：那一笔是「本金 + 利息」合并的（与记一期的合并分支同源）
+            _set_leg_amount(principal_leg, real_p + real_f, rate_micro)
+        repos.session.flush()
+        rebuild_journal(repos)
+        return {
+            "installment": installment_with_summary(repos, inst),
+            "period": period,
+            "recorded": True,
+            "actual": {"principal": float(real_p), "fee": float(real_f)},
+        }
+
+    #: 未记账 ⇒ 写覆盖值。**只写显式传了的腿**：不传的那一腿保持「沿用推算值」，
+    #: 这样「只调本金」不会顺手把利息也钉死成今天的推算值。
+    overrides = dict(getattr(inst, "period_overrides", None) or {})
+    entry = dict(overrides.get(str(period)) or {})
+    if principal is not None:
+        entry["principalMinor"] = to_minor(principal)
+    if fee is not None:
+        entry["feeMinor"] = to_minor(fee)
+    overrides[str(period)] = entry
+    inst.period_overrides = overrides
+    repos.session.flush()
+    return {
+        "installment": installment_with_summary(repos, inst),
+        "period": period,
+        "recorded": False,
+        "actual": {"principal": float(real_p), "fee": float(real_f)},
+    }
+
+
+def clear_period(repos: Repositories, inst_id: str, period: int) -> dict:
+    """撤销某一期：已记账的**删流水**（进回收站，可恢复），未记账的**清覆盖值**。
+
+    删流水走**软删**而不是硬删 —— 它是一笔真实的账，误删要能找回来。
+    而且删完必须 ``rebuild_journal``：分录是从流水重建的，留着旧分录会让
+    账户余额与流水对不上。
+    """
+    inst = require_plan_kind(repos, inst_id, "payment", "撤销单期")
+    txs = _period_transactions(repos, inst_id, period)
+    removed = 0
+    if txs:
+        #: 已结账期间不许动账 —— 判据取**流水自己的日期**而不是今天：
+        #: 上月结账后补记的一期，日期在上月，用 today 判会漏掉。
+        for tx in txs:
+            closing_service.assert_period_open(repos, tx.date)
+        repos.transactions.soft_delete([tx.id for tx in txs])
+        removed = len(txs)
+
+    overrides = dict(getattr(inst, "period_overrides", None) or {})
+    had_override = str(period) in overrides
+    if had_override:
+        overrides.pop(str(period))
+        inst.period_overrides = overrides
+
+    sync_paid_periods(repos, inst)
+    repos.session.flush()
+    if removed:
+        rebuild_journal(repos)
+    return {
+        "installment": installment_with_summary(repos, inst),
+        "period": period,
+        "removedTransactions": removed,
+        "removedOverride": had_override,
+    }
+
+
+def _fit_payload(fit: dict) -> dict:
+    """``Decimal`` → ``float``，供接口下发（与 ``decimal_payload`` 同口径）。"""
+    out = {}
+    for key, value in fit.items():
+        out[key] = float(value) if isinstance(value, Decimal) else value
+    return out
+
+
+def calibrate_installment(repos: Repositories, inst_id: str,
+                          periods: list[int], *, dry_run: bool = False) -> dict:
+    """按指定的若干期**实测金额**反解银行口径的推算参数。
+
+    银行报价口径与合同条款之间的差是**参数差**：360/365 天、促销利率、
+    月供取整到元⋯⋯原先「按实际余额重算」只传导了余额、利率始终用合同值，
+    于是后面每期都按同一比例偏差。现在把若干期实测值交给
+    ``domain.plans.fit_schedule`` 拟合出 ``{有效年利率, 月供, 每期费用}``，
+    未还期改用这组参数推算 —— 这就是「改了前面几期、后面自动对齐」。
+
+    ``dry_run=True`` 时**只试算不落库**：前端先展示拟合值与**残差**，
+    用户认可了再不带该参数提交一次。残差是刻意回传的 ——
+    用户要判断的正是「能不能完全对齐」。
+    """
+    inst = require_plan_kind(repos, inst_id, "payment", "口径校准")
+    wanted = sorted({int(p) for p in (periods or []) if p})
+    if not wanted:
+        raise RepositoryError("请至少选择一期作为校准依据", 400)
+    if getattr(inst, "kind", None) != "payment":
+        raise RepositoryError("只有分期付款计划支持口径校准", 400)
+
+    observations = period_observations(repos, inst, wanted)
+    missing = sorted(set(wanted) - {o["index"] for o in observations})
+    if missing:
+        raise RepositoryError(f"第 {'、'.join(map(str, missing))} 期不存在", 404)
+
+    method = getattr(inst, "repay_method", None) or "flat"
+    fit = fit_schedule(
+        observations,
+        method=method,
+        periods_per_year=periods_per_year(inst.interval),
+    )
+    if not dry_run:
+        #: 只写本次拟合**真的产出**的项，其余一律置空 ⇒ 「取消校准」不是
+        #: 把上次的值留着不管，而是真的回到合同口径。
+        inst.calib_rate_micro = (to_micro(fit["annualRate"])
+                                 if fit["annualRate"] is not None else None)
+        inst.calib_payment_minor = (to_minor(fit["payment"])
+                                    if fit["payment"] is not None else None)
+        inst.calib_per_fee_minor = (to_minor(fit["perFee"])
+                                    if fit["perFee"] is not None else None)
+        inst.calib_fixed_fee_minor = (to_minor(fit["fixedFee"])
+                                      if fit["fixedFee"] is not None else None)
+        repos.session.flush()
+
+    return {
+        "fit": _fit_payload(fit),
+        "usedPeriods": [o["index"] for o in observations],
+        "saved": not dry_run,
+        "installment": installment_with_summary(repos, inst),
+    }
+
+
+def reset_calibration(repos: Repositories, inst_id: str) -> dict:
+    """清除校准参数，一键还原成合同口径。
+
+    覆盖值（``period_overrides``）**不动** —— 那是用户逐期手填的，
+    与「用哪组参数推算」是两件独立的事，混在一起清会连带丢掉手填的金额。
+    """
+    inst = require_plan_kind(repos, inst_id, "payment", "还原校准")
+    inst.calib_rate_micro = None
+    inst.calib_payment_minor = None
+    inst.calib_fixed_fee_minor = None
+    inst.calib_per_fee_minor = None
     repos.session.flush()
     return installment_with_summary(repos, inst)

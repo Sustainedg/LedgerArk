@@ -782,6 +782,37 @@ class Installment(TimestampMixin, Base):
         String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
 
+    # ── 口径校准与单期覆盖（2026-10-10）──────────────────────────────
+    # 银行的报价口径（360/365 天、促销利率、月供取整到元）与合同条款之间的差异
+    # **无法靠改合同字段表达**：改 fee_rate_micro 等于「换了一份合同」，
+    # 于是「合同写的是多少」被永久抹掉，再也无法回答「程序和合同差在哪」。
+    #
+    # 所以把「用合同值推算，还是用实测值推算」单独存一份**可撤销**的推算参数：
+    # 合同条款保持不可被记账污染，而这三列随时可清空、一键还原成合同口径。
+    # 全为 NULL = 未校准 ⇒ 排期纯按合同推算（与升级前逐字等价，老库无此三列）。
+    #
+    #: 校准后的**有效年利率**（×1e6）。贷款类还款方式用它替代合同利率推算未还期；
+    #: NULL = 沿用合同的 ``fee_rate_micro``。
+    calib_rate_micro: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: 每期**固定**费用（分）：与余额无关的一次性项（每期服务费、首期手续费…）。
+    #: 拟合残差呈同号时才启用，见 ``domain/plans.py::fit_schedule``。
+    calib_fixed_fee_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: 校准后的**每期应还额**（分）。只有等额本息需要：它的月供是独立于利率的
+    #: 第二个未知量，只解利率的话本金腿会整体错位而总额看着「差不多」。
+    calib_payment_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: 均摊类的**每期手续费**（分）。均摊的手续费按总额比例、与余额无关，
+    #: 所以它压根不参与「按剩余本金重算」，只能整期取值 —— 与前两列不是一回事。
+    calib_per_fee_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: 单期**手填覆盖**：``{"3": {"principalMinor": 100000, "feeMinor": 1234}}``。
+    #: 键是期号（字符串，因为 JSON 对象的键只能是字符串），值里的 ``None`` 表示
+    #: 「这一腿沿用推算值」，所以可以只覆盖本金或只覆盖利息。
+    #:
+    #: 🚨 刻意**不开新表**：覆盖值没有独立于计划的生命周期、也从不单独查询 ——
+    #: 它就是计划的一个稀疏值对象（与 ``todo_rules.params`` / ``accounts.meta_data``
+    #: 同一类东西）。开一张表会把「数据表 28 / 仓储 24」等一串文档计数断言
+    #: 全部带偏（``tests/check_doc_counts.py`` 有 299 项），代价远大于收益。
+    period_overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+
     tags: Mapped[list[Tag]] = relationship(secondary=installment_tags, lazy="selectin")
 
 

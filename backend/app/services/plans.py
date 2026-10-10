@@ -27,10 +27,12 @@ from decimal import Decimal
 
 from ..domain.balances import is_contra_account, is_funding_account
 from ..domain.catalog import NON_FUNDING_ASSET_TYPES, scoped_id
-from ..domain.money import from_minor, round2, to_minor, to_micro
+from ..domain.money import from_micro, from_minor, round2, to_minor, to_micro
 from ..domain.plans import (
     ScheduleContext,
     calculate_next_date,
+    fit_schedule,
+    period_rate,
     schedule,
     summary,
     INTERVAL_LABELS,
@@ -192,33 +194,133 @@ def _recorded_legs(repos: Repositories, plan) -> dict[int, dict]:
     return out
 
 
+def _minor_or_none(value) -> Decimal | None:
+    """JSON 里的「分」还原成 Decimal；脏值一律降级成「没这一项」。"""
+    if value is None:
+        return None
+    try:
+        return from_minor(int(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def period_overrides_of(plan) -> dict[int, dict]:
+    """单期手填覆盖值：``{期号: {"principal": Decimal|None, "fee": Decimal|None}}``。
+
+    某一腿为 ``None`` = 「沿用推算值」，所以可以只覆盖本金或只覆盖利息。
+    脏 JSON 降级成「没有覆盖」而不是抛异常 —— 一个写坏的键不该让整个列表页打挂
+    （与 ``serializers._fields`` 同一口径）。
+    """
+    raw = getattr(plan, "period_overrides", None) or {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[int, dict] = {}
+    for key, val in raw.items():
+        try:
+            index = int(key)
+        except (TypeError, ValueError):
+            continue
+        if index < 1 or not isinstance(val, dict):
+            continue
+        out[index] = {
+            "principal": _minor_or_none(val.get("principalMinor")),
+            "fee": _minor_or_none(val.get("feeMinor")),
+        }
+    return out
+
+
+def calib_of(plan) -> dict:
+    """校准参数。**全 ``None`` = 未校准** ⇒ 全链路退回合同口径（与升级前等价）。"""
+    def micro(name):
+        raw = getattr(plan, name, None)
+        return None if raw is None else from_micro(raw)
+
+    def money(name):
+        raw = getattr(plan, name, None)
+        return None if raw is None else from_minor(raw)
+
+    return {
+        "annual": micro("calib_rate_micro"),
+        "payment": money("calib_payment_minor"),
+        "per_fee": money("calib_per_fee_minor"),
+        "fixed": money("calib_fixed_fee_minor") or Decimal("0.00"),
+    }
+
+
+def is_calibrated(plan) -> bool:
+    calib = calib_of(plan)
+    return any(calib[k] is not None for k in ("annual", "payment", "per_fee"))
+
+
+def _effective_period_rate(plan, index: int, row: dict, calib: dict) -> Decimal:
+    """该期实际使用的期利率：**校准值优先、合同值兜底**。
+
+    这就是「改了前面几期、后面自动对齐」真正落地的那一行 —— 原先这里恒等于
+    ``row["rate"]``（合同利率），于是余额传导了、利率没传导，银行口径与合同口径
+    不同时后面每期都按同一比例偏差。
+
+    等额本息强制按月基准：它的月供是**合同约定固定额**，换基准日只会让「合同额」
+    与「按基准日算出来的息」互相矛盾（``domain.plans.schedule`` 同样强制回落）。
+    """
+    annual = calib.get("annual")
+    if annual is None:
+        return row.get("rate") or Decimal(0)
+    method = getattr(plan, "repay_method", None) or FLAT
+    basis = BASIS_MONTHLY if method == EQUAL_PAYMENT else None
+    return period_rate(annual, plan, index, basis)
+
+
 def plan_rows(repos: Repositories, plan) -> list[dict]:
-    """还款 / 计提排期：合同算法 + 用**实际已还金额**重算未还期。
+    """还款 / 计提排期：**合同口径 → 校准口径 → 单期覆盖 → 实测事实**，逐级覆盖。
 
-    为什么要这一层：银行账单与本程序口径必然有零头差（计息基准、月供取整
-    方式各家不同）。用户的做法是「按账单填实际金额」，于是**流水里已经存着
-    真实已还本金**；把它作为剩余本金继续推算，后面每一期就自动跟着调整 ——
-    这正是「改了第一期，后面自动对齐」。
+    每一期的取值优先级（高盖低）：
 
-    两条纪律：
+    ==========================  ====================================================
+    层级                        含义
+    ==========================  ====================================================
+    1 ``recorded``（事实）      该期有流水 —— 已还的钱就是事实，永不被任何推算改写
+    2 ``override``（手填）      用户为该期手填的覆盖值，**未记账期也能指定**
+    3 ``calibrated``（校准）    用实测拟合出的参数推算（有效利率 / 月供 / 每期费用）
+    4 ``contract``（合同）      ``domain.plans.schedule`` 的原始输出
+    ==========================  ====================================================
 
-    1. **不改计划本身。** 计划表永远按合同口径算；实际值只作为「已发生事实」
-       参与余额推算，所以同一笔差额不会因为重算而反复放大。
-    2. **利率不动。** 调整只经由「剩余本金」传导 —— 利率是合同条款，动它等于
-       换了一份合同，账实会一起漂。
+    为什么要有第 2、3 层：原先只有 1 和 4，而**两者之间的差是参数差、不是金额差**。
+    360/365 天、促销利率、月供取整到元⋯⋯这些差异只传导「余额」是传不出去的 ——
+    后面每一期仍按合同利率算，偏差随剩余本金放大，永远对不齐。
+
+    两条纪律（都还在）：
+
+    1. **不改合同条款。** 本函数只读 ``fee_rate_micro`` 等字段，从不写回；
+       校准值另存三列（可一键清空还原），所以「合同写的是多少」永远答得上来。
+    2. **金额只进余额、不回头改利率。** 单期覆盖只影响它之后的推算，不会
+       反过来重算已还的期 —— 否则同一笔差额会反复放大。
     """
     rows = schedule(plan)
     if getattr(plan, "kind", None) not in (None, "payment"):
         return rows                      # 折旧按月计提，无「实际还款」概念
+
     actual = _recorded_legs(repos, plan)
-    if not actual:
-        return rows
+    overrides = period_overrides_of(plan)
+    calib = calib_of(plan)
+    calibrated = is_calibrated(plan)
 
     total = from_minor(plan.total_amount_minor)
     method = getattr(plan, "repay_method", None) or FLAT
-    per_period_principal = round2(total / max(1, int(plan.periods or 1)))
-    #: 等额本息的月供是合同额，重算只改拆分、不改月供
-    payment = rows[0]["total"] if rows else Decimal("0")
+    periods = max(1, int(plan.periods or 1))
+    #: 「一次性把剩余各期结清」只落**一笔**流水（``period_index`` 为 NULL），
+    #: 所以 ``_recorded_legs`` 反读不出逐期已付 —— 若只看腿，第二次结清就会被
+    #: 当成「还有 12 期没还」而成功，重复结清不再被拒。
+    #:
+    #: 判据用 ``paid_periods >= periods``（**全部期数都已了账**）而不是
+    #: ``status == "done"``：手动「标记结清」只改 status、不动 paid_periods，
+    #: 它表达的是「我不再管这张表了」，不是「每一期都还完了」——
+    #: 两者混为一谈会让手动标记之后突然多出一堆「已付」。
+    settled_all = int(plan.paid_periods or 0) >= periods
+    per_period_principal = round2(total / periods)
+    #: 等额本息的月供是独立于利率的第二个未知量：校准后由拟合值接管，
+    #: 否则利率变了而月供不变，本金腿会整体错位、总额却看着「差不多」。
+    payment = calib["payment"] if calib["payment"] is not None else (
+        rows[0]["total"] if rows else Decimal("0"))
 
     plan_left = total                    # 合同口径的剩余本金
     real_left = total                    # 实际口径的剩余本金
@@ -234,32 +336,53 @@ def plan_rows(repos: Repositories, plan) -> list[dict]:
                 "principal": act["principal"],
                 "fee": act["fee"],
                 "total": round2(act["principal"] + act["fee"]),
+                "paid": True,
+                "source": "recorded",
                 "plannedPrincipal": row["principal"],
                 "plannedFee": row["fee"],
                 "plannedTotal": row["total"],
                 "diff": round2(act["principal"] + act["fee"] - row["total"]),
             })
             continue
-        if method == FLAT or plan_left <= 0 or real_left <= 0:
-            #: flat 的手续费按总额比例，与余额无关；余额已还清则照抄合同值
-            plan_left = round2(plan_left - row["principal"])
-            real_left = round2(real_left - row["principal"])
-            out.append(row)
-            continue
-        #: 未还期：按**实际余额**重算这一期的利息与本金
-        rate_i = row.get("rate") or Decimal(0)
-        if method == EQUAL_PAYMENT:
-            fee = round2(real_left * rate_i)
-            principal = round2(payment - fee)
-            if principal <= 0:
-                principal, fee = Decimal("0.00"), payment
-        elif method == EQUAL_PRINCIPAL:
-            principal = per_period_principal
-            fee = round2(real_left * rate_i)
-        else:                                   # INTEREST_FIRST
-            principal = Decimal("0.00")
-            fee = round2(real_left * rate_i)
-        principal = min(principal, real_left)
+
+        ov = overrides.get(i)
+        fixed_i = calib["fixed"]
+
+        if real_left <= 0:
+            #: 余额已还清却还有期次（本金填超额时才会发生）：不再计息，
+            #: 也不允许本金为负 —— 照抄合同值会凭空多出一笔利息。
+            principal, fee = Decimal("0.00"), Decimal("0.00")
+        elif method == FLAT:
+            #: 均摊的每期手续费按**总额**比例、与余额无关 ⇒ 它压根不参与
+            #: 「按剩余本金重算」，只能整期取值（合同值或校准值二选一）。
+            principal = min(row["principal"], real_left)
+            fee = calib["per_fee"] if calib["per_fee"] is not None else row["fee"]
+        else:
+            rate_i = _effective_period_rate(plan, i, row, calib)
+            if method == EQUAL_PAYMENT:
+                fee = round2(real_left * rate_i) + fixed_i
+                principal = round2(payment - fee)
+                if principal <= 0:
+                    principal, fee = Decimal("0.00"), payment
+            elif method == EQUAL_PRINCIPAL:
+                principal = per_period_principal
+                fee = round2(real_left * rate_i) + fixed_i
+            else:                               # INTEREST_FIRST
+                #: 末期一次性还本 —— 原实现对**所有**未还期都填 0，
+                #: 于是「先息后本 + 有实测记录」时末期本金凭空消失。
+                principal = real_left if i == periods else Decimal("0.00")
+                fee = round2(real_left * rate_i) + fixed_i
+            principal = min(principal, real_left)
+
+        if ov is not None:
+            principal = ov["principal"] if ov["principal"] is not None else principal
+            fee = ov["fee"] if ov["fee"] is not None else fee
+            source = "override"
+        else:
+            source = "calibrated" if calibrated else "contract"
+
+        principal = min(max(principal, Decimal("0.00")), max(real_left, Decimal("0.00")))
+        fee = max(fee, Decimal("0.00"))
         plan_left = round2(plan_left - row["principal"])
         real_left = round2(real_left - principal)
         out.append({
@@ -267,9 +390,54 @@ def plan_rows(repos: Repositories, plan) -> list[dict]:
             "principal": principal,
             "fee": fee,
             "total": round2(principal + fee),
+            "paid": settled_all,
+            "source": source,
             "plannedPrincipal": row["principal"],
             "plannedFee": row["fee"],
             "plannedTotal": row["total"],
+        })
+    return out
+
+
+def sync_paid_periods(repos: Repositories, plan) -> int:
+    """按**实际流水**重算已还期数，返回它。
+
+    🚨 为什么不能再用「记第 N 期 ⇒ ``paid_periods = N``」：那是**计数器**语义。
+    跳记（先记第 3 期）会把第 1~2 期一并标成已付，而它们既没有流水、又因
+    ``paid`` 为真而永远拿不到「记一笔」入口 —— 那两期被**永久锁死**。
+    真相源只能是「这一期有没有流水」，这也正是 ``plan_rows`` 里 ``paid`` 的判据。
+    """
+    paid = len(_recorded_legs(repos, plan))
+    if int(plan.paid_periods or 0) != paid:
+        plan.paid_periods = paid
+    if paid >= max(1, int(plan.periods or 1)) and (plan.status or "") != "done":
+        plan.status = "done"
+    repos.session.flush()
+    return paid
+
+
+def period_observations(repos: Repositories, plan, periods) -> list[dict]:
+    """取指定各期的实测数据 + 该期**期初**剩余实际本金，供 ``domain`` 拟合。
+
+    ``balance`` 必须由服务层算：它依赖「实际已还本金」（要查流水），
+    而 ``domain.plans.fit_schedule`` 按约定不碰仓储。
+    """
+    wanted = {int(p) for p in (periods or []) if p}
+    if not wanted:
+        return []
+    rows = plan_rows(repos, plan)
+    total = from_minor(plan.total_amount_minor)
+    out: list[dict] = []
+    for row in rows:
+        i = row["index"]
+        if i not in wanted:
+            continue
+        prior = sum((r["principal"] for r in rows if r["index"] < i), Decimal("0"))
+        out.append({
+            "index": i,
+            "principal": row["principal"],
+            "fee": row["fee"],
+            "balance": round2(total - prior),
         })
     return out
 

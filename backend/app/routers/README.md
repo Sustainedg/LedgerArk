@@ -55,11 +55,13 @@
 
 ---
 
-## 接口总览（路径 147 条 / 操作 210 个）
+## 接口总览（路径 149 条 / 操作 214 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-10，实测 147 / 210**（146 / 209 → 147 / 210 是**分期试算**
+> **最近复核：2026-10-10，实测 149 / 214**（147 / 210 → 149 / 214 是**分期单期金额与口径校准**：
+> `PUT|DELETE /api/installments/{id}/periods/{n}` 与 `PUT|DELETE /api/installments/{id}/calibration`，
+> 共 2 条路径 / 4 个操作
 > `GET /api/meta/plan-preview`：分期支持利息 / 利率 / 还款方式之后，表单要在**不落库**的
 > 前提下预览排期 —— 前端自己复算一份公式就是「口径漂移」的开始（`routers/meta.py`
 > 的注释里写着「试算必须调 `domain.plans` 这一个算法实现」）。它挂在 `meta` 而不是

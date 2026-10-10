@@ -22,7 +22,14 @@ from fastapi import APIRouter, Depends
 
 from ..core.deps import get_repos, patch_payload
 from ..repositories.repos import Repositories
-from ..schemas import InstallmentIn, InstallmentPatch, PayPeriodIn, SettleIn
+from ..schemas import (
+    CalibrationIn,
+    InstallmentIn,
+    InstallmentPatch,
+    PayPeriodIn,
+    PeriodAmountIn,
+    SettleIn,
+)
 from ..modules.installment.services import plans as installment_service
 from ..services import plans as plan_service
 from ..services.plans import kind_of
@@ -89,3 +96,43 @@ def settle(inst_id: str, payload: SettleIn | None = None,
 @router.post("/{inst_id}/toggle", summary="切换进行中 / 已结清")
 def toggle(inst_id: str, repos: Repositories = Depends(get_repos)) -> dict:
     return installment_service.toggle_installment_status(repos, inst_id)
+
+
+# ------------------------------------------------------------------
+# 单期金额与口径校准（2026-10-10）
+# ------------------------------------------------------------------
+# ⚠️ 路径顺序：``{inst_id}/calibration`` 与 ``{inst_id}/periods/{period}`` 都排在
+# ``{inst_id}`` 之后但**互不冲突**（首段字面量不同），Starlette 按注册顺序匹配，
+# 谁先注册谁优先 —— 这里没有前缀歧义，不必靠注册顺序兜底。
+
+
+@router.put(
+    "/{inst_id}/periods/{period}",
+    summary="设置单期金额（已记账改流水 / 未记账写覆盖）",
+)
+def set_period(inst_id: str, period: int, payload: PeriodAmountIn,
+               repos: Repositories = Depends(get_repos)) -> dict:
+    """已记账的期改流水，未记账的期写单期覆盖值 —— 同一个入口按有无流水分流。"""
+    return installment_service.set_period_amount(
+        repos, inst_id, period, payload.principal, payload.fee)
+
+
+@router.delete("/{inst_id}/periods/{period}", summary="撤销单期（删流水 / 清覆盖）")
+def clear_period(inst_id: str, period: int,
+                 repos: Repositories = Depends(get_repos)) -> dict:
+    return installment_service.clear_period(repos, inst_id, period)
+
+
+@router.put("/{inst_id}/calibration", summary="按实测金额校准推算参数")
+def calibrate(inst_id: str, payload: CalibrationIn,
+              repos: Repositories = Depends(get_repos)) -> dict:
+    """``dryRun=true`` 只试算不落库：先看拟合出的有效年利率与**残差**再决定。"""
+    return installment_service.calibrate_installment(
+        repos, inst_id, payload.periods, dry_run=payload.dry_run)
+
+
+@router.delete("/{inst_id}/calibration", summary="清除校准参数（还原合同口径）")
+def reset_calibration(inst_id: str,
+                      repos: Repositories = Depends(get_repos)) -> dict:
+    """手填的单期覆盖值**保留** —— 它与「用哪组参数推算」是两件独立的事。"""
+    return installment_service.reset_calibration(repos, inst_id)

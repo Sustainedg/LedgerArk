@@ -506,6 +506,34 @@ class PayPeriodIn(CamelModel):
     fee: Decimal | None = Field(default=None, ge=0)
 
 
+class PeriodAmountIn(CamelModel):
+    """**单期金额**（本金 / 利息），两边都可只填一个。
+
+    同一个端点覆盖两种情形，靠「该期有没有流水」分流：
+
+    * **已记账** ⇒ 改那一期已记流水的金额（钱已经出账了，改的是**事实**）；
+    * **未记账** ⇒ 写成**单期覆盖值**，参与后续期的推算。
+
+    不传的腿 = 「沿用推算值」，所以可以只调本金或只调利息。
+    """
+
+    principal: Decimal | None = Field(default=None, ge=0)
+    fee: Decimal | None = Field(default=None, ge=0)
+
+
+class CalibrationIn(CamelModel):
+    """按指定的若干期**实测金额**拟合银行的推算参数。
+
+    ``periods`` 是拿来做拟合的期号（至少一期；期数越多越抗手抄误差）。
+    ``dryRun`` = 只试算不落库 —— 前端先展示拟合出的有效年利率与**残差**，
+    用户确认了再不带 ``dryRun`` 提交。残差必须回传：用户要判断的是
+    「能不能完全对齐」，不告诉他对齐到什么程度就等于让他盲信一套新参数。
+    """
+
+    periods: list[int] = Field(min_length=1)
+    dry_run: bool = False
+
+
 class SettleIn(CamelModel):
     """提前结清请求体：``amount`` = 银行实际结清金额（不传 = 按计划余额算）。
 

@@ -26,6 +26,7 @@ from app.domain.plans import (  # noqa: E402
     FLAT,
     INTEREST_FIRST,
     REPAY_METHODS,
+    fit_schedule,
     round2,
     schedule,
     summary,
@@ -258,6 +259,123 @@ def test_zero_rate_equal_methods():
     print("  零利率退化正确 ✅")
 
 
+def _obs(index, balance, principal, fee):
+    return {"index": index, "balance": balance, "principal": principal, "fee": fee}
+
+
+def test_fit_recovers_effective_rate_from_one_period():
+    """**一期就能解出银行的真实年利率** —— 这是「改前面、后面自动对齐」的全部前提。
+
+    银行按 6% 计息、合同写 5%：第 1 期余额 120000 实收利息 600 ⇒ 6%/12。
+    拟合出来的必须是 6%，残差 0；否则后面每一期都会按合同利率偏差下去。
+    """
+    fit = fit_schedule([_obs(1, Decimal(120000), Decimal(10000), Decimal(600))],
+                       method=EQUAL_PRINCIPAL, periods_per_year=12)
+    assert abs(fit["annualRate"] - Decimal("0.06")) < Decimal("0.000001"), fit
+    assert fit["residualTotal"] == 0 and fit["exact"] is True, fit
+    # 均摊不产有效年利率（它的费用与余额无关）
+    flat = fit_schedule([_obs(1, Decimal(120000), Decimal(10000), Decimal(600))],
+                        method=FLAT, periods_per_year=12)
+    assert flat["annualRate"] is None, flat
+    print("  一期反解有效年利率 6%（合同 5%），残差 0 ✅")
+
+
+def test_fit_is_robust_to_a_mistyped_period():
+    """用户手抄数字偶有错：6 期里错 1 期，中位数拟合必须**不受影响**。
+
+    这是选「中位数 + 最小二乘」而不是「直接用第一期」的理由 ——
+    错一期的观测会把参数带偏，而用户不会知道自己抄错了。
+    """
+    good = [_obs(i, Decimal(120000 - (i - 1) * 10000), Decimal(10000),
+                 round2((Decimal(120000 - (i - 1) * 10000) * Decimal("0.06") / 12)))
+            for i in range(1, 7)]
+    polluted = list(good)
+    polluted[3] = _obs(4, Decimal(90000), Decimal(10000), Decimal(9999))   # 抄错
+    a = fit_schedule(good, method=EQUAL_PRINCIPAL, periods_per_year=12)
+    b = fit_schedule(polluted, method=EQUAL_PRINCIPAL, periods_per_year=12)
+    assert abs(a["annualRate"] - b["annualRate"]) < Decimal("0.0001"), (a, b)
+    assert b["residualTotal"] > 0, "有错值时残差必须非零（不能装作完全对齐）"
+    print(f"  6 期错 1 期：拟合利率漂移 < 万分之一，残差如实转正 ✅")
+
+
+def test_fit_detects_fixed_fee_above_one_cent():
+    """每期固定费用：残差**量级**达到 1 分才认，否则宁可留 0。
+
+    锁住一条曾经的假判据：原先写的是「残差必须同号才认」，实测**永远成立**
+    （Theil–Sen 对单调数据的残差几乎总是同侧）—— 等于没有判据却让人以为有。
+    真正的风险是把亚分级噪声拟合成每期都加的常数，所以只按量级拒。
+    """
+    obs = [_obs(i, Decimal(100000 - (i - 1) * 5000), Decimal(5000),
+                 round2((Decimal(100000 - (i - 1) * 5000) * Decimal("0.04") / 12)
+                        + Decimal("5")))
+            for i in range(1, 7)]
+    fit = fit_schedule(obs, method=EQUAL_PRINCIPAL, periods_per_year=12)
+    assert fit["fixedFee"] == Decimal("5.00"), fit
+    assert fit["residualMax"] < Decimal("0.005"), fit
+
+    #: 亚分级噪声（±0.004）不得被拟合成每期固定费用
+    noise = [_obs(i, Decimal(100000 - (i - 1) * 5000), Decimal(5000),
+                  round2((Decimal(100000 - (i - 1) * 5000) * Decimal("0.04") / 12)
+                         + (Decimal("0.004") if i % 2 else Decimal("-0.004"))))
+             for i in range(1, 7)]
+    fit2 = fit_schedule(noise, method=EQUAL_PRINCIPAL, periods_per_year=12)
+    assert fit2["fixedFee"] == 0, fit2
+    print("  固定费用：5.00 被识别；亚分级噪声不被误认为费用 ✅")
+
+
+def test_fit_residual_is_uninformative_with_two_observations():
+    """**只有 2 期时残差必然为 0** —— 2 个观测喂 2 个自由参数，模型是饱和的。
+
+    这条不是缺陷而是必须说清的事实：此时 ``exact=True`` 不代表「对齐了」，
+    只代表「拟合没误差」。所以接口与界面都必须把「观测期数」一起显示，
+    免得用户拿 2 期当成「验证过」。
+    """
+    fit = fit_schedule([_obs(1, Decimal(100000), Decimal(5000), Decimal("333.33")),
+                        _obs(2, Decimal(95000), Decimal(5000), Decimal("318.00"))],
+                       method=EQUAL_PRINCIPAL, periods_per_year=12)
+    assert fit["residualTotal"] == 0, fit
+    assert fit["samples"] == 2, fit
+    print("  2 期观测：残差恒为 0（模型饱和）⇒ 界面必须同时显示观测期数 ✅")
+
+
+def test_fit_flat_needs_no_parameters():
+    """均摊：每期手续费与余额无关 ⇒ **读一期即全表确定**，不拟合有效年利率。"""
+    fit = fit_schedule([_obs(1, Decimal(12000), Decimal(1000), Decimal("20.00"))],
+                       method=FLAT, periods_per_year=12)
+    assert fit["perFee"] == Decimal("20.00"), fit
+    assert fit["annualRate"] is None and fit["payment"] is None, fit
+    assert fit["exact"] is True, fit
+    print("  均摊：读一期即得每期手续费 20.00，无需拟合利率 ✅")
+
+
+def test_fit_equal_payment_recovers_payment_too():
+    """等额本息要拟合**两个**未知量：月供 + 利率。
+
+    只解利率的话本金腿会整体错位而总额看着「差不多」——
+    所以 ``payment`` 必须单独拟合出来。
+    """
+    payment = Decimal("8430.00")
+    annual = Decimal("0.048")
+    remain, obs = Decimal(100000), []
+    for i in range(1, 5):
+        fee = round2(remain * annual / 12)
+        obs.append(_obs(i, remain, payment - fee, fee))
+        remain = remain - (payment - fee)
+    fit = fit_schedule(obs, method=EQUAL_PAYMENT, periods_per_year=12)
+    assert fit["payment"] == payment, fit
+    assert abs(fit["annualRate"] - annual) < Decimal("0.0001"), fit
+    assert fit["exact"] is True, fit
+    print("  等额本息：月供与利率同时拟合出来 ✅")
+
+
+def test_fit_empty_is_safe():
+    """没有观测时不得抛异常 —— 前端可能在还没选期时就调它。"""
+    fit = fit_schedule([], method=EQUAL_PAYMENT, periods_per_year=12)
+    assert fit["samples"] == 0 and fit["annualRate"] is None and fit["exact"] is False
+    assert fit_schedule(None, method=FLAT, periods_per_year=12)["samples"] == 0
+    print("  空观测安全返回 ✅")
+
+
 if __name__ == "__main__":
     print("排期算法回归：")
     test_equal_payment_matches_analytic_within_rounding()
@@ -271,4 +389,12 @@ if __name__ == "__main__":
     test_user_reported_scenario()
     test_legacy_flat_behaviour_unchanged()
     test_zero_rate_equal_methods()
+    print("口径校准回归：")
+    test_fit_recovers_effective_rate_from_one_period()
+    test_fit_is_robust_to_a_mistyped_period()
+    test_fit_detects_fixed_fee_above_one_cent()
+    test_fit_residual_is_uninformative_with_two_observations()
+    test_fit_flat_needs_no_parameters()
+    test_fit_equal_payment_recovers_payment_too()
+    test_fit_empty_is_safe()
     print("\n全部通过 ✅")
