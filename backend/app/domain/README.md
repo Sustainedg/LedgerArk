@@ -63,6 +63,11 @@
 > 三个都是**只看标记 / 只看两腿**的纯函数，没有任何数据库访问。
 > 改判据时改这里一处即可 —— 但改完要跑后端冒烟：这三条都挂着断言。
 
+**结构图 / 资产构成取数口径**：`worth_leaves(accounts, *, include_holdings=False)`
+把「未归档、非系统、资产/负债类、叶子、非持仓科目」五条过滤收在一处
+（结构图用默认口径；「资产构成」传 `include_holdings=True` 把标的持仓收回来）。
+凡是要画树 / 求和的地方都从这里取集合，别各写一份过滤。
+
 ### 金额符号（`balances.py`）
 
 | 交易类型 | 资产类账户 | 负债类账户（乘数 `-1`） |
@@ -124,7 +129,8 @@
 域内所有「加减 N 个月」都必须走它：`plans.py` 的期间推进、
 `closing.py::period_bounds`（`make_date(y, m, 1) - 1 天` 直接拿到月末，不必再分叉 12 月）。
 之前这两处各有一份自己的月份加法（一份私有函数 + 一份内联的 `calendar.monthrange`），
-已全部收敛。
+已全部收敛。月份算术的三个小工具也在这层：`shift_month`（按 0-based 月份平移）、
+`month_key`（`YYYY-MM` 键，账单分组用）、`month_label`（`YYYY年M月` 展示文案）。
 
 ### 账单周期对账（`reconciliation.py`）
 
@@ -149,6 +155,12 @@
 把总额（含手续费）按 `periods` 均摊，**尾期用「总额 − 已分摊」兜底**，
 保证各期之和严格等于总额，不会因四舍五入丢分。
 间隔支持 `monthly` / `biweekly` / `quarterly`。
+
+这一层还是**全部计划类模块共用的排期内核**（分期 / 折旧 / 定期交易 / 待办的时间规则都调它）：
+`kind_of(plan)`（`payment` 分期 / `depreciation` 折旧，按 kind 分派业务语义）、
+`calculate_next_date(start, n, interval)`（第 n 期的到期日，待办时间规则复用）、
+`fit_schedule(...)`（把旧数据适配成排期行）、`ScheduleContext`（费率 / 期数 / 周期数的
+上下文快照，`periods_per_year` / `period_rate` / `fee_rate_from_percent` 是它的配套纯函数）。
 
 ### 统计聚合（`analytics.py`）
 

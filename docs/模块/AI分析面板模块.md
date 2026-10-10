@@ -87,7 +87,7 @@ modules/ai_panel/                    # 7 个 py / 586 行
 | `domain/prompts.py` | `build_chat_prompt(...)` / `SYSTEM_PROMPT` / `_widget_schema_desc()` | 把 Widget Schema 渲染成提示词 |
 | `domain/widget_schema.py` | **`WIDGET_TYPES`**（6 类注册表）/ `validate_widget()` / `strip_json_fences()` / `parse_llm_json()` / `valid_widget_types()` | 协议定义 + 校验 + 容错解析 |
 | `services/intent.py` | **`DataResolver`（Protocol）** / `resolve_widget_data(resolver, widget)` | 声明数据需求，取数靠注入 |
-| `services/llm.py` | `call_llm()` / `LLMError` / `trust_env_for()` / `_is_local_endpoint()` / `_connect_error()` / `DEFAULT_BASE_URL` / `DEFAULT_MODEL` / `RETURN`… | LLM 调用 + 出网策略 |
+| `services/llm.py` | `call_llm()` / `LLMError` / `trust_env_for()` / `_is_local_endpoint()` / `_connect_error()` / `DEFAULT_BASE_URL` / `DEFAULT_MODEL` / `TRUST_ENV_FORCE`… | LLM 调用 + 出网策略 |
 
 ---
 
