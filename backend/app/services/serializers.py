@@ -444,6 +444,9 @@ def attachment_out(row: Attachment) -> dict:
         "fileName": row.file_name,
         "mimeType": row.mime_type,
         "sizeBytes": row.size_bytes,
+        # 内容摘要（可空：存量数据未回填时为 null）。下发它主要为排障与
+        # 将来前端「秒传」预留判据，普通展示不用。
+        "sha256": row.sha256,
         "refType": row.ref_type,
         "refId": row.ref_id,
         # 🚨 只有资产模块认这个字段（合同 / 发票 / 保单分组），其余 ref_type 恒为 None。

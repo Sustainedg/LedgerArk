@@ -113,7 +113,7 @@
 | assets | 5 | 10 | `/api/assets` |
 | **八模块合计** | **49** | **75** | — |
 
-**全站 145 路径 / 208 操作**。
+**全站 146 路径 / 209 操作**。
 
 `personal` **不在这个表里** —— 它的接口**分散在多个核心路由**（`settings_stats` /
 `transactions` / `accounts` / `reconciliations`），不是一个独立前缀，

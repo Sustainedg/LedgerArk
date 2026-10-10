@@ -155,7 +155,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 145 路径 / 208 操作
+│   │   ├── routers/        HTTP 边界        → 146 路径 / 209 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -305,7 +305,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 262 �
 | `docs/核心/核心账务系统.md` | **核心账务系统**：三套缩放、复式记账引擎、余额与价值的两个口径、成本结转、月末结账 |
 | `docs/核心/记一笔附件功能设计.md` | 附件机制设计（方案 A 后端中转；含已随 Cloudreve 移除的历史设计） |
 | `docs/核心/Cloudreve网盘API集成.md` | Cloudreve v4 接口契约（**历史存档**：适配器已于 2026-10-08 移除） |
-| `docs/集成/WebDAV协议集成.md` | **WebDAV 协议适配**：PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
+| `docs/核心/WebDAV协议集成与附件内容去重.md` | **WebDAV 协议适配**（PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页）+ **附件内容去重**（SHA-256 内容寻址、存量回填） |
 | `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考，**未接入**） |
 | `docs/集成/Cloudreve_v4_API_聚合文档.md` | Cloudreve v4 API 聚合文档（**外部协议档案**，适配器已移除，纯留档） |
 | `docs/模块/README.md` | 九个模块清单（1 常驻 + 8 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |

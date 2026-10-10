@@ -2,7 +2,7 @@
 
 > 🚨 **历史存档 —— 本项目的 Cloudreve 适配器已于 2026-10-08 整体删除。**
 > 存储引擎现在只剩 `local` 与 `webdav`（见
-> [`../集成/WebDAV协议集成.md`](../集成/WebDAV协议集成.md)）。
+> [`WebDAV协议集成与附件内容去重.md`](WebDAV协议集成与附件内容去重.md)）。
 > 留这份文档是为了**将来若重新接入时有据可依**；**代码里已无对应实现**，
 > 照着它改代码前先看 `backend/app/services/storage_providers.py` 里还剩什么。
 > 下文一律按「**当时的方案**」理解：其中的 `CloudreveProvider`、分片上传、

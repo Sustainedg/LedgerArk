@@ -793,6 +793,26 @@ class AttachmentRepository(BaseRepository):
             filters=[Attachment.ref_type == ref_type, Attachment.ref_id == ref_id]
         )
 
+    def find_by_sha256(self, sha256: str) -> Attachment | None:
+        """按内容摘要找一条**可复用**的附件（上传去重用）。
+
+        作用域自动叠加（ledger_id 优先、回退 user_id）：去重**只在同一账本 /
+        用户内**做，不同用户的相同文件各存各的 —— 物理文件跨用户共享会让
+        权限与删除语义纠缠不清，不值得。
+
+        带 ``include_deleted=True`` 是刻意的：软删除只置 ``deleted_at``、
+        **不删物理文件**，那份文件仍然好好躺在存储里，新上传完全可以指向它
+        （复用后两条记录各自独立地「存在 / 已删」）。反过来若把已删行排除，
+        「删了再传同一个文件」会因复用不了而白白多存一份 —— 那正是本次
+        优化要省掉的东西。走 ``ix_attachments_user_sha256`` 索引。
+        """
+        rows = self.list(
+            filters=[Attachment.sha256 == sha256],
+            include_deleted=True,
+            limit=1,
+        )
+        return rows[0] if rows else None
+
     def detach_album(self, album_id: str) -> int:
         """把某分组下的附件**整体回落成未分类**（``album_id=NULL``），返回条数。
 

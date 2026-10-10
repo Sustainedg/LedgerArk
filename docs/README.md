@@ -48,16 +48,18 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/标的与持仓模型.md](核心/标的与持仓模型.md) | 统一标的 / 持仓模型 |
 | [核心/PWA 与离线策略.md](核心/PWA 与离线策略.md) | 应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | [核心/记一笔附件功能设计.md](核心/记一笔附件功能设计.md) | 附件机制设计（方案 A：统一后端中转）与上传链路；含 2026-10-08 随 Cloudreve 移除的历史设计段落 |
+| [核心/WebDAV协议集成与附件内容去重.md](核心/WebDAV协议集成与附件内容去重.md) | **WebDAV 协议适配**（RFC 4918 全套方法、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页）+ **附件内容去重**（SHA-256 内容寻址：同内容只物理存一份、多记录引用、存量回填脚本） |
 | [核心/Cloudreve网盘API集成.md](核心/Cloudreve网盘API集成.md) | Cloudreve v4 接口契约、鉴权、出网代理踩坑 —— **历史存档**：适配器已于 2026-10-08 移除，代码里已无对应实现 |
 
 ## 集成（`集成/`）
 
 **外部系统的 API / 协议归档** —— 与前三层性质不同：这里放的是**别人家的接口 / 协议**，
-我们只是消费方；只有 WebDAV 是**标准协议**（RFC 4918），对接实现是我们自己的。
+我们只是消费方。（📌 2026-10-10：WebDAV 是本项目自己的标准协议对接实现，
+其文档已并入 [`核心/WebDAV协议集成与附件内容去重.md`](核心/WebDAV协议集成与附件内容去重.md)，
+不再留在本目录。）
 
 | 文档 | 内容 |
 | --- | --- |
-| [集成/WebDAV协议集成.md](集成/WebDAV协议集成.md) | **WebDAV 协议适配的完整设计与实现**（RFC 4918）：PUT/PROPFIND/MOVE/MKCOL/DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页 |
 | [集成/CloudDrive2_gRPC_API_Guide_zh-CN.md](集成/CloudDrive2_gRPC_API_Guide_zh-CN.md) | CloudDrive2 gRPC API 开发者指南（第三方协议参考，**未接入**） |
 | [集成/Cloudreve_v4_API_聚合文档.md](集成/Cloudreve_v4_API_聚合文档.md) | Cloudreve v4 API 聚合文档（**外部协议档案**：记的是 Cloudreve 官方的 API 形状。适配器已于 2026-10-08 移除，本份**纯留档**） |
 
@@ -262,9 +264,9 @@ LedgerArk/
    >   `backend/alembic/README.md`、
    >   `backend/app/{domain, schemas}/README.md`、
    >   `backend/app/modules/{personal, investment, installment, depreciation, todo, ai_panel, wardrobe, assets}/README.md`、
-   >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计, Cloudreve网盘API集成, 多账本与企业级用户体系设计}.md`、
+   >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重, 多账本与企业级用户体系设计}.md`、
    >   `docs/模块/资产管理模块.md`、
-   >   `docs/集成/{CloudDrive2_gRPC_API_Guide_zh-CN, Cloudreve_v4_API_聚合文档, WebDAV协议集成}.md`。
+   >   `docs/集成/{CloudDrive2_gRPC_API_Guide_zh-CN, Cloudreve_v4_API_聚合文档}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
    > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿，**目录当前不存在**）与已移除的 `docs/归档/**`。
 

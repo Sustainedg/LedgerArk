@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import logging
 from typing import Iterator
 
@@ -163,6 +164,46 @@ def list_by_ref(repos: Repositories, ref_type: str, ref_id: str) -> list[dict]:
     return [attachment_out(r) for r in rows]
 
 
+def storage_stats(repos: Repositories) -> dict:
+    """附件存储占用统计（设置页「附件占用」卡片）。
+
+    作用域与列表接口一致（ledger_id 优先、回退 user_id）——
+    设置页同一屏上的「当前数据量」也是同作用域，两边的口径对得上。
+
+    数字分两套口径，别混：
+
+    - **逻辑占用**（``totalBytes``）：未删除附件记录的 ``size_bytes`` 合计 ——
+      「用户眼里这些附件有多大」。
+    - **物理占用**（``physicalBytes``）：按 ``file_key`` 去重后的合计 ——
+      「存储里真的躺了多少字节」。内容去重（2026-10-10）之后，同一物理文件
+      可以被多条记录引用，逻辑 ≥ 物理，差值就是 ``savedBytes``（去重省下的）。
+
+    全部行拉到内存里算 —— 个人记账附件量级小（几十到几千条），
+    一条 SELECT 换来的简单性远比流式聚合值钱。软删除只置 ``deleted_at``
+    不删物理文件，所以统计只看未删除记录：回收站的附件单独给个条数
+    （``trashedCount``），其物理文件仍在、但不计入占用 —— 那是将来清理
+    任务的事，本卡片不替它背数字。
+    """
+    rows = repos.attachments.list(include_deleted=True)
+    active = [r for r in rows if r.deleted_at is None]
+    # 同一 file_key 取最大 size（理论上同 key 的记录大小一致，取 max 是防脏数据的兜底）
+    by_key: dict[str, int] = {}
+    for r in active:
+        size = r.size_bytes or 0
+        if r.file_key not in by_key or size > by_key[r.file_key]:
+            by_key[r.file_key] = size
+    total = sum(r.size_bytes or 0 for r in active)
+    physical = sum(by_key.values())
+    return {
+        "count": len(active),
+        "trashedCount": len(rows) - len(active),
+        "totalBytes": total,
+        "physicalBytes": physical,
+        "savedBytes": max(total - physical, 0),
+        "dedupHits": len(active) - len(by_key),
+    }
+
+
 # ------------------------------------------------------------------
 # 软删除
 # ------------------------------------------------------------------
@@ -215,15 +256,46 @@ def upload_and_bind(
     存储根目录下的 ``待办/`` 文件夹（本地引擎 = ``data/attachments/待办/``）。
     映射表是 :data:`~app.services.storage_providers.REF_TYPE_FOLDERS`，
     前端**不能**自己传目录名 —— 那是路径穿越的入口。
+
+    **内容去重（2026-10-10）**：先算 ``sha256`` 摘要，同作用域（账本/用户）内
+    已有相同摘要的附件（含已软删的 —— 物理文件都还在）时**跳过落盘**，
+    新记录直接指向已有 ``file_key``：多条附件记录 ↔ 一个物理文件。
+    复用对象的 ``provider`` 也一并继承 —— 新记录必须与物理文件实际所在的
+    存储引擎一致，否则预览按 ``Attachment.provider`` 回溯时会指错地方。
+    设计详见 ``docs/核心/WebDAV协议集成与附件内容去重.md`` §去重。
     """
     if not ref_id:
         raise ValueError("ref_id 不能为空")
 
-    engine = settings.storage_engine
-    provider = get_storage_provider(engine)
-    file_key = provider.store(
-        content, file_name, mime_type, folder=safe_folder(ref_type),
-    )
+    # ── 内容去重：先算摘要，同作用域内已有相同内容则复用物理文件 ──
+    # 流式场景下这也是零拷贝的：content 本来就在内存里，hash 是顺路的事。
+    digest = hashlib.sha256(content).hexdigest()
+    existing = repos.attachments.find_by_sha256(digest)
+    # 退役引擎（如 cloudreve）的旧附件不参与复用：它指着的物理文件本就
+    # 无法经正常链路预览，再让新记录也指向它只会把问题扩散。
+    if existing is not None:
+        try:
+            _provider_for(existing.provider)
+        except ValueError:
+            log.warning(
+                "去重命中已退役引擎的附件，不复用 | hit_id=%s provider=%s",
+                existing.id, existing.provider,
+            )
+            existing = None
+
+    if existing is not None:
+        engine = existing.provider
+        file_key = existing.file_key
+        log.info(
+            "附件去重命中 | sha256=%s reuse_file_key=%s provider=%s size=%s",
+            digest, file_key, engine, len(content),
+        )
+    else:
+        engine = settings.storage_engine
+        provider = get_storage_provider(engine)
+        file_key = provider.store(
+            content, file_name, mime_type, folder=safe_folder(ref_type),
+        )
 
     data = {
         "file_key": file_key,
@@ -231,14 +303,16 @@ def upload_and_bind(
         "file_name": file_name or "untitled",
         "mime_type": mime_type or "application/octet-stream",
         "size_bytes": len(content),
+        "sha256": digest,
         "ref_type": ref_type,
         "ref_id": ref_id,
         "album_id": album_id or None,
     }
     row = repos.attachments.create(data)
     log.info(
-        "附件已上传并绑定 | id=%s provider=%s ref=%s/%s size=%s album=%s",
+        "附件已上传并绑定 | id=%s provider=%s ref=%s/%s size=%s album=%s dedup=%s",
         row.id, row.provider, row.ref_type, row.ref_id, row.size_bytes, row.album_id or "-",
+        "hit" if existing is not None else "miss",
     )
     return attachment_out(row)
 

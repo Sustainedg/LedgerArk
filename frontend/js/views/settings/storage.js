@@ -309,6 +309,19 @@ export function mountSetStorage(body) {
     </div>
 
     <div class="card" style="margin-top:14px">
+      <div class="card-h"><h3>附件占用</h3><span class="muted small">按当前账本统计</span></div>
+      <div class="sheet" id="attach-stats">
+        <div class="muted small">统计中…</div>
+      </div>
+      <div class="sep"></div>
+      <div class="muted small">
+        同一文件重复上传只物理存一份（内容去重），「去重节省」就是它省下来的空间。
+        已删除的附件在回收站里、物理文件仍保留，不计入上面的占用 ——
+        回收站清空（物理清理任务）落地后这里会跟着变。
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
       <div class="card-h"><h3>通知设置</h3><span class="muted small">站内信 · Bark 推送</span></div>
       <div class="muted small" style="margin-bottom:12px">
         待办到期或规则触发时按下面的开关发提醒：<b>站内信</b>留在应用里（顶栏铃铛 + 未读角标），
@@ -381,6 +394,26 @@ export function mountSetStorage(body) {
 
   // 「当前数据量」卡里的存储位置在合并前是异步回填的（那时数据管理标签还不知道
   // 驱动信息）。现在 DBINFO 已经随标签一起取回来了，同步渲染即可 —— 少一次闪一下。
+
+  /* 附件占用统计：单独一个请求、异步回填 —— 不放进主取数链路
+     （loadSettingsTabData）是因为它慢不了一点但纯锦上添花，别让整页等它。
+     失败时写明「读取失败」，留白会被误读成「0 个附件」。 */
+  const statsEl = body.querySelector('#attach-stats');
+  if (statsEl) {
+    API.attachmentStorageStats().then((s) => {
+      const saved = (s.savedBytes || 0) > 0;
+      statsEl.innerHTML = [
+        sheetRow('附件', `${num(s.count)} 个`),
+        saved ? sheetRow('去重命中', `${num(s.dedupHits)} 个附件复用了已有文件`) : '',
+        sheetRow('占用空间', `<strong style="font-size:15px">${fmtBytes(s.physicalBytes || 0)}</strong>${
+          saved ? ` <span class="muted small">未去重需 ${fmtBytes(s.totalBytes || 0)}</span>` : ''}`),
+        saved ? sheetRow('去重节省', `<strong style="font-size:15px">${fmtBytes(s.savedBytes)}</strong>`) : '',
+        num(s.trashedCount) ? sheetRow('回收站', `${num(s.trashedCount)} 个（文件仍保留）`) : '',
+      ].filter(Boolean).join('');
+    }).catch(() => {
+      statsEl.innerHTML = '<div class="muted small">统计读取失败（后端未响应）</div>';
+    });
+  }
 }
 
 /* ------------------------------------------------------------

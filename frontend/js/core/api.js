@@ -218,6 +218,8 @@ export const API = (() => {
       post('/api/attachments/rebind', {
         refType, fromRefId, toRefId, albumMap: albumMap || {}, albumAssign: albumAssign || {},
       }),
+    /* 附件存储占用统计（设置页「附件占用」卡片）：作用域同列表接口（当前账本/用户） */
+    attachmentStorageStats: () => get('/api/attachments/storage-stats'),
     /* 功能模块开关（设置页「模块管理」标签）。
        ⚠️ 与上面那组「数据库设定」的关键差别：切换驱动是「写配置 + 重启生效」，
        而这里是「写配置 + **本进程立即生效**」—— 后端会把该模块的路由从运行期

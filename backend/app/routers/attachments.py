@@ -1,7 +1,7 @@
 # AI生成
 """附件接口（对象存储，按 ``storage.engine`` 分派 Local / WebDAV）。
 
-共 16 个端点，分四组（路径均省略 ``/api/attachments`` 前缀）：
+共 17 个端点，分四组（路径均省略 ``/api/attachments`` 前缀）：
 
 **上传 / 绑定 / 预览**（业务附件主链路）
 
@@ -14,6 +14,7 @@
 **列表 / 删除**
 
     GET    /                           按业务实体列附件
+    GET    /storage-stats              附件存储占用统计（设置页「附件占用」卡片）
     DELETE /{id}                       软删除附件
 
 **配置管理**
@@ -217,6 +218,27 @@ def list_attachments(
 ) -> list[dict]:
     """列出某业务实体的全部附件（自动叠加软删除与 user_id 作用域）。"""
     return attachments_service.list_by_ref(repos, ref_type, ref_id)
+
+
+@router.get("/storage-stats", summary="附件存储占用统计")
+def attachment_storage_stats(
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """设置页「附件占用」卡片的数据源。
+
+    作用域与列表接口一致（当前账本/用户）。返回::
+
+        {
+            "count": 12,          # 未删除附件记录数
+            "trashedCount": 1,    # 回收站中的附件数（物理文件仍保留）
+            "totalBytes": 10240,  # 逻辑占用：未删除附件大小合计
+            "physicalBytes": 8192 # 物理占用：按 file_key 去重后
+            "savedBytes": 2048,   # 内容去重省下的（total - physical）
+            "dedupHits": 3,       # 复用已有文件的附件记录数
+        }
+    """
+    return attachments_service.storage_stats(repos)
 
 
 # ------------------------------------------------------------------

@@ -55,11 +55,13 @@
 
 ---
 
-## 接口总览（路径 145 条 / 操作 208 个）
+## 接口总览（路径 146 条 / 操作 209 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-10，实测 145 / 208**（144 / 207 → 145 / 208 是**通知设置**新增的
+> **最近复核：2026-10-10，实测 146 / 209**（145 / 208 → 146 / 209 是**附件占用统计**
+> `GET /api/attachments/storage-stats`：设置页「附件占用」卡片的数据源，
+> 逻辑占用 / 物理占用 / 去重节省三套数字；144 / 207 → 145 / 208 是**通知设置**新增的
 > `POST /api/settings/bark/test`（Bark 测试推送）；124 / 171 → 129 / 181 是**电子衣柜模块**
 > `wardrobe.py` 的 5 条路径 / 10 个操作，129 / 181 → 141 / 202 是**资产管理模块**
 > `assets.py` 的 5 条路径 / 10 个操作；再往前的 118 / 160 → 124 / 171 是**多账本体系**
@@ -392,6 +394,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/attachments` | 按业务实体列附件。必传 `refType`（`avatar` / `settings` / `transaction`…）与 `refId` |
+| GET | `/api/attachments/storage-stats` | **附件占用统计**（设置页「附件占用」卡片）。作用域同列表接口（当前账本/用户）：`count` 未删除附件数 / `totalBytes` 逻辑占用 / `physicalBytes` 按 `file_key` 去重后的物理占用 / `savedBytes` 内容去重省下的 / `dedupHits` 复用记录数 / `trashedCount` 回收站条数（物理文件仍在，不计入占用） |
 | GET | `/api/attachments/upload-token` | 签发直传指令。必传 `filename`，`contentType` 可省（由网盘推断） |
 | POST | `/api/attachments/bind` | 直传成功后登记元数据（`AttachmentBindIn`），不收文件内容 |
 | POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`webdav` PUT 到网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:88`） |

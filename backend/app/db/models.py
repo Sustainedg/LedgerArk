@@ -1090,6 +1090,12 @@ class Attachment(TimestampMixin, Base):
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(64), nullable=False, default="application/octet-stream")
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: 内容摘要（SHA-256 hex，64 字符）—— **附件去重**的判据。上传时由
+    #: ``upload_and_bind`` 计算；命中同用户已有摘要时**跳过落盘**、新记录
+    #: 直接指向已有 ``file_key``（多对一：多条附件记录共享一个物理文件）。
+    #: 可空：2026-10-10 之前落库的存量附件没有摘要，由回填脚本补齐
+    #: （``backend/backfill_attachment_sha256.py``）；NULL 行不参与去重。
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # ── 多态关联 ──
     #: 关联的业务实体类型：``transaction`` / ``todo`` / ``installment`` …
@@ -1120,6 +1126,11 @@ class Attachment(TimestampMixin, Base):
     __table_args__ = (
         #: 按「业务实体 + 是否删除」查附件是最频繁的查询
         Index("ix_attachments_ref", "ref_type", "ref_id"),
+        #: 上传去重查询（``find_by_sha256``）：同用户下按摘要找已有文件。
+        #: 刻意**非唯一** —— 并发上传同一文件时唯一索引会被 NULL user_id
+        #: （老数据）绕过，形同虚设；竞态的最坏结果只是少省一份空间，
+        #: 与去重之前的行为一致，不值得为此引入约束冲突的分支处理。
+        Index("ix_attachments_user_sha256", "user_id", "sha256"),
     )
 
 
