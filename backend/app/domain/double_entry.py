@@ -49,6 +49,32 @@
   与科目性质（资产 / 负债）解耦，天然自洽。
 * 收入科目：贷方增加；费用科目：借方增加；汇兑损益：损失借记、收益贷记。
 
+收入分摊（``share_*``）：方向相反的两种复合分录
+--------------------------------------------------
+「一次性收取年费、按月摊销确认为收入」是这个系统里**第一批与上述约定相反**
+的业务形态，因此必须单独说清它的方向：
+
+============================  ===================  ===================
+交易类型                        借方腿（account_id）      贷方腿（to_account_id）
+============================  ===================  ===================
+``share_receipt`` 收款挂账      资金账户（钱进来了）      合同负债（欠客户更多了）
+``share_release`` 按期摊销      合同负债（义务减少）      收入科目（收入确认）
+``share_refund`` 提前终止退款   合同负债（义务清零）      资金账户（钱退回去）
+============================  ===================  ===================
+
+即**借方腿恒为 ``account_id``、贷方腿恒为 ``to_account_id``** —— 与 ``transfer``
+（贷 ``account_id``、借 ``to_account_id``）恰好相反。这不是笔误，而是
+「收款」与「转账」在业务上本就相反：转账是钱**离开**这个账户体系，
+收款挂账是钱**进来**但同时背上一笔义务。
+
+所以三型走的是同一个分支（:func:`_share_lines`），而不是复用 ``transfer`` ——
+复用会让方向静默反过来，而方向的错误在单张凭证里看起来完全「配平」，
+只有对照合同负债余额才发现。
+
+``share_receipt`` **不确认任何损益**（它只是把资产与负债同时记增），
+``share_release`` 才是收入确认、``share_refund`` 冲销未摊销部分 ——
+三者的损益归属由 ``domain/closing`` 与个人模块的统计口径分别识别。
+
 期初建账
 --------
 账户的 ``initial_balance_minor`` **本身也要入账**，否则分录只覆盖流水，
@@ -84,6 +110,7 @@ from typing import Callable, Iterable, Mapping, Sequence
 
 from .catalog import INVEST_PNL_ACCOUNT, ROOT_EXPENSE, ROOT_INCOME, scoped_id
 from .money import from_micro, from_minor, from_qty_minor, to_minor
+from .balances import SHARE_RECEIPT, SHARE_RELEASE, SHARE_REFUND, SHARE_TYPES
 
 DEBIT = "debit"
 CREDIT = "credit"
@@ -130,6 +157,13 @@ SUMMARY_VERBS = {
     "sell": "卖出",
     "transfer": "转账",
     "exchange": "换汇",
+}
+
+#: 收入分摊三型在自动摘要里的动作词（见 ``modules/income_share``）。
+SHARE_SUMMARY_VERBS = {
+    SHARE_RECEIPT: "收款挂账",
+    SHARE_RELEASE: "摊销确认收入",
+    SHARE_REFUND: "提前终止退款",
 }
 
 
@@ -186,6 +220,15 @@ def entry_summary(
 
     if tx_type in ("transfer", "exchange"):
         verb = SUMMARY_VERBS[tx_type]
+        if account and to_account:
+            return f"{verb} {account} → {to_account}"
+        return " ".join(p for p in (verb, account or to_account) if p)
+
+    # 收入分摊三型：写法与转账同构（两个账户 + 动作词），复用同一条措辞。
+    # 之所以能复用，是因为本函数只管**怎么写**，方向由 build_journal 负责 ——
+    # 摘要写成「摊销确认收入 合同负债 → 主营业务收入」正是业务本来的读法。
+    if tx_type in SHARE_SUMMARY_VERBS:
+        verb = SHARE_SUMMARY_VERBS[tx_type]
         if account and to_account:
             return f"{verb} {account} → {to_account}"
         return " ".join(p for p in (verb, account or to_account) if p)
@@ -508,6 +551,22 @@ def build_journal(
                 pnl_dir = CREDIT if pnl > 0 else DEBIT
                 add_line(invest_account, pnl_dir, base_currency, abs(pnl),
                          _signed(abs(pnl), pnl_dir), 1_000_000, None)
+
+        elif tx_type in SHARE_TYPES:
+            # 收入分摊三型：**借 account_id / 贷 to_account_id**（与 transfer 相反）。
+            # 详见模块 docstring「收入分摊」那张表 —— 方向的错在这里不会表现为
+            # 凭证不平（两腿照样一借一贷），只会表现为合同负债余额反号，
+            # 所以这一支必须是独立的、逐字写死的，不能复用 TRANSFER。
+            if not tx.account_id or not tx.to_account_id:
+                # 两条腿缺一就凑不出复合分录。宁可不出凭证，也不要出一张
+                # 单腿的「配平」（少一条腿的凭证会让试算平衡表凭空挂一个差额）。
+                continue
+            # 贷方腿按**本位币**记账：合同负债与收入科目都是本位币科目，
+            # 原币金额只留在借方腿上（本位币金额已按结算汇率折算过一次）。
+            add_line(tx.account_id, DEBIT, currency, amount,
+                     _signed(base_amount, DEBIT), rate_micro, tx.category)
+            add_line(tx.to_account_id, CREDIT, base_currency, base_amount,
+                     _signed(base_amount, CREDIT), 1_000_000, tx.category)
 
         else:
             continue

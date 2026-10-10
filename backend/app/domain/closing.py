@@ -34,7 +34,7 @@ import datetime as dt
 import re
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .balances import EXCHANGE, EXPENSE, INCOME, SELL
+from .balances import EXCHANGE, EXPENSE, INCOME, SELL, SHARE_RELEASE
 from .catalog import INVEST_PNL_ACCOUNT
 from .cycles import make_date
 from .catalog import scoped_id
@@ -180,6 +180,23 @@ def schedule(
             bucket["income"] += amount
             _accumulate(bucket, pnl_account_id(
                 tx, account_map, "income", fb_income), -amount)
+        elif tx.type == SHARE_RELEASE:
+            # 收入分摊的「摊销确认收入」腿：它**就是**收入，必须并入本期损益，
+            # 也必须逐科目累积 —— 否则结账后主营业务收入永远冲不平，
+            # 试算平衡表挂一条消不掉的残额（且不报错，只是「结账后还有余额」）。
+            #
+            # 🚨 科目取 ``to_account_id``（贷方腿），**不是** ``category``：
+            # 收入分摊的贷方腿才是收入科目，而 ``category`` 记的是收入科目 id
+            # —— 两者当前同值，但取错的话一旦将来允许「一个计划摊到多个收入科目」
+            # 就会静默挂到错的科目上。取贷方腿是复式记账的直译，不依赖任何约定。
+            #
+            # ``share_receipt`` / ``share_refund`` 刻意**不**进这里：前者不确认
+            # 任何损益（只是资产与负债同增），后者冲销的是负债余额，两者都不该
+            # 改变本期利润。漏掉它们的后果正是「不该结的也结了」。
+            income_account = tx.to_account_id or pnl_account_id(
+                tx, account_map, "income", fb_income)
+            bucket["income"] += amount
+            _accumulate(bucket, income_account, -amount)
         elif tx.type == EXPENSE:
             bucket["expense"] += amount
             _accumulate(bucket, pnl_account_id(

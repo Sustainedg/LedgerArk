@@ -688,7 +688,7 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 14 项（设置已移出主菜单，新增 todo / 云存储 / 电子衣柜 / 资产管理）", first["nav"] == 14, f"实际 {first['nav']}")
+            check("主菜单渲染出 15 项（设置已移出主菜单，新增 todo / 收入分摊 / 云存储 / 电子衣柜 / 资产管理）", first["nav"] == 15, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
                   first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
@@ -706,12 +706,12 @@ async def run(args) -> None:
             # `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
             # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
             # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。
-            # 所以声明顺序的尾巴是 `… depreciations, recurring, stats, ai_panel_default`。
+            # 所以声明顺序的尾巴是 `… recurring, todo, income_share, stats, …, ai_panel_default`。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
                                     "installments", "depreciations", "recurring", "todo",
-                                    "stats", "clouddrive", "wardrobe", "assets",
-                                    "ai_panel_default"],
+                                    "income_share", "stats", "clouddrive", "wardrobe",
+                                    "assets", "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))

@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 104 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 109 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -155,7 +155,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 149 路径 / 214 操作
+│   │   ├── routers/        HTTP 边界        → 153 路径 / 221 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -187,7 +187,7 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 104 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（334 行）
-│   │   ├── actions.js      动作表（146 条）· 按域拆在 actions/ 子目录
+│   │   ├── actions.js      动作表（154 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，312 项）
 ├── config/                 配置（跑的东西与配的东西分开）

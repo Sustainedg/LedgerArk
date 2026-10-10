@@ -682,6 +682,15 @@ class Transaction(TimestampMixin, Base):
     recurring_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("recurring_plans.id", ondelete="SET NULL"), nullable=True
     )
+    #: 收入分摊计划（仅 ``share_receipt`` / ``share_release`` / ``share_refund``
+    #: 三类流水非空）。存在理由与 ``recurring_id`` / ``installment_id`` 同源：
+    #: 「这一期摊销执行了没有」只能靠流水的 ``period_index`` 反查，
+    #: 前提是能一眼认出「这几笔流水属于同一个分摊计划」。
+    #: ``ondelete=SET NULL``：计划被删除后流水**保留**（账已经发生了），
+    #: 只是失去归属 —— 与 ``installment_id`` 同样的取舍。
+    income_share_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("income_shares.id", ondelete="SET NULL"), nullable=True
+    )
     period_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #: 分期记账的**腿**：principal 本金腿 | fee 利息腿 | NULL（非分期流水）。
     #: 存在的唯一理由是「按实际已还金额重算后续期」需要还原某期的真实本金与
@@ -704,6 +713,7 @@ class Transaction(TimestampMixin, Base):
         Index("ix_transactions_account_date", "account_id", "date"),
         Index("ix_transactions_installment", "installment_id"),
         Index("ix_transactions_recurring", "recurring_id"),
+        Index("ix_transactions_income_share", "income_share_id"),
     )
 
 
@@ -877,6 +887,93 @@ class RecurringPlan(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="active")
 
     tags: Mapped[list[Tag]] = relationship(secondary=recurring_tags, lazy="selectin")
+
+
+# ------------------------------------------------------------------
+# 收入分摊计划（一次性收款、按期摊销确认收入）
+# ------------------------------------------------------------------
+class IncomeShare(TimestampMixin, Base):
+    """收入分摊计划（一次性收款 → 按月摊销确认为收入）。
+
+    业务形态：客户一次性付清一年期服务费（1200元 / 12 期），收款时**不确认收入**，
+    先挂成合同负债；此后每期把等额部分从合同负债转入收入科目::
+
+        收款日   借银行存款 1200 / 贷合同负债 1200
+        第 i 期借 合同负债 100  / 贷主营业务收入 100
+
+    为什么**不复用** ``installments`` / ``recurring_plans``
+    ---------------------------------------------------
+    那两张表一张是「总额含手续费、每期金额要按还款方式算」（分期），
+    一张是「没有总额、每期固定金额」（定期交易）。收入分摊是第三种形态：
+    **总额一次确定 + 每期等额结转 + 走合同负债过渡**，三者的算式与状态机都不同。
+    复用任一张都意味着给 ``kind`` / ``tx_type`` 再加一个分支，然后在那个分支里
+    有一半字段用不上 —— 这是本项目反复吃亏的那种「看起来省了一行」的复用。
+
+    「哪几期已执行」**刻意不落库**
+    --------------------------
+    它由 ``transactions`` 里本计划的 ``share_release`` 流水的 ``period_index``
+    反查得出（与分期 / 定期交易同一套做法）。落一个 ``executed_count`` 当真相源，
+    就等于让「流水说执行了 5 期、计划说执行了 4 期」这种不一致有了发生的地方；
+    而它唯一的用途（汇总已确认收入）本来就能从流水算出来。
+    """
+
+    __tablename__ = "income_shares"
+
+    id: Mapped[str] = StrId("is_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+    #: 客户名称 / 业务摘要（凭证摘要优先用它，见 domain.double_entry.entry_summary）
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    party_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # ── 金额与币种 ──
+    #: 一次性收取的总额（最小单位）。各期之和**严格等于**它，
+    #: 末期一次性吃掉除不尽的余数（见 domain/amortization.py）。
+    total_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
+
+    # ── 三个科目（分录的两条腿 + 过渡科目）──
+    #: 收款账户（借方腿）。必须是**资产类叶子**科目。
+    account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 合同负债科目（收款时贷方、每期摊销时借方）。必须是**负债类叶子**。
+    liability_account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 目标收入科目（每期摊销的贷方腿）。必须是**收入类叶子**。
+    income_account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # ── 排期 ──
+    #: monthly | biweekly | quarterly（日期推进复用 domain/plans 的排期引擎）
+    interval: Mapped[str] = mapped_column(String(12), nullable=False, default="monthly")
+    #: **第 1 期**的分摊日（= 用户填的「开始分摊日期」）。
+    #: 收款日是另一天（:attr:`received_at`），两者刻意分开：合同可以写
+    #: 「1 月 1 日起租、1 月 5 日付款」，把两者合成一个字段就没法表达。
+    start_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    periods: Mapped[int] = mapped_column(Integer, nullable=False, default=12)
+
+    # ── 收款 ──
+    #: 收款日（创建计划当天）。计划一建就生成收款凭证，所以它是**已发生的事实**，
+    #: 不是「计划中的日期」—— 用户若填了历史日期，往前补记时要用它。
+    received_at: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    #: 收款流水 id。**冗余**存一份：详情页要直接显示「收款凭证编号」，
+    #: 而凭证号要在分录里按 ``source_id`` 反查 —— 存下这个 id 就一次命中。
+    receipt_tx_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    # ── 状态 ──
+    #: active（分摊中）| done（已摊完）| terminated（提前终止，剩余期次作废）
+    #: ⚠️ 没有 paused：业务上「暂停摊销」要么改成终止（清掉剩余负债）、
+    #: 要么把 ``start_date`` 往后挪，都不是「下个月继续」这种中性状态。
+    #: 硬塞一个 paused 只会让「暂停期间该不该计收入」变成一个没人回答的问题。
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    #: 终止时间（仅 status=terminated 时有值）
+    terminated_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
 # ------------------------------------------------------------------

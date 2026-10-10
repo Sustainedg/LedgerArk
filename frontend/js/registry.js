@@ -29,6 +29,7 @@ import {
     setDEPRS,
     setINVESTMENT,
     setRECURRING,
+    setINCOMESHARES,
     setTODO_TASKS,
     setTODO_RULES,
     setWARDROBE,
@@ -79,6 +80,7 @@ const loadFx = lazy('./views/fx.js');
 const loadInstallments = lazy('./views/installments.js');
 const loadDepreciations = lazy('./views/depreciations.js');
 const loadRecurring = lazy('./views/recurring.js');
+const loadIncomeShare = lazy('./views/income_share/index.js');
 const loadTodo = lazy('./views/todo.js');
 const loadWardrobe = lazy('./views/wardrobe.js');
 const loadAssetDetail = lazy('./views/asset-detail.js');
@@ -393,6 +395,17 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setRECURRING(await API.recurring()),
     render: async (v) => (await loadRecurring()).renderRecurring(v),
+  },
+  income_share: {
+    /* 关停闸第三道：路由进不来。后端关停时不注册 `/api/income-share`
+       （404 而非 500），这里挡住取数，否则用户看到「加载失败：404」——
+       那是把「按设计关停」渲染成了「服务出故障」。
+       关停不影响已记账的账：收款 / 摊销流水与凭证照旧参与试算平衡，
+       只是不再自动摊销。 */
+    guard: () => moduleEnabled('income_share'),
+    fallback: 'dashboard',
+    load: async () => setINCOMESHARES(await API.incomeShares()),
+    render: async (v) => (await loadIncomeShare()).renderIncomeShare(v),
   },
   todo: {
     guard: () => moduleEnabled('todo'),

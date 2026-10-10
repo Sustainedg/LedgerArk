@@ -30,7 +30,9 @@
 | `transactions.py` | `router` | `/api/transactions` · transactions |
 | `installment.py` | `router` | `/api/installments` · installments（**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
 | `depreciation.py` | `router` | `/api/depreciations` · depreciations（**可关停** —— `config.yaml` 的 `modules.depreciation`） |
-| `recurring.py` | `router` | `/api/recurring` · recurring（**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |
+| `recurring.py` |
+| `income_share.py` | `router` | `/api/income-share` · income_share（**可关停** —— `config.yaml` 的 `modules.income_share`，经 `module_runtime` 注册） |
+ `router` | `/api/recurring` · recurring（**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
 | `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies` / `instrument_kinds`**（5 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies`、`/api/instrument-kinds` |
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
@@ -55,11 +57,11 @@
 
 ---
 
-## 接口总览（路径 149 条 / 操作 214 个）
+## 接口总览（路径 153 条 / 操作 221 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-10，实测 149 / 214**（147 / 210 → 149 / 214 是**分期单期金额与口径校准**：
+> **最近复核：2026-10-10，实测 153 / 221**（147 / 210 → 149 / 214 是**分期单期金额与口径校准**：
 > `PUT|DELETE /api/installments/{id}/periods/{n}` 与 `PUT|DELETE /api/installments/{id}/calibration`，
 > 共 2 条路径 / 4 个操作
 > `GET /api/meta/plan-preview`：分期支持利息 / 利率 / 还款方式之后，表单要在**不落库**的

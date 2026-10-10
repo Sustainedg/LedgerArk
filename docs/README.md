@@ -85,6 +85,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [模块/AI分析面板模块.md](模块/AI分析面板模块.md) | `ai_panel` | 五步数据流、**协议+注入**、Widget 有限枚举与 JSON 容错、**出网代理策略踩坑记录** |
 | [模块/电子衣柜模块.md](模块/电子衣柜模块.md) | `wardrobe` | 衣物三类 + 季节标签、云存储「电子衣柜」目录（附件 `refType='wardrobe'`）、**与账本数据三重脱钩**、金额口径 |
 | [模块/资产管理模块.md](模块/资产管理模块.md) | `assets` | 家当登记 + **可自定义分类目录**（`asset_categories` / `asset_items`）、云存储「资产管理」目录（附件 `refType='asset'`）、**与账本完全脱钩**（只记购入价、不做估值折旧） |
+| [模块/收入分摊模块.md](模块/收入分摊模块.md) | `income_share` | 一次性收款按期摊销（**合同负债过渡**）：收款即挂账不确认收入、每期自动生成摊销凭证（借合同负债 / 贷收入）、**提前终止 + 可选退款**、期数明细含**每期凭证编号** |
 
 ## 功能层文档（每层一个 README）
 
@@ -162,7 +163,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（104 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（109 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |

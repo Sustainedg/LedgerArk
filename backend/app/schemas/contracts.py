@@ -598,6 +598,85 @@ class RecurringPatch(PatchModel):
     status: RecurringStatus | None = None
 
 
+# ==================================================================
+# 收入分摊计划（income_share 模块）
+# ==================================================================
+class IncomeShareIn(CamelModel):
+    """新建一份分摊计划（一次性收款 → 按期摊销确认收入）。
+
+    三个科目各司其职，缺一即构不出复合分录，因此**全部必填**：
+
+    * ``accountId`` 收款账户（借方腿，必须是**资产**叶子）
+    * ``liabilityAccountId`` 合同负债（收款时贷方、每期摊销时借方，**负债**叶子）
+    * ``incomeAccountId`` 目标收入（每期摊销的贷方腿，**收入**叶子）
+
+    性质校验在服务层做（它要查账户表才知道 ``nature``），契约层只管存在性 ——
+    理由与 ``TransactionIn`` 一致：``nature`` 不是用户能凭空声明的东西。
+    """
+
+    name: str = Field(min_length=1, max_length=64)
+    total_amount: Decimal = Decimal("0")
+    currency: CurrencyCode = "CNY"
+    account_id: str = ""
+    liability_account_id: str = ""
+    income_account_id: str = ""
+    periods: int = Field(default=12, ge=1, le=600)
+    #: 第 1 期的分摊日（用户填的「开始分摊日期」）。
+    start_date: dt.date = Field(default_factory=dt.date.today)
+    interval: Interval = "monthly"
+    party_id: OptionalId = None
+    note: str = ""
+    #: 收款日；不传按今天（计划一建就生成收款凭证，那天就是收款日）。
+    received_at: dt.date | None = None
+
+    @field_validator("total_amount")
+    @classmethod
+    def _positive_total(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("分摊总额必须大于 0")
+        return value
+
+
+class IncomeSharePatch(PatchModel):
+    """改计划。
+
+    ⚠️ **只允许改「还没摊出去的部分**」：``totalAmount`` / ``periods`` /
+    ``startDate`` / 三个科目都不在这里。
+
+    理由：改总额会让「已确认收入之和 ≠ 新总额」，合同负债凭空多出或少掉一笔，
+    而这笔差额没有任何流水解释 —— 试算平衡表照样配平，只是合同负债的余额
+    与合同对不上。要改，正确做法是**终止当前计划再新建一个**（终止时可以把
+    剩余负债一笔退款冲掉），账是干净的。
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    party_id: OptionalId = None
+    note: str | None = None
+
+
+class IncomeShareTerminateIn(CamelModel):
+    """提前终止：作废剩余期次，并按需为剩余合同负债生成退款凭证。
+
+    ``refund`` 是**显式意图**而不是默认行为：终止本身不碰钱（用户可能只是
+    停止履约、钱不退），退款是另一个独立决定。默认值 ``False`` 意味着
+    「不动钱」，宁可让人少拿钱也不要系统替他把钱付出去。
+    """
+
+    refund: bool = False
+    note: str = ""
+
+
+class IncomeShareExecuteIn(CamelModel):
+    """手动执行一期。
+
+    ``period`` 留空 = 执行**最早那个未执行**的期次（「手动立即执行本期」按钮
+    走的就是这条）。带上它则只能执行**尚未执行**的那一期 —— 已执行的再执行
+    一次会让合同负债被核销两次，而系统不会报错，只是收入多确认了一期。
+    """
+
+    period: int | None = Field(default=None, ge=1)
+
+
 class WallpaperIn(CamelModel):
     id: str = "none"
     custom: str | None = None

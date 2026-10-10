@@ -63,6 +63,15 @@ export let INSTS = null;   // GET /api/installments     含还款计划的分期
 export let DEPRS = null;   // GET /api/depreciations    含计提计划的折旧列表
 
 export let RECURRING = null; // GET /api/recurring       定期交易计划列表
+
+/** GET /api/income-share —— **收入分摊**读模型（概览 + 计划列表 + 每期的
+ *  执行状态 / 凭证编号）。
+ *
+ *  ⚠️ 页面只渲染它，所有金额与状态都由后端算好：前端的纪律是「不在视图里
+ *  做业务计算」，而这个模块最容易犯的错就是自己数「已执行几期」——
+ *  那个数必须与合同负债科目的余额一致，只有后端算得出这个一致性。 */
+export let INCOMESHARES = null;
+
 export let TODO_TASKS = null; // GET /api/todo/tasks    待办任务列表
 export let TODO_RULES = null; // GET /api/todo/rules    待办规则列表
 
@@ -415,6 +424,7 @@ export function setRECONS(v) { RECONS = v; }
 export function setINSTS(v) { INSTS = v; }
 export function setDEPRS(v) { DEPRS = v; }
 export function setRECURRING(v) { RECURRING = v; }
+export function setINCOMESHARES(v) { INCOMESHARES = v; }
 export function setTODO_TASKS(v) { TODO_TASKS = v; }
 export function setTODO_RULES(v) { TODO_RULES = v; }
 export function setWARDROBE(v) { WARDROBE = v; }

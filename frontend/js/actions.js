@@ -7,6 +7,7 @@
  * 132 个动作本身按域拆在 `actions/<域>.js`（见 buildActions 里的清单）：
  *
  *   流水与回收站 12 · 账户与分类树 14 · 分期/折旧/定期 17 · 对账 9
+ *   收入分摊 8 ·
  *   待办 14 · 基础目录 14 · 存储与云盘 18 · 外观与模块 7 · 投资分组 3
  *   电子衣柜 12 · 资产管理 12
  *
@@ -30,6 +31,7 @@ import { DB } from './core/store.js';
 import { buildAccountActions } from './actions/account.js';
 import { buildAppearanceActions, makeWallpaperPatch } from './actions/appearance.js';
 import { buildAssetsActions } from './actions/assets.js';
+import { buildIncomeShareActions } from './actions/income_share.js';
 import { buildInvestmentActions } from './actions/investment.js';
 import { buildPlanActions } from './actions/plan.js';
 import { buildReconActions } from './actions/recon.js';
@@ -58,6 +60,7 @@ function buildActions(ctx) {
     buildTxActions(ctx),
     buildAccountActions(ctx),
     buildPlanActions(ctx),
+    buildIncomeShareActions(ctx),
     buildReconActions(ctx),
     buildTodoActions(ctx),
     buildTaxonomyActions(ctx),

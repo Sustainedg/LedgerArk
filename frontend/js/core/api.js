@@ -424,6 +424,19 @@ export const API = (() => {
     toggleRecurring: (id) => post(`/api/recurring/${id}/toggle`),
     skipRecurring: (id) => post(`/api/recurring/${id}/skip`),
 
+    /* ---------- 收入分摊 ---------- */
+    incomeShares: () => get('/api/income-share'),
+    incomeShare: (id) => get(`/api/income-share/${id}`),
+    createIncomeShare: (body) => post('/api/income-share', body),
+    updateIncomeShare: (id, body) => patch(`/api/income-share/${id}`, body),
+    deleteIncomeShare: (id) => del(`/api/income-share/${id}`),
+    /** 手动立即执行本期摊销。**不传 body** ⇒ 执行最早那个未执行的期次，
+     *  这正是「手动立即执行」按钮要的语义（见 core/actions/income_share.js）。 */
+    executeIncomeShare: (id, period) => post(`/api/income-share/${id}/execute`,
+      period ? { period } : {}),
+    /** 提前终止。`refund=true` 时后端为剩余合同负债生成退款凭证。 */
+    terminateIncomeShare: (id, body) => post(`/api/income-share/${id}/terminate`, body),
+
     /* ---------- 待办任务 ---------- */
     todoTasks: (params) => get('/api/todo/tasks', params),
     todoTask: (id) => get(`/api/todo/tasks/${id}`),

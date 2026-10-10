@@ -24,9 +24,30 @@ import {
 import { instrumentKindLabel, kindBadge } from '../ui/form-controls.js';
 import { selSet } from '../ui/selection.js';
 
+/** 收入分摊三型的中文名。与后端 ``domain/double_entry.SHARE_SUMMARY_VERBS``
+ *  同源（那是凭证摘要，这三型在流水页也要有个能读的名字）。
+ *
+ * 这三个类型是**系统生成**的（见后端 ``domain/balances``），用户不能手工创建，
+ * 所以它们不在流水表单的类型下拉里 —— 但它们会出现在流水页 / 明细 / 对账，
+ * 于是这里必须认得它们，否则会显示成裸的英文 ``share_receipt``。 */
+const SHARE_TYPE_LABELS = {
+  share_receipt: '收款挂账',
+  share_release: '摊销确认',
+  share_refund: '提前退款',
+};
+
+const isShareTx = t => typeof t.type === 'string' && t.type.startsWith('share_');
+
 export function txTitle(t) {
   const party = partyById(t.partyId);
   const to = accById(t.toAccountId);
+  if (isShareTx(t)) {
+    /* 收入分摊：标题写「动作 + 对方科目」。`category` 对收款 / 退款是合同负债、
+       对摊销是收入科目 —— 三种都能当作「这条腿记在哪个科目上」来读，
+       所以统一用它，比按 type 分别硬编码三套更不容易错。 */
+    const label = SHARE_TYPE_LABELS[t.type] || t.type;
+    return party ? `${label} · ${party.name}` : label;
+  }
   const catLabel = ((META.categories[t.type === 'expense' ? 'expense' : 'income']) || [])
     .find(c => c.v === t.category)?.lbl || t.category;
   if (t.type === 'exchange') {
@@ -58,6 +79,7 @@ export function txBadges(t) {
     ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
     ${t.type === 'buy' ? '<span class="badge buy">买入</span>' : ''}
     ${t.type === 'sell' ? '<span class="badge sell">卖出</span>' : ''}
+    ${isShareTx(t) ? `<span class="badge liab">${escapeHtml(SHARE_TYPE_LABELS[t.type] || t.type)}</span>` : ''}
     ${t.kind ? `<span class="badge ${kindBadge(t.kind)}">${escapeHtml(instrumentKindLabel(t.kind))}</span>` : ''}
     ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
     ${tags.slice(0, 3).map(tg => `<span class="chip"><span class="dot" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}`;
@@ -74,8 +96,12 @@ export function txMetaText(t) {
   const isTrade = t.type === 'buy' || t.type === 'sell';
   const acc = accById(isTrade ? t.fundAccountId : t.accountId);
   const to = accById(t.toAccountId);
+  /* 收入分摊三型也是「两个科目之间」的钱流动，所以同样显示 `A → B`。
+     不显示的话，流水页上只会看到「合同负债 · 借方科目」，用户完全看不出
+     这笔钱从哪来、到哪去 —— 而这正是这个模块最需要一眼看懂的事。 */
+  const twoLeg = t.type === 'transfer' || isFx || isShareTx(t);
   return `${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}`
-    + ((t.type === 'transfer' || isFx) ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
+    + (twoLeg ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
     + (isTrade ? ` · ${escapeHtml(t.instrument || '—')} ${escapeHtml(fmtQty(t.qty))} 份 @ ${escapeHtml(fmtPrice(t.price))}` : '')
     + (t.note ? ' · ' + escapeHtml(t.note) : '');
 }

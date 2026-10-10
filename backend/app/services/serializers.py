@@ -276,6 +276,10 @@ def transaction_out(row: Transaction) -> dict:
         "note": row.note,
         "installmentId": row.installment_id,
         "periodIndex": row.period_index,
+        #: 收入分摊计划的归属（``share_*`` 三类流水非空，其余为 None）。
+        #: 与 ``installmentId`` / ``recurringId`` 同理：它是「这笔流水属于哪个
+        #: 计划」的唯一判据，而「已执行到第几期」要靠它 + ``periodIndex`` 反查。
+        "incomeShareId": getattr(row, "income_share_id", None),
         #: 分期记账的**腿标识**：``principal`` / ``fee`` / None（非分期流水）。
         #: 有利息的一期会被拆成两条腿，这一列让「这笔还款里多少是本金」是
         #: **查出来的**而不是靠金额或分类猜 —— 口径校准（``domain.plans.fit_schedule``）
@@ -383,6 +387,33 @@ def recurring_out(row: RecurringPlan) -> dict:
         "tagIds": [t.id for t in row.tags],
     }
 
+
+
+def income_share_out(row) -> dict:
+    """收入分摊计划的**备份用**精简视图。
+
+    刻意只带「合同本身」那几个字段，**不带** ``periodRows`` / 凭证号 / 进度：
+    那些都是从流水派生的，而流水有自己的一份（``transactions.jsonl``）。
+    备份里再存一份，就是给「计划说摊了 5 期、流水只有 4 条」留了个发生的地方，
+    而导入时也没有理由优先信它。
+    """
+    return {
+        "id": row.id,
+        "name": row.name,
+        "partyId": row.party_id,
+        "totalAmount": _num(from_minor(row.total_amount_minor)),
+        "currency": row.currency,
+        "accountId": row.account_id,
+        "liabilityAccountId": row.liability_account_id,
+        "incomeAccountId": row.income_account_id,
+        "interval": row.interval,
+        "startDate": _day(row.start_date),
+        "periods": row.periods,
+        "receivedAt": _day(row.received_at),
+        "status": row.status,
+        "terminatedAt": _ts(row.terminated_at),
+        "note": row.note or "",
+    }
 
 
 def period_closing_out(row: PeriodClosing) -> dict:

@@ -132,6 +132,13 @@ def export_state_zip(repos: Repositories) -> bytes:
             S.recurring_out(rp)
             for rp in repos.recurring.list()
         ],
+        # 收入分摊计划 🚨 必须一起备份：不带它的话，流水（收款 / 摊销）会回来、
+        # 计划却全没了，用户看到的是「一笔笔没有来源的收入」和一个
+        # 再也解释不清的合同负债余额 —— 账仍然配平，但没人能回答「这是哪份合同」。
+        "incomeShares": [
+            S.income_share_out(share)
+            for share in repos.income_shares.list()
+        ],
     }
 
     transactions = state.get("transactions") or []
@@ -419,6 +426,40 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
 
     repos.session.flush()
 
+    # ---- 收入分摊计划 ----
+    # 🚨 必须排在**流水之前**建好：流水的 income_share_id 是指向它的外键，
+    # 反过来的话这些流水的归属会全部落空（表现为「收入还在、合同没了」）。
+    # 仍然采用「指不到就置 None」的宽容策略，与上面几张表一致。
+    for sh in accounts_data.get("incomeShares") or []:
+        sid = sh.get("id")
+        if not sid or repos.income_shares.exists(sid):
+            continue
+
+        def _acc(value):
+            return value if value and repos.accounts.exists(value) else None
+
+        repos.income_shares.create({
+            "id": sid,
+            "name": sh.get("name") or sid,
+            "party_id": sh.get("partyId") if sh.get("partyId")
+            and repos.parties.exists(sh.get("partyId")) else None,
+            "total_amount_minor": to_minor(sh.get("totalAmount") or 0),
+            "currency": (sh.get("currency") or "CNY").upper(),
+            "account_id": _acc(sh.get("accountId")),
+            "liability_account_id": _acc(sh.get("liabilityAccountId")),
+            "income_account_id": _acc(sh.get("incomeAccountId")),
+            "interval": sh.get("interval") or "monthly",
+            "start_date": _to_date(sh.get("startDate")) or dt.date.today(),
+            "periods": max(1, int(sh.get("periods") or 12)),
+            "received_at": _to_date(sh.get("receivedAt")) or dt.date.today(),
+            # receipt_tx_id 留空：它指向的那条收款流水在下面才导入，
+            # 此刻填了也是悬空引用。详情页的「收款凭证编号」会退化为空串，
+            # 不影响任何金额 —— 凭证是按 source_id 现算的。
+            "status": sh.get("status") or "active",
+            "terminated_at": _to_datetime(sh.get("terminatedAt")),
+            "note": sh.get("note") or "",
+        })
+
     # ---- 流水 ----
     from .ledger import _resolve_instrument_account
     tx_rows: list[dict] = []
@@ -435,6 +476,12 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
         installment_id = tx.get("installmentId")
         if installment_id and installment_id not in valid_inst_ids:
             installment_id = None
+        #: 收入分摊归属：同样「指不到就置 None」。丢了它，那笔收款 / 摊销
+        #: 流水还在、金额还在，但再也不知道它属于哪份合同 —— 详情页的期数列表
+        #: 会全变成「未执行」，而账已经发生过了。
+        income_share_id = tx.get("incomeShareId")
+        if income_share_id and not repos.income_shares.exists(income_share_id):
+            income_share_id = None
 
         currency = (tx.get("currency") or "CNY").upper()
         cur = repos.currencies.get(currency)
@@ -483,6 +530,7 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
             "party_id": party_id,
             "note": tx.get("note") or "",
             "installment_id": installment_id,
+            "income_share_id": income_share_id,
             "period_index": tx.get("periodIndex"),
             "tags": [t for t in (tx.get("tagIds") or []) if t in valid_tag_ids],
         })
@@ -609,6 +657,31 @@ def _to_date(value, *, strict: bool = False) -> dt.date | None:
     except ValueError:
         if strict:
             raise
+        return None
+
+
+def _to_datetime(value) -> dt.datetime | None:
+    """ISO 字符串 → ``datetime``（给 ``terminated_at`` 这类时间戳列用）。
+
+    刻意不拿 ``_to_date`` 的结果去填：那是 ``date``，塞进 ``DateTime`` 列会
+    被驱动截成当天零点，而终止时间恰恰需要区分「哪一天点的」—— 补录一份
+    昨天终止的合同时，``created_at`` 与 ``terminated_at`` 就都成了今天，
+    排序与排查全都乱掉。
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, dt.datetime):
+        return value
+    if isinstance(value, dt.date):
+        return dt.datetime.combine(value, dt.time.min)
+    raw = str(value).strip().replace("Z", "+00:00")
+    try:
+        return dt.datetime.fromisoformat(raw)
+    except ValueError:
+        pass
+    try:
+        return dt.datetime.fromisoformat(raw[:19])
+    except ValueError:
         return None
 
 

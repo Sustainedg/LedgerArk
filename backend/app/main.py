@@ -39,6 +39,7 @@ from .routers import (
     database,
     depreciation,
     fx_rates,
+    income_share,
     installment,
     investment,
     journal,
@@ -176,6 +177,10 @@ async def lifespan(app: FastAPI):
     start_scheduler()
     from .modules.recurring.services.scheduler import register_jobs as register_recurring_jobs
     register_recurring_jobs()
+    from .modules.income_share.services.scheduler import (
+        register_jobs as register_income_share_jobs,
+    )
+    register_income_share_jobs()
     from .modules.todo.services.scheduler import register_jobs as register_todo_jobs
     register_todo_jobs()
 
@@ -338,6 +343,7 @@ module_runtime.bind(app, {
     "installment": installment.router,
     "depreciation": depreciation.router,
     "recurring": recurring.router,
+    "income_share": income_share.router,
     "ai_panel": ai_panel.router,
     "todo": todo.router,
     "wardrobe": wardrobe.router,

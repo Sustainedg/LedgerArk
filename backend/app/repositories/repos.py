@@ -23,6 +23,7 @@ from ..db.models import (
     Currency,
     FxRate,
     Installment,
+    IncomeShare,
     InstrumentKind,
     JournalEntry,
     JournalLine,
@@ -718,6 +719,27 @@ class RecurringPlanRepository(TaggedRepository):
             p for p in self.list()
             if p.status == "active" and p.next_date <= ref
         ]
+
+
+class IncomeShareRepository(BaseRepository):
+    """收入分摊计划仓储。
+
+    不继承 ``TaggedRepository``：分摊计划没有标签（``recurring_plans`` 有，
+    因为定期交易是用户自己建的流水，通常要打标签；分摊是系统按合同生成的，
+    归类靠「合同负债 / 收入科目」这两个账户字段就够了，再加标签是第二套分类）。
+    """
+
+    model = IncomeShare
+    #: 按收款日**倒序**：列表页最上面是最近签的合同，这也是用户最常看的。
+    default_order = "received_at"
+    default_order_desc = True
+
+    def active_plans(self) -> list[IncomeShare]:
+        """所有仍在分摊中的计划（``active``）。
+
+        调度器与「哪些计划还需要执行下一期」都问它。
+        """
+        return [p for p in self.list() if p.status == "active"]
 
 
 class TodoRepository(BaseRepository):
@@ -1666,6 +1688,7 @@ class Repositories:
         self.reconciliations = ReconciliationRepository(session, database, user_id, ledger_id)
         self.installments = InstallmentRepository(session, database, user_id, ledger_id)
         self.recurring = RecurringPlanRepository(session, database, user_id, ledger_id)
+        self.income_shares = IncomeShareRepository(session, database, user_id, ledger_id)
         self.journal = JournalRepository(session, database, user_id, ledger_id)
         self.closings = PeriodClosingRepository(session, database, user_id, ledger_id)
         self.fx_rates = FxRateRepository(session, database, user_id, ledger_id)
@@ -1700,6 +1723,7 @@ __all__ = [
     "ReconciliationRepository",
     "InstallmentRepository",
     "RecurringPlanRepository",
+    "IncomeShareRepository",
     "JournalRepository",
     "PeriodClosingRepository",
     "FxRateRepository",

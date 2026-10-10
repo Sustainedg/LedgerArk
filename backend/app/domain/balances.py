@@ -15,6 +15,32 @@
 兑币的两条腿发生在**不同币种**的账户上，因此转入方不能用 ``amount_minor``
 （那是转出币种金额），必须用 ``to_amount_minor``（转入币种金额）。两者缺一即回退，
 以保证历史数据（``to_amount_minor`` 为 0 的旧记录）行为不变。
+
+收入分摊（``share_*``）的特别之处
+---------------------------------
+「一次性收款、按月摊销」在会计上是**两笔复合分录**，既不是收支也不是转账：
+
+* ``share_receipt`` 收款挂账 —— 借 资金账户 / 贷 合同负债
+* ``share_release`` 按期摊销 —— 借 合同负债 / 贷 收入科目
+* ``share_refund`` 提前终止退款 —— 借 合同负债 / 贷 资金账户
+
+三型共用同一条腿方向约定：**借方腿恒为 ``account_id``，贷方腿恒为
+``to_account_id``** —— 恰好与 ``transfer``（贷出、转入）相反，所以下面必须
+另开一支，不能复用 ``TRANSFER``。
+
+由此推出本模块的**通用腿公式**（下面三型都按它算）::
+
+    余额变化 = 腿符号 × 科目符号 × 金额      # 腿符号：借 +1、贷 −1
+
+* 借资金账户（asset，符号 +1）：``+A`` 钱进来了
+* 贷合同负债（liability，符号 −1）：``+A`` 欠客户的更多了
+* 借合同负债：``−A`` 履约义务减少
+* 贷收入科目（income）：科目余额由分录反推，**不由交易法算** ⇒ 跳过
+
+最后一条是唯一需要「跳过」的情形：收入 / 支出 / 权益科目的余额一律由
+``services/journal.account_balances_minor`` 从分录反推（见
+:data:`JOURNAL_ONLY_NATURES`），在 :func:`compute_balances_minor` 里碰它们
+就会与分录口径打架。
 """
 from __future__ import annotations
 
@@ -32,6 +58,21 @@ TRANSFER = "transfer"
 EXCHANGE = "exchange"
 BUY = "buy"
 SELL = "sell"
+
+#: 收入分摊模块（``modules/income_share``）的三个**系统生成**交易类型。
+#:
+#: 🚨 它们**刻意不进** ``services/ledger`` 的用户可建类型白名单，也**刻意不进**
+#: ``schemas.TxType``：那一组是「用户在流水表单里能选的」，而这三型必须由分摊
+#: 引擎按固定方向成对生成（借方腿恒为 ``account_id``），让用户手工拼一笔只会
+#: 造出方向错乱的账。留着它们不进白名单，用户在流水页就**只能看、不能改** ——
+#: 要改就改分摊计划，账与计划才不会分叉。
+SHARE_RECEIPT = "share_receipt"
+SHARE_RELEASE = "share_release"
+SHARE_REFUND = "share_refund"
+
+#: 收入分摊三型的集合。下游凡是要「这批 share_* 流水怎么处理」的分支都问它，
+#: 不要各写各的字面量集合（漏一个的表现是某处静默不算它）。
+SHARE_TYPES = frozenset({SHARE_RECEIPT, SHARE_RELEASE, SHARE_REFUND})
 
 #: 参与「资产 / 负债」汇总的财务元类别。**只有这两类进净资产** ——
 #: 收入 / 支出 / 权益是损益或权益科目，它们的金额已经通过资产负债表另一侧
@@ -276,6 +317,12 @@ def compute_balances_minor(
     }
     #: 流量乘数按**财务元类别**取，不再看业务子类型（见 is_liability_nature 的说明）
     signs: dict[str, int] = {a.id: account_sign_of(a) for a in accounts}
+    #: 🚨 损益 / 权益科目的余额**由分录反推**（见 JOURNAL_ONLY_NATURES），
+    #: 不走交易法。收入分摊的贷方腿正好会落在收入科目上，所以必须显式排除，
+    #: 否则同一个科目会在这里算一遍、在分录口径里再算一遍，两边慢慢漂开。
+    journal_only: set[str] = {
+        a.id for a in accounts if (getattr(a, "nature", "") or "") in JOURNAL_ONLY_NATURES
+    }
 
     for tx in transactions:
         if up_to is not None and tx.date > up_to:
@@ -291,7 +338,9 @@ def compute_balances_minor(
             sign = signs[src]
             if tx_type == EXPENSE:
                 balances[src] -= sign * amount
-            elif tx_type == INCOME:
+            elif tx_type == INCOME or tx_type in SHARE_TYPES:
+                # 收入分摊三型：**借方腿恒为 account_id**，与 income 同方向 ——
+                # 收款时钱进资金账户，摊销 / 退款时钱从合同负债流出。
                 balances[src] += sign * amount
             elif tx_type in (TRANSFER, EXCHANGE, BUY):
                 # 转出方：转账 / 换汇 / 买入都让金额离开账户
@@ -300,7 +349,16 @@ def compute_balances_minor(
                 # 卖出：转出的是证券**数量**（qty_minor）
                 balances[src] -= sign * int(tx.qty_minor or 0)
 
-        if tx_type in (TRANSFER, EXCHANGE):
+        if tx_type in SHARE_TYPES:
+            # **贷方腿恒为 to_account_id**（与 transfer 相反，故另开一支）。
+            # 按通用腿公式「贷记 = −科目符号 × 金额」更新：
+            #   贷合同负债（−1）⇒ +A  义务增加（收款挂账）
+            #   贷资金账户（+1）⇒ −A  钱退给客户（提前终止退款）
+            # 收入科目（摊销确认那条腿）余额由分录反推，跳过。
+            dst = tx.to_account_id
+            if dst in balances and dst not in journal_only:
+                balances[dst] -= signs[dst] * amount
+        elif tx_type in (TRANSFER, EXCHANGE):
             dst = tx.to_account_id
             if dst in balances:
                 # 转入方金额：转账即同币种金额；换汇是「转入币种」金额，缺失时回退

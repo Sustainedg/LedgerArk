@@ -27,6 +27,10 @@ import { txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js'
 const TYPE_LABELS = {
   expense: '支出', income: '收入', transfer: '转账',
   exchange: '兑币', buy: '买入', sell: '卖出',
+  // 收入分摊三型（系统生成，用户不能手工创建）。少了这三项，详情弹窗里
+  // 「类型」一行会显示裸的英文 share_receipt —— 凭证摘要认得它、流水页
+  // 认得它，唯独这个弹窗不认。
+  share_receipt: '收款挂账', share_release: '摊销确认收入', share_refund: '提前终止退款',
 };
 
 /** 分类中文名：与 `tx-common.js::txTitle` 同一口径（后端的科目字典）。 */

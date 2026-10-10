@@ -14,6 +14,7 @@ from typing import Mapping, Sequence
 from ....domain.balances import (
     EXPENSE,
     INCOME,
+    SHARE_RELEASE,
     TRANSFER,
     is_liability_nature,
     worth_leaves,
@@ -22,6 +23,16 @@ from ....domain.cycles import make_date, month_key, month_label, shift_month
 from ....domain.money import convert, from_minor, round2
 
 ZERO = Decimal("0")
+
+
+def _is_income(tx) -> bool:
+    """这一笔是否计入**收入**。
+
+    口径与 :func:`summarize` 一致：收入分摊的「摊销确认收入」腿（``share_release``）
+    是收入，普通 ``income`` 也是。三处（区间汇总 / 月度柱状 / 分类构成）都问这个函数，
+    免得某一处漏了 —— 漏掉的表现是「月柱有收入、分类环形图里却没有这笔」。
+    """
+    return tx.type == INCOME or tx.type == SHARE_RELEASE
 
 #: 分类环形图的配色
 CHART_PALETTE = ["#4f6ef7", "#22a06b", "#e04a4a", "#d98520", "#a259e6", "#1b9ddb"]
@@ -89,10 +100,23 @@ def summarize(
 
     for tx in rows:
         amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
-        if tx.type == INCOME:
+        if tx.type == INCOME or tx.type == SHARE_RELEASE:
+            # 收入分摊的「摊销确认收入」腿**就是收入**（损益口径），必须计入 ——
+            # 不计的话「收入合计」与净资产变化永远对不上。
             day_income += amount
-            cash_income += amount
             income_count += 1
+            # 但它**不是现金流入**：钱在收款那天就进账户了，那是 share_receipt。
+            # 所以只加 day_income，不加 cash_income（纯现金口径 `incomeExFx`）。
+            # 这一条正是本项目那条恒等式
+            #「Δ净资产 =（收入 − 支出）+ 汇兑损益 + 已实现投资损益」成立的原因：
+            # 收款时净资产没变（资产与负债同增），摊销时净资产 +100（负债减少）。
+            #
+            # 🚨 普通 income 那一支**必须仍然加 cash_income** —— 它是「钱当天到账」
+            # 的收入，正是纯现金口径要的东西。漏加会让 incomeExFx 恒为 0，
+            # 而界面上「收入合计」与「纯现金收入」两个数就此永久对不上
+            # （smoke_test 的「汇兑收益已并入收入合计」就是钉这一条的）。
+            if tx.type == INCOME:
+                cash_income += amount
         elif tx.type == EXPENSE:
             day_expense += amount
             expense_count += 1
@@ -169,7 +193,7 @@ def monthly_trend(
             key, {"ym": key, "label": month_label(tx.date), "inc": ZERO, "exp": ZERO}
         )
         amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
-        if tx.type == INCOME:
+        if tx.type == INCOME or tx.type == SHARE_RELEASE:
             bucket["inc"] += amount
         elif tx.type == EXPENSE:
             bucket["exp"] += amount
@@ -200,7 +224,7 @@ def category_breakdown(
     total = ZERO
 
     for tx in transactions:
-        if tx.type != target:
+        if not (_is_income(tx) if target == INCOME else tx.type == EXPENSE):
             continue
         amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
         totals[tx.category or "other"] = totals.get(tx.category or "other", ZERO) + amount
@@ -243,7 +267,7 @@ def ranked_breakdown(
     totals: dict[str, dict] = {}
 
     for tx in transactions:
-        if tx.type != target:
+        if not (_is_income(tx) if target == INCOME else tx.type == EXPENSE):
             continue
         amount = base_amount(tx.amount_minor, rate_micro.get(tx.currency, 1_000_000))
         for item in resolve(tx):

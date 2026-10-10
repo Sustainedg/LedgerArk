@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **27 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **28 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -41,7 +41,7 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **36 处调用**） |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **37 处调用**） |
 | `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
 | `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
@@ -55,6 +55,7 @@
 | `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、**`count_entries()`**（按条件数分录条数，`services/journal.py` 组装分录页时算总条数）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
+| `IncomeShareRepository`   | `income_shares`    | 收入分摊计划。只加了一个**`active_plans()`**（返回 `status == "active"` 的计划，供调度器取到期项）；读列表 / 取详情 / 增删改全走基类。⚠️**刻意没有** `execute_period()` / `terminate()` 这类方法 —— 它们要写流水并重建分录，属于编排，住在 `modules/income_share/services/plans.py`；仓储层一旦能写流水，「凭证永远等于流水」这条不变式就多了一条旁路。**也没有**存「已执行期数」的列（那个数从 `transactions.income_share_id` + `period_index` 反查，见 `shared.executed_indexes`） |
 | `TodoRepository` | `todos` | 待办任务（手动 + 规则派生同表）：继承基类的 `create` / `list` / `update` / `delete` / `get_or_404`，另加 **`existing_dedup_keys(skip_predicate)`**（返回满足 `skip_predicate(status)` 的既有 `dedup_key` 集合，**规则引擎去重的唯一生效来源**；`skip_predicate` 由 services 层从 `modules/todo/domain/task.py::should_skip_dedup` 传入，判据唯一来源在 domain 层） |
 | `NotificationRepository` | `notifications` | 站内信：`unread_count()`（未读数，侧栏红点用）。⚠️ 与 `Todo` 是 `ondelete="CASCADE"` 外键，任务删了通知跟着走 |
 | `TodoRuleRepository` | `todo_rules` | 待办规则：`enabled_rules()`（`enabled=True`，按创建时间排序 —— 扫描时的遍历顺序） |
@@ -71,12 +72,14 @@
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那几处字面出现**也算进去。真实调用点是 **36 处** ——
+> **本文档自身那几处字面出现**也算进去。真实调用点是 **37 处** ——
 > 只数 `.py` 并排除定义行才准：`grep -rn "get_singleton()" app/ --include="*.py" | grep -v "def get_singleton" | wc -l`。分布：
 > `app/routers/` 13（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 2）、
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
 > `journaling` 1 / `state` 1）、`app/modules/personal/services/` 3（`seed` 2 / **`state` 1**）、
 > `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）、
+> **`app/modules/income_share/services/` 1（`shared.py::write_refund` 取本位币 ——
+> 退款按本位币退，不按合同原币）**、
 > `app/modules/todo/services/` 1（`notify.py` 写通知时取当前用户设置）。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
