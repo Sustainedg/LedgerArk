@@ -268,7 +268,7 @@ export async function openAssetRules(itemId, { onApplied } = {}) {
  * @param {object|null} rule
  * @param {(alsoApply?: boolean) => Promise<void>} [onSaved] 保存成功后回调（列表弹窗把它当刷新用）
  */
-export function openAssetRuleForm(itemId, rule = null, onSaved = null) {
+function openAssetRuleForm(itemId, rule = null, onSaved = null) {
   /* 行的本地状态。**只有一个真相**（这个数组），DOM 从它画出来、又写回它 ——
      不要在 DOM 与数组之间来回同步（换操作符要重画值控件，两边各存一份必错）。 */
   const rows = (rule && (rule.conditions || []).length)

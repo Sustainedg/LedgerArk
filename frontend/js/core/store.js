@@ -169,6 +169,14 @@ export let ASSET_CTX = { assetId: '', sub: '' };
 export const ASSET_SUB_SETTINGS = 'settings';
 /** 资产详情页的当前标签：attachments（附件）/ tx（关联流水）。 */
 export let ASSET_DETAIL_TAB = 'attachments';
+/** 资产管理设置子页（`#/assets/settings`）的当前标签：categories（分类设置）/ trash（资产回收站）。
+ *  两块内容的体量差得很远（分类常年三五项，回收站可能空、也可能几十行），
+ *  上下堆在一起时**点开回收站要先滚过整片分类** —— 所以拆成标签，各占一屏。
+ *  与 `ASSET_DETAIL_TAB` 同一套做法：模块级状态 + setter，由路由 encode/decode 落进地址栏。 */
+export let ASSET_ADMIN_TAB = 'categories';
+/** 资产详情页「自定义信息」小节是否展开。全局一个布尔就够：详情页一次只看一件资产，
+ *  折叠是「这一屏想清爽点」的临时动作，不值得按资产记忆。 */
+export let ASSET_FIELDS_OPEN = true;
 /** 详情页数据（`{ item, albums, links }`），单独一个可变全局。 */
 export let ASSET_DETAIL = null;
 /** 资产回收站（已软删除的资产）。 */
@@ -429,6 +437,8 @@ export function setRECON_CTX(v) { RECON_CTX = v; }
 export function setACCOUNT_CTX(v) { ACCOUNT_CTX = v; }
 export function setASSET_CTX(v) { ASSET_CTX = v; }
 export function setASSET_DETAIL_TAB(v) { ASSET_DETAIL_TAB = v; }
+export function setASSET_ADMIN_TAB(v) { ASSET_ADMIN_TAB = v; }
+export function setASSET_FIELDS_OPEN(v) { ASSET_FIELDS_OPEN = v; }
 export function setASSET_DETAIL(v) { ASSET_DETAIL = v; }
 export function setASSET_TRASH(v) { ASSET_TRASH = v; }
 export function setSET_TAB(v) { SET_TAB = v; }

@@ -762,9 +762,14 @@ async def run(args) -> None:
             # 资产模块的**独立设置子页**（`#/assets/settings`，2026-10-09）
             # ⚠️ 它**不在设置中心**：分类与回收站是「这件东西怎么归类」，
             # 贴着资产本身；放进设置中心的话「返回」语境就乱了（那边返回到上一个设置标签）。
+            # 2026-10-10：分类设置与资产回收站从「上下两块」拆成**两个标签**。
+            # 这里钉的是「标签真的切换了内容」：两块同时留在 DOM 里的话，
+            # 切标签等于只换了个高亮，用户会以为没反应。
             # ------------------------------------------------------------------
             r = await visit(cdp, base, "#/assets/settings", "资产管理")
             aa = json.loads(await cdp.eval("""JSON.stringify({
+              tabs: [...document.querySelectorAll('[data-act="asset-admin-tab"]')].map(b => b.dataset.tab),
+              active: ((document.querySelector('[data-act="asset-admin-tab"].active')||{}).dataset||{}).tab || '',
               secs: document.querySelectorAll('.aa-sec').length,
               newCat: !!document.querySelector('[data-act="new-asset-category"]'),
               clear: !!document.querySelector('[data-act="asset-trash-clear"]'),
@@ -774,10 +779,28 @@ async def run(args) -> None:
               // 也不该挂在设置中心里
               inSettings: (location.hash || '').startsWith('#/settings'),
             })"""))
-            check("资产设置子页（#/assets/settings）里有分类管理与资产回收站两块",
-                  aa.get("secs") == 2 and aa.get("newCat") and aa.get("clear")
+            check("资产设置子页（#/assets/settings）拆成分类设置 / 资产回收站两个标签",
+                  aa.get("tabs") == ["categories", "trash"] and aa.get("active") == "categories", str(aa))
+            check("默认落在「分类设置」标签上，且这一屏只有它那一块"
+                  "（回收站的按钮不在 DOM 里 —— 两块同时渲染的话切标签就没意义了）",
+                  aa.get("secs") == 1 and aa.get("newCat") and not aa.get("clear")
                   and aa.get("back") and not aa.get("inSettings"), str(aa))
             check("资产页那三个标签页没有复活（它们已经删掉了）", aa.get("oldTabs") == 0, str(aa))
+            # 切到「资产回收站」：内容换过来、地址栏跟着走（`?tab=trash`，可分享）
+            await cdp.eval("""document.querySelector(
+              '[data-act="asset-admin-tab"][data-tab="trash"]').click(); 1""")
+            await asyncio.sleep(1.2)
+            aa2 = json.loads(await cdp.eval("""JSON.stringify({
+              hash: location.hash || '',
+              active: ((document.querySelector('[data-act="asset-admin-tab"].active')||{}).dataset||{}).tab || '',
+              secs: document.querySelectorAll('.aa-sec').length,
+              clear: !!document.querySelector('[data-act="asset-trash-clear"]'),
+              newCat: !!document.querySelector('[data-act="new-asset-category"]'),
+            })"""))
+            check("⭐ 点「资产回收站」标签 → 只剩回收站那块，且地址栏带上 ?tab=trash",
+                  aa2.get("active") == "trash" and aa2.get("secs") == 1
+                  and aa2.get("clear") and not aa2.get("newCat")
+                  and aa2.get("hash", "").startswith("#/assets/settings?tab=trash"), str(aa2))
 
             # 凭证明细是**按会计凭证版式**渲染的（不是普通列表行）：凭证号 / 摘要 /
             # 会计科目 × 借方 × 贷方 / 合计。这里盯住三件容易悄悄退化的东西：
@@ -1994,23 +2017,76 @@ async def run(args) -> None:
                   att.get("gal") and att.get("newAlbum") and att.get("fileInput"), str(att))
             check("相册墙有上传入口，且有「未分类」分组兜底",
                   att.get("uploadBtns", 0) >= 1 and "未分类" in (att.get("albums") or []), str(att))
-            # 自定义字段的**显示形态**：键值表，不是「名值连写」的 chip。
-            # 这条钉住的是「别再退回去」——chip 版本在详情页就是一片读不懂的色块。
+            # 自定义字段的**显示形态**：带标题的**格网**（字段名在上、值在下），
+            # 不是「名值连写」的 chip，也不是没有标题的裸表格。
+            # 这条钉住的是「别再退回去」——chip 版本在详情页就是一片读不懂的色块，
+            # 裸表格版本则两块无名灰盒子对不齐（用户报「显示样式很不协调」）。
             head = json.loads(await cdp.eval("""JSON.stringify((() => {
-              const row = document.querySelector('.ad-kv-row');
+              const cell = document.querySelector('.ad-kv-i');
+              const h = cell ? cell.closest('.ad-fields').querySelector('.ad-fields-h') : null;
               return {
-                kvRows: document.querySelectorAll('.ad-kv-row').length,
-                k: row ? row.querySelector('.k').textContent.trim() : '',
-                v: row ? row.querySelector('.v').textContent.trim() : '',
+                cells: document.querySelectorAll('.ad-kv-i').length,
+                k: cell ? cell.querySelector('.k').textContent.trim() : '',
+                v: cell ? cell.querySelector('.v').textContent.trim() : '',
+                // 「名在上、值在下」靠这个顺序断言：块级元素的先后就是视觉的上下
+                kOnTop: !!(cell && cell.querySelector('.k')
+                          && (cell.querySelector('.v').getBoundingClientRect().top
+                              >= cell.querySelector('.k').getBoundingClientRect().top)),
+                // 小节必须**有标题**（此前是一块无名的灰盒子）。
+                // ⚠️ 标题是第 2 个 span —— 第 1 个是展开 / 折叠的箭头（▾/▸）。
+                title: h ? ((h.querySelectorAll('span')[1] || {}).textContent || '').trim() : '',
+                // 标题即开关，默认展开
+                toggle: !!document.querySelector('[data-act="asset-fields-toggle"]'),
+                open: !((document.querySelector('#ad-fields .ad-kv')||{}).hidden),
                 chips: document.querySelectorAll('.ad-head .af-tag').length,
                 status: (document.querySelector('.ad-title-row .badge')||{}).textContent || '',
               };
             })())"""))
-            check("详情页自定义字段渲染成**键值表**（左字段名右值），不再是 chip",
-                  head.get("kvRows") == 1 and head.get("k") == "品牌" and head.get("v") == "索尼"
+            check("详情页自定义字段渲染成**带小标题的磁贴**（名在上 / 值在下），不再是 chip",
+                  head.get("cells") == 1 and head.get("k") == "品牌" and head.get("v") == "索尼"
+                  and head.get("kOnTop") and head.get("title") == "自定义信息"
                   and head.get("chips") == 0, str(head))
+            check("「自定义信息」小节默认展开、标题可点（标题即开关）",
+                  head.get("toggle") and head.get("open"), str(head))
             check("详情页头部显示状态徽标（状态回到了表单，就得看得见）",
                   head.get("status") == "闲置", str(head))
+            # 点标题折叠 / 再点展开：**不整页重绘**（重绘会丢滚动位置），只切这一块的显隐
+            await cdp.eval("""document.querySelector('[data-act="asset-fields-toggle"]').click(); 1""")
+            await asyncio.sleep(0.6)
+            fold = json.loads(await cdp.eval("""JSON.stringify({
+              hidden: !!document.querySelector('#ad-fields .ad-kv').hidden,
+              cells: document.querySelectorAll('.ad-kv-i').length,
+              expanded: document.querySelector('[data-act="asset-fields-toggle"]').getAttribute('aria-expanded'),
+            })"""))
+            check("⭐ 点「自定义信息」标题 → 磁贴收起（hidden），但 DOM 还在、开关状态对",
+                  fold.get("hidden") and fold.get("cells") == 1 and fold.get("expanded") == "false",
+                  str(fold))
+            await cdp.eval("""document.querySelector('[data-act="asset-fields-toggle"]').click(); 1""")
+            await asyncio.sleep(0.6)
+            unfold = json.loads(await cdp.eval("""JSON.stringify({
+              hidden: !!document.querySelector('#ad-fields .ad-kv').hidden,
+              k: ((document.querySelector('.ad-kv-i .k')||{}).textContent||'').trim(),
+            })"""))
+            check("⭐ 再点一次 → 重新展开，字段原样还在",
+                  not unfold.get("hidden") and unfold.get("k") == "品牌", str(unfold))
+
+            # ------------------------------------------------------------------
+            # 编辑自定义字段 → 保存 → 详情页**当场更新**（2026-10-10）
+            # **为什么钉这一条**：保存收尾此前只调 `refreshAssets()`，它重画的
+            # `#assets-content` 锚点只在**列表页**存在 —— 从详情页进的编辑弹窗，
+            # 存完页面纹丝不动，得手动刷新才能看到改动（用户实测报障）。
+            # ------------------------------------------------------------------
+            await cdp.eval("""document.querySelector('[data-act="edit-asset-item"]').click(); 1""")
+            await asyncio.sleep(1.0)
+            await cdp.eval("""(document.querySelector('.af-v')||{}).value = '索尼 A7M3'; 1""")
+            await cdp.eval("""document.querySelector('#ai-save').click(); 1""")
+            await asyncio.sleep(2.5)
+            edited = json.loads(await cdp.eval("""JSON.stringify({
+              modalGone: !document.querySelector('#modal-root .modal'),
+              v: ((document.querySelector('.ad-kv-i .v')||{}).textContent||'').trim(),
+            })"""))
+            check("⭐ 从详情页编辑自定义字段并保存 → 详情页**当场**显示新值（无需手动刷新）",
+                  edited.get("modalGone") and edited.get("v") == "索尼 A7M3", str(edited))
 
             # ------------------------------------------------------------------
             # 历史成本（2026-10-10）：有关联流水时才显示，数字来自流水汇总

@@ -446,12 +446,10 @@ export const API = (() => {
      * 附件不走这里：用通用的 attachmentUpload('asset', itemId) 上传，
      * 后端会落到云存储默认路径下的「资产管理」目录。 */
     assets: (params) => get('/api/assets', params),
-    assetItems: (params) => get('/api/assets/items', params),
     assetItem: (id) => get(`/api/assets/items/${id}`),
     createAssetItem: (body) => post('/api/assets/items', body),
     updateAssetItem: (id, body) => patch(`/api/assets/items/${id}`, body),
     deleteAssetItem: (id) => del(`/api/assets/items/${id}`),
-    assetCategories: () => get('/api/assets/categories'),
     createAssetCategory: (body) => post('/api/assets/categories', body),
     updateAssetCategory: (id, body) => patch(`/api/assets/categories/${id}`, body),
     deleteAssetCategory: (id) => del(`/api/assets/categories/${id}`),

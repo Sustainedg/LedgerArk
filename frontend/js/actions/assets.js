@@ -18,7 +18,7 @@ import { requestRender } from '../core/render-hook.js';
 import { navTo } from '../core/router.js';
 import { ASSETS_FILTER, refreshAssets, toggleAssetFilters, toggleAssetGroup } from '../views/assets.js';
 import { refreshAssetAdmin } from '../views/assets-admin.js';
-import { loadAssetDetail, refreshAssetDetail } from '../views/asset-detail.js';
+import { loadAssetDetail, refreshAssetDetail, toggleAssetFields } from '../views/asset-detail.js';
 import { openTxDetail } from '../views/tx-detail.js';
 import { openTxPicker } from '../views/tx-picker.js';
 import { openAssetCategoryForm, openAssetItemForm } from '../forms/assets.js';
@@ -59,6 +59,15 @@ export function buildAssetsActions({ id, act, guard }) {
       const tab = (act && act.dataset.tab) === 'tx' ? 'tx' : 'attachments';
       await navTo('assets', { assetTab: tab });
     },
+    /* 资产管理设置子页（`#/assets/settings`）的两个标签：分类设置 / 资产回收站。
+       同样走 `navTo` 而不是直接改 store —— 标签名要落进地址栏（`?tab=trash`），
+       收藏 / 分享 / 前进后退才落在用户看到的那一块上。
+       ⚠️ 不传 `asset`：这一页的路由上下文已经是 `sub: 'settings'`，
+       `navTo` 不碰它是对的（传了反而会把 sub 清掉，退回资产列表）。 */
+    'asset-admin-tab': async () => {
+      const tab = (act && act.dataset.tab) === 'trash' ? 'trash' : 'categories';
+      await navTo('assets', { assetAdminTab: tab });
+    },
     /* 点关联流水的那一行 → 弹出这笔流水的**详情**（`views/tx-detail.js`）。
        `id` 取的是行上的 `data-id`，也就是**流水 id**（不是关联行 id）。
        详情弹窗上有「编辑这笔流水」按钮，点开就是同一个 `openTxForm`；
@@ -68,6 +77,10 @@ export function buildAssetsActions({ id, act, guard }) {
       if (!id) return;
       openTxDetail(id, { onSaved: refreshAssetDetail });
     },
+
+    /* 详情页头部「自定义信息」小节的展开 / 收起：`toggleAssetFields` 自己就地
+       更新 DOM（不重绘、不发请求），这里只是转发。 */
+    'asset-fields-toggle': async () => toggleAssetFields(),
 
     /* 关联规则：条件（标签 / 分类 / 关键词）命中的流水**自动关联**。
        `onApplied` 交给资产详情页 —— 规则跑完必然要重取那件资产的关联列表，

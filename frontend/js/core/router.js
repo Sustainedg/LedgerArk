@@ -14,6 +14,7 @@ import { handleError } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import {
     ACCOUNT_CTX,
+    ASSET_ADMIN_TAB,
     ASSET_CTX,
     FX_FILTER,
     INVEST_TAB,
@@ -26,6 +27,7 @@ import {
     TX_FILTER,
     currentView,
     setACCOUNT_CTX,
+    setASSET_ADMIN_TAB,
     setASSET_CTX,
     setASSET_DETAIL_TAB,
     setCurrentView,
@@ -84,19 +86,31 @@ export const VIEW_ROUTES = {
    * 刻意**复用同一个 view id** 而不是新开 `asset_detail`：侧栏高亮、面包屑、
    * 模块开关 guard 全都自动对，不用在两处各写一遍。 */
   assets: {
-    encode: ({ seg }) => {
+    encode: ({ seg, q }) => {
       /* 第二段是**子页**优先：站上 `#/assets/settings` 时不该再拼 assetId
          （那个 id 属于「刚看过的那一件」，拼上去会变成 `#/assets/settings/as_xxx`）。 */
       if (ASSET_CTX.sub) seg.push(ASSET_CTX.sub);
       else if (ASSET_CTX.assetId) seg.push(encodeURIComponent(ASSET_CTX.assetId));
+      /* 设置子页的**标签**（分类设置 / 资产回收站）走查询参数，不占路径段 ——
+         路径段已经被 `settings` 占了，再加一段就是 `#/assets/settings/trash`，
+         而 `settings` 后面那段在 decode 里本该是 assetId 的位置，读起来自相矛盾。
+         默认标签（分类）**不写进地址**：少一个无信息量的 `?tab=categories`。 */
+      if (ASSET_CTX.sub === ASSET_SUB_SETTINGS && ASSET_ADMIN_TAB !== 'categories') {
+        q.set('tab', ASSET_ADMIN_TAB);
+      }
     },
-    decode: ({ seg }) => {
+    decode: ({ q, seg }) => {
       const s = decodeURIComponent(seg[1] || '');
       /* ⚠️ `settings` 是**子页**而不是资产 id，必须在这里就分开 ——
          当成 id 传下去的话，registry 会拿它去 `assetById()` 里查，
          查不到 ⇒ 命中「该资产已被删除」的兜底 ⇒ 地址栏被改写 + 弹一个
          与事实不符的 toast（页面还是能开，但用户会以为自己的东西没了）。 */
-      if (s === ASSET_SUB_SETTINGS) setASSET_CTX({ sub: s, assetId: '' });
+      if (s === ASSET_SUB_SETTINGS) {
+        setASSET_CTX({ sub: s, assetId: '' });
+        /* 手打成 `#/assets/settings?tab=xxx` 时只认 `trash`：认不出来的落回分类设置，
+           与 settings 页 `canonicalTab` 的兜底同一套做法（别让地址栏能停在一个不存在的标签上）。 */
+        setASSET_ADMIN_TAB(q.get('tab') === 'trash' ? 'trash' : 'categories');
+      }
       /* 回到 `#/assets`（无参数）时顺手清掉上一个的上下文，
        * 否则「从详情返回列表」后 ASSET_CTX 还指着已离开的那一件。 */
       else setASSET_CTX({ sub: '', assetId: s });
@@ -226,6 +240,7 @@ export async function navTo(view, opts = {}) {
   if (opts.account) setACCOUNT_CTX({ accountId: '', ...opts.account });
   if (opts.asset) setASSET_CTX({ assetId: '', sub: '', ...opts.asset });
   if (opts.assetTab) setASSET_DETAIL_TAB(opts.assetTab);
+  if (opts.assetAdminTab) setASSET_ADMIN_TAB(opts.assetAdminTab);
   syncRoute(!!opts.replace);
   await requestRender();
 }

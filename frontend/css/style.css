@@ -804,36 +804,67 @@
     .rc-op{width:120px}
   }
 
-  /* ---- 资产详情：标题行 + 自定义字段键值表（views/asset-detail.js）----
-     自定义字段原来是「名值连写」的 chip（`品牌索尼`）：字段一多就变成一排色块，
-     分不清哪几个字是名字、哪几个是值。改成键值表 —— 用**位置**说明关系，
-     观感与流水详情弹窗（`.tx-detail-grid`）保持一致。 */
+  /* ---- 资产详情：标题行 + 头部信息区（views/asset-detail.js::headHTML）----
+     第三版：**软性磁贴**，不再嵌套「面板」。
+     🚨 前两版的病根都在「玻璃卡里再套灰盒子」：第一版盒子无名、第二版加了标题条，
+        但层级上永远隔着一层，怎么排都像贴上去的表格。现在信息直接**长在卡片上**：
+        小节标题是一行「标签 + 发丝线」（与资产列表分组标题 `.asset-group-h::after`
+        同一手法），字段是**无边框的圆角磁贴**（`--panel-3`），靠底色与间距区分。 */
   .ad-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .ad-kv{
-    display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
-    gap:8px 18px;margin-top:10px;padding:10px 12px;
-    background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-sm);
-  }
-  .ad-kv-row{display:flex;gap:10px;align-items:baseline;min-width:0}
-  /* 标签列定宽：同一列里各行的「值」才会对齐成一条竖线（否则每行都在飘） */
-  .ad-kv-row .k{flex:0 0 68px;color:var(--muted);font-size:12.5px;word-break:break-word}
-  .ad-kv-row .v{flex:1;min-width:0;font-size:13px;font-weight:600;word-break:break-word}
-  @media (max-width:680px){.ad-kv{grid-template-columns:1fr}}
 
-  /* 历史成本（详情页头部，**有关联流水时才出现**）：
-     一个显眼的数字 + 一行口径说明（几笔流水汇总、有没有抵扣）。
-     数字比旁边的属性大一档 —— 它是这一页里唯一需要「一眼看到」的钱。 */
+  /* 小节标题：**标题即开关**（button 重置成一行小字）+ 一条通到右边的发丝线。
+     hover 只变字色 —— 线与布局都不动，点起来不会「抖一下」。 */
+  .ad-fields{margin-top:14px}
+  .ad-fields-h{
+    display:flex;align-items:center;gap:8px;width:100%;
+    padding:0;border:0;background:none;appearance:none;
+    font:inherit;text-align:left;cursor:pointer;
+    color:var(--muted);font-size:11.5px;font-weight:700;letter-spacing:.5px;
+    transition:var(--t1);
+  }
+  .ad-fields-h:hover{color:var(--text)}
+  .ad-fields-a{width:10px;flex:none;font-size:10px;line-height:1}
+  .ad-fields-h::after{content:'';flex:1;height:1px;background:var(--border)}
+  .ad-fields-n{font-weight:600;letter-spacing:0}
+
+  /* 字段磁贴：一格一个字段，键名小字在上、值在下。
+     `auto-fill + minmax(140px,1fr)`：列数随宽度自适应（手机两列、宽屏四五列），
+     磁贴各自独立 —— 长短值互不牵连，不必去数「第几行第几列」。 */
+  .ad-kv{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));
+    gap:8px;margin-top:10px;
+  }
+  /* 🚨 `[hidden]` 必须显式恢复：上面的 `display:grid` 会压过 UA 的
+     `[hidden]{display:none}` —— 折叠之后磁贴照样显示（实测截图里能看到）。 */
+  .ad-kv[hidden]{display:none}
+  .ad-kv-i{
+    padding:9px 12px;min-width:0;border-radius:10px;
+    background:var(--panel-3);
+  }
+  .ad-kv-i .k{
+    display:block;color:var(--muted);font-size:11.5px;line-height:1.4;
+    letter-spacing:.2px;word-break:break-word;
+  }
+  /* 值：中粗（600）。磁贴各自成块，值是那块的主角 ——
+     与第一版「满屏格子」不同，这里粗一点不会互相抢。 */
+  .ad-kv-i .v{
+    display:block;margin-top:2px;color:var(--text);font-size:13.5px;font-weight:600;
+    line-height:1.45;word-break:break-word;white-space:pre-wrap;
+  }
+
+  /* 历史成本：独享**强调色底**的磁贴 —— 这一页唯一需要「一眼看到」的钱，
+     与下面中性色的字段磁贴形成主次；数字比属性大一档，下面一行口径说明。 */
   .ad-cost{
-    display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
-    margin-top:12px;padding:10px 12px;
-    background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-sm);
+    display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;
+    margin-top:14px;padding:11px 14px;border-radius:var(--radius-sm);
+    background:var(--accent-soft);
   }
-  .ad-cost-k{color:var(--muted);font-size:12.5px;flex:none}
+  .ad-cost-k{color:var(--accent-strong);font-size:11.5px;font-weight:700;letter-spacing:.5px;flex:none}
   .ad-cost-v{
-    font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;
-    color:var(--text);flex:none;
+    font-size:20px;font-weight:700;line-height:1.25;flex:none;
+    font-variant-numeric:tabular-nums;color:var(--accent-strong);
   }
-  .ad-cost-sub{flex:1 1 100%;margin-top:-2px}
+  .ad-cost-sub{flex:1 1 100%;margin-top:-4px}
 
   /* ---- 资产列表卡片的封面（ui/gallery.js::paintCover）----
      定高 + `object-fit:cover`：卡片高度一致，图片既不拉伸也不留空。
@@ -876,10 +907,11 @@
   /* 收起后标题下面没有内容了，别再留一段空隙 */
   .asset-group.is-closed .asset-group-h{margin-bottom:0}
 
-  /* ---- 设置页「资产管理」标签里的两个区块（views/assets-admin.js）----
-     分类管理与资产回收站上下排（都是低频动作，不值得再套一层子标签），
-     用一条虚线分隔；区块标题的说明文字贴着左，操作按钮贴右。 */
-  .aa-sec + .aa-sec{margin-top:26px;padding-top:22px;border-top:1px dashed var(--border)}
+  /* ---- 资产管理的设置子页（views/assets-admin.js）----
+     分类设置与资产回收站拆成两个**标签**（标签条复用通用 `.tabs`），
+     一屏只渲染当前那块（`mountAssetAdmin`）—— 所以这里**不再有任何分隔区块的样式**：
+     曾经那条 `.aa-sec + .aa-sec` 的虚线是给「上下两块」用的，标签拆掉后它已经没有对象。
+     `.aa-sec` 本身保留为单块面板的钩子类（冒烟测试按它数「当前渲染了几块」）。 */
 
   /* ---- 流水详情弹窗（views/tx-detail.js）----
      上半：标题 + 徽标 + 金额；下半：字段表（左标签右值）。 */
@@ -2494,17 +2526,12 @@ html.boot-auth #boot{
 .gal-edit-icon{width:52px;flex:none;text-align:center;font-size:14px}
 .gal-del-btn{color:var(--exp)}
 
-/* ---- 只读分区（列表卡片）：图标 + 名称 + 数量 ----
+/* ---- 附件分区的宿主 ----
    ⚠️ 卡片里的宿主**不能**挂 `.gal-grid`（那是 display:grid），否则几个分区
-   会被当成 grid item 横排一行 —— 分区标题与格子全乱。它只要求是个竖排块容器。 */
+   会被当成 grid item 横排一行 —— 分区标题与格子全乱。它只要求是个竖排块容器。
+   （旧的只读分区样式 `.gal-sec` / `.gal-sec-h` 已随「列表卡片铺缩略图」一起删除
+   —— 卡片现在只画一张封面，e2e 里那条 `secs == 0` 就是钉这件事的。） */
 .asset-albums{display:flex;flex-direction:column;gap:8px}
-.gal-sec{margin-bottom:8px}
-.gal-sec:last-child{margin-bottom:0}
-.gal-sec-h{
-  display:flex;align-items:center;gap:5px;margin-bottom:5px;
-  font-size:11px;color:var(--muted);font-weight:600;
-}
-.gal-sec-h em{font-style:normal;opacity:.7;font-variant-numeric:tabular-nums}
 
 /* 曾经有过一整块「把照片、保单、合同拖到这里」的大拖拽区，现已删除 ——
    分组头本身就是 drop 落点（拖到哪个类型下就归哪一类），额外再放一个
@@ -2513,11 +2540,6 @@ html.boot-auth #boot{
 
 /* ---- 网格 ---- */
 .gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
-/* 列表卡片里的窄版：格子更小，且不显示体积 —— 卡片上关心「有几张」，
-   不关心「多少 MB」，那行字留给文件名。 */
-.gal-grid-sm{grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:6px}
-.gal-grid-sm .gal-size{display:none}
-.gal-grid-sm .gal-name{font-size:10px}
 .gal-grid:empty{display:none}
 
 /* ---- 格子 ---- */
@@ -2599,17 +2621,6 @@ html.boot-auth #boot{
 }
 @keyframes gal-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 
-/* 只读墙（列表卡片里）：去掉边框和底色，只留缩略图，别跟卡片抢视觉 */
-.gal-readonly{
-  padding:0;border:0;background:transparent;cursor:zoom-in;text-align:left;
-}
-.gal-readonly:hover .gal-face{transform:scale(1.04)}
-.gal-more{
-  align-items:center;justify-content:center;
-  font-size:15px;font-weight:700;color:var(--muted);
-  background:var(--panel-3);border:1px dashed var(--border-strong);
-}
-
 .gal-stat:empty{display:none}
 
 /* 分类是**可输入新建**的选项框（`.combo` + `.combo-panel` 是全局组件，样式
@@ -2656,12 +2667,8 @@ html.boot-auth #boot{
 }
 .af-x:hover{background:var(--exp);color:#fff}
 
-/* 「多选」的值控件：一行 pill + 一个「接着往下敲」的输入框。
-   竖排而不是并排 —— 一行里塞两种宽度的东西，pill 一多就把输入框挤没了。 */
-.af-multi{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
-.af-multi-tags:empty{display:none}
-.af-multi-in{width:100%;font-size:13px}
-.af-pill{font-size:11.5px;padding:3px 9px}
+/* （「多选」的值控件样式 2026-10-10 随该类型一起删除 ——
+   类型不落库，老数据编辑时落回「文本」，无需迁移。） */
 
 @media (max-width:680px){
   .af-row{flex-wrap:wrap}
@@ -2721,7 +2728,7 @@ html.boot-auth #boot{
 .am-ic b{color:var(--text-2);font-variant-numeric:tabular-nums}
 
 /* （`.af-tags` / `.af-tag` 已删：卡片上的自定义字段 2026-10-09 按用户要求去掉，
-   详情页改用键值表 `.ad-kv`，那两个类没有使用者了。） */
+   详情页改用格网 `.ad-kv`，那两个类没有使用者了。） */
 
 /* ---- 资产页顶栏：筛选 + 新增资产 + 设置，**同一行** ----
    筛选按钮在最左、两个操作按钮靠右（`margin-left:auto`，见 `views/assets.js` 的模板）。 */

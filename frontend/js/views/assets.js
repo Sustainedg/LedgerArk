@@ -10,8 +10,9 @@
  *     资产就那几件到几十件，分组铺开一眼看完，比「先点一下分类才看得到那几件」
  *     少一步；分组标题本身就说明了「这是什么类别」。
  *   · **三个标签页**（资产 / 分类管理 / 回收站）→ 后两个是低频整理动作，
- *     搬去了**设置页的「资产管理」标签**（`#/settings/assets`，
- *     见 `views/assets-admin.js`），这里只留「新增资产」旁边一个 ⚙ 图标。
+ *     搬去了**资产模块自己的设置子页**（`#/assets/settings`，2026-10-10 起分类
+ *     与回收站又拆成了两个标签，见 `views/assets-admin.js`），
+ *     这里只留「新增资产」旁边一个 ⚙ 图标。
  *
  * 保留的筛选只有**状态**与**关键词** —— 它们回答的是「哪几件我要找」，
  * 而分类已经用分组表达过了。
@@ -265,7 +266,7 @@ function moreBar(item) {
  *   · 分类字典还没到 / 分类被删了 ⇒ 那几件进「未分类」组，**排在最后**；
  *   · 一件资产都没有 ⇒ 返回空数组，由调用方出空态。
  */
-export function groupItems(items) {
+function groupItems(items) {
   const cats = ((ASSETS || {}).categories && ASSETS.categories.length)
     ? ASSETS.categories
     : FALLBACK_CATEGORIES;
@@ -335,7 +336,7 @@ function paintItems() {
       : `<div class="empty">
            还没有资产，<a data-act="new-asset-item" style="cursor:pointer">立即新增</a>
            <div class="muted small" style="margin-top:14px;line-height:1.9">
-             登记时除了名称与分类，其余信息都写成<b>自定义字段</b>（品牌 / 车牌号 / 保险到期日…，可选文本、数字、金额、日期、多选）；<br>
+             登记时除了名称与分类，其余信息都写成<b>自定义字段</b>（品牌 / 车牌号 / 保险到期日…，可选文本、数字、金额、日期）；<br>
              建好之后点卡片进入<b>详情</b>，可以关联<b>流水</b> —— 「这件资产的钱是从哪几笔支出来的」。
            </div>
          </div>`;
@@ -352,7 +353,7 @@ function paintItems() {
 /**
  * 资产页外壳。
  *
- * ⚙ 是指向设置页「资产管理」标签的**真链接**（`#/settings/assets`），不是
+ * ⚙ 是指向资产模块设置子页的**真链接**（`#/assets/settings`），不是
  * `data-act` 动作：它是页面跳转，链接能中键新开、地址栏能直接分享；
  * 本模块其余跳转（详情页返回等）同样是链接。
  *

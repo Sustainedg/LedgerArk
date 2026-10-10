@@ -1,27 +1,32 @@
 /* ============================================================
- * 视图：资产的「管理」两块 —— **分类管理** + **回收站**
+ * 视图：资产管理的**设置子页**（`#/assets/settings`）—— 两个标签：
+ * **分类设置** + **资产回收站**。
  * ------------------------------------------------------------
- * 它们原来挂在资产管理页的两个标签页上（`资产 / 分类管理 / 回收站`）。
- * 2026-10-09 按用户要求搬进**设置页**（`#/settings/assets`）：
+ * 它们原来挂在资产管理页的两个标签页上（`资产 / 分类管理 / 回收站`），
+ * 2026-10-09 按用户要求搬进设置子页，2026-10-10 又从「上下两块」拆成两个标签：
  *
  *   · 资产页的主线是「看我的家当」——点卡片进详情、翻附件与流水。
  *     分类管理与回收站是**低频的整理动作**，跟主线挤在一排标签里，
  *     每次进资产页都要先无视它们。
  *   · 资产页只留一个「⚙」图标指向这里（在「新增资产」旁边）。
+ *   · 两块内容的体量差得太远：分类常年三五项，回收站可能空、也可能几十行。
+ *     上下堆着的时候，点开回收站得先滚过整片分类；而「清空回收站」那个红按钮
+ *     恰好压在分类区下方 —— 分类一多，它离「刚删错的那一行」就很近。
+ *     拆成标签之后两块各占一屏，删除动作与分类管理彻底分开。
  *
- * ⚠️ 这个文件**只被设置页用**（`views/settings/load.js` 取数 +
- * `views/settings/index.js` 的 `assets` 标签渲染）。资产页与它没有依赖 ——
- * 所以资产模块关停时，设置页那个标签也一起消失（`SETTINGS_TABS` 上挂了
- * `module: 'assets'`），不会留下一个「点进去全是报错」的空标签。
+ * ⚠️ 这个文件**只被资产视图的设置子页用**（`registry.js` 的 assets 分支），
+ * 不在设置中心里：那边返回是回上一个设置标签，这里的返回是回资产列表。
  *
- * 🚨 命名注意：设置页**自己**已经有一个「回收站」标签（账本流水的回收站，
- * 在 `views/settings/trash.js`）。这里是**资产**回收站，标题必须写「资产回收站」，
- * 否则用户会在两个「回收站」之间迷路。
+ * 🚨 命名注意：设置中心**自己**已经有一个「回收站」标签（账本流水的回收站，
+ * 在 `views/settings/trash.js` → `views/trash.js`）。这里是**资产**回收站，
+ * 标题必须写「资产回收站」，否则用户会在两个「回收站」之间迷路。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { escapeHtml } from '../core/dom.js';
 import { fmtAmount, fmtDate, fmtDateTime } from '../core/format.js';
-import { ASSETS, ASSET_TRASH, setASSETS, setASSET_TRASH } from '../core/store.js';
+import {
+  ASSETS, ASSET_ADMIN_TAB, ASSET_TRASH, setASSETS, setASSET_TRASH,
+} from '../core/store.js';
 import { requestRender } from '../core/render-hook.js';
 
 /* ------------------------------------------------------------
@@ -115,7 +120,7 @@ function trashRowHTML(t) {
 }
 
 /**
- * 资产管理设置页（`#/assets/settings`）—— **资产模块自己的子页**。
+ * 资产管理设置子页（`#/assets/settings`）—— **资产模块自己的子页**。
  *
  * 它**不在设置中心**：那是全账本级的配置（账本 / 币种 / 用户 / 存储…），
  * 而这里是「这件资产怎么归类、删掉的去哪找」—— 贴着资产本身，
@@ -136,45 +141,77 @@ export function renderAssetSettings(view) {
     <div class="muted small" style="margin-top:4px;line-height:1.8">
       分类与回收站 —— 都是低频的整理动作，所以不占资产列表页的位置。
     </div>
-    <div id="aa-body" style="margin-top:16px"></div>`;
+    ${adminTabsHTML()}
+    <div id="aa-body"></div>`;
   mountAssetAdmin(view.querySelector('#aa-body'));
 }
 
 /**
- * 把两块内容画进给定容器。
- * @param {HTMLElement} host
+ * 标签条。**回收站带计数徽标**（与设置页那套一致）：它是「有东西等着你处理」的信号，
+ * 空的时候不显示 —— 常驻的「0」只会变成噪音。
+ *
+ * ⚠️ 徽标读 `ASSET_TRASH.total`（后端给的总数）而不是 `items.length`：
+ * 后端一次只回一页，两者在条数多时不相等，按 items.length 显示会少报。
  */
-export function mountAssetAdmin(host) {
-  if (!host) return;
+function adminTabsHTML() {
+  const tab = ASSET_ADMIN_TAB === 'trash' ? 'trash' : 'categories';
+  const n = (ASSET_TRASH || {}).total || 0;
+  return `<div class="tabs" style="margin:14px 0">
+    <button class="${tab === 'categories' ? 'active' : ''}"
+      data-act="asset-admin-tab" data-tab="categories">分类设置</button>
+    <button class="${tab === 'trash' ? 'active' : ''}"
+      data-act="asset-admin-tab" data-tab="trash">资产回收站${n ? `<span class="badge">${n}</span>` : ''}</button>
+  </div>`;
+}
+
+/** 分类设置面板。 */
+function categoriesPanelHTML() {
   const cats = (ASSETS || {}).categories || [];
-  const tr = ASSET_TRASH || { items: [], total: 0 };
-  const catBody = cats.length
+  const body = cats.length
     ? `<div class="grid grid-2">${cats.map(categoryCardHTML).join('')}</div>`
-    : '<div class="empty">还没有分类，<a data-act="new-asset-category" style="cursor:pointer">新增一个</a></div>';
-  const trashBody = (tr.items && tr.items.length)
+    : `<div class="empty">
+        <div>还没有分类</div>
+        <button class="btn sm primary" data-act="new-asset-category"
+          style="margin-top:12px">新增一个分类</button>
+      </div>`;
+  return `<div class="aa-sec">
+    <div class="between" style="margin-bottom:10px">
+      <div class="muted small">
+        资产分类（房产 / 汽车 / 数码…）是登记资产时的必选项，可以自建。<br>
+        分类下还有资产时不能删除 —— 先把那些资产改到别的分类。
+      </div>
+      <button class="btn primary" data-act="new-asset-category">新增分类</button>
+    </div>
+    ${body}
+  </div>`;
+}
+
+/** 资产回收站面板。 */
+function trashPanelHTML() {
+  const tr = ASSET_TRASH || { items: [], total: 0 };
+  const body = (tr.items && tr.items.length)
     ? `<div class="list-card">${tr.items.map(trashRowHTML).join('')}</div>`
     : '<div class="empty" style="border:0;background:transparent">资产回收站是空的</div>';
-
-  host.innerHTML = `
-    <div class="aa-sec">
-      <div class="between" style="margin-bottom:10px">
-        <div class="muted small">
-          资产分类（房产 / 汽车 / 数码…）是登记资产时的必选项，可以自建。<br>
-          分类下还有资产时不能删除 —— 先把那些资产改到别的分类。
-        </div>
-        <button class="btn primary" data-act="new-asset-category">新增分类</button>
+  return `<div class="aa-sec">
+    <div class="between" style="margin-bottom:10px">
+      <div class="muted small">
+        删除的资产先进这里：不再出现在资产列表，<b>附件分组与关联的流水都原样保留</b>，随时可恢复。<br>
+        彻底删除后无法找回 —— 但云盘里的文件仍然保留（清理走单独的任务）。
       </div>
-      ${catBody}
+      <button class="btn danger" data-act="asset-trash-clear" ${tr.total ? '' : 'disabled'}>清空回收站</button>
     </div>
+    ${body}
+  </div>`;
+}
 
-    <div class="aa-sec">
-      <div class="between" style="margin-bottom:10px">
-        <div class="muted small">
-          删除的资产先进这里：不再出现在资产列表，<b>附件分组与关联的流水都原样保留</b>，随时可恢复。<br>
-          彻底删除后无法找回 —— 但云盘里的文件仍然保留（清理走单独的任务）。
-        </div>
-        <button class="btn danger" data-act="asset-trash-clear" ${tr.total ? '' : 'disabled'}>清空回收站</button>
-      </div>
-      ${trashBody}
-    </div>`;
+/**
+ * 把**当前标签**的那块内容画进给定容器（仅本模块内部使用，不必导出）。
+ *
+ * ⚠️ 一次只画一块：两块同时画出来的话，切到回收站标签时分类卡片仍在 DOM 里
+ * （只是被别的标签盖住），读屏软件与 Ctrl+F 会一起扫到 —— 拆标签就白拆了。
+ * @param {HTMLElement} host
+ */
+function mountAssetAdmin(host) {
+  if (!host) return;
+  host.innerHTML = ASSET_ADMIN_TAB === 'trash' ? trashPanelHTML() : categoriesPanelHTML();
 }

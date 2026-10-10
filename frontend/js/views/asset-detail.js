@@ -21,8 +21,8 @@ import { fmtAmount, fmtBase, fmtDate, fmtYM } from '../core/format.js';
 import { handleError, toast } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import {
-  ASSET_CTX, ASSET_DETAIL, ASSET_DETAIL_TAB, ASSET_MONTH_MISSING, ASSET_MONTH_OPEN,
-  ASSET_STATUS_CLASS, ASSET_TX_SEARCH, assetStatusLabel, setASSET_DETAIL, toBase,
+  ASSET_CTX, ASSET_DETAIL, ASSET_DETAIL_TAB, ASSET_FIELDS_OPEN, ASSET_MONTH_MISSING, ASSET_MONTH_OPEN,
+  ASSET_STATUS_CLASS, ASSET_TX_SEARCH, assetStatusLabel, setASSET_DETAIL, setASSET_FIELDS_OPEN, toBase,
 } from '../core/store.js';
 import { mountGallery } from '../ui/gallery.js';
 import { txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
@@ -65,25 +65,67 @@ export async function refreshAssetDetail() {
   await requestRender();
 }
 
+/**
+ * 展开 / 收起「自定义信息」小节（详情页头部那块）。
+ *
+ * 🚨 **就地更新 DOM，不走 `requestRender()`**：这一页 load 要并行拉 4 个接口，
+ *    为一次折叠全跑一遍是几十倍的浪费。状态存 `ASSET_FIELDS_OPEN` ——
+ *    切到流水标签再切回来、或整页重绘之后，折叠状态都还在。
+ */
+export function toggleAssetFields() {
+  setASSET_FIELDS_OPEN(!ASSET_FIELDS_OPEN);
+  const sec = $('#ad-fields');
+  if (!sec) return;                     // 不在详情页（点了不该点的入口），仅翻状态即可
+  const body = sec.querySelector('.ad-kv');
+  const caret = sec.querySelector('.ad-fields-a');
+  const head = sec.querySelector('.ad-fields-h');
+  if (body) body.hidden = !ASSET_FIELDS_OPEN;
+  if (caret) caret.textContent = ASSET_FIELDS_OPEN ? '▾' : '▸';
+  if (head) {
+    head.setAttribute('aria-expanded', String(ASSET_FIELDS_OPEN));
+    head.title = ASSET_FIELDS_OPEN ? '收起自定义信息' : '展开自定义信息';
+  }
+}
+
 /* ------------------------------------------------------------
  * 头部：分类徽标 + 名称 + 基本属性 + 自定义字段
  * ------------------------------------------------------------ */
+
 function headHTML(d) {
   const it = d.item || {};
   /* 自定义字段 ------------------------------------------------------------
-     🚨 曾经是「名值连写」的 chip（`<span class="af-tag">品牌索尼</span>`）：
-     那个形态在**卡片**上勉强能用（一行小字扫过去），但到了详情页就很糟 ——
-     字段一多变成一排色块，用户既读不出哪个字是键、哪个是值，也没法对齐比较。
-     现在改成**键值表**：左列字段名、右列值，用**位置**说明关系，
-     与流水详情弹窗同一套观感（`.ad-kv` 的样式抄自 `.tx-detail-grid`）。
+     🚨 形态换过三轮：
+       ① 「名值连写」的 chip（`品牌索尼`）—— 字段一多变成一排色块，
+          分不清哪几个字是键、哪几个是值；
+       ② 定宽两列的「键值表」—— 键名稍长就被压成两行，长值断得七零八落；
+       ③ 带标题条的「灰底面板」—— 头部本来是一张玻璃卡，里面再套一块
+          带边框的灰盒子，无论怎么排版都像「贴上去的表格」（用户仍不满意）。
+     现在是**软性磁贴**：信息直接长在卡片上，不再嵌套面板 ——
+     小节标题是一行「标签 + 发丝线」（与资产列表分组标题同一手法），
+     每个字段是一块无边框的圆角磁贴（`--panel-3`），靠间距与底色区分，
+     键名小字在上、值在下。`auto-fill + minmax(140px,1fr)` 让列数随宽度自适应，
+     磁贴各自独立，长短值互不牵连。
 
      ⚠️ 空值过滤掉：后端可能存到空串（老数据 / 手工改过库），
      渲染成「品牌：」比不显示更让人困惑。 */
   const rows = Object.entries(it.customFields || {}).filter(([, v]) => v !== '' && v != null);
+  /* 标题即开关（`data-act="asset-fields-toggle"`）：「自定义信息」是登记时随手填的
+     一堆补充字段，看凭证 / 流水时它只是背景 —— 所以要能收起来。
+     状态存 `ASSET_FIELDS_OPEN`（默认展开），折叠动作**就地更新 DOM**，
+     不为一次折叠重跑这一页的 4 个接口（见 `toggleAssetFields`）。 */
   const custom = rows.length
-    ? `<div class="ad-kv">${rows.map(([k, v]) =>
-        `<div class="ad-kv-row"><span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(v)}</span></div>`
-      ).join('')}</div>`
+    ? `<section class="ad-fields" id="ad-fields">
+        <button type="button" class="ad-fields-h" data-act="asset-fields-toggle"
+          aria-expanded="${ASSET_FIELDS_OPEN}"
+          title="${ASSET_FIELDS_OPEN ? '收起自定义信息' : '展开自定义信息'}">
+          <span class="ad-fields-a" aria-hidden="true">${ASSET_FIELDS_OPEN ? '▾' : '▸'}</span>
+          <span>自定义信息</span>
+          <span class="ad-fields-n">${rows.length} 项</span>
+        </button>
+        <div class="ad-kv"${ASSET_FIELDS_OPEN ? '' : ' hidden'}>${rows.map(([k, v]) =>
+          `<div class="ad-kv-i"><span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(v)}</span></div>`
+        ).join('')}</div>
+      </section>`
     : '';
   const bits = [
     it.acquiredAt ? `<span class="muted small">购入 ${fmtDate(it.acquiredAt)}</span>` : '',
@@ -100,17 +142,19 @@ function headHTML(d) {
      它是「这件资产一共投进去多少钱」—— 数字来自**关联流水**，不是资产自己那个
      `price` 字段（那个是登记时手填的购入价，且表单里早已没有入口）。
      口径全部由后端算好下发（`services/links.py::_link_totals`）：
-     只有 expense 计入成本、income 作抵扣、已删除的流水不计、一律折本位币。 */
+     只有 expense 计入成本、income 作抵扣、已删除的流水不计、一律折本位币。
+     它是这一页唯一需要「一眼看到」的钱，所以独享**强调色底**的磁贴，
+     与下面中性色的字段磁贴形成主次。 */
   const t = d.linkTotals;
   const cost = (t && t.count)
     ? `<div class="ad-cost">
-        <div class="ad-cost-k">历史成本</div>
-        <div class="ad-cost-v">${fmtBase(t.net)}</div>
-        <div class="ad-cost-sub muted small">
+        <span class="ad-cost-k">历史成本</span>
+        <span class="ad-cost-v">${fmtBase(t.net)}</span>
+        <span class="ad-cost-sub muted small">
           由 ${t.count} 笔关联流水汇总${t.income
             ? `：支出 ${fmtBase(t.expense)} − 收入 ${fmtBase(t.income)}`
             : ''}
-        </div>
+        </span>
       </div>`
     : '';
   return `<div class="ad-head">

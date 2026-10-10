@@ -29,11 +29,12 @@ import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
-import { ASSETS } from '../core/store.js';
+import { ASSETS, ASSET_CTX } from '../core/store.js';
 import { createCombo } from '../ui/combo.js';
 import { mountCustomFields } from './asset-fields.js';
 import { refreshAssets } from '../views/assets.js';
 import { refreshAssetAdmin } from '../views/assets-admin.js';
+import { refreshAssetDetail } from '../views/asset-detail.js';
 
 /* ============================================================
  * 资产表单
@@ -203,7 +204,16 @@ function mountItemSave(item, catBox, collectFields) {
       else await API.createAssetItem(v);
 
       closeModal();
-      await refreshAssets();
+      /* 🚨 刷新**当前所在的那一页**，别只刷列表：
+         「编辑」既能从资产列表进、也能从资产详情页进。此前只调 `refreshAssets()`，
+         它重画的 `#assets-content` 锚点**只在列表页存在** —— 从详情页改完
+         自定义字段（或状态 / 备注），页面纹丝不动，得手动刷新才能看到（实测）。
+         · 详情页：`refreshAssetDetail()` 重取这一件并整页重绘
+           （registry 的 load 会连 `ASSETS` 快照一起重取，列表数据不因此变旧）；
+         · 列表页：照旧 `refreshAssets()`（此时 `ASSET_CTX.assetId` 为空，
+           `refreshAssetDetail` 走不到，也不会重复取）。 */
+      if ((ASSET_CTX || {}).assetId) await refreshAssetDetail();
+      else await refreshAssets();
       toast(item ? '已更新' : '已新增', 'success');
     } catch (err) { handleError(err); }
   });
