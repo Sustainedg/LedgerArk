@@ -16,13 +16,13 @@
  * 想改那笔流水，请去流水页。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { $, escapeHtml, num } from '../core/dom.js';
+import { $, escapeHtml } from '../core/dom.js';
 import { fmtAmount, fmtBase, fmtDate, fmtYM } from '../core/format.js';
 import { handleError, toast } from '../core/notify.js';
 import { requestRender } from '../core/render-hook.js';
 import {
   ASSET_CTX, ASSET_DETAIL, ASSET_DETAIL_TAB, ASSET_FIELDS_OPEN, ASSET_MONTH_MISSING, ASSET_MONTH_OPEN,
-  ASSET_STATUS_CLASS, ASSET_TX_SEARCH, assetStatusLabel, setASSET_DETAIL, setASSET_FIELDS_OPEN, toBase,
+  ASSET_STATUS_CLASS, ASSET_TX_SEARCH, assetStatusLabel, setASSET_DETAIL, setASSET_FIELDS_OPEN,
 } from '../core/store.js';
 import { mountGallery } from '../ui/gallery.js';
 import { txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
@@ -34,12 +34,12 @@ export async function loadAssetDetail(assetId) {
     API.assetItem(assetId),
     API.assetAlbums(assetId).catch(() => []),
     API.attachmentsList('asset', assetId).catch(() => []),
-    API.assetLinks(assetId).catch(() => ({ items: [], totals: null })),
+    API.assetLinks(assetId).catch(() => ({ items: [], totals: null, months: [] })),
   ]);
-  /* ⚠️ 这个接口的出参是 `{ items, totals }`：明细 + 金额汇总一起给
-     （汇总口径在后端 `services/links.py::_link_totals`，前端不自己加总）。
+  /* ⚠️ 这个接口的出参是 `{ items, totals, months }`：明细 + 金额汇总 + 按月小计一起给
+     （口径全在后端 `services/links.py::_link_totals` / `_link_months`，前端不自己加总）。
      这里**拆开存**：`links` 保持**数组**形状，页面上那 8 处 `d.links.length` /
-     月份分组一行都不用改；「历史成本」那块读 `linkTotals`。
+     月份分组一行都不用改；「历史成本」那块读 `linkTotals`，月份头上的小计读 `linkMonths`。
      `Array.isArray` 那道兜底是给缓存里的旧响应留的（老形状就是数组）。 */
   const links = Array.isArray(linksResp) ? linksResp : (linksResp.items || []);
   setASSET_DETAIL({
@@ -48,6 +48,7 @@ export async function loadAssetDetail(assetId) {
     attachments: atts || [],
     links,
     linkTotals: (linksResp && linksResp.totals) || null,
+    linkMonths: (linksResp && linksResp.months) || [],
   });
 }
 
@@ -249,7 +250,7 @@ function txListHTML(d) {
         <span class="month-caret">${open ? '▾' : '▸'}</span>
         <span>${escapeHtml(g.key === ASSET_MONTH_MISSING ? '已删除的流水' : fmtYM(g.key))}</span>
         <span class="muted small">${g.rows.length} 笔</span>
-        ${monthSumHTML(g.rows)}
+        ${monthSumHTML(g.key, d)}
       </button>
       <div class="month-body"${open ? '' : ' hidden'}>
         <div class="list-card">${g.rows.map(rowHTML).join('')}</div>
@@ -259,24 +260,25 @@ function txListHTML(d) {
 }
 
 /**
- * 折叠月那一行右侧的**金额汇总**。
+ * 折叠月那一行右侧的**金额小计** —— 🚨 **数字由后端下发**（`d.linkMonths`，
+ * 口径见 `services/links.py::_link_months`），前端一个数都不加。
  *
- * 口径与流水页的 KPI 一致：只把 `expense` / `income` 两类累加，并**按基准币种折算**
- * （`fmtBase` + `store.toBase`）—— 一件资产可能关联到多币种的流水，混在一行里相加
- * 是错的，而不折算的话「¥100 + $200」也没法看。转账 / 兑币 / 买卖不计入（它们不是
- * 「花在这件资产上的钱」），这类月份就只显示笔数。
+ * 旧实现在这里把当月各行 `toBase(l.amount, l.currency)` 加起来，而 `toBase` 用的是
+ * **当前汇率**；后端累计的却是每笔流水自带的 `baseAmount`（**当日**汇率冻结）。
+ * 于是汇率变动过的月份，「各月合计」会和同一页头部那个「历史成本」差一块 ——
+ * **同一个页面上的两个金额必须是同一个口径**。同理「哪些 type 算成本」这条判断
+ * （只有 expense 计入、income 是抵扣、transfer/trade 不计）也只有后端一处。
+ *
+ * ⚠️ **搜索期间不显示小计**：后端给的是**全量**口径，而月标题下面挂的是筛选后的行 ——
+ * 数字与行数对不上，比不显示更容易让人以为账错了。没有搜索词时两者同源。
  */
-function monthSumHTML(rows) {
-  const sum = { exp: 0, inc: 0 };
-  for (const l of rows) {
-    const amt = num(l.amount);
-    if (l.type === 'expense') sum.exp += toBase(amt, l.currency);
-    else if (l.type === 'income') sum.inc += toBase(amt, l.currency);
-  }
-  if (!sum.exp && !sum.inc) return '';
+function monthSumHTML(monthKey, d) {
+  if (ASSET_TX_SEARCH.q.trim()) return '';
+  const m = (d.linkMonths || []).find(x => x.month === monthKey);
+  if (!m || (!m.expense && !m.income)) return '';
   const bits = [];
-  if (sum.exp) bits.push(`<span class="month-sum exp">-${fmtBase(sum.exp)}</span>`);
-  if (sum.inc) bits.push(`<span class="month-sum inc">+${fmtBase(sum.inc)}</span>`);
+  if (m.expense) bits.push(`<span class="month-sum exp">-${fmtBase(m.expense)}</span>`);
+  if (m.income) bits.push(`<span class="month-sum inc">+${fmtBase(m.income)}</span>`);
   return `<span class="month-sums">${bits.join('')}</span>`;
 }
 

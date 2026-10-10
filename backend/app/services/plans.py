@@ -44,6 +44,7 @@ from ..domain.plans import (
     WEEKLY,
     YEARLY,
 )
+from ..domain.plans import kind_of as _kind_of
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
@@ -88,8 +89,16 @@ def system_tag_ids(repos: Repositories, plan, base_tag: str) -> list[str]:
 
 
 def kind_of(plan) -> str:
-    """返回计划的种类（payment / depreciation），老库默认 payment。"""
-    return getattr(plan, "kind", None) or "payment"
+    """返回计划的种类（payment / depreciation），老库默认 payment。
+
+    📌 **实现已下沉到 `domain/plans.py`**，这里保留同名转发 ——
+    `services/plans.py` 反过来要 import `services/state.py` 的 `json_safe`，
+    所以 `state.py` **不能** import 本模块（会成环）。而侧栏角标要的正是
+    「按 kind 数一数有几笔进行中」，那条判据必须与这里的 `kind_of` 同一份，
+    不能在 `state.py` 里再写一遍 `getattr(plan, "kind", None) or "payment"`
+    —— 那正是本项目反复吃亏的「同一判据散落两处」。
+    """
+    return _kind_of(plan)
 
 
 #: 计划种类 →（``get_or_404`` 用的中文名，错误消息里用的类型名）。

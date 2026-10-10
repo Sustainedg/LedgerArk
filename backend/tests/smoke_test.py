@@ -1886,6 +1886,74 @@ _, toggled = call("POST", f"/api/installments/{inst_id}/toggle", expect=200)
 check("状态切换回 active", toggled["status"] == "active")
 check("重复结清被拒", call("POST", f"/api/installments/{inst_id}/settle")[0] == 400)
 
+# ---- 「实际金额覆盖」（合同口径 ≠ 银行账单）----
+# 排期按合同条款算（利率 / 期数 / 还款方式），而银行账单的计息基准（360/365）、
+# 月供取整方式各家不同 ⇒ 必然差几分到几元。「记一期 / 提前结清」因此都允许填**实际金额**，
+# 差额吸收在「流水是事实」这一层，**算法永远只有一套**（计划不被改写）。
+#
+# 🚨 这几条覆盖的是**动钱且不报错**的分支：不校验的话，一笔「还的比欠的多」的账
+# 会安静地记进去，余额与统计一起错，而没有任何报错指向它。
+_, _real_inst = call("POST", "/api/installments", {
+    "name": "冒烟实际金额", "accountId": new_acc,
+    "totalAmount": 1200, "periods": 12, "startDate": "2026-01-15",
+    "interval": "monthly", "feeRate": 0.01, "category": "exp_other",
+}, expect=201)
+_real_id = _real_inst["id"]
+
+_st, _real = call("POST", f"/api/installments/{_real_id}/pay",
+                  {"period": 1, "principal": 100, "fee": 1.5}, expect=200)
+check("记一期可按银行账单覆盖实际金额（本金 / 利息分开填）",
+      (_real or {}).get("actual") == {"principal": 100.0, "fee": 1.5},
+      str((_real or {}).get("actual")))
+check("覆盖后那笔流水 = 本金 + 利息",
+      abs((_real.get("transaction") or {}).get("amount", 0) - 101.5) < 0.001,
+      str((_real.get("transaction") or {}).get("amount")))
+check("覆盖时流水备注标「（实际金额）」（事后一眼能认出这条是手填的）",
+      "（实际金额）" in ((_real.get("transaction") or {}).get("note") or ""),
+      str((_real.get("transaction") or {}).get("note")))
+check("🚨 本金超过实际口径的剩余本金 ⇒ 400（还的比欠的多，这种账不该记下来）",
+      call("POST", f"/api/installments/{_real_id}/pay", {"period": 2, "principal": 99999})[0] == 400)
+check("实际金额全 0 ⇒ 400（本金+利息必须大于 0）",
+      call("POST", f"/api/installments/{_real_id}/pay",
+           {"period": 2, "principal": 0, "fee": 0})[0] == 400)
+# 负数由**契约层**挡（`PayPeriodIn.principal: ge=0`）⇒ 422 而不是服务层的 400。
+# 两道防线分工明确：野值 422，业务越界 400。
+check("实际金额为负 ⇒ 422（契约层 ge=0 先挡）",
+      call("POST", f"/api/installments/{_real_id}/pay", {"period": 2, "principal": -5})[0] == 422)
+
+_st, _stl = call("POST", f"/api/installments/{_real_id}/settle", {"amount": 1150.0}, expect=200)
+check("提前结清可填实际结清金额（银行常收违约金 / 结算日利息）",
+      abs((_stl or {}).get("settledAmount", 0) - 1150.0) < 0.001
+      and abs((_stl or {}).get("plannedAmount", 0) - 1150.0) > 0.001,
+      f"settled={(_stl or {}).get('settledAmount')} planned={(_stl or {}).get('plannedAmount')}")
+check("按实际金额结清后：已还满期 + 状态 done",
+      ((_stl or {}).get("installment") or {}).get("status") == "done"
+      and ((_stl or {}).get("installment") or {}).get("paidPeriods") == 12)
+check("结清金额为 0 / 负数 ⇒ 422（契约层 gt=0）",
+      call("POST", f"/api/installments/{_real_id}/settle", {"amount": 0})[0] == 422)
+
+# ---- 试算端点（`GET /api/meta/plan-preview`，不落库）----
+# 表单边填边看的那份排期必须**与保存后完全一致** —— 它与真计划共用
+# `domain/plans.schedule`，不是两份实现。
+_st, _pv = call("GET", "/api/meta/plan-preview?totalAmount=1200&periods=12"
+                      "&feeRate=0.01&interval=monthly&startDate=2026-01-15", expect=200)
+_pv_sum = (_pv or {}).get("summary") or {}
+check("试算排期 12 期，且各期之和 = 总额 + 利息（与保存后同一套算法）",
+      len((_pv or {}).get("rows") or []) == 12
+      and abs(sum(r["total"] for r in (_pv or {}).get("rows") or [])
+              - float(_pv_sum.get("grandTotal") or 0)) < 0.01,
+      f"rows={len((_pv or {}).get('rows') or [])} grandTotal={_pv_sum.get('grandTotal')}")
+check("试算不落库（库里没有多出一个计划）",
+      len([i for i in (call("GET", "/api/installments")[1] or []) if i["name"] == "冒烟试算"]) == 0)
+# 「利息占本金 %」由 domain/plans.summary 算好后下发（前端曾自己写除法 = 第三份口径）
+check("试算下发 interestRatioPercent（前端不再自己算比率）",
+      "interestRatioPercent" in _pv_sum
+      and abs(float(_pv_sum["interestRatioPercent"]) - 1.0) < 0.01,
+      f"interestRatioPercent={_pv_sum.get('interestRatioPercent')}")
+check("三种还款方式都认（非法值 ⇒ 400）",
+      call("GET", "/api/meta/plan-preview?totalAmount=100&periods=2&repayMethod=equal_payment")[0] == 200
+      and call("GET", "/api/meta/plan-preview?totalAmount=100&periods=2&repayMethod=weekly")[0] == 400)
+
 # 计划不选分类时，必须落到支出树里的「其他」叶子。
 # 🚨 锁的是「裸短码 `"other"`」那个坑：schema 默认值写死 `"other"` 时它是**非空**的，
 #    于是 `inst.category or default_category(...)` 直接放弃兜底，存下一个指向虚空的
@@ -1951,6 +2019,27 @@ check("分期列表只含分期计划（与折旧列表不重叠）",
       all((r.get("kind") or "payment") == "payment" for r in insts)
       and not ({r["id"] for r in insts} & {r["id"] for r in deps}),
       sorted(str((r.get("kind"), r["id"])) for r in insts))
+
+# 侧栏角标「几笔进行中」的口径在**后端**（`state.counts`），前端只渲染。
+# 🚨 此前前端在 `registry.js::navBadge` 里自己 filter 了一遍 `DB.installments` ——
+# 「什么算进行中」于是有两份判据，而角标错了不报错、不白屏，只是「看起来不对」。
+_st, _state = call("GET", "/api/state", expect=200)
+_counts = (_state or {}).get("counts") or {}
+check("state.counts 按 kind 分开给两个角标（分期 / 折旧各一个）",
+      "installmentsActive" in _counts and "depreciationsActive" in _counts,
+      f"counts keys={sorted(_counts)[:12]}")
+_exp_pay = sum(1 for i in (_state or {}).get("installments") or []
+                if i.get("status") == "active" and (i.get("kind") or "payment") == "payment")
+check("「进行中分期」计数 = 列表里 status=active 且 kind=payment 的条数",
+      _counts.get("installmentsActive") == _exp_pay,
+      f"后端={_counts.get('installmentsActive')} 前端算法={_exp_pay}")
+# `_real_id` 刚被按实际金额结清（status=done），切一次 ⇒ 变 active ⇒ 计数 +1。
+# 走的是**后端**重算的路径：前端 `reload()` 之后拿到的就是新值。
+check("切一次状态后角标跟着变（+1：done → active），走的是后端重算而不是前端缓存",
+      (call("POST", f"/api/installments/{_real_id}/toggle")[0] == 200)
+      and (call("GET", "/api/state")[1].get("counts") or {}).get("installmentsActive")
+      == _exp_pay + 1,
+      str((call("GET", "/api/state")[1].get("counts") or {}).get("installmentsActive")))
 
 # ==================================================================
 section("11. 对账")
@@ -3773,6 +3862,48 @@ check("关联流水出参带**金额汇总**（详情页的「历史成本」就
 check("命中的那笔流水确实被关联上了",
       _first_tx_id in {x.get("txId") for x in ((_alinks1 or {}).get("items") or [])}, str(_first_tx_id))
 
+# 按月小计：月份折叠头右侧那笔金额。🚨 **必须由后端算**（`links.py::_link_months`）——
+# 前端曾自己 `toBase(l.amount, l.currency)` 加一遍，用的是**当前汇率**，
+# 而这里累计的是每笔流水自带的 `baseAmount`（**当日**汇率冻结）。
+# 两者在汇率稳定时完全一样，所以那种偏差能在生产环境里躺很久。
+_st, _amonths = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
+_months = (_amonths or {}).get("months") or []
+_items = (_amonths or {}).get("items") or []
+
+# 前端重算一遍（**只用每行自带的 baseAmount**）用来对照后端的数。
+# 判据刻意写成「按行独立汇总」而不是复用被测代码 —— 否则两边同一个 bug 会互相印证。
+_agg = {}
+for _x in _items:
+    if _x.get("missing"):
+        continue
+    _k = str(_x.get("date") or "")[:7]
+    if len(_k) != 7:
+        continue
+    _b = _agg.setdefault(_k, {"count": 0, "expense": 0.0, "income": 0.0})
+    _b["count"] += 1
+    if _x.get("type") in ("expense", "income"):
+        _b[_x["type"]] += float(_x.get("baseAmount") or 0)
+
+check("关联流水出参带**按月小计**（月份折叠头那笔金额就是它）",
+      len(_months) >= 1 and all(
+          {"month", "count", "expense", "income"} <= set(m.keys()) for m in _months),
+      f"months={_months[:3]}")
+check("月份小计与逐行重算一致（口径只有后端一份，前端不再自己加）",
+      all(m["count"] == _agg.get(m["month"], {}).get("count")
+          and abs(m["expense"] - _agg.get(m["month"], {}).get("expense", 0.0)) < 0.005
+          and abs(m["income"] - _agg.get(m["month"], {}).get("income", 0.0)) < 0.005
+          for m in _months),
+      f"后端={[(m['month'], m['expense'], m['count']) for m in _months]} "
+      f"重算={[(k, v['expense'], v['count']) for k, v in _agg.items()]}")
+check("月份小计只累计 baseAmount（= 本位币）与 expense / income 两类，"
+      "转账 / 兑币 / 买卖只进笔数不进钱",
+      abs(sum(m["expense"] + m["income"] for m in _months)
+          - sum(v["expense"] + v["income"] for v in _agg.values())) < 0.005
+      and sum(m["count"] for m in _months) == sum(v["count"] for v in _agg.values()))
+check("月份按时间倒序（与 items 的顺序一致，前端直接配对不用再排）",
+      [m["month"] for m in _months] == sorted([m["month"] for m in _months], reverse=True),
+      str([m["month"] for m in _months]))
+
 _st, _aapp2 = call("POST", f"/api/assets/items/{_car_id}/rules/apply", expect=200)
 check("规则应用是幂等的（第二次 added == 0）", (_aapp2 or {}).get("added") == 0, str(_aapp2)[:160])
 
@@ -3933,6 +4064,57 @@ _st, _agone = call("GET", f"/api/assets/items/{_car_id}")
 check("软删除的资产详情 404，且不再出现在列表里",
       _st == 404 and "烟雾测试轿车" not in _names("/api/assets/items"),
       f"http={_st} names={_names('/api/assets/items')}")
+
+# ---------------- 回收站：软删只置标记，恢复不级联 ----------------
+# 这三个端点的语义 2026-10-09 **反转过一次**，反转的理由正是这里要钉住的东西：
+# 原先「软删时顺手硬删分组与关联」，理由是不留孤儿行 —— 但软删是**可恢复**的，
+# 把分组和关联删掉之后，恢复回来的是一件**残缺**的资产（用户建好的「合同 / 发票」
+# 分类没了、关联的流水也没了），比不恢复更让人困惑。
+# 现在：软删只置 `deleted_at`，恢复无需级联，只有「彻底删除」才硬删分组与关联。
+_st, _trash = call("GET", "/api/assets/trash", expect=200)
+_trash_items = (_trash or {}).get("items") or []
+check("回收站列出刚软删的那件资产",
+      _car_id in {x.get("id") for x in _trash_items},
+      str([x.get("id") for x in _trash_items]))
+check("回收站每行带删除时间（界面要显示「什么时候删的」）",
+      bool(_trash_items) and all(x.get("deletedAt") for x in _trash_items))
+check("回收站 total 与列表长度一致", (_trash or {}).get("total") == len(_trash_items),
+      f"total={(_trash or {}).get('total')} len={len(_trash_items)}")
+
+_st, _rest = call("POST", "/api/assets/trash/restore", {"ids": [_car_id]}, expect=200)
+check("恢复返回 restored=1", (_rest or {}).get("restored") == 1, str(_rest)[:160])
+check("恢复后资产回到列表里（且详情可取）",
+      "烟雾测试轿车" in _names("/api/assets/items")
+      and call("GET", f"/api/assets/items/{_car_id}")[0] == 200)
+check("恢复不清理它的关联流水（回收站往返一次，关联还在）",
+      len(call("GET", f"/api/assets/items/{_car_id}/links")[1].get("items") or []) > 0)
+
+# 恢复时**唯一**要校验的是分类：分类若在软删期间被删掉，恢复会留下一件
+# 指向不存在分类的资产（列表里看着正常，分类却是虚空的）。
+# 用一件一次性的资产 + 一次性的分类做，不动上面那些用例的道具。
+_st, _orphan_cat = call("POST", "/api/assets/categories", {"name": "烟雾孤儿分类"}, expect=201)
+_st, _orphan = call("POST", "/api/assets/items",
+                    {"name": "烟雾孤儿资产", "categoryId": _orphan_cat["id"]}, expect=201)
+call("DELETE", f"/api/assets/items/{_orphan['id']}", expect=200)
+_st, _delcat = call("DELETE", f"/api/assets/categories/{_orphan_cat['id']}")
+check("软删的资产不算引用 ⇒ 它的分类仍可删除（回收站里那件不挡路）",
+      _st == 200, f"http={_st} {str(_delcat)[:160]}")
+_st, _bad = call("POST", "/api/assets/trash/restore", {"ids": [_orphan["id"]]})
+check("🚨 分类已被删时恢复 ⇒ 400（明确提示重建分类，而不是留一件指向虚空分类的资产）",
+      _st == 400, f"http={_st}")
+
+# 彻底删除：这才是硬删分组与关联的那一步（轿车重新软删一次，与孤儿资产一起清）
+call("DELETE", f"/api/assets/items/{_car_id}", expect=200)
+_st, _pur = call("POST", "/api/assets/trash/purge",
+                 {"ids": [_car_id, _orphan["id"]]}, expect=200)
+check("彻底删除返回 purged=2", (_pur or {}).get("purged") == 2, str(_pur)[:160])
+_st, _trash2 = call("GET", "/api/assets/trash", expect=200)
+check("彻底删除后连软删行都没了（详情 404 / 不在列表 / 不在回收站）",
+      call("GET", f"/api/assets/items/{_car_id}")[0] == 404
+      and _car_id not in _names("/api/assets/items")
+      and _car_id not in {x.get("id") for x in (_trash2 or {}).get("items") or []}
+      and (_trash2 or {}).get("total") == len((_trash2 or {}).get("items") or []),
+      f"http={call('GET', f'/api/assets/items/{_car_id}')[0]} total={(_trash2 or {}).get('total')}")
 
 # 收尾：删掉本次造的资产与分类，别把 §20 的用户级联清理用例搅进来
 call("DELETE", f"/api/assets/items/{_house_id}", expect=200)

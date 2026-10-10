@@ -55,11 +55,16 @@
 
 ---
 
-## 接口总览（路径 146 条 / 操作 209 个）
+## 接口总览（路径 147 条 / 操作 210 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-10，实测 146 / 209**（145 / 208 → 146 / 209 是**附件占用统计**
+> **最近复核：2026-10-10，实测 147 / 210**（146 / 209 → 147 / 210 是**分期试算**
+> `GET /api/meta/plan-preview`：分期支持利息 / 利率 / 还款方式之后，表单要在**不落库**的
+> 前提下预览排期 —— 前端自己复算一份公式就是「口径漂移」的开始（`routers/meta.py`
+> 的注释里写着「试算必须调 `domain.plans` 这一个算法实现」）。它挂在 `meta` 而不是
+> `installments` 前缀下，因为定期交易 / 折旧也会用到同一套排期内核；
+> 145 / 208 → 146 / 209 是**附件占用统计**
 > `GET /api/attachments/storage-stats`：设置页「附件占用」卡片的数据源，
 > 逻辑占用 / 物理占用 / 去重节省三套数字；144 / 207 → 145 / 208 是**通知设置**新增的
 > `POST /api/settings/bark/test`（Bark 测试推送）；124 / 171 → 129 / 181 是**电子衣柜模块**

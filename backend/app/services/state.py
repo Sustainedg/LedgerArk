@@ -17,6 +17,7 @@ from ..domain.balances import compute_net_worth, is_funding_account
 from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_range_label
 from ..domain.money import from_micro
+from ..domain.plans import kind_of
 from ..repositories.repos import Repositories
 from . import balances as balances_service
 from . import fx_pnl
@@ -201,6 +202,20 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
             # 两者相加才是库里真实的行数。
             "trashed": repos.transactions.trashed_count(),
             "installments": len(installments),
+            #: 侧栏「分期」/「折旧」两个角标：**按 kind 分开数**「进行中」的笔数。
+            #: 🚨 口径在**后端**，前端只渲染 —— 此前 `registry.js::navBadge` 在前端
+            #: `DB.installments.filter(...)` 自己数，于是「什么算进行中」这条判据
+            #: 存在了两份，而且分页/筛选一变就得同步改两处。
+            #: `kind_of` 取自 `domain/plans`（老库无 `kind` 列时默认 payment），
+            #: 与写接口的守卫 `require_plan_kind` 是**同一份**判据。
+            "installmentsActive": sum(
+                1 for i in installments
+                if i.status == "active" and kind_of(i) == "payment"
+            ),
+            "depreciationsActive": sum(
+                1 for i in installments
+                if i.status == "active" and kind_of(i) == "depreciation"
+            ),
             "reconciliations": len(reconciliations),
             #: 已结账期间数（设置 · 月末结账的角标）
             "closings": len(closed_periods),

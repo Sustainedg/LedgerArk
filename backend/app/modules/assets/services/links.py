@@ -95,19 +95,61 @@ def _link_totals(items: list[dict]) -> dict:
     }
 
 
+def _link_months(items: list[dict]) -> list[dict]:
+    """按月小计 —— 月份折叠头右侧那笔金额取自这里。
+
+    🚨 **为什么不由前端自己加总**（`_link_totals` 的注释已说过一遍，这里是第二处）：
+    月份小计用的是**同一套口径**，前端那份实现在 ``views/asset-detail.js::monthSumHTML``，
+    它按 ``l.currency`` 用**当前汇率**把 ``l.amount`` 重新折一遍 ——
+    而后端累计的是每笔流水自带的 ``baseAmount``（**当日**汇率冻结）。
+    汇率变动过的月份，「各月合计」就会和同一页头部那个「历史成本」差一块 ——
+    **同一个页面上两个金额必须是同一个口径**，所以这里下发，前端只渲染。
+
+    「哪些 type 算成本」这条判断也只在这里与 `_link_totals` 各写一次：
+    只有 ``expense`` 计入成本、``income`` 是抵扣，``transfer`` / ``trade`` 不计。
+
+    ``count`` 是该月**可见行数**（含转账 / 买卖那些不计金额的），与前端月份头上
+    那个「N 笔」是同一个数；``expense`` / ``income`` 才是钱。
+
+    已删除的流水（``missing``）没有日期，不进任何月份 —— 前端把它们单独归到
+    「已删除的流水」那一组，那一组不显示金额。
+    """
+    buckets: dict[str, dict] = {}
+    for d in items:
+        if d.get("missing"):
+            continue
+        key = str(d.get("date") or "")[:7]
+        if len(key) != 7:                      # 没有日期的（不该有，兜底不猜）
+            continue
+        b = buckets.setdefault(key, {"month": key, "count": 0, "expense": 0, "income": 0})
+        b["count"] += 1
+        kind = d.get("type")
+        if kind == "expense":
+            b["expense"] += to_minor(d.get("baseAmount"))
+        elif kind == "income":
+            b["income"] += to_minor(d.get("baseAmount"))
+    return [
+        {"month": b["month"], "count": b["count"],
+         "expense": float(from_minor(b["expense"])),
+         "income": float(from_minor(b["income"]))}
+        for b in (buckets[k] for k in sorted(buckets, reverse=True))
+    ]
+
+
 def list_links(repos: Repositories, asset_id: str) -> dict:
     """列某件资产的全部关联流水（**按流水日期倒序**，与流水页的习惯一致）。
 
-    出参是 ``{"items": [...], "totals": {...}}``：明细归 ``items``，
-    「历史成本」那一小块归 ``totals``（见 ``_link_totals``）。**两者一起下发**是为了
-    少一次请求 —— 详情页永远要同时用到它们，而这个接口本来就是「这件资产的流水」。
+    出参是 ``{"items": [...], "totals": {...}, "months": [...]}``：明细归 ``items``，
+    「历史成本」归 ``totals``（见 ``_link_totals``），月份折叠头上的小计归 ``months``
+    （见 ``_link_months``）。三段**一起下发**是为了少一次请求 —— 详情页永远要同时用到它们，
+    而这个接口本来就是「这件资产的流水」。
 
     ⚠️ 流水是**只读**的：这里只调 ``by_ids``，绝不写 ``transactions``。
     """
     _get_asset(repos, asset_id)
     links = repos.asset_tx_links.list_by_asset(asset_id)
     if not links:
-        return []
+        return {"items": [], "totals": _link_totals([]), "months": []}
     # ⚠️ `by_ids` **默认过滤软删**（走 scope()），所以那笔被删的流水会查不到 ——
     #    这正是我们要的：关联行留着，但如实告诉前端「这笔已删除」，而不是把关联一起吞掉。
     txs = {t.id: t for t in repos.transactions.by_ids([l.tx_id for l in links])}
@@ -121,7 +163,7 @@ def list_links(repos: Repositories, asset_id: str) -> dict:
     )
     gone = [d for d in out if d.get("missing")]
     ordered = visible + gone
-    return {"items": ordered, "totals": _link_totals(ordered)}
+    return {"items": ordered, "totals": _link_totals(ordered), "months": _link_months(ordered)}
 
 
 def create_links(repos: Repositories, asset_id: str, tx_ids: Any, note: str = "") -> dict:

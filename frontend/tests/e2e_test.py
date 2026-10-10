@@ -2122,6 +2122,40 @@ async def run(args) -> None:
                   and "笔关联流水" in cost.get("sub", ""), f"{cost} 期望金额 {_expect_amt}")
 
             # ------------------------------------------------------------------
+            # 月份小计（2026-10-10）：数字**由后端下发**（`links.py::_link_months`），
+            # 前端不再自己加总。钉这一条是为了防住「口径被抄回前端」——
+            # 旧实现按 `toBase(l.amount, l.currency)` 用**当前汇率**重折，
+            # 与头部「历史成本」（后端按**当日汇率**累计 baseAmount）会差一块，
+            # 而这种偏差在汇率稳定时根本看不出来。
+            # ------------------------------------------------------------------
+            await cdp.eval("""document.querySelector('[data-act="asset-detail-tab"][data-tab="tx"]').click(); 1""")
+            await asyncio.sleep(1.2)
+            msum = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const s = document.querySelector('.month-sums');
+              return { has: !!s, v: s ? s.textContent.trim() : '',
+                       heads: document.querySelectorAll('.month-head').length };
+            })())"""))
+            check("流水标签的月份头显示金额小计（后端下发，前端不加总）",
+                  msum.get("has") and (msum.get("heads") or 0) >= 1
+                  and _expect_amt in str(msum.get("v", "")),
+                  f"{msum} 期望金额 {_expect_amt}")
+            # 搜索期间小计必须**隐藏**：后端给的是全量口径，而月标题下挂的是筛选后的行 ——
+            # 数字与行数对不上，比不显示更容易让人以为账错了。
+            await cdp.eval("""(() => { const q = document.querySelector('#ad-tx-q');
+              if (!q) return 'no-input';
+              q.value = 'zzz不存在的关键词'; q.dispatchEvent(new Event('input', {bubbles:true}));
+              return 'ok'; })()""")
+            await asyncio.sleep(1.4)
+            msum2 = json.loads(await cdp.eval("""JSON.stringify({
+              has: !!document.querySelector('.month-sums') })"""))
+            check("搜索期间月份小计隐藏（全量口径与筛选结果对不上，宁可不显示）",
+                  not msum2.get("has"), str(msum2))
+            await cdp.eval("""(() => { const q = document.querySelector('#ad-tx-q');
+              if (!q) return 0;
+              q.value = ''; q.dispatchEvent(new Event('input', {bubbles:true})); return 1; })()""")
+            await asyncio.sleep(1.0)
+
+            # ------------------------------------------------------------------
             # 资产管理 · 关联规则的条件行编辑器（2026-10-09）
             # **为什么钉这一条**：规则原来的表单是「标签 + 分类 + 关键词」三个固定框、
             # 硬编码 AND —— 用户连「不等于」都写不出来。改成条件行（主体 · 操作符 · 值）

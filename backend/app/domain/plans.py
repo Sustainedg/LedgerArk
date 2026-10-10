@@ -63,6 +63,27 @@ _PERIODS_PER_YEAR = {
     YEARLY: 1,
 }
 
+
+def kind_of(plan) -> str:
+    """计划的种类：``payment``（分期付款）/ ``depreciation``（折旧摊销）。
+
+    🚨 **为什么住在 domain 层而不是 `services/plans.py`**（2026-10-10）：
+    这只是一条「读一个属性、给老库一个默认值」的纯判据，而**两个**地方都要用：
+
+    * `services/plans.py::require_plan_kind` —— 写接口的分派守卫；
+    * `services/state.py` —— 侧栏角标「有几笔进行中」要按 kind 分别计数。
+
+    而 `services/plans.py` 反过来 import 了 `services/state.py::json_safe`，
+    所以 `state.py` **不能** import 它（成环）。于是实现下沉到这层，
+    `services/plans.py` 保留同名转发（`from .plans import kind_of` 的调用方
+    一行都不用改），`state.py` 直接 import 本层 —— **判据只有一份**。
+
+    在 `state.py` 里另写一遍 `getattr(plan, "kind", None) or "payment"` 是本项目
+    反复吃亏的那类错：两份判据起初一致，某天只改一处，角标与守卫就各说各话。
+    """
+    return getattr(plan, "kind", None) or "payment"
+
+
 # ------------------------------------------------------------------
 # 计息基准（day count）
 # ------------------------------------------------------------------
@@ -323,6 +344,13 @@ def summary(plan, rows: list[dict] | None = None) -> dict:
         "feeRate": fee_rate,
         "feeRatePercent": round2(fee_rate * 100),
         "interestTotal": round2(fee_total),
+        #: 利息占本金百分比。与 `feeRatePercent` 同类 —— **都由这一处算**：
+        #: 分期表单的试算（`GET /api/meta/plan-preview`）与保存后的计划详情读的是同一个值，
+        #: 前端只渲染。此前前端自己写 `interestTotal / totalAmount * 100`，
+        #: 看着只是「一个比率」，实际是第三份口径；`flat` 与三种贷款方式的分母含义一致，
+        #: 但真出偏差时没人知道该信哪个。
+        #: 本金为 0（理论上不该出现）⇒ 0，不抛异常 —— 一个展示用的比率不该让接口 500。
+        "interestRatioPercent": round2(fee_total / total * 100) if total else Decimal("0"),
         "grandTotal": grand_total,
         "paidSum": round2(paid_sum),
         "remainSum": remain,

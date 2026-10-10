@@ -136,7 +136,11 @@ export function openInstForm(id) {
             perText,
             `${isLoan ? '利息' : '手续费'}合计 ${num(s.interestTotal)}`,
             `还款总额 ${num(s.grandTotal)}`,
-            `利息占本金 ${num(s.totalAmount) > 0 ? (num(s.interestTotal) / num(s.totalAmount) * 100).toFixed(2) : '0.00'}%`,
+            /* 🚨 比率**由后端算**（`domain/plans.py::summary` 的 `interestRatioPercent`），
+               前端不做除法：试算与保存后的计划详情读的是同一个值。
+               原来这里自己写 `interestTotal / totalAmount * 100` —— 看着只是「一个比率」，
+               实际是**第三份口径**，与排期表、汇总表各算各的，出偏差时没人知道该信哪个。 */
+            `利息占本金 ${num(s.interestRatioPercent)}%`,
           ].join(' · ');
         } catch (err) {
           box.textContent = err && err.message ? err.message : '试算失败';

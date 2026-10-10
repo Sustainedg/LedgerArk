@@ -79,7 +79,7 @@
 | 流水 | `TransactionIn`（含 `rate`、`toAmount`、`instrument`、`instrumentKind`、`instrumentName`） | `TransactionPatch` |
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
-| 分期 | `InstallmentIn`、**`PayPeriodIn`**（**记一期 / 计提一期共用同一个契约** —— 只有一个 `period` 字段：要记第几期。⚠️ **不要**在它里面找金额 / 日期，金额与日期来自 `InstallmentIn` 那一侧的计划数据） | `InstallmentPatch` |
+| 分期 | `InstallmentIn`、**`PayPeriodIn`**（**记一期 / 计提一期共用同一个契约** —— 只有一个 `period` 字段：要记第几期。⚠️ **不要**在它里面找金额 / 日期，金额与日期来自 `InstallmentIn` 那一侧的计划数据。2026-10-10 起多两个**可选**字段 `principal` / `fee` = 按银行账单填的**实际金额覆盖**（`ge=0`，不传就用计划值）；负数在契约层就 422，服务层只管「本金不得超额」这类业务越界） | `InstallmentPatch`、**`SettleIn`**（提前结清：`amount` = 银行实际结清金额，`gt=0` 可选，不传按计划余额算。结清额与计划余额差几分到几元是常态 —— 违约金 / 结算日利息，所以必须能填真值） |
 | 定期交易（可关停） | `RecurringIn`（`txType` 三选一 + `amountMinor` + `interval`（多出 `weekly` / `yearly`）+ `nextDate` + **`periods`（0 = 无限期）**） | `RecurringPatch` |
 | 待办任务（可关停） | `TodoCreate`（`title` / `priority`（1 紧急 / 2 普通 / 3 低）/ `note` / `dueDate` / **`remindAt`（精确到分钟，到期判定的唯一依据）** / `remindEarlyMinutes`（0–30 天，0 = 准点）/ `refType` + `refId`（**多态跳转目标，不建外键**）） | `TodoPatch`（同字段全可选） |
 | 待办规则（可关停） | `TodoRuleCreate`（`name` + **`conditionType` 三选一判别符** + `params` 原始 dict）、**`TaskTemplateSchema`**（派生任务模板：`title` 占位符模板 + `priority`） | `TodoRulePatch` |

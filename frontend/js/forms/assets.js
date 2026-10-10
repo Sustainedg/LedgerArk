@@ -29,12 +29,16 @@ import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
-import { ASSETS, ASSET_CTX } from '../core/store.js';
+import { ASSETS } from '../core/store.js';
 import { createCombo } from '../ui/combo.js';
 import { mountCustomFields } from './asset-fields.js';
-import { refreshAssets } from '../views/assets.js';
-import { refreshAssetAdmin } from '../views/assets-admin.js';
-import { refreshAssetDetail } from '../views/asset-detail.js';
+/* 🚨 **本文件不许 import `../views/`**（2026-10-10 修掉的三条反向依赖）。
+   分层是 `views/ → forms/ → ui/ → core/` 单向依赖，表单是**下层** ——
+   反过来 import 就成了「下层依赖上层」，与 `forms/asset-rule.js` 那条
+   「不许 import views/，要刷新由调用方把回调传进来」是同一条纪律（那边早就是这么写的）。
+
+   保存后要刷哪一页，**由调用方（`actions/assets.js`）通过 `onSaved` 传进来**：
+   表单本身不该知道界面上还有资产列表页、详情页、设置子页这三处。 */
 
 /* ============================================================
  * 资产表单
@@ -58,7 +62,7 @@ function statusOptionsHTML(selected) {
     .join('');
 }
 
-export function openAssetItemForm(id) {
+export function openAssetItemForm(id, { onSaved } = {}) {
   const data = ASSETS || {};
   const item = id ? (data.items || []).find(x => x.id === id) : null;
   const cats = (data.categories || []);
@@ -158,12 +162,12 @@ export function openAssetItemForm(id) {
       }
 
       const collectFields = mountCustomFields($('#ai-fields-box', modal), { item });
-      mountItemSave(item, catBox, collectFields);
+      mountItemSave(item, catBox, collectFields, onSaved);
     },
   });
 }
 
-function mountItemSave(item, catBox, collectFields) {
+function mountItemSave(item, catBox, collectFields, onSaved) {
   const save = $('#ai-save');
   if (!save) return;
   save.addEventListener('click', async () => {
@@ -204,16 +208,13 @@ function mountItemSave(item, catBox, collectFields) {
       else await API.createAssetItem(v);
 
       closeModal();
-      /* 🚨 刷新**当前所在的那一页**，别只刷列表：
-         「编辑」既能从资产列表进、也能从资产详情页进。此前只调 `refreshAssets()`，
-         它重画的 `#assets-content` 锚点**只在列表页存在** —— 从详情页改完
-         自定义字段（或状态 / 备注），页面纹丝不动，得手动刷新才能看到（实测）。
-         · 详情页：`refreshAssetDetail()` 重取这一件并整页重绘
-           （registry 的 load 会连 `ASSETS` 快照一起重取，列表数据不因此变旧）；
-         · 列表页：照旧 `refreshAssets()`（此时 `ASSET_CTX.assetId` 为空，
-           `refreshAssetDetail` 走不到，也不会重复取）。 */
-      if ((ASSET_CTX || {}).assetId) await refreshAssetDetail();
-      else await refreshAssets();
+      /* 🚨 刷新**当前所在的那一页**，别只刷列表 —— 但「是哪一页」由调用方决定：
+         「编辑」既能从资产列表进、也能从资产详情页进，而 `refreshAssets()` 重画的
+         `#assets-content` 锚点**只在列表页存在** —— 从详情页改完自定义字段
+         （或状态 / 备注），页面纹丝不动，得手动刷新才能看到（实测）。
+         判据（`ASSET_CTX.assetId` 是否为空）在 `actions/assets.js` 里，
+         它是调用方、可以 import 视图；本文件在 `forms/` 下，import `views/` 就是反向依赖。 */
+      if (onSaved) await onSaved();
       toast(item ? '已更新' : '已新增', 'success');
     } catch (err) { handleError(err); }
   });
@@ -222,7 +223,7 @@ function mountItemSave(item, catBox, collectFields) {
 /* ============================================================
  * 分类表单
  * ============================================================ */
-export function openAssetCategoryForm(id) {
+export function openAssetCategoryForm(id, { onSaved } = {}) {
   const cat = id ? ((ASSETS || {}).categories || []).find(c => c.id === id) : null;
   const d = cat ? { ...cat } : { name: '', icon: '📦', color: '#737b95', sort: 70 };
 
@@ -245,6 +246,8 @@ export function openAssetCategoryForm(id) {
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ac-save">保存</button>`,
     onMount() {
       $('#ac-save').addEventListener('click', async () => {
+        /* `onSaved` 由调用方给（见文件头「不许 import views/」那段）——
+           分类只在**设置子页**里管理，所以刷的是 `refreshAssetAdmin()`。 */
         const v = {
           name: $('#ac-name').value.trim(),
           icon: $('#ac-icon').value.trim() || '📦',
@@ -257,8 +260,9 @@ export function openAssetCategoryForm(id) {
           else await API.createAssetCategory(v);
           closeModal();
           /* 分类只在**设置页**里管理（资产页不再有分类标签），所以走那边的刷新 ——
-             `refreshAssets()` 只重画资产页的 `#assets-content`，在设置页等于没刷新。 */
-          await refreshAssetAdmin();
+             `refreshAssets()` 只重画资产页的 `#assets-content`，在设置页等于没刷新。
+             传哪个刷新函数由 `actions/assets.js` 决定（它能 import 视图，本文件不能）。 */
+          if (onSaved) await onSaved();
           toast(cat ? '已更新' : '已新增', 'success');
         } catch (err) { handleError(err); }
       });

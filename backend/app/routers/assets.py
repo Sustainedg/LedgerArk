@@ -258,7 +258,8 @@ def move_attachment(
 # ------------------------------------------------------------------
 # 资产 ↔ 流水 关联（**只读**账本：只写本模块的 asset_tx_links）
 # ------------------------------------------------------------------
-@router.get("/items/{item_id}/links", summary="某件资产关联的流水（明细 + 金额汇总）")
+@router.get("/items/{item_id}/links",
+             summary="某件资产关联的流水（明细 + 金额汇总 + 按月小计）")
 def list_asset_links(
     item_id: str,
     _user: User = Depends(get_current_user),

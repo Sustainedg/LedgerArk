@@ -11,7 +11,7 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $ } from '../core/dom.js';
-import { ASSET_DETAIL, ASSET_TRASH } from '../core/store.js';
+import { ASSET_CTX, ASSET_DETAIL, ASSET_TRASH } from '../core/store.js';
 import { handleError, toast } from '../core/notify.js';
 import { closeModal } from '../core/modal.js';
 import { requestRender } from '../core/render-hook.js';
@@ -25,6 +25,18 @@ import { openAssetCategoryForm, openAssetItemForm } from '../forms/assets.js';
 import { openAssetRules } from '../forms/asset-rule.js';
 
 export function buildAssetsActions({ id, act, guard }) {
+  /* 🚨 表单保存后刷哪一页，**由这一层决定**（2026-10-10）。
+     `forms/assets.js` 原先自己 import 了三个 `refresh*` 视图函数 ——
+     那是 `forms/ → views/` 的**反向依赖**（分层是 `views/ → forms/ → ui/ → core/`），
+     当时 `docs/架构/前端架构.md` 里「逆分层 0」那句断言已经不成立了。
+     与 `forms/asset-rule.js` 同一套路：那边的 `onApplied` 回调也是从这里传进去的。
+
+     ⚠️ 判据是**保存那一刻**的 `ASSET_CTX.assetId`（不是打开弹窗时）：弹窗开着时
+     路由不会被改，而写成「打开时求值」会把判据提前 frozen 在一个更早的状态上。 */
+  const refreshWhereAmI = async () => (
+    (ASSET_CTX || {}).assetId ? refreshAssetDetail() : refreshAssets()
+  );
+
   return {
     /* ---------- 筛选 ----------
        ⚠️ 2026-10-09 起**没有「按分类筛选」**了：分类改成在资产页上**分组显示**
@@ -128,8 +140,10 @@ export function buildAssetsActions({ id, act, guard }) {
     },
 
     /* ---------- 资产 ---------- */
-    'new-asset-item': async () => openAssetItemForm(),
-    'edit-asset-item': async () => openAssetItemForm(id),
+    /* `onSaved` = 保存后刷当前所在的那一页（详情页 / 列表页），理由见上面的
+       `refreshWhereAmI`。⚠️ 分类表单固定刷设置子页 —— 分类只在那边管理。 */
+    'new-asset-item': async () => openAssetItemForm(null, { onSaved: refreshWhereAmI }),
+    'edit-asset-item': async () => openAssetItemForm(id, { onSaved: refreshWhereAmI }),
     'del-asset-item': async () => {
       if (!confirm('确定删除这件资产？（附件会保留在云盘的「资产管理」目录里）')) return;
       return guard(async () => {
@@ -172,8 +186,8 @@ export function buildAssetsActions({ id, act, guard }) {
     },
 
     /* ---------- 分类 ---------- */
-    'new-asset-category': async () => openAssetCategoryForm(),
-    'edit-asset-category': async () => openAssetCategoryForm(id),
+    'new-asset-category': async () => openAssetCategoryForm(null, { onSaved: refreshAssetAdmin }),
+    'edit-asset-category': async () => openAssetCategoryForm(id, { onSaved: refreshAssetAdmin }),
     'del-asset-category': async () => {
       if (!confirm('确定删除该分类？分类下还有资产时会删除失败，请先把资产改到别的分类。')) return;
       return guard(async () => {

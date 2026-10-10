@@ -307,14 +307,15 @@ async function saveNavOrder() {
 }
 
 export function navBadge(v) {
-  if (v === 'installments') {
-    const active = DB.installments.filter(i => i.status === 'active' && (i.kind || 'payment') === 'payment').length;
-    return active ? active : '';
-  }
-  if (v === 'depreciations') {
-    const active = DB.installments.filter(i => i.status === 'active' && i.kind === 'depreciation').length;
-    return active ? active : '';
-  }
+  /* 🚨 数字**由后端下发**（`GET /api/state` 的 `counts.installmentsActive` /
+     `depreciationsActive`），前端只渲染。此前在这里
+     `DB.installments.filter(i => i.status === 'active' && …)` 自己数 ——
+     「什么算进行中」这条判据因此存在两份，而它们分列在两个文件里，
+     改一处漏一处时界面上的角标会安静地变成错的（不报错、不白屏）。
+     `kind_of`（老库无 kind 列时默认 payment）与写接口的守卫是同一份判据。 */
+  const c = DB.counts || {};
+  if (v === 'installments') return c.installmentsActive || '';
+  if (v === 'depreciations') return c.depreciationsActive || '';
   return '';
 }
 
