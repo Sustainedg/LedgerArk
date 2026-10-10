@@ -179,6 +179,13 @@ export const optParties = selected => DB.parties.map(p => `<option value="${p.id
 export const optGroups = selected => DB.groups.map(g => `<option value="${g.id}" ${g.id === selected ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
 
 export const optIntervals = selected => META.installmentIntervals.map(i => `<option value="${i.v}" ${i.v === selected ? 'selected' : ''}>${i.lbl}</option>`).join('');
+
+/** 分期还款方式下拉（均摊 / 等额本息 / 等额本金 / 先息后本）。
+ *  选项由后端 ``META.repayMethods`` 下发，前端不维护第二份映射。 */
+export const optRepayMethods = selected => (META.repayMethods || [])
+  .map(m => `<option value="${m.v}" ${m.v === selected ? 'selected' : ''}>${m.lbl}</option>`).join('');
+
+export const repayMethodLabel = v => ((META.repayMethods || []).find(m => m.v === v) || {}).lbl || '均摊';
 export function optNonFundingAccounts(selectedId) {
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   const used = new Set();

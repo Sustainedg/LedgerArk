@@ -31,8 +31,41 @@ from ....services.plans import (
 )
 
 
+def _fee_label(inst) -> str:
+    """利息/手续费的展示用词：均摊叫手续费（历史语义），贷款类叫利息。"""
+    return "手续费" if (getattr(inst, "repay_method", None) or "flat") == "flat" else "利息"
+
+
+def _create_leg(repos, inst, amount, *, category: str, note: str, tag_ids: list[str],
+                period_index: int | None = None) -> dict:
+    """为计划记一笔支出腿；金额、币种、汇率、回链字段统一在这里整形。"""
+    rate_micro = fx_service.resolve_settlement_rate(repos, inst.currency, dt.date.today())
+    return repos.transactions.create({
+        "date": dt.date.today(),
+        "type": "expense",
+        "account_id": inst.account_id,
+        "to_account_id": None,
+        "amount_minor": to_minor(amount),
+        "to_amount_minor": 0,
+        "currency": inst.currency,
+        "rate_micro": rate_micro,
+        "base_amount_minor": base_minor(to_minor(amount), rate_micro),
+        "category": category,
+        "party_id": inst.party_id,
+        "tag_ids": tag_ids,
+        "note": note,
+        "installment_id": inst.id,
+        "period_index": period_index,
+    })
+
+
 def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> dict:
-    """为指定期数记一笔支出流水。"""
+    """为指定期数记支出流水。
+
+    当计划指定了利息分类（``interest_category``）且当期有利息时，利息拆成
+    **独立一笔**流水挂到利息分类上（如「房贷利息」），本金那笔挂计划分类；
+    未指定利息分类则维持旧行为：本金 + 利息合并为一笔，挂计划分类。
+    """
     inst = require_plan_kind(repos, inst_id, "payment", "记一期")
     account = repos.accounts.get(inst.account_id)
     if account is None:
@@ -45,30 +78,24 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> di
         raise RepositoryError(f"第 {period} 期不存在")
 
     tag_ids = system_tag_ids(repos, inst, "t_inst")
-
     symbol = symbol_of(repos, inst.currency)
-    note = f"{inst.name} 第 {row['index']}/{inst.periods} 期"
-    if row["fee"]:
-        note += f"（含手续费 {symbol}{row['fee']:,.2f}）"
+    fee_label = _fee_label(inst)
+    main_category = inst.category or default_category(repos, "expense")
+    fee_category = (getattr(inst, "interest_category", "") or "").strip()
 
-    rate_micro = fx_service.resolve_settlement_rate(repos, inst.currency, dt.date.today())
-    tx = repos.transactions.create({
-        "date": dt.date.today(),
-        "type": "expense",
-        "account_id": inst.account_id,
-        "to_account_id": None,
-        "amount_minor": to_minor(row["total"]),
-        "to_amount_minor": 0,
-        "currency": inst.currency,
-        "rate_micro": rate_micro,
-        "base_amount_minor": base_minor(to_minor(row["total"]), rate_micro),
-        "category": inst.category or default_category(repos, "expense"),
-        "party_id": inst.party_id,
-        "tag_ids": tag_ids,
-        "note": note,
-        "installment_id": inst.id,
-        "period_index": row["index"],
-    })
+    if row["fee"] and fee_category:
+        note = f"{inst.name} 第 {row['index']}/{inst.periods} 期"
+        tx = _create_leg(repos, inst, row["principal"], category=main_category,
+                         note=note, tag_ids=tag_ids, period_index=row["index"])
+        _create_leg(repos, inst, row["fee"], category=fee_category,
+                    note=f"{note}{fee_label}", tag_ids=tag_ids,
+                    period_index=row["index"])
+    else:
+        note = f"{inst.name} 第 {row['index']}/{inst.periods} 期"
+        if row["fee"]:
+            note += f"（含{fee_label} {symbol}{row['fee']:,.2f}）"
+        tx = _create_leg(repos, inst, row["total"], category=main_category,
+                         note=note, tag_ids=tag_ids, period_index=row["index"])
 
     if inst.paid_periods < row["index"]:
         inst.paid_periods = row["index"]
@@ -84,7 +111,7 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int) -> di
 
 
 def settle_installment(repos: Repositories, inst_id: str) -> dict:
-    """提前结清：把剩余各期一次性记为一笔支出。"""
+    """提前结清：把剩余各期一次性记为支出；利息腿的拆分口径与记一期一致。"""
     inst = require_plan_kind(repos, inst_id, "payment", "提前结清")
     account = repos.accounts.get(inst.account_id)
     if account is None:
@@ -96,26 +123,26 @@ def settle_installment(repos: Repositories, inst_id: str) -> dict:
     if not unpaid:
         raise RepositoryError("该分期已全部结清")
 
-    total = sum((r["total"] for r in unpaid), Decimal("0"))
+    principal_total = sum((r["principal"] for r in unpaid), Decimal("0"))
+    fee_total = sum((r["fee"] for r in unpaid), Decimal("0"))
+    total = principal_total + fee_total
     symbol = symbol_of(repos, inst.currency)
+    fee_label = _fee_label(inst)
+    main_category = inst.category or default_category(repos, "expense")
+    fee_category = (getattr(inst, "interest_category", "") or "").strip()
+    tag_ids = [t.id for t in inst.tags]
 
-    rate_micro = fx_service.resolve_settlement_rate(repos, inst.currency, dt.date.today())
-    tx = repos.transactions.create({
-        "date": dt.date.today(),
-        "type": "expense",
-        "account_id": inst.account_id,
-        "to_account_id": None,
-        "amount_minor": to_minor(total),
-        "to_amount_minor": 0,
-        "currency": inst.currency,
-        "rate_micro": rate_micro,
-        "base_amount_minor": base_minor(to_minor(total), rate_micro),
-        "category": inst.category or default_category(repos, "expense"),
-        "party_id": inst.party_id,
-        "tag_ids": [t.id for t in inst.tags],
-        "note": f"{inst.name} 提前结清（共 {len(unpaid)} 期，{symbol}{total:,.2f}）",
-        "installment_id": inst.id,
-    })
+    if fee_total and fee_category:
+        tx = _create_leg(repos, inst, principal_total, category=main_category,
+                         note=f"{inst.name} 提前结清（共 {len(unpaid)} 期，{symbol}{principal_total:,.2f}）",
+                         tag_ids=tag_ids)
+        _create_leg(repos, inst, fee_total, category=fee_category,
+                    note=f"{inst.name} 提前结清{fee_label}（{symbol}{fee_total:,.2f}）",
+                    tag_ids=tag_ids)
+    else:
+        tx = _create_leg(repos, inst, total, category=main_category,
+                         note=f"{inst.name} 提前结清（共 {len(unpaid)} 期，{symbol}{total:,.2f}）",
+                         tag_ids=tag_ids)
 
     inst.paid_periods = inst.periods
     inst.status = "done"

@@ -34,6 +34,8 @@ from ..domain.plans import (
     schedule,
     summary,
     INTERVAL_LABELS,
+    REPAY_METHODS,
+    FLAT,
     WEEKLY,
     YEARLY,
 )
@@ -261,6 +263,16 @@ def prepare_plan(repos: Repositories, payload: dict,
 
     fee_rate = Decimal(str(payload.get("fee_rate") or 0))
 
+    #: 同时认 snake / camel 两种键：PATCH 的合并基线来自 ``S.installment_out``，
+    #: 那份 dict 里是 camel 键 —— 只认 snake 会让「改备注」这类局部更新把
+    #: 还款方式悄悄重置回 flat。
+    repay_method = (payload.get("repay_method") or payload.get("repayMethod") or FLAT)
+    if repay_method not in REPAY_METHODS:
+        raise RepositoryError(f"未知还款方式：{repay_method}", 400)
+    #: 与 category 同一个坑：宽 32、默认空串（非空但无效的科目 id 会让
+    #: 「or default_category」兜底永远不触发）。
+    interest_category = payload.get("interest_category") or payload.get("interestCategory") or ""
+
     contra_account_id = payload.get("contra_account_id")
     party_id = payload.get("party_id")
 
@@ -278,6 +290,8 @@ def prepare_plan(repos: Repositories, payload: dict,
             raise RepositoryError("折旧计划无手续费", 400)
         if party_id:
             raise RepositoryError("折旧计划无交易对手", 400)
+        if repay_method != FLAT:
+            raise RepositoryError("折旧计划无还款方式", 400)
     else:
         if not is_funding_account(account):
             raise RepositoryError("分期付款的扣款账户必须是资金账户", 400)
@@ -300,6 +314,8 @@ def prepare_plan(repos: Repositories, payload: dict,
         "start_date": start_date,
         "interval": interval,
         "fee_rate_micro": to_micro(fee_rate),
+        "repay_method": repay_method,
+        "interest_category": interest_category if kind == "payment" else "",
         # 🚨 这里是**第三个**「裸短码」残留：写死 ``"other"`` 的后果与
         # ``services.ledger.default_category`` docstring 里那段一模一样 ——
         # 多用户化之后 ``"other"`` 不是任何科目的 id，它还是个**非空字符串**，

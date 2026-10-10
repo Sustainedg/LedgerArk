@@ -18,7 +18,7 @@ from ..modules.investment.domain.returns import DEFAULT_RETURN_METHOD, RETURN_ME
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
 from ..modules.personal.domain import catalog as personal_catalog
-from ..domain.plans import INTERVAL_LABELS
+from ..domain.plans import INTERVAL_LABELS, REPAY_METHODS
 from ..repositories.repos import Repositories
 from ..services import fx as fx_service
 from ..services.state import STATE_VERSION
@@ -71,6 +71,9 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         "wallpaperPresets": personal_catalog.WALLPAPER_PRESETS,
         "installmentIntervals": personal_catalog.INSTALLMENT_INTERVALS,
         "intervalLabels": INTERVAL_LABELS,
+        #: 分期还款方式目录（均摊 / 等额本息 / 等额本金 / 先息后本），
+        #: 表单下拉与视图标签的唯一真相源在 ``domain.plans.REPAY_METHODS``。
+        "repayMethods": [{"v": key, "lbl": lbl} for key, lbl in REPAY_METHODS.items()],
         "reconciliationStatuses": personal_catalog.RECON_STATUSES,
         #: 持仓成本结转方法（注册表在 ``domain.cost_basis.METHODS``）——
         #: 前端设置页照它渲染下拉，因此新增一种方法只需改领域层一处

@@ -746,7 +746,14 @@ class Installment(TimestampMixin, Base):
     #: monthly | biweekly | quarterly
     interval: Mapped[str] = mapped_column(String(12), nullable=False, default="monthly")
     #: 手续费率，缩放 1e6
+    #: flat（均摊）语义下是「全程总费率」；贷款类还款方式下是「年利率」。
     fee_rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 还款方式：flat 均摊 | equal_payment 等额本息 | equal_principal 等额本金
+    #: | interest_first 先息后本。老库默认 flat，行为与升级前完全一致。
+    repay_method: Mapped[str] = mapped_column(String(16), nullable=False, default="flat")
+    #: 利息记账分类（科目 id）。为空时利息并入 ``category`` 记在同一笔流水；
+    #: 非空且当期有利息时，利息拆成独立流水挂这个分类（如「房贷利息」）。
+    interest_category: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     # 🚨 分类列必须与 ``Account.id`` 等宽（32）。「分类 = 账户」之后这里存的就是
     # 账户主键，而多用户版把主键加域成 ``<base>__u_<uid>``（``exp_food_lunch`` →
     # 29 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__u_x`

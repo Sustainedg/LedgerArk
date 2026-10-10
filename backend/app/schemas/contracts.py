@@ -65,6 +65,8 @@ Interval = Literal["monthly", "biweekly", "quarterly", "weekly", "yearly"]
 ReconStatus = Literal["balanced", "diff", "adjusted"]
 InstStatus = Literal["active", "done"]
 InstallmentKind = Literal["payment", "depreciation"]
+#: 还款方式（与 ``domain.plans.REPAY_METHODS`` 一一对应）
+RepayMethod = Literal["flat", "equal_payment", "equal_principal", "interest_first"]
 RecurringTxType = Literal["expense", "income", "transfer"]
 RecurringStatus = Literal["active", "paused", "done"]
 Theme = Literal["light", "dark"]
@@ -416,7 +418,12 @@ class InstallmentIn(CamelModel):
     start_date: dt.date = Field(default_factory=dt.date.today)
     interval: Interval = "monthly"
     #: 手续费率，小数形式：0.015 表示 1.5%（沿用迁移前前端语义）
+    #: flat（均摊）下是全程总费率；等额本息/等额本金/先息后本下是**年利率**。
     fee_rate: Decimal = Decimal("0")
+    #: 还款方式，默认均摊（历史行为）
+    repay_method: RepayMethod = "flat"
+    #: 利息分类（科目 id）。为空时利息并入 ``category`` 同一笔记账。
+    interest_category: str = Field(default="", max_length=32)
     #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
     #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
     #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
@@ -457,6 +464,8 @@ class InstallmentPatch(PatchModel):
     start_date: dt.date | None = None
     interval: Interval | None = None
     fee_rate: Decimal | None = None
+    repay_method: RepayMethod | None = None
+    interest_category: str | None = Field(default=None, max_length=32)
     category: str | None = Field(default=None, max_length=32)
     tag_ids: list[str] | None = None
     note: str | None = None

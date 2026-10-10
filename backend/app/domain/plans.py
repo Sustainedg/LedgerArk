@@ -34,6 +34,35 @@ INTERVAL_LABELS = {
     YEARLY: "按年",
 }
 
+# ------------------------------------------------------------------
+# 还款方式（房贷等带利息的分期在此分派算式）
+# ------------------------------------------------------------------
+#: 均摊（历史语义）：本金均摊，费率按「全程总费率」一次算总手续费再均摊。
+FLAT = "flat"
+#: 等额本息：每期还款额固定，利息按剩余本金计，前期利息多、本金少。
+EQUAL_PAYMENT = "equal_payment"
+#: 等额本金：每期本金固定，利息按剩余本金计，月供逐期递减。
+EQUAL_PRINCIPAL = "equal_principal"
+#: 先息后本：前期只还利息，末期一次性还本 + 末期利息。
+INTEREST_FIRST = "interest_first"
+
+#: 还款方式目录（meta 下发 + prepare_plan 校验的唯一真相源）。
+REPAY_METHODS: dict[str, str] = {
+    FLAT: "均摊",
+    EQUAL_PAYMENT: "等额本息",
+    EQUAL_PRINCIPAL: "等额本金",
+    INTEREST_FIRST: "先息后本",
+}
+
+#: 每种周期一年含多少期 —— 贷款类方式把「年利率」拆成期利率用。
+_PERIODS_PER_YEAR = {
+    MONTHLY: 12,
+    BIWEEKLY: 26,
+    WEEKLY: 52,
+    QUARTERLY: 4,
+    YEARLY: 1,
+}
+
 
 def _add_periods(start: dt.date, periods: int, mode: str) -> dt.date:
     """从起始日推进 ``periods`` 期后的日期（与原 ``addPeriods`` 语义一致）。"""
@@ -68,36 +97,97 @@ def calculate_next_date(ctx: ScheduleContext) -> dt.date:
     return _add_periods(ctx.next_date, 1, ctx.cycle)
 
 
+def _row(index: int, principal: Decimal, fee: Decimal, due_date: dt.date, paid: bool) -> dict:
+    return {
+        "index": index,
+        "principal": principal,
+        "fee": fee,
+        "total": round2(principal + fee),
+        "dueDate": due_date,
+        "paid": paid,
+    }
+
+
 def schedule(plan) -> list[dict]:
     """产出完整还款 / 计提计划表。
 
     :returns: ``[{index, principal, fee, total, dueDate, paid}, ...]``
+
+    按 ``repay_method`` 分派算式：
+
+    * ``flat``（均摊，历史默认）：本金均摊；``fee_rate`` 是**全程总费率**，
+      总手续费一次算出再均摊到各期。
+    * ``equal_payment``（等额本息）：每期还款额 ``A = P·r(1+r)^n / ((1+r)^n - 1)``；
+      ``fee_rate`` 是**年利率**，按周期拆成期利率 ``r``，利息按剩余本金逐期计。
+    * ``equal_principal``（等额本金）：每期本金固定，利息按剩余本金逐期计，
+      月供逐期递减。
+    * ``interest_first``（先息后本）：前 ``n-1`` 期只还利息，末期一次还本 + 末期利息。
     """
     n = max(1, int(plan.periods or 1))
     total = from_minor(plan.total_amount_minor)
-    fee_rate = from_micro(plan.fee_rate_micro)
+    rate = from_micro(plan.fee_rate_micro)
     paid_periods = int(plan.paid_periods or 0)
+    method = getattr(plan, "repay_method", None) or FLAT
 
-    per_principal = round2(total / n)
-    fee_total = round2(total * fee_rate)
-    per_fee = round2(fee_total / n)
+    def due(i: int) -> dt.date:
+        return _add_periods(plan.start_date, i, plan.interval)
 
-    rows: list[dict] = []
-    for i in range(1, n + 1):
-        is_last = i == n
-        principal = (
-            round2(total - per_principal * (n - 1)) if is_last else per_principal
-        )
-        fee = round2(fee_total - per_fee * (n - 1)) if is_last else per_fee
-        rows.append({
-            "index": i,
-            "principal": principal,
-            "fee": fee,
-            "total": round2(principal + fee),
-            "dueDate": _add_periods(plan.start_date, i, plan.interval),
-            "paid": i <= paid_periods,
-        })
-    return rows
+    if method == FLAT:
+        per_principal = round2(total / n)
+        fee_total = round2(total * rate)
+        per_fee = round2(fee_total / n)
+        return [
+            _row(
+                i,
+                round2(total - per_principal * (n - 1)) if i == n else per_principal,
+                round2(fee_total - per_fee * (n - 1)) if i == n else per_fee,
+                due(i),
+                i <= paid_periods,
+            )
+            for i in range(1, n + 1)
+        ]
+
+    #: 贷款类方式：年利率 → 期利率（月供按 r/12，季度按 r/4，以此类推）
+    r = rate / _PERIODS_PER_YEAR.get(plan.interval, 12)
+
+    if method == EQUAL_PRINCIPAL:
+        per = round2(total / n)
+        return [
+            _row(
+                i,
+                round2(total - per * (n - 1)) if i == n else per,
+                round2(round2(total - per * (i - 1)) * r),
+                due(i),
+                i <= paid_periods,
+            )
+            for i in range(1, n + 1)
+        ]
+
+    if method == EQUAL_PAYMENT:
+        if r == 0:
+            payment = round2(total / n)
+        else:
+            growth = (Decimal(1) + r) ** n
+            payment = round2(total * r * growth / (growth - Decimal(1)))
+        rows: list[dict] = []
+        remain = total
+        for i in range(1, n + 1):
+            if i == n:
+                principal = round2(remain)
+                fee = round2(payment - principal)
+            else:
+                fee = round2(remain * r)
+                principal = round2(payment - fee)
+                remain = round2(remain - principal)
+            rows.append(_row(i, principal, fee, due(i), i <= paid_periods))
+        return rows
+
+    # INTEREST_FIRST：前期只还息，末期一次还本
+    fee = round2(total * r)
+    return [
+        _row(i, total if i == n else Decimal("0"), fee, due(i), i <= paid_periods)
+        for i in range(1, n + 1)
+    ]
 
 
 def summary(plan) -> dict:
@@ -109,7 +199,11 @@ def summary(plan) -> dict:
     fee_rate = from_micro(plan.fee_rate_micro)
 
     paid_sum = sum((r["total"] for r in rows if r["paid"]), Decimal("0"))
-    grand_total = round2(total + round2(total * fee_rate))
+    #: 利息总额一律从排期表回算（而非 total*rate）—— 贷款类方式的利息
+    #: 是逐期按剩余本金计的，只有排期表自己知道准确值；flat 的各期 fee
+    #: 之和也恰好等于 round2(total*rate)，两种口径因此不会漂。
+    fee_total = sum((r["fee"] for r in rows), Decimal("0"))
+    grand_total = round2(total + fee_total)
     remain = round2(grand_total - paid_sum)
     next_row = next((r for r in rows if not r["paid"]), None)
 
@@ -117,9 +211,11 @@ def summary(plan) -> dict:
         "rows": rows,
         "periods": periods,
         "paidPeriods": paid_periods,
+        "repayMethod": getattr(plan, "repay_method", None) or FLAT,
         "totalAmount": total,
         "feeRate": fee_rate,
         "feeRatePercent": round2(fee_rate * 100),
+        "interestTotal": round2(fee_total),
         "grandTotal": grand_total,
         "paidSum": round2(paid_sum),
         "remainSum": remain,

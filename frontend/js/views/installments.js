@@ -8,6 +8,14 @@ import { $, escapeHtml, num } from '../core/dom.js';
 import { fmtDate, fmtMoney } from '../core/format.js';
 import { INSTS, META, accById, partyById } from '../core/store.js';
 import { openModal } from '../core/modal.js';
+import { repayMethodLabel } from '../ui/form-controls.js';
+
+/** flat（均摊）的费率是「全程总费率」；贷款类方式的费率是「年利率」。 */
+const rateLabel = inst => {
+  if (!inst.feeRate) return '';
+  const isLoan = (inst.repayMethod || 'flat') !== 'flat';
+  return (isLoan ? '年利率 ' : '费率 ') + (inst.feeRate * 100).toFixed(2) + '%';
+};
 
 /* ============================================================
  * 十二、视图：分期（还款计划由后端推算）
@@ -43,8 +51,9 @@ export function instRowHTML(inst) {
     party ? escapeHtml(party.name) : '',
     acc ? escapeHtml(acc.name) : '',
     inst.currency,
+    repayMethodLabel(inst.repayMethod),
     label,
-    inst.feeRate ? '费率 ' + (inst.feeRate * 100).toFixed(2) + '%' : '',
+    rateLabel(inst),
   ].filter(Boolean).join(' · ');
 
   return `<div class="inst-row" data-inst-open="${inst.id}">
@@ -79,10 +88,12 @@ export function instDetailHTML(inst) {
   const pct = num(info.percent);
   const label = META.intervalLabels[inst.interval] || inst.interval;
   const isActive = inst.status === 'active';
+  const isLoan = (inst.repayMethod || 'flat') !== 'flat';
+  const feeWord = isLoan ? '息' : '费';
 
   return `
     <div class="between" style="margin-bottom:10px">
-      <div class="muted small">${party ? escapeHtml(party.name) + ' · ' : ''}${acc ? escapeHtml(acc.name) + ' · ' : ''}${inst.currency} · ${label}${inst.feeRate ? ' · 手续费率 ' + (inst.feeRate * 100).toFixed(2) + '%' : ''}</div>
+      <div class="muted small">${party ? escapeHtml(party.name) + ' · ' : ''}${acc ? escapeHtml(acc.name) + ' · ' : ''}${inst.currency} · ${repayMethodLabel(inst.repayMethod)} · ${label}${rateLabel(inst) ? ' · ' + rateLabel(inst) : ''}</div>
       ${isActive ? '<span class="badge info">进行中</span>' : '<span class="badge success">已结清</span>'}
     </div>
 
@@ -93,7 +104,11 @@ export function instDetailHTML(inst) {
     </div>
 
     <div class="progress"><span style="width:${pct}%"></span></div>
-    <div class="between" style="margin-top:6px;margin-bottom:14px"><span class="muted small">进度 ${pct}%</span><span class="muted small">每期约 ${fmtMoney(info.perPeriod || 0, inst.currency)}</span></div>
+    <div class="between" style="margin-top:6px;margin-bottom:14px">
+      <span class="muted small">进度 ${pct}%</span>
+      ${num(info.interestTotal) ? `<span class="muted small">${isLoan ? '利息' : '手续费'}合计 ${fmtMoney(info.interestTotal, inst.currency)}</span>` : ''}
+      <span class="muted small">${isLoan ? '首期' : '每期'}约 ${fmtMoney(info.perPeriod || 0, inst.currency)}</span>
+    </div>
 
     <div class="muted small" style="font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px">还款计划</div>
     <div class="schedule">
@@ -102,7 +117,7 @@ export function instDetailHTML(inst) {
           <div class="idx">${r.index}</div>
           <div>
             <div style="font-weight:600">${fmtMoney(r.total, inst.currency)}</div>
-            <div class="due">本金 ${fmtMoney(r.principal, inst.currency)}${r.fee ? ` · 费 ${fmtMoney(r.fee, inst.currency)}` : ''}</div>
+            <div class="due">本金 ${fmtMoney(r.principal, inst.currency)}${r.fee ? ` · ${feeWord} ${fmtMoney(r.fee, inst.currency)}` : ''}</div>
           </div>
           <div class="due">到期 ${fmtDate(r.dueDate)}</div>
           <div>${r.paid ? '<span class="badge success">已付</span>' : '<span class="badge warn">待付</span>'}</div>
