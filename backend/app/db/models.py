@@ -111,12 +111,13 @@ recurring_tags = Table(
     ),
 )
 
-#: 电子衣柜：衣物 ↔ 衣柜标签（秋装 / 冬装 / 夏装 …）。
+#: 电子衣柜：衣物 ↔ 季节（春 / 夏 / 秋 / 冬，多选）。
 #:
-#: ⚠️ 引用的是 ``wardrobe_tags`` 而**不是**核心 ``tags`` —— 衣柜标签与记账
-#: 「标签」是两套互不相干的目录，混用一张表就等于把衣柜数据并进了账务口径。
-wardrobe_item_tags = Table(
-    "wardrobe_item_tags",
+#: 🚨 多值关系用关联表，**不存 JSON 数组**（核心层硬约束）。``season`` 不是外键
+#: 而是固定四值枚举（白名单在 ``modules/wardrobe/domain/catalog.py``）——
+#: 季节是常量不是目录，开一张 ``wardrobe_seasons`` 表反而是过度设计。
+wardrobe_item_seasons = Table(
+    "wardrobe_item_seasons",
     Base.metadata,
     Column(
         "wardrobe_id",
@@ -124,12 +125,35 @@ wardrobe_item_tags = Table(
         ForeignKey("wardrobe_items.id", ondelete="CASCADE"),
         primary_key=True,
     ),
+    Column("season", String(8), primary_key=True),
+)
+
+
+#: 搭配 ↔ 配饰（一套搭配挂 0~N 件配饰，一件配饰也能进多套搭配）。
+#:
+#: 三个固定位置（上衣 / 下衣 / 鞋子）是 ``wardrobe_outfits`` 上的三列单值外键，
+#: 配饰不占位、数量不定，所以走关联表 —— 与 ``wardrobe_item_seasons`` 同一形状。
+#: ``sort`` 记录挂入顺序（前端右侧配饰列按它排）。
+#:
+#: ⚠️ 两个 FK 都标了 ``ondelete="CASCADE"`` 但 **SQLite 默认不开外键**，
+#: 级联不可依赖 —— 删衣物 / 删搭配时服务层必须显式清理（与三件套位置
+#: ``detach_from_outfits`` 同一条纪律）。
+wardrobe_outfit_accessories = Table(
+    "wardrobe_outfit_accessories",
+    Base.metadata,
     Column(
-        "tag_id",
+        "outfit_id",
         String(32),
-        ForeignKey("wardrobe_tags.id", ondelete="CASCADE"),
+        ForeignKey("wardrobe_outfits.id", ondelete="CASCADE"),
         primary_key=True,
     ),
+    Column(
+        "wardrobe_id",
+        String(32),
+        ForeignKey("wardrobe_items.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("sort", Integer, nullable=False, default=0),
 )
 
 
@@ -1294,40 +1318,42 @@ class Attachment(TimestampMixin, Base):
 #: 它保留 ``user_id`` / ``ledger_id`` 两列**只为复用 ``BaseRepository.scope()``
 #: 那套行级隔离**（多用户下各看各的衣柜），并不代表衣柜挂在某个账本的账务口径下。
 #: ``ledger_id`` 允许为 NULL（老库 / 未迁移用户），此时回退按 ``user_id`` 隔离。
-class WardrobeTag(TimestampMixin, Base):
-    """衣柜标签（秋装 / 冬装 / 夏装 …；用户可自建）。
+class WardrobeType(TimestampMixin, Base):
+    """衣柜类型目录（T恤 / 衬衫 / 运动鞋 / 项链 …，**用户可自建**）。
 
-    **与核心 ``tags`` 表无关** —— 那是记账流水 / 交易对象用的标签目录，
-    这里的是衣柜自己的季节 / 场合分类。两张表、两套 CRUD，互不引用。
+    类型挂在**槽位**（``slot``）下：上装下的 T恤 / 衬衫、鞋子下的运动鞋 / 皮鞋、
+    配饰下的项链 / 手表……同一用户、同一槽位内重名 400（类型靠名字辨认）。
 
-    删除是**硬删**（与核心 ``Tag`` 一致）：标签不是一个可恢复的实体，
-    留一行隐形记录只会让标签选择器多出一个已删的项。删标签时服务层会
-    显式清掉 ``wardrobe_item_tags`` 里的关联行（关联表不依赖数据库级联）。
+    **硬删**（与核心 ``Tag`` 一致）：类型不是可恢复实体，删前由服务层校验
+    「有没有衣物在用」，在用 ⇒ 400，不会留下悬空 ``type_id``。
     """
 
-    __tablename__ = "wardrobe_tags"
+    __tablename__ = "wardrobe_types"
 
-    id: Mapped[str] = StrId("wt_")
+    id: Mapped[str] = StrId("wty_")
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: 标签色（展示用，前端渲染成一枚小圆点 / 徽章）
-    color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
-    #: 排序权重（小的在前）；默认季节标签按 夏 → 秋 → 冬 排
+    #: 槽位：top=上装 | bottom=下装 | shoes=鞋子 | accessory=配饰（白名单在模块 domain 层）
+    slot: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    #: 排序权重（小的在前）
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        Index("ix_wardrobe_types_user_slot", "user_id", "slot"),
+    )
 
 
 class WardrobeItem(TimestampMixin, Base):
-    """一件衣物（衣服 / 裤子 / 鞋子）。
+    """一件衣物 = 相册里的一张照片卡片。
 
-    类别只用 ``category`` 一列（``clothes`` / ``pants`` / ``shoes``），
-    取值白名单在 ``modules/wardrobe/domain/catalog.py`` —— 与核心层
-    「类型不做枚举强校验、业务类型硬编码在模块里」是同一条设计（见
-    ``docs/架构/模块化架构.md`` §四）。
+    「电子衣柜是相册」：用户在某个槽位（上装 / 下装 / 鞋子 / 配饰）上传一张照片、
+    填几个字段，就得到一张卡片 —— **照片跟着卡片走**（走既有附件机制，
+    ``ref_type="wardrobe"``），字段（类型 / 材质 / 季节 / 存储位置 / 备注）跟着
+    照片走、存在本表。
 
-    图片不进本表：衣物照片走**既有附件机制**（``ref_type="wardrobe"``），
-    由 ``services/attachments.py`` 按 ``storage.engine`` 落到云存储默认路径下的
-    ``电子衣柜/`` 子目录（映射见 ``services/storage_providers.REF_TYPE_FOLDERS``）。
+    类型用 ``type_id`` 单值外键指回 ``wardrobe_types``；季节是**多选**，
+    走 ``wardrobe_item_seasons`` 关联表。
     """
 
     __tablename__ = "wardrobe_items"
@@ -1336,20 +1362,25 @@ class WardrobeItem(TimestampMixin, Base):
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
-    # ── 基本属性 ──
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    #: clothes=衣服 | pants=裤子 | shoes=鞋子（白名单在模块 domain 层）
-    category: Mapped[str] = mapped_column(String(16), nullable=False, default="clothes", index=True)
-    color: Mapped[str] = mapped_column(String(32), nullable=False, default="")
-    brand: Mapped[str] = mapped_column(String(64), nullable=False, default="")
-    size: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    # ── 归类 ──
+    #: top=上装 | bottom=下装 | shoes=鞋子 | accessory=配饰（白名单在模块 domain 层）。
+    #: 服装 = 上装 + 下装 两个槽位；鞋子 / 配饰各自一个槽位。
+    slot: Mapped[str] = mapped_column(String(16), nullable=False, default="top", index=True)
+    #: 类型（T恤 / 衬衫 / 运动鞋 …）—— ``wardrobe_types.id``。可空：
+    #: 类型目录是用户自建的，允许先传照片后补类型。
+    type_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("wardrobe_types.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+
+    # ── 字段（跟随照片） ──
+    #: 名称（可空 —— 相册卡片可以只有照片 + 类型）
+    name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    #: 材质（纯棉 / 羊毛 / 头层牛皮 …，纯文本）
+    material: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    #: 存储位置（哪个衣柜 / 哪个抽屉 / 哪个防尘袋，纯文本）
+    storage_location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     #: in_use=在穿 | idle=闲置 | retired=已淘汰
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="in_use", index=True)
-    #: 入手日期（可空）
-    acquired_at: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
-    #: 入手价（最小单位整数）。**纯衣柜属性，不生成任何流水、不进账本口径** ——
-    #: 想把它记成一笔支出，用户得自己去流水页记，两件事不联动。
-    price_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
     # ── 软删除 ──
@@ -1358,12 +1389,47 @@ class WardrobeItem(TimestampMixin, Base):
         DateTime, nullable=True, index=True
     )
 
-    tags: Mapped[list[WardrobeTag]] = relationship(
-        secondary=wardrobe_item_tags, lazy="selectin"
+    __table_args__ = (
+        Index("ix_wardrobe_items_user_slot", "user_id", "slot"),
     )
 
-    __table_args__ = (
-        Index("ix_wardrobe_items_user_category", "user_id", "category"),
+
+class WardrobeOutfit(TimestampMixin, Base):
+    """一套搭配 = 上衣 + 下衣 + 鞋子 + 外套 的**固定四位置**。
+
+    四个位置各存一个 ``wardrobe_items.id``（可空 —— 允许先建半套再补）。
+    删衣物时服务层会把它在各套搭配里的位置摘掉（置 NULL），不会留下
+    指向已删衣物的悬空引用。
+    """
+
+    __tablename__ = "wardrobe_outfits"
+
+    id: Mapped[str] = StrId("wo_")
+    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    #: 上衣（必须是 slot=top 的衣物，服务层校验）
+    top_item_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("wardrobe_items.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+    #: 下衣（必须是 slot=bottom）
+    bottom_item_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("wardrobe_items.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+    #: 鞋子（必须是 slot=shoes）
+    shoes_item_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("wardrobe_items.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+    #: 外套（必须是 slot=coat；2026-10-11 网格陈列法：搭配页右侧一格）
+    coat_item_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("wardrobe_items.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    #: NULL = 正常；非 NULL = 已删除（与衣物同一模式）。
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
     )
 
 

@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **28 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **29 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -60,12 +60,13 @@
 | `NotificationRepository` | `notifications` | 站内信：`unread_count()`（未读数，侧栏红点用）。⚠️ 与 `Todo` 是 `ondelete="CASCADE"` 外键，任务删了通知跟着走 |
 | `TodoRuleRepository` | `todo_rules` | 待办规则：`enabled_rules()`（`enabled=True`，按创建时间排序 —— 扫描时的遍历顺序） |
 | `AttachmentRepository` | `attachments` | 附件元数据：`scope()` **默认追加 `deleted_at IS NULL`**（软删除，与 `TransactionRepository` 同一模式）+ `list_by_ref(ref_type, ref_id)`（按业务实体查，自动叠加软删除与 `user_id` 作用域）。⚠️ `(ref_type, ref_id)` 是**多态关联、不建外键**，这里不做存在性校验 —— 那是服务层按 `ref_type` 分派到对应仓储的事。**内容去重与相册**：`find_by_sha256()`（按内容哈希查旧文件，秒传 / 复用判定用）、`get_in_ref()`（取单条并校验归属）、`album_counts()`（按相册聚合计数）、`detach_album()`（删相册前把组内附件的 `album_id` 批量置回 NULL） |
-| `WardrobeItemRepository` | `wardrobe_items` | 衣物：**覆写 `get()`** —— 软删除与作用域隔离必须在这一层一起管，否则 `get_or_404()` / `update()` / `delete()` 全走基类 `get()` 会**绕开 `scope()`**，读到已软删的行或别人的行（实测踩过）。另加 `tag_counts()`（每个季节标签挂了多少件，经 `self.scope()` 数）、`by_ids()`、`detach_tag(tag_id)`（删标签时把引用摘掉，**不删衣物**）| 
-| `WardrobeTagRepository` | `wardrobe_tags` | 季节标签（秋装 / 冬装 / 夏装）：`by_ids()`（批量取，经 `list()` 走 `scope()`）、`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）| 
+| `WardrobeItemRepository` | `wardrobe_items` | 衣物（相册卡片）：**覆写 `get()`** —— 软删除与作用域隔离必须在这一层一起管，否则 `get_or_404()` / `update()` / `delete()` 全走基类 `get()` 会**绕开 `scope()`**，读到已软删的行或别人的行（实测踩过）。另加 `by_ids()`、`seasons_for(ids)`（批量读季节多选，避免序列化 N+1）、`type_usage_counts()`（每个类型挂了多少件，经 `self.scope()` 数 —— 类型列表的 `usageCount` 与删类型前的引用校验都吃它）、`detach_from_outfits(item_id)`（删衣物时把搭配四个位置（含外套）置 NULL，SQLite 不开外键级联必须显式清理）| 
+| `WardrobeTypeRepository` | `wardrobe_types` | 衣柜类型目录（**硬删**，在用 ⇒ 400 由服务层判）：`by_ids()`（批量取，经 `list()` 走 `scope()` —— 衣物挂类型时挡越权 id）、`name_exists(name, slot, exclude_id=)`（**同槽位**重名判据，服务层抛 `RepositoryError` ⇒ 400）| 
+| `WardrobeOutfitRepository` | `wardrobe_outfits` | 搭配（四位置含外套 + 配饰 0~N）：**覆写 `get()`** —— 理由与 `WardrobeItemRepository` 逐字相同（软删除 + 作用域隔离）；`by_ids()`、`accessory_ids(outfit_ids)`（批量读配饰，按 `sort` 升序）、`set_accessories(outfit_id, ids)`（整体替换，先清后插，重复 id 去重） | 
 | `LedgerRepository` | `ledgers` | 账本（**多账本体系的隔离边界载体**）。⚠️ **本类与本层其余所有仓储都不同**：`user_scoped = False` 且 `ledger_scoped = False` —— 账本表**就是**隔离边界本身，不能按 `ledger_id` / `user_id` 过滤自己，查询一律由调用方**手动传 `filters`**。两个专用方法：`list_for_user(user_id)`（**拥有的 ∪ 被分享的**，两份 `select` 用 `.union()` 合并 —— 这是「我能打开哪些账本」的唯一判据）、`list_owned(user_id)`（只算 owner，不含被分享的，「我能创建/归档的」用这个） |
 | `LedgerMemberRepository` | `ledger_members` | 账本成员（把账本分享给别人的授权行，`user_id` + `ledger_id` + `role`）。同样 `user_scoped = False` / `ledger_scoped = False` —— 它是**跨越边界的表**，按任一边过滤都会漏掉「别人分享给我的」那半条数据 | 
 | `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_tags` 多值标签是两种形状；`category_counts()` 按分类聚合条目数（设置页分类列表的计数列）。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
-| `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTagRepository` 同一形状 | 
+| `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTypeRepository.name_exists(name, slot, exclude_id=)`（同槽位判重）同一形状 | 
 | `AssetAlbumRepository` | `asset_albums` | 资产附件分组（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，同名冲突只在**同一资产内**判定（「自住房」和「车」都可以有「合同」）。**硬删**，删前由服务层把附件 `album_id` 置空回落未分类 |
 | `AssetTxLinkRepository` | `asset_tx_links` | 资产 ↔ 流水关联（**资产管理模块**）：表里**只有两个 id**，不存流水字段。`list_by_assets()` 一次查询返回 `{asset_id: [...]}`（列表页用，避免 N+1）；`exclude_for_asset()` 带上 `asset_id` 一起过滤，防止端点动到别的资产的关联。🔄 解除关联是**打 `excluded` 标记（软删，2026-10-09 起，原硬删版 `delete_for_asset()` 已移除）**而不是删行：关联规则会自动补关联，墓碑行同时挡住「规则把用户解除过的流水加回来」与唯一索引重复插入。配套：`tx_ids_for_asset()`（该资产已有记录的全部流水 id，**含墓碑行**，规则应用时判「这笔要不要插」）、`revive_for_asset()`（用户重新手动关联同一笔时把墓碑行复活） |
 | `AssetLinkRuleRepository` | `asset_link_rules` | 流水关联规则（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，`list_by_asset()` 一次取全（启用的与停用的都要——界面要能看见并改回来） |

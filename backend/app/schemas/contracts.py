@@ -1087,55 +1087,84 @@ class LedgerMemberPatch(CamelModel):
 
 
 # ==================================================================
-# 电子衣柜（wardrobe 模块）
+# 电子衣柜（wardrobe 模块）—— 相册模型
 # ==================================================================
-#: 衣物类别 —— 必须与 ``modules/wardrobe/domain/catalog.py::WARDROBE_CATEGORIES``
+#: 衣物槽位 —— 必须与 ``modules/wardrobe/domain/catalog.py::WARDROBE_SLOTS``
 #: 对齐。这里**保留 Literal**（与 ``InstrumentKindCode`` 的松绑取舍相反）：
-#: 「衣服 / 裤子 / 鞋子」是模块定义的固定三分类，不是用户可以增删的目录项。
-WardrobeCategory = Literal["clothes", "pants", "shoes"]
+#: 「上装 / 下装 / 外套 / 鞋子 / 配饰」是模块定义的固定五槽位，不是用户可以增删的
+#: 目录项（用户自建的是槽位下的**类型**，如 T恤 / 衬衫 / 风衣 / 运动鞋）。
+WardrobeSlot = Literal["top", "bottom", "coat", "shoes", "accessory"]
+#: 季节（多选枚举，白名单在模块 domain 层）。
+WardrobeSeason = Literal["spring", "summer", "autumn", "winter"]
 #: 衣物状态：在穿 / 闲置 / 已淘汰。
 WardrobeStatus = Literal["in_use", "idle", "retired"]
 
 
-class WardrobeItemIn(CamelModel):
-    name: str = Field(min_length=1, max_length=120)
-    category: WardrobeCategory = "clothes"
-    color: str = Field(default="", max_length=32)
-    brand: str = Field(default="", max_length=64)
-    size: str = Field(default="", max_length=32)
-    status: WardrobeStatus = "in_use"
-    acquired_at: dt.date | None = None
-    #: 入手价（元）。**纯衣柜属性，不入账** —— 服务层转成最小单位整数存
-    #: ``price_minor``，但**不生成任何流水、不进账面口径**（与账本数据解耦）。
-    price: Decimal | None = None
-    note: str = Field(default="", max_length=2000)
-    #: 关联的**衣柜标签** id（``wardrobe_tags.id``），不是记账用标签。
-    tag_ids: list[str] = Field(default_factory=list)
-
-
-class WardrobeItemPatch(PatchModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    category: WardrobeCategory | None = None
-    color: str | None = Field(default=None, max_length=32)
-    brand: str | None = Field(default=None, max_length=64)
-    size: str | None = Field(default=None, max_length=32)
-    status: WardrobeStatus | None = None
-    acquired_at: dt.date | None = None
-    price: Decimal | None = None
-    note: str | None = Field(default=None, max_length=2000)
-    tag_ids: list[str] | None = None
-
-
-class WardrobeTagIn(CamelModel):
+class WardrobeTypeIn(CamelModel):
+    """衣柜类型（T恤 / 衬衫 / 运动鞋 …）—— 用户可自建，同用户同槽位重名 400。"""
     name: str = Field(min_length=1, max_length=32)
-    color: HexColor = "#737b95"
+    slot: WardrobeSlot
     sort: int = 0
 
 
-class WardrobeTagPatch(PatchModel):
+class WardrobeTypePatch(PatchModel):
     name: str | None = Field(default=None, min_length=1, max_length=32)
-    color: HexColor | None = None
+    slot: WardrobeSlot | None = None
     sort: int | None = None
+
+
+class WardrobeItemIn(CamelModel):
+    """一张相册卡片：照片走附件机制（refType=wardrobe），字段跟随照片。"""
+    slot: WardrobeSlot = "top"
+    #: 类型（``wardrobe_types.id``）—— 可空，允许先传照片后补类型；
+    #: 传入时校验类型存在且槽位一致。
+    type_id: str | None = None
+    #: 名称可空 —— 相册卡片可以只有照片 + 类型。
+    name: str = Field(default="", max_length=120)
+    material: str = Field(default="", max_length=64)
+    #: 季节（多选，spring / summer / autumn / winter）
+    seasons: list[WardrobeSeason] = Field(default_factory=list)
+    storage_location: str = Field(default="", max_length=120)
+    status: WardrobeStatus = "in_use"
+    note: str = Field(default="", max_length=2000)
+
+
+class WardrobeItemPatch(PatchModel):
+    slot: WardrobeSlot | None = None
+    type_id: str | None = None
+    name: str | None = Field(default=None, max_length=120)
+    material: str | None = Field(default=None, max_length=64)
+    seasons: list[WardrobeSeason] | None = None
+    storage_location: str | None = Field(default=None, max_length=120)
+    status: WardrobeStatus | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class WardrobeOutfitIn(CamelModel):
+    """一套搭配：上衣 + 下衣 + 鞋子 + 外套 固定四位置（每个位置可空，允许先建半套）。
+
+    ``accessory_item_ids`` 是**可选配饰**（0~N 件，挂进搭配页右下角配饰格）——
+    每件必须是 slot=accessory 的衣物（服务层校验），同一件配饰可以进多套搭配。
+    """
+    name: str = Field(min_length=1, max_length=120)
+    top_item_id: str | None = None
+    bottom_item_id: str | None = None
+    shoes_item_id: str | None = None
+    #: 外套（必须是 slot=coat 的衣物；2026-10-11 网格陈列法：右侧一格）
+    coat_item_id: str | None = None
+    accessory_item_ids: list[str] = Field(default_factory=list)
+    note: str = Field(default="", max_length=2000)
+
+
+class WardrobeOutfitPatch(PatchModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    top_item_id: str | None = None
+    bottom_item_id: str | None = None
+    shoes_item_id: str | None = None
+    coat_item_id: str | None = None
+    #: PATCH 语义：**显式提交**才动配饰 —— 提交空列表 = 清空配饰，不提交 = 保持不变
+    accessory_item_ids: list[str] | None = None
+    note: str | None = Field(default=None, max_length=2000)
 
 
 # ==================================================================

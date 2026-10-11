@@ -1,6 +1,9 @@
 # 电子衣柜模块 · modules/wardrobe
 
-衣物（衣服 / 裤子 / 鞋子）的归档与季节标签管理：**唯一一个与账务口径完全无关**的功能模块。
+**相册式**衣物归档 + 搭配管理：**唯一一个与账务口径完全无关**的功能模块。
+2026-10-10 相册化重构（2026-10-11 网格陈列法追加外套槽位）：一张照片 = 一件衣物，
+槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），类型挂槽位下（用户自建），
+搭配 = 上装 + 下装 + 鞋子 + 外套 固定四位置 + 可选配饰（0~N，陈列框右下角配饰格）。
 
 它是 `modules/personal` / `modules/investment` / … 的**兄弟**，不是谁的子包 ——
 功能模块之间**不许互相 `import`**（`setup.cfg` 的 `modules-no-cross` 契约，
@@ -13,62 +16,67 @@
 
 **做**
 
-- 衣物的 CRUD 与筛选（类别 / 状态 / 标签 / 关键词）
-- 按类别（衣服 / 裤子 / 鞋子）与状态（在穿 / 闲置 / 已淘汰）归档
-- 季节标签：首次打开自动播种 夏装 / 秋装 / 冬装，可自建 / 改名 / 改色 / 删除
-- 衣柜概览统计（总数 / 按类别 / 按状态 / 入手价合计）
+- 衣物（相册卡片）的 CRUD 与五路筛选（槽位 / 类型 / 季节 / 状态 / 关键词）
+- 类型目录（T恤 / 衬衫 / 运动鞋 / 项链…）的 CRUD：挂在槽位下，同用户同槽位重名 400
+- 搭配（四位置 + 配饰 0~N）的 CRUD：槽位一致性校验（鞋子上外套位 ⇒ 400）、删衣物自动摘位（含配饰关联行）
+- 衣柜概览统计（总数 / 按槽位 / 按状态）
 
 **不做**
 
 - ❌ **不读写任何账本表** —— 本目录下一行 SQL 都不碰 `accounts` / `transactions` /
-  `journal_*`。衣物不是资产、`price_minor` 只是「入手价」这个衣柜属性，
-  **不生成流水、不进余额 / 净资产 / 试算平衡**。想记成一笔支出，用户自己去流水页记。
-- ❌ **不引用核心 `tags` 表** —— 衣柜标签住在自己的 `wardrobe_tags` 里。
-  复用核心 `tags` 表就等于把衣柜并进了记账的标签体系（`/api/tags` 会多出「秋装」）。
+  `journal_*`。衣物不是资产，**不生成流水、不进余额 / 净资产 / 试算平衡**。
+  想记成一笔买衣服的支出，用户自己去流水页记。
+- ❌ **不引用核心 `tags` 表** —— 类型住在自己的 `wardrobe_types` 里。
+  复用核心 `tags` 表就等于把衣柜并进了记账的标签体系。
 - ❌ **不自带 `routers/`** —— 接口写在核心 `app/routers/wardrobe.py`
   （模块不自带 routers 是本项目的约定）。**本模块没有 `routers` 目录。**
 - ❌ **不自己实现照片上传** —— 走既有的通用附件接口（`refType="wardrobe"`），
-  后端按 `storage.engine` 落到云存储默认路径下的「电子衣柜」目录。
+  后端按 `storage.engine` 落到云存储的「电子衣柜」目录。
 
-## 文件
+---
 
-| 文件 | 行数 | 内容 |
+## 文件清单
+
+```text
+modules/wardrobe/                  # 7 个 py / 649 行
+├── __init__.py                    #  24 行 · 模块定位与依赖方向声明
+├── README.md                      #      · 层内 README（本文件）
+├── domain/                        #  纯常量层，零 IO
+│   ├── __init__.py                #   1 行 · 空
+│   └── catalog.py                 # 100 行 · 槽位 / 季节 / 状态白名单 + 大组映射
+└── services/                      #  编排层：校验 → 落库 → 序列化
+    ├── __init__.py                #   1 行 · 空
+    ├── items.py                   # 261 行 · 衣物 CRUD + 五路筛选 + 统计 + 聚合读模型
+    ├── types.py                   #  99 行 · 类型目录 CRUD（重名 / 在用校验）
+    └── outfits.py                 # 161 行 · 搭配 CRUD + 四位置槽位一致性校验 + 配饰同步
+```
+
+> ⚠️ **本模块没有 `routers/` 目录** —— 接口写在核心 `app/routers/wardrobe.py`
+>（195 行，7 路径 / 15 操作）。
+
+| 层 | 文件 | 关键符号 |
 | --- | --- | --- |
-| `domain/catalog.py` | 61 | 类别 / 状态白名单与中文名、默认季节标签常量 —— **业务枚举只活在这里** |
-| `services/items.py` | 205 | 衣物 CRUD + 筛选 + 统计 + 聚合读模型 `build_snapshot()` |
-| `services/tags.py` | 99 | 默认标签幂等播种 + 标签 CRUD（含重名校验、删标签先解关联） |
-| `services/__init__.py` | 1 | 空 |
-| `domain/__init__.py` | 1 | 空 |
+| domain | `catalog.py` | `WARDROBE_SLOTS`（`top`/`bottom`/`shoes`/`accessory`）、`SLOT_GROUPS` / `GROUP_LABELS`（服装 = 上装+下装）、`WARDROBE_SEASONS`（春夏秋冬）、`WARDROBE_STATUSES`、`is_valid_slot()` / `is_valid_season()` / `is_valid_status()` / `label_for_*()` |
+| services | `items.py` | `list_items` / `get_item` / `create_item` / `update_item` / `delete_item`（含 `detach_from_outfits`）/ `stats` / `build_snapshot`；内部 `_normalize` / `_check_type` / `_decorate` |
+| services | `types.py` | `list_types`（带 `usageCount`）/ `create_type` / `update_type`（改槽位在用 400）/ `delete_type`（在用 400，**硬删**） |
+| services | `outfits.py` | `list_outfits`（四个位置与配饰都解析成卡片摘要）/ `create_outfit` / `update_outfit` / `delete_outfit`；内部 `_validate_positions`（槽位一致性）、`_validate_accessories`（配饰必须 slot=accessory；PATCH 未提交=保持 / 空列表=清空） |
 
-## 为什么枚举不放在核心层
+## 数据模型（核心层 `db/models.py`）
 
-核心层对 `Transaction.type` / `Account.type` **不做枚举强校验**，业务类型一律硬编码在模块里
-（见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §四）。衣柜沿用同一条：
-`clothes/pants/shoes`、`in_use/idle/retired` 只出现在 `domain/catalog.py`
-与 `schemas/contracts.py` 的 `Literal` 里 —— 两处**必须逐字一致**（前者是服务层的第二道防线）。
+四张表：`wardrobe_types`（类型目录）、`wardrobe_items`（衣物卡片）、
+`wardrobe_item_seasons`（季节多选关联表）、`wardrobe_outfits`（搭配）、`wardrobe_outfit_accessories`（搭配 ↔ 配饰关联表，`sort` 记挂入顺序）。
+列级说明见 [`app/db/README.md`](../../db/README.md)。
 
-## 与账本脱钩是怎么保证的（三重）
+🚨 **与账本脱钩的三重保证**（不变）：模型层零账本外键、服务层零账本 SQL、
+冒烟 §19b 断言写一轮衣柜后 `/api/transactions` 与 `/api/accounts` 计数一字不变。
 
-1. **模型层**：`wardrobe_items` / `wardrobe_tags` 不引用 `accounts` / `transactions` /
-   `journal_*`，一条外键都没有（见 `db/models.py` 的「电子衣柜」段注释）。
-2. **服务层**：`services/items.py` 的文件头写明不 import 任何账本模块；
-   `create_item` 只写 `wardrobe_items`，**不建流水、不碰分录**。
-3. **测试层**：`backend/tests/smoke_test.py` §19b 有两条专门的断言 ——
-   写一轮衣柜之后，`/api/transactions` 的 `total` 与 `/api/accounts` 的条数
-   **必须一字不变**。这条断言是对着「有人图省事把入手价顺手记成一笔支出」这个
-   最容易被引入的回归写的（而且它不报错，只是数字悄悄不对）。
+## 已知取舍
 
-## 测试覆盖
+- **季节是固定四值枚举**（关联表 + `Literal`），不是目录 —— 开一张季节表是过度设计。
+- **类型在用不能删、不能换槽位** —— 宁可让用户先改衣物，不留悬空 `type_id`。
+- **衣物可以没名字、没类型、没照片之外的一切** —— 相册卡片允许「先拍照后补字段」。
+- **删衣物把搭配里的位置置 NULL、配饰关联行一并删**（返回 `outfitsDetached`）—— 搭配本身保留，
+  不做级联删除。
 
-`backend/tests/smoke_test.py` §19b（电子衣柜）：默认标签播种 + 幂等、衣物 CRUD、
-金额口径（元 → 最小单位）、PATCH 清空入手价、四路筛选、契约层 422、标签重名 400、
-删标签 `detached` 计数与解关联、软删除后 404、概览统计，外加上面那两条脱钩断言。
-
-## 相关文档
-
-| 文档 | 讲什么 |
-| --- | --- |
-| [../../../../docs/模块/电子衣柜模块.md](../../../../docs/模块/电子衣柜模块.md) | 本模块的完整说明（定位 / 数据模型 / 接口 / 前端 / 实测基线） |
-| [../../../../docs/架构/模块化架构.md](../../../../docs/架构/模块化架构.md) | 两条 import-linter 契约、模块停用四道闸 |
-| [../../repositories/README.md](../../repositories/README.md) | `WardrobeItemRepository` / `WardrobeTagRepository` |
-| [../../routers/README.md](../../routers/README.md) | `/api/wardrobe` 的接口表 |
+模块说明（接口面 / 前端 / 关停四道闸 / 实测基线）：
+[docs/模块/电子衣柜模块.md](../../../../docs/模块/电子衣柜模块.md)。

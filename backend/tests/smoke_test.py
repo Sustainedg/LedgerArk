@@ -3528,171 +3528,246 @@ check("未知 widgetType ⇒ 200 + ok=false + errors[]（不是 500）",
 
 
 # ==================================================================
-section("19b. 电子衣柜（衣物 / 季节标签，与账本完全脱钩）")
+section("19b. 电子衣柜（相册模型：槽位 / 类型 / 季节 / 搭配，与账本完全脱钩）")
 # ==================================================================
 # **为什么补这一节**：电子衣柜是唯一一个**刻意与账务口径无关**的功能模块 ——
-# 它有自己的两张表（`wardrobe_items` / `wardrobe_tags`）和自己的标签目录
-# （**不引用核心 `tags` 表**）。这份「无关」恰恰是最容易在重构里被悄悄破坏的东西：
-# 只要有人图省事把「入手价」顺手写成一笔支出流水，衣柜就并进了账本口径 ——
+# 它有自己的四张表（`wardrobe_types` / `wardrobe_items` / `wardrobe_item_seasons` /
+# `wardrobe_outfits`），**不引用核心 `tags` 表**。这份「无关」恰恰是最容易在重构里
+# 被悄悄破坏的东西：只要有人把衣柜字段顺手写成一笔支出流水，衣柜就并进了账本口径 ——
 # 而**现存断言一条都不会变红**（余额还是对的，只是多了一笔不该有的支出）。
 #
-# 所以本节除了 CRUD，专门钉住两件事：
-#   ① 衣柜的写操作**不产生任何流水**、账户数不变 ⇒ 余额 / 净资产 / 试算平衡不受影响；
-#   ② 衣柜标签与记账标签是**两套互不相干的目录**（同名的互不影响）。
+# 2026-10-10 相册化重构（2026-10-11 网格陈列法追加外套槽位）后，本节钉住：
+#   ① 槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），类型挂槽位下（用户自建）；
+#   ② 衣物字段落库回显（类型 / 材质 / 季节多选 / 存储位置）；
+#   ③ 搭配四位置（含外套）的槽位一致性校验 + 删衣物自动从搭配里摘掉；
+#   ④ 衣柜的写操作**不产生任何流水**、账户数不变（与账本脱钩）。
 _st, _accs0 = call("GET", "/api/accounts", expect=200)
 _st, _tx0 = call("GET", "/api/transactions?size=1", expect=200)
 _acc_n0 = len(_accs0 or [])
 _tx_n0 = (_tx0 or {}).get("total") if isinstance(_tx0, dict) else None
 
-# ---------------- 聚合读模型 + 默认季节标签（幂等播种） ----------------
+# ---------------- 聚合读模型 + 枚举字典 ----------------
 _st, _snap = call("GET", "/api/wardrobe", expect=200)
 _snap = _snap if isinstance(_snap, dict) else {}
-check("衣柜快照返回 4 段：衣物 / 标签 / 概览 / 枚举字典",
-      all(k in _snap for k in ("items", "tags", "stats", "categories", "statuses")),
+check("衣柜快照返回 6 段：衣物 / 类型 / 搭配 / 概览 / 枚举字典(槽位+季节+状态)",
+      all(k in _snap for k in ("items", "types", "outfits", "stats",
+                               "slots", "seasons", "statuses")),
       str(sorted(_snap.keys()))[:140])
-check("类别字典是 衣服 / 裤子 / 鞋子（后端下发中文名，前端不维护第二套映射）",
-      [(c.get("value"), c.get("label")) for c in (_snap.get("categories") or [])]
-      == [("clothes", "衣服"), ("pants", "裤子"), ("shoes", "鞋子")],
-      str(_snap.get("categories"))[:160])
+check("槽位字典是 上装 / 下装 / 外套 / 鞋子 / 配饰（服装拆成上装+下装+外套三个槽位；后端下发中文名）",
+      [(c.get("value"), c.get("label")) for c in (_snap.get("slots") or [])]
+      == [("top", "上装"), ("bottom", "下装"), ("coat", "外套"), ("shoes", "鞋子"), ("accessory", "配饰")],
+      str(_snap.get("slots"))[:160])
+check("季节字典是 春 / 夏 / 秋 / 冬（固定枚举，取代旧季节标签）",
+      [(s.get("value"), s.get("label")) for s in (_snap.get("seasons") or [])]
+      == [("spring", "春"), ("summer", "夏"), ("autumn", "秋"), ("winter", "冬")],
+      str(_snap.get("seasons"))[:160])
 check("状态字典是 在穿 / 闲置 / 已淘汰",
       [(s.get("value"), s.get("label")) for s in (_snap.get("statuses") or [])]
       == [("in_use", "在穿"), ("idle", "闲置"), ("retired", "已淘汰")],
       str(_snap.get("statuses"))[:160])
-_default_names = [t.get("name") for t in (_snap.get("tags") or [])]
-check("首次打开自动播种三个默认季节标签（夏装 / 秋装 / 冬装）",
-      _default_names == ["夏装", "秋装", "冬装"], str(_default_names))
-_st, _snap2 = call("GET", "/api/wardrobe", expect=200)
-check("默认标签播种是幂等的（再读一次仍是 3 个，不会翻倍）",
-      len(((_snap2 or {}).get("tags")) or []) == 3,
-      str([t.get("name") for t in (((_snap2 or {}).get("tags")) or [])]))
 
-# ---------------- 衣物 CRUD ----------------
-_tag_ids = {t["name"]: t["id"] for t in (_snap.get("tags") or [])}
+# ---------------- 类型目录 CRUD ----------------
+_st, _type = call("POST", "/api/wardrobe/types",
+                  {"name": "烟雾大衣", "slot": "top", "sort": 5}, expect=201)
+_type_id = (_type or {}).get("id")
+check("新增类型 201（带 usageCount=0；类型挂在槽位下）",
+      bool(_type_id) and (_type or {}).get("usageCount") == 0
+      and (_type or {}).get("slot") == "top", str(_type)[:160])
+_st, _ = call("POST", "/api/wardrobe/types", {"name": "烟雾大衣", "slot": "top"}, expect=400)
+check("同槽位重名 ⇒ 400（类型靠名字辨认）", _st == 400, f"http={_st}")
+_st, _type2 = call("POST", "/api/wardrobe/types", {"name": "烟雾大衣", "slot": "bottom"}, expect=201)
+check("不同槽位允许同名（下装也可以有自己的「烟雾大衣」目录项）", _st == 201, f"http={_st}")
+_st, _bad_slot_type = call("POST", "/api/wardrobe/types",
+                           {"name": "非法槽位类型", "slot": "hat"}, expect=422)
+check("未知槽位 422（契约层 Literal 挡野值）", _st == 422, f"http={_st}")
+
+# ---------------- 衣物 CRUD（字段跟随照片） ----------------
 _st, _item = call("POST", "/api/wardrobe/items",
-                  {"name": "烟雾测试大衣", "category": "clothes", "status": "in_use",
-                   "color": "藏青", "brand": "SmokeBrand", "size": "L",
-                   "acquiredAt": "2026-01-15", "price": "1299.50",
-                   "note": "冒烟用例", "tagIds": [_tag_ids["冬装"]]}, expect=201)
+                  {"slot": "top", "typeId": _type_id, "name": "烟雾测试大衣",
+                   "material": "羊毛", "seasons": ["autumn", "winter"],
+                   "storageLocation": "主卧衣柜·第二层", "status": "in_use",
+                   "note": "冒烟用例"}, expect=201)
 _item = _item if isinstance(_item, dict) else {}
 _item_id = _item.get("id")
-check("新增衣物返回 201 + 回显（含 id / tagIds）",
-      bool(_item_id) and _item.get("tagIds") == [_tag_ids["冬装"]], str(_item)[:160])
-check("金额口径：入参「元」→ 出参同时给最小单位整数与元值",
-      _item.get("priceMinor") == 129950 and abs(float(_item.get("price") or 0) - 1299.5) < 1e-9,
-      f"priceMinor={_item.get('priceMinor')} price={_item.get('price')}")
+check("新增衣物 201 + 字段回显（类型名 / 材质 / 季节多选 / 存储位置）",
+      bool(_item_id) and _item.get("typeName") == "烟雾大衣"
+      and _item.get("material") == "羊毛"
+      and _item.get("seasons") == ["autumn", "winter"]
+      and _item.get("storageLocation") == "主卧衣柜·第二层", str(_item)[:200])
 
 _st, _one = call("GET", f"/api/wardrobe/items/{_item_id}", expect=200)
-check("衣物详情按 id 取回（brand / color / acquiredAt 原样）",
-      (_one or {}).get("brand") == "SmokeBrand" and (_one or {}).get("color") == "藏青"
-      and (_one or {}).get("acquiredAt") == "2026-01-15", str(_one)[:160])
+check("衣物详情按 id 取回（季节按固定顺序 春夏秋冬 排）",
+      (_one or {}).get("material") == "羊毛"
+      and (_one or {}).get("seasons") == ["autumn", "winter"], str(_one)[:160])
 
 _st, _patched = call("PATCH", f"/api/wardrobe/items/{_item_id}",
-                     {"status": "idle", "price": None}, expect=200)
-check("PATCH 只改提交的字段；显式传 null 的入手价被清空（不是「保持不变」）",
-      (_patched or {}).get("status") == "idle" and (_patched or {}).get("priceMinor") == 0
-      and (_patched or {}).get("brand") == "SmokeBrand",
-      str(_patched)[:160])
+                     {"status": "idle", "material": "羊绒", "seasons": ["winter"]}, expect=200)
+check("PATCH 只改提交的字段；季节多选整体替换（不是追加）",
+      (_patched or {}).get("status") == "idle"
+      and (_patched or {}).get("material") == "羊绒"
+      and (_patched or {}).get("seasons") == ["winter"]
+      and (_patched or {}).get("storageLocation") == "主卧衣柜·第二层", str(_patched)[:160])
 
 _st, _shoe = call("POST", "/api/wardrobe/items",
-                  {"name": "烟雾测试跑鞋", "category": "shoes", "price": "399"},
-                  expect=201)
+                  {"slot": "shoes", "name": "烟雾测试跑鞋"}, expect=201)
 _shoe_id = (_shoe or {}).get("id")
-check("第二件衣物（鞋子）建好了，且未传 status 时落到默认「在穿」",
-      bool(_shoe_id) and (_shoe or {}).get("status") == "in_use", str(_shoe)[:160])
+check("第二件衣物（鞋子）建好了：未传 status 落默认「在穿」、未传 typeId 可空",
+      bool(_shoe_id) and (_shoe or {}).get("status") == "in_use"
+      and (_shoe or {}).get("typeId") is None, str(_shoe)[:160])
+
+# 外套槽位（2026-10-11 网格陈列法：搭配的右侧一格）
+_st, _coat = call("POST", "/api/wardrobe/items",
+                  {"slot": "coat", "name": "烟雾测试风衣"}, expect=201)
+_coat_id = (_coat or {}).get("id")
+check("外套（slot=coat）建好：新槽位与其它槽位同一套 CRUD",
+      bool(_coat_id) and (_coat or {}).get("slot") == "coat", str(_coat)[:160])
+
+_st, _bad_type = call("POST", "/api/wardrobe/items",
+                      {"slot": "bottom", "typeId": _type_id, "name": "错槽位"}, expect=400)
+check("类型与槽位不一致 ⇒ 400（「烟雾大衣」属于上装，不能挂下装）",
+      _st == 400, f"http={_st} {str(_bad_type)[:120]}")
+_st, _bad_slot = call("POST", "/api/wardrobe/items",
+                      {"slot": "hat", "name": "非法槽位"}, expect=422)
+check("未知槽位 422（契约层 Literal 在入库前挡住野值）", _st == 422, f"http={_st}")
+_st, _bad_season = call("POST", "/api/wardrobe/items",
+                        {"slot": "top", "name": "非法季节", "seasons": ["rainy"]}, expect=422)
+check("未知季节 422", _st == 422, f"http={_st}")
 
 # ---------------- 筛选（全部由后端过滤） ----------------
 def _names(path: str) -> list:
     _s, _body = call("GET", path)
     return sorted(x.get("name") for x in (_body or []))
 
-check("按类别筛选：category=shoes 只剩鞋子",
-      _names("/api/wardrobe/items?category=shoes") == ["烟雾测试跑鞋"],
-      str(_names("/api/wardrobe/items?category=shoes")))
+check("按槽位筛选：slot=shoes 只剩鞋子（slot 是 camelCase 无关，裸单词名）",
+      _names("/api/wardrobe/items?slot=shoes") == ["烟雾测试跑鞋"],
+      str(_names("/api/wardrobe/items?slot=shoes")))
+check("按类型筛选：typeId 命中挂过它的那件",
+      _names(f"/api/wardrobe/items?typeId={_type_id}") == ["烟雾测试大衣"],
+      str(_names(f"/api/wardrobe/items?typeId={_type_id}")))
+check("按季节筛选：season=winter 命中多选过它的那件",
+      _names("/api/wardrobe/items?season=winter") == ["烟雾测试大衣"],
+      str(_names("/api/wardrobe/items?season=winter")))
 check("按状态筛选：status=idle 只剩被改成闲置的那件",
       _names("/api/wardrobe/items?status=idle") == ["烟雾测试大衣"],
       str(_names("/api/wardrobe/items?status=idle")))
-check("按标签筛选：tagId=冬装 命中挂过它的那件（tagId 是 camelCase，裸下划线名会被 FastAPI 静默丢掉）",
-      _names(f"/api/wardrobe/items?tagId={_tag_ids['冬装']}") == ["烟雾测试大衣"],
-      str(_names(f"/api/wardrobe/items?tagId={_tag_ids['冬装']}")))
-check("关键词筛选命中品牌（大小写不敏感）",
-      _names("/api/wardrobe/items?keyword=smokebrand") == ["烟雾测试大衣"],
-      str(_names("/api/wardrobe/items?keyword=smokebrand")))
-check("关键词筛选命中名称",
-      _names("/api/wardrobe/items?keyword=跑鞋") == ["烟雾测试跑鞋"],
-      str(_names("/api/wardrobe/items?keyword=跑鞋")))
+check("关键词筛选命中材质（大小写不敏感）",
+      _names("/api/wardrobe/items?keyword=羊绒") == ["烟雾测试大衣"],
+      str(_names("/api/wardrobe/items?keyword=羊绒")))
+check("关键词筛选命中存储位置",
+      _names("/api/wardrobe/items?keyword=第二层") == ["烟雾测试大衣"],
+      str(_names("/api/wardrobe/items?keyword=第二层")))
 
-# ---------------- 校验：野值必须在门口被挡住（422），不能静默落库 ----------------
-# ⚠️ 状态码是 **422 不是 400**：类别 / 状态是契约层的 `Literal`，非法值在
-# Pydantic 校验阶段就被拒（本项目 422 = 契约层，400 = 服务层业务规则，
-# 见 §7h 的 `POST /api/currencies` 两条同款断言）。服务层的
-# `is_valid_category` 是第二道，正常打不进来。
-_st, _bad_cat = call("POST", "/api/wardrobe/items",
-                     {"name": "非法类别", "category": "hat"}, expect=422)
-check("未知类别 422（契约层 Literal 在入库前挡住野值）", _st == 422, f"http={_st}")
-_st, _bad_status = call("POST", "/api/wardrobe/items",
-                        {"name": "非法状态", "status": "lying_dormant"}, expect=422)
-check("未知状态 422", _st == 422, f"http={_st}")
+# ---------------- 搭配：四位置（含外套）+ 槽位一致性 + 删衣物自动摘掉 ----------------
+_st, _bad_outfit = call("POST", "/api/wardrobe/outfits",
+                        {"name": "错位搭配", "topItemId": _shoe_id}, expect=400)
+check("搭配槽位一致性：鞋子上上衣位 ⇒ 400", _st == 400, f"http={_st} {str(_bad_outfit)[:120]}")
+_st, _bad_coat = call("POST", "/api/wardrobe/outfits",
+                      {"name": "错位搭配", "coatItemId": _shoe_id}, expect=400)
+check("搭配槽位一致性：鞋子上外套位 ⇒ 400（外套是独立位置，槽位必须 =coat）",
+      _st == 400, f"http={_st} {str(_bad_coat)[:120]}")
 
-# ---------------- 标签 CRUD + 删除解关联 ----------------
-_st, _newtag = call("POST", "/api/wardrobe/tags",
-                    {"name": "春装", "color": "#22c55e", "sort": 5}, expect=201)
-_newtag_id = (_newtag or {}).get("id")
-check("新增衣柜标签 201（带 usageCount=0）",
-      bool(_newtag_id) and (_newtag or {}).get("usageCount") == 0, str(_newtag)[:160])
-_st, _ = call("POST", "/api/wardrobe/tags", {"name": "春装"}, expect=400)
-check("衣柜标签重名 ⇒ 400（标签靠名字辨认，两份「春装」只会让人选错）",
-      _st == 400, f"http={_st}")
+_st, _outfit = call("POST", "/api/wardrobe/outfits",
+                    {"name": "烟雾日常搭配", "topItemId": _item_id,
+                     "shoesItemId": _shoe_id, "coatItemId": _coat_id,
+                     "note": "半套（下衣后补）"}, expect=201)
+_outfit_id = (_outfit or {}).get("id")
+check("新增搭配 201：上衣 + 鞋子 + 外套 就位，下衣可空（允许先建半套）",
+      bool(_outfit_id) and ((_outfit or {}).get("top") or {}).get("id") == _item_id
+      and (_outfit or {}).get("bottom") is None
+      and ((_outfit or {}).get("shoes") or {}).get("id") == _shoe_id
+      and ((_outfit or {}).get("coat") or {}).get("id") == _coat_id,
+      str(_outfit)[:240])
 
-_st, _renamed = call("PATCH", f"/api/wardrobe/tags/{_newtag_id}",
-                     {"name": "春装（改）"}, expect=200)
-check("PATCH 标签改名生效且颜色保持不变",
-      (_renamed or {}).get("name") == "春装（改）"
-      and (_renamed or {}).get("color") == "#22c55e", str(_renamed)[:160])
-
-call("PATCH", f"/api/wardrobe/items/{_item_id}",
-     {"name": _item.get("name"), "tagIds": [_newtag_id, _tag_ids["冬装"]]}, expect=200)
-_st, _del_tag = call("DELETE", f"/api/wardrobe/tags/{_newtag_id}", expect=200)
-check("删标签返回 detached 计数（批量解关联看得见，不是静默的）",
-      (_del_tag or {}).get("detached") == 1, str(_del_tag)[:160])
-_st, _after_del = call("GET", f"/api/wardrobe/items/{_item_id}", expect=200)
-check("删标签只解除关联，衣物还在、只剩另一个标签（不会连衣物一起删）",
-      bool(_after_del) and (_after_del or {}).get("tagIds") == [_tag_ids["冬装"]],
-      str(_after_del)[:160])
+_st, _outfit_p = call("PATCH", f"/api/wardrobe/outfits/{_outfit_id}",
+                      {"name": "烟雾日常搭配（改）"}, expect=200)
+check("PATCH 搭配只改名称，四个位置原样保留",
+      (_outfit_p or {}).get("name") == "烟雾日常搭配（改）"
+      and ((_outfit_p or {}).get("top") or {}).get("id") == _item_id
+      and ((_outfit_p or {}).get("coat") or {}).get("id") == _coat_id, str(_outfit_p)[:160])
+check("新建搭配默认不带配饰（accessoryIds 空列表）",
+      (_outfit or {}).get("accessoryIds") == [], str((_outfit or {}).get("accessoryIds")))
 
 # ---------------- 🚨 与账本脱钩：一张流水都不许产生 ----------------
 _st, _accs1 = call("GET", "/api/accounts", expect=200)
 _st, _tx1 = call("GET", "/api/transactions?size=1", expect=200)
 _tx_n1 = (_tx1 or {}).get("total") if isinstance(_tx1, dict) else None
-check("🚨 衣柜的增删改**不产生任何流水**（入手价不是支出）",
+check("🚨 衣柜的增删改**不产生任何流水**（衣柜字段不是支出）",
       _tx_n1 == _tx_n0, f"写衣柜前 {_tx_n0} 笔 → 写衣柜后 {_tx_n1} 笔")
 check("🚨 衣柜操作不改动账户集合（不建科目、不动余额）",
       len(_accs1 or []) == _acc_n0, f"{_acc_n0} → {len(_accs1 or [])}")
 
-_st, _core_tags = call("GET", "/api/tags", expect=200)
-_core_tag_names = {t.get("name") for t in (_core_tags or [])}
-check("🚨 衣柜标签与记账标签是两套目录（衣柜的「夏装 / 秋装 / 冬装」不出现在 /api/tags 里）",
-      not ({"夏装", "秋装", "冬装"} & _core_tag_names),
-      str(sorted(_core_tag_names))[:160])
-
 # ---------------- 概览统计 ----------------
 _st, _snap3 = call("GET", "/api/wardrobe", expect=200)
 _stats = (_snap3 or {}).get("stats") or {}
-_by_cat = {x.get("value"): x.get("count") for x in (_stats.get("byCategory") or [])}
-check("概览按类别计数与库中一致（衣服 1 / 裤子 0 / 鞋子 1）",
-      _by_cat == {"clothes": 1, "pants": 0, "shoes": 1}, str(_by_cat))
-check("概览的入手价合计只统计衣柜自己的价格列（清空那件不计入）",
-      _stats.get("totalValueMinor") == 39900, str(_stats.get("totalValueMinor")))
+_by_slot = {x.get("value"): x.get("count") for x in (_stats.get("bySlot") or [])}
+check("概览按槽位计数与库中一致（上装 1 / 下装 0 / 外套 1 / 鞋子 1 / 配饰 0）",
+      _by_slot == {"top": 1, "bottom": 0, "coat": 1, "shoes": 1, "accessory": 0}, str(_by_slot))
 
-# ---------------- 软删除 ----------------
+# ---------------- 配饰挂搭配（0~N，走 wardrobe_outfit_accessories 关联表） ----------------
+_st, _acc_item = call("POST", "/api/wardrobe/items",
+                      {"name": "烟雾测试围巾", "slot": "accessory", "material": "羊绒"}, expect=201)
+_acc_item_id = (_acc_item or {}).get("id")
+check("配饰（slot=accessory）建好，未传 status 落默认「在穿」",
+      bool(_acc_item_id) and (_acc_item or {}).get("status") == "in_use", str(_acc_item)[:160])
+
+_st, _bad_acc = call("PATCH", f"/api/wardrobe/outfits/{_outfit_id}",
+                     {"accessoryItemIds": [_shoe_id]}, expect=400)
+check("配饰位槽位一致性：鞋子上配饰位 ⇒ 400", _st == 400, f"http={_st} {str(_bad_acc)[:120]}")
+
+_st, _outfit_a = call("PATCH", f"/api/wardrobe/outfits/{_outfit_id}",
+                      {"accessoryItemIds": [_acc_item_id, _acc_item_id]}, expect=200)
+check("PATCH accessoryItemIds 挂上配饰（重复 id 去重；accessories 回显卡片摘要）",
+      (_outfit_a or {}).get("accessoryIds") == [_acc_item_id]
+      and [a.get("id") for a in (_outfit_a or {}).get("accessories") or []] == [_acc_item_id],
+      str(_outfit_a)[:220])
+
+_st, _outfit_keep = call("PATCH", f"/api/wardrobe/outfits/{_outfit_id}",
+                         {"note": "配饰不应被动"}, expect=200)
+check("PATCH 未提交 accessoryItemIds ⇒ 配饰保持不变（不是被清空）",
+      (_outfit_keep or {}).get("accessoryIds") == [_acc_item_id]
+      and (_outfit_keep or {}).get("note") == "配饰不应被动", str(_outfit_keep)[:180])
+
+_st, _outfit_clear = call("PATCH", f"/api/wardrobe/outfits/{_outfit_id}",
+                          {"accessoryItemIds": []}, expect=200)
+check("PATCH 显式提交空列表 ⇒ 清空配饰（PATCH 两种语义都要钉住）",
+      (_outfit_clear or {}).get("accessoryIds") == [], str(_outfit_clear)[:160])
+call("PATCH", f"/api/wardrobe/outfits/{_outfit_id}",
+     {"accessoryItemIds": [_acc_item_id]}, expect=200)   # 挂回去，供删衣物断言用
+
+# ---------------- 删衣物：从搭配里摘掉 + 软删除 ----------------
 _st, _del = call("DELETE", f"/api/wardrobe/items/{_item_id}", expect=200)
-check("删除衣物返回 deleted=True", (_del or {}).get("deleted") is True, str(_del)[:160])
+check("删除衣物返回 deleted=True + outfitsDetached 计数（摘掉了看得见）",
+      (_del or {}).get("deleted") is True and (_del or {}).get("outfitsDetached") == 1,
+      str(_del)[:160])
 _st, _gone = call("GET", f"/api/wardrobe/items/{_item_id}")
 check("软删除的衣物详情 404，且不再出现在列表里",
       _st == 404 and "烟雾测试大衣" not in _names("/api/wardrobe/items"),
       f"http={_st} names={_names('/api/wardrobe/items')}")
+_st, _outfit_after = call("GET", f"/api/wardrobe/outfits/{_outfit_id}", expect=200)
+check("删衣物后搭配还在，但上衣位被置空（外套位不受影响，不留悬空引用）",
+      (_outfit_after or {}).get("top") is None
+      and ((_outfit_after or {}).get("coat") or {}).get("id") == _coat_id
+      and ((_outfit_after or {}).get("shoes") or {}).get("id") == _shoe_id,
+      str(_outfit_after)[:200])
 
-# 收尾：删掉本次造的鞋子，别把 §20 的用户级联清理用例搅进来
+_st, _del_acc = call("DELETE", f"/api/wardrobe/items/{_acc_item_id}", expect=200)
+check("删配饰返回 outfitsDetached=1（关联表里的配饰位也被摘掉，SQLite 无级联必须显式清）",
+      (_del_acc or {}).get("outfitsDetached") == 1, str(_del_acc)[:160])
+_st, _outfit_acc = call("GET", f"/api/wardrobe/outfits/{_outfit_id}", expect=200)
+check("删配饰后搭配的 accessoryIds 清空，三件套不受影响",
+      (_outfit_acc or {}).get("accessoryIds") == []
+      and ((_outfit_acc or {}).get("shoes") or {}).get("id") == _shoe_id,
+      str(_outfit_acc)[:200])
+
+# 删在用的类型 ⇒ 400；删衣物后再删类型才通
+_st, _ = call("DELETE", f"/api/wardrobe/types/{_type_id}", expect=200)
+check("类型已无衣物引用，删除成功（硬删）", _st == 200, f"http={_st}")
+
+# 收尾：删掉本次造的鞋子 / 外套和搭配，别把 §20 的用户级联清理用例搅进来
+call("DELETE", f"/api/wardrobe/outfits/{_outfit_id}", expect=200)
 call("DELETE", f"/api/wardrobe/items/{_shoe_id}", expect=200)
+call("DELETE", f"/api/wardrobe/items/{_coat_id}", expect=200)
+call("DELETE", f"/api/wardrobe/types/{(_type2 or {}).get('id')}", expect=200)
 
 
 # ==================================================================

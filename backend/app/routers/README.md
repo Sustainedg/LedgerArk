@@ -47,7 +47,7 @@
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 | `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：上传凭证 / 元数据登记 / 预览 / 软删除 + **WebDAV 云盘文件浏览器** 7 条 drive 端点 + 存储配置与连通性测试。⚠️ 附件走**后端中转**（方案 A）：浏览器把文件传到本路由，由 Provider 落盘 / PUT 到网盘，网盘凭据只存后端、不下发浏览器；`view` 在 `local` 下走 302、在 `webdav` 下走流式代理，前端始终拿不到文件内容。**核心路由**、**不可关停**） |
 | `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
-| `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**：衣物 5 条 + 季节标签 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
+| `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**（相册模型）：衣物 5 条 + 类型 4 条 + 搭配 5 条，共 **7 条路径 / 15 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 5 条 + 分类 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）。服务层在 `modules/assets/services/`） |
 | `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 
@@ -57,11 +57,16 @@
 
 ---
 
-## 接口总览（路径 153 条 / 操作 221 个）
+## 接口总览（路径 155 条 / 操作 226 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-10，实测 153 / 221**（147 / 210 → 149 / 214 是**分期单期金额与口径校准**：
+> **最近复核：2026-10-10，实测 155 / 226**（晚；153 / 221 → 155 / 226 是**电子衣柜相册化重构**：
+> `routers/wardrobe.py` 从 5 条路径 / 10 个操作（衣物 5 + 季节标签 5）长到
+> **7 条路径 / 15 个操作**（衣物 5 + 类型 4 + 搭配 5 + 快照 1）——
+> 新增 `/api/wardrobe/types`（2 路径 4 操作）与 `/api/wardrobe/outfits`（2 路径 5 操作），
+> 删掉 `/api/wardrobe/tags`（2 路径 4 操作）。
+> 147 / 210 → 149 / 214 是**分期单期金额与口径校准**：
 > `PUT|DELETE /api/installments/{id}/periods/{n}` 与 `PUT|DELETE /api/installments/{id}/calibration`，
 > 共 2 条路径 / 4 个操作
 > `GET /api/meta/plan-preview`：分期支持利息 / 利率 / 还款方式之后，表单要在**不落库**的
@@ -154,7 +159,7 @@
 > | 定期（5 条 / 8 个） | 129 / 183 |
 > | AI 分析（9 条 / 11 个） | 125 / 180 |
 > | 待办提醒（14 条 / 19 个） | 120 / 172 |
-> | 电子衣柜（5 条 / 10 个） | 129 / 181 |
+> | 电子衣柜（7 条 / 15 个） | 148 / 211 |
 > | 资产管理（5 条 / 10 个） | 129 / 181 |
 > | **八个全关** | 85 / 116 |
 >
@@ -668,25 +673,32 @@
 
 ### wardrobe · 电子衣柜（可关停）
 
-> 5 条路径 / 10 个操作。模块细节见 [modules/wardrobe/README.md](../modules/wardrobe/README.md)
+> 7 条路径 / 15 个操作（**相册模型**：衣物 5 + 类型 4 + 搭配 5 + 快照 1）。
+> 模块细节见 [modules/wardrobe/README.md](../modules/wardrobe/README.md)
 > 与 [docs/模块/电子衣柜模块.md](../../../docs/模块/电子衣柜模块.md)。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/wardrobe` | 衣柜快照（衣物 + 标签 + 概览 + 枚举字典）—— **一次取全**，前端切标签不再重取 |
-| GET | `/api/wardrobe/items` | 衣物列表 |
+| GET | `/api/wardrobe` | 衣柜快照（衣物 + 类型 + 搭配 + 概览 + 枚举字典）—— **一次取全**，前端切标签不再重取 |
+| GET | `/api/wardrobe/items` | 衣物列表（`slot` / `typeId` / `season` / `status` / `keyword` 筛选） |
 | GET | `/api/wardrobe/items/{id}` | 衣物详情 |
-| POST | `/api/wardrobe/items` | 新增衣物（201，`WardrobeItemIn`） |
-| PATCH | `/api/wardrobe/items/{id}` | 更新（`WardrobeItemPatch`） |
-| DELETE | `/api/wardrobe/items/{id}` | 删除衣物（**软删除**，进 `deleted_at`） |
-| GET | `/api/wardrobe/tags` | 季节标签列表（每项带 `usageCount`） |
-| POST | `/api/wardrobe/tags` | 新增季节标签（201，`WardrobeTagIn`） |
-| PATCH | `/api/wardrobe/tags/{id}` | 更新（`WardrobeTagPatch`） |
-| DELETE | `/api/wardrobe/tags/{id}` | 删除标签（**先解除与衣物的关联，不删衣物**） |
+| POST | `/api/wardrobe/items` | 新增衣物（201，`WardrobeItemIn`：槽位 / 类型 / 材质 / 季节多选 / 存储位置 / 状态 / 备注）。类型与槽位不一致 ⇒ 400 |
+| PATCH | `/api/wardrobe/items/{id}` | 更新（`WardrobeItemPatch`，PATCH 语义）。改槽位时类型自动置空 |
+| DELETE | `/api/wardrobe/items/{id}` | 删除衣物（**软删除**，进 `deleted_at`；返回 `outfitsDetached` —— 它在多少处搭配里被摘掉） |
+| GET | `/api/wardrobe/types` | 类型列表（每项带 `usageCount`） |
+| POST | `/api/wardrobe/types` | 新增类型（201，`WardrobeTypeIn`：名称 + 槽位 + 排序）。同用户同槽位重名 ⇒ 400 |
+| PATCH | `/api/wardrobe/types/{id}` | 更新（`WardrobeTypePatch`）。改槽位时**在用 ⇒ 400** |
+| DELETE | `/api/wardrobe/types/{id}` | 删除类型（**硬删**；**仍有衣物在用 ⇒ 400**） |
+| GET | `/api/wardrobe/outfits` | 搭配列表（四个位置与配饰位解析成衣物卡片摘要） |
+| GET | `/api/wardrobe/outfits/{id}` | 搭配详情 |
+| POST | `/api/wardrobe/outfits` | 新增搭配（201，`WardrobeOutfitIn`：上装 + 下装 + 鞋子 + 外套 四位置，各位置可空但**槽位必须对** —— 鞋子上上衣位 / 外套位 ⇒ 400；`accessoryItemIds` 可选配饰 0~N，每件必须 slot=accessory） |
+| PATCH | `/api/wardrobe/outfits/{id}` | 更新（`WardrobeOutfitPatch`；`accessoryItemIds` 未提交=保持 / 空列表=清空） |
+| DELETE | `/api/wardrobe/outfits/{id}` | 删除搭配（**软删除**；四个位置与配饰里的衣物都不受影响） |
 
-> 🚨 **与账本完全脱钩**：季节标签走 `/api/wardrobe/tags` 而**不是** `/api/tags` ——
-> 它不进账本标签表、删账本也不删它。`priceMinor`（入手价）**只记录、不生成任何流水** ⇒
-> 衣物**不是资产**，不参与余额 / 净资产 / 试算平衡。要把它记成一笔支出得自己去流水页记。
+> 🚨 **与账本完全脱钩**：衣柜有自己的类型目录（`/api/wardrobe/types`），**不是** `/api/tags` ——
+> 它不进账本标签表、删账本也不删它。衣物**不是资产**，不参与余额 / 净资产 / 试算平衡，
+> 衣柜里也没有任何金额字段（入手价在相册化重构中移除）。
+> 照片走通用附件接口（`refType=wardrobe`），不在本路由开第二套上传端点。
 
 ### assets · 资产管理（可关停）
 
@@ -709,7 +721,7 @@
 > 与 `wardrobe` 刻意**同构**（同样的快照 + 列表 / 详情 / 增改删两族形状），但有两处不同：
 > ① **分类是可自定义的真表**（`asset_categories`）而非枚举 —— 与 `instrument_kinds` 同一个思路；
 > ② 分类走 `category_id` **单值外键**，一件资产只属于一个分类 ⇒ **不涉及关联表**，
-> 而衣柜的衣物 ↔ 季节标签是多值（`wardrobe_item_tags`）。
+> 而衣柜的季节是多值（`wardrobe_item_seasons` 关联表，2026-10-10 相册化重构后取代旧标签表）。
 >
 > 🚨 同样**与账本完全脱钩、不产生流水**：家当的增删改不影响余额 / 净资产。
 > 「把一件东西记成一笔支出」是流水页的事，两件事刻意不联动（同电子衣柜）。

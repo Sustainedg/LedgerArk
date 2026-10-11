@@ -461,8 +461,9 @@ export const API = (() => {
     testTodoRule: (id) => post(`/api/todo/rules/${id}/test`),
 
     /* ---------- 电子衣柜（wardrobe 模块） ----------
-     * 衣物（衣服 / 裤子 / 鞋子）+ 季节标签（秋装 / 冬装 / 夏装）。
-     * 🚨 与账本数据无关：衣物不是资产、入手价不生成流水，关掉模块不影响任何账务口径。
+     * 相册模型：一张照片 = 一张衣物卡片。槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），
+     * 类型挂槽位下（用户自建），搭配 = 四位置（含外套）+ 可选配饰 0~N。
+     * 🚨 与账本数据无关：衣物不是资产，关掉模块不影响任何账务口径。
      * ⚠️ 这些接口会被关停：`modules.wardrobe=false` 时后端不注册路由，这里会拿到
      *    404（不是 500）。调用方（registry 的 `guard`）必须先判
      *    `moduleEnabled('wardrobe')`，别指望 catch 兜底 —— 404 是正常姿态，不是故障。
@@ -474,10 +475,15 @@ export const API = (() => {
     createWardrobeItem: (body) => post('/api/wardrobe/items', body),
     updateWardrobeItem: (id, body) => patch(`/api/wardrobe/items/${id}`, body),
     deleteWardrobeItem: (id) => del(`/api/wardrobe/items/${id}`),
-    wardrobeTags: () => get('/api/wardrobe/tags'),
-    createWardrobeTag: (body) => post('/api/wardrobe/tags', body),
-    updateWardrobeTag: (id, body) => patch(`/api/wardrobe/tags/${id}`, body),
-    deleteWardrobeTag: (id) => del(`/api/wardrobe/tags/${id}`),
+    wardrobeTypes: () => get('/api/wardrobe/types'),
+    createWardrobeType: (body) => post('/api/wardrobe/types', body),
+    updateWardrobeType: (id, body) => patch(`/api/wardrobe/types/${id}`, body),
+    deleteWardrobeType: (id) => del(`/api/wardrobe/types/${id}`),
+    wardrobeOutfits: () => get('/api/wardrobe/outfits'),
+    wardrobeOutfit: (id) => get(`/api/wardrobe/outfits/${id}`),
+    createWardrobeOutfit: (body) => post('/api/wardrobe/outfits', body),
+    updateWardrobeOutfit: (id, body) => patch(`/api/wardrobe/outfits/${id}`, body),
+    deleteWardrobeOutfit: (id) => del(`/api/wardrobe/outfits/${id}`),
 
     /* ---------- 资产管理（assets 模块） ----------
      * 资产（汽车 / 房子 / 数码…）+ **可自定义的分类目录**。

@@ -1,9 +1,12 @@
-"""衣物的服务层：CRUD + 筛选 + 统计。
+"""衣物的服务层：CRUD + 筛选 + 统计 + 聚合读模型。
 
 🚨 **本文件不 import、也不读写任何账本表**（``accounts`` / ``transactions`` /
-``journal_*``）。衣物不是资产、``price_minor`` 只是「入手价」这个衣柜属性，
-**不生成流水、不进余额 / 净资产口径**。想把它记成一笔支出，用户得自己去流水页记 ——
-两件事刻意不联动，这正是「衣柜数据不和账户数据混在一起」的实现。
+``journal_*``）。衣物是相册卡片、不是资产，**不生成流水、不进余额 / 净资产口径**。
+想记一笔买衣服的支出，用户得自己去流水页记 —— 两件事刻意不联动，
+这正是「衣柜数据不和账户数据混在一起」的实现。
+
+模型：一张照片 = 一张卡片。槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），
+类型挂槽位下（用户自建），季节是多选枚举。
 """
 from __future__ import annotations
 
@@ -12,16 +15,15 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
-from ....db.models import WardrobeItem, wardrobe_item_tags
-from ....domain.money import from_minor, to_minor
+from ....db.models import WardrobeItem, wardrobe_item_seasons
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import serializers as S
 from ..domain import catalog as C
-from .tags import ensure_default_tags, list_tags
+from .types import list_types
 
 #: 可由 PATCH 直接覆盖的纯文本字段（空串是合法值，代表「清空」）。
-_TEXT_FIELDS = ("color", "brand", "size")
+_TEXT_FIELDS = ("name", "material", "storage_location")
 
 
 def _clean_text(value: Any) -> str:
@@ -43,161 +45,215 @@ def _normalize(data: dict, *, partial: bool) -> dict:
     一致（路由层用 ``patch_payload`` 丢了未提交的键，这里再按「键在不在」判断）。
     """
     out: dict = {}
-    if not partial or "name" in data:
-        name = (data.get("name") or "").strip()
-        if not name:
-            raise RepositoryError("衣物名称不能为空")
-        out["name"] = name
-    if not partial or "category" in data:
-        category = (data.get("category") or C.DEFAULT_CATEGORY).strip()
-        if not C.is_valid_category(category):
+    if not partial or "slot" in data:
+        slot = (data.get("slot") or C.DEFAULT_SLOT).strip()
+        if not C.is_valid_slot(slot):
             raise RepositoryError(
-                f"未知的衣物类别：{category!r}"
-                f"（可选：{'、'.join(C.WARDROBE_CATEGORIES)}）"
+                f"未知的衣物槽位：{slot!r}（可选：{'、'.join(C.WARDROBE_SLOTS)}）"
             )
-        out["category"] = category
+        out["slot"] = slot
+    if not partial or "type_id" in data:
+        out["type_id"] = data.get("type_id") or None
+    for field in _TEXT_FIELDS:
+        if not partial or field in data:
+            out[field] = _clean_text(data.get(field))
+    if not partial or "seasons" in data:
+        seasons = [str(s).strip() for s in (data.get("seasons") or []) if s]
+        bad = [s for s in seasons if not C.is_valid_season(s)]
+        if bad:
+            raise RepositoryError(
+                f"未知的季节：{'、'.join(bad)}（可选：{'、'.join(C.WARDROBE_SEASONS)}）"
+            )
+        # 去重 + 按固定季节顺序存（春 → 夏 → 秋 → 冬）
+        uniq = set(seasons)
+        out["seasons"] = [s for s in C.WARDROBE_SEASONS if s in uniq]
     if not partial or "status" in data:
         status = (data.get("status") or C.DEFAULT_STATUS).strip()
         if not C.is_valid_status(status):
             raise RepositoryError(
-                f"未知的衣物状态：{status!r}"
-                f"（可选：{'、'.join(C.WARDROBE_STATUSES)}）"
+                f"未知的衣物状态：{status!r}（可选：{'、'.join(C.WARDROBE_STATUSES)}）"
             )
         out["status"] = status
-    for field in _TEXT_FIELDS:
-        if not partial or field in data:
-            out[field] = _clean_text(data.get(field))
     if not partial or "note" in data:
         out["note"] = data.get("note") or ""
-    if not partial or "acquired_at" in data:
-        out["acquired_at"] = data.get("acquired_at")
-    if not partial or "price" in data:
-        # 入参单位是「元」，落库是最小单位整数（项目统一口径）。
-        # 显式传 null/空串 = 清空入手价（PATCH 的「我要把它去掉」语义）。
-        out["price_minor"] = to_minor(data.get("price"))
     return out
+
+
+def _check_type(repos: Repositories, type_id: str | None, slot: str) -> None:
+    """校验类型：必须在本作用域内存在，且它的槽位与衣物一致。
+
+    隔离校验走 ``WardrobeTypeRepository.by_ids()``（经 ``scope()``）——
+    「类型怎么按用户 / 账本隔离」只有那一份判据。
+    """
+    if not type_id:
+        return
+    found = repos.wardrobe_types.by_ids([type_id])
+    if not found:
+        raise RepositoryError("所选衣物类型不存在")
+    if found[0].slot != slot:
+        raise RepositoryError(
+            f"类型「{found[0].name}」属于「{C.label_for_slot(found[0].slot)}」，"
+            f"不能挂在「{C.label_for_slot(slot)}」上"
+        )
+
+
+def _sorted_seasons(seasons: list[str]) -> list[str]:
+    uniq = set(seasons)
+    return [s for s in C.WARDROBE_SEASONS if s in uniq]
+
+
+def _decorate(
+    repos: Repositories,
+    rows: list[WardrobeItem],
+) -> list[dict]:
+    """批量序列化：类型名与季节各查一次，避免 N+1。"""
+    type_names = {t.id: t.name for t in repos.wardrobe_types.list()}
+    seasons_map = repos.wardrobe_items.seasons_for([r.id for r in rows])
+    return [
+        S.wardrobe_item_out(
+            row,
+            type_name=type_names.get(row.type_id, ""),
+            seasons=_sorted_seasons(seasons_map.get(row.id, [])),
+        )
+        for row in rows
+    ]
 
 
 def list_items(
     repos: Repositories,
     *,
-    category: str | None = None,
+    slot: str | None = None,
+    type_id: str | None = None,
+    season: str | None = None,
     status: str | None = None,
-    tag_id: str | None = None,
     keyword: str | None = None,
 ) -> list[dict]:
-    """衣物列表（可按类别 / 状态 / 标签 / 关键词筛选）。"""
-    ensure_default_tags(repos)
+    """衣物列表（可按槽位 / 类型 / 季节 / 状态 / 关键词筛选）。"""
     filters: list[Any] = []
-    if category:
-        filters.append(WardrobeItem.category == category)
-    if status:
-        filters.append(WardrobeItem.status == status)
-    if tag_id:
-        sub = select(wardrobe_item_tags.c.wardrobe_id).where(
-            wardrobe_item_tags.c.tag_id == tag_id
+    if slot:
+        filters.append(WardrobeItem.slot == slot)
+    if type_id:
+        filters.append(WardrobeItem.type_id == type_id)
+    if season:
+        sub = select(wardrobe_item_seasons.c.wardrobe_id).where(
+            wardrobe_item_seasons.c.season == season
         )
         filters.append(WardrobeItem.id.in_(sub))
+    if status:
+        filters.append(WardrobeItem.status == status)
     if keyword and keyword.strip():
         like = f"%{keyword.strip().lower()}%"
         filters.append(or_(
             func.lower(WardrobeItem.name).like(like),
-            func.lower(WardrobeItem.brand).like(like),
-            func.lower(WardrobeItem.color).like(like),
+            func.lower(WardrobeItem.material).like(like),
+            func.lower(WardrobeItem.storage_location).like(like),
             func.lower(WardrobeItem.note).like(like),
         ))
-    return [S.wardrobe_item_out(row) for row in repos.wardrobe_items.list(filters=filters)]
+    return _decorate(repos, repos.wardrobe_items.list(filters=filters))
 
 
 def get_item(repos: Repositories, item_id: str) -> dict:
     """单件衣物详情。"""
-    return S.wardrobe_item_out(repos.wardrobe_items.get_or_404(item_id, "衣物"))
+    return _decorate(repos, [repos.wardrobe_items.get_or_404(item_id, "衣物")])[0]
 
 
 def create_item(repos: Repositories, data: dict) -> dict:
-    """新增衣物。``tag_ids`` 走 ``wardrobe_item_tags``（由仓储层同步）。"""
-    ensure_default_tags(repos)
+    """新增衣物（相册卡片）。照片走附件机制由前端另外上传。"""
     payload = _normalize(data, partial=False)
-    payload["tag_ids"] = list(data.get("tag_ids") or [])
+    _check_type(repos, payload.get("type_id"), payload["slot"])
     row = repos.wardrobe_items.create(payload)
-    return S.wardrobe_item_out(row)
+    return _decorate(repos, [row])[0]
 
 
 def update_item(repos: Repositories, item_id: str, data: dict) -> dict:
     """更新衣物（PATCH 语义：只改显式提交的字段）。"""
     row = repos.wardrobe_items.get_or_404(item_id, "衣物")
     payload = _normalize(data, partial=True)
-    if "tag_ids" in data:
-        payload["tag_ids"] = list(data.get("tag_ids") or [])
     if payload:
+        # 槽位一致性：用「提交后的槽位」（PATCH 没提交 slot 就用库里的现值）
+        target_slot = payload.get("slot", row.slot)
+        if "type_id" in payload:
+            _check_type(repos, payload.get("type_id"), target_slot)
+        elif payload.get("slot") and payload["slot"] != row.slot and row.type_id:
+            # 槽位变了但没动类型 —— 类型还挂在旧槽位上，置空让用户重选
+            payload["type_id"] = None
         repos.wardrobe_items.update(row, payload)
-    return S.wardrobe_item_out(row)
+    return _decorate(repos, [row])[0]
 
 
 def delete_item(repos: Repositories, item_id: str) -> dict:
     """删除衣物（软删除：置 ``deleted_at``，与流水 / 附件同一模式）。
 
-    ⚠️ 本方法**只登记删除标记，不通知外部网盘删除照片** —— 与
-    ``services/attachments.delete_attachment`` 同一取舍：外部文件的清理走
-    专门的清理任务，避免误删后无法恢复。
+    两件事同时做：
+    ① **只登记删除标记，不通知外部网盘删除照片** —— 与
+       ``services/attachments.delete_attachment`` 同一取舍：外部文件的清理走
+       专门的清理任务，避免误删后无法恢复。
+    ② **把它从所有搭配的三件套里摘掉**（位置置 NULL）—— SQLite 默认不开
+       外键级联，``ondelete="SET NULL"`` 不可依赖，显式清理才可靠。
     """
     row = repos.wardrobe_items.get_or_404(item_id, "衣物")
     repos.wardrobe_items.update(row, {"deleted_at": dt.datetime.now()})
-    return {"id": item_id, "deleted": True}
+    detached = repos.wardrobe_items.detach_from_outfits(item_id)
+    return {"id": item_id, "deleted": True, "outfitsDetached": detached}
 
 
 def stats(repos: Repositories) -> dict:
-    """衣柜概览：总数、按类别、按状态、入手价合计。
-
-    ``totalValueMinor`` 只是「这些衣物当初花了多少钱」的一个**展示用汇总**，
-    与账本的任何科目余额无关（它不参与净资产，也不出现在任何账务报表里）。
-    """
+    """衣柜概览：总数、按槽位、按状态、按季节。"""
     items = repos.wardrobe_items.list()
-    by_category = {c: 0 for c in C.WARDROBE_CATEGORIES}
+    by_slot = {s: 0 for s in C.WARDROBE_SLOTS}
     by_status = {s: 0 for s in C.WARDROBE_STATUSES}
-    total_value_minor = 0
     for it in items:
-        if it.category in by_category:
-            by_category[it.category] += 1
+        if it.slot in by_slot:
+            by_slot[it.slot] += 1
         if it.status in by_status:
             by_status[it.status] += 1
-        total_value_minor += int(it.price_minor or 0)
     return {
         "total": len(items),
-        "byCategory": [
-            {"value": c, "label": C.label_for_category(c), "count": by_category[c]}
-            for c in C.WARDROBE_CATEGORIES
+        "bySlot": [
+            {"value": s, "label": C.label_for_slot(s), "count": by_slot[s]}
+            for s in C.WARDROBE_SLOTS
         ],
         "byStatus": [
             {"value": s, "label": C.label_for_status(s), "count": by_status[s]}
             for s in C.WARDROBE_STATUSES
         ],
-        "totalValueMinor": total_value_minor,
-        "totalValue": float(from_minor(total_value_minor)),
     }
 
 
 def build_snapshot(
     repos: Repositories,
     *,
-    category: str | None = None,
+    slot: str | None = None,
+    type_id: str | None = None,
+    season: str | None = None,
     status: str | None = None,
-    tag_id: str | None = None,
     keyword: str | None = None,
 ) -> dict:
-    """衣柜页一次取齐：衣物 + 标签 + 概览 + 两个枚举字典。
+    """衣柜页一次取齐：衣物 + 类型 + 搭配 + 概览 + 枚举字典。
 
     与投资 / 待办模块同一形态（一个聚合读模型），页面只负责画：
-    类别 / 状态的**中文名由后端下发**，前端不再维护第二套映射。
+    槽位 / 季节 / 状态的**中文名由后端下发**，前端不再维护第二套映射。
     """
+    from .outfits import list_outfits  # 局部导入：items ↔ outfits 各取所需不成环
+
     return {
         "items": list_items(
-            repos, category=category, status=status, tag_id=tag_id, keyword=keyword,
+            repos, slot=slot, type_id=type_id, season=season, status=status,
+            keyword=keyword,
         ),
-        "tags": list_tags(repos),
+        "types": list_types(repos),
+        "outfits": list_outfits(repos),
         "stats": stats(repos),
-        "categories": [
-            {"value": c, "label": C.label_for_category(c)} for c in C.WARDROBE_CATEGORIES
+        "slots": [
+            {"value": s, "label": C.label_for_slot(s), "group": C.group_for_slot(s)}
+            for s in C.WARDROBE_SLOTS
+        ],
+        "groups": [
+            {"value": g, "label": C.label_for_group(g)}
+            for g in ("clothing", "shoes", "accessory")
+        ],
+        "seasons": [
+            {"value": s, "label": C.label_for_season(s)} for s in C.WARDROBE_SEASONS
         ],
         "statuses": [
             {"value": s, "label": C.label_for_status(s)} for s in C.WARDROBE_STATUSES

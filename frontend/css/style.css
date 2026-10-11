@@ -2811,3 +2811,92 @@ html.boot-auth #boot{
 .md-body:empty{display:none}
 .md-preview{border:1px dashed var(--border);border-radius:var(--radius-xs);padding:8px 10px}
 @media (max-width:680px){.lightbox{padding:40px 16px}.lb-nav{width:38px;height:38px;font-size:20px}}
+
+/* ============================================================
+   电子衣柜 · 相册卡片（2026-10-10 相册化重构）
+   卡片封面容器用 aspect-ratio 控制比例，照片 object-fit:cover 填满；
+   空位（还没传照片的衣物 / 搭配空槽）画虚线框 + 槽位 emoji 兜底。
+   ============================================================ */
+.wardrobe-photo{
+  display:inline-flex;width:100%;height:100%;border-radius:8px;overflow:hidden;
+  background:var(--panel-3);cursor:pointer;
+}
+.wardrobe-photo img{width:100%;height:100%;object-fit:cover;border-radius:8px}
+.wardrobe-photo-empty{
+  display:flex;width:100%;height:100%;align-items:center;justify-content:center;
+  font-size:34px;border:1px dashed var(--border);border-radius:8px;opacity:.7;
+}
+
+/* ============================================================
+   电子衣柜 · 搭配「网格陈列法」（2026-10-11）
+   陈列框固定形状：上装占顶行整行；下装 + 鞋子占底行；右列外套 +
+   右下角配饰。行高固定、照片 object-fit:cover 填满 —— 尺寸不再随
+   照片原始比例失控。空格子画浅虚线兜底，陈列框永远不塌。
+   ============================================================ */
+.wo-grid{
+  display:grid;gap:8px;
+  grid-template-columns:1.2fr 1.2fr 1fr;
+  grid-template-rows:repeat(2,118px);
+  grid-template-areas:"top top coat" "bottom shoes acc";
+}
+.wo-cell{
+  position:relative;border-radius:8px;overflow:hidden;
+  background:var(--panel-3);min-width:0;
+}
+.wo-cell-media{width:100%;height:100%;display:flex;gap:4px}
+.wo-cell.empty{border:1px dashed var(--border);background:transparent}
+.wo-cell-empty{
+  width:100%;height:100%;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;font-size:24px;opacity:.55;
+}
+.wo-cell-empty i{font-style:normal;font-size:11px;color:var(--muted)}
+.wo-cell-tag{
+  position:absolute;left:6px;top:6px;z-index:2;
+  font-size:10px;line-height:1;padding:3px 6px;border-radius:6px;
+  background:rgba(0,0,0,.45);color:#fff;pointer-events:none;
+}
+.wo-cell.acc .wo-acc-list{
+  width:100%;height:100%;display:grid;gap:4px;padding:4px;
+  grid-template-columns:repeat(2,1fr);align-content:start;overflow:auto;
+}
+.wo-acc-thumb{display:block;width:100%;aspect-ratio:1;border-radius:6px;overflow:hidden;background:var(--panel-3)}
+.wo-acc-thumb .wardrobe-photo{border-radius:6px}
+
+/* ---------- 搭配编辑器（陈列框 + 右侧照片菜单） ---------- */
+.wo-editor{display:flex;gap:14px;align-items:stretch;min-height:340px}
+.wo-editor-left{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.wo-editor .wo-grid{grid-template-rows:repeat(2,150px);flex:none}
+.wo-cell.pick{cursor:pointer;transition:box-shadow .15s}
+.wo-cell.pick:hover{box-shadow:0 0 0 2px var(--accent,#5b8cff) inset}
+.wo-cell.clear-btn{position:absolute;right:4px;top:4px;z-index:3}
+.wo-cell-clear{
+  position:absolute;right:6px;top:6px;z-index:3;width:20px;height:20px;
+  border-radius:50%;border:none;background:rgba(0,0,0,.5);color:#fff;
+  font-size:13px;line-height:1;cursor:pointer;display:none;
+}
+.wo-cell:hover .wo-cell-clear{display:block}
+.wo-menu{width:264px;flex:none;display:flex;flex-direction:column;min-width:0}
+.wo-menu-chips{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.wo-menu-list{
+  flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;
+  max-height:380px;padding-right:2px;
+}
+.wo-menu-group-title{font-size:11px;font-weight:700;color:var(--muted)}
+.wo-menu-items{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.wo-menu-item{
+  position:relative;border-radius:8px;overflow:hidden;cursor:pointer;
+  background:var(--panel-3);aspect-ratio:1;border:2px solid transparent;
+}
+.wo-menu-item img{width:100%;height:100%;object-fit:cover;display:block}
+.wo-menu-item .ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:22px;opacity:.6}
+.wo-menu-item.on{border-color:var(--accent,#5b8cff)}
+.wo-menu-item.dim{opacity:.35;pointer-events:none}
+.wo-menu-item .tick{
+  position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;
+  background:var(--accent,#5b8cff);color:#fff;font-size:11px;line-height:16px;text-align:center;
+}
+.wo-menu-item .nm{
+  position:absolute;left:0;right:0;bottom:0;font-size:10px;line-height:1.2;
+  padding:2px 4px;background:rgba(0,0,0,.45);color:#fff;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}

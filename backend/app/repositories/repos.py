@@ -40,12 +40,14 @@ from ..db.models import (
     TodoRule,
     Transaction,
     WardrobeItem,
-    WardrobeTag,
+    WardrobeOutfit,
+    WardrobeType,
     installment_tags,
     party_tags,
     recurring_tags,
     transaction_tags,
-    wardrobe_item_tags,
+    wardrobe_item_seasons,
+    wardrobe_outfit_accessories,
 )
 from .base import BaseRepository, NotFound, RepositoryError
 
@@ -1227,15 +1229,44 @@ class LedgerMemberRepository(BaseRepository):
 # ------------------------------------------------------------------
 # 电子衣柜（wardrobe 模块）
 # ------------------------------------------------------------------
-#: 衣柜标签的关联表是 ``wardrobe_item_tags`` 而非核心 ``transaction_tags`` ——
-#: 衣柜数据与账务数据**不共用任何一张表**。所以这里不继承 ``TaggedRepository``
-#: （那个是写核心 ``tags`` 关联表用的），标签同步另写一份。
+#: 衣柜自己的三套仓储（类型目录 / 相册卡片 / 搭配），**不碰核心 ``tags`` 表**。
+#: 季节关联表是 ``wardrobe_item_seasons``（固定枚举非外键），同步逻辑在
+#: ``WardrobeItemRepository`` 里另写一份（与 ``TaggedRepository`` 同思路）。
+class WardrobeTypeRepository(BaseRepository):
+    """衣柜类型目录仓储（T恤 / 衬衫 / 运动鞋 …，用户可自建）。
+
+    **硬删**（不是可恢复实体）：删前由服务层校验「有没有衣物在用」，
+    在用 ⇒ 400，不会留下悬空 ``type_id``。
+    """
+
+    model = WardrobeType
+    default_order = "sort"
+
+    def by_ids(self, ids: Sequence[str]) -> list[WardrobeType]:
+        """按 id 批量取类型，**自动收敛到当前作用域**（经 `list()` → `scope()`）。
+
+        给 ``WardrobeItemRepository._resolve_type`` 用：挂类型必须挡掉
+        不属于当前用户 / 账本的类型 id。
+        """
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        return self.list(filters=[WardrobeType.id.in_(clean)])
+
+    def name_exists(self, name: str, slot: str, exclude_id: str | None = None) -> bool:
+        """同用户、同槽位内重名检查（不同槽位可以有同名的「类型」）。"""
+        filters = [WardrobeType.name == name, WardrobeType.slot == slot]
+        if exclude_id:
+            filters.append(WardrobeType.id != exclude_id)
+        return self.count(filters=filters) > 0
+
+
 class WardrobeItemRepository(BaseRepository):
-    """衣物仓储。
+    """衣物（相册卡片）仓储。
 
     软删除：``deleted_at IS NULL`` 默认过滤（与 ``TransactionRepository`` /
-    ``AttachmentRepository`` 同一模式）。``tag_ids`` 走 ``wardrobe_item_tags``
-    关联表，**不碰核心 ``tags`` 表**。
+    ``AttachmentRepository`` 同一模式）。``seasons``（多选）走
+    ``wardrobe_item_seasons`` 关联表；``type_id`` 单值外键。
     """
 
     model = WardrobeItem
@@ -1244,11 +1275,11 @@ class WardrobeItemRepository(BaseRepository):
 
     def __init__(self, session, database=None, user_id=None, ledger_id=None) -> None:
         super().__init__(session, database, user_id, ledger_id)
-        self._pending_tag_ids: list[str] | None = None
-        #: 同一个会话里的标签仓储 —— `_resolve_tags` 借它取数，
-        #: 这样「标签怎么按用户 / 账本隔离」**只有 `WardrobeTagRepository.scope()` 一份判据**，
-        #: 不在本类里再手写一遍 user_id / ledger_id 判断。
-        self._tags = WardrobeTagRepository(session, database, user_id, ledger_id)
+        self._pending_seasons: list[str] | None = None
+        self._pending_type_id: str | None | bool = False
+        #: 同一个会话里的类型仓储 —— `_resolve_type` 借它取数，
+        #: 「类型怎么按用户 / 账本隔离」只有 `WardrobeTypeRepository.scope()` 一份判据。
+        self._types = WardrobeTypeRepository(session, database, user_id, ledger_id)
 
     def scope(self, *, include_deleted: bool = False) -> list[Any]:
         conditions = super().scope(include_deleted=include_deleted)
@@ -1259,19 +1290,11 @@ class WardrobeItemRepository(BaseRepository):
     def get(self, pk: Any) -> WardrobeItem | None:
         """按 id 取**当前作用域内、且未被软删除**的衣物。
 
-        🚨 必须覆写，否则有两个真实缺陷（2026-10-08 由冒烟测试 §19b 抓出来）：
-
-        ① **软删除失效** —— `BaseRepository.get()` 走 `session.get()`（主键直查），
-           **不叠加 `scope()`**，于是 `GET /api/wardrobe/items/{id}` 对一件已删的衣物
-           照样 200，用户删完还能点开它。本项目「软删除的唯一出口是 `scope()`」，
-           而 `get_or_404()` / `update()` / `delete()` 全都建立在 `get()` 上 ——
-           覆写这一处，三个下游一起被纠正。
-        ② **越权读取** —— 同一条 `session.get()` 也绕过了 `user_id` / `ledger_id`，
-           拿别人的衣物 id 打进来会返回**别人的数据**。
-
-        ⚠️ 只读路径的过滤器用 `scope()` 表达；这里因为拿不到 `SELECT` 语句，
-        退回逐列比对，判据与 `scope()` 一致（`ledger_id` 优先于 `user_id`）。
-        与核心 `CurrencyRepository.get()` 覆写是同一动机。
+        🚨 必须覆写（与旧版同一条纪律）：``BaseRepository.get()`` 走
+        ``session.get()``（主键直查），**不叠加 ``scope()``**，于是
+        ① 软删除失效（已删的衣物照样 200）、② 越权读取（绕过 user_id / ledger_id）。
+        ``get_or_404()`` / ``update()`` / ``delete()`` 全都建立在 ``get()`` 上 ——
+        覆写这一处，三个下游一起被纠正。
         """
         obj = self.session.get(WardrobeItem, pk)
         if obj is None or obj.deleted_at is not None:
@@ -1283,35 +1306,51 @@ class WardrobeItemRepository(BaseRepository):
             return None
         return obj
 
-    # ---------- 标签同步（写 wardrobe_item_tags） ----------
+    # ---------- 季节同步（写 wardrobe_item_seasons）与类型解析 ----------
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
-        return self._extract_tags(super().before_create(data))
+        return self._extract(super().before_create(data))
 
     def before_update(self, obj, data: dict[str, Any]) -> dict[str, Any]:
-        return self._extract_tags(super().before_update(obj, data))
+        return self._extract(super().before_update(obj, data))
 
     def after_write(self, obj) -> None:
-        if self._pending_tag_ids is not None:
-            obj.tags = self._resolve_tags(self._pending_tag_ids)
-            self.session.flush()
-            self._pending_tag_ids = None
+        if self._pending_type_id is not False:
+            # False = 本次没提交 type_id（保持原值）；None / str = 显式设置。
+            # 类型对象已在 before 阶段解析成作用域内的 id，这里只管赋值。
+            obj.type_id = self._pending_type_id
+        if self._pending_seasons is not None:
+            self._sync_seasons(obj, self._pending_seasons)
+        self._pending_type_id = False
+        self._pending_seasons = None
 
-    def _extract_tags(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _extract(self, data: dict[str, Any]) -> dict[str, Any]:
         payload = dict(data)
-        if "tag_ids" in payload:
-            self._pending_tag_ids = list(payload.pop("tag_ids") or [])
+        if "type_id" in payload:
+            raw = payload.pop("type_id")
+            # 野 id 不报错、直接丢弃（与旧标签解析同一取舍）：类型目录是辅助信息，
+            # 传一个不属于当前作用域的 id 属于「挂不上」而不是「请求非法」。
+            resolved = self._types.by_ids([raw]) if raw else []
+            self._pending_type_id = resolved[0].id if resolved else None
+        if "seasons" in payload:
+            self._pending_seasons = [s for s in (payload.pop("seasons") or []) if s]
         return payload
 
-    def _resolve_tags(self, tag_ids: Sequence[str]) -> list[WardrobeTag]:
-        """把 tag_ids 解析成标签对象，**并收敛到当前作用域内**。
+    def _sync_seasons(self, obj: WardrobeItem, seasons: list[str]) -> None:
+        """把 ``wardrobe_item_seasons`` 里该衣物的行重置为 ``seasons``。
 
-        ⚠️ 与核心 ``TaggedRepository._resolve_tags`` 不同，这里**不**用裸
-        ``select``（那会绕过 user_id / ledger_id），而是转交
-        `WardrobeTagRepository.by_ids()` —— 隔离判据只有 `scope()` 一份。
-        不收敛的后果不是报错，而是**越权写入**：传别人的标签 id 就能把标签挂到
-        我的衣物上，「我的衣柜里莫名多了一个不属于我的标签」。查不到的 id 直接丢弃。
+        关联表没有数据库级联保证（SQLite 默认不开外键），显式 delete + insert
+        才能保证 SQLite 与 PostgreSQL 行为一致。
         """
-        return self._tags.by_ids(tag_ids)
+        self.session.execute(
+            delete(wardrobe_item_seasons).where(
+                wardrobe_item_seasons.c.wardrobe_id == obj.id
+            )
+        )
+        for season in dict.fromkeys(seasons):
+            self.session.execute(
+                wardrobe_item_seasons.insert().values(wardrobe_id=obj.id, season=season)
+            )
+        self.session.flush()
 
     # ---------- 查询 ----------
     def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[WardrobeItem]:
@@ -1320,57 +1359,149 @@ class WardrobeItemRepository(BaseRepository):
             return []
         return self.list(filters=[WardrobeItem.id.in_(clean)], include_deleted=include_deleted)
 
-    def tag_counts(self) -> dict[str, int]:
-        """每个标签被多少件（当前作用域内、未删除的）衣物用到。删标签前的引用校验 + 前端展示。
+    def seasons_for(self, item_ids: Sequence[str]) -> dict[str, list[str]]:
+        """批量读一批衣物的季节多选（避免序列化时 N+1）。
 
-        「哪些衣物算数」直接复用 `self.scope()`（它同时管 user/ledger 隔离与软删除），
-        **不在这里重写一遍条件** —— 否则又多一份会漂的判据。
+        返回 ``{wardrobe_id: [season, ...]}``，行序不保证 —— 展示顺序由服务层
+        按 ``modules/wardrobe`` 的季节常量排（核心层不认识模块枚举）。
+        """
+        clean = [i for i in dict.fromkeys(item_ids or []) if i]
+        if not clean:
+            return {}
+        rows = self.session.execute(
+            select(
+                wardrobe_item_seasons.c.wardrobe_id,
+                wardrobe_item_seasons.c.season,
+            ).where(wardrobe_item_seasons.c.wardrobe_id.in_(clean))
+        ).all()
+        out: dict[str, list[str]] = {}
+        for wid, season in rows:
+            if wid and season:
+                out.setdefault(wid, []).append(season)
+        return out
+
+    def type_usage_counts(self) -> dict[str, int]:
+        """每个类型被多少件（当前作用域内、未删除的）衣物用到。
+
+        「哪些衣物算数」直接复用 `self.scope()`（它同时管 user/ledger 隔离与
+        软删除），**不在这里重写一遍条件** —— 否则又多一份会漂的判据。
+        类型列表的 ``usageCount`` 展示与「删类型前的引用校验」都吃这份。
         """
         live = select(WardrobeItem.id)
         for expr in self.scope():
             live = live.where(expr)
         rows = self.session.execute(
-            select(wardrobe_item_tags.c.tag_id, func.count())
-            .where(wardrobe_item_tags.c.wardrobe_id.in_(live))
-            .group_by(wardrobe_item_tags.c.tag_id)
+            select(WardrobeItem.type_id, func.count())
+            .where(WardrobeItem.id.in_(live))
+            .group_by(WardrobeItem.type_id)
         ).all()
         return {tid: int(cnt) for tid, cnt in rows if tid}
 
-    def detach_tag(self, tag_id: str) -> int:
-        """把某个标签从所有衣物上摘掉（删标签时调用）。
+    def detach_from_outfits(self, item_id: str) -> int:
+        """把某件衣物从所有搭配里摘掉（删衣物时调用，位置置 NULL）。
 
-        关联表没有数据库级联保证（SQLite 默认不开外键），显式清理才能保证
-        SQLite 与 PostgreSQL 行为一致 —— 与 ``TransactionRepository.purge`` 同理。
+        ``wardrobe_outfits`` 四个位置列虽有 ``ondelete="SET NULL"``，但 SQLite
+        默认不开 ``PRAGMA foreign_keys``，数据库级联不可依赖 —— 显式清理
+        才能保证两种数据库行为一致。
         """
-        result = self.session.execute(
-            delete(wardrobe_item_tags).where(wardrobe_item_tags.c.tag_id == tag_id)
+        touched = 0
+        for col in ("top_item_id", "bottom_item_id", "shoes_item_id", "coat_item_id"):
+            result = self.session.execute(
+                update(WardrobeOutfit)
+                .where(getattr(WardrobeOutfit, col) == item_id)
+                .values(**{col: None})
+            )
+            touched += int(result.rowcount or 0)
+        # 配饰位也摘掉：关联表两列都标了 CASCADE，但 SQLite 默认不开外键，
+        # 级联不可依赖 —— 与上面四列同一理由，显式清理。
+        acc = self.session.execute(
+            delete(wardrobe_outfit_accessories).where(
+                wardrobe_outfit_accessories.c.wardrobe_id == item_id
+            )
         )
+        touched += int(acc.rowcount or 0)
         self.session.flush()
-        return int(result.rowcount or 0)
+        return touched
 
 
-class WardrobeTagRepository(BaseRepository):
-    """衣柜标签仓储。**硬删**（不是可恢复实体），删前由服务层校验引用。"""
+class WardrobeOutfitRepository(BaseRepository):
+    """搭配仓储（上衣 + 下衣 + 鞋子 三件套）。
 
-    model = WardrobeTag
-    default_order = "sort"
+    软删除与 ``get()`` 覆写：理由与 ``WardrobeItemRepository`` 逐字相同 ——
+    ``session.get()`` 不叠加 ``scope()``，不覆写就绕过软删除与 user/ledger 隔离。
+    """
 
-    def by_ids(self, ids: Sequence[str]) -> list[WardrobeTag]:
-        """按 id 批量取标签，**自动收敛到当前作用域**（经 `list()` → `scope()`）。
+    model = WardrobeOutfit
+    default_order = "created_at"
+    default_order_desc = True
 
-        给 `WardrobeItemRepository._resolve_tags` 用：挂标签时必须挡掉
-        不属于当前用户 / 账本的标签 id。
-        """
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        conditions = super().scope(include_deleted=include_deleted)
+        if not include_deleted:
+            conditions.append(WardrobeOutfit.deleted_at.is_(None))
+        return conditions
+
+    def get(self, pk: Any) -> WardrobeOutfit | None:
+        obj = self.session.get(WardrobeOutfit, pk)
+        if obj is None or obj.deleted_at is not None:
+            return None
+        if self.ledger_id:
+            if obj.ledger_id and obj.ledger_id != self.ledger_id:
+                return None
+        elif self.user_id and obj.user_id and obj.user_id != self.user_id:
+            return None
+        return obj
+
+    def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[WardrobeOutfit]:
         clean = [i for i in dict.fromkeys(ids or []) if i]
         if not clean:
             return []
-        return self.list(filters=[WardrobeTag.id.in_(clean)])
+        return self.list(filters=[WardrobeOutfit.id.in_(clean)], include_deleted=include_deleted)
 
-    def name_exists(self, name: str, exclude_id: str | None = None) -> bool:
-        filters = [WardrobeTag.name == name]
-        if exclude_id:
-            filters.append(WardrobeTag.id != exclude_id)
-        return self.count(filters=filters) > 0
+    # ---------- 配饰（0~N，挂 wardrobe_outfit_accessories 关联表） ----------
+    def accessory_ids(self, outfit_ids: Sequence[str]) -> dict[str, list[str]]:
+        """批量读若干套搭配的配饰 id（按 ``sort`` 升序，避免序列化 N+1）。
+
+        返回 ``{outfit_id: [item_id, ...]}``。**只查关联表本身**，不判断衣物
+        是否还在 —— 「哪些衣物算数」由服务层拿 ``WardrobeItemRepository.by_ids()``
+        （带 scope）收敛，本层不做第二份判据。
+        """
+        clean = [i for i in dict.fromkeys(outfit_ids or []) if i]
+        if not clean:
+            return {}
+        rows = self.session.execute(
+            select(
+                wardrobe_outfit_accessories.c.outfit_id,
+                wardrobe_outfit_accessories.c.wardrobe_id,
+            )
+            .where(wardrobe_outfit_accessories.c.outfit_id.in_(clean))
+            .order_by(wardrobe_outfit_accessories.c.sort.asc())
+        ).all()
+        out: dict[str, list[str]] = {}
+        for oid, wid in rows:
+            if oid and wid:
+                out.setdefault(oid, []).append(wid)
+        return out
+
+    def set_accessories(self, outfit_id: str, item_ids: Sequence[str]) -> int:
+        """整体替换一套搭配的配饰列表（先清后插，``item_ids`` 顺序即 ``sort``）。
+
+        幂等：传同一批 id 结果一致。重复 id 自动去重。
+        """
+        clean = [i for i in dict.fromkeys(item_ids or []) if i]
+        self.session.execute(
+            delete(wardrobe_outfit_accessories).where(
+                wardrobe_outfit_accessories.c.outfit_id == outfit_id
+            )
+        )
+        for sort, wid in enumerate(clean):
+            self.session.execute(
+                wardrobe_outfit_accessories.insert().values(
+                    outfit_id=outfit_id, wardrobe_id=wid, sort=sort,
+                )
+            )
+        self.session.flush()
+        return len(clean)
 
 
 # ------------------------------------------------------------------
@@ -1697,7 +1828,8 @@ class Repositories:
         self.todo_rules = TodoRuleRepository(session, database, user_id, ledger_id)
         self.attachments = AttachmentRepository(session, database, user_id, ledger_id)
         self.wardrobe_items = WardrobeItemRepository(session, database, user_id, ledger_id)
-        self.wardrobe_tags = WardrobeTagRepository(session, database, user_id, ledger_id)
+        self.wardrobe_types = WardrobeTypeRepository(session, database, user_id, ledger_id)
+        self.wardrobe_outfits = WardrobeOutfitRepository(session, database, user_id, ledger_id)
         self.asset_items = AssetItemRepository(session, database, user_id, ledger_id)
         self.asset_categories = AssetCategoryRepository(session, database, user_id, ledger_id)
         self.asset_albums = AssetAlbumRepository(session, database, user_id, ledger_id)
@@ -1732,7 +1864,8 @@ __all__ = [
     "TodoRuleRepository",
     "AttachmentRepository",
     "WardrobeItemRepository",
-    "WardrobeTagRepository",
+    "WardrobeTypeRepository",
+    "WardrobeOutfitRepository",
     "AssetItemRepository",
     "AssetCategoryRepository",
     "AssetTxLinkRepository",

@@ -34,7 +34,8 @@ from ..db.models import (
     TodoRule,
     Transaction,
     WardrobeItem,
-    WardrobeTag,
+    WardrobeOutfit,
+    WardrobeType,
 )
 from ..domain import balances as balances_domain
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
@@ -520,15 +521,15 @@ def attachment_out(row: Attachment) -> dict:
 
 
 # ------------------------------------------------------------------
-# 电子衣柜（wardrobe 模块）
+# 电子衣柜（wardrobe 模块）—— 相册模型
 # ------------------------------------------------------------------
-def wardrobe_tag_out(row: WardrobeTag, *, usage: int | None = None) -> dict:
-    """衣柜标签序列化。``usage`` 非空时附 ``usageCount``（被多少件衣物引用）。"""
+def wardrobe_type_out(row: WardrobeType, *, usage: int | None = None) -> dict:
+    """衣柜类型序列化。``usage`` 非空时附 ``usageCount``（该类型下有几件衣物）。"""
     data = {
         "id": row.id,
         "name": row.name,
-        "color": row.color,
-        "sort": row.sort,
+        "slot": row.slot,
+        "sort": int(row.sort or 0),
         "createdAt": _ts(row.created_at),
         "updatedAt": _ts(row.updated_at),
     }
@@ -537,30 +538,72 @@ def wardrobe_tag_out(row: WardrobeTag, *, usage: int | None = None) -> dict:
     return data
 
 
-def wardrobe_item_out(row: WardrobeItem) -> dict:
-    """衣物序列化（camelCase）。
+def wardrobe_item_out(
+    row: WardrobeItem,
+    *,
+    type_name: str | None = None,
+    seasons: list[str] | None = None,
+) -> dict:
+    """衣物（相册卡片）序列化（camelCase）。
 
-    ``priceMinor`` 是**最小单位整数**，``price`` 是它换算出的元值（展示用）；
-    入参用元、出参会给最小单位，与项目其余资源的金额惯例一致。
-
-    衣物照片**不进这个结构** —— 图片走附件接口按 ``ref_type="wardrobe"``
+    照片**不进这个结构** —— 图片走附件接口按 ``ref_type="wardrobe"``
     单独取（``GET /api/attachments?refType=wardrobe&refId=...``），
-    这样一张衣物可以挂多张图，而列表接口不必为每件衣物再查一次附件表。
+    这样列表接口不必为每件衣物再查一次附件表。
+
+    ``typeName`` 由服务层用类型字典回填（一次快照只查一次类型表）；
+    ``seasons`` 由服务层一次性查出全量季节行后按衣物分发（避免 N+1）。
     """
-    price_minor = int(row.price_minor or 0)
+    return {
+        "id": row.id,
+        "slot": row.slot,
+        "typeId": row.type_id,
+        "typeName": type_name or "",
+        "name": row.name,
+        "material": row.material,
+        "seasons": list(seasons or []),
+        "storageLocation": row.storage_location,
+        "status": row.status,
+        "note": row.note,
+        "createdAt": _ts(row.created_at),
+        "updatedAt": _ts(row.updated_at),
+    }
+
+
+def wardrobe_outfit_out(
+    row: WardrobeOutfit,
+    items_by_id: dict[str, dict] | None = None,
+    accessories_by_outfit: dict[str, list[str]] | None = None,
+) -> dict:
+    """搭配序列化。``items_by_id`` 是服务层用 ``wardrobe_item_out`` 预先拼好的
+    「衣物 id → 卡片摘要」字典；缺失（已删 / 不在本作用域）的位置给 ``None``。
+
+    ``accessories_by_outfit`` 是服务层批量读好的 ``{outfit_id: [配饰 id]}``
+    （按挂入顺序）；同样经 ``items_by_id`` 收敛 —— 查不到的 id（已删 /
+    越权）直接丢弃，不出现在输出里。
+    """
+    lookup = items_by_id or {}
+
+    def brief(item_id: str | None) -> dict | None:
+        return lookup.get(item_id) if item_id else None
+
+    acc_ids = [
+        wid for wid in ((accessories_by_outfit or {}).get(row.id) or [])
+        if wid and lookup.get(wid)
+    ]
     return {
         "id": row.id,
         "name": row.name,
-        "category": row.category,
-        "color": row.color,
-        "brand": row.brand,
-        "size": row.size,
-        "status": row.status,
-        "acquiredAt": _day(row.acquired_at),
-        "priceMinor": price_minor,
-        "price": _num(from_minor(price_minor)),
+        "topItemId": row.top_item_id,
+        "bottomItemId": row.bottom_item_id,
+        "shoesItemId": row.shoes_item_id,
+        "coatItemId": row.coat_item_id,
+        "top": brief(row.top_item_id),
+        "bottom": brief(row.bottom_item_id),
+        "shoes": brief(row.shoes_item_id),
+        "coat": brief(row.coat_item_id),
+        "accessoryIds": acc_ids,
+        "accessories": [lookup[wid] for wid in acc_ids],
         "note": row.note,
-        "tagIds": [t.id for t in (row.tags or [])],
         "createdAt": _ts(row.created_at),
         "updatedAt": _ts(row.updated_at),
     }
@@ -776,7 +819,8 @@ __all__ = [
     "transaction_out",
     "trash_transaction_out",
     "wardrobe_item_out",
-    "wardrobe_tag_out",
+    "wardrobe_type_out",
+    "wardrobe_outfit_out",
     "asset_category_out",
     "asset_item_out",
     "asset_link_rule_out",

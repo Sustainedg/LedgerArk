@@ -60,7 +60,8 @@
 | `TodoRefType` | `account` / `category` / `installment` / `recurring` / `closing` / **`none`**。跳转目标的类型判别符，**多态关联不建外键** |
 | `LedgerKind` | `personal` / `team` / `enterprise`。语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL；`team` / `enterprise` ⇒ `org_id` 必填 |
 | `LedgerMemberRole` | `owner` / `admin` / `write` / `read`（**从高到低**，成员权限判据） |
-| `WardrobeCategory` | `clothes` / `pants` / `shoes`。⚠️ **这里刻意保留 `Literal`**（与 `InstrumentKindCode` 的松绑取舍相反）：衣服/裤子/鞋子是**模块定义的固定三分类**，不是用户可增删的目录项 |
+| `WardrobeSlot` | `top` 上装 / `bottom` 下装 / `coat` 外套 / `shoes` 鞋子 / `accessory` 配饰（**服装拆成上装 + 下装 + 外套三个槽位**）。⚠️ **这里刻意保留 `Literal`**（与 `InstrumentKindCode` 的松绑取舍相反）：五个槽位是**模块定义的固定枚举**，不是用户可增删的目录项 —— 用户自建的是槽位下的**类型**（`WardrobeTypeIn`） | 
+| `WardrobeSeason` | `spring` / `summer` / `autumn` / `winter`（季节多选的合法值，同样是固定枚举） |
 | `WardrobeStatus` | `in_use` 在穿 / `idle` 闲置 / `retired` 已淘汰 |
 | `AssetStatus` | `in_use` 在用 / `idle` 闲置 / **`disposed` 已处置** —— ⚠️ 与 `WardrobeStatus` 的 `retired` **刻意用不同的词**：衣柜是「淘汰」，资产是「已处置」（卖掉/报废），语义不同 |
 
@@ -88,7 +89,7 @@
 | 待办规则（可关停） | `TodoRuleCreate`（`name` + **`conditionType` 三选一判别符** + `params` 原始 dict）、**`TaskTemplateSchema`**（派生任务模板：`title` 占位符模板 + `priority`） | `TodoRulePatch` |
 | 附件 / 对象存储 | `AttachmentBindIn`（`fileKey` + `fileName` / `mimeType` / `sizeBytes` + `refType` + `refId`）、`StorageConfigIn`（写 `config.yaml`：`engine` + 各厂商凭据。⚠️ **当前进程不换引擎**，只写配置）、`StorageTestIn`（连通性测试：**不写配置、不传文件**） | — |
 | 多账本（**核心常驻**） | `LedgerCreateIn`（`name` / **`kind`（`personal` / `team` / `enterprise`，服务层校验语义约束）** / `baseCurrency` / `description` / `icon`）、`LedgerMemberAdd`（**按 `username` 加人**，不是 user_id —— 前端只有用户名） | `LedgerPatch`（只 `name` / `description` / `icon` / `isArchived` —— ⚠️ **不收 `baseCurrency`**：账本已有流水后换本位币会让历史分录的汇率失去意义）、`LedgerMemberPatch`（**只 `role` 一个字段**：`owner` / `admin` / `write` / `read`） |
-| 电子衣柜（可关停） | `WardrobeItemIn`（`category` **Literal 三选一** `clothes`/`pants`/`shoes` / `status` / `acquiredAt` / `price` / `tagIds`（**衣柜标签**，不是记账标签））、`WardrobeTagIn`（`name` / `color` / `sort`） | `WardrobeItemPatch`、`WardrobeTagPatch` |
+| 电子衣柜（可关停） | `WardrobeItemIn`（`slot` / `typeId` / `name` 可空 / `material` / `seasons` 多选 / `storageLocation` / `status` / `note`；**没有金额字段** —— 入手价随相册化重构移除）、`WardrobeTypeIn`（`name` / `slot` / `sort`）、`WardrobeOutfitIn`（`name` / `topItemId` / `bottomItemId` / `shoesItemId` / `coatItemId` / `note` —— 四位置各位置可空，槽位一致性由服务层校验；`accessoryItemIds` 可选配饰 0~N，每件必须 slot=accessory） | `WardrobeItemPatch`、`WardrobeTypePatch`、`WardrobeOutfitPatch` |
 | 资产管理（可关停） | `AssetCategoryIn`（`name` / `icon` / `color` / `sort` —— **分类是可自建的真表**，同用户下重名 400）、`AssetItemIn`（**`categoryId` 必填** —— 服务层校验它属于当前作用域；另有 `status`（`in_use` / `idle` / **`disposed` 已处置**，与衣柜的 `retired` 刻意不同）/ `acquiredAt` / `price` / `location` / `identifier`） | `AssetCategoryPatch`、`AssetItemPatch`、`AssetLinkRuleIn` / `AssetLinkRulePatch` / `AssetLinkRuleCondition`（关联规则：**条件行** = 主体（标签 / 标题 / 分类 / 交易对象）· 操作符（包含 / 等于 / 不等于 / 不包含）· 值，行间由 `logic` 定「同时满足 / 满足一条」，且至少要有一个条件） |
 - `AssetPurgeIn`
 - `AssetAlbumPatch`
