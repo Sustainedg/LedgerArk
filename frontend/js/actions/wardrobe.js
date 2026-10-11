@@ -1,9 +1,13 @@
 /* ============================================================
- * 动作分片 · 电子衣柜（相册 / 类型 / 搭配）。
+ * 动作分片 · 电子衣柜（衣橱 / 类型 / 搭配 / 衣柜专属设置）。
  *
  * 🚨 这里**只打 `/api/wardrobe*` 与通用附件接口**，不碰任何账务端点 ——
  *    衣物的增删改不会产生流水、不影响余额 / 净资产。用户要把它记成一笔支出，
  *    得自己去流水页记：两件事刻意不联动（用户原话「数据不要和账户数据混在一起」）。
+ *
+ * 「类型管理」2026-10-11 起迁入**衣柜专属设置页**（点 ⚙ 进入）：
+ * wardrobe-open-settings / wardrobe-back / wardrobe-save-settings 三个动作
+ * 只在这页里出现，不是全局设置中心的动作。
  *
  * 取数一律走视图导出的 `refreshWardrobe()`（带当前筛选条件、只重画内容区），
  * **不用 `reload()`** —— `reload()` 会重取整份账本快照（state + ledgers + 主题），
@@ -19,12 +23,26 @@ import { openWardrobeItemForm, openWardrobeOutfitForm, openWardrobeTypeForm } fr
 
 export function buildWardrobeActions({ id, guard }) {
   return {
-    /* ---------- 标签页切换 ---------- */
+    /* ---------- 页面切换（设置页走 ⚙ 按钮进入，不是标签页） ---------- */
     'wardrobe-tab-items': async () => { setWardrobeTab('items'); requestRender(); },
     'wardrobe-tab-outfits': async () => { setWardrobeTab('outfits'); requestRender(); },
-    'wardrobe-tab-types': async () => { setWardrobeTab('types'); requestRender(); },
+    'wardrobe-open-settings': async () => { setWardrobeTab('settings'); requestRender(); },
+    'wardrobe-back': async () => { setWardrobeTab('items'); requestRender(); },
 
-    /* ---------- 筛选（相册页） ---------- */
+    /* ---------- 衣柜专属设置（照片统一规格） ---------- */
+    'wardrobe-save-settings': async () => {
+      const size = Number($('#ws-size')?.value || 0);
+      const matting = !!$('#ws-matting')?.checked;
+      if (!Number.isFinite(size) || size < 256 || size > 2000) {
+        return toast('规格边长须在 256~2000 px 之间', 'error');
+      }
+      return guard(async () => {
+        await API.updateWardrobeSettings({ wardrobePhotoSize: size, wardrobePhotoMatting: matting });
+        toast('已保存，之后上传的照片按新规格处理', 'success');
+      });
+    },
+
+    /* ---------- 筛选（衣橱页） ---------- */
     'wardrobe-filter-slot': async () => {
       // 再点一次已选中的槽位 = 取消该筛选（药丸上的「全部」是同类操作的显式入口）
       WARDROBE_FILTER.slot = WARDROBE_FILTER.slot === id ? '' : (id || '');
@@ -43,7 +61,7 @@ export function buildWardrobeActions({ id, guard }) {
       return refreshWardrobe();
     },
 
-    /* ---------- 衣物（相册卡片） ---------- */
+    /* ---------- 衣物（衣橱卡片） ---------- */
     'new-wardrobe-item': async () => openWardrobeItemForm(),
     'edit-wardrobe-item': async () => openWardrobeItemForm(id),
     'del-wardrobe-item': async () => {

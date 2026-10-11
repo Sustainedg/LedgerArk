@@ -660,15 +660,15 @@ CHECKS = [
     # 复核命令见各 truth_ 函数的 docstring；接口面用
     #   python -c "from app.main import app; s=app.openapi()['paths']; print(len(s), ...)"
     # ==================================================================
-    ("接口路径数", 155, None,
+    ("接口路径数", 157, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 226, None,
+    ("接口操作数", 229, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
     # 同一文件的「最近复核」行也写了一遍这两个数，且**形状与上面的标题行不同** ⇒
     # 上面两条 regex 抓不到它，它曾长期停在 124 / 171（衣柜 / 资产两次都没改到它）。
-    ("接口路径数（最近复核行）", 155, None,
+    ("接口路径数（最近复核行）", 157, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 (\d+)", "routers 最近复核路径数")),
-    ("接口操作数（最近复核行）", 226, None,
+    ("接口操作数（最近复核行）", 229, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 \d+ / (\d+)", "routers 最近复核操作数")),
     ("后端冒烟断言数", 1237, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
@@ -701,13 +701,13 @@ CHECKS = [
     # 而脚本 193 项**全绿**。判据：**没被登记的事实等于没人管**。
     # ⚠️ 尺子用 `wc -l`，理由见 `truth_core_layer_lines` 的 docstring。
     # ------------------------------------------------------------------
-    ("核心六层合计行数", 19227, truth_core_layers_total,
+    ("核心六层合计行数", 19252, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1486, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2458, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2468, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1534, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1549, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
     ("services/ 行数", 8821, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
@@ -724,10 +724,10 @@ CHECKS = [
     ("ledger.py 行数", 2037,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1733,
+    ("models.py 行数", 1743,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1324,
+    ("contracts.py 行数", 1337,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
@@ -738,9 +738,9 @@ CHECKS = [
     ("前端 js 模块数（docs 架构）", 109, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 158, truth_actions,
+    ("动作表条目数（根 README）", 160, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 158, truth_actions,
+    ("动作表条目数（frontend）", 160, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
     ("store 可变全局数", 41, truth_store_globals,
@@ -756,7 +756,7 @@ CHECKS = [
      doc_single("backend/app/db/README.md", r"能力位\*\*共 (\d+) 个字段\*\*", "方言能力位")),
     ("仓储数", 29, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"\*\*(\d+) 个具体仓储", "仓储数")),
-    ("get_singleton 调用点", 37, truth_get_singleton,
+    ("get_singleton 调用点", 39, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"真实调用点是 \*\*(\d+) 处", "get_singleton")),
     ("parse_date 调用点", 11, truth_parse_date,
      doc_single("backend/app/core/README.md", r"\*\*(\d+) 处调用\*\*", "parse_date")),
@@ -775,9 +775,9 @@ CHECKS = [
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
     ("app.js 行数（根 README）", 334, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
-    ("接口路径数（根 README）", 155, None,
+    ("接口路径数（根 README）", 157, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
-    ("接口操作数（根 README）", 226, None,
+    ("接口操作数（根 README）", 229, None,
      doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
 
     # ---- 分层 / 目录数 ----
@@ -815,10 +815,10 @@ CHECKS = [
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
     # ---- 动作表条数 ----
-    ("动作表条数（前端架构）", 158, truth_actions,
+    ("动作表条数（前端架构）", 160, truth_actions,
      doc_single("docs/架构/前端架构.md",
                 r"动作表：(\d+) 条动作", "前端架构动作表")),
-    ("动作表条数（frontend 兜底句）", 158, truth_actions,
+    ("动作表条数（frontend 兜底句）", 160, truth_actions,
      doc_single("frontend/README.md",
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
@@ -856,17 +856,17 @@ CHECKS = [
     # ---- 顶栏 chips ----
     ("前端 js 模块数（架构图 · 顶栏）", 109, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
-    ("接口路径数（架构图 · 顶栏）", 155, None,
+    ("接口路径数（架构图 · 顶栏）", 157, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
-    ("接口操作数（架构图 · 顶栏）", 226, None,
+    ("接口操作数（架构图 · 顶栏）", 229, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数 1")),
     ("功能模块数（架构图 · 顶栏）", 10, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · 8 个可关停", "架构图模块数 2")),
 
     # ---- ② 后端层段（用 <span class="num"> 写法）----
-    ("接口路径数（架构图 · 后端层）", 155, None,
+    ("接口路径数（架构图 · 后端层）", 157, None,
      doc_single("docs/架构/前后端架构图.html", r'<span class="num">(\d+)</span> 个接口路径', "架构图路径数 2")),
-    ("接口操作数（架构图 · 后端层）", 226, None,
+    ("接口操作数（架构图 · 后端层）", 229, None,
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
@@ -876,7 +876,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 55, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
-    ("动作表条数（架构图 · 目录树）", 158, truth_actions,
+    ("动作表条数（架构图 · 目录树）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
     ("store 可变全局数（架构图 · 目录树）", 41, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
@@ -885,11 +885,11 @@ CHECKS = [
                 r"运行期状态（\d+ 个可变全局 \+ (\d+) 个可变容器", "架构图容器 1")),
 
     # ---- ③ 前端层说明：动作表的另外三个抄写点 ----
-    ("动作表条数（架构图 · 层级说明）", 158, truth_actions,
+    ("动作表条数（架构图 · 层级说明）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"actions 是 (\d+) 条按钮动作表", "架构图动作表 2")),
-    ("动作表条数（架构图 · 模块卡）", 158, truth_actions,
+    ("动作表条数（架构图 · 模块卡）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r'<span class="mod">(\d+) 条动作表</span>', "架构图动作表 3")),
-    ("动作表条数（架构图 · 表格）", 158, truth_actions,
+    ("动作表条数（架构图 · 表格）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
 
     # ---- ④ 前端状态卡 ----
@@ -910,15 +910,15 @@ CHECKS = [
                 r'<span class="num">(\d+)</span> 个 setter', "架构图 setter")),
 
     # ---- 页脚「依据实测」行：6 个事实挤在一句里，最易腐烂 ----
-    ("接口路径数（架构图 · 页脚）", 155, None,
+    ("接口路径数（架构图 · 页脚）", 157, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
-    ("接口操作数（架构图 · 页脚）", 226, None,
+    ("接口操作数（架构图 · 页脚）", 229, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
     ("前端 js 模块数（架构图 · 页脚）", 109, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 334, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
-    ("动作表条数（架构图 · 页脚）", 158, truth_actions,
+    ("动作表条数（架构图 · 页脚）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
     ("功能模块数（架构图 · 页脚）", 10, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（8 个可关停）", "架构图模块数 4")),
@@ -1525,6 +1525,57 @@ FORBIDDEN = [
     ("docs/架构/前后端架构图.html",
      r"数据表 33 张业务 \+ 5 张关联|共 31 张业务表|搭配 = 上衣\+下衣\+鞋子",
      "配饰重构前旧表口径 / 旧搭配描述（架构图）"),
+
+    # ------------------------------------------------------------------
+    # 2026-10-11：电子衣柜**照片统一规格**（「相册」更名「衣橱」、类型管理迁入
+    # 衣柜专属设置页、缩略图缩小、上传自动抠图 + 统一尺寸，迁移 0017）。
+    # 旧值（155/226 接口面、wardrobe 7/15、动作表 158、wardrobe.js 分片 16、
+    # get_singleton 37、旧六层行数、全站 147/210）在本次改动前**全部是实测真值**。
+    # ⚠️ `155` 单独出现可能是无关数字（分期 plans.py 曾 155 行），禁令一律带上下文。
+    # ------------------------------------------------------------------
+    ("backend/app/routers/README.md",
+     r"接口总览（路径 155 条|/ 操作 226 个）|最近复核：2026-10-10，实测 155 / 226",
+     "旧接口面 155 / 226（routers）"),
+    ("README.md",
+     r"→ 155 路径 / 226 操作|动作表（158 条）",
+     "旧接口面 155/226 / 旧动作表 158（根 README）"),
+    ("frontend/README.md",
+     r"处理函数（158 条）|全部 158 个动作|点不到全部 158 个动作|wardrobe\.js\s+电子衣柜 16",
+     "旧动作表 158 / 旧 wardrobe 分片 16（frontend）"),
+    ("docs/架构/前端架构.md",
+     r"动作表：158 条动作",
+     "旧动作表 158（前端架构）"),
+    ("docs/架构/前后端架构图.html",
+     r"后端 155 接口路径|155 路径 / 226 操作|（158 条）|158 条动作表|"
+     r"158 条按钮动作表|158 条的表|<span class=\"mod\">158 条动作表|"
+     r"<span class=\"num\">155</span> 个接口路径|<span class=\"num\">226</span> 个操作",
+     "旧接口面 / 旧动作表 158（架构图）"),
+    ("docs/评估/前端引入Vue可行性分析.md",
+     r"158 条 `data-act`",
+     "旧动作表 158（Vue 评估）"),
+    ("docs/评估/后端引入全局缓存机制可行性分析.md",
+     r"全项目 \*\*37 处调用\*\*",
+     "旧 get_singleton 调用点 37（缓存评估）"),
+    ("backend/app/repositories/README.md",
+     r"真实调用点是 \*\*37 处\*\*",
+     "旧 get_singleton 调用点 37（repositories）"),
+    ("docs/核心/核心账务系统.md",
+     r"合计 19227 行|db/\s+#\s+2458 行|models\.py\s+#\s+1733 行|"
+     r"schemas/\s+#\s+1534 行|contracts\.py\s+#\s+1324 行|"
+     r"__init__\.py\s+#\s+210 行|78 个契约类",
+     "旧核心六层行数 / 旧契约类数（核心账务系统）"),
+    ("docs/模块/README.md",
+     r"全站 147 路径 / 210 操作|\| wardrobe \| 7 \| 15 \||\*\*61\*\* \| \*\*96\*\*|7 py / 649 行",
+     "旧全站接口面 147/210 / 旧 wardrobe 7/15 / 旧八模块合计 / 旧 wardrobe 代码量（模块 README）"),
+    ("docs/模块/电子衣柜模块.md",
+     r"\*\*7 路径 / 15 操作\*\*|7 个 py / 649 行|全站 155 路径 / 226 操作|"
+     r"wardrobe 7 路径 / 15 操作|195 行 \| 核心 `app/routers/wardrobe\.py`|"
+     r"\| `frontend/js/views/wardrobe\.js` \| 509 \||\| `frontend/js/forms/wardrobe\.js` \| 480 \|"
+     r"|\| `frontend/js/actions/wardrobe\.js` \| 88 \|",
+     "旧接口面 / 旧代码量 / 旧路由与前端行数（衣柜模块文档）"),
+    ("backend/app/modules/wardrobe/README.md",
+     r"7 个 py / 649 行|195 行，7 路径 / 15 操作",
+     "旧代码量 / 旧接口面（衣柜层内 README）"),
 ]
 
 
@@ -1554,8 +1605,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 155, f"实测 {paths}，文档写 155")
-    check("OpenAPI 操作数", ops == 226, f"实测 {ops}，文档写 226")
+    check("OpenAPI 路径数", paths == 157, f"实测 {paths}，文档写 157")
+    check("OpenAPI 操作数", ops == 229, f"实测 {ops}，文档写 229")
 
 
 def check_forbidden() -> None:

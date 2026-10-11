@@ -47,7 +47,7 @@
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 | `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：上传凭证 / 元数据登记 / 预览 / 软删除 + **WebDAV 云盘文件浏览器** 7 条 drive 端点 + 存储配置与连通性测试。⚠️ 附件走**后端中转**（方案 A）：浏览器把文件传到本路由，由 Provider 落盘 / PUT 到网盘，网盘凭据只存后端、不下发浏览器；`view` 在 `local` 下走 302、在 `webdav` 下走流式代理，前端始终拿不到文件内容。**核心路由**、**不可关停**） |
 | `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
-| `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**（相册模型）：衣物 5 条 + 类型 4 条 + 搭配 5 条，共 **7 条路径 / 15 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
+| `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**（衣橱模型）：衣物 5 条 + 类型 4 条 + 搭配 5 条 + 设置 2 条 + 照片规格化 1 条，共 **9 条路径 / 18 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 5 条 + 分类 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）。服务层在 `modules/assets/services/`） |
 | `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 
@@ -57,11 +57,16 @@
 
 ---
 
-## 接口总览（路径 155 条 / 操作 226 个）
+## 接口总览（路径 157 条 / 操作 229 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-10，实测 155 / 226**（晚；153 / 221 → 155 / 226 是**电子衣柜相册化重构**：
+> **最近复核：2026-10-11，实测 157 / 229**（155 / 226 → 157 / 229 是**衣柜照片统一规格**：
+> 新增 `/api/wardrobe/settings`（GET / PUT，落在 settings 表的
+> `wardrobe_photo_size` / `wardrobe_photo_matting` 两列，数据层是 alembic 0017）
+> 与 `/api/wardrobe/attachments/{id}/normalize`（POST，上传成功后前端紧接着调用：
+> Pillow 边缘泛洪抠图 + 统一为正方形白底 JPEG）。
+> 155 / 226 ← 153 / 221 是**电子衣柜相册化重构**（2026-10-10）：
 > `routers/wardrobe.py` 从 5 条路径 / 10 个操作（衣物 5 + 季节标签 5）长到
 > **7 条路径 / 15 个操作**（衣物 5 + 类型 4 + 搭配 5 + 快照 1）——
 > 新增 `/api/wardrobe/types`（2 路径 4 操作）与 `/api/wardrobe/outfits`（2 路径 5 操作），
@@ -685,6 +690,9 @@
 | POST | `/api/wardrobe/items` | 新增衣物（201，`WardrobeItemIn`：槽位 / 类型 / 材质 / 季节多选 / 存储位置 / 状态 / 备注）。类型与槽位不一致 ⇒ 400 |
 | PATCH | `/api/wardrobe/items/{id}` | 更新（`WardrobeItemPatch`，PATCH 语义）。改槽位时类型自动置空 |
 | DELETE | `/api/wardrobe/items/{id}` | 删除衣物（**软删除**，进 `deleted_at`；返回 `outfitsDetached` —— 它在多少处搭配里被摘掉） |
+| GET | `/api/wardrobe/settings` | 衣柜专属设置（照片统一规格：`photoSize` / `photoMatting`，落在 settings 表，不在全局设置中心） |
+| PUT | `/api/wardrobe/settings` | 更新衣柜设置（PATCH 语义，`WardrobeSettingsPatch`：边长 256~2000 / 抠图开关） |
+| POST | `/api/wardrobe/attachments/{id}/normalize` | 衣柜照片规格化：按当前设置做**边缘泛洪抠图 + 统一为正方形白底 JPEG**，把附件 `file_key` 换成处理后文件（原图留在存储里不删）。非 `refType=wardrobe` 的附件 ⇒ 400 |
 | GET | `/api/wardrobe/types` | 类型列表（每项带 `usageCount`） |
 | POST | `/api/wardrobe/types` | 新增类型（201，`WardrobeTypeIn`：名称 + 槽位 + 排序）。同用户同槽位重名 ⇒ 400 |
 | PATCH | `/api/wardrobe/types/{id}` | 更新（`WardrobeTypePatch`）。改槽位时**在用 ⇒ 400** |

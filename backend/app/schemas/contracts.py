@@ -1167,6 +1167,19 @@ class WardrobeOutfitPatch(PatchModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class WardrobeSettingsPatch(PatchModel):
+    """衣柜专属设置（照片统一规格）—— PATCH 语义，两个字段都可选。
+
+    落在 ``settings`` 表的 ``wardrobe_photo_size`` / ``wardrobe_photo_matting``
+    两列（读改走 ``GET/PUT /api/wardrobe/settings``），只影响**之后上传**的照片。
+    """
+
+    #: 统一规格画布边长（px），256~2000，默认 800
+    wardrobe_photo_size: int | None = Field(default=None, ge=256, le=2000)
+    #: 上传时是否自动轻量抠图
+    wardrobe_photo_matting: bool | None = None
+
+
 # ==================================================================
 # 资产管理（assets 模块）
 # ==================================================================

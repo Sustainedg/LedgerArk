@@ -33,7 +33,7 @@
 | `recurring` | 定期交易 | 可关停 | 5 py / 196 行 | [定期交易模块.md](定期交易模块.md) |
 | `todo` | 待办提醒 | 可关停 | 9 py / 1169 行 | [待办提醒模块.md](待办提醒模块.md) |
 | `ai_panel` | AI 分析 | 可关停 | 7 py / 586 行 | [AI分析面板模块.md](AI分析面板模块.md) |
-| `wardrobe` | 电子衣柜 | 可关停 | 7 py / 649 行 | [电子衣柜模块.md](电子衣柜模块.md) |
+| `wardrobe` | 电子衣柜 | 可关停 | 10 py / 901 行 | [电子衣柜模块.md](电子衣柜模块.md) |
 | `assets` | 资产管理 | 可关停 | 9 py / 1268 行 | [资产管理模块.md](资产管理模块.md) |
 | `income_share` | 收入分摊 | 可关停 | 8 py / 1102 行 | [收入分摊模块.md](收入分摊模块.md) |
 
@@ -113,11 +113,11 @@
 | recurring | 5 | 8 | `/api/recurring` |
 | ai_panel | 9 | 11 | `/api/ai_panel` |
 | todo | 14 | 19 | `/api/todo` |
-| wardrobe | 7 | 15 | `/api/wardrobe` |
+| wardrobe | 9 | 18 | `/api/wardrobe` |
 | assets | 15 | 26 | `/api/assets` |
-| **八模块合计** | **61** | **96** | — |
+| **八模块合计** | **63** | **99** | — |
 
-**全站 147 路径 / 210 操作**。
+**全站 157 路径 / 229 操作**（2026-10-11 实测）。
 
 `personal` **不在这个表里** —— 它的接口**分散在多个核心路由**（`settings_stats` /
 `transactions` / `accounts` / `reconciliations`），不是一个独立前缀，

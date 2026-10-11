@@ -19,6 +19,8 @@ from ..core.deps import get_current_user, get_repos, patch_payload
 from ..db.models import User
 from ..modules.wardrobe.services import items as item_service
 from ..modules.wardrobe.services import outfits as outfit_service
+from ..modules.wardrobe.services import photos as photo_service
+from ..modules.wardrobe.services import settings as settings_service
 from ..modules.wardrobe.services import types as type_service
 from ..repositories.repos import Repositories
 from ..schemas import (
@@ -26,6 +28,7 @@ from ..schemas import (
     WardrobeItemPatch,
     WardrobeOutfitIn,
     WardrobeOutfitPatch,
+    WardrobeSettingsPatch,
     WardrobeTypeIn,
     WardrobeTypePatch,
 )
@@ -106,6 +109,41 @@ def delete_item(
     repos: Repositories = Depends(get_repos),
 ) -> dict:
     return item_service.delete_item(repos, item_id)
+
+
+# ------------------------------------------------------------------
+# 衣柜专属设置（照片统一规格）—— 只属于电子衣柜，不在全局设置中心
+# ------------------------------------------------------------------
+@router.get("/settings", summary="衣柜设置（照片统一规格）")
+def get_wardrobe_settings(
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return settings_service.get_settings(repos)
+
+
+@router.put("/settings", summary="更新衣柜设置（PATCH 语义）")
+def update_wardrobe_settings(
+    payload: WardrobeSettingsPatch,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return settings_service.update_settings(repos, patch_payload(payload))
+
+
+# ------------------------------------------------------------------
+# 照片归一化：抠图 + 统一尺寸（上传成功后由前端紧接着调用一次）
+# ------------------------------------------------------------------
+@router.post(
+    "/attachments/{attachment_id}/normalize",
+    summary="衣柜照片规格化（自动抠图 + 统一为正方形白底）",
+)
+def normalize_wardrobe_photo(
+    attachment_id: str,
+    _user: User = Depends(get_current_user),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    return photo_service.normalize_attachment(repos, attachment_id)
 
 
 # ------------------------------------------------------------------

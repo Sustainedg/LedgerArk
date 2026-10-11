@@ -1,5 +1,5 @@
 /* ============================================================
- * 模态表单：衣物（相册卡片）/ 类型 / 搭配（新增 / 编辑）。
+ * 模态表单：衣物（衣橱卡片）/ 类型 / 搭配（新增 / 编辑）。
  *
  * 🚨 这些表单**只打衣柜接口**：不生成流水、不动任何账户余额。想记一笔买衣服
  *    的支出请去流水页 —— 两件事刻意不联动（用户要求「衣柜数据不要和账户数据
@@ -39,7 +39,7 @@ const opts = (list, cur) => (list || [])
   .join('');
 
 /* ============================================================
- * 衣物表单（相册卡片：一张照片 + 字段）
+ * 衣物表单（衣橱卡片：一张照片 + 字段）
  * ============================================================ */
 export function openWardrobeItemForm(id, presetSlot) {
   const data = WARDROBE || {};
@@ -75,13 +75,13 @@ export function openWardrobeItemForm(id, presetSlot) {
             <button type="button" class="btn attachment-add-btn" id="wi-attachment-add">+ 添加照片</button>
             <input type="file" id="wi-attachment-input" accept="image/*" multiple hidden>
           </div>
-          <div class="muted small" style="margin-top:4px">照片存到云存储默认路径下的「电子衣柜」目录。</div>
+          <div class="muted small" style="margin-top:4px">照片存到云存储默认路径下的「电子衣柜」目录，上传后自动抠图并统一为正方形白底（规格在 ⚙ 衣柜设置里调整）。</div>
         </div>
         <div class="field"><label>槽位</label>
           <select class="select" id="wi-slot">${opts(slots, d.slot)}</select></div>
         <div class="field"><label>类型</label>
           <select class="select" id="wi-type">${typeOptions(d.slot, d.typeId)}</select>
-          <div class="muted small" style="margin-top:4px">T恤 / 衬衫 / 运动鞋…在「类型管理」里维护，挂在槽位下。</div>
+          <div class="muted small" style="margin-top:4px">T恤 / 衬衫 / 运动鞋…在「衣柜设置」（⚙ 按钮）里维护，挂在槽位下。</div>
         </div>
         <div class="field"><label>名称</label>
           <input class="input" id="wi-name" value="${escapeHtml(d.name || '')}" placeholder="选填，如：藏青羊毛大衣"></div>
@@ -204,8 +204,9 @@ export function openWardrobeTypeForm(id, presetSlot) {
 /* ============================================================
  * 搭配编辑器：网格陈列框 + 右侧照片菜单（2026-10-11）
  *
- * 左侧是一块固定形状的「网格陈列框」：上装一行、下装 + 鞋子一行、
- * 右侧外套、右下角配饰 —— 新建时就是一块空白陈列框，点任意格子，
+ * 左侧是一块固定形状的「网格陈列框」：左列上装 / 下装同宽对齐、
+ * 中列外套贯通两行、右列鞋子 + 配饰竖排各占半高 —— 新建时就是一块空白陈列框，
+ * 点任意格子，
  * 右侧照片菜单自动切到对应槽位；点菜单里的照片即上格（配饰是
  * 多选，再点一下取消）。照片缩略图走 views 的封面缓存（带鉴权头）。
  * ============================================================ */
@@ -296,7 +297,7 @@ export function openWardrobeOutfitForm(id) {
             <div class="wo-menu-group-title">${WO_EMOJI[g.slot]} ${g.label}（${g.list.length}）</div>
             <div class="wo-menu-items" style="margin-top:6px">${g.list.map(card).join('')}</div>
           </div>`).join('')
-        : `<div class="muted small" style="padding:12px 0">这个槽位还没有衣物 —— 先去「相册」上传。</div>`}
+        : `<div class="muted small" style="padding:12px 0">这个槽位还没有衣物 —— 先去「衣橱」上传。</div>`}
       </div>`;
   }
 
@@ -444,6 +445,15 @@ function mountAttachments(modal, prefix, item) {
       try {
         const att = await API.attachmentUpload(f, 'wardrobe', tempRefId, controller.signal);
         st.current.push(att);
+        render();
+        /* 抠图 + 统一尺寸（衣柜专属规格，2026-10-11）。失败不挡上传 ——
+           原图已落库，只是没被规格化，照片仍然可用。 */
+        try {
+          const norm = await API.wardrobeNormalize(att.id);
+          Object.assign(att, norm);   // file_key / sizeBytes 换成处理后的元数据
+        } catch {
+          toast(`照片「${f.name}」自动处理失败，保留原图`, 'error');
+        }
       } catch (e) {
         if (e.name !== 'AbortError') toast(`照片「${f.name}」上传失败`, 'error');
       } finally {

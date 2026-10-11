@@ -1,14 +1,19 @@
 /* ============================================================
- * 视图：电子衣柜（相册 / 搭配 / 类型管理）。
+ * 视图：电子衣柜（衣橱 / 搭配 / 衣柜专属设置）。
  *
  * 🚨 与账本数据**完全脱钩**：衣物不是资产。这个页面只做渲染 —— 筛选、统计、
  *    槽位/季节/状态的中文名全部由后端下发（`GET /api/wardrobe` 一个聚合读模型），
  *    前端不维护第二套映射。
  *
- * 相册模型（2026-10-11 网格陈列法）：一张照片 = 一张衣物卡片。槽位五分：
- * 上装 / 下装 / 外套 / 鞋子 / 配饰（服装 = 上装 + 下装 + 外套）。相册页按
+ * 衣橱模型（2026-10-11 网格陈列法）：一张照片 = 一张衣物卡片。槽位五分：
+ * 上装 / 下装 / 外套 / 鞋子 / 配饰（服装 = 上装 + 下装 + 外套）。衣橱页按
  * 「服装 / 鞋子 / 配饰」三大组分区、组内按槽位分节；搭配页是**网格陈列框**：
- * 上面一行上装、下面一行下装 + 鞋子、右侧一列外套、右下角配饰。
+ * 左列上装 / 下装同宽对齐、中列外套贯通两行、右列鞋子 + 配饰竖排各占半高。
+ * （2026-10-11 下午改版：三等列；照片 object-fit:contain 完整显示不裁剪。）
+ *
+ * 「类型管理」不在标签页里 —— 它在**衣柜专属设置页**（点上传按钮旁的 ⚙ 进入，
+ * 2026-10-11）：这是衣柜模块自己的设置页，不是全局设置中心，除了类型目录
+ * 还管「照片统一规格」（上传自动抠图 + 统一尺寸，规格存在后端 settings）。
  *
  * 照片：走**既有附件机制**（refType='wardrobe'），后端按 storage.engine 落到
  * 云存储默认路径下的「电子衣柜」目录。缩略图必须**带 Authorization 头**取回
@@ -21,7 +26,7 @@ import { $, escapeHtml } from '../core/dom.js';
 import { handleError } from '../core/notify.js';
 import { WARDROBE, setWARDROBE } from '../core/store.js';
 
-/** 当前标签页：items（相册）/ outfits（搭配）/ types（类型管理）。 */
+/** 当前页面：items（衣橱）/ outfits（搭配）/ settings（衣柜专属设置）。 */
 let _tab = 'items';
 
 /** 衣物筛选条件。**导出后由 actions 就地改属性**（与 `TX_FILTER` 同一做法：
@@ -147,7 +152,7 @@ function clearThumbs() {
   _attIndex = new Map();
 }
 
-/** 批量取衣物照片。`cover` 模式只取每件的第一张（相册卡片封面）。 */
+/** 批量取衣物照片。`cover` 模式只取每件的第一张（衣橱卡片封面）。 */
 async function loadPhotos(itemIds, { cover = false } = {}) {
   clearThumbs();
   await Promise.all(itemIds.map(async id => {
@@ -174,7 +179,7 @@ async function loadPhotos(itemIds, { cover = false } = {}) {
       const host = document.querySelector(`[data-wardrobe-photos="${itemId}"] [data-id="${aid}"]`);
       if (!host) continue;
       host.innerHTML = url
-        ? `<img src="${url}" alt="衣物照片" style="width:100%;height:100%;object-fit:cover;border-radius:8px">`
+        ? `<img src="${url}" alt="衣物照片" style="width:100%;height:100%;object-fit:contain;background:#fff;border-radius:8px">`
         : '<span class="muted small">图片读取失败</span>';
     }
   }
@@ -201,7 +206,7 @@ function kpisHTML(stats) {
 }
 
 /* ------------------------------------------------------------
- * 筛选条（相册页）
+ * 筛选条（衣橱页）
  * ------------------------------------------------------------ */
 function filterHTML() {
   const data = WARDROBE || {};
@@ -253,7 +258,9 @@ function bindFilters() {
 }
 
 /* ------------------------------------------------------------
- * 相册页：按 大组(服装/鞋子/配饰) → 槽位(上装/下装/…) 分节的卡片墙
+ * 衣橱页：按 大组(服装/鞋子/配饰) → 槽位(上装/下装/…) 分节的卡片墙。
+ * 缩略图刻意做小（2026-10-11）：5 列栅格 + 1:1 照片区 —— 衣橱是「逛」的，
+ * 一屏能看到越多件越好，大图交给点开大图。
  * ------------------------------------------------------------ */
 function seasonBadges(item, seasonsDict) {
   return (item.seasons || [])
@@ -273,7 +280,7 @@ function itemCardHTML(item, statusLabel, seasonsDict) {
   const mat = item.material ? `<span class="muted small">${escapeHtml(item.material)}</span>` : '';
   return `<div class="card">
     <div data-wardrobe-photos="${item.id}" data-wardrobe-emoji="${emoji}"
-      style="width:100%;aspect-ratio:4/3;display:flex;gap:6px;margin-bottom:8px"></div>
+      style="width:100%;aspect-ratio:1/1;display:flex;gap:6px;margin-bottom:8px"></div>
     <div class="between" style="margin-bottom:6px">
       <div style="font-weight:700;font-size:15px">${emoji} ${escapeHtml(title)}</div>
       <div class="row" style="gap:4px">
@@ -323,7 +330,7 @@ function renderItems() {
         <div style="margin-bottom:18px">
           <div class="muted small" style="margin-bottom:8px;font-weight:700">
             ${g.label} · ${s.label}（${list.length}）</div>
-          <div class="grid grid-3">${list.map(i => itemCardHTML(i, statusLabel(i.status), seasonsDict)).join('')}</div>
+          <div class="grid grid-5">${list.map(i => itemCardHTML(i, statusLabel(i.status), seasonsDict)).join('')}</div>
         </div>`);
     }
   }
@@ -335,16 +342,15 @@ function renderItems() {
 /* ------------------------------------------------------------
  * 搭配页：**网格陈列法**（2026-10-11）。
  *
- *   ┌────────────┬──────┐
- *   │   上装      │      │
- *   ├─────┬──────┤ 外套 │   左区 2×2：上装占顶行整行；下装 + 鞋子占底行
- *   │ 下装 │ 鞋子 │      │   右列：外套（上）+ 配饰（右下角）
- *   ├─────┴──────┼──────┤
- *   │            │ 配饰 │   空格子画浅虚线兜底 —— 陈列框永远保持同一形状
- *   └────────────┴──────┘
+ *   ┌───────┬──────┬──────┐
+ *   │  上装  │      │ 鞋子 │   左列：上装 / 下装 **同宽对齐**（一一对应，
+ *   ├───────┤ 外套 ├──────┤   2026-10-11 下午起上装不再偏宽）；
+ *   │  下装  │      │ 配饰 │   中列：外套贯通两行；右列：鞋子（上）+ 配饰（下）
+ *   └───────┴──────┴──────┘   各占半高，正好与左列两行对齐。
  *
- * 格子尺寸固定（行高 118px），照片 object-fit:cover 填满 —— 不再让一张照片
- * 撑爆整张卡片（上一版 aspect-ratio:1 的教训）。
+ * 格子尺寸固定（行高 190px，卡片整体拉长），照片 object-fit:contain
+ * **完整显示不裁剪**（白底垫色）—— 衣物照统一 800×800 白底正方形，
+ * contain 在同宽格里恰好铺满，老照片（非正方形）也能看全。
  * ------------------------------------------------------------ */
 /** 网格陈列框的固定格子（陈列形状由 CSS grid-template-areas 定义）。 */
 const OUTFIT_CELLS = [
@@ -367,7 +373,7 @@ function outfitCellHTML(cell, item) {
   </div>`;
 }
 
-/** 右下角配饰格：0~N 枚小缩略图平铺；没有配饰画空格兜底。 */
+/** 配饰格（右列下方）：0~N 枚小缩略图平铺；没有配饰画空格兜底。 */
 function outfitAccCellHTML(accs) {
   if (!accs.length) {
     return `<div class="wo-cell empty" style="grid-area:acc">
@@ -421,7 +427,9 @@ function renderOutfits() {
 }
 
 /* ------------------------------------------------------------
- * 类型管理页：挂在槽位下的用户自建目录
+ * 类型目录：挂在槽位下的用户自建目录。
+ * 🚨 2026-10-11 起不再是一个标签页 —— 迁入**衣柜专属设置页**（renderSettings），
+ *    typesHTML() 抽出来供设置页复用。
  * ------------------------------------------------------------ */
 function typeCardHTML(t, slotLabel) {
   const usage = t.usageCount ?? 0;
@@ -443,17 +451,14 @@ function typeCardHTML(t, slotLabel) {
   </div>`;
 }
 
-function renderTypes() {
+/** 类型目录区块（设置页里的一节）。空态也在这里兜底。 */
+function typesHTML() {
   const data = WARDROBE || {};
   const slots = (data.slots && data.slots.length) ? data.slots : FALLBACK_SLOTS;
   const slotLabel = v => (slots.find(s => s.value === v) || {}).label || v;
   const types = data.types || [];
-  $('#wardrobe-filters').innerHTML = '';
-  $('#wardrobe-kpis').innerHTML = kpisHTML(data.stats);
   if (!types.length) {
-    $('#wardrobe-content').innerHTML =
-      '<div class="empty">还没有类型，<a data-act="new-wardrobe-type" style="cursor:pointer">新增一个</a>（如 T恤 / 衬衫 / 运动鞋）</div>';
-    return;
+    return '<div class="empty">还没有类型，<a data-act="new-wardrobe-type" style="cursor:pointer">新增一个</a>（如 T恤 / 衬衫 / 运动鞋）</div>';
   }
   // 按槽位分组展示（上装下的类型、下装下的类型……）
   const sections = slots.map(s => {
@@ -464,8 +469,45 @@ function renderTypes() {
       <div class="grid grid-2">${list.map(t => typeCardHTML(t, s.label)).join('')}</div>
     </div>`;
   }).join('');
-  $('#wardrobe-content').innerHTML = sections ||
-    '<div class="empty">还没有类型</div>';
+  return sections || '<div class="empty">还没有类型</div>';
+}
+
+/* ------------------------------------------------------------
+ * 衣柜专属设置页（2026-10-11）
+ *
+ * 只属于电子衣柜 —— 入口是上传按钮旁的 ⚙ 按钮，**不是全局设置中心**。
+ * 两块内容：① 照片统一规格（上传自动抠图 + 统一为正方形白底，规格存后端
+ * settings，`GET/PUT /api/wardrobe/settings`）；② 类型管理（原标签页迁入）。
+ * ------------------------------------------------------------ */
+function renderSettings() {
+  $('#wardrobe-filters').innerHTML = '';
+  $('#wardrobe-kpis').innerHTML = '';
+  $('#wardrobe-content').innerHTML = `
+    <div class="card" style="margin-bottom:16px">
+      <div style="font-weight:700;font-size:15px;margin-bottom:6px">📐 照片统一规格</div>
+      <div class="muted small" style="margin-bottom:10px">新上传的照片会自动抠图（纯色背景拍摄效果最好）并缩放为统一尺寸的正方形白底。只对之后上传的照片生效，已上传的不重处理。</div>
+      <div class="row" style="gap:14px;flex-wrap:wrap;align-items:flex-end">
+        <div class="field" style="margin:0">
+          <label>规格边长（px，256~2000）</label>
+          <input class="input num" type="number" id="ws-size" min="256" max="2000" step="32" style="width:150px">
+        </div>
+        <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:9px 0">
+          <input type="checkbox" id="ws-matting"> 自动抠图
+        </label>
+        <button class="btn primary" data-act="wardrobe-save-settings">保存设置</button>
+      </div>
+    </div>
+    <div class="between" style="margin-bottom:10px">
+      <div style="font-weight:700;font-size:15px">🏷 类型管理</div>
+      <button class="btn" data-act="new-wardrobe-type">新增类型</button>
+    </div>
+    ${typesHTML()}
+  `;
+  /* 回显当前规格 —— 失败就留空，保存时后端会兜默认值 */
+  API.wardrobeSettings().then(conf => {
+    const sizeEl = $('#ws-size'); if (sizeEl) sizeEl.value = conf.photoSize ?? 800;
+    const matEl = $('#ws-matting'); if (matEl) matEl.checked = !!conf.photoMatting;
+  }).catch(() => { /* 字典没到不挡渲染 */ });
 }
 
 /** 按当前标签页画内容区（`items` / `outfits` / `types` 三屏共用）。
@@ -476,30 +518,37 @@ function renderTypes() {
 function paintContent() {
   if (!$('#wardrobe-content')) return;
   if (_tab === 'outfits') renderOutfits();
-  else if (_tab === 'types') renderTypes();
+  else if (_tab === 'settings') renderSettings();
   else renderItems();
 }
 
 /* ------------------------------------------------------------
- * 外壳
+ * 外壳：标签页只有 衣橱 / 搭配 两个 —— 设置走 ⚙ 按钮进入独立页面。
  * ------------------------------------------------------------ */
 export function renderWardrobe(view) {
+  const isSettings = _tab === 'settings';
   const hints = {
-    items: '按 上装 / 下装 / 外套 / 鞋子 / 配饰 归档衣物：上传一张照片、填好类型 / 材质 / 季节 / 存储位置。照片存到云存储的「电子衣柜」目录，数据与账本无关。',
-    outfits: '网格陈列法：上装一行、下装 + 鞋子一行、右侧外套、右下角配饰。点格子在右侧照片菜单里挑衣物，删衣物会自动从搭配里摘掉，搭配本身不会消失。',
-    types: '类型挂在槽位下（上装里的 T恤 / 衬衫、外套里的风衣 / 羽绒服、鞋子里的运动鞋 / 皮鞋……）。删除类型前要先清掉用它衣物。',
+    items: '按 上装 / 下装 / 外套 / 鞋子 / 配饰 归档衣物：上传一张照片、填好类型 / 材质 / 季节 / 存储位置。照片自动抠图并统一为正方形白底，存到云存储的「电子衣柜」目录，数据与账本无关。',
+    outfits: '网格陈列法：左列上装 / 下装同宽对齐，中列外套贯通，右列鞋子 + 配饰竖排。照片完整显示不裁剪。点格子在右侧照片菜单里挑衣物，删衣物会自动从搭配里摘掉，搭配本身不会消失。',
+    settings: '衣柜专属设置：照片统一规格与类型目录都在这里，只作用于电子衣柜 —— 不是全局设置中心。',
   };
-  const btn = { items: '上传衣物', outfits: '新建搭配', types: '新增类型' };
-  const act = { items: 'new-wardrobe-item', outfits: 'new-wardrobe-outfit', types: 'new-wardrobe-type' };
+  const btn = { items: '上传衣物', outfits: '新建搭配' };
+  const act = { items: 'new-wardrobe-item', outfits: 'new-wardrobe-outfit' };
   view.innerHTML = `
     <div class="tabs" style="margin-bottom:14px">
-      <button class="${_tab === 'items' ? 'active' : ''}" data-act="wardrobe-tab-items">相册</button>
+      <button class="${_tab === 'items' ? 'active' : ''}" data-act="wardrobe-tab-items">衣橱</button>
       <button class="${_tab === 'outfits' ? 'active' : ''}" data-act="wardrobe-tab-outfits">搭配</button>
-      <button class="${_tab === 'types' ? 'active' : ''}" data-act="wardrobe-tab-types">类型管理</button>
     </div>
     <div class="between" style="margin-bottom:14px">
       <div class="muted small">${hints[_tab] || ''}</div>
-      <button class="btn primary" data-act="${act[_tab]}">${btn[_tab]}</button>
+      <div class="row" style="gap:6px">
+        ${isSettings
+          ? `<button class="btn" data-act="wardrobe-back">← 返回衣橱</button>`
+          : `<button class="iconbtn" data-act="wardrobe-open-settings" title="衣柜设置">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button class="btn primary" data-act="${act[_tab] || 'new-wardrobe-item'}">${btn[_tab] || '上传衣物'}</button>`}
+      </div>
     </div>
     <div id="wardrobe-kpis"></div>
     <div id="wardrobe-filters"></div>

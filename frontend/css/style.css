@@ -337,8 +337,9 @@
   .grid-2{grid-template-columns:repeat(2,1fr)}
   .grid-3{grid-template-columns:repeat(3,1fr)}
   .grid-4{grid-template-columns:repeat(4,1fr)}
-  @media (max-width:1100px){.grid-4{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:repeat(2,1fr)}}
-  @media (max-width:680px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}#app{grid-template-columns:1fr}.sidebar{display:none}}
+  .grid-5{grid-template-columns:repeat(5,1fr)}
+  @media (max-width:1100px){.grid-4{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:repeat(2,1fr)}.grid-5{grid-template-columns:repeat(3,1fr)}}
+  @media (max-width:680px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}.grid-5{grid-template-columns:repeat(2,1fr)}#app{grid-template-columns:1fr}.sidebar{display:none}}
   .field{display:flex;flex-direction:column;gap:6px}
   .field label,.field > .k{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px}
   .sep{height:1px;background:var(--border);margin:10px 0}
@@ -2835,15 +2836,17 @@ html.boot-auth #boot{
    ============================================================ */
 .wo-grid{
   display:grid;gap:8px;
-  grid-template-columns:1.2fr 1.2fr 1fr;
-  grid-template-rows:repeat(2,118px);
-  grid-template-areas:"top top coat" "bottom shoes acc";
+  grid-template-columns:1fr 1fr 1fr;
+  grid-template-rows:repeat(2,190px);
+  grid-template-areas:"top coat shoes" "bottom coat acc";
 }
 .wo-cell{
   position:relative;border-radius:8px;overflow:hidden;
   background:var(--panel-3);min-width:0;
 }
 .wo-cell-media{width:100%;height:100%;display:flex;gap:4px}
+/* contain 模式下照片两侧留白露底色 —— 衣物照统一白底，垫白让整格浑然一体 */
+.wo-cell .wardrobe-photo{background:#fff}
 .wo-cell.empty{border:1px dashed var(--border);background:transparent}
 .wo-cell-empty{
   width:100%;height:100%;display:flex;flex-direction:column;
@@ -2865,7 +2868,7 @@ html.boot-auth #boot{
 /* ---------- 搭配编辑器（陈列框 + 右侧照片菜单） ---------- */
 .wo-editor{display:flex;gap:14px;align-items:stretch;min-height:340px}
 .wo-editor-left{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
-.wo-editor .wo-grid{grid-template-rows:repeat(2,150px);flex:none}
+.wo-editor .wo-grid{grid-template-rows:repeat(2,170px);flex:none}
 .wo-cell.pick{cursor:pointer;transition:box-shadow .15s}
 .wo-cell.pick:hover{box-shadow:0 0 0 2px var(--accent,#5b8cff) inset}
 .wo-cell.clear-btn{position:absolute;right:4px;top:4px;z-index:3}

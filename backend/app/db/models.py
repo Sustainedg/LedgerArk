@@ -337,6 +337,13 @@ class Setting(TimestampMixin, Base):
     #: 涨跌颜色方案：``green`` = 绿涨红跌（西方惯例，默认），``red`` = 红涨绿跌（中国/亚洲惯例）
     gain_color: Mapped[str] = mapped_column(String(8), nullable=False, default="green")
 
+    # —— 电子衣柜 · 照片统一规格（2026-10-11） ——
+    #: 上传照片自动规格化为「边长 px 的正方形白底 JPEG」，默认 800。
+    #: 与 ``wardrobe_photo_matting`` 一起构成衣柜专属设置页的数据。
+    wardrobe_photo_size: Mapped[int] = mapped_column(Integer, nullable=False, default=800)
+    #: 上传时是否自动轻量抠图（边缘泛洪，纯色背景效果好）。关掉则只做统一尺寸。
+    wardrobe_photo_matting: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
     #: 左侧一级菜单的**自定义顺序**（视图 id 列表，如 ``["accounts", "dashboard", …]``）。
     #:
     #: 可空是刻意的，与 ``investment_group_ids`` 同一个模式：
@@ -434,6 +441,9 @@ class Setting(TimestampMixin, Base):
             "wallpaper_opacity": 0.78,
             "wallpaper_blur": 16,
             "gain_color": "green",
+            # —— 电子衣柜 · 照片统一规格 ——
+            "wardrobe_photo_size": 800,
+            "wardrobe_photo_matting": True,
             # None = 从未排过（不是「空顺序」），前端据此按 VIEWS 声明顺序渲染
             "nav_order": None,
             "sidebar_collapsed": False,

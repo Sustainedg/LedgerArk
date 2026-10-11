@@ -461,20 +461,26 @@ export const API = (() => {
     testTodoRule: (id) => post(`/api/todo/rules/${id}/test`),
 
     /* ---------- 电子衣柜（wardrobe 模块） ----------
-     * 相册模型：一张照片 = 一张衣物卡片。槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），
-     * 类型挂槽位下（用户自建），搭配 = 四位置（含外套）+ 可选配饰 0~N。
+     * 衣橱模型：一张照片 = 一张衣物卡片。槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），
+     * 类型挂槽位下（用户自建，在衣柜专属设置页维护），搭配 = 四位置（含外套）+ 可选配饰 0~N。
      * 🚨 与账本数据无关：衣物不是资产，关掉模块不影响任何账务口径。
      * ⚠️ 这些接口会被关停：`modules.wardrobe=false` 时后端不注册路由，这里会拿到
      *    404（不是 500）。调用方（registry 的 `guard`）必须先判
      *    `moduleEnabled('wardrobe')`，别指望 catch 兜底 —— 404 是正常姿态，不是故障。
      * 照片不走这里：用通用的 attachmentUpload('wardrobe', itemId) 上传，
-     * 后端会落到云存储默认路径下的「电子衣柜」目录。 */
+     * 后端会落到云存储默认路径下的「电子衣柜」目录；上传成功后紧接着调
+     * wardrobeNormalize 做抠图 + 统一尺寸。 */
     wardrobe: (params) => get('/api/wardrobe', params),
     wardrobeItems: (params) => get('/api/wardrobe/items', params),
     wardrobeItem: (id) => get(`/api/wardrobe/items/${id}`),
     createWardrobeItem: (body) => post('/api/wardrobe/items', body),
     updateWardrobeItem: (id, body) => patch(`/api/wardrobe/items/${id}`, body),
     deleteWardrobeItem: (id) => del(`/api/wardrobe/items/${id}`),
+    /* 衣柜专属设置（照片统一规格）—— 只属于电子衣柜，不在全局设置中心 */
+    wardrobeSettings: () => get('/api/wardrobe/settings'),
+    updateWardrobeSettings: (body) => put('/api/wardrobe/settings', body),
+    /* 照片规格化：自动抠图 + 统一为正方形白底（上传成功后紧接着调用一次） */
+    wardrobeNormalize: (attId) => post(`/api/wardrobe/attachments/${attId}/normalize`),
     wardrobeTypes: () => get('/api/wardrobe/types'),
     createWardrobeType: (body) => post('/api/wardrobe/types', body),
     updateWardrobeType: (id, body) => patch(`/api/wardrobe/types/${id}`, body),

@@ -169,7 +169,7 @@
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
       <span class="chip">前端 109 个 JS 模块 · 零构建</span>
-      <span class="chip">后端 155 接口路径 · 226 操作</span>
+      <span class="chip">后端 157 接口路径 · 229 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
       <span class="chip">两端都是单向分层依赖</span>
@@ -267,7 +267,7 @@
       <div class="box">
         <span class="tag" style="background:var(--routers)">后端 · 149 路径</span>
         <h4>后端 API（FastAPI）</h4>
-        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">155</span> 个接口路径 / <span class="num">226</span> 个操作（口径：<strong>8 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">157</span> 个接口路径 / <span class="num">229</span> 个操作（口径：<strong>8 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--db)">存储 · 可切换</span>
@@ -303,7 +303,7 @@
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，312 项断言）
 └── js/  ← 100 个模块
     ├── app.js            入口：启动、顶栏交互（334 行）
-    ├── actions.js        动作表：data-act → 处理函数（158 条）。入口只挂委托与合并，实体在下面 11 个分片
+    ├── actions.js        动作表：data-act → 处理函数（160 条）。入口只挂委托与合并，实体在下面 11 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 14 · plan 17 · recon 8 · todo 15
 │                     taxonomy 14 · storage 18 · appearance 7 · investment 3 · wardrobe 16 · assets 12 · ctx 公共
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
@@ -342,8 +342,8 @@
 
     <div class="layer fe-reg">
       <div class="lname">registry.js / actions.js <span style="font-weight:400;font-size:12px;opacity:.85">· 调度层 · 加功能只改这里</span></div>
-      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 158 条按钮动作表，<strong>按域拆进<code>actions/</code> 的 11 个分片</strong>（入口只负责挂委托与合并）。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
-      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">158 条动作表</span></div>
+      <div class="lresp">registry 负责「这个页面要取哪些数、用谁渲染」；actions 是 160 条按钮动作表，<strong>按域拆进<code>actions/</code> 的 11 个分片</strong>（入口只负责挂委托与合并）。它们是<strong>两张集中清单</strong>，避免逻辑散落。</div>
+      <div class="mods"><span class="mod">VIEWS</span><span class="mod">VIEW_RENDERERS</span><span class="mod">VIEW_ROUTES</span><span class="mod">160 条动作表</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
 
@@ -382,7 +382,7 @@
       <table class="tbl">
         <thead><tr><th style="width:150px">注册表</th><th>它解决什么问题</th></tr></thead>
         <tbody>
-          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 158 条的表决定点它执行什么。最早是<strong>约 350 行的 if 判断链</strong>，后来是 723 行的单张大对象字面量 —— 改一个存储动作要翻 700 行、还得担心撞上别人的键。现在按域拆进 <code>actions/</code> 的 11 个分片：<strong>去对应域加一行</strong>，重名会由 <code>assertNoDup</code> 在启动时直接报出来。</td></tr>
+          <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 160 条的表决定点它执行什么。最早是<strong>约 350 行的 if 判断链</strong>，后来是 723 行的单张大对象字面量 —— 改一个存储动作要翻 700 行、还得担心撞上别人的键。现在按域拆进 <code>actions/</code> 的 11 个分片：<strong>去对应域加一行</strong>，重名会由 <code>assertNoDup</code> 在启动时直接报出来。</td></tr>
           <tr><td class="k">视图目录<br><code>VIEWS</code></td><td>侧栏菜单的<strong>纯数据声明</strong>，17 项。三个字段决定一个视图的命运：<code>hidden: true</code> 只参与页面标题/面包屑、不进菜单（对账、账户详情、AI 分析）；<code>bottom: true</code> 沉到侧栏底部独立一组（设置）；<code>module: '&lt;id&gt;'</code> 绑到可关停模块，关停后菜单不渲染。<strong>AI 分析这一项例外</strong>——它的菜单项由 <code>registry.js</code> 读 <code>aiPanelPanels</code> <strong>动态生成</strong>（几个面板就几项），所以它在 <code>VIEWS</code> 里是 <code>hidden</code> 的。</td></tr>
           <tr><td class="k">视图路由表<br><code>VIEW_ROUTES</code></td><td>网址的<strong>编码和解码写在同一个对象里</strong>。以前它们分处两条独立的 if 链，是手写的对称逻辑——漏掉一侧的表现是「刷新后筛选条件静默丢失」：不报错、不白屏，就是悄悄不对，极难排查。现在物理上无法只改一边。</td></tr>
         </tbody>
@@ -589,7 +589,7 @@
             <div class="mcard">
               <div class="mt">wardrobe 电子衣柜 <span class="badge off">可关停</span></div>
               <div class="mp">modules/wardrobe/{domain,services}</div>
-              <div class="md"><strong>相册模型</strong>（2026-10-11 网格陈列法）：一张照片 = 一件衣物，槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰 —— 服装拆成上装+下装+外套三个槽位），类型（T恤 / 衬衫 / 风衣 / 运动鞋…）挂槽位下<strong>用户自建</strong>，季节是固定四值多选，搭配 = <strong>网格陈列框</strong>（上装一行、下装+鞋子一行、右侧外套、右下角配饰）+ 可选配饰 0~N。<strong>与账本完全脱钩</strong>：不进余额 / 净资产 / 试算平衡。照片走核心附件（<code>ref_type='wardrobe'</code> ⇒ 云存储 <code>/电子衣柜</code> 目录），模块只依赖核心层。</div>
+              <div class="md"><strong>相册模型</strong>（2026-10-11 网格陈列法）：一张照片 = 一件衣物，槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰 —— 服装拆成上装+下装+外套三个槽位），类型（T恤 / 衬衫 / 风衣 / 运动鞋…）挂槽位下<strong>用户自建</strong>，季节是固定四值多选，搭配 = <strong>网格陈列框</strong>（左列上装/下装同宽对齐、中列外套贯通、右列鞋子+配饰竖排，照片 contain 完整显示）+ 可选配饰 0~N。<strong>与账本完全脱钩</strong>：不进余额 / 净资产 / 试算平衡。照片走核心附件（<code>ref_type='wardrobe'</code> ⇒ 云存储 <code>/电子衣柜</code> 目录），模块只依赖核心层。</div>
             </div>
             <div class="mcard">
                           <div class="mcard">
@@ -924,7 +924,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-10 实测：后端 <strong>155 路径 / 226 操作</strong>（8 个可关停模块全开），前端 <strong>109 个 JS 模块</strong> / 入口 334 行 / 动作表 158 条，功能模块 10 个（8 个可关停），数据表 33 张业务 + 6 张关联 = 39 张，多账本隔离已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-10 实测：后端 <strong>157 路径 / 229 操作</strong>（8 个可关停模块全开），前端 <strong>109 个 JS 模块</strong> / 入口 334 行 / 动作表 160 条，功能模块 10 个（8 个可关停），数据表 33 张业务 + 6 张关联 = 39 张，多账本隔离已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

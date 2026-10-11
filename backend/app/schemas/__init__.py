@@ -100,6 +100,7 @@ from .contracts import (
     WardrobeItemPatch,
     WardrobeOutfitIn,
     WardrobeOutfitPatch,
+    WardrobeSettingsPatch,
     # 资产管理（assets 模块）
     AssetStatus,
     AssetAlbumIn,
@@ -197,6 +198,7 @@ __all__ = [
     "WardrobeItemPatch",
     "WardrobeOutfitIn",
     "WardrobeOutfitPatch",
+    "WardrobeSettingsPatch",
     # 资产管理（assets 模块）
     "AssetStatus",
     "AssetAlbumIn",
