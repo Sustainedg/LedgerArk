@@ -13,26 +13,17 @@ import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
+import { requestRender } from '../core/render-hook.js';
 import { WARDROBE } from '../core/store.js';
-import { refreshWardrobe, wardrobeCoverUrl } from '../views/wardrobe.js';
+import {
+  loadWardrobe, wardrobeQuery, wardrobeCoverUrl, getOutfitOrder, setOutfitOrder,
+  FALLBACK_SLOTS, FALLBACK_SEASONS, FALLBACK_STATUSES, SLOT_EMOJI,
+} from '../core/wardrobe.js';
+import { mountAttachments } from './attachments.js';
 
-/** 槽位 / 季节 / 状态字典的兜底 —— 与后端 `modules/wardrobe/domain/catalog.py`
- *  保持一致。正常情况下用的是 `GET /api/wardrobe` 下发的字典，
- *  这个只在极端情况（字典没下来）兜一把，避免下拉是空的。 */
-const FALLBACK_SLOTS = [
-  { value: 'top', label: '上装' }, { value: 'bottom', label: '下装' },
-  { value: 'coat', label: '外套' }, { value: 'shoes', label: '鞋子' },
-  { value: 'accessory', label: '配饰' },
-];
-const FALLBACK_SEASONS = [
-  { value: 'spring', label: '春' }, { value: 'summer', label: '夏' },
-  { value: 'autumn', label: '秋' }, { value: 'winter', label: '冬' },
-];
-const FALLBACK_STATUSES = [
-  { value: 'in_use', label: '在穿' },
-  { value: 'idle', label: '闲置' },
-  { value: 'retired', label: '已淘汰' },
-];
+/* 槽位 / 季节 / 状态字典的兜底从 core/wardrobe.js import（唯一权威是
+ * 后端 `GET /api/wardrobe` 下发的字典，这里只在极端情况兜一把，
+ * 避免下拉是空的）。2026-10-11 起不再在本文件里维护第二份拷贝。 */
 
 const opts = (list, cur) => (list || [])
   .map(o => `<option value="${o.value}" ${o.value === cur ? 'selected' : ''}>${escapeHtml(o.label)}</option>`)
@@ -105,7 +96,20 @@ export function openWardrobeItemForm(id, presetSlot) {
     `,
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="wi-save">保存</button>`,
     onMount(modal) {
-      mountAttachments(modal, 'wi', item);
+      /* 照片区走共享 helper（forms/attachments.js）；onUploaded 做
+         衣柜专属的抠图 + 统一尺寸。失败不挡上传 —— 原图已落库，
+         只是没被规格化，照片仍然可用。 */
+      mountAttachments({
+        modal, prefix: 'wi', refType: 'wardrobe', item, noun: '照片',
+        onUploaded: async (att, f) => {
+          try {
+            const norm = await API.wardrobeNormalize(att.id);
+            Object.assign(att, norm);   // file_key / sizeBytes 换成处理后的元数据
+          } catch {
+            toast(`照片「${f.name}」自动处理失败，保留原图`, 'error');
+          }
+        },
+      });
       // 槽位切换 → 类型下拉重列（旧类型不属于新槽位，直接清掉选择）
       const slotSel = $('#wi-slot', modal);
       const typeSel = $('#wi-type', modal);
@@ -151,7 +155,8 @@ function mountItemSave(item) {
         }
       }
       closeModal();
-      await refreshWardrobe();
+      await loadWardrobe(wardrobeQuery());
+      requestRender();
       toast(item ? '已更新' : '已上传', 'success');
     } catch (err) { handleError(err); }
   });
@@ -193,7 +198,8 @@ export function openWardrobeTypeForm(id, presetSlot) {
           if (type) await API.updateWardrobeType(type.id, v);
           else await API.createWardrobeType(v);
           closeModal();
-          await refreshWardrobe();
+          await loadWardrobe(wardrobeQuery());
+          requestRender();
           toast(type ? '已更新' : '已新增', 'success');
         } catch (err) { handleError(err); }
       });
@@ -204,19 +210,21 @@ export function openWardrobeTypeForm(id, presetSlot) {
 /* ============================================================
  * 搭配编辑器：网格陈列框 + 右侧照片菜单（2026-10-11）
  *
- * 左侧是一块固定形状的「网格陈列框」：左列上装 / 下装同宽对齐、
- * 中列外套贯通两行、右列鞋子 + 配饰竖排各占半高 —— 新建时就是一块空白陈列框，
- * 点任意格子，
+ * 左侧是一块「网格陈列框」，格子顺序可**拖拽互换**（顺序存服务端
+ * settings.wardrobe_outfit_order + localStorage 快照，全局生效；
+ * 内容仍绑定槽位 —— 拖拽只挪格子摆放处）。编辑器五个格子全部显示
+ * （空格画虚线可点），搭配列表里欠缺的槽位才不渲染。
+ * 新建时就是一块空白陈列框，点任意格子，
  * 右侧照片菜单自动切到对应槽位；点菜单里的照片即上格（配饰是
- * 多选，再点一下取消）。照片缩略图走 views 的封面缓存（带鉴权头）。
+ * 多选，再点一下取消）。照片缩略图走 core/wardrobe.js 的封面缓存（带鉴权头）。
  * ============================================================ */
-const WO_EMOJI = { top: '👕', bottom: '👖', coat: '🧥', shoes: '👟', accessory: '🧣' };
 const WO_CELLS = [
-  { key: 'topItemId', slot: 'top', label: '上装', area: 'top' },
-  { key: 'bottomItemId', slot: 'bottom', label: '下装', area: 'bottom' },
-  { key: 'shoesItemId', slot: 'shoes', label: '鞋子', area: 'shoes' },
-  { key: 'coatItemId', slot: 'coat', label: '外套', area: 'coat' },
+  { key: 'topItemId', slot: 'top', label: '上装' },
+  { key: 'bottomItemId', slot: 'bottom', label: '下装' },
+  { key: 'shoesItemId', slot: 'shoes', label: '鞋子' },
+  { key: 'coatItemId', slot: 'coat', label: '外套' },
 ];
+const WO_EMOJI = SLOT_EMOJI;   // 槽位 emoji 唯一权威在 core/wardrobe.js（2026-10-11 合一）
 
 export function openWardrobeOutfitForm(id) {
   const data = WARDROBE || {};
@@ -227,28 +235,33 @@ export function openWardrobeOutfitForm(id) {
   const itemName = i => i ? (i.name || i.typeName || '未命名') : '';
 
   const d = outfit ? { ...outfit } : { name: '' };
-  /** 编辑器状态：四个固定位置（单选）+ 配饰（多选）。 */
+  /** 编辑器状态：四个固定位置（单选）+ 配饰（多选）+ 适用季节（多选）。 */
   const sel = {
     topItemId: d.topItemId || '',
     bottomItemId: d.bottomItemId || '',
     shoesItemId: d.shoesItemId || '',
     coatItemId: d.coatItemId || '',
     accessoryIds: new Set(d.accessoryIds || []),
+    seasons: new Set(d.seasons || []),
   };
-  let menuSlot = outfit ? 'top' : 'top';   // 右侧菜单当前过滤的槽位（'' = 全部）
+  let menuSlot = 'top';   // 右侧菜单当前过滤的槽位（'' = 全部）
+  /** 陈列框格子顺序（编辑状态内可拖拽互换；保存即写服务端 + 本地快照）。 */
+  let order = getOutfitOrder();
 
-  /* ---------- 左侧：网格陈列框 ---------- */
+  /* ---------- 左侧：网格陈列框（格子可拖拽互换位置） ---------- */
   function cellHTML(cell) {
     const item = itemById(sel[cell.key]);
     if (item) {
-      return `<div class="wo-cell pick" style="grid-area:${cell.area}" data-cell="${cell.slot}" title="点击在右侧更换">
-        <div class="wo-cell-media"><img alt="" data-cover="${item.id}" data-cover-slot="${item.slot}"></div>
+      return `<div class="wo-cell pick${cell.slot === 'coat' ? ' coat' : ''}"
+          draggable="true" data-drag="${cell.slot}" data-cell="${cell.slot}" title="点击在右侧更换 · 拖拽可与其他格子换位">
+        <div class="wo-cell-media"><img alt="" draggable="false" data-cover="${item.id}" data-cover-slot="${item.slot}"></div>
         <span class="wo-cell-tag">${cell.label} · ${escapeHtml(itemName(item))}</span>
         <button type="button" class="wo-cell-clear" data-clear="${cell.key}" title="清空这个位置">×</button>
       </div>`;
     }
-    return `<div class="wo-cell empty pick" style="grid-area:${cell.area}" data-cell="${cell.slot}"
-        title="点击在右侧选择${cell.label}">
+    return `<div class="wo-cell empty pick${cell.slot === 'coat' ? ' coat' : ''}"
+        draggable="true" data-drag="${cell.slot}" data-cell="${cell.slot}"
+        title="点击在右侧选择${cell.label} · 拖拽可与其他格子换位">
       <span class="wo-cell-empty">${WO_EMOJI[cell.slot]}<i>${cell.label} · 点击选择</i></span>
     </div>`;
   }
@@ -256,20 +269,22 @@ export function openWardrobeOutfitForm(id) {
   function accCellHTML() {
     const accs = [...sel.accessoryIds].map(itemById).filter(Boolean);
     if (!accs.length) {
-      return `<div class="wo-cell empty pick" style="grid-area:acc" data-cell="accessory"
-          title="点击在右侧选择配饰">
+      return `<div class="wo-cell empty pick" draggable="true" data-drag="acc" data-cell="accessory"
+          title="点击在右侧选择配饰 · 拖拽可与其他格子换位">
         <span class="wo-cell-empty">🧣<i>配饰 · 点击选择</i></span></div>`;
     }
-    return `<div class="wo-cell acc pick" style="grid-area:acc" data-cell="accessory" title="点击增删配饰">
+    return `<div class="wo-cell acc pick" draggable="true" data-drag="acc" data-cell="accessory" title="点击增删配饰 · 拖拽可与其他格子换位">
       <div class="wo-acc-list">${accs.map(a =>
-        `<span class="wo-acc-thumb"><img alt="" data-cover="${a.id}" data-cover-slot="accessory"></span>`).join('')}</div>
+        `<span class="wo-acc-thumb"><img alt="" draggable="false" data-cover="${a.id}" data-cover-slot="accessory"></span>`).join('')}</div>
       <span class="wo-cell-tag">配饰 ${accs.length}</span>
       <button type="button" class="wo-cell-clear" data-clear="__accs" title="清空全部配饰">×</button>
     </div>`;
   }
 
-  const gridHTML = () =>
-    `<div class="wo-grid">${WO_CELLS.map(cellHTML).join('')}${accCellHTML()}</div>`;
+  /** 陈列框 = 五个格子按 `order` 顺序摆（全部显示：编辑器要有空格可点）。 */
+  const gridHTML = () => `<div class="wo-grid">${order.map(key => key === 'acc'
+    ? accCellHTML()
+    : cellHTML(WO_CELLS.find(c => c.slot === key))).join('')}</div>`;
 
   /* ---------- 右侧：照片菜单（按槽位分组、可过滤） ---------- */
   function menuHTML() {
@@ -320,16 +335,24 @@ export function openWardrobeOutfitForm(id) {
     }
   }
 
+  const seasons = (data.seasons && data.seasons.length) ? data.seasons : FALLBACK_SEASONS;
+
   openModal({
     title: outfit ? '编辑搭配 · 网格陈列' : '新建搭配 · 网格陈列',
     large: true,
     body: `
       <div class="field" style="margin-bottom:10px"><label>搭配名称</label>
         <input class="input" id="wo-name" value="${escapeHtml(d.name || '')}" placeholder="如：周末休闲"></div>
+      <div class="field" style="margin-bottom:10px"><label>适用季节（可多选）</label>
+        <div class="row" style="gap:6px;flex-wrap:wrap" id="wo-seasons">
+          ${seasons.map(s => `<button type="button" class="badge ${sel.seasons.has(s.value) ? 'accent' : ''}"
+            style="cursor:pointer" data-wo-season="${s.value}">${escapeHtml(s.label)}季</button>`).join('')}
+        </div></div>
       <div class="wo-editor">
         <div class="wo-editor-left">
           <div id="wo-grid-host"></div>
-          <div class="field" style="margin:0"><label>备注</label>
+          <div class="muted small" style="margin:6px 0 0">提示：格子**拖拽**可互换位置（顺序全局生效）；点击格子换衣物；欠缺的槽位在列表里不会显示空框。</div>
+          <div class="field" style="margin:8px 0 0"><label>备注</label>
             <textarea class="input" id="wo-note" rows="2" style="resize:vertical">${escapeHtml(outfit?.note || '')}</textarea></div>
         </div>
         <div class="wo-menu" id="wo-menu-host"></div>
@@ -344,6 +367,15 @@ export function openWardrobeOutfitForm(id) {
       };
       paint(hosts);
 
+      /* 适用季节：chips 多选（再点一下取消）。 */
+      modal.addEventListener('click', e => {
+        const chip = e.target.closest('[data-wo-season]');
+        if (!chip) return;
+        const v = chip.dataset.woSeason;
+        sel.seasons.has(v) ? sel.seasons.delete(v) : sel.seasons.add(v);
+        chip.classList.toggle('accent', sel.seasons.has(v));
+      });
+
       /* 事件委托挂两棵子树一次即可（innerHTML 换内容不丢监听器）。 */
       hosts.grid.addEventListener('click', e => {
         const clear = e.target.closest('[data-clear]');
@@ -357,6 +389,38 @@ export function openWardrobeOutfitForm(id) {
         }
         const cell = e.target.closest('[data-cell]');
         if (cell) { menuSlot = cell.dataset.cell; paint(hosts); }
+      });
+
+      /* 格子拖拽互换位置：内容绑定槽位不变，只挪格子摆放处。
+         顺序即刻写本地快照 + 服务端设置（失败不影响编辑，下次再试）。 */
+      function applyDrop(fromKey, toKey) {
+        if (!fromKey || fromKey === toKey) return;
+        const i = order.indexOf(fromKey), j = order.indexOf(toKey);
+        if (i < 0 || j < 0) return;
+        [order[i], order[j]] = [order[j], order[i]];
+        setOutfitOrder(order);
+        paint(hosts);
+        API.updateWardrobeSettings({ wardrobeOutfitOrder: order.join(',') })
+          .catch(() => toast('格子顺序保存失败，稍后会随下次拖拽重试', 'error'));
+      }
+      hosts.grid.addEventListener('dragstart', e => {
+        const cell = e.target.closest('[data-drag]');
+        if (cell) e.dataTransfer.setData('text/plain', cell.dataset.drag);
+      });
+      hosts.grid.addEventListener('dragover', e => {
+        const cell = e.target.closest('[data-drag]');
+        if (cell) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; cell.classList.add('drag-over'); }
+      });
+      hosts.grid.addEventListener('dragleave', e => {
+        const cell = e.target.closest('[data-drag]');
+        if (cell && !cell.contains(e.relatedTarget)) cell.classList.remove('drag-over');
+      });
+      hosts.grid.addEventListener('drop', e => {
+        const cell = e.target.closest('[data-drag]');
+        if (!cell) return;
+        e.preventDefault();
+        cell.classList.remove('drag-over');
+        applyDrop(e.dataTransfer.getData('text/plain'), cell.dataset.drag);
       });
       hosts.menu.addEventListener('click', e => {
         const chip = e.target.closest('[data-menu-slot]');
@@ -386,6 +450,7 @@ export function openWardrobeOutfitForm(id) {
           shoesItemId: sel.shoesItemId || null,
           coatItemId: sel.coatItemId || null,
           accessoryItemIds: [...sel.accessoryIds],
+          seasons: [...sel.seasons],
           note: $('#wo-note', modal).value,
         };
         if (!v.name) return toast('请填写搭配名称', 'error');
@@ -393,98 +458,11 @@ export function openWardrobeOutfitForm(id) {
           if (outfit) await API.updateWardrobeOutfit(outfit.id, v);
           else await API.createWardrobeOutfit(v);
           closeModal();
-          await refreshWardrobe();
+          await loadWardrobe(wardrobeQuery());
+          requestRender();
           toast(outfit ? '已更新' : '已新增', 'success');
         } catch (err) { handleError(err); }
       });
     },
   });
-}
-
-/* ============================================================
- * 照片区（与 forms/todo.js 同一套：选文件即传，保存后归位）
- * ============================================================ */
-function mountAttachments(modal, prefix, item) {
-  const list = $(`#${prefix}-attachment-list`, modal);
-  const add = $(`#${prefix}-attachment-add`, modal);
-  const input = $(`#${prefix}-attachment-input`, modal);
-  if (!list || !add || !input) return;
-
-  const tempRefId = item ? item.id : ('temp_' + Math.random().toString(36).slice(2, 10));
-  const st = { tempRefId, current: [], removedIds: [], uploading: [] };
-  /* 把状态挂在列表节点上，保存回调里再取一次 —— 不必在两个函数间传一堆引用。 */
-  list._attachments = st;
-
-  const render = () => {
-    const done = st.current.map(a => `
-      <span class="attachment-item">
-        <span class="att-icon">🖼️</span>
-        <span class="att-name att-link" data-att-view="${a.id}" title="${escapeHtml(a.fileName || '')}">${escapeHtml(a.fileName || '未命名')}</span>
-        <span class="att-status done">已上传</span>
-        <span class="remove" data-att-del="${a.id}">×</span>
-      </span>`).join('');
-    const pending = st.uploading.map(u => `
-      <span class="attachment-item uploading">
-        <span class="att-icon">⏳</span>
-        <span class="att-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
-        <span class="att-status pending">上传中</span>
-        <span class="remove" data-att-cancel="${u.id}" title="取消上传">×</span>
-      </span>`).join('');
-    list.innerHTML = done + pending;
-  };
-
-  add.addEventListener('click', () => input.click());
-  input.addEventListener('change', async () => {
-    const files = Array.from(input.files);
-    input.value = '';
-    for (const f of files) {
-      const controller = new AbortController();
-      const uploadId = 'up_' + Math.random().toString(36).slice(2, 10);
-      st.uploading.push({ id: uploadId, name: f.name, controller });
-      render();
-      try {
-        const att = await API.attachmentUpload(f, 'wardrobe', tempRefId, controller.signal);
-        st.current.push(att);
-        render();
-        /* 抠图 + 统一尺寸（衣柜专属规格，2026-10-11）。失败不挡上传 ——
-           原图已落库，只是没被规格化，照片仍然可用。 */
-        try {
-          const norm = await API.wardrobeNormalize(att.id);
-          Object.assign(att, norm);   // file_key / sizeBytes 换成处理后的元数据
-        } catch {
-          toast(`照片「${f.name}」自动处理失败，保留原图`, 'error');
-        }
-      } catch (e) {
-        if (e.name !== 'AbortError') toast(`照片「${f.name}」上传失败`, 'error');
-      } finally {
-        st.uploading = st.uploading.filter(u => u.id !== uploadId);
-        render();
-      }
-    }
-  });
-  list.addEventListener('click', e => {
-    const cancel = e.target.closest('[data-att-cancel]');
-    if (cancel) {
-      const u = st.uploading.find(x => x.id === cancel.dataset.attCancel);
-      if (u) u.controller.abort();
-      return;
-    }
-    const del = e.target.closest('[data-att-del]');
-    if (del) {
-      const aid = del.dataset.attDel;
-      st.current = st.current.filter(a => a.id !== aid);
-      st.removedIds.push(aid);
-      render();
-      return;
-    }
-    const view = e.target.closest('[data-att-view]');
-    if (view) window.open(API.attachmentViewUrl(view.dataset.attView), '_blank');
-  });
-
-  render();
-  if (item) {
-    API.attachmentsList('wardrobe', item.id)
-      .then(l => { st.current = Array.isArray(l) ? l : []; render(); })
-      .catch(() => { /* 读不到就当没有照片，不挡保存 */ });
-  }
 }

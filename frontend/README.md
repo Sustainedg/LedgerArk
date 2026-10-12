@@ -16,7 +16,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 109 个模块
+js/                   共 111 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（160 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
@@ -40,6 +40,8 @@ js/                   共 109 个模块
     auth-view.js      登录 / 初始化向导首屏
     session.js        会话加载：拉快照 → 应用主题 → 重绘
     catalog.js        视图目录：一级菜单 / 设置标签（纯数据）
+    wardrobe.js       衣柜共享数据层：快照加载 / 筛选状态 / 照片 blob URL 缓存 /
+                      格子顺序 / 枚举兜底字典（2026-10-11 自 views 下沉，解逆分层）
     router.js         hash 子链接路由（含视图路由表）
     render-hook.js    渲染钩子：打破「底层要触发重绘」的循环依赖
     pwa.js            注册 Service Worker / 更新与离线提示（只接线，不发请求）
@@ -47,7 +49,7 @@ js/                   共 109 个模块
   ui/                 跨视图复用的展示片段
     charts.js tx-common.js form-controls.js selection.js
   views/              一个视图一个文件；investment/ 与 settings/ 按子标签、ai_panel/ 按面板与组件（widgets/）分子目录；顶层另有 depreciations.js 等
-  forms/              模态表单
+  forms/              模态表单（attachments.js 为 todo / wardrobe 共享的附件挂载 helper）
 ```
 
 ## 启动与首屏归属
@@ -92,7 +94,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`。实测口径：`frontend/js` 共 104 个模块、481 条静态 `import` / `export … from` 语句（口径：去注释后按语句计数，含多行写法；2026-10-10 实测），逆分层 1（`forms/wardrobe.js`，待收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 111 个模块、570 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按语句计数，多行 `import { … } from` 拼一条；2026-10-11 实测），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 

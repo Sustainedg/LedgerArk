@@ -5,11 +5,16 @@
  *    槽位/季节/状态的中文名全部由后端下发（`GET /api/wardrobe` 一个聚合读模型），
  *    前端不维护第二套映射。
  *
+ * 数据层（快照加载 / 筛选状态 / 照片 blob URL / 封面缓存 / 格子顺序 /
+ * 枚举兜底字典）2026-10-11 下沉到 `core/wardrobe.js` —— 本文件只留渲染，
+ * 否则 forms/wardrobe.js 会被迫反向 import views（forms→views 是依赖方向反例）。
+ *
  * 衣橱模型（2026-10-11 网格陈列法）：一张照片 = 一张衣物卡片。槽位五分：
  * 上装 / 下装 / 外套 / 鞋子 / 配饰（服装 = 上装 + 下装 + 外套）。衣橱页按
  * 「服装 / 鞋子 / 配饰」三大组分区、组内按槽位分节；搭配页是**网格陈列框**：
- * 左列上装 / 下装同宽对齐、中列外套贯通两行、右列鞋子 + 配饰竖排各占半高。
- * （2026-10-11 下午改版：三等列；照片 object-fit:contain 完整显示不裁剪。）
+ * 左列上装 / 下装同宽对齐、中列外套贯通两行、右列鞋子 + 配饰竖排各占半高，
+ * 格子顺序可在编辑器里拖拽互换（存 settings），**欠缺的槽位不渲染格子**。
+ * （照片 object-fit:contain 完整显示不裁剪。）
  *
  * 「类型管理」不在标签页里 —— 它在**衣柜专属设置页**（点上传按钮旁的 ⚙ 进入，
  * 2026-10-11）：这是衣柜模块自己的设置页，不是全局设置中心，除了类型目录
@@ -21,93 +26,41 @@
  * 会 401（同源请求不带 localStorage 里的 JWT）。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { getToken } from '../core/auth.js';
 import { $, escapeHtml } from '../core/dom.js';
 import { handleError } from '../core/notify.js';
-import { WARDROBE, setWARDROBE } from '../core/store.js';
+import { WARDROBE } from '../core/store.js';
+import {
+  WARDROBE_FILTER, wardrobeQuery, loadWardrobe, thumbUrl, clearThumbCache,
+  getOutfitOrder, setOutfitOrder, WO_OUTFIT_ORDER_DEFAULT,
+  FALLBACK_SLOTS, FALLBACK_GROUPS, FALLBACK_SEASONS, SLOT_EMOJI,
+} from '../core/wardrobe.js';
 
 /** 当前页面：items（衣橱）/ outfits（搭配）/ settings（衣柜专属设置）。 */
 let _tab = 'items';
 
-/** 衣物筛选条件。**导出后由 actions 就地改属性**（与 `TX_FILTER` 同一做法：
- *  改完调 `refreshWardrobe()` 重取，后端负责真正过滤）。 */
-export const WARDROBE_FILTER = { slot: '', season: '', status: '', keyword: '' };
+/** 首次渲染时从服务端同步一次格子顺序；拉不到就静默用本地/默认。
+ *  （权威值在服务端 `settings.wardrobe_outfit_order`，localStorage 是同步快照，
+ *  顺序的读写 helper 在 core/wardrobe.js；这里只负责 hydrate 时机。） */
+function syncOutfitOrder() {
+  if (syncOutfitOrder._synced) return;
+  syncOutfitOrder._synced = true;
+  API.wardrobeSettings().then(s => {
+    const remote = Array.isArray(s?.outfitOrder) ? s.outfitOrder : null;
+    if (!remote || remote.length !== 5 || new Set(remote).size !== 5 ||
+        !remote.every(k => WO_OUTFIT_ORDER_DEFAULT.includes(k))) return;
+    if (JSON.stringify(remote) !== JSON.stringify(getOutfitOrder())) {
+      setOutfitOrder(remote);
+      if (_tab === 'outfits') renderOutfits();   // 本地快照与远端不一致 → 重排一次
+    }
+  }).catch(() => { /* 服务端拉不到，本地/默认顶着 */ });
+}
 
-/** 槽位兜底（后端字典还没到时用），保证首屏不会出现空的分区。 */
-const FALLBACK_SLOTS = [
-  { value: 'top', label: '上装', group: 'clothing' },
-  { value: 'bottom', label: '下装', group: 'clothing' },
-  { value: 'coat', label: '外套', group: 'clothing' },
-  { value: 'shoes', label: '鞋子', group: 'shoes' },
-  { value: 'accessory', label: '配饰', group: 'accessory' },
-];
-const FALLBACK_GROUPS = [
-  { value: 'clothing', label: '服装' },
-  { value: 'shoes', label: '鞋子' },
-  { value: 'accessory', label: '配饰' },
-];
-const FALLBACK_SEASONS = [
-  { value: 'spring', label: '春' }, { value: 'summer', label: '夏' },
-  { value: 'autumn', label: '秋' }, { value: 'winter', label: '冬' },
-];
-
-const SLOT_EMOJI = { top: '👕', bottom: '👖', coat: '🧥', shoes: '👟', accessory: '🧣' };
 const STATUS_CLASS = { in_use: 'info', idle: 'warn', retired: '' };
 
-/** 缩略图缓存：attId -> blob URL。重取时把旧的 revoke 掉，避免内存泄漏。 */
-let _thumbCache = new Map();
 /** 每件衣物的附件 id 列表：itemId -> [attId]。 */
 let _attIndex = new Map();
 
 export function setWardrobeTab(tab) { _tab = tab; }
-
-/* ------------------------------------------------------------
- * 封面缩略图辅助（导出给搭配编辑器的照片菜单用）。
- *
- * 与下面 loadPhotos 的 `_thumbCache` 刻意**分开缓存**：loadPhotos 每次重画
- * 列表都会 revoke 全部旧 blob URL，如果菜单照片共用那份缓存，后台一次列表
- * 刷新就会把弹窗里的照片全部撤掉。这份缓存只在衣物变化时整体作废。
- * ------------------------------------------------------------ */
-const _coverCache = new Map();   // itemId -> blobURL | null（null = 确实没照片，别反复请求）
-const _coverPending = new Map(); // itemId -> Promise（同一 item 并发请求只打一次）
-
-export function clearWardrobeCoverCache() {
-  for (const url of _coverCache.values()) {
-    if (url) { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
-  }
-  _coverCache.clear();
-  _coverPending.clear();
-}
-
-/** 取一件衣物的封面 blob URL；没有照片返回 null（结果缓存，不重复打接口）。 */
-export function wardrobeCoverUrl(itemId) {
-  if (!itemId) return Promise.resolve(null);
-  if (_coverCache.has(itemId)) return Promise.resolve(_coverCache.get(itemId));
-  if (_coverPending.has(itemId)) return _coverPending.get(itemId);
-  const p = (async () => {
-    let url = null;
-    try {
-      const list = await API.attachmentsList('wardrobe', itemId);
-      const first = (Array.isArray(list) ? list : [])[0];
-      if (first) url = await thumbUrl(first.id);
-    } catch { /* 读不到就当没有照片 */ }
-    _coverCache.set(itemId, url);
-    _coverPending.delete(itemId);
-    return url;
-  })();
-  _coverPending.set(itemId, p);
-  return p;
-}
-
-/** 供 registry 取数用（筛选条件跟着链接之外的模块状态走）。 */
-export function wardrobeQuery() {
-  return {
-    slot: WARDROBE_FILTER.slot || undefined,
-    season: WARDROBE_FILTER.season || undefined,
-    status: WARDROBE_FILTER.status || undefined,
-    keyword: WARDROBE_FILTER.keyword || undefined,
-  };
-}
 
 /**
  * 按当前筛选条件重取衣柜快照并**只重画内容区**（不整页重绘）。
@@ -115,40 +68,23 @@ export function wardrobeQuery() {
  * 与 `views/tx.js::refreshTxList` 同一做法：筛选是**后端过滤**，前端只负责
  * 把条件发出去、把结果画回来。不做整页 `requestRender()` 是因为那会重建
  * 筛选条本身 —— 用户输到一半的搜索词会被抹掉。
+ * （表单保存后不走这里：forms 直接 `loadWardrobe` + `requestRender()`，
+ * 不必反向 import views —— 见 core/wardrobe.js 的说明。）
  */
 export async function refreshWardrobe() {
   try {
-    setWARDROBE(await API.wardrobe(wardrobeQuery()));
-    clearWardrobeCoverCache();   // 衣物可能刚被编辑过，封面缓存整体作废
+    await loadWardrobe(wardrobeQuery());
     paintContent();
   } catch (err) { handleError(err); }
 }
 
 /* ------------------------------------------------------------
- * 照片：带鉴权头取回 -> blob URL
+ * 照片：批量取衣物照片并填进 DOM。
+ * 缩略图缓存（attId -> blob URL，带鉴权头取回）在 core/wardrobe.js；
+ * 这里只管「哪些衣物要哪些附件」的索引与 DOM 填充。
  * ------------------------------------------------------------ */
-async function thumbUrl(attId) {
-  if (_thumbCache.has(attId)) return _thumbCache.get(attId);
-  try {
-    const resp = await fetch(API.attachmentViewUrl(attId), {
-      headers: { 'Authorization': 'Bearer ' + getToken() },
-      redirect: 'follow',
-    });
-    if (!resp.ok) return null;
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
-    _thumbCache.set(attId, url);
-    return url;
-  } catch {
-    return null;   // 读不到就当没有照片，绝不挡住整个列表渲染
-  }
-}
-
 function clearThumbs() {
-  for (const url of _thumbCache.values()) {
-    try { URL.revokeObjectURL(url); } catch { /* ignore */ }
-  }
-  _thumbCache = new Map();
+  clearThumbCache();
   _attIndex = new Map();
 }
 
@@ -186,22 +122,32 @@ async function loadPhotos(itemIds, { cover = false } = {}) {
 }
 
 /* ------------------------------------------------------------
+ * 卡片右上角的编辑 + 删除按钮：SVG 提成常量只写一遍。
+ * 🚨 按钮 HTML **不抽函数**，三处内联且 `data-act` 写死字面量 ——
+ *    e2e 有「每个动作表项都有人引用」的静态扫描，它只认
+ *    `data-act="..."` 属性值里的字面量；抽成 `data-act="${editAct}"`
+ *    会让六个动作「查无引用」而误报。
+ * ------------------------------------------------------------ */
+const _SVG_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>';
+const _SVG_DEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+
+/* ------------------------------------------------------------
  * 概览 KPI
  * ------------------------------------------------------------ */
 function kpisHTML(stats) {
   if (!stats) return '';
   const bySlot = Object.fromEntries((stats.bySlot || []).map(x => [x.value, x]));
-  const cell = (label, slot, emoji) => `
-    <div class="kpi"><div class="label">${emoji} ${label}</div>
+  const cell = (label, slot) => `
+    <div class="kpi"><div class="label">${SLOT_EMOJI[slot] || '🧺'} ${label}</div>
       <div class="v">${bySlot[slot]?.count ?? 0}</div><div class="sub">件</div></div>`;
   return `<div class="grid" style="grid-template-columns:repeat(6,1fr);margin-bottom:16px">
     <div class="kpi"><div class="label">衣物总数</div><div class="v grad">${stats.total ?? 0}</div>
       <div class="sub">在穿 ${(stats.byStatus || []).find(s => s.value === 'in_use')?.count ?? 0} 件</div></div>
-    ${cell('上装', 'top', '👕')}
-    ${cell('下装', 'bottom', '👖')}
-    ${cell('外套', 'coat', '🧥')}
-    ${cell('鞋子', 'shoes', '👟')}
-    ${cell('配饰', 'accessory', '🧣')}
+    ${cell('上装', 'top')}
+    ${cell('下装', 'bottom')}
+    ${cell('外套', 'coat')}
+    ${cell('鞋子', 'shoes')}
+    ${cell('配饰', 'accessory')}
   </div>`;
 }
 
@@ -284,12 +230,8 @@ function itemCardHTML(item, statusLabel, seasonsDict) {
     <div class="between" style="margin-bottom:6px">
       <div style="font-weight:700;font-size:15px">${emoji} ${escapeHtml(title)}</div>
       <div class="row" style="gap:4px">
-        <button class="iconbtn" data-act="edit-wardrobe-item" data-id="${item.id}" title="编辑">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
-        </button>
-        <button class="iconbtn" data-act="del-wardrobe-item" data-id="${item.id}" title="删除">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-        </button>
+        <button class="iconbtn" data-act="edit-wardrobe-item" data-id="${item.id}" title="编辑">${_SVG_EDIT}</button>
+        <button class="iconbtn" data-act="del-wardrobe-item" data-id="${item.id}" title="删除">${_SVG_DEL}</button>
       </div>
     </div>
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:6px">${badges}</div>
@@ -340,47 +282,44 @@ function renderItems() {
 }
 
 /* ------------------------------------------------------------
- * 搭配页：**网格陈列法**（2026-10-11）。
+ * 搭配页：**网格陈列法**（2026-10-12 改「按方位渲染」版）。
  *
+ *   卡片与编辑器同一张陈列框（固定方位，编辑器见 forms/wardrobe.js）：
  *   ┌───────┬──────┬──────┐
- *   │  上装  │      │ 鞋子 │   左列：上装 / 下装 **同宽对齐**（一一对应，
- *   ├───────┤ 外套 ├──────┤   2026-10-11 下午起上装不再偏宽）；
- *   │  下装  │      │ 配饰 │   中列：外套贯通两行；右列：鞋子（上）+ 配饰（下）
- *   └───────┴──────┴──────┘   各占半高，正好与左列两行对齐。
+ *   │  上装  │      │ 鞋子 │   左列：上装 / 下装竖排同宽；
+ *   ├───────┤ 外套 ├──────┤   中列：外套贯通两行；右列：鞋子（上）+ 配饰（下）
+ *   │  下装  │      │ 配饰 │
+ *   └───────┴──────┴──────┘
  *
- * 格子尺寸固定（行高 190px，卡片整体拉长），照片 object-fit:contain
- * **完整显示不裁剪**（白底垫色）—— 衣物照统一 800×800 白底正方形，
- * contain 在同宽格里恰好铺满，老照片（非正方形）也能看全。
+ * 🚨 **欠缺的槽位不渲染格子，也不留空洞** ——
+ *    · 同列只剩一格 → 贯通两行补位（列内「替代」缺席的格子）；
+ *    · 一列的格子全缺 → 整列消失，列数按存活列数自适应。
+ *    例：只配上装 + 下装 → 单列竖排（编辑器里看到的样子），不再横排。
+ * 格子尺寸固定（行高 190px ×2），照片 object-fit:contain **完整显示不裁剪**
+ * （白底垫色）—— 衣物照统一 800×800 白底正方形，contain 恰好铺满。
+ * 编辑器里拖拽互换的顺序只影响编辑器摆放，卡片按「穿在身上」的方位渲染。
  * ------------------------------------------------------------ */
-/** 网格陈列框的固定格子（陈列形状由 CSS grid-template-areas 定义）。 */
 const OUTFIT_CELLS = [
-  { key: 'top', label: '上装', emoji: '👕', area: 'top' },
-  { key: 'bottom', label: '下装', emoji: '👖', area: 'bottom' },
-  { key: 'shoes', label: '鞋子', emoji: '👟', area: 'shoes' },
-  { key: 'coat', label: '外套', emoji: '🧥', area: 'coat' },
+  { key: 'top', label: '上装', emoji: '👕' },
+  { key: 'bottom', label: '下装', emoji: '👖' },
+  { key: 'shoes', label: '鞋子', emoji: '👟' },
+  { key: 'coat', label: '外套', emoji: '🧥' },
 ];
 
-/** 陈列框里的一个格子：有衣物 → 照片填满 + 角标；空 → 浅虚线 + 槽位名兜底。 */
-function outfitCellHTML(cell, item) {
-  if (item) {
-    return `<div class="wo-cell" style="grid-area:${cell.area}">
-      <div class="wo-cell-media" data-wardrobe-photos="${item.id}" data-wardrobe-emoji="${cell.emoji}"></div>
-      <span class="wo-cell-tag">${cell.label}</span>
-    </div>`;
-  }
-  return `<div class="wo-cell empty" style="grid-area:${cell.area}">
-    <span class="wo-cell-empty">${cell.emoji}<i>${cell.label}</i></span>
+/** 陈列框里的一个格子：有衣物 → 照片 + 角标；空 → **什么都不渲染**（不占位）。
+ *  `pos`：网格定位内联样式（卡片按方位摆放用；编辑器流式布局不传）。 */
+function outfitCellHTML(cell, item, pos = '') {
+  if (!item) return '';
+  return `<div class="wo-cell${cell.key === 'coat' ? ' coat' : ''}"${pos ? ` style="${pos}"` : ''}>
+    <div class="wo-cell-media" data-wardrobe-photos="${item.id}" data-wardrobe-emoji="${cell.emoji}"></div>
+    <span class="wo-cell-tag">${cell.label}</span>
   </div>`;
 }
 
-/** 配饰格（右列下方）：0~N 枚小缩略图平铺；没有配饰画空格兜底。 */
-function outfitAccCellHTML(accs) {
-  if (!accs.length) {
-    return `<div class="wo-cell empty" style="grid-area:acc">
-      <span class="wo-cell-empty">🧣<i>配饰</i></span>
-    </div>`;
-  }
-  return `<div class="wo-cell acc" style="grid-area:acc">
+/** 配饰格：0~N 枚小缩略图平铺；没有配饰**不渲染**。`pos` 同上。 */
+function outfitAccCellHTML(accs, pos = '') {
+  if (!accs.length) return '';
+  return `<div class="wo-cell acc"${pos ? ` style="${pos}"` : ''}>
     <div class="wo-acc-list">${accs.map(a => `
       <span class="wo-acc-thumb" data-wardrobe-photos="${a.id}" data-wardrobe-emoji="🧣"
         title="${escapeHtml(a.name || a.typeName || '配饰')}"></span>`).join('')}</div>
@@ -388,39 +327,67 @@ function outfitAccCellHTML(accs) {
   </div>`;
 }
 
-function outfitCardHTML(o) {
+function outfitCardHTML(o, seasonsDict) {
   const accs = o.accessories || [];
-  const cells = OUTFIT_CELLS.map(c => outfitCellHTML(c, o[c.key])).join('')
-    + outfitAccCellHTML(accs);
-  return `<div class="card">
+  const byKey = { top: o.top, bottom: o.bottom, shoes: o.shoes, coat: o.coat };
+  const cellOf = (key, pos) => key === 'acc'
+    ? outfitAccCellHTML(accs, pos)
+    : outfitCellHTML(OUTFIT_CELLS.find(c => c.key === key), byKey[key], pos);
+  /* 三列方位（与编辑器一致）：左列 上/下装，中列 外套，右列 鞋子/配饰。
+     缺席格子剔除；整列全空剔除 —— 列数 = 存活列数。 */
+  const columns = [['top', 'bottom'], ['coat'], ['shoes', 'acc']]
+    .map(keys => keys.map(k => ({ key: k, html: cellOf(k, '') })).filter(c => c.html))
+    .filter(col => col.length);
+  // 适用季节徽章（未设定 = 不显示）
+  const seasonBadges = (o.seasons || []).map(s =>
+    `<span class="badge">${escapeHtml(seasonsDict[s] || s)}季</span>`).join('');
+  const header = `
     <div class="between" style="margin-bottom:8px">
-      <div style="font-weight:700;font-size:15px">👗 ${escapeHtml(o.name)}</div>
-      <div class="row" style="gap:4px">
-        <button class="iconbtn" data-act="edit-wardrobe-outfit" data-id="${o.id}" title="编辑">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
-        </button>
-        <button class="iconbtn" data-act="del-wardrobe-outfit" data-id="${o.id}" title="删除">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-        </button>
+      <div class="row" style="gap:6px;align-items:center">
+        <div style="font-weight:700;font-size:15px">👗 ${escapeHtml(o.name)}</div>
+        ${seasonBadges}
       </div>
-    </div>
-    <div class="wo-grid">${cells}</div>
-    ${o.note ? `<div class="muted small" style="margin-top:8px;white-space:pre-wrap">${escapeHtml(o.note)}</div>` : ''}
+      <div class="row" style="gap:4px">
+        <button class="iconbtn" data-act="edit-wardrobe-outfit" data-id="${o.id}" title="编辑">${_SVG_EDIT}</button>
+        <button class="iconbtn" data-act="del-wardrobe-outfit" data-id="${o.id}" title="删除">${_SVG_DEL}</button>
+      </div>
+    </div>`;
+  if (!columns.length) {
+    return `<div class="card">${header}
+      <div class="muted small">这套搭配还没放任何衣物，点右上角 ✏️ 去陈列框挑几件</div>
+    </div>`;
+  }
+  /* 格子定位：列按存活顺序重编号；列内 1 格 → 贯通两行补位，2 格 → 各占一行 */
+  const cells = columns.map((col, ci) => {
+    const c = ci + 1;
+    return col.map((cell, ri) => cellOf(cell.key,
+      col.length === 1
+        ? `grid-column:${c};grid-row:1 / span 2`
+        : `grid-column:${c};grid-row:${ri + 1}`
+    )).join('');
+  }).join('');
+  return `<div class="card">
+    ${header}
+    <div class="wo-grid" style="grid-template-columns:repeat(${columns.length},190px)">${cells}</div>
+    ${o.note ? `<div class="muted small" style="margin-top:8px;white-space:pre-wrap;max-width:64ch">${escapeHtml(o.note)}</div>` : ''}
   </div>`;
 }
 
 function renderOutfits() {
-  const outfits = (WARDROBE || {}).outfits || [];
+  syncOutfitOrder();
+  const data = WARDROBE || {};
+  const outfits = data.outfits || [];
+  const seasonsDict = Object.fromEntries((data.seasons || FALLBACK_SEASONS).map(s => [s.value, s.label]));
   $('#wardrobe-filters').innerHTML = '';
-  $('#wardrobe-kpis').innerHTML = kpisHTML((WARDROBE || {}).stats);
+  $('#wardrobe-kpis').innerHTML = kpisHTML(data.stats);
   if (!outfits.length) {
     $('#wardrobe-content').innerHTML =
       '<div class="empty">还没有搭配，<a data-act="new-wardrobe-outfit" style="cursor:pointer">新建一个网格陈列</a></div>';
     return;
   }
   $('#wardrobe-content').innerHTML =
-    `<div class="grid grid-2">${outfits.map(outfitCardHTML).join('')}</div>`;
-  // 四个位置 + 配饰的封面（空格子没有 data-wardrobe-photos 命中，selector 直接跳过）
+    `<div class="wo-list">${outfits.map(o => outfitCardHTML(o, seasonsDict)).join('')}</div>`;
+  // 有货格子（四个位置 + 配饰）的封面照片；空格子不渲染，selector 自然跳过
   const ids = outfits.flatMap(o =>
     [o.top, o.bottom, o.shoes, o.coat, ...(o.accessories || [])].filter(Boolean).map(x => x.id));
   loadPhotos(ids, { cover: true }).catch(() => { /* 照片失败不影响列表 */ });
@@ -440,12 +407,8 @@ function typeCardHTML(t, slotLabel) {
         <div class="muted small">${escapeHtml(slotLabel)} · ${usage ? `${usage} 件衣物在用` : '暂未被使用'} · 排序 ${t.sort ?? 0}</div>
       </div>
       <div class="row" style="gap:4px">
-        <button class="iconbtn" data-act="edit-wardrobe-type" data-id="${t.id}" title="编辑">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
-        </button>
-        <button class="iconbtn" data-act="del-wardrobe-type" data-id="${t.id}" title="删除">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-        </button>
+        <button class="iconbtn" data-act="edit-wardrobe-type" data-id="${t.id}" title="编辑">${_SVG_EDIT}</button>
+        <button class="iconbtn" data-act="del-wardrobe-type" data-id="${t.id}" title="删除">${_SVG_DEL}</button>
       </div>
     </div>
   </div>`;
@@ -529,7 +492,7 @@ export function renderWardrobe(view) {
   const isSettings = _tab === 'settings';
   const hints = {
     items: '按 上装 / 下装 / 外套 / 鞋子 / 配饰 归档衣物：上传一张照片、填好类型 / 材质 / 季节 / 存储位置。照片自动抠图并统一为正方形白底，存到云存储的「电子衣柜」目录，数据与账本无关。',
-    outfits: '网格陈列法：左列上装 / 下装同宽对齐，中列外套贯通，右列鞋子 + 配饰竖排。照片完整显示不裁剪。点格子在右侧照片菜单里挑衣物，删衣物会自动从搭配里摘掉，搭配本身不会消失。',
+    outfits: '网格陈列法：搭配卡片与陈列框同一套方位（上/下装竖排、外套贯通、鞋子配饰在右），缺的槽位不渲染、空位由同列格子补齐；编辑器里格子顺序可拖拽互换（只影响编辑器摆放）。搭配可标注适用季节。点格子在右侧照片菜单里挑衣物，删衣物会自动从搭配里摘掉，搭配本身不会消失。',
     settings: '衣柜专属设置：照片统一规格与类型目录都在这里，只作用于电子衣柜 —— 不是全局设置中心。',
   };
   const btn = { items: '上传衣物', outfits: '新建搭配' };

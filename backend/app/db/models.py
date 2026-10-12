@@ -157,6 +157,24 @@ wardrobe_outfit_accessories = Table(
 )
 
 
+#: 搭配 ↔ 季节（一套搭配适用 0~N 个季节；2026-10-11 晚追加）。
+#:
+#: 与 ``wardrobe_item_seasons`` 同一形状：季节是固定四值枚举（spring / summer /
+#: autumn / winter，白名单在 ``modules/wardrobe/domain/catalog.py``），**非外键**。
+#: 空 = 未设定季节（搭配卡片就不显示季节徽章）。
+wardrobe_outfit_seasons = Table(
+    "wardrobe_outfit_seasons",
+    Base.metadata,
+    Column(
+        "outfit_id",
+        String(32),
+        ForeignKey("wardrobe_outfits.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("season", String(8), primary_key=True),
+)
+
+
 # ------------------------------------------------------------------
 # 用户
 # ------------------------------------------------------------------
@@ -343,6 +361,11 @@ class Setting(TimestampMixin, Base):
     wardrobe_photo_size: Mapped[int] = mapped_column(Integer, nullable=False, default=800)
     #: 上传时是否自动轻量抠图（边缘泛洪，纯色背景效果好）。关掉则只做统一尺寸。
     wardrobe_photo_matting: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: 搭配陈列框的格子顺序（逗号分隔的槽位键，五键的全排列之一）。
+    #:
+    #: NULL = 从未拖过 ⇒ 前端按默认顺序渲染。格子内容仍绑定槽位（衣物不能换槽），
+    #: 这里只决定**格子摆放在哪**；编辑器拖拽互换后整体回写。
+    wardrobe_outfit_order: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     #: 左侧一级菜单的**自定义顺序**（视图 id 列表，如 ``["accounts", "dashboard", …]``）。
     #:
@@ -444,6 +467,8 @@ class Setting(TimestampMixin, Base):
             # —— 电子衣柜 · 照片统一规格 ——
             "wardrobe_photo_size": 800,
             "wardrobe_photo_matting": True,
+            # None = 从未拖过（不是「空顺序」），前端按默认顺序渲染陈列框
+            "wardrobe_outfit_order": None,
             # None = 从未排过（不是「空顺序」），前端据此按 VIEWS 声明顺序渲染
             "nav_order": None,
             "sidebar_collapsed": False,

@@ -48,6 +48,7 @@ from ..db.models import (
     transaction_tags,
     wardrobe_item_seasons,
     wardrobe_outfit_accessories,
+    wardrobe_outfit_seasons,
 )
 from .base import BaseRepository, NotFound, RepositoryError
 
@@ -1327,8 +1328,9 @@ class WardrobeItemRepository(BaseRepository):
         payload = dict(data)
         if "type_id" in payload:
             raw = payload.pop("type_id")
-            # 野 id 不报错、直接丢弃（与旧标签解析同一取舍）：类型目录是辅助信息，
-            # 传一个不属于当前作用域的 id 属于「挂不上」而不是「请求非法」。
+            # 服务层 ``_check_type`` 已对野 id 报 400 并校验槽位一致，正常请求
+            # 到这里必然命中。此处「未命中置 None」只是仓储层的兜底 —— 宁可
+            # 挂空也不留悬空引用，不代表野 id 是合法入参。
             resolved = self._types.by_ids([raw]) if raw else []
             self._pending_type_id = resolved[0].id if resolved else None
         if "seasons" in payload:
@@ -1499,6 +1501,46 @@ class WardrobeOutfitRepository(BaseRepository):
                 wardrobe_outfit_accessories.insert().values(
                     outfit_id=outfit_id, wardrobe_id=wid, sort=sort,
                 )
+            )
+        self.session.flush()
+        return len(clean)
+
+    # ---------- 季节（0~N，挂 wardrobe_outfit_seasons 关联表；2026-10-11 晚） ----------
+    def season_map(self, outfit_ids: Sequence[str]) -> dict[str, list[str]]:
+        """批量读若干套搭配的季节（按 ``wardrobe_item_seasons.season_map`` 同思路）。
+
+        返回 ``{outfit_id: [season, ...]}``。**只查关联表本身**，值是否在
+        白名单里由服务层在写入前保证（枚举字符串不会失效，读取无需收敛）。
+        """
+        clean = [i for i in dict.fromkeys(outfit_ids or []) if i]
+        if not clean:
+            return {}
+        rows = self.session.execute(
+            select(
+                wardrobe_outfit_seasons.c.outfit_id,
+                wardrobe_outfit_seasons.c.season,
+            ).where(wardrobe_outfit_seasons.c.outfit_id.in_(clean))
+        ).all()
+        out: dict[str, list[str]] = {}
+        for oid, season in rows:
+            if oid and season:
+                out.setdefault(oid, []).append(season)
+        return out
+
+    def set_seasons(self, outfit_id: str, seasons: Sequence[str]) -> int:
+        """整体替换一套搭配的季节（先清后插；与 ``set_accessories`` 同一模式）。
+
+        幂等：传同一批值结果一致。重复值自动去重。
+        """
+        clean = [s for s in dict.fromkeys(seasons or []) if s]
+        self.session.execute(
+            delete(wardrobe_outfit_seasons).where(
+                wardrobe_outfit_seasons.c.outfit_id == outfit_id
+            )
+        )
+        for season in clean:
+            self.session.execute(
+                wardrobe_outfit_seasons.insert().values(outfit_id=outfit_id, season=season)
             )
         self.session.flush()
         return len(clean)

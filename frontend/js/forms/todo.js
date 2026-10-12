@@ -3,7 +3,8 @@
  *
  * 附件：选文件后立即上传，不等保存。新建时没有 todo.id，
  * 附件先挂到临时 `temp_xxx`，保存成功后调 rebind 归位
- * （与 tx-form 同一套流程，见 forms/tx-form.js 的注释）。
+ * （与 tx-form 同一套流程；挂载 UI 2026-10-11 起走共享 helper
+ * forms/attachments.js —— 原先与衣柜表单各有一份手写拷贝）。
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml } from '../core/dom.js';
@@ -12,6 +13,7 @@ import { renderMarkdown } from '../core/markdown.js';
 import { handleError, toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
 import { TODO_TASKS } from '../core/store.js';
+import { mountAttachments } from './attachments.js';
 
 const PRIORITIES = [
   { v: 1, lbl: '低' },
@@ -72,81 +74,10 @@ export function openTodoForm(id) {
       noteEl.addEventListener('input', renderPreview);
       renderPreview();
 
-      /* ---------- 附件：选文件即传，不等保存 ---------- */
-      const tempRefId = task ? task.id : ('temp_' + Math.random().toString(36).slice(2, 10));
-      let currentAttachments = [];
-      let removedIds = [];
-      let uploading = [];
-
-      const renderAttachments = () => {
-        const list = $('#todo-attachment-list', modal);
-        if (!list) return;
-        const done = currentAttachments.map(a => `
-          <span class="attachment-item">
-            <span class="att-icon">📄</span>
-            <span class="att-name att-link" data-att-view="${a.id}" title="${escapeHtml(a.fileName || '')}">${escapeHtml(a.fileName || '未命名')}</span>
-            <span class="att-status done">已上传</span>
-            <span class="remove" data-att-del="${a.id}">×</span>
-          </span>`).join('');
-        const pending = uploading.map(u => `
-          <span class="attachment-item uploading">
-            <span class="att-icon">⏳</span>
-            <span class="att-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
-            <span class="att-status pending">上传中</span>
-            <span class="remove" data-att-cancel="${u.id}" title="取消上传">×</span>
-          </span>`).join('');
-        list.innerHTML = done + pending;
-      };
-
-      const attAdd = $('#todo-attachment-add', modal);
-      const attInput = $('#todo-attachment-input', modal);
-      if (attAdd) {
-        attAdd.addEventListener('click', () => attInput.click());
-        attInput.addEventListener('change', async () => {
-          const files = Array.from(attInput.files);
-          attInput.value = '';
-          for (const f of files) {
-            const controller = new AbortController();
-            const uploadId = 'up_' + Math.random().toString(36).slice(2, 10);
-            uploading.push({ id: uploadId, name: f.name, controller });
-            renderAttachments();
-            try {
-              const att = await API.attachmentUpload(f, 'todo', tempRefId, controller.signal);
-              currentAttachments.push(att);
-            } catch (e) {
-              if (e.name === 'AbortError') { /* 用户取消，不提示 */ }
-              else toast(`附件「${f.name}」上传失败`, 'error');
-            } finally {
-              uploading = uploading.filter(u => u.id !== uploadId);
-              renderAttachments();
-            }
-          }
-        });
-        $('#todo-attachment-list', modal).addEventListener('click', e => {
-          const cancel = e.target.closest('[data-att-cancel]');
-          if (cancel) {
-            const u = uploading.find(x => x.id === cancel.dataset.attCancel);
-            if (u) u.controller.abort();
-            return;
-          }
-          const del = e.target.closest('[data-att-del]');
-          if (del) {
-            const aid = del.dataset.attDel;
-            currentAttachments = currentAttachments.filter(a => a.id !== aid);
-            removedIds.push(aid);
-            renderAttachments();
-            return;
-          }
-          const view = e.target.closest('[data-att-view]');
-          if (view) window.open(API.attachmentViewUrl(view.dataset.attView), '_blank');
-        });
-        renderAttachments();
-        if (task) {
-          API.attachmentsList('todo', task.id)
-            .then(list => { currentAttachments = Array.isArray(list) ? list : []; renderAttachments(); })
-            .catch(() => { /* 读不到就当没有附件，不挡保存 */ });
-        }
-      }
+      /* ---------- 附件：选文件即传，不等保存（共享 helper，见 forms/attachments.js） ---------- */
+      const attState = mountAttachments({
+        modal, prefix: 'todo', refType: 'todo', item: task, noun: '附件', icon: '📄',
+      }) || { tempRefId: null, current: [], removedIds: [] };
 
       /* ---------- 保存 ---------- */
       $('#todo-save').addEventListener('click', async () => {
@@ -170,12 +101,12 @@ export function openTodoForm(id) {
           } else {
             saved = await API.createTodoTask(v);
             /* 附件挂的是临时 refId，保存后归位到真实 todo.id */
-            if (currentAttachments.length > 0) {
-              try { await API.attachmentRebind('todo', tempRefId, saved.id); }
+            if (attState.current.length > 0) {
+              try { await API.attachmentRebind('todo', attState.tempRefId, saved.id); }
               catch { toast('附件归位失败，可在云盘里手动处理', 'error'); }
             }
           }
-          for (const aid of removedIds) {
+          for (const aid of attState.removedIds) {
             try { await API.attachmentDelete(aid); } catch { /* ignore */ }
           }
           closeModal();

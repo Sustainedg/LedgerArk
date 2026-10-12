@@ -690,17 +690,17 @@
 | POST | `/api/wardrobe/items` | 新增衣物（201，`WardrobeItemIn`：槽位 / 类型 / 材质 / 季节多选 / 存储位置 / 状态 / 备注）。类型与槽位不一致 ⇒ 400 |
 | PATCH | `/api/wardrobe/items/{id}` | 更新（`WardrobeItemPatch`，PATCH 语义）。改槽位时类型自动置空 |
 | DELETE | `/api/wardrobe/items/{id}` | 删除衣物（**软删除**，进 `deleted_at`；返回 `outfitsDetached` —— 它在多少处搭配里被摘掉） |
-| GET | `/api/wardrobe/settings` | 衣柜专属设置（照片统一规格：`photoSize` / `photoMatting`，落在 settings 表，不在全局设置中心） |
-| PUT | `/api/wardrobe/settings` | 更新衣柜设置（PATCH 语义，`WardrobeSettingsPatch`：边长 256~2000 / 抠图开关） |
+| GET | `/api/wardrobe/settings` | 衣柜专属设置（照片统一规格 `photoSize` / `photoMatting` + 陈列框格子顺序 `outfitOrder`，落在 settings 表，不在全局设置中心） |
+| PUT | `/api/wardrobe/settings` | 更新衣柜设置（PATCH 语义，`WardrobeSettingsPatch`：边长 256~2000 / 抠图开关 / `outfitOrder` 五键全排列） |
 | POST | `/api/wardrobe/attachments/{id}/normalize` | 衣柜照片规格化：按当前设置做**边缘泛洪抠图 + 统一为正方形白底 JPEG**，把附件 `file_key` 换成处理后文件（原图留在存储里不删）。非 `refType=wardrobe` 的附件 ⇒ 400 |
 | GET | `/api/wardrobe/types` | 类型列表（每项带 `usageCount`） |
 | POST | `/api/wardrobe/types` | 新增类型（201，`WardrobeTypeIn`：名称 + 槽位 + 排序）。同用户同槽位重名 ⇒ 400 |
 | PATCH | `/api/wardrobe/types/{id}` | 更新（`WardrobeTypePatch`）。改槽位时**在用 ⇒ 400** |
 | DELETE | `/api/wardrobe/types/{id}` | 删除类型（**硬删**；**仍有衣物在用 ⇒ 400**） |
-| GET | `/api/wardrobe/outfits` | 搭配列表（四个位置与配饰位解析成衣物卡片摘要） |
+| GET | `/api/wardrobe/outfits` | 搭配列表（四个位置与配饰位解析成衣物卡片摘要，附 `seasons`） |
 | GET | `/api/wardrobe/outfits/{id}` | 搭配详情 |
-| POST | `/api/wardrobe/outfits` | 新增搭配（201，`WardrobeOutfitIn`：上装 + 下装 + 鞋子 + 外套 四位置，各位置可空但**槽位必须对** —— 鞋子上上衣位 / 外套位 ⇒ 400；`accessoryItemIds` 可选配饰 0~N，每件必须 slot=accessory） |
-| PATCH | `/api/wardrobe/outfits/{id}` | 更新（`WardrobeOutfitPatch`；`accessoryItemIds` 未提交=保持 / 空列表=清空） |
+| POST | `/api/wardrobe/outfits` | 新增搭配（201，`WardrobeOutfitIn`：上装 + 下装 + 鞋子 + 外套 四位置，各位置可空但**槽位必须对** —— 鞋子上上衣位 / 外套位 ⇒ 400；`accessoryItemIds` 可选配饰 0~N；`seasons` 适用季节 0~N 白名单校验） |
+| PATCH | `/api/wardrobe/outfits/{id}` | 更新（`WardrobeOutfitPatch`；`accessoryItemIds` / `seasons` 未提交=保持 / 空列表=清空） |
 | DELETE | `/api/wardrobe/outfits/{id}` | 删除搭配（**软删除**；四个位置与配饰里的衣物都不受影响） |
 
 > 🚨 **与账本完全脱钩**：衣柜有自己的类型目录（`/api/wardrobe/types`），**不是** `/api/tags` ——

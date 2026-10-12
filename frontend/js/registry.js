@@ -10,6 +10,7 @@ import { VIEWS, settingsTabLabel, panelIconSvg, isPanelView } from './core/catal
 import { $, escapeHtml } from './core/dom.js';
 import { handleError, toast } from './core/notify.js';
 import { syncRoute, viewHref } from './core/router.js';
+import { wardrobeQuery } from './core/wardrobe.js';   // 衣柜取数条件（2026-10-11 自 views 下沉）
 import {
     DB,
     FX_FILTER,
@@ -422,7 +423,7 @@ export const VIEW_RENDERERS = {
        那是把「按设计关停」渲染成了「服务出故障」。 */
     guard: () => moduleEnabled('wardrobe'),
     fallback: 'dashboard',
-    load: async () => setWARDROBE(await API.wardrobe((await loadWardrobe()).wardrobeQuery())),
+    load: async () => setWARDROBE(await API.wardrobe(wardrobeQuery())),
     render: async (v) => (await loadWardrobe()).renderWardrobe(v),
   },
   assets: {

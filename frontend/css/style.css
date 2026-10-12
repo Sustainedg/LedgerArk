@@ -2829,17 +2829,22 @@ html.boot-auth #boot{
 }
 
 /* ============================================================
-   电子衣柜 · 搭配「网格陈列法」（2026-10-11）
-   陈列框固定形状：上装占顶行整行；下装 + 鞋子占底行；右列外套 +
-   右下角配饰。行高固定、照片 object-fit:cover 填满 —— 尺寸不再随
-   照片原始比例失控。空格子画浅虚线兜底，陈列框永远不塌。
+   电子衣柜 · 搭配「网格陈列法」（2026-10-11；2026-10-12 卡片改按方位渲染）
+   陈列框固定形状：左列上装/下装竖排；中列外套贯通两行；右列鞋子 +
+   配饰。行高固定、照片 object-fit:contain 完整显示 —— 尺寸不随
+   照片原始比例失控。编辑器空格子画浅虚线兜底，陈列框永远不塌。
    ============================================================ */
+/* 陈列框：基准三列（编辑器五个格子全显示、顺序由 settings.wardrobe_outfit_order
+   决定，可拖拽互换）。搭配**卡片**不靠这个基准列数 —— 它按槽位方位摆放、
+   列数按存活列数内联覆盖（见 views/wardrobe.js outfitCardHTML）。
+   外套格 .coat 贯通两行。照片 contain 完整显示。 */
 .wo-grid{
   display:grid;gap:8px;
-  grid-template-columns:1fr 1fr 1fr;
-  grid-template-rows:repeat(2,190px);
-  grid-template-areas:"top coat shoes" "bottom coat acc";
+  grid-template-columns:repeat(3,1fr);
+  grid-auto-rows:190px;
+  grid-auto-flow:dense;
 }
+.wo-cell.coat{grid-row:span 2}
 .wo-cell{
   position:relative;border-radius:8px;overflow:hidden;
   background:var(--panel-3);min-width:0;
@@ -2865,10 +2870,19 @@ html.boot-auth #boot{
 .wo-acc-thumb{display:block;width:100%;aspect-ratio:1;border-radius:6px;overflow:hidden;background:var(--panel-3)}
 .wo-acc-thumb .wardrobe-photo{border-radius:6px}
 
+/* 搭配卡片列表：不均分栏 —— 卡片宽度随内容自适应（格子 190px 固定宽，
+   几列就多宽），一行放得下几张摆几张。备注限宽防长文把卡片撑宽。 */
+.wo-list{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.wo-list .card{max-width:100%}
+
 /* ---------- 搭配编辑器（陈列框 + 右侧照片菜单） ---------- */
 .wo-editor{display:flex;gap:14px;align-items:stretch;min-height:340px}
 .wo-editor-left{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
-.wo-editor .wo-grid{grid-template-rows:repeat(2,170px);flex:none}
+.wo-editor .wo-grid{grid-auto-rows:170px;flex:none}
+/* 编辑器格子可拖拽互换位置（内容绑定槽位，只挪格子摆放处） */
+.wo-cell[draggable="true"]{cursor:grab}
+.wo-cell[draggable="true"]:active{cursor:grabbing}
+.wo-cell.drag-over{outline:2px dashed var(--accent,#5b8cff);outline-offset:-3px}
 .wo-cell.pick{cursor:pointer;transition:box-shadow .15s}
 .wo-cell.pick:hover{box-shadow:0 0 0 2px var(--accent,#5b8cff) inset}
 .wo-cell.clear-btn{position:absolute;right:4px;top:4px;z-index:3}

@@ -469,10 +469,12 @@ export const API = (() => {
      *    `moduleEnabled('wardrobe')`，别指望 catch 兜底 —— 404 是正常姿态，不是故障。
      * 照片不走这里：用通用的 attachmentUpload('wardrobe', itemId) 上传，
      * 后端会落到云存储默认路径下的「电子衣柜」目录；上传成功后紧接着调
-     * wardrobeNormalize 做抠图 + 统一尺寸。 */
+     * wardrobeNormalize 做抠图 + 统一尺寸。
+     * 读取端点只留聚合快照 `wardrobe` 一个 —— 衣物 / 类型 / 搭配的明细都在
+     * 快照里，前端的单列表 / 单详情 GET（wardrobeItems / wardrobeTypes /
+     * wardrobeOutfits 等）2026-10-11 起删除（零调用）；后端端点保留
+     * （smoke 测试与接口面完整性在用）。 */
     wardrobe: (params) => get('/api/wardrobe', params),
-    wardrobeItems: (params) => get('/api/wardrobe/items', params),
-    wardrobeItem: (id) => get(`/api/wardrobe/items/${id}`),
     createWardrobeItem: (body) => post('/api/wardrobe/items', body),
     updateWardrobeItem: (id, body) => patch(`/api/wardrobe/items/${id}`, body),
     deleteWardrobeItem: (id) => del(`/api/wardrobe/items/${id}`),
@@ -481,12 +483,9 @@ export const API = (() => {
     updateWardrobeSettings: (body) => put('/api/wardrobe/settings', body),
     /* 照片规格化：自动抠图 + 统一为正方形白底（上传成功后紧接着调用一次） */
     wardrobeNormalize: (attId) => post(`/api/wardrobe/attachments/${attId}/normalize`),
-    wardrobeTypes: () => get('/api/wardrobe/types'),
     createWardrobeType: (body) => post('/api/wardrobe/types', body),
     updateWardrobeType: (id, body) => patch(`/api/wardrobe/types/${id}`, body),
     deleteWardrobeType: (id) => del(`/api/wardrobe/types/${id}`),
-    wardrobeOutfits: () => get('/api/wardrobe/outfits'),
-    wardrobeOutfit: (id) => get(`/api/wardrobe/outfits/${id}`),
     createWardrobeOutfit: (body) => post('/api/wardrobe/outfits', body),
     updateWardrobeOutfit: (id, body) => patch(`/api/wardrobe/outfits/${id}`, body),
     deleteWardrobeOutfit: (id) => del(`/api/wardrobe/outfits/${id}`),

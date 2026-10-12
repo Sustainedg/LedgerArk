@@ -18,7 +18,8 @@ import { $ } from '../core/dom.js';
 import { toast } from '../core/notify.js';
 import { closeModal } from '../core/modal.js';
 import { requestRender } from '../core/render-hook.js';
-import { WARDROBE_FILTER, refreshWardrobe, setWardrobeTab } from '../views/wardrobe.js';
+import { WARDROBE_FILTER } from '../core/wardrobe.js';   // 筛选状态 2026-10-11 起住 core（数据层下沉）
+import { refreshWardrobe, setWardrobeTab } from '../views/wardrobe.js';
 import { openWardrobeItemForm, openWardrobeOutfitForm, openWardrobeTypeForm } from '../forms/wardrobe.js';
 
 export function buildWardrobeActions({ id, guard }) {

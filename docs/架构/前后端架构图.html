@@ -168,7 +168,7 @@
     <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
-      <span class="chip">前端 109 个 JS 模块 · 零构建</span>
+      <span class="chip">前端 111 个 JS 模块 · 零构建</span>
       <span class="chip">后端 157 接口路径 · 229 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
@@ -589,7 +589,7 @@
             <div class="mcard">
               <div class="mt">wardrobe 电子衣柜 <span class="badge off">可关停</span></div>
               <div class="mp">modules/wardrobe/{domain,services}</div>
-              <div class="md"><strong>相册模型</strong>（2026-10-11 网格陈列法）：一张照片 = 一件衣物，槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰 —— 服装拆成上装+下装+外套三个槽位），类型（T恤 / 衬衫 / 风衣 / 运动鞋…）挂槽位下<strong>用户自建</strong>，季节是固定四值多选，搭配 = <strong>网格陈列框</strong>（左列上装/下装同宽对齐、中列外套贯通、右列鞋子+配饰竖排，照片 contain 完整显示）+ 可选配饰 0~N。<strong>与账本完全脱钩</strong>：不进余额 / 净资产 / 试算平衡。照片走核心附件（<code>ref_type='wardrobe'</code> ⇒ 云存储 <code>/电子衣柜</code> 目录），模块只依赖核心层。</div>
+              <div class="md"><strong>相册模型</strong>（2026-10-11 网格陈列法）：一张照片 = 一件衣物，槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰 —— 服装拆成上装+下装+外套三个槽位），类型（T恤 / 衬衫 / 风衣 / 运动鞋…）挂槽位下<strong>用户自建</strong>，季节是固定四值多选，搭配 = <strong>网格陈列框</strong>（格子顺序可拖拽调、只显示有货格子，照片 contain 完整显示）+ 可选配饰 0~N + 适用季节 0~N。<strong>与账本完全脱钩</strong>：不进余额 / 净资产 / 试算平衡。照片走核心附件（<code>ref_type='wardrobe'</code> ⇒ 云存储 <code>/电子衣柜</code> 目录），模块只依赖核心层。</div>
             </div>
             <div class="mcard">
                           <div class="mcard">
@@ -924,7 +924,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-10 实测：后端 <strong>157 路径 / 229 操作</strong>（8 个可关停模块全开），前端 <strong>109 个 JS 模块</strong> / 入口 334 行 / 动作表 160 条，功能模块 10 个（8 个可关停），数据表 33 张业务 + 6 张关联 = 39 张，多账本隔离已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-11 实测：后端 <strong>157 路径 / 229 操作</strong>（8 个可关停模块全开），前端 <strong>111 个 JS 模块</strong> / 入口 334 行 / 动作表 160 条，功能模块 10 个（8 个可关停），数据表 33 张业务 + 6 张关联 = 39 张，多账本隔离已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

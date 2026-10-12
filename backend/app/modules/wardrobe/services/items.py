@@ -38,6 +38,16 @@ def _clean_text(value: Any) -> str:
     return str(value).strip()
 
 
+def _sorted_seasons(seasons: list[str]) -> list[str]:
+    """去重 + 按固定季节顺序排（春 → 夏 → 秋 → 冬）。
+
+    入库（``_normalize``）与出库（``_decorate``）共用这一份排序，
+    别处不许再写第二份同逻辑。
+    """
+    uniq = set(seasons)
+    return [s for s in C.WARDROBE_SEASONS if s in uniq]
+
+
 def _normalize(data: dict, *, partial: bool) -> dict:
     """入参整形成入库字段。
 
@@ -64,9 +74,8 @@ def _normalize(data: dict, *, partial: bool) -> dict:
             raise RepositoryError(
                 f"未知的季节：{'、'.join(bad)}（可选：{'、'.join(C.WARDROBE_SEASONS)}）"
             )
-        # 去重 + 按固定季节顺序存（春 → 夏 → 秋 → 冬）
-        uniq = set(seasons)
-        out["seasons"] = [s for s in C.WARDROBE_SEASONS if s in uniq]
+        # 去重 + 按固定季节顺序存（春 → 夏 → 秋 → 冬），与出库共用 _sorted_seasons
+        out["seasons"] = _sorted_seasons(seasons)
     if not partial or "status" in data:
         status = (data.get("status") or C.DEFAULT_STATUS).strip()
         if not C.is_valid_status(status):
@@ -95,11 +104,6 @@ def _check_type(repos: Repositories, type_id: str | None, slot: str) -> None:
             f"类型「{found[0].name}」属于「{C.label_for_slot(found[0].slot)}」，"
             f"不能挂在「{C.label_for_slot(slot)}」上"
         )
-
-
-def _sorted_seasons(seasons: list[str]) -> list[str]:
-    uniq = set(seasons)
-    return [s for s in C.WARDROBE_SEASONS if s in uniq]
 
 
 def _decorate(

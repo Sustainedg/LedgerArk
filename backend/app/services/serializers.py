@@ -573,6 +573,7 @@ def wardrobe_outfit_out(
     row: WardrobeOutfit,
     items_by_id: dict[str, dict] | None = None,
     accessories_by_outfit: dict[str, list[str]] | None = None,
+    seasons_by_outfit: dict[str, list[str]] | None = None,
 ) -> dict:
     """搭配序列化。``items_by_id`` 是服务层用 ``wardrobe_item_out`` 预先拼好的
     「衣物 id → 卡片摘要」字典；缺失（已删 / 不在本作用域）的位置给 ``None``。
@@ -580,6 +581,9 @@ def wardrobe_outfit_out(
     ``accessories_by_outfit`` 是服务层批量读好的 ``{outfit_id: [配饰 id]}``
     （按挂入顺序）；同样经 ``items_by_id`` 收敛 —— 查不到的 id（已删 /
     越权）直接丢弃，不出现在输出里。
+
+    ``seasons_by_outfit`` 是服务层批量读好的 ``{outfit_id: [season, ...]}``
+    （枚举字符串，读出来即合法）；缺失 = 未设定季节，输出空列表。
     """
     lookup = items_by_id or {}
 
@@ -603,6 +607,7 @@ def wardrobe_outfit_out(
         "coat": brief(row.coat_item_id),
         "accessoryIds": acc_ids,
         "accessories": [lookup[wid] for wid in acc_ids],
+        "seasons": list((seasons_by_outfit or {}).get(row.id) or []),
         "note": row.note,
         "createdAt": _ts(row.created_at),
         "updatedAt": _ts(row.updated_at),

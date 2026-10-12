@@ -1143,8 +1143,10 @@ class WardrobeItemPatch(PatchModel):
 class WardrobeOutfitIn(CamelModel):
     """一套搭配：上衣 + 下衣 + 鞋子 + 外套 固定四位置（每个位置可空，允许先建半套）。
 
-    ``accessory_item_ids`` 是**可选配饰**（0~N 件，挂进搭配页右下角配饰格）——
+    ``accessory_item_ids`` 是**可选配饰**（0~N 件，挂进陈列框的配饰格）——
     每件必须是 slot=accessory 的衣物（服务层校验），同一件配饰可以进多套搭配。
+    ``seasons`` 是**适用季节**（0~N 个，spring / summer / autumn / winter 白名单，
+    服务层校验；空 = 未设定季节）。
     """
     name: str = Field(min_length=1, max_length=120)
     top_item_id: str | None = None
@@ -1153,6 +1155,8 @@ class WardrobeOutfitIn(CamelModel):
     #: 外套（必须是 slot=coat 的衣物；2026-10-11 网格陈列法：右侧一格）
     coat_item_id: str | None = None
     accessory_item_ids: list[str] = Field(default_factory=list)
+    #: 适用季节（多选；值域 = WARDROBE_SEASONS，服务层白名单校验）
+    seasons: list[str] = Field(default_factory=list)
     note: str = Field(default="", max_length=2000)
 
 
@@ -1164,20 +1168,25 @@ class WardrobeOutfitPatch(PatchModel):
     coat_item_id: str | None = None
     #: PATCH 语义：**显式提交**才动配饰 —— 提交空列表 = 清空配饰，不提交 = 保持不变
     accessory_item_ids: list[str] | None = None
+    #: PATCH 语义同配饰：显式提交才动季节 —— 提交空列表 = 清空季节，不提交 = 保持不变
+    seasons: list[str] | None = None
     note: str | None = Field(default=None, max_length=2000)
 
 
 class WardrobeSettingsPatch(PatchModel):
-    """衣柜专属设置（照片统一规格）—— PATCH 语义，两个字段都可选。
+    """衣柜专属设置（照片统一规格 + 陈列框格子顺序）—— PATCH 语义，字段都可选。
 
-    落在 ``settings`` 表的 ``wardrobe_photo_size`` / ``wardrobe_photo_matting``
-    两列（读改走 ``GET/PUT /api/wardrobe/settings``），只影响**之后上传**的照片。
+    落在 ``settings`` 表的 ``wardrobe_photo_size`` / ``wardrobe_photo_matting`` /
+    ``wardrobe_outfit_order`` 三列（读改走 ``GET/PUT /api/wardrobe/settings``），
+    照片规格只影响**之后上传**的照片。
     """
 
     #: 统一规格画布边长（px），256~2000，默认 800
     wardrobe_photo_size: int | None = Field(default=None, ge=256, le=2000)
     #: 上传时是否自动轻量抠图
     wardrobe_photo_matting: bool | None = None
+    #: 陈列框格子顺序（五键全排列；也可直接传列表，服务层归一成逗号串）
+    wardrobe_outfit_order: str | list[str] | None = None
 
 
 # ==================================================================
