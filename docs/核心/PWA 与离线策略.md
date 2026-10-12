@@ -60,6 +60,32 @@ frontend/
 > 因此 `index.html` 经 CDN 引入的 **Chart.js** 与 **Gridstack**（AI 面板的图表 / 网格引擎）
 > **不在离线缓存内** —— 断网时外壳能打开，但 AI 面板的图表渲染不出来。
 
+### 附件预览：`/api` 下唯一被允许缓存的端点（2026-10-12 P0）
+
+`/api/attachments/{id}/view` 与它的 302 落点 `/attachments-static/{file_key}` 是
+上面那条「`/api` 一律只走网络」的**唯一例外**——但它们**不进 Service Worker**
+（`sw.js` 一行没改，`/api/**` 仍然整体放行），缓存完全由**浏览器 HTTP 缓存**承接：
+
+| 响应头 | 值 | 谁发的 |
+| --- | --- | --- |
+| `Cache-Control` | `private, max-age=31536000, immutable` | 后端 `/view`（流式代理路径直接发；302 路径由落点 `serve_attachment` 发） |
+| `ETag` | `"sha256-<hex>"`（复用附件表去重时落的 `sha256` 列；存量未回填的行不发） | 同上 |
+| `If-None-Match` 命中 | `304`，零回源 | 流式代理路径在 `/view` 答；`local` 路径由落点答（浏览器跟随后对落点发条件请求） |
+
+**为什么安全**：附件字节**终身不可变**——`file_key` 是 `att_` 随机名、上传后没有任何接口
+能改写它指向的字节、内容去重复用的是同一个 `file_key`、软删除也不删物理文件。
+`private` 而不是 `public`：文件是用户的私密凭证，中间任何共享缓存都不该存它。
+
+**部署时的一条硬约束**：`deploy/nginx.conf` 必须给 `^/api/attachments/[^/]+/view$`
+单开 location（已开）。`location /api/` 的 `add_header Cache-Control "no-store" always`
+是**追加**语义——后端发了 `private, max-age=...` 之后 nginx 会再贴一个 `no-store`，
+浏览器以 no-store 为准，**缓存静默失效**（症状：改了后端也没变快）。
+账目接口仍一律不缓存，这条 location 只放行附件预览。
+
+顺带说明：存量附件 `sha256` 只回填了 7/103，未回填的行**不发 ETag、只发
+Cache-Control**——照样被浏览器缓存（`immutable` 下连刷新验证都省），
+只是不参与 304 协商。回填脚本见评估报告 §八.3。
+
 ### 为什么是「网络优先」而不是常见的 stale-while-revalidate
 
 SWR（先给缓存、后台更新）在前端项目里是更常见的写法，但这个项目**不适合**：
@@ -137,6 +163,8 @@ SWR（先给缓存、后台更新）在前端项目里是更常见的写法，�
 
 > ⚠️ **别把 `/api` 缓存进 Service Worker**。缓存一次，之后刷新页面看到的都是那一刻的余额，
 > 而且没有任何提示 —— 比直接报错危险得多。
+> 唯一例外是附件预览（`/api/attachments/{id}/view` 与 `/attachments-static/`），
+> 但它**也不进 SW**——缓存由浏览器 HTTP 缓存按后端响应头承接，见第三节末尾。
 
 ---
 
@@ -146,7 +174,10 @@ SWR（先给缓存、后台更新）在前端项目里是更常见的写法，�
 # 1. 前端 e2e 的第 7 段（含「杀掉后端仍能从缓存自举」）
 python frontend/tests/e2e_test.py
 
-# 2. 只重新生成图标 + 看它们对不对
+# 2. 附件缓存头 / ETag / 304 回归（P0，不需要起服务）
+cd backend && python tests/attachment_cache_test.py
+
+# 3. 只重新生成图标 + 看它们对不对
 node frontend/icons/render-icons.cjs
 ```
 

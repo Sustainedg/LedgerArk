@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import RedirectResponse, StreamingResponse
 from starlette.responses import Response
 
@@ -182,6 +182,7 @@ def rebind_attachments(
 @router.get("/{attachment_id}/view", summary="预览/下载附件（302 重定向或后端流式代理）")
 def view_attachment(
     attachment_id: str,
+    request: Request,
     _user: User = Depends(get_current_user),
     repos: Repositories = Depends(get_repos),
 ) -> Response:
@@ -197,12 +198,33 @@ def view_attachment(
     - **流式代理**（webdav）：``get_preview_url`` 返回 ``None`` —— WebDAV
       文件 URL 需凭据，不能直接 302（浏览器会 401 或弹认证框）。后端用
       凭据拉取文件流再返回给浏览器，不暴露凭据，与方案 A 统一中转一致。
+
+    **缓存（2026-10-12 P0）**：附件字节不可变（sha256 寻址 + 随机
+    ``file_key`` + 只软删不删物理文件），两条路径都发
+    ``Cache-Control: private, max-age=31536000, immutable``；有 sha256 的
+    附件再附强 ETag，流式代理路径支持 ``If-None-Match`` → 304。
+
+    ⚠️ 304 只在流式代理路径做：local 路径的 302 由浏览器跟随后对
+    ``/attachments-static/{file_key}`` 发条件请求，那个 URL 自己答 304
+    （见 ``main.py::serve_attachment``）。
     """
-    url = attachments_service.get_preview_url(repos, attachment_id)
-    if url is not None:
-        return RedirectResponse(url=url, status_code=302)
+    info = attachments_service.attachment_view_info(repos, attachment_id)
+    headers = {"Cache-Control": info["cache_control"]}
+    if info["etag"]:
+        headers["ETag"] = info["etag"]
+    if (
+        info["preview_url"] is None
+        and info["etag"] is not None
+        and attachments_service.etag_matches(
+            request.headers.get("if-none-match"), info["etag"]
+        )
+    ):
+        # 304 不携带 body；ETag / Cache-Control 必须回（RFC 9110 §15.4.5）
+        return Response(status_code=304, headers=headers)
+    if info["preview_url"] is not None:
+        return RedirectResponse(url=info["preview_url"], status_code=302, headers=headers)
     iterator, content_type = attachments_service.stream_attachment(repos, attachment_id)
-    return StreamingResponse(iterator, media_type=content_type)
+    return StreamingResponse(iterator, media_type=content_type, headers=headers)
 
 
 # ------------------------------------------------------------------

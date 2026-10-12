@@ -20,7 +20,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .core.config import module_ids, modules_enabled, settings
@@ -30,6 +30,7 @@ from .core.version import VERSION, version_info, version_label
 from .db.engine import db
 from .db.migrations import MigrationError, upgrade_to_head
 from .repositories.base import RepositoryError
+from .services import attachments as attachments_service
 from .routers import (
     accounts,
     ai_panel,
@@ -396,7 +397,7 @@ if settings.serve_static and settings.frontend_dir.exists():
         return FileResponse(avatar_path)
 
     @app.get("/attachments-static/{file_path:path}", include_in_schema=False)
-    def serve_attachment(file_path: str):
+    def serve_attachment(file_path: str, request: Request):
         """托管本地附件文件（``engine=local`` 时 ``get_preview_url`` 指向此处）。
 
         ``file_path`` 用 ``:path`` 转换器而非默认的 ``{filename}``，因为带子目录的
@@ -405,6 +406,12 @@ if settings.serve_static and settings.frontend_dir.exists():
         ⚠️ 仍需显式做穿越校验：``file_path`` 来自 URL，``..`` 会被 Starlette
         规范化掉一部分，但 ``att_../..`` 这类拼接仍可能逃出附件目录。
         这里 resolve 后校验是否仍在 ``storage_local_dir`` 之内。
+
+        **缓存（2026-10-12 P0）**：附件字节不可变，发长周期 ``private``
+        缓存 + sha256 ETag，与 ``/view`` 的流式代理路径同一条口径
+        （见 ``services/attachments.py::ATTACHMENT_CACHE_CONTROL``）。
+        ``If-None-Match`` 命中即答 304 —— ``FileResponse`` 自己不做条件
+        请求，这一步必须手动补（与 ``/view`` 流式代理路径同一判据）。
         """
         att_path = (settings.storage_local_dir / file_path).resolve()
         root = settings.storage_local_dir.resolve()
@@ -413,7 +420,16 @@ if settings.serve_static and settings.frontend_dir.exists():
             raise HTTPException(status_code=400, detail="非法的附件路径")
         if not att_path.exists() or not att_path.is_file():
             raise HTTPException(status_code=404, detail="附件不存在")
-        return FileResponse(att_path)
+        headers = {"Cache-Control": attachments_service.ATTACHMENT_CACHE_CONTROL}
+        etag = attachments_service.etag_for_file_key(file_path)
+        if etag:
+            headers["ETag"] = etag
+            if attachments_service.etag_matches(
+                request.headers.get("if-none-match"), etag
+            ):
+                # 304 不携带 body；ETag / Cache-Control 必须回（RFC 9110 §15.4.5）
+                return Response(status_code=304, headers=headers)
+        return FileResponse(att_path, headers=headers)
 
     def _frontend_file(name: str, media_type: str, headers: dict | None = None):
         path = settings.frontend_dir / name

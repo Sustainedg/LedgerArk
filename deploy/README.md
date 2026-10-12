@@ -110,6 +110,15 @@ curl -sI --http2 https://ledger.example.com/ | grep -iE "HTTP/"
 # ③ /api 不被缓存
 curl -sI https://ledger.example.com/api/state | grep -i cache-control
 
+# ③b 附件预览**被**缓存（2026-10-12 P0 起的唯一例外，需带头登录）
+#     期望：cache-control: private, max-age=31536000, immutable + etag: "sha256-..."
+curl -sI -H "Authorization: Bearer <token>" \
+  https://ledger.example.com/api/attachments/<附件id>/view | grep -iE "cache-control|etag"
+#     再带 If-None-Match 打一次，期望 304：
+curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer <token>" \
+  -H 'If-None-Match: "sha256-..."' \
+  https://ledger.example.com/api/attachments/<附件id>/view
+
 # ④ Service Worker 能注册：浏览器 DevTools → Application → Service Workers 应为 activated
 #    控制台执行 navigator.serviceWorker.controller !== null 应为 true
 ```

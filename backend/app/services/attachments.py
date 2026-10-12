@@ -23,7 +23,11 @@ import hashlib
 import logging
 from typing import Iterator
 
+from sqlalchemy import select
+
 from ..core.config import Settings, settings, write_storage
+from ..db.engine import db
+from ..db.models import Attachment
 from ..repositories.repos import Repositories
 from .serializers import attachment_out
 from .storage_providers import (
@@ -35,6 +39,96 @@ from .storage_providers import (
 )
 
 log = logging.getLogger("ledger.attachments")
+
+
+# ------------------------------------------------------------------
+# 预览缓存（2026-10-12 P0，见 docs/评估/图片缓存与本地同步方案评估.md §六）
+# ------------------------------------------------------------------
+#: 附件预览 / 静态托管的缓存策略。
+#:
+#: 为什么敢发一年长缓存：附件内容**不可变** —— ``file_key`` 随机生成
+#: （``att_xxx_原名``）、上传后没有任何接口能改写它指向的字节
+#: （软删除也不删物理文件）、内容去重复用的是同一个 ``file_key``。
+#: 一条附件的字节终身不变，``immutable`` 让浏览器连刷新验证都省掉。
+#:
+#: 为什么是 ``private`` 而不是 ``public``：``/attachments-static`` 虽在鉴权
+#: 白名单里（无 user_id 概念，靠路径穿越校验兜底），但文件本身是用户的
+#: 私密凭证，中间任何共享缓存都不该存它。
+ATTACHMENT_CACHE_CONTROL = "private, max-age=31536000, immutable"
+
+
+def attachment_etag(row: Attachment) -> str | None:
+    """由内容摘要生成强 ETag；sha256 缺失（存量未回填）时返回 ``None``。
+
+    返回 ``None`` 时**不发 ETag**，只发 :data:`ATTACHMENT_CACHE_CONTROL` ——
+    没有 ETag 浏览器照样能按 max-age 缓存，只是刷新时无条件重新下载。
+    """
+    if not row.sha256:
+        return None
+    return f'"sha256-{row.sha256}"'
+
+
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """按 RFC 9110 §13.1.2 判断 ``If-None-Match`` 是否命中。
+
+    处理三种形态：``*``（服务器上有该资源的任意表示即命中）、单个 ETag、
+    逗号分隔的 ETag 列表；``W/`` 弱标记忽略 —— 我们发的是强 ETag，
+    弱标记只可能是别的实现塞进来的。
+    """
+    if not if_none_match:
+        return False
+    if if_none_match.strip() == "*":
+        return True
+    for candidate in if_none_match.split(","):
+        candidate = candidate.strip()
+        if candidate.startswith("W/"):
+            candidate = candidate[2:]
+        if candidate == etag:
+            return True
+    return False
+
+
+def attachment_view_info(repos: Repositories, attachment_id: str) -> dict:
+    """一次查出 ``/view`` 需要的全部信息：预览 URL + 缓存头两件套。
+
+    返回 ``{"preview_url": str | None, "etag": str | None,
+    "cache_control": str}``。``preview_url`` 为 ``None`` 表示该附件要走
+    流式代理（如 WebDAV），与 :func:`get_preview_url` 的判据一致。
+
+    单独抽一个函数而不是让路由层连调两个服务函数：304 判定需要
+    **先知道** ETag 再决定走哪条路径，而 ``get_preview_url`` 只回 URL。
+    两次查询合成一次，路由层拿到的是齐套的决策信息。
+    """
+    row = repos.attachments.get_or_404(attachment_id, "附件")
+    provider = _provider_for(row.provider)
+    return {
+        "preview_url": provider.get_preview_url(row.file_key),
+        "etag": attachment_etag(row),
+        "cache_control": ATTACHMENT_CACHE_CONTROL,
+    }
+
+
+def etag_for_file_key(file_key: str) -> str | None:
+    """按 ``file_key`` 查附件的内容 ETag（``/attachments-static`` 用）。
+
+    与 :func:`attachment_etag` 同一条口径，保证同一附件经 ``/view``
+    （webdav 流式代理）与经 ``/attachments-static``（local 302 的落点）
+    拿到**同一个 ETag** —— 内容一致，验证标识就该一致。
+
+    🚨 这里走**裸 SQL** 而不走 ``repos``：``/attachments-static`` 是
+    无用户上下文的公开静态路由（``auth_guard_test.py`` 的
+    ``PREFIX_NO_AUTH``），``AttachmentRepository`` 的 user_id / ledger_id
+    作用域在它身上没有意义。按物理文件查摘要也**不吃软删除过滤** ——
+    软删的物理文件仍在盘上，缓存头照样该发。
+    """
+    with db.session() as session:
+        row = session.execute(
+            select(Attachment.sha256).where(Attachment.file_key == file_key).limit(1)
+        ).first()
+    sha = row[0] if row else None
+    if not sha:
+        return None
+    return f'"sha256-{sha}"'
 
 
 # ------------------------------------------------------------------

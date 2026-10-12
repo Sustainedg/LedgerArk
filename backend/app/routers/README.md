@@ -418,7 +418,7 @@
 | POST | `/api/attachments/bind` | 直传成功后登记元数据（`AttachmentBindIn`），不收文件内容 |
 | POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`webdav` PUT 到网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:88`） |
 | POST | `/api/attachments/rebind` | **批量改绑**：把 `fromRefId` 下的附件全部改绑到 `toRefId`。新建流水时附件先挂在临时 `temp_xxx` 下，流水保存后调它归位到真实的 `tx.id`（`attachments.py:116`） |
-| GET | `/api/attachments/{id}/view` | **302** 跳转到预览地址。按**这条附件当初落库时的** `provider` 实例化 StorageProvider（不是当前配置）⇒ 切了存储商后老附件仍能打开 |
+| GET | `/api/attachments/{id}/view` | **302** 跳转到预览地址。按**这条附件当初落库时的** `provider` 实例化 StorageProvider（不是当前配置）⇒ 切了存储商后老附件仍能打开。**缓存（2026-10-12 P0）**：两条路径都发 `Cache-Control: private, max-age=31536000, immutable` + `sha256` 强 ETag；webdav 流式代理路径认 `If-None-Match` → `304`（local 的 302 由落点 `/attachments-static/` 认，见 `main.py`）。⚠️ 部署侧 nginx 必须给本路径单开 location，否则 `location /api/` 的 `no-store` 追加会静默杀掉缓存（`deploy/nginx.conf` 有注释） |
 | DELETE | `/api/attachments/{id}` | **软删除**（置 `deleted_at`）。⚠️ **不删网盘上的物理文件** —— 外部文件的清理要走专门任务，第一期不实现 |
 | PUT | `/api/attachments/storage-config` | 保存云存储配置到 `config.yaml`，**当前进程不跟着换**（重启后生效，与 `PUT /api/db/driver` 同一模式）。`password` 传空串 = 清空、省略 = 不动 |
 | POST | `/api/attachments/storage-test` | 用表单里的 `webdavBaseUrl` / `webdavUsername` / `webdavPassword` 测连通性（PROPFIND 探测）。**不写配置、不传文件**；省略的字段回退到**磁盘配置**的值。`engine=local` 直接回「无需测试」 |

@@ -2,18 +2,19 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录五个脚本，职责不同：
+本目录六个脚本，职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
 | `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1085 项接口断言 |
+| `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存头回归（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。共 **31 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 3 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
+> 真测试必须叫 `*_test.py`（本目录 4 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
 > 因为它不是测试）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
 > 📌 **2026-10-08 删除了 `upload_chunked_test.py`**（62 条断言）—— 它整份都在钉
@@ -261,6 +262,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | 脚本 | 风格 | 跑法 |
 | --- | --- | --- |
 | `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带 `main()` 与通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架 |
+| `attachment_cache_test.py` | 独立脚本（自带 `main()` 与通过/失败计数，**不起服务**） | `python tests/attachment_cache_test.py` 直接跑。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置），`WebDAVProvider.stream` 打替身 —— 不连真网盘 |
 | `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
