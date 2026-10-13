@@ -1794,7 +1794,7 @@ FORBIDDEN = [
      r"经 CDN 引入|不在离线缓存内|一百来行|ledgerark-shell-v1(?![0-9])",
      "旧 SW 分支数 / 旧视图加载与 CDN 说法 / 旧外壳缓存名 / 旧行数（PWA 文档）"),
     ("backend/app/modules/ai_panel/README.md", r"Chart\.js（CDN）|经 CDN 引入|`sw\.js` 不缓存",
-     "旧 CDN 说法（AI 面板 README）"),
+     "旧 CDN 说法（分析报表 README）"),
     ("frontend/sw.js", r"没有动态 import|一次在线访问就等于全量预热|cacheFirst 兜底",
      "旧视图加载说法 / 错把 networkFirst 写成 cacheFirst（sw.js 注释）"),
 ]

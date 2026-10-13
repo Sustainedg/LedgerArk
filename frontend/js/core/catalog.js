@@ -172,7 +172,7 @@ export const PERIODS = ['month', '3m', 'year', 'all'];
 
 export const isView = v => VIEWS.some(x => x.v === v);
 
-/** 判断是否为 AI 面板动态视图（格式：ai_panel_{panelId}） */
+/** 判断是否为分析报表动态视图（格式：ai_panel_{panelId}） */
 export const isPanelView = v => typeof v === 'string' && v.startsWith('ai_panel_') && v !== 'ai_panel';
 
 /**
@@ -191,7 +191,7 @@ export const canonicalView = v => {
 };
 
 /* ------------------------------------------------------------
- * AI 面板预设图标
+ * 分析报表预设图标
  * ------------------------------------------------------------
  * 每个面板可选用一个图标，在设置页的图标选择器中展示。
  * svg 是 SVG path 字符串，与 VIEWS 条目的 svg 格式一致。

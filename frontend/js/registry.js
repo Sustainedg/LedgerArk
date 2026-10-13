@@ -135,7 +135,7 @@ export const bottomViews = () => visibleViews().filter(v => v.bottom);
 export function orderedMainViews() {
   const list = mainViews();
 
-  // 动态添加 AI 面板视图项（每个面板一个导航入口），跳过用户已隐藏的面板
+  // 动态添加分析报表视图项（每个面板一个导航入口），跳过用户已隐藏的面板
   const navHidden = DB?.settings?.navHidden || [];
   if (moduleEnabled('ai_panel')) {
     const panels = DB?.settings?.aiPanelPanels;
@@ -192,7 +192,7 @@ function navItem(v) {
 }
 
 export function renderShell() {
-  // 动态注册 AI 面板视图渲染器（每个面板一个视图 ID）
+  // 动态注册分析报表视图渲染器（每个面板一个视图 ID）
   if (DB?.settings?.aiPanelPanels) {
     for (const panel of DB.settings.aiPanelPanels) {
       const viewId = `ai_panel_${panel.id}`;

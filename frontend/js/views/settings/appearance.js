@@ -13,7 +13,7 @@ export function mountSetAppearance(body) {
   const accent = DB.settings.accent || 'indigo';
   const presets = META.wallpaperPresets;
 
-  /* 左侧菜单可管理项 = 静态主菜单项 + AI 面板动态项。
+  /* 左侧菜单可管理项 = 静态主菜单项 + 分析报表动态项。
      底部项（设置）与子页面（hidden）不在此列 —— 前者始终保留以免锁死，
      后者本就不进菜单。已关停模块的入口也不展示（连模块都没有，隐藏入口无意义）。 */
   const navItems = VIEWS
