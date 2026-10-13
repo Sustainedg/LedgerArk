@@ -130,9 +130,11 @@
 
 <!-- 前端只做渲染：全部数据经 REST 接口从后端获取 -->
 <!-- 原生 ES Module（无构建步骤）：入口 js/app.js，按 core / ui / views / forms 分层 -->
-<!-- ?v= 是模块图的缓存闸：**改过任何被静态引入的模块就加一**，
+<!-- ?v= 是模块图的缓存闸：**改过任何被 app.js 静态 import 的模块就加一**，
      否则用户浏览器里的旧 app.js 会继续带着旧模块图跑一段时间（SW 是网络优先，
-     但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。 -->
+     但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。
+     ⚠️ 注意口径：视图是 `registry.js` 用 `lazy()` 按需 `import()` 的，**不在 app.js 的
+     静态 import 图里** —— 改视图文件不需要加这个 `?v=`（它们由 Service Worker 管）。 -->
 <script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>

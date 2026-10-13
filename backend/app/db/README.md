@@ -25,9 +25,9 @@
 | --- | --- | --- |
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
-| `migrations.py` | `upgrade_to_head()`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章） |
+| `migrations.py` | `upgrade_to_head()`、`current_revision(engine)`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章）。`current_revision()` 读当前库记录的版本号、**没有版本表返回 `None`** —— 判「是不是老库、要不要盖章」的第一步 |
 | `models.py` | **33 张业务表** + 6 张关联表（合计 `Base.metadata` 39 张） | ORM 模型 |
-| `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`NAMING_CONVENTION` | 声明基类与公共列 |
+| `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`base36(value)`、`NAMING_CONVENTION` | 声明基类与公共列。`new_id()` 内部把毫秒时间戳编成 **base36 取末三位**当可读前缀（`_B36` = 0-9a-z），让 id 自带时间信息 —— `base36` 只服务于这一处 |
 | `__init__.py` | — | 层说明 |
 
 > 🚨 **本层不再负责建表与 schema 迁移**。历史上这里有三张手工登记表

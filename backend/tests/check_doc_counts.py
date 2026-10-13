@@ -79,6 +79,44 @@
     清单之和 **等于** 动作表总数、每个分片的数字 **等于** 该文件实际注册数。
     同样做过反向验证：把那一行复制一遍 ⇒ 立刻报「被列了不止一次」。
 
+🚨 **2026-10-13 新增第六类检查：`PREFIX_EXPECT` —— 「接口面按前缀拆分」（22 项）。**
+
+    与上面五类都不同，这个不是「一个总数对不对」，而是**同一个总数底下每个模块各自对不对**。
+    `routers/README.md` 开头那张路由表逐个模块写着「N 条路径 / M 个操作」，
+    而此前只钉**全库 157 / 229**。2026-10-13 审计时本脚本 **341 项全绿**，而实际有：
+      · assets 节写「5 条路径 / 10 个操作」，实测 **15 / 26** ——
+        附件分组、换组、流水关联、关联规则、回收站**整整五族端点一个字没写**；
+      · wardrobe 节写「7 条路径 / 15 个操作」，实测 **9 / 18** ——
+        漏了 2026-10-11「照片统一规格」加的 `GET|PUT /settings` + `POST /attachments/{id}/normalize`
+        与聚合快照，**而同一份文档开头路由表却写着 9 / 18，自相矛盾**。
+    **而 157 / 229 两个总数两次都照样通过**，因为别的模块同期在涨，总数被抵消了。
+    ⇒ 教训：**总数对 ≠ 每个模块对**；「别的模块在涨」会把单个模块的漂移吃掉，
+      计数类事实必须留一个「总数之外的分解维度」。
+
+    11 个前缀，每个**钉两个方向**：代码实测（`app.openapi()` 拆前缀）+ 文档声明
+    （正则从 `routers/README.md` 抠）。⚠️ **只钉代码实测是没用的** —— 第一次补时就只钉了
+    那半边，结果把文档改回旧值脚本照样全绿；必须同时抠文档声明值，反向验证才成立
+    （已验证：把 assets 改回 5/10、wardrobe 改回 7/15 ⇒ 立刻报 2 项红）。
+    `taxonomy` 故意不在表里：文档写的是「五套 CRUD 形状一致」的**分组口径**（20 个端点），
+    按前缀拆是 10 / 20，两种口径都对，不该用同一把尺子量。
+
+🚨 **2026-10-13 新增第七类检查：`check_completeness()` 的第 ⑥ 项 —— 「公开函数登记」。**
+
+    ①②③④⑤ 五项完整性检查全都只查**类 / 表 / 文件 / 目录**，**一个函数都查不到**
+    ⇒ 「某个公开函数改了名或删了、文档那行还是旧的」这类漂移根本没人管。
+    2026-10-13 审计时正是这样抓到 `wardrobe_tag_out`（早已改名 `wardrobe_type_out`）
+    与另外 6 个从未登记的公开符号（`modules_enabled` / `current_revision` / `base36`
+    / `scoped_id` / `is_contra_account` / `is_transfer_counterparty` / `plans.summary`）。
+
+    两条排除必须保留，否则立刻被误报刷屏：
+      · **不做 `routers` 层** —— 它按端点表文档化，不写处理函数名，真做会 100% 误报；
+        端点完整性由上面 `PREFIX_EXPECT` 负责。
+      · **不做 `services` 层** —— 它的 CRUD 族（`create_group` / `update_tag`…）在文档里
+        用通配写法（`*_group` /「增删改」批量表述）覆盖，整词搜会刷出几十条假缺失。
+    ⚠️ 这里用**整词**匹配而不是 `_missing()` 的精确反引号：文档里写 `` `foo()` ``
+    或正文裸写都很自然，要求精确 `` `foo` `` 太苛刻（第一版就这么写，结果刚补的
+    `modules_enabled()` 反而被判「没登记」）。
+
 📌 **`docs/架构/前后端架构图.html`：条目曾于 2026-10-04 整体摘除，2026-10-05 已加回。**
 摘除不是因为它不重要，恰恰相反 —— **它是 `.html`，不在 `.md` 扫描范围内**，历史上抄过
 **12 处旧值且是最晚被发现的一处**（俗称「烂得最久」）。2026-10-04 该文件重排版式，
@@ -95,6 +133,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -104,6 +143,30 @@ import tempfile
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
+
+# 🚨 「接口面**按前缀**拆分」的期望值 —— 口径 = 8 个可关停模块全开。
+#
+# 为什么必须在总数之外再钉一层：2026-10-13 审计时本脚本 341 项**全绿**，
+# 而 `routers/README.md` 的 assets 节挂着「5 条路径 / 10 个操作」，
+# 实测是 15 / 26（缺附件分组、换组、流水关联、关联规则、回收站五族，整块没写）——
+# **而 157 / 229 两个总数照样通过**，因为别的模块同时在涨，总数被抵消了。
+# 教训：**总数对 ≠ 每个模块都对**，「别的模块在涨」会把单个模块的漂移吃掉。
+#
+# taxonomy 故意不在表里：它在文档里是「五套 CRUD 形状一致」的**分组口径**（20 个端点），
+# 按前缀拆出来是 10 路径 / 20 操作，两种口径都对，不适合用同一把尺子量。
+PREFIX_EXPECT: dict[str, tuple[int, int]] = {
+    "/api/assets": (15, 26),
+    "/api/wardrobe": (9, 18),
+    "/api/ledgers": (6, 11),
+    "/api/income-share": (4, 7),
+    "/api/installments": (7, 12),
+    "/api/todo": (14, 19),
+    "/api/attachments": (16, 17),
+    "/api/ai_panel": (9, 11),
+    "/api/depreciations": (4, 7),
+    "/api/recurring": (5, 8),
+    "/api/investment": (2, 2),
+}
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -517,6 +580,43 @@ def check_completeness() -> None:
     miss = _missing("docs/模块/README.md", modules)
     check("功能模块清单完整性（docs/模块/README.md）", not miss,
           f"{len(miss)} 个模块没登记：{'、'.join(miss)}")
+
+    # ---- ⑥ 核心各层的**模块级公开函数** → 对应层 README（2026-10-13 新增）----
+    #
+    # ①②③④⑤ 全都只查**类 / 表 / 文件 / 目录**，一个**函数**都查不到 ⇒
+    # 「某个公开函数改了名或删了，文档里那行还是旧的」这类漂移完全没人管。
+    # 2026-10-13 审计时就是这样抓到 `wardrobe_tag_out`（早已改名 `wardrobe_type_out`）
+    # 与另外 5 个从未登记的公开符号（`modules_enabled` / `current_revision` / `base36`
+    # / `scoped_id` / `is_contra_account` / `is_transfer_counterparty`）。
+    #
+    # ⚠️ **为什么 routers 层不做这项检查**：`routers/README.md` 按**端点表**文档化，
+    # 压根不写处理函数名，真做会 100% 全报成「未提及」，全是误报。
+    # 端点清单的完整性由 `check_openapi()` 的 `PREFIX_EXPECT` 负责。
+    #
+    # ⚠️ `services` 层的 CRUD 族（`create_group` / `update_tag` …）在文档里用
+    # 通配写法（`*_group` / 「增删改」批量表述）覆盖，整词搜会刷出几十条假缺失 ——
+    # 故 services 层**不查函数**，只查前五项里它已有的登记。
+    for layer in ("core", "db", "domain", "repositories", "schemas"):
+        funcs: list[str] = []
+        for py in sorted((ROOT / "backend/app" / layer).glob("*.py")):
+            if py.name == "__init__.py":
+                continue
+            funcs += re.findall(r"^def (\w+)", read(str(py.relative_to(ROOT))), re.M)
+        funcs = [f for f in funcs if not f.startswith("_")]
+        miss = _missing_words(f"backend/app/{layer}/README.md", funcs)
+        check(f"公开函数登记完整性（{layer}/README.md）", not miss,
+              f"{len(miss)} 个函数没登记：{'、'.join(miss[:8])}")
+
+
+def _missing_words(rel: str, names: list[str]) -> list[str]:
+    """`names` 里在文档中**整词**一次都没出现的那些。
+
+    与 `_missing` 的区别：那个要求反引号**精确**包住符号名（`` `foo` ``），
+    写 `` `foo(bar)` `` 就算没提到 —— 对函数太苛刻：文档里写
+    `` `modules_enabled()` `` 或正文里裸写都很自然。
+    """
+    doc = read(rel)
+    return [n for n in names if not re.search(r"\b" + re.escape(n) + r"\b", doc)]
 
 
 # ----------------------------------------------------------------------
@@ -1585,6 +1685,30 @@ FORBIDDEN = [
     ("backend/app/modules/wardrobe/README.md",
      r"7 个 py / 649 行|195 行，7 路径 / 15 操作",
      "旧代码量 / 旧接口面（衣柜层内 README）"),
+    # 🚨 2026-10-13 补：上面那一整套禁令**只盯着 docs/ 侧**，`routers/README.md` 自己
+    # 反而没人管 —— 于是它同时挂着两个错值还全绿过：assets「5 条路径 / 10 个操作」
+    # （实测 15 / 26，整整五族端点没写）与 wardrobe「7 条路径 / 15 个操作」（实测 9 / 18，
+    # 漏了 2026-10-11 加的 settings 2 条 + normalize 1 条 + 聚合快照 1 个）。
+    # **同一份文档里开头路由表写 9/18、章节正文写 7/15，自相矛盾也没人发现。**
+    # 注意 `FORBIDDEN` 是 (文件, 正则) 逐条读单个文件，所以每处旧值必须按它所在文件分开登记。
+    #
+    # ⚠️ 但 `5 条路径 / 10 个操作` **只在「接口演进史」那几行里是合法的**：
+    # routers/README.md 开头有一段倒叙「129/181 → 141/202 是资产管理模块，
+    # assets.py 的 5 条路径 / 10 个操作」—— 那描述的是 2026-10-10 当时的真实状态，
+    # 不是当前口径断言，禁掉它会把正确的史料判红（项目踩过：曾把真值当旧值禁掉）。
+    # ⇒ 这里只禁**当前口径**那几处（章节抬头与开头路由表），历史段落放行。
+    # 判据：文档里同一个数字有两种角色时，只有「声称现在是这样」的那种才该禁。
+    ("backend/app/routers/README.md",
+     r"### assets · 资产管理（可关停）\n\n> 5 条路径 / 10 个操作|"
+     r"assets（\*\*资产管理模块\*\*：家当 5 条 \+ 分类 5 条|"
+     r"三类衣物（`clothes`|`wardrobe_tags`",
+     "旧接口面拆分 / 旧衣柜相册化前模型（routers README）"),
+    ("backend/app/services/README.md",
+     r"`wardrobe_tag_out`",
+     "旧序列化函数名 wardrobe_tag_out（应为 wardrobe_type_out）"),
+    ("docs/架构/前后端架构图.html",
+     r"<code>wardrobe_tags</code> 是与流水完全无关的两张表|items 衣物 / tags 季节标签",
+     "旧衣柜相册化前模型（架构图 HTML）"),
 
     # ------------------------------------------------------------------
     # 2026-10-13：图片缓存方案 **P2 —— Service Worker 附件图豁免**
@@ -1633,9 +1757,20 @@ def check_openapi() -> None:
     code = (
         "from app.main import app\n"
         "p = app.openapi()['paths']\n"
-        "ops = sum(len([m for m in v if m in ('get','post','put','patch','delete')]) "
-        "for v in p.values())\n"
+        "M = ('get','post','put','patch','delete')\n"
+        "ops = sum(len([m for m in v if m in M]) for v in p.values())\n"
         "print(len(p), ops)\n"
+        # 🚨 再按「可关停模块 / 大前缀」拆一遍：全库总数对，单个前缀错位它看不出来。
+        # 实测栽过：assets 实测 15 路径 / 26 操作，文档挂的是「5 条路径 / 10 个操作」
+        # （少了附件分组 / 换组 / 流水关联 / 关联规则 / 回收站五族），
+        # 而 157 / 229 两个总数**照样通过** —— 因为别的模块同时在涨，总数被抵消了。
+        "import json\n"
+        "print(json.dumps({k: [len(sel), sum(len([m for m in v if m in M]) for v in sel.values())]\n"
+        "  for k in ['/api/assets', '/api/wardrobe', '/api/ledgers', '/api/income-share',\n"
+        "            '/api/installments', '/api/todo', '/api/attachments', '/api/ai_panel',\n"
+        "            '/api/depreciations', '/api/recurring', '/api/investment']\n"
+        "  for sel in [{p2: v for p2, v in p.items() if p2.startswith(k)}]},\n"
+        "  ensure_ascii=False))\n"
     )
     try:
         out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env=env,
@@ -1648,12 +1783,43 @@ def check_openapi() -> None:
         check("OpenAPI 路径/操作数", False, f"导入 app.main 失败：{tail[0]}")
         return
     try:
-        paths, ops = (int(x) for x in out.stdout.split())
+        head, payload = out.stdout.strip().split("\n", 1)
+        paths, ops = (int(x) for x in head.split())
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
     check("OpenAPI 路径数", paths == 157, f"实测 {paths}，文档写 157")
     check("OpenAPI 操作数", ops == 229, f"实测 {ops}，文档写 229")
+
+    # ── 按前缀拆分：总数对 ≠ 每个模块都对 ──────────────────────────────
+    # `routers/README.md` 开头那张路由表里逐个模块写着「N 条路径 / M 个操作」，
+    # 那是**当前口径断言**，必须同时对着「代码实测」与「文档声明」两边钉：
+    # 只比代码实测没用（文档写错也绿），只比文档没用（代码漂移也绿）。
+    per_prefix = json.loads(payload)
+    for pfx, want in PREFIX_EXPECT.items():
+        got_paths, got_ops = per_prefix.get(pfx, [0, 0])
+        check(
+            f"接口面拆分 · {pfx}（代码实测）",
+            (got_paths, got_ops) == want,
+            f"实测 {got_paths} 路径 / {got_ops} 操作，期望 {want[0]} / {want[1]}",
+        )
+        # 文档侧：每个前缀在 routers/README.md 里必须有一处自述计数，且与实测一致
+        m = re.search(r"`" + re.escape(pfx) + r"`[^\n]*?(\d+)\s*条路径\s*/\s*(\d+)\s*个操作", read("backend/app/routers/README.md"))
+        if m is None:
+            m = re.search(r"`" + re.escape(pfx) + r"`[^\n]*?共\s*(\d+)\s*个操作", read("backend/app/routers/README.md"))
+        if m is None:
+            check(f"接口面拆分 · {pfx}（文档声明）", False,
+                  f"routers/README.md 里找不到 {pfx} 的自述计数（路径数/操作数）—— 补上或同步本表")
+            continue
+        if m.lastindex == 2:
+            dp, do = int(m.group(1)), int(m.group(2))
+            ok = (dp, do) == want
+            detail = f"文档写 {dp} 路径 / {do} 操作，期望 {want[0]} / {want[1]}"
+        else:
+            do = int(m.group(1))
+            ok = do == want[1]
+            detail = f"文档写 {do} 个操作，期望 {want[1]}"
+        check(f"接口面拆分 · {pfx}（文档声明）", ok, detail)
 
 
 def check_forbidden() -> None:

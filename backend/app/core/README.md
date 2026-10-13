@@ -66,7 +66,7 @@
 | `config_path` / `file_raw` | 配置文件绝对路径 / 文件原文解析结果（**不含环境变量覆盖**） |
 | `file_driver` / `default_driver` / `next_driver` | 文件里的驱动 / 代码默认驱动 / **下次启动**会用的驱动 |
 | `env_lock` | 环境变量是否**接管**了驱动选择（`LEDGER_DB_URL` / `LEDGER_DB_DRIVER` 非空即接管） |
-| `module_enabled(name)` / `file_module(name)` | 模块开关：考虑环境变量覆盖后的值（= 下次启动会用的值）/ 配置文件里写的值 |
+| `module_enabled(name)` / `file_module(name)` / `modules_enabled(name)` | 模块开关：考虑环境变量覆盖后的值（= 下次启动会用的值）/ 配置文件里写的值。`modules_enabled()` 是 `module_enabled` 的**模块级快捷方式**，只给**启动期**装配路由用 |
 | `module_env_lock(name)` | 哪个环境变量接管了这个模块（`LEDGER_MODULES_<NAME>`），没接管返回 `None` |
 | `MODULES` / `module_ids()` | 可关停模块的**唯一清单**（模块级常量，不是 `Settings` 成员）：`_DEFAULTS["modules"]` 的键、设置页「模块管理」的卡片、`main.py` 的装配白名单都从它长出来 |
 
@@ -92,6 +92,10 @@
 >    `services/README.md` 第 7 条）。
 > 2. **模块开关反过来**：`write_module()` 写盘只是为了「重启后仍然记得」，
 >    让开关**立刻**起作用的是 `module_runtime.set_enabled()`（见 `modules_runtime.py`）。
+> 🚨 **`modules_enabled()` 与 `module_runtime` 不是一回事**：前者读的是**配置文件快照**，
+>    回答「按配置该不该装」，只在 `main.py` 启动时装配路由时用一次；
+>    服务跑起来之后「此刻到底挂没挂」的真相在 `modules_runtime.py`，**那才是热切换的唯一出口**。
+>    问「这个模块现在能用吗」却去读 `modules_enabled()`，会拿到过期的配置值。
 >    调用顺序**先写盘、后动路由** —— 反过来的话，写盘一失败就变成
 >    「页面说关了、重启后又自己开回来」，而用户只会认为开关是坏的。
 > 3. **`LEDGER_CONFIG_PATH` 不算「接管」**。它只是换个文件位置，改的还是被指定的那个文件；

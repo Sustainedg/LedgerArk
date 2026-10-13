@@ -59,9 +59,29 @@
 | 算不算**资金账户** | `balances.is_funding_account(account, leaves=None)` | 侧栏「账户 N」计数、投资模块的「投资现金」（只多套一层「分组在范围内」） | 四重排除：系统科目、非资产 / 负债性质、根与中间层（`meta_data.root`）、持仓科目（`meta_data.holding`）；`leaves` 给叶子集则再按叶子过滤 |
 | 是不是**钱包母账户** | `balances.is_wallet_account(account)` | 账户页分组、记流水下拉的整户聚合 | 只看 `meta_data.wallet` 标记（创建时打的：`ledger.create_wallet` / `seed.upgrade_accounts_to_wallets`） |
 | 某笔买卖**经由哪个账户** | `balances.fund_account_id(tx)` | 个人模块「本账户买卖过哪些标的」、投资模块把持仓派生归属到账户集合 | 买入取 `account_id`、卖出取 `to_account_id`，其余类型 `None` |
+| 算不算**备抵科目** | `balances.is_contra_account(account)` | 折旧 / 摊销计提分录的贷方腿；`is_transfer_counterparty` 的排除项 | 只看 `meta_data[CONTRA_FLAG]`（累计折旧 / 累计摊销）。它是资产的减项，**余额方向与正常资产相反**，既不是资金账户也不是转账对手方 |
+| 能不能当**转账对手方** | `balances.is_transfer_counterparty(account, leaves=None)` | 购置固定资产（钱换成设备 = 资产内部重分类）、转账双边的另一腿校验 | 比 `is_funding_account` **宽**（非资金资产科目放行）、比它**严**（备抵科目不做转账目标）；同样排除系统科目 / 非 `WORTH_NATURES` / 根与中间层 / 持仓科目 |
 
-> 三个都是**只看标记 / 只看两腿**的纯函数，没有任何数据库访问。
-> 改判据时改这里一处即可 —— 但改完要跑后端冒烟：这三条都挂着断言。
+> 三个 `balances` 判据都是**只看标记**的纯函数，没有任何数据库访问。
+> 改判据时改这里一处即可。
+> ⚠️ **这三条目前没有独立的单测断言**（`smoke_test.py` 里查不到 `is_funding_account` /
+> `fund_account_id` / `is_wallet_account` 的引用），它们是被账务断言**间接**覆盖的 ——
+> 改判据后必须跑完整冒烟，不能只跑单测。
+>
+> ⚠️ `is_transfer_counterparty` 与 `is_funding_account` **不是同一件事，也不要互相替代**：
+> 前者管「转账能不能转到它」（购置资产要放行非资金资产），后者管「它算不算一个独立的钱袋子」
+> （侧栏计数、投资现金）。**写新代码前先确认自己要的是哪个口径。**
+
+### per-user ID 隔离（`catalog.scoped_id`）
+
+| 符号 | 作用 | 谁在用 |
+| --- | --- | --- |
+| `catalog.scoped_id(base_id, user_id)` | 给基础 ID 加用户后缀（`f"{base_id}__{user_id}"`）实现 per-user 隔离；**`user_id is None` 时原样返回**（向后兼容无认证场景） | `closing.py`（结转分录的各系统科目）、`double_entry.py`（期初权益 / 投资损益 / 汇兑分录）、`catalog.py` 自身 |
+
+> 这是**系统科目能按用户各存一份**的底层机制：`ROOT_*` / `GL_*` / `FALLBACK_*` 都是常量 id，
+> 落到库里必须经它加后缀。⚠️ **凡是在分录 / 结转里写系统科目 id，都必须走 `scoped_id`** ——
+> 漏一层会让不同用户的系统科目串到同一行，是那种「不报错、只是余额慢慢不对」的坑。
+> 同族的 `root_id_for(nature, user_id)` 已经内部调它。
 
 **结构图 / 资产构成取数口径**：`worth_leaves(accounts, *, include_holdings=False)`
 把「未归档、非系统、资产/负债类、叶子、非持仓科目」五条过滤收在一处
@@ -159,8 +179,16 @@
 这一层还是**全部计划类模块共用的排期内核**（分期 / 折旧 / 定期交易 / 待办的时间规则都调它）：
 `kind_of(plan)`（`payment` 分期 / `depreciation` 折旧，按 kind 分派业务语义）、
 `calculate_next_date(start, n, interval)`（第 n 期的到期日，待办时间规则复用）、
-`fit_schedule(...)`（把旧数据适配成排期行）、`ScheduleContext`（费率 / 期数 / 周期数的
+`fit_schedule(...)`（把旧数据适配成排期行）、`summary(plan, rows=None)`（把计划 + 各期行
+压成一份「已还 / 待还 / 期数 / 进度」统计，`rows` 省略时只回计划自身字段 ——
+`services/plans.py` / `routers/meta.py` 的试算预览 / 折旧模块的 `plans.py` 都调它）、
+`ScheduleContext`（费率 / 期数 / 周期数的
 上下文快照，`periods_per_year` / `period_rate` / `fee_rate_from_percent` 是它的配套纯函数）。
+
+> ⚠️ **`summary` 这个名字在别处还有两个同名的**，别混：
+> `domain/plans.py::summary`（本节，排期统计）、`modules/income_share/domain/amortization.py::summary`
+> （分摊摊销统计）。两者算法完全不同，只是都叫「把一堆行压成统计」。
+> 而**记账摘要**的唯一出口是 `double_entry.entry_summary()`（见下节），**不叫 `summary`**。
 
 ### 统计聚合（`analytics.py`）
 

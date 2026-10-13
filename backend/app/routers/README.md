@@ -28,11 +28,10 @@
 | `state.py` | `router` | `/api/state` · state |
 | `accounts.py` | `router` | `/api/accounts` · accounts |
 | `transactions.py` | `router` | `/api/transactions` · transactions |
-| `installment.py` | `router` | `/api/installments` · installments（**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
-| `depreciation.py` | `router` | `/api/depreciations` · depreciations（**可关停** —— `config.yaml` 的 `modules.depreciation`） |
-| `recurring.py` |
-| `income_share.py` | `router` | `/api/income-share` · income_share（**可关停** —— `config.yaml` 的 `modules.income_share`，经 `module_runtime` 注册） |
- `router` | `/api/recurring` · recurring（**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |
+| `installment.py` | `router` | `/api/installments` · installments（**分期模块**：计划 CRUD 6 + 校准口径 2 + 单期改金额 2 + 还本付息 / 结清 / 启停 3，共 **7 条路径 / 12 个操作**。**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
+| `depreciation.py` | `router` | `/api/depreciations` · depreciations（**折旧摊销模块**，共 **4 条路径 / 7 个操作**。**可关停** —— `config.yaml` 的 `modules.depreciation`） |
+| `recurring.py` | `router` | `/api/recurring` · recurring（**定期交易模块**：CRUD 5 + 切换 / 立即执行 / 跳过 3，共 **5 条路径 / 8 个操作**。**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |
+| `income_share.py` | `router` | `/api/income-share` · income_share（**收入分摊模块**：一次性收款按期摊销确认收入，共 **4 条路径 / 7 个操作**（聚合 / 详情 / 增改删 / 手动执行一期 / 提前终止）。**可关停** —— `config.yaml` 的 `modules.income_share`，经 `module_runtime` 注册） |
 | `reconciliations.py` | `router` | `/api/reconciliations` · reconciliations |
 | `taxonomy.py` | **`groups` / `tags` / `parties` / `currencies` / `instrument_kinds`**（5 个） | `/api/groups`、`/api/tags`、`/api/parties`、`/api/currencies`、`/api/instrument-kinds` |
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
@@ -41,15 +40,15 @@
 | `database.py` | `router` | `/api/db` · database（**设置 · 系统设置**：切换驱动 / 试连 / 清除账本数据） |
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
-| `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型：范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
-| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `POST /widget_data` 刷新单组件；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
+| `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型，共 **2 条路径 / 2 个操作**：`GET /api/investment` 聚合（范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现）+ `GET /api/investment/returns/series` 收益率明细（**必须按页取数**，明细逐日展开上千行，每行都要独立回放一次组合估值）；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
+| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `PUT /panels/{id}/time_range` 设时间范围 / 组件池增删 / `POST /widget_data` 刷新单组件，共 **9 条路径 / 11 个操作**；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
-| `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**：上传凭证 / 元数据登记 / 预览 / 软删除 + **WebDAV 云盘文件浏览器** 7 条 drive 端点 + 存储配置与连通性测试。⚠️ 附件走**后端中转**（方案 A）：浏览器把文件传到本路由，由 Provider 落盘 / PUT 到网盘，网盘凭据只存后端、不下发浏览器；`view` 在 `local` 下走 302、在 `webdav` 下走流式代理，前端始终拿不到文件内容。**核心路由**、**不可关停**） |
-| `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 条 + 通知 4 条 + 规则 7 条。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
+| `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**，共 **16 条路径 / 17 个操作**：上传凭证 / 上传 / 元数据登记与改绑 / 预览 / 软删除 + **WebDAV 云盘文件浏览器** 7 条 drive 端点 + 存储配置、连通性测试与占用统计。⚠️ 附件走**后端中转**（方案 A）：浏览器把文件传到本路由，由 Provider 落盘 / PUT 到网盘，网盘凭据只存后端、不下发浏览器；`view` 在 `local` 下走 302、在 `webdav` 下走流式代理，前端始终拿不到文件内容。**核心路由**、**不可关停**） |
+| `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 + 通知 4 + 规则 7，共 **14 条路径 / 19 个操作**。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
 | `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**（衣橱模型）：衣物 5 条 + 类型 4 条 + 搭配 5 条 + 设置 2 条 + 照片规格化 1 条，共 **9 条路径 / 18 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
-| `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 5 条 + 分类 5 条，共 **5 条路径 / 10 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）。服务层在 `modules/assets/services/`） |
-| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
+| `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 6 + 分类 4 + 附件分组 4 + 换组 1 + 流水关联 3 + 关联规则 5 + 回收站 3，共 **15 条路径 / 26 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）；附件分组归本模块、附件本体走核心接口。服务层在 `modules/assets/services/`） |
+| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **6 条路径 / 11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -358,6 +357,26 @@
 > ⚠️ **关停时上面每一条路径都 404**（随 `modules.recurring` 一起从运行期路由表里摘掉）。
 > 关掉之后：侧栏没有入口、调度器不再执行任何计划，但**已存在的计划与已生成的流水原样保留**，
 > 重新启用后一切复原。
+
+### income_share · 收入分摊（可关停）
+
+> **一次性收款按期摊销确认收入**：先收一笔钱（记成负债 / 预收），再按期把它转成收入。
+> 与 `recurring` 的区别是它**不生成新的收支流水** —— 每期摊销走的是**凭证**（分录），
+> 口径归 `domain/double_entry`。4 条路径 / 7 个操作。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/income-share` | 分摊聚合（**概览 + 计划列表 + 期数明细**一次下发，避免前端 N+1） |
+| GET | `/api/income-share/{id}` | 计划详情（含**每期凭证编号**） |
+| POST | `/api/income-share` | 新建计划（201，`IncomeShareIn`）—— **并立即生成收款凭证**。三个科目**全部必填**（缺一构不出复合分录）：`accountId` 收款账户（借方腿，须**资产**叶子）、`liabilityAccountId` 合同负债（收款时贷方、每期摊销时借方）、`incomeAccountId` 目标收入（每期摊销的贷方腿）。性质校验在**服务层**做 —— 它要查账户表才知道 `nature`，契约层只管存在性 |
+| PATCH | `/api/income-share/{id}` | 修改（`IncomeSharePatch`：**只有名称 / 客户 / 备注**三个字段）。⚠️ `totalAmount` / `periods` / `startDate` / 三个科目**都不可改** —— 改总额会让「已确认收入之和 ≠ 新总额」，合同负债凭空多出一笔且没有任何流水解释（试算平衡表照样配平，只是余额与合同对不上）。要改，正确做法是**终止当前计划再新建** |
+| POST | `/api/income-share/{id}/execute` | 执行一期摊销（手动立即执行，`IncomeShareExecuteIn`）。🚨 **不传 `period` 就执行「最早那个未执行的期次」**，而不是「今天对应的那一期」 —— 后者在提前结账场景下取不到，用户就永远补不上这一期。带上 `period` 则**只能执行尚未执行的那一期**：已执行的再执行一次会让合同负债被核销两次，而系统**不报错**、只是收入多确认了一期 |
+| POST | `/api/income-share/{id}/terminate` | 提前终止（作废剩余期次，`IncomeShareTerminateIn`）。⚠️ **`refund` 默认 `false`、不碰钱** —— 终止本身不动钱（用户可能只是停止履约、钱不退），退款是另一个独立决定。默认值取「不动钱」是刻意的：宁可让人少拿钱，也不要系统替他把钱付出去 |
+| DELETE | `/api/income-share/{id}` | 删除计划（**已记账的流水与凭证保留**） |
+
+> ⚠️ **关停时上面每一条路径都 404**（随 `modules.income_share` 一起摘掉），已生成的
+> 凭证原样保留。模块细节见 [modules/income_share/README.md](../modules/income_share/README.md)
+> 与 [docs/模块/收入分摊模块.md](../../../docs/模块/收入分摊模块.md)。
 
 ### todo · 待办与提醒（可关停）
 
@@ -678,7 +697,11 @@
 
 ### wardrobe · 电子衣柜（可关停）
 
-> 7 条路径 / 15 个操作（**相册模型**：衣物 5 + 类型 4 + 搭配 5 + 快照 1）。
+> **9 条路径 / 18 个操作**（**相册模型**：衣物 5 + 类型 4 + 搭配 5 + 设置 2 + 照片规格化 1，
+> 外加聚合快照 `GET /api/wardrobe` 1 个操作）。
+> ⚠️ 别按「衣物 5 + 类型 4 + 搭配 5 = 15」就收工 —— `GET /api/wardrobe` 是聚合快照，
+> `GET/PUT /api/wardrobe/settings` 与 `POST /api/wardrobe/attachments/{id}/normalize`
+> 是2026-10-11「照片统一规格」那次加的三条共 4 个操作，容易漏。
 > 模块细节见 [modules/wardrobe/README.md](../modules/wardrobe/README.md)
 > 与 [docs/模块/电子衣柜模块.md](../../../docs/模块/电子衣柜模块.md)。
 
@@ -710,7 +733,10 @@
 
 ### assets · 资产管理（可关停）
 
-> 5 条路径 / 10 个操作。模块细节见 [modules/assets/README.md](../modules/assets/README.md)
+> **15 条路径 / 26 个操作**（家当 6 + 分类 4 + 附件分组 4 + 换组 1 + 流水关联 3
+> + 关联规则 5 + 回收站 3；其中家当族的 `GET /api/assets` 是聚合快照，
+> 附件分组 4 个操作分在 `/items/{id}/albums` 2 条与 `/albums/{album_id}` 2 条两条路径上）。
+> 模块细节见 [modules/assets/README.md](../modules/assets/README.md)
 > 与 [docs/模块/资产管理模块.md](../../../docs/模块/资产管理模块.md)。
 
 | 方法 | 路径 | 说明 |
@@ -725,6 +751,33 @@
 | POST | `/api/assets/categories` | 新增分类（201，`AssetCategoryIn`） |
 | PATCH | `/api/assets/categories/{id}` | 更新（`AssetCategoryPatch`） |
 | DELETE | `/api/assets/categories/{id}` | 删除分类（**仍有资产在用则 400**） |
+| GET | `/api/assets/trash` | 回收站列表（已软删除的资产） |
+| POST | `/api/assets/trash/restore` | 从回收站恢复资产 |
+| POST | `/api/assets/trash/purge` | 彻底删除回收站资产（**不可恢复**） |
+| GET | `/api/assets/items/{id}/albums` | 某件资产的附件分组列表 |
+| POST | `/api/assets/items/{id}/albums` | 新增附件分组（201） |
+| PATCH | `/api/assets/albums/{album_id}` | 更新附件分组（改名 / 改图标 / 改排序） |
+| DELETE | `/api/assets/albums/{album_id}` | 删除附件分组（**其下附件回落为未分类**，附件本身不删） |
+| PATCH | `/api/assets/items/{id}/attachments/{attachment_id}/album` | 把某个附件换到另一分组（**路径强制带 `itemId`** —— 分组作用域是「某件资产」，不能只按附件定位） |
+| GET | `/api/assets/items/{id}/links` | 该资产已关联的流水（含**墓碑行**：`excluded=true` 表示用户手动解除过，规则不会把它加回来） |
+| POST | `/api/assets/items/{id}/links` | 关联流水到资产（201，**幂等**） |
+| DELETE | `/api/assets/items/{id}/links` | 解除关联（**不删流水**；打 `excluded` 软删标记，不是硬删行） |
+| GET | `/api/assets/items/{id}/rules` | 某件资产的关联规则 |
+| POST | `/api/assets/items/{id}/rules` | 新增关联规则（201，`AssetLinkRuleIn`） |
+| PATCH | `/api/assets/items/{id}/rules/{rule_id}` | 修改关联规则（`AssetLinkRulePatch`） |
+| DELETE | `/api/assets/items/{id}/rules/{rule_id}` | 删除关联规则（**已关联的流水不动**） |
+| POST | `/api/assets/items/{id}/rules/apply` | 立即应用规则（**幂等，只增不减**） |
+
+> ⚠️ **附件分组（`asset_albums`）不是核心附件表**：附件的上传 / 预览 / 软删除走核心
+> `/api/attachments`（`refType="asset"`），本模块只额外管「分组」这一个概念 —— 分组作用域是
+> 「当前用户 + 某一件资产」，**同名冲突只在同一资产内判定**（见
+> [repositories/README.md](../repositories/README.md) 的 `AssetAlbumRepository`）。
+> 🚨 分组是**硬删**：删组要把该组附件整体置空回落「未分类」，而物理文件一律保留。
+>
+> ⚠️ **流水关联的三种「不」**：① 不删流水（`DELETE /links` 只打 `excluded` 墓碑）；
+> ② 规则**只增不减**（`apply` 幂等，绝不因为规则没命中就抹掉用户手动加的关联）；
+> ③ 关联是**读账本**（匹配只读 `transactions`）但**不写账本** —— 见
+> [docs/模块/资产管理模块.md](../../../docs/模块/资产管理模块.md) §「硬边界」。
 
 > 与 `wardrobe` 刻意**同构**（同样的快照 + 列表 / 详情 / 增改删两族形状），但有两处不同：
 > ① **分类是可自定义的真表**（`asset_categories`）而非枚举 —— 与 `instrument_kinds` 同一个思路；

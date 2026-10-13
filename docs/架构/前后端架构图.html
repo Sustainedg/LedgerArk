@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 100 个模块，入口只剩 334 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 111 个模块，入口只剩 334 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -301,7 +301,7 @@
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，318 项断言）
-└── js/  ← 100 个模块
+└── js/  ← 111 个模块
     ├── app.js            入口：启动、顶栏交互（334 行）
     ├── actions.js        动作表：data-act → 处理函数（160 条）。入口只挂委托与合并，实体在下面 11 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 14 · plan 17 · recon 8 · todo 15
@@ -525,7 +525,7 @@
           <tr><td class="k" style="color:var(--db)">存储</td><td><code>db/</code></td><td>engine <code>Database</code> 门面/探测 · migrations <code>upgrade_to_head</code>（Alembic 升库） · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
           <tr><td class="k" style="color:var(--core)">核心</td><td><code>core/</code></td><td>config <b>配置唯一入口 + 可关停模块唯一清单 MODULES</b> · deps <b>依赖注入 / 日期解析唯一出口</b> · modules_runtime <b>模块热切换</b> · security 密码哈希 + JWT · session_commit 提交时机 · scheduler <b>后台定时任务（提醒/定期交易触发）</b></td></tr>
           <tr><td class="k" style="color:var(--schemas)">契约</td><td><code>schemas/</code></td><td>contracts camelCase 字段别名 / <code>DbDriver</code> 等枚举</td></tr>
-          <tr><td class="k" style="color:var(--ok)">模块</td><td><code>modules/</code></td><td>personal <b>个人记账（常驻）</b>：analytics 统计 / reconciliation 对账 / catalog 分类树种子 · investment <b>投资（可关停）</b>：scope 范围派生 / returns 收益率与恒等式 · <b>installment 分期（可关停）</b>：专属写操作 pay/settle/toggle · <b>depreciation 折旧（可关停）</b>：专属写操作 accrue/toggle · <b>recurring 定期交易（可关停）</b>：排期生成与执行 · <b>todo 待办提醒（可关停）</b>：任务与规则 / notify 通知 · <b>wardrobe 电子衣柜（可关停）</b>：items 衣物 / tags 季节标签（与账本脱钩） · <b>assets 资产管理（可关停）</b>：categories 分类目录 / items 资产条目（与账本脱钩） · ai_panel <b>AI 面板（可关停）</b>：prompts / widget_schema / intent / llm</td></tr>
+          <tr><td class="k" style="color:var(--ok)">模块</td><td><code>modules/</code></td><td>personal <b>个人记账（常驻）</b>：analytics 统计 / reconciliation 对账 / catalog 分类树种子 · investment <b>投资（可关停）</b>：scope 范围派生 / returns 收益率与恒等式 · <b>installment 分期（可关停）</b>：专属写操作 pay/settle/toggle · <b>depreciation 折旧（可关停）</b>：专属写操作 accrue/toggle · <b>recurring 定期交易（可关停）</b>：排期生成与执行 · <b>todo 待办提醒（可关停）</b>：任务与规则 / notify 通知 · <b>wardrobe 电子衣柜（可关停）</b>：items 衣物 / types 类型目录 / outfits 搭配（与账本脱钩） · <b>assets 资产管理（可关停）</b>：categories 分类目录 / items 资产条目 / albums 附件分组 / links 流水关联 / rules 关联规则（与账本脱钩） · <b>income_share 收入分摊（可关停）</b>：plans 分摊计划 / execute 逐期摊销 / terminate 提前终止 · ai_panel <b>AI 面板（可关停）</b>：prompts / widget_schema / intent / llm</td></tr>
         </tbody>
       </table>
     </div>
@@ -659,7 +659,7 @@
           <tr><td class="k">depreciation</td><td>✅</td><td><b>真独立</b>：同 installment 的形态（<code>modules.depreciation.services.plans</code> + 核心共用），另用核心 <code>services.plans.kind_of()</code> 从分期计划里筛出折旧计划（两种计划共用一张表）。⚠️ <b>它和 installment 共用同一批核心函数</b>（<code>create_installment</code> / <code>installment_with_summary</code>…）—— 所以当初不能各自对搬：<b>正解是「先把共用那批下沉核心层 <code>services/plans.py</code>，再各搬专属」</b>。现在两个模块是对称的、彼此零 import。</td></tr>
           <tr><td class="k">recurring</td><td>✅</td><td><b>真独立</b>：<code>routers/recurring.py</code> → <code>modules.recurring.services</code>。只依赖核心层（<code>core.config</code> / <code>db.engine</code> / <code>repositories</code>），<strong>0 处指向其他模块</strong>。定时触发走核心 <code>core/scheduler.py</code> 的全局单例注册 job——<strong>调度器是核心层的、job 是模块的</strong>，关停时 job 内部自检 <code>module_enabled()</code> 决定是否跳过执行（所以「关停」不需要去卸 job）。</td></tr>
           <tr><td class="k">todo</td><td>✅</td><td><b>真独立</b>：<code>routers/todo.py</code> → <code>modules.todo.{domain,services}</code>。同样只依赖核心层（多一个 <code>schemas.contracts</code> 与 <code>services.serializers</code>）。包名已列入 <code>setup.cfg</code> 的 <code>modules-no-cross</code>（9 个模块全在），契约对它生效。</td></tr>
-          <tr><td class="k">wardrobe</td><td>✅</td><td><b>真独立</b>：<code>routers/wardrobe.py</code> → <code>modules.wardrobe.{domain,services}</code>。只依赖核心层（<code>repositories</code> / <code>schemas.contracts</code> / <code>services.attachments</code> 的附件出口），<strong>0 处指向其他模块</strong>。照片复用核心附件能力（<code>ref_type='wardrobe'</code>），它读写的 <code>wardrobe_items</code> / <code>wardrobe_tags</code> 是与流水完全无关的两张表 —— <b>与账本零耦合</b>。</td></tr>
+          <tr><td class="k">wardrobe</td><td>✅</td><td><b>真独立</b>：<code>routers/wardrobe.py</code> → <code>modules.wardrobe.{domain,services}</code>。只依赖核心层（<code>repositories</code> / <code>schemas.contracts</code> / <code>services.attachments</code> 的附件出口），<strong>0 处指向其他模块</strong>。照片复用核心附件能力（<code>ref_type='wardrobe'</code>），它读写的 <code>wardrobe_items</code> / <code>wardrobe_types</code> 是与流水完全无关的两张表 —— <b>与账本零耦合</b>（<code>wardrobe_tags</code> 已随 2026-10-10 相册化重构由 alembic 0014 删除，季节改为多值关联表 <code>wardrobe_item_seasons</code>）。</td></tr>
           <tr><td class="k">assets</td><td>✅</td><td><b>真独立</b>：<code>routers/assets.py</code> → <code>modules.assets.{domain,services}</code>。只依赖核心层（<code>repositories</code> / <code>schemas.contracts</code> / <code>services.attachments</code> 的附件出口），<strong>0 处指向其他模块</strong>。附件复用核心附件能力（<code>ref_type='asset'</code>），它读写的 <code>asset_items</code> / <code>asset_categories</code> 是与流水完全无关的两张表 —— <b>与账本零耦合</b>（写法与 wardrobe 同型，是「脱钩模块」的第二个先例）。</td></tr>
           <tr><td class="k">ai_panel</td><td>✅</td><td><b>包独立、取数取自路由层</b>：自己的 <code>domain/</code>（提示词 / Widget 协议）+ <code>services/</code>（意图 / LLM）很干净，取数实现 <code>_PersonalDataResolver</code> 写在路由层。12 个数据源实测分三档：<b>7 个真必须 personal</b>（消费统计口径 + 分组余额 —— 后者是仪表盘「账户结构」的同一份数据）、<b>2 个走核心</b>（净资产趋势 / 资产构成，2026-09-30 顺带修掉两个口径 bug）、<b>3 个直接查仓</b>（近期流水 / 账户列表 / 分期计划，连 personal 都没走）。</td></tr>
         </tbody>
@@ -894,7 +894,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 100 个模块的前提。实测口径：后端冒烟 <strong>1204 项 / 失败 0</strong>，前端 e2e <strong>318 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 111 个模块的前提。实测口径：后端冒烟 <strong>1237 项 / 失败 0</strong>，前端 e2e <strong>318 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 

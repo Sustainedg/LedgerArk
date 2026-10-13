@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 104 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 318 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 111 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 318 断言 |
 
 <br>
 
@@ -185,7 +185,7 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 104 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 111 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（334 行）
 │   │   ├── actions.js      动作表（160 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
