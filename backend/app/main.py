@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from .core.config import module_ids, modules_enabled, settings
 from .core.modules_runtime import module_runtime
 from .core.session_commit import SessionCommitMiddleware
-from .core.version import VERSION, version_info, version_label
+from .core.version import VERSION, version_label
 from .db.engine import db
 from .db.migrations import MigrationError, upgrade_to_head
 from .repositories.base import RepositoryError
@@ -74,7 +74,6 @@ from .modules.personal.services.seed import (
     seed_demo_ledger,
     _has_real_ledger,
 )
-from .services import journaling
 from .repositories.repos import Repositories
 
 logging.basicConfig(
@@ -90,7 +89,7 @@ def _bootstrap(session) -> None:
     repos = Repositories(session)
     seed_instrument_kinds(repos)
     # 老库补列后 users.is_active 为 NULL，回填为 True
-    from sqlalchemy import select, update
+    from sqlalchemy import update
     from .db.models import User
     session.execute(update(User).where(User.is_active.is_(None)).values(is_active=True))
     session.flush()

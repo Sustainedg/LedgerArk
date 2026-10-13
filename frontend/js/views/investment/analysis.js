@@ -88,9 +88,3 @@ function groupRow(g) {
     </div>` : ''}
   </div>`;
 }
-
-/** 持仓行可能带数量 —— 明细里顺手带上（现金行没有 qty）。 */
-
-export const itemSub = it => (it.qty === undefined || it.qty === null
-  ? ''
-  : ` · ${escapeHtml(fmtQty(it.qty))} × ${escapeHtml(fmtPrice(it.price))}`);

@@ -793,7 +793,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/ledgers` | 列出**我能访问的**账本（**拥有的 ∪ 被分享的**，判据唯一出口是 `LedgerRepository.list_for_user`） |
+| GET | `/api/ledgers` | 列出**我能访问的**账本（**拥有的 ∪ 被分享的**；查询在 `routers/ledgers.py::list_ledgers` 内联，两段 `select` 按 id 去重后并集） |
 | POST | `/api/ledgers` | 创建账本（201，`LedgerCreateIn`）。`kind` = `personal` / `team` / `enterprise`；**同时播种该账本的基础数据**（根科目 / 系统科目 / 标的类型目录） |
 | GET | `/api/ledgers/{id}` | 账本详情 |
 | PATCH | `/api/ledgers/{id}` | 修改（`LedgerPatch`。**不收 `baseCurrency`** —— 账本已有流水后换本位币会让历史分录的汇率失去意义） |

@@ -136,8 +136,6 @@ export const INVESTMENT_TABS = [
 
 export const INVESTMENT_TAB_KEYS = INVESTMENT_TABS.map(x => x.t);
 
-export const investTabLabel = t => (INVESTMENT_TABS.find(x => x.t === t) || {}).lbl || '';
-
 /* ------------------------------------------------------------
  * 5.1 视图路由：每个视图一个「子链接」
  * ------------------------------------------------------------
@@ -191,10 +189,6 @@ export const canonicalView = v => {
   if (isPanelView(v)) return v;
   return VIEW_ALIASES[v] || '';
 };
-
-/** 视图 / 设置标签若标注了 `module`，则只有该模块开启时才渲染。
- *  判据函数放在 store.js（`moduleEnabled`）—— 本文件保持「纯数据、无依赖」。 */
-export const moduleOf = item => item.module || '';
 
 /* ------------------------------------------------------------
  * AI 面板预设图标

@@ -2,7 +2,6 @@
 """认证接口：注册 / 登录 / 当前用户信息 / 头像上传。"""
 from __future__ import annotations
 
-import os
 import time
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile

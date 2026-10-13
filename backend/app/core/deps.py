@@ -13,7 +13,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from ..db.engine import db
-from ..db.models import Setting, User
+from ..db.models import User
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from .security import decode_token

@@ -10,7 +10,7 @@ LLM 只输出「数据查询意图」（如 metric: "month_expense"），
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 
 class DataResolver(Protocol):

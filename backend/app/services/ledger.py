@@ -20,7 +20,7 @@ from sqlalchemy import or_
 
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
-from ..domain.balances import compute_balances_minor, is_holding_account, is_liability_nature, is_wallet_account
+from ..domain.balances import compute_balances_minor, is_holding_account, is_wallet_account
 from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET, WALLET_FLAG, root_id_for, scoped_id
 from ..domain.double_entry import base_minor
 from ..domain.money import (

@@ -27,9 +27,6 @@ MANUAL = "manual"
 #: 规则派生任务
 RULE = "rule"
 
-VALID_STATUSES = (OPEN, DONE, CANCELLED)
-VALID_SOURCES = (MANUAL, RULE)
-
 # ── 动作常量 ──
 COMPLETE = "complete"
 CANCEL = "cancel"

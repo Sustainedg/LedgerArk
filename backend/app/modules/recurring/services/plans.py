@@ -11,7 +11,6 @@ from __future__ import annotations
 import datetime as dt
 
 from ....domain.double_entry import base_minor
-from ....domain.money import to_minor
 from ....domain.plans import ScheduleContext, calculate_next_date
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories

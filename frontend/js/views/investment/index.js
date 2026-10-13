@@ -9,7 +9,7 @@
  * 七个子标签各占一个文件，这里只负责「画标签栏 + 分派」。
  * 数据全部来自 `GET /api/investment` 一次下发的快照，本目录不重新算任何数字。
  * ============================================================ */
-import { INVESTMENT_TABS, investTabLabel } from '../../core/catalog.js';
+import { INVESTMENT_TABS } from '../../core/catalog.js';
 import { $, escapeHtml } from '../../core/dom.js';
 import { investTabHref } from '../../core/router.js';
 import { DB, INVEST_TAB, INVESTMENT } from '../../core/store.js';
@@ -95,7 +95,3 @@ function guidanceHTML(d) {
     </div>` : ''}
   `;
 }
-
-/** 子标签当前标题（页面面包屑 / 调试用）。 */
-
-export const currentInvestTabLabel = () => investTabLabel(INVEST_TAB);

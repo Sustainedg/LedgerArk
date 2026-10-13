@@ -6,8 +6,6 @@
 """
 from __future__ import annotations
 
-from ....domain.catalog import NON_FUNDING_ASSET_TYPES
-
 #: 个人账户类型
 ACCOUNT_TYPES: list[dict] = [
     {"v": "cash", "lbl": "现金", "clr": "#7e8cff", "liab": False},

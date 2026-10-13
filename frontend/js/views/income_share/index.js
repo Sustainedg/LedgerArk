@@ -8,7 +8,6 @@
  * ============================================================ */
 import { $ } from '../../core/dom.js';
 import { INCOMESHARES } from '../../core/store.js';
-import { openShareDetail } from './detail.js';
 import { renderSharePlans } from './plans.js';
 
 export function renderIncomeShare(view) {
@@ -36,9 +35,4 @@ export function renderIncomeShare(view) {
     return;
   }
   renderSharePlans(body);
-}
-
-/** 期数明细弹窗。计划卡上的「查看期数明细」调它。 */
-export function openIncomeShareDetail(planId) {
-  return openShareDetail(planId);
 }

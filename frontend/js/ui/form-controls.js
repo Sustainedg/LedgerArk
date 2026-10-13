@@ -92,13 +92,11 @@ export const optCurrencies = selected => DB.currencies.map(c => `<option value="
 export const optFiatCurrencies = selected => DB.currencies.filter(c => !c.kind || c.kind === 'currency').map(c => `<option value="${c.code}" ${c.code === selected ? 'selected' : ''}>${c.name}</option>`).join('');
 
 export const optAccountTypes = selected => META.accountTypes.map(t => `<option value="${t.v}" ${t.v === selected ? 'selected' : ''}>${t.lbl}</option>`).join('');
-/** **科目性质** —— 「新增科目」弹窗的第一问。数据源是后端 ``META.natures``
+/** **科目性质（`nature`）** —— 「新增科目」弹窗的第一问：数据源是后端 ``META.natures``
  *  （五大会计要素），前端不自己维护第二份中文名。
- *  🚨 别把它和下面那个 ``optAccountTypes`` 搞混：那是**第三层**的业务子类型
+ *  🚨 别和 ``optAccountTypes`` 搞混：那是**第三层**的业务子类型
  *  （储蓄卡 / 信用卡 …），只对资产 / 负债叶子有意义；``nature`` 才是决定
  *  这科目属于哪棵树、净资产怎么算的那一层。 */
-
-export const natureLabel = v => ((META.natures || []).find(n => n.v === v) || {}).lbl || v || '—';
 
 export const optAccountTypesFor = (nature, selected) => META.accountTypes
   .filter(t => (nature === 'liability') === !!t.liab)

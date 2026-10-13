@@ -1,14 +1,12 @@
 """设置与统计聚合接口。"""
 from __future__ import annotations
 
-import datetime as dt
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 
 from ..core.deps import get_repos, parse_date, patch_payload
 from ..domain.cycles import resolve_period
-from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..schemas import PeriodClosingIn, SettingsPatch
 from ..services import closing as closing_service

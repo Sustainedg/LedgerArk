@@ -255,14 +255,6 @@ class AccountRepository(BaseRepository):
     model = Account
     default_order = "name"
 
-    def physical(self) -> list[Account]:
-        """仅用户可见的实体账户（排除系统科目）。"""
-        return self.list(filters=[Account.is_system.is_(False)])
-
-    def system(self) -> list[Account]:
-        """系统科目（收入 / 费用 / 汇兑损益 / 期初权益）。"""
-        return self.list(filters=[Account.is_system.is_(True)])
-
     def usage_counts(self) -> dict[str, int]:
         """每个账户的流水条数（转出 **+ 转入**）；已进回收站的流水不计入。"""
         counts: dict[str, int] = {}
@@ -1193,16 +1185,6 @@ class LedgerRepository(BaseRepository):
     user_scoped = False
     ledger_scoped = False
 
-    def list_for_user(self, user_id: str) -> list[Ledger]:
-        """用户能访问的全部账本（拥有的 + 被分享的）。"""
-        owned = select(Ledger.id).where(Ledger.owner_user_id == user_id)
-        shared = select(LedgerMember.ledger_id).where(LedgerMember.user_id == user_id)
-        return self.list(filters=[Ledger.id.in_(owned.union(shared))])
-
-    def list_owned(self, user_id: str) -> list[Ledger]:
-        """用户拥有的账本（owner）。"""
-        return self.list(filters=[Ledger.owner_user_id == user_id])
-
 
 class LedgerMemberRepository(BaseRepository):
     """账本成员仓储。
@@ -1213,18 +1195,6 @@ class LedgerMemberRepository(BaseRepository):
     model = LedgerMember
     user_scoped = False
     ledger_scoped = False
-
-    def get_member(self, ledger_id: str, user_id: str) -> LedgerMember | None:
-        """查用户在某账本中的成员记录。"""
-        return self.find_one(ledger_id=ledger_id, user_id=user_id)
-
-    def list_for_ledger(self, ledger_id: str) -> list[LedgerMember]:
-        """账本的全部成员。"""
-        return self.list(filters=[LedgerMember.ledger_id == ledger_id])
-
-    def list_for_user(self, user_id: str) -> list[LedgerMember]:
-        """用户加入的全部账本成员记录。"""
-        return self.list(filters=[LedgerMember.user_id == user_id])
 
 
 # ------------------------------------------------------------------

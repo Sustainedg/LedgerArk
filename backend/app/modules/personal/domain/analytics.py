@@ -19,7 +19,7 @@ from ....domain.balances import (
     is_liability_nature,
     worth_leaves,
 )
-from ....domain.cycles import make_date, month_key, month_label, shift_month
+from ....domain.cycles import month_key, month_label, shift_month
 from ....domain.money import convert, from_minor, round2
 
 ZERO = Decimal("0")

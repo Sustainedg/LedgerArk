@@ -804,21 +804,34 @@ CHECKS = [
     # 而脚本 193 项**全绿**。判据：**没被登记的事实等于没人管**。
     # ⚠️ 尺子用 `wc -l`，理由见 `truth_core_layer_lines` 的 docstring。
     # ------------------------------------------------------------------
-    ("核心六层合计行数", 19754, truth_core_layers_total,
+    ("核心六层合计行数", 19674, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1534, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2493, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2479, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
     ("schemas/ 行数", 1558, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 9199, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 9177, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
-    ("domain/ 行数（实测基线表）", 2849, lambda: truth_core_layer_lines("domain"),
+    ("domain/ 行数（实测基线表）", 2835, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
-    ("repositories/ 行数（实测基线表）", 2121, lambda: truth_core_layer_lines("repositories"),
+    ("repositories/ 行数（实测基线表）", 2091, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
+    # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
+    # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
+    # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
+    ("core/ 行数（实测基线表）", 1534, lambda: truth_core_layer_lines("core"),
+     doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
+    ("db/ 行数（实测基线表）", 2479, lambda: truth_core_layer_lines("db"),
+     doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
+    ("schemas/ 行数（实测基线表）", 1558, lambda: truth_core_layer_lines("schemas"),
+     doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
+    ("services/ 行数（实测基线表）", 9177, lambda: truth_core_layer_lines("services"),
+     doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
+    ("核心六层合计行数（实测基线表）", 19674, truth_core_layers_total,
+     doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
      lambda: _one_file_lines("backend/app/services/storage_providers.py"),
@@ -846,11 +859,11 @@ CHECKS = [
     ("动作表条目数（frontend）", 160, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
-    ("store 可变全局数", 41, truth_store_globals,
+    ("store 可变全局数", 40, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "frontend store 全局")),
     ("store 可变容器数", 9, truth_store_containers,
      doc_single("frontend/README.md", r"\d+ 个可变全局 \+ (\d+) 个可变容器", "frontend store 容器")),
-    ("store setter 数", 39, truth_store_setters,
+    ("store setter 数", 38, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter", "frontend store setter")),
 
     ("数据表数", 33, truth_tables,
@@ -890,7 +903,7 @@ CHECKS = [
      doc_single("docs/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
-    ("store 可变全局数（前端架构）", 41, truth_store_globals,
+    ("store 可变全局数（前端架构）", 40, truth_store_globals,
      doc_single("docs/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 9, truth_store_containers,
@@ -985,7 +998,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
     ("动作表条数（架构图 · 目录树）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
-    ("store 可变全局数（架构图 · 目录树）", 41, truth_store_globals,
+    ("store 可变全局数（架构图 · 目录树）", 40, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
     ("store 可变容器数（架构图 · 目录树）", 9, truth_store_containers,
      doc_single("docs/架构/前后端架构图.html",
@@ -1004,7 +1017,7 @@ CHECKS = [
     # 于是「全局数」一改，容器那条的正则就**再也匹配不上**（报「命中 0 处」而不是数字不符）——
     # 一条断言因为另一条断言的改动而失效，比没有断言更坏。改成两个位置都用 `\d+`，
     # 只靠「哪个数字带捕获组」区分，两条互不牵连。
-    ("store 可变全局数（架构图 · 状态卡）", 41, truth_store_globals,
+    ("store 可变全局数（架构图 · 状态卡）", 40, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个可变全局 \+ <span class="num">\d+</span> 个可变容器',
                 "架构图全局 2")),
@@ -1012,7 +1025,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">\d+</span> 个可变全局 \+ <span class="num">(\d+)</span> 个可变容器',
                 "架构图容器 2")),
-    ("store setter 数（架构图 · 状态卡）", 39, truth_store_setters,
+    ("store setter 数（架构图 · 状态卡）", 38, truth_store_setters,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个 setter', "架构图 setter")),
 
@@ -1061,6 +1074,37 @@ FORBIDDEN = [
      r"database\.py\s+#\s+286 行|attachments\.py\s+#\s+273 行|"
      r"scheduler\.py\s+#\s+58 行",
      "旧核心六层行数（2026-10-07 实测前的值）"),
+
+    # ------------------------------------------------------------------
+    # 🚨 2026-10-13 死代码清理（未用 import / 零调用函数 / 死导出 / 死仓储方法）。
+    # 删掉的每一行都让层行数与 store 计数**下降**，旧值必须登记，否则会静默回流。
+    # 淘汰值：总量 19754、db 2493、services 9199、domain 2849、repositories 2121，
+    # 树内 engine 278 / dialects 240 / cycles 209 / repos 1917 / plans 831 /
+    # seed 488 / state 262；§十二 表内 18489 / 1473 / 2295 / 1411 / 8673
+    # （后五个**本来就没被断言过**，同批补上了正面断言）；
+    # store「41 个可变全局」/「39 个 setter」/ 注释里的「31 个可变全局 + 7 个可变容器」。
+    # ⚠️ 逐条确认过都不是今天的真值（真值：19674 / 2479 / 9177 / 2835 / 2091 / 40 / 38）。
+    # ------------------------------------------------------------------
+    ("docs/核心/核心账务系统.md",
+     r"合计 19754 行|\*\*19754\*\*|\*\*18489\*\*|"
+     r"db/\s+#\s+2493 行|domain/\s+#\s+2849 行|repositories/\s+#\s+2121 行|"
+     r"services/\s+#\s+9199 行|engine\.py\s+#\s+278 行|dialects\.py\s+#\s+240 行|"
+     r"cycles\.py\s+#\s+209 行|repos\.py\s+#\s+1917 行|plans\.py\s+#\s+831 行|"
+     r"seed\.py\s+#\s+488 行|state\.py\s+#\s+262 行|"
+     r"\| `core/` \| 1473 行|\| `db/` \| 2295 行|\| `domain/` \| 2849 行|"
+     r"\| `repositories/` \| 2121 行|\| `schemas/` \| 1411 行|\| `services/` \| 8673 行",
+     "旧核心六层行数（2026-10-13 死代码清理前的值）"),
+
+    ("frontend/README.md",
+     r"\*\*41 个可变全局|只有 \*\*39 个 setter", "旧 store 计数（41 全局 / 39 setter）"),
+    ("docs/架构/前端架构.md", r"41 个可变全局", "旧 store 全局数 41"),
+    ("docs/架构/前后端架构图.html",
+     r"41 个可变全局|<span class=\"num\">39</span> 个 setter",
+     "旧 store 计数（41 全局 / 39 setter）"),
+    ("docs/评估/前端引入Vue可行性分析.md",
+     r"41 个可变全局|39 个 setter", "旧 store 计数（41 全局 / 39 setter）"),
+    ("frontend/js/core/store.js",
+     r"31 个可变全局|7 个可变容器", "旧 store 计数（31 全局 / 7 容器）"),
 
     # 🚨 2026-10-07：接口面 118/160 之前的 117/159 从没进过禁令表，
     # `backend/tests/README.md` 因此把「OpenAPI 117/159」「接口 117/159」写了很久。

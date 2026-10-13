@@ -28,7 +28,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session
 
 log = logging.getLogger("ledger.db.dialects")
 

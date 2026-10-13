@@ -1,7 +1,7 @@
 /* ============================================================
  * 运行期状态仓库：所有来自后端的快照 + 派生读取。
  *
- * 前端不再有任何散落的模块级变量 —— 31 个可变全局与 7 个可变容器全部收在这里，
+ * 前端不再有任何散落的模块级变量 —— 40 个可变全局与 9 个可变容器全部收在这里，
  * 谁改了什么一眼可查。**整体重新赋值**必须走 `setXxx()`：ESM 的 import 绑定是只读的，
  * 这层约束由语言本身保证，而不是靠约定。
  * （就地改属性不重新赋值则不走 setter，见 README「状态」一节 —— 如 `JR_FILTER.period = …`。）
@@ -101,7 +101,6 @@ export let INVESTMENT = null;
 
 export let TRASH = null;   // GET /api/transactions/trash  回收站列表
 
-export let CLOSINGS = null; // GET /api/closings         月末结账计划（每期损益 + 封存状态）
 /** GET /api/db/info —— 数据库设定总览（当前/待生效驱动、可切换项、连通性）。 */
 
 export let DBINFO = null;
@@ -439,7 +438,6 @@ export function setINVESTMENT(v) {
 export function setINVEST_TAB(v) { INVEST_TAB = v; }
 export function setRETURNS_TABLE(v) { RETURNS_TABLE = v; }
 export function setTRASH(v) { TRASH = v; }
-export function setCLOSINGS(v) { CLOSINGS = v; }
 export function setDBINFO(v) { DBINFO = v; }
 export function setMODULES(v) { MODULES = v; }
 export function setLEDGERS(v) { LEDGERS = v; }

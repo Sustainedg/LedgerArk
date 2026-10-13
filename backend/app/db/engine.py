@@ -77,19 +77,6 @@ class Database:
         finally:
             session.close()
 
-    # ---------- 依赖注入 ----------
-    def dependency(self) -> Iterator[Session]:
-        """FastAPI Depends 用的生成器。"""
-        session = self.session()
-        try:
-            yield session
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
-        finally:
-            session.close()
-
     # ---------- 健康检查 ----------
     def collapse_duplicate_settings(self) -> list[str]:
         """把 `settings` 收敛回「每个用户恰好一行」。**幂等**，返回本次动作描述。

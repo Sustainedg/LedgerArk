@@ -21,7 +21,6 @@ from ..domain.plans import kind_of
 from ..repositories.repos import Repositories
 from . import balances as balances_service
 from . import fx_pnl
-from . import positions as positions_service
 from . import serializers as S
 
 STATE_VERSION = 2

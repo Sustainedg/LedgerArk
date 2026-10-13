@@ -116,7 +116,6 @@ from app.db.engine import db
 db.engine            # 原生 Engine
 db.session()         # 新建会话（调用方负责关闭）
 db.transaction()     # with 上下文：正常提交 / 异常回滚
-db.dependency()      # FastAPI Depends 用生成器（实际由 core/deps.get_session 包装后使用）
 db.health()          # 连通性 + 表清单
 db.describe()        # 连接串（已脱敏）+ 方言能力
 ```

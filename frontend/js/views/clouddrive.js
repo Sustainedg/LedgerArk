@@ -66,11 +66,6 @@ function uriToPath(uri) {
   return decodeURIComponent(uri.slice(base.length));
 }
 
-function pathToUri(path) {
-  const base = driveBase();
-  return base + path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + (path.endsWith('/') ? '' : '');
-}
-
 function breadcrumbHTML() {
   const base = driveBase();
   const path = uriToPath(currentUri);
@@ -472,9 +467,4 @@ export async function handleDriveAction(act, id) {
     return;
   }
 
-}
-
-export function driveNavigate(uri) {
-  currentUri = uri;
-  currentUriInitialized = true;
 }

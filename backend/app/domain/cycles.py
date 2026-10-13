@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 
 MAX_SAFE_START_DAY = 28   # 起始日上限，避免 2 月无 29/30/31
 MAX_END_DAY = 31
@@ -167,20 +167,6 @@ def next_cycle(account, ref_date: dt.date | None = None) -> Cycle:
     cur = cycle_of(account, ref_date)
     return cycle_of(account, cur.end + dt.timedelta(days=1))
 
-
-def cycle_progress(account, ref_date: dt.date | None = None) -> dict:
-    """当前周期进度，供仪表盘展示。"""
-    ref = ref_date or dt.date.today()
-    cur = cycle_of(account, ref)
-    total = max(1, (cur.end - cur.start).days + 1)
-    elapsed = min(total, max(0, (ref - cur.start).days + 1))
-    return {
-        **cur.to_dict(),
-        "daysTotal": total,
-        "daysElapsed": elapsed,
-        "daysLeft": max(0, (cur.end - ref).days),
-        "percent": round(elapsed / total * 100, 1),
-    }
 
 # ------------------------------------------------------------------
 # 预设周期解析

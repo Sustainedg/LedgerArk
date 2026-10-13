@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import datetime as dt
 
-from ....db.base import new_id
 from ....domain.balances import is_liability_nature
 from ....domain.double_entry import base_minor
 from ....domain.money import from_minor, to_minor

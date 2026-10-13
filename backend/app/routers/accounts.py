@@ -5,9 +5,7 @@ import datetime as dt
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
 
-from ..db.models import Transaction
 from ..core.deps import get_repos, patch_payload
 from ..domain.cycles import cycle_of, next_cycle, previous_cycle
 from ..domain.money import from_minor

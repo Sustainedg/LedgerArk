@@ -64,7 +64,7 @@
 
 ## 两条容易踩的坑
 
-**① `next_date` 的推算必须用 `domain/plans.py::calculate_next_date`**（经 `services/plans.py::schedule_context_of` 注入上下文），
+**① `next_date` 的推算必须用 `domain/plans.py::calculate_next_date`**（调用侧自己装 `ScheduleContext` 传进去；核心层**没有**统一的装配函数 —— 2026-10-13 清掉了一个零调用的 `services.plans.schedule_context_of`），
 不要自己写日期算术 —— 月末 / 跨年 / 闰年的边界都收在那里。
 
 **② 调度器执行时计划可能已被删除或暂停**：扫描到的快照与

@@ -6,8 +6,6 @@
 """
 from __future__ import annotations
 
-import datetime as dt
-
 from fastapi import APIRouter, Depends, Query
 
 from ..core.deps import get_repos, parse_date

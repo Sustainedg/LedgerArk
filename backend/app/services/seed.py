@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import datetime as dt
-from decimal import Decimal
 
 
 from ..domain.catalog import (
@@ -21,7 +20,6 @@ from ..domain.catalog import (
     scoped_id,
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
-from ..domain.money import to_micro
 from ..repositories.repos import Repositories
 
 

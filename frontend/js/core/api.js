@@ -587,13 +587,5 @@ export const API = (() => {
     aiPanelUpdateTimeRange: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/time_range`, body),
     aiPanelRemoveFromPool: (panelId, widgetId) => del(`/api/ai_panel/panels/${panelId}/widget_pool/${widgetId}`),
     aiPanelClearPool: (panelId) => del(`/api/ai_panel/panels/${panelId}/widget_pool`),
-
-    /* ---------- 月末结账 ----------
-     * 结账 = 封存期间（该期间的流水不能再增删改）+ 结转当期损益。
-     * preview 与真正结账走的是后端同一段计算，不会「预览一个数、结账另一个数」。 */
-    closings: () => get('/api/closings'),
-    closingPreview: (params) => get('/api/closings/preview', params),
-    closePeriod: (body) => post('/api/closings', body),
-    reopenPeriod: (period) => del(`/api/closings/${period}`),
   };
 })();

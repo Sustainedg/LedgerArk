@@ -655,25 +655,6 @@ _VALID_INTERVALS = {"monthly", "biweekly", "quarterly", "weekly", "yearly"}
 _VALID_TX_TYPES = {"expense", "income", "transfer"}
 
 
-def schedule_context_of(plan) -> ScheduleContext:
-    """从任意计划对象提取排期上下文。
-
-    分期/折旧和定期交易都用同一个排期引擎，但它们的 ORM 模型不同。
-    本函数把"排期所需的最小信息集"抽出来，让 ``calculate_next_date`` 不碰任何 ORM。
-    """
-    if hasattr(plan, "next_date") and hasattr(plan, "tx_type"):
-        return ScheduleContext(
-            cycle=plan.interval,
-            next_date=plan.next_date,
-            start_date=plan.start_date,
-        )
-    return ScheduleContext(
-        cycle=plan.interval,
-        next_date=_add_periods(plan.start_date, plan.paid_periods + 1, plan.interval),
-        start_date=plan.start_date,
-    )
-
-
 def recurring_schedule(plan, max_preview: int = 12) -> list[dict]:
     """预览未来 max_preview 期的执行日期。
 

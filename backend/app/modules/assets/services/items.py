@@ -12,7 +12,7 @@ import datetime as dt
 import json
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_
 
 from ....db.models import AssetItem, AssetLinkRule, AssetTxLink, Attachment
 from ....domain.money import from_minor, to_minor

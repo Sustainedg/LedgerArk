@@ -32,7 +32,7 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `domain/widget_schema.py` | **`WIDGET_TYPES`**（6 种组件的协议表：`required` / `optional` / `metrics` / `data_sources`）、`valid_widget_types()`、**`validate_widget(widget)`**（返回错误列表，空 = 合法）、`strip_json_fences(raw)`、**`parse_llm_json(raw)`** | AI 与前端之间的**合同**。JSON 容错：LLM 常把 JSON 包在 ```` ```json ```` 围栏里或前后带解释文字，先剥离再解析 |
+| `domain/widget_schema.py` | **`WIDGET_TYPES`**（6 种组件的协议表：`required` / `optional` / `metrics` / `data_sources`）、**`validate_widget(widget)`**（返回错误列表，空 = 合法）、`strip_json_fences(raw)`、**`parse_llm_json(raw)`** | AI 与前端之间的**合同**。JSON 容错：LLM 常把 JSON 包在 ```` ```json ```` 围栏里或前后带解释文字，先剥离再解析 |
 | `domain/prompts.py` | `build_chat_prompt(message, current_widgets, panel_name)`、`_widget_schema_desc()` | 把协议表翻译成提示词。**必须带上 `current_widgets`**：让 LLM 知道面板上已有什么，遇到同类同源的需求**先提示用户而不是重复生成** |
 | `services/intent.py` | **`DataResolver`**（`Protocol`：`resolve_metric` / `resolve_data_source`）、**`resolve_widget_data(resolver, widget)`** | 按 `widgetType` 分派：`kpi_card` ⇒ 填 `metric` 的值；四种图表 / 表格 ⇒ 填 `data_source` 的数据；`text_summary` 自带 `content`，不用取数 |
 | `services/llm.py` | `LLMError`、**`call_llm(messages, provider, model, *, api_key, base_url)`**、`DEFAULT_BASE_URL` / `DEFAULT_MODEL`、**`trust_env_for(base_url)`**（出网要不要走环境代理） | OpenAI 兼容的 `POST {base_url}/chat/completions`。`local` 走同一套协议（Ollama / vLLM 等都兼容） |

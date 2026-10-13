@@ -75,10 +75,6 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
 }
 
 
-def valid_widget_types() -> tuple[str, ...]:
-    return tuple(WIDGET_TYPES.keys())
-
-
 def validate_widget(widget: dict[str, Any]) -> list[str]:
     """校验单个 widget 描述是否符合 schema，返回错误列表（空 = 合法）。"""
     errors: list[str] = []
