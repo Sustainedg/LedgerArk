@@ -269,8 +269,8 @@ class TransactionIn(CamelModel):
     #: 标的**类型**。同样只在新建标的那一次用到（已注册的标的以自己的 kind 为准）。
     instrument_kind: InstrumentKindCode | None = None
     #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
-    #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
-    #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
+    #: 播种实体把科目 id 加域成 ``<base>__<scope>``，卡在 24 会让
+    #: ``exp_food_lunch__l_xxxxxxxxx``（27）这类**合法**分类被 422 拒掉。
     #:
     #: 🚨 **默认值是空串，不是 ``"other"``。** 曾经的 ``default="other"`` 是一个
     #: 历史短码，改造后它**不是任何科目的 id** —— 于是「不选分类」的请求会带着
@@ -432,8 +432,8 @@ class InstallmentIn(CamelModel):
     #: 计息基准，默认按月（年利率 ÷ 期数）。等额本息强制 monthly。
     day_count_basis: DayCountBasis = "monthly"
     #: 分类 = 科目 id（``accounts.id``）。宽度必须跟 ``Account.id`` 一样是 32 ——
-    #: 多用户版把科目 id 加域成 ``<base>__u_<uid>``，卡在 24 会让
-    #: ``exp_food_lunch__u_x``（29）这类**合法**分类被 422 拒掉。
+    #: 播种实体把科目 id 加域成 ``<base>__<scope>``，卡在 24 会让
+    #: ``exp_food_lunch__l_xxxxxxxxx``（27）这类**合法**分类被 422 拒掉。
     #:
     #: 🚨 默认值是**空串**，理由同 ``TransactionIn.category``：写死 ``"other"``
     #: 会让 ``prepare_plan`` 存下一个无效科目 id，而计划记账那一步

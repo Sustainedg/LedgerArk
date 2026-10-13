@@ -903,26 +903,44 @@ class JournalRepository(BaseRepository):
     default_order_desc = False
 
     def clear_lines(self) -> None:
-        """清空当前用户的分录行与凭证头（重建分录前调用）。
+        """清空**当前作用域**的分录行与凭证头（重建分录前调用）。
 
-        删行用 **``user_id`` 或「entry_id 属于我的凭证」** 两个条件的并集，
-        不是只按 ``user_id``：``rebuild_journal`` 曾经漏写行的 ``user_id``
-        （全是 NULL），那种历史行按 ``user_id`` 一条都删不掉，会在表里越叠越多。
-        加上 ``entry_id`` 那条既是对「删我的凭证」这句话的直译，也顺手把
-        老库已经攒下来的 NULL 行一次性回收掉 —— 否则需要一个人工 UPDATE 脚本。
+        🚨 **判据必须是账本，不能是 user_id。** 一个用户可以有多本账本，而
+        ``rebuild_journal`` 是「清空后全量重插」：按 ``user_id`` 删的话，
+        在第二本账本里记一笔流水就会把**第一本账本的全部凭证**删掉再按第二本重插
+        —— 第一本账的余额、试算平衡、结转全部静默归零，而用户只是切换了账本。
+
+        作用域条件**逐字照抄** :meth:`BaseRepository.scope` 的优先级
+        （``ledger_id > user_id``），但必须**分别绑到 ``JournalEntry`` 与
+        ``JournalLine`` 上** —— 拿 ``self.scope()``（绑在 ``JournalEntry`` 上）
+        去 ``delete(JournalLine)`` 会生成跨表的 ``WHERE``，删不到任何行。
+
+        行还有一条兜底：``ledger_id IS NULL`` 且 ``user_id`` 是我的历史行
+        （``ledger_id`` 列是账本化时才加的，老行没有），它们不属于任何一本账本，
+        只能在默认账本重建时顺手回收，否则会越叠越多。
         """
-        if self.user_id:
-            mine = select(JournalEntry.id).where(JournalEntry.user_id == self.user_id)
-            self.session.execute(
-                delete(JournalLine).where(
-                    or_(JournalLine.user_id == self.user_id,
-                        JournalLine.entry_id.in_(mine))
-                )
-            )
-            self.session.execute(delete(JournalEntry).where(JournalEntry.user_id == self.user_id))
+        if self.ledger_id:
+            entry_scope = [JournalEntry.ledger_id == self.ledger_id]
+            line_scope = [JournalLine.ledger_id == self.ledger_id]
+        elif self.user_id:
+            entry_scope = [JournalEntry.user_id == self.user_id]
+            line_scope = [JournalLine.user_id == self.user_id]
         else:
+            entry_scope = line_scope = []
+
+        if not entry_scope:
             self.session.execute(delete(JournalLine))
             self.session.execute(delete(JournalEntry))
+            self.session.flush()
+            return
+
+        mine_entries = select(JournalEntry.id).where(*entry_scope)
+        line_filters = [*line_scope, JournalLine.entry_id.in_(mine_entries)]
+        if self.ledger_id:
+            line_filters.append(and_(JournalLine.ledger_id.is_(None),
+                                     JournalLine.user_id == self.user_id))
+        self.session.execute(delete(JournalLine).where(or_(*line_filters)))
+        self.session.execute(delete(JournalEntry).where(*entry_scope))
         self.session.flush()
 
     def lines_by_account(
@@ -1849,6 +1867,17 @@ class Repositories:
         self.asset_link_rules = AssetLinkRuleRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
+
+    @property
+    def scope_token(self) -> str | None:
+        """播种实体 id 的作用域 token —— 直接借任意一个仓储的同一属性。
+
+        **不要在这里再写一份「账本优先、回退用户」的判断**：判据一旦有两份，
+        ``scoped_id`` 造出来的 id 和 ``scope()`` 过滤用的条件就会分叉，
+        症状是「新增成功了但列表里查不到」（不报错）。唯一出口在
+        ``BaseRepository.scope_token``。
+        """
+        return self.accounts.scope_token
 
 
 __all__ = [

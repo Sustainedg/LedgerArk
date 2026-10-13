@@ -52,12 +52,28 @@ from .seed import (
 # 账户
 # ==================================================================
 def _ensure_parent(repos: Repositories, parent_id: str | None) -> str | None:
-    """校验父科目存在且可以承载子节点，返回清洗后的 id（空一律归一成 ``None``）。"""
+    """校验父科目存在、**属于当前账本**、且可以承载子节点；返回清洗后的 id。
+
+    🚨 **「属于当前账本」这一条不能省。** ``repos.accounts.get()`` 走
+    ``session.get()``（主键直查），**不叠加** ``scope()`` —— 拿别的账本的科目 id
+    当父指针照样能通过「存在」校验。放过去的后果是一个**悬空子节点**：
+    列表接口是返回了它，但视图按根科目渲染树，而它的根不在本账本里 ⇒
+    永远画不出来。用户看到的现象正是「提示新增成功，列表里没有」。
+    早先 ``root_id_for(nature, user_id)`` 又会把兜底父指针算到**另一个账本**的
+    根科目上（id 后缀只带用户），于是每一笔新增都精确地掉进这个坑。
+    """
     if not parent_id:
         return None
     parent = repos.accounts.get(parent_id)
     if parent is None:
         raise RepositoryError(f"父科目不存在：{parent_id}", 400)
+    if repos.ledger_id:
+        if parent.ledger_id and parent.ledger_id != repos.ledger_id:
+            raise RepositoryError(
+                f"父科目「{parent.name}」不属于当前账本，账本之间不能互为父子", 400
+            )
+    elif repos.user_id and parent.user_id and parent.user_id != repos.user_id:
+        raise RepositoryError(f"父科目「{parent.name}」不属于当前用户", 400)
     if parent.is_system:
         raise RepositoryError("不能把科目挂到系统科目下", 400)
     _guard_no_postings(repos, parent)
@@ -147,7 +163,7 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         # 空父指针意味着「新建了一棵游离的新根」，它不在任何汇总之下，
         # 却照样按叶子口径参与净资产 —— 「资产根 = 各资产之和」这条恒等式
         # 因此静默失效（不报错，只是数字对不上）。
-        parent_id = _ensure_parent(repos, root_id_for(nature, repos.user_id))
+        parent_id = _ensure_parent(repos, root_id_for(nature, repos.scope_token))
     account = repos.accounts.create({
         "name": payload["name"],
         "type": account_type,
@@ -283,7 +299,7 @@ def create_wallet(repos: Repositories, payload: dict) -> dict:
     nature = payload.get("nature") or _wallet_nature(account_type)
     # 钱包一律挂在它所属性质的根科目下——「挂到哪棵树」由性质决定，
     # 让用户再选一次父科目等于让他回答一个后端已经知道答案的问题。
-    parent_id = _ensure_parent(repos, root_id_for(nature, repos.user_id))
+    parent_id = _ensure_parent(repos, root_id_for(nature, repos.scope_token))
     meta = dict(payload.get("meta_data") or {})
     meta[WALLET_FLAG] = True
     initials = _initials_of(payload, codes)
@@ -444,13 +460,13 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
             # 科目的性质一起变、父指针落到新树的根上。普通科目在这里会被
             # ``_guard_nature_change`` 拦住（子树换不了性质），钱包不怕 ——
             # 它的子树本来就是自己的币种，整棵一起换不存在混性质的问题。
-            data["parent_id"] = root_id_for(data["nature"], repos.user_id)
+            data["parent_id"] = root_id_for(data["nature"], repos.scope_token)
         else:
             # 改性质 = 换一棵树：顺带把父指针指向新性质的根科目。
             # 少了这一步，「储蓄卡改信用卡」会停在「性质变成 liability、
             # 却仍挂在 root_asset 下」这个自相矛盾的状态上。
             _guard_nature_change(repos, account)
-            data["parent_id"] = root_id_for(data["nature"], repos.user_id) or data.get("parent_id")
+            data["parent_id"] = root_id_for(data["nature"], repos.scope_token) or data.get("parent_id")
     if "parent_id" in data:
         # 移动子树：环检测必须在写之前做，成环后整棵树再也走不到根，
         # 而报错会晚到「某次余额上卷死循环」时才出现。
@@ -963,7 +979,7 @@ def default_category(repos: Repositories, tx_type: str) -> str:
     会让所有没选分类的流水悄悄落到兜底根科目上（不报错，只是不合账）。
 
     🚨 **绝对不要退回 ``acc.id.endswith("_other")`` 那种判据。** 多用户化之后
-    科目 id 是 ``exp_other__u_<uid>`` —— ``_other`` 在，但**不在最后**，
+    科目 id 是 ``exp_other__<scope>`` —— ``_other`` 在，但**不在最后**，
     那句判据在新库里**恒为假**，函数会一路退到「根的第一个子科目」。
     实测（2026-09-30，新建用户）：支出树里返回的是 ``exp_trans``（**交通**），
     于是所有没选分类的流水、对账调整、分期/折旧记账全部静默记到「交通」上。
@@ -977,7 +993,7 @@ def default_category(repos: Repositories, tx_type: str) -> str:
     from ..domain.hierarchy import children_map, leaf_ids
 
     wanted = "income" if tx_type == "income" else "expense"
-    root = scoped_id(ROOT_INCOME if wanted == "income" else ROOT_EXPENSE, repos.user_id)
+    root = scoped_id(ROOT_INCOME if wanted == "income" else ROOT_EXPENSE, repos.scope_token)
 
     accounts = repos.accounts.list()
     children = children_map(accounts)
@@ -1179,7 +1195,7 @@ def _resolve_instrument_account(repos: Repositories, code: str) -> Account:
         "type": "invest",
         "nature": "asset",
         "currency": instrument.code,
-        "parent_id": scoped_id(ROOT_ASSET, repos.user_id),
+        "parent_id": scoped_id(ROOT_ASSET, repos.scope_token),
         "sort": 0,
         "meta_data": {HOLDING_FLAG: True},
         "initial_balance_minor": 0,

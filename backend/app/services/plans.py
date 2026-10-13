@@ -75,16 +75,16 @@ def symbol_of(repos: Repositories, code: str) -> str:
 def system_tag_ids(repos: Repositories, plan, base_tag: str) -> list[str]:
     """计划自身的标签 + 该计划种类对应的系统标签（``t_inst`` / ``t_dep``）。
 
-    🚨 **系统标签的 id 也必须加域。** 库里存的是 ``t_inst__u_<uid>``，拿裸
+    🚨 **系统标签的 id 也必须加域。** 库里存的是 ``t_inst__<scope>``，拿裸
     ``"t_inst"`` 去 ``tags.exists()`` 是**恒假**的 —— 于是「记一期自动补分期标签」
     这段代码永远不会执行，而且不会报错，只是记出来的流水在列表里认不出属于哪个计划。
     同一个坑在对账那边修过（``ADJ_TAG``），这里是漏网的第二处。
 
-    判重同样必须用加域 id：``plan.tags`` 里躺着的就是 ``t_inst__u_<uid>``，
+    判重同样必须用加域 id：``plan.tags`` 里躺着的就是 ``t_inst__<scope>``，
     拿裸 ``"t_inst"`` 去比**恒不相等**，会把标签重复追加。
     """
     tag_ids = [t.id for t in plan.tags]
-    scoped = scoped_id(base_tag, repos.user_id)
+    scoped = scoped_id(base_tag, repos.scope_token)
     if scoped not in tag_ids and repos.tags.exists(scoped):
         tag_ids.append(scoped)
     return tag_ids

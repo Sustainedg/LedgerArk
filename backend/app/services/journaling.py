@@ -47,11 +47,11 @@ def rebuild_journal(repos: Repositories) -> None:
             rate_for=rate_for,
             closed_periods=repos.closings.periods(),
             sell_costs=sell_costs,
-            user_id=repos.user_id,
+            scope=repos.scope_token,
         ),
         sell_costs=sell_costs,
         kind_units=kind_units,
-        user_id=repos.user_id,
+        scope=repos.scope_token,
     )
 
     repos.journal.clear_lines()
@@ -66,12 +66,14 @@ def rebuild_journal(repos: Repositories) -> None:
         for line in item["lines"]:
             repos.session.add(JournalLine(
                 id=new_id("l_"),
-                # 🚨 user_id 必须跟着凭证头一起写。漏了它有两个后果，都不会报错：
-                # ① ``JournalRepository.clear_lines()`` 按 ``user_id`` 删行 ⇒ 永远删不掉，
-                #    每次重建都往表里叠一份历史行（实测一个多用户库 263 行全是 NULL）；
+                # 🚨 user_id / ledger_id 都必须跟着凭证头一起写，漏一个都有后果且不报错：
+                # ① ``JournalRepository.clear_lines()`` 按作用域删行 ⇒ 永远是删不掉
+                #    或删错账本的行（见那里的文档：历史行全是 NULL 时越叠越多；
+                #    按 user_id 删时会误删同一用户的**另一本账本**的凭证）；
                 # ② 按科目读分录的出口（``lines_by_account`` / ``lines_with_account``）
-                #    只按 ``account_id`` 过滤，于是别人的行会被当成本账的行算进余额。
+                #    只按 ``account_id`` 过滤，别人的行会被当成本账的行算进余额。
                 user_id=repos.user_id,
+                ledger_id=repos.ledger_id,
                 entry_id=entry.id,
                 account_id=line["account_id"],
                 direction=line["direction"],

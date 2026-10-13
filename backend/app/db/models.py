@@ -727,8 +727,8 @@ class Transaction(TimestampMixin, Base):
     #: 因此改标的类型 / 改名都不会让流水指向一个用户看不见、也改不动的账户。
     instrument: Mapped[str] = mapped_column(String(24), nullable=False, default="")
     # 🚨 分类列必须与 ``Account.id`` 等宽（32）。「分类 = 账户」之后这里存的就是
-    # 账户主键，而多用户版把主键加域成 ``<base>__u_<uid>``（``exp_food_lunch`` →
-    # 29 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__u_x`
+    # 账户主键，而播种时会把主键加域成 ``<base>__<scope>``（``exp_food_lunch`` →
+    # 27 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__l_xxxxxxxxx`
     # 长 29 > 24，于是「记一笔带分类的支出」被契约层挡下，示例账本自己都走不通。
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     party_id: Mapped[str | None] = mapped_column(
@@ -837,8 +837,8 @@ class Installment(TimestampMixin, Base):
     #: 等额本息强制 monthly —— 它的月供是合同约定固定额，与基准日无关。
     day_count_basis: Mapped[str] = mapped_column(String(8), nullable=False, default="monthly")
     # 🚨 分类列必须与 ``Account.id`` 等宽（32）。「分类 = 账户」之后这里存的就是
-    # 账户主键，而多用户版把主键加域成 ``<base>__u_<uid>``（``exp_food_lunch`` →
-    # 29 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__u_x`
+    # 账户主键，而播种时会把主键加域成 ``<base>__<scope>``（``exp_food_lunch`` →
+    # 27 字符）。停在 24 的后果不是截断而是**直接 422**：`exp_food_lunch__l_xxxxxxxxx`
     # 长 29 > 24，于是「记一笔带分类的支出」被契约层挡下，示例账本自己都走不通。
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -934,7 +934,7 @@ class RecurringPlan(TimestampMixin, Base):
 
     # ── 记账属性 ──
     #: 🚨 与 ``Transaction.category`` / ``Installment.category`` 同列，**必须等宽 32**：
-    #: 「分类 = 账户」之后这里存的是账户主键，多用户版会加域成 ``<base>__u_<uid>``。
+    #: 「分类 = 账户」之后这里存的是账户主键，播种时会加域成 ``<base>__<scope>``。
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True

@@ -3078,3 +3078,61 @@ html.boot-auth #boot{
   padding:2px 4px;background:rgba(0,0,0,.45);color:#fff;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
+
+/* ============================================================
+ * 版本历史页（设置 → 系统设置 → 系统信息 → 「版本历史」）
+ * ------------------------------------------------------------
+ * 一个版本一张可折叠卡片：最新一版默认展开、历史版本折叠着，
+ * 点标题展开（箭头同 `.storage-section` 的做法，展开状态一眼看得出）。
+ *
+ * ⚠️ 颜色一律走本文件 `:root` 里**真实定义过**的变量（--accent-soft / --info-soft…），
+ *    不要写死十六进制：深色主题下写死的浅底会配上浅色文字，整段读不了。
+ *    类型徽标是按**变更类型**着色的，键与后端 `core/changelog.py` 的
+ *    CHANGE_TYPES 同名（feat / improve / fix / perf / refactor / docs）。
+ * ============================================================ */
+.ver-index{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 4px}
+.ver-index .chip{cursor:pointer;font-family:var(--font-num)}
+.ver-index .chip:hover{border-color:var(--accent);color:var(--accent-strong)}
+
+.ver-body{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+.ver{margin:0}
+.ver > summary{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  cursor:pointer;list-style:none;
+}
+.ver > summary::-webkit-details-marker{display:none}
+/* 小箭头随展开状态转 90°，与 `.storage-section` 同一套提示 */
+.ver > summary::before{content:'▸';font-size:11px;color:var(--muted);transition:transform var(--t1)}
+.ver[open] > summary::before{transform:rotate(90deg)}
+.ver[open] > summary{padding-bottom:12px;border-bottom:1px solid var(--border);margin-bottom:12px}
+
+/* 版本号：等宽数字，与日期 / 统计行对齐 */
+.ver-tag{
+  font-family:var(--font-num);font-size:13px;font-weight:700;letter-spacing:.3px;
+  padding:3px 10px;border-radius:8px;
+  background:var(--accent-soft);color:var(--accent-strong);
+}
+.ver-sum-main{display:flex;align-items:center;gap:8px;min-width:0}
+.ver-title{font-weight:700;font-size:15px}
+.ver-sum-sub{margin-left:auto;white-space:nowrap}
+.ver-summary{line-height:1.8;margin-bottom:12px}
+
+.ver-grp + .ver-grp{margin-top:12px}
+.ver-grp-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ver-list{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.ver-list li{line-height:1.75;font-size:13px}
+
+/* 变更类型徽标（键 = 后端 CHANGE_TYPES 的键） */
+.ver-t{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:8px;
+  font-size:11.5px;font-weight:700;white-space:nowrap;
+  background:var(--panel-3);color:var(--text-2);
+}
+.ver-t.feat{background:var(--accent-soft);color:var(--accent-strong)}
+.ver-t.improve{background:var(--info-soft);color:var(--info)}
+.ver-t.fix{background:var(--inc-soft);color:var(--inc)}
+.ver-t.perf{background:var(--warn-soft);color:var(--warn)}
+.ver-t.refactor{background:var(--fx-soft);color:var(--fx)}
+.ver-t.docs{background:var(--panel-3);color:var(--muted)}
+
+

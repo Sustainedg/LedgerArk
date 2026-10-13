@@ -65,7 +65,9 @@ from .services.seed import (
     adopt_holding_accounts,
     adopt_orphan_accounts,
     backfill_trade_instruments,
+    ensure_ledger_skeletons,
     migrate_to_ledgers,
+    repair_cross_ledger_parents,
     retire_orphan_holdings,
     upgrade_accounts_to_wallets,
 )
@@ -97,6 +99,16 @@ def _bootstrap(session) -> None:
     n = migrate_to_ledgers(session)
     if n:
         log.info("多账本迁移 | 已为 %d 个老用户创建默认账本", n)
+
+    # 账本骨架回填：**顺序是硬约束** —— 先补齐骨架（长出根科目），再收编悬空父指针
+    # （它的落点就是刚补出来的根）。反过来跑，悬空科目会因为「本账本还没有根」
+    # 而被卸成游离根，反而更乱。
+    filled = ensure_ledger_skeletons(session)
+    if filled:
+        log.info("账本骨架 | 已为 %d 本缺骨架的账本补齐根科目与分类树", filled)
+    moved = repair_cross_ledger_parents(session)
+    if moved:
+        log.info("账本骨架 | 已把 %d 个父指针指向别的账本的科目收回本账本", moved)
 
 
 def _cleanup_duplicate_settings() -> None:

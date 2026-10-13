@@ -49,9 +49,9 @@ def retire_legacy_accounts(repos: Repositories) -> int:
 def _ensure_system_accounts(repos: Repositories) -> None:
     """补齐系统科目（汇兑损益 / 期初权益 / 结转损益）。"""
     base = repos.settings.get_singleton().base_currency
-    uid = repos.user_id
+    scope = repos.scope_token
     for item in SYSTEM_ACCOUNTS:
-        aid = scoped_id(item["id"], uid)
+        aid = scoped_id(item["id"], scope)
         if repos.accounts.exists(aid):
             continue
         repos.accounts.create({
@@ -102,10 +102,10 @@ def seed_root_accounts(repos: Repositories) -> None:
     分类树（收入/支出叶子科目）由个人模块负责播种。
     """
     base = repos.settings.get_singleton().base_currency
-    uid = repos.user_id
+    scope = repos.scope_token
 
     for item in ROOT_ACCOUNTS:
-        aid = scoped_id(item["id"], uid)
+        aid = scoped_id(item["id"], scope)
         if repos.accounts.exists(aid):
             continue
         repos.accounts.create({
@@ -125,7 +125,7 @@ def seed_root_accounts(repos: Repositories) -> None:
 
     #: 回填根科目标记（老库里的根先于 meta_data.root 存在）
     for item in ROOT_ACCOUNTS:
-        aid = scoped_id(item["id"], uid)
+        aid = scoped_id(item["id"], scope)
         row = repos.accounts.get(aid)
         if row is not None and not (row.meta_data or {}).get("root"):
             row.meta_data = {**(row.meta_data or {}), "root": True}
@@ -146,7 +146,7 @@ def adopt_holding_accounts(repos: Repositories) -> int:
         meta[HOLDING_FLAG] = True
         acc.meta_data = meta
         if not acc.parent_id:
-            acc.parent_id = scoped_id(ROOT_ASSET, repos.user_id)
+            acc.parent_id = scoped_id(ROOT_ASSET, repos.scope_token)
         touched += 1
     if touched:
         repos.session.flush()
@@ -165,8 +165,8 @@ def adopt_orphan_accounts(repos: Repositories) -> int:
     ``nature`` 不在五大要素里的科目（如系统科目专用的 ``fx``）没有对应的树，
     原样放过。
     """
-    root_ids = {scoped_id(item["id"], repos.user_id) for item in ROOT_ACCOUNTS}
-    root_of = {item["nature"]: scoped_id(item["id"], repos.user_id) for item in ROOT_ACCOUNTS}
+    root_ids = {scoped_id(item["id"], repos.scope_token) for item in ROOT_ACCOUNTS}
+    root_of = {item["nature"]: scoped_id(item["id"], repos.scope_token) for item in ROOT_ACCOUNTS}
     moved = 0
     for acc in repos.accounts.list():
         if acc.is_system or acc.parent_id or acc.id in root_ids:
@@ -234,7 +234,7 @@ def upgrade_accounts_to_wallets(repos: Repositories) -> int:
             "currency": acc.currency,
             "group_id": acc.group_id,
             # 挂回它原来所在的那一节下面：母账户只是替身，不改它在这棵树里的位置
-            "parent_id": acc.parent_id or root_id_for(acc.nature, repos.user_id),
+            "parent_id": acc.parent_id or root_id_for(acc.nature, repos.scope_token),
             "sort": int(acc.sort or 0),
             "meta_data": {WALLET_FLAG: True},
             "initial_balance_minor": 0,
@@ -419,6 +419,89 @@ def _ledger_backfill_tables() -> list:
         and any(fk.column.table.name == "users"
                 for fk in t.columns["user_id"].foreign_keys)
     ]
+
+
+def _has_root_accounts(repos: Repositories) -> bool:
+    """这本账本有没有根科目（``meta_data.root`` 标记，判据与前端 ``rootIdOfNature`` 同源）。"""
+    return any((a.meta_data or {}).get("root") for a in repos.accounts.list())
+
+
+def ensure_ledger_skeletons(session) -> int:
+    """给「一个根科目都没有」的账本补上完整骨架，返回补了几本（幂等）。
+
+    账本创建那条路（``routers.ledgers.create_ledger``）本来就调
+    ``seed_reference_data`` + ``seed_personal_reference_data``，但在
+    「id 后缀只带 user_id」的年代，**第二本账本播种时每个 id 都判定为已存在**
+    （其实属于第一本账本）⇒ 整棵树被静默跳过 ⇒ 那本账本连五个根科目、
+    系统科目、分类树、默认分组标签对象全都没有。用户看到的现象是
+    「新建账本 → 新增收支分类提示成功，却看不到」。
+
+    修好作用域基准之后，**已经落在库里的空账本不会自己长出骨架** —— 这个补丁
+    补的就是它们。
+
+    🚨 判据取「有没有根科目」而不是「有没有科目」：后者会把「有子科目但根被删了」
+    的账本漏掉；也不能取「有没有任何科目就跳过」—— 那正是「日常」这种账本的
+    状态（用户在第一本账本的空壳里建了两个分类，父指针还指向**别的账本**的根）。
+    有根科目就说明这本账本的骨架已经种过（哪怕后缀是老的 ``__u_<uid>``），
+    此时**绝不能**再种一遍：会得到两套并存的根科目，比缺根科目更难收拾。
+    """
+    from sqlalchemy import select
+
+    from ..db.models import Ledger
+    from .journaling import rebuild_journal
+
+    from ..modules.personal.services.seed import seed_personal_reference_data
+
+    ledgers = list(session.execute(select(Ledger)).scalars().all())
+    filled = 0
+    for ledger in ledgers:
+        repos = Repositories(session, user_id=ledger.owner_user_id, ledger_id=ledger.id)
+        if _has_root_accounts(repos):
+            continue
+        seed_reference_data(repos)          # 标的类型 / 系统科目 / 五个根科目
+        seed_personal_reference_data(repos)  # 分类树 / 默认币种分组标签对象
+        rebuild_journal(repos)
+        filled += 1
+    if filled:
+        session.flush()
+    return filled
+
+
+def repair_cross_ledger_parents(session) -> int:
+    """把「父指针指向别的账本」的悬空科目收回本账本对应的根科目下（幂等）。
+
+    这些悬空节点是「id 后缀只带 user_id」年代的产物：在第二本账本里新增分类时，
+    父指针的兜底值 ``root_id_for(nature, user_id)`` 算出来的是**第一本账本**的
+    根科目 id，而当时的存在性校验（``session.get()``，不认账本）放过了它。
+    于是那个新科目在自己的账本里是个**孤儿** —— 不在任何一棵树下，
+    既不参与汇总也画不出树来，而列表接口其实是返回它的（所以「看不到但确实建了」）。
+
+    只改 ``parent_id``，不碰 nature / 余额 / 分录，因此幂等且无损。
+    父指针本来就指向本账本、或性质不在五大要素里（如系统科目的 ``fx``，
+    它连自己的树都没有）的，原样放过。
+    """
+    from sqlalchemy import select
+
+    from ..db.models import Ledger
+
+    moved = 0
+    for ledger in session.execute(select(Ledger)).scalars().all():
+        repos = Repositories(session, user_id=ledger.owner_user_id, ledger_id=ledger.id)
+        accounts = repos.accounts.list()
+        if not accounts:
+            continue
+        own = {a.id for a in accounts}
+        root_of = {item["nature"]: scoped_id(item["id"], repos.scope_token)
+                   for item in ROOT_ACCOUNTS}
+        for acc in accounts:
+            if not acc.parent_id or acc.parent_id in own:
+                continue
+            target = root_of.get(acc.nature)
+            acc.parent_id = target if target in own else None
+            moved += 1
+    if moved:
+        session.flush()
+    return moved
 
 
 def migrate_to_ledgers(session) -> int:

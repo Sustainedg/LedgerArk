@@ -228,15 +228,16 @@ _bootstrap()
 
 
 
-# 多用户版把科目 / 对象 / 标签 / 币种的 id 全加上了 `__u_<uid>` 后缀
-# （`domain.catalog.scoped_id`），而下面两千多行断言写的都是**无后缀的短 id**
+# 播种出来的科目 / 对象 / 标签 / 分组 id 都带**作用域后缀**（`domain.catalog.scoped_id`）：
+# 账本内数据是 `__l_<账本id 短串>`，而「这个库还没有账本」的过渡态是 `__u_<uid>`
+# （老库的历史后缀，逐字保留）。下面两千多行断言写的都是**无后缀的短 id**
 # （`a_cmb` / `p_company` / `exp_food_lunch` …）。这里做一次**成对**的转换，
 # 让脚本主体一行都不用改：
 #
 #   出站（短 -> scoped）：请求体里的字符串按**整串精确**查表替换；
 #     URL 里的按**词边界**正则替换 —— `a_cmb` 是 `a_cmbcc` 的前缀，
-#     裸 `str.replace` 会把后者改成 `a_cmb__u_xcc`。
-#   入站（scoped -> 短）：响应里形如 `^xxx__u_yyy$` 的整串去掉后缀，
+#     裸 `str.replace` 会把后者改成 `a_cmb__l_xcc`。
+#   入站（scoped -> 短）：响应里形如 `^xxx__l_yyy$` / `^xxx__u_yyy$` 的整串去掉后缀，
 #     于是 `next(a for a in state["accounts"] if a["id"] == "a_cmb")` 照旧成立。
 #
 # 这层改造同时去掉了一个致命假设：以前 52 处精确匹配短 id，意味着脚本
@@ -245,7 +246,8 @@ _bootstrap()
 UID = ""
 TOKEN = ""
 _SHORT: dict[str, str] = {}          # 短 id -> scoped id
-_SCOPED = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)__u_[0-9a-z]+$")
+#: 两种作用域 token 都要认：`l_` = 账本（新库的常态），`u_` = 用户（老库 / 过渡态）。
+_SCOPED = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)__[lu]_[0-9a-z]+$")
 
 
 def _harvest(obj) -> None:
@@ -264,7 +266,7 @@ def _harvest(obj) -> None:
 
 
 def _unscope(obj):
-    """入站：`a_cmb__u_abc` -> `a_cmb`。只动形如 scoped id 的整串。
+    """入站：`a_cmb__l_abc` -> `a_cmb`。只动形如 scoped id 的整串。
 
     **dict 的 key 也要处理** —— `/api/state` 里的 `cycles` 就是
     `{账户id: 账单周期}` 这种「拿 id 当键」的形状，只改值会漏掉它。
@@ -1867,7 +1869,7 @@ _, paid = call("POST", f"/api/installments/{inst_id}/pay", {"period": 1}, expect
 check("记一期生成流水", paid["transaction"]["type"] == "expense")
 check("记一期后已还期数 +1", paid["installment"]["paidPeriods"] == 1)
 check("流水关联到期数", paid["transaction"]["periodIndex"] == 1)
-# 系统标签的 id 也要加域（库里是 `t_inst__u_<uid>`）。这条断言锁的是
+# 系统标签的 id 也要加域（库里是 `t_inst__<scope>`）。这条断言锁的是
 # 「拿裸 `t_inst` 去 tags.exists() ⇒ 恒假 ⇒ 自动补标签的分支永不执行」那个 bug：
 # 它不会报错，只是记出来的流水认不出属于哪个计划。
 check("记一期自动补「分期」标签", paid["transaction"]["tagIds"] == ["t_inst"],

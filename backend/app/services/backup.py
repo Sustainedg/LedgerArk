@@ -624,6 +624,7 @@ def _load_journal_snapshot(repos: Repositories, journal_rows: list[dict]) -> Non
             repos.session.add(JournalLine(
                 id=new_id("l_"),
                 user_id=repos.user_id,
+                ledger_id=repos.ledger_id,
                 entry_id=new_entry_id,
                 account_id=row.get("accountId"),
                 direction=row.get("direction") or "debit",

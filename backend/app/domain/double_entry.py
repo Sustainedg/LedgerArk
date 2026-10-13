@@ -338,7 +338,7 @@ def _opening_entries(
     accounts: Sequence,
     base_currency: str,
     rate_for: Callable[[str, dt.date | None], int],
-    user_id: str | None = None,
+    scope: str | None = None,
 ) -> list[dict]:
     """为每个期初余额非 0 的**叶子资金账户**生成一张「期初建账」凭证。
 
@@ -380,7 +380,7 @@ def _opening_entries(
             "description": f"期初建账 · {acc.name}",
             "lines": [
                 line(acc.id, acc_dir, acc.currency, opening, signed_base, rate),
-                line(scoped_id(GL_EQUITY, user_id), opp_dir, base_currency,
+                line(scoped_id(GL_EQUITY, scope), opp_dir, base_currency,
                      abs(signed_base), -signed_base, 1_000_000),
             ],
         })
@@ -396,7 +396,7 @@ def build_journal(
     closing_entries: Sequence[dict] | None = None,
     sell_costs: Mapping[str, int] | None = None,
     kind_units: Mapping[str, str] | None = None,
-    user_id: str | None = None,
+    scope: str | None = None,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -413,6 +413,11 @@ def build_journal(
         「按本次卖出价结转」，即 Phase 1 的旧口径 —— 损益恒为 0，只为兼容旧调用方。
     :param kind_units: ``标的类型代码 -> 数量单位``（股 / 份 / 张 / 手…），
         只有自动摘要用得到（数字要跟着单位才读得懂）。同样由调用方注入。
+    :param scope: 系统科目 id 的**作用域 token**（``l_<账本id 短串>``，
+        账本化之前的库是 ``u_<uid>``）。由调用方从 ``Repositories.scope_token``
+        取，本模块不自己推断 —— 凭证必须落在**当前账本**的 ``gl_equity`` /
+        ``gl_fx`` 上，落到另一本账本的科目上会让试算平衡对不上且不报错。
+        不传等于无认证场景（id 不加域）。
     :return: 每项 ``{"source_type", "source_id", "date", "description", "lines": [...]}``；
              每行 ``{"account_id", "direction", "currency", "amount_minor",
                      "base_amount_minor"(有符号), "rate_micro", "category"}``。
@@ -427,13 +432,13 @@ def build_journal(
 
     ordered = sorted(transactions, key=lambda t: (t.date, t.id))
     # 期初建账必须排在流水之前：日期是哨兵值，任何「截至某日」的查询都不会漏掉它
-    entries: list[dict] = _opening_entries(accounts, base_currency, rate_for, user_id)
+    entries: list[dict] = _opening_entries(accounts, base_currency, rate_for, scope)
 
     # 已实现投资损益的承接科目（收入树叶子「理财收益」）。种子树里本来就有；
     # 万一账本里被删干净了，退回收入根科目 —— 宁可挂在根上，也不能少一条腿。
-    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, user_id)
-    fb_income = scoped_id(FALLBACK_INCOME, user_id)
-    fb_expense = scoped_id(FALLBACK_EXPENSE, user_id)
+    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, scope)
+    fb_income = scoped_id(FALLBACK_INCOME, scope)
+    fb_expense = scoped_id(FALLBACK_EXPENSE, scope)
     invest_account = (
         invest_pnl if invest_pnl in account_map else fb_income
     )
@@ -506,7 +511,7 @@ def build_journal(
             if gain != 0:
                 # 损失借记、收益贷记
                 fx_dir = DEBIT if gain < 0 else CREDIT
-                add_line(scoped_id(GL_FX, user_id), fx_dir, base_currency, abs(gain),
+                add_line(scoped_id(GL_FX, scope), fx_dir, base_currency, abs(gain),
                          _signed(abs(gain), fx_dir), 1_000_000, None)
 
         elif tx_type == "buy":

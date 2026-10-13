@@ -88,6 +88,7 @@ const loadAssetDetail = lazy('./views/asset-detail.js');
 const loadAssets = lazy('./views/assets.js');
 const loadAssetAdmin = lazy('./views/assets-admin.js');
 const loadAiPanel = lazy('./views/ai_panel/index.js');
+const loadChangelog = lazy('./views/changelog.js');
 const loadInvestment = lazy('./views/investment/index.js');
 const loadRecon = lazy('./views/recon.js');
 const loadClouddrive = lazy('./views/clouddrive.js');
@@ -378,6 +379,14 @@ export const VIEW_RENDERERS = {
     fallback: 'accounts',
     load: async () => setACCOUNT_OV(await API.accountOverview(ACCOUNT_CTX.accountId)),
     render: async (v) => (await loadAccount()).renderAccountDetail(v),
+  },
+  /* 版本历史：只读说明页，无参数、无守卫。入口只有一处 ——
+     设置 → 系统设置 → 「系统信息」卡片上的按钮（另有收藏 / 直接粘地址）。
+     取到的那份载荷缓存在模块内（见 views/changelog.js），所以「进来看一眼又出去、
+     再进来」不会重复打接口。 */
+  changelog: {
+    load: async () => (await loadChangelog()).loadChangelog(),
+    render: async (v) => (await loadChangelog()).renderChangelog(v),
   },
   installments: {
     guard: () => moduleEnabled('installment'),

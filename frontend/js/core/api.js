@@ -117,6 +117,10 @@ export const API = (() => {
     /* ---------- 元信息 ---------- */
     health: () => get('/api/health'),
     meta: () => get('/api/meta'),
+    /* 版本历史（设置 → 系统设置 → 系统信息 → 「版本历史」按钮那一页）。
+       数据源是后端 core/changelog.py，与版本号同处一个目录 —— 前端**不存副本**，
+       否则「当前版本」与「最新一条记录」会各自漂移（见该模块开头说明）。 */
+    versionHistory: () => get('/api/meta/version-history'),
     /* 数据库设定总览：当前后端 / 待生效驱动 / 可切换项（设置页「数据库」标签） */
     dbInfo: () => get('/api/db/info'),
     /* 切换驱动只写 config.yaml，重启后才生效；不换当前进程的库 */

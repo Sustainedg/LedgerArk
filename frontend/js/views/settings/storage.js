@@ -140,6 +140,12 @@ export function mountSetStorage(body) {
      否则两处会各自漂移（改了一处、界面还显示旧的，而且不报错）。 */
   const sys = info.system || {};
 
+  /* 「系统信息」卡片右上角的「版本历史」是**真链接**（`<a href="#/changelog">`）
+     而不是按钮 + 事件：可中键开新标签、可右键复制地址，与侧栏菜单项同一套做法。
+     目标是独立视图（`catalog.js` 的 VIEWS + `views/changelog.js`）而不是本页的
+     一个折叠块 —— 一版的变更条目几十条，挤在这个设置面板里要一层套一层地滚；
+     而且从那里返回要回的是**系统设置这一个标签**，独立页面的返回语义才明确。 */
+
   /* 通知设置：数据来自 /api/state 快照里的 settings 段（`DB.settings`），
      与待办模块共用同一份真相 —— 不要另开接口，否则会出现「设置页显示已开、
      提醒却不来」这种两处漂移。 */
@@ -170,7 +176,11 @@ export function mountSetStorage(body) {
       </div>` : ''}
 
     <div class="card" style="margin-bottom:14px">
-      <div class="card-h"><h3>系统信息</h3><span class="muted small">当前版本</span></div>
+      <div class="card-h">
+        <h3>系统信息</h3>
+        <span class="muted small">当前版本</span>
+        <a class="btn sm ml" href="#/changelog" title="看看每一版改了什么">版本历史</a>
+      </div>
       <div class="sheet">
         ${sheetRow('版本', `<strong style="font-size:15px">${escapeHtml(sys.label || 'V—')}</strong>`)}
         ${sheetRow('后端框架', `FastAPI ${escapeHtml(sys.api || '—')}`)}

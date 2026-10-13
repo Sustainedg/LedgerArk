@@ -116,7 +116,7 @@ def schedule(
     rate_for: Callable[[str, dt.date | None], int],
     closed_periods: Iterable[str] = (),
     sell_costs: Mapping[str, int] | None = None,
-    user_id: str | None = None,
+    scope: str | None = None,
 ) -> list[dict]:
     """按月生成结转计划：每期的损益发生额 + 本次实际结转额。
 
@@ -126,8 +126,10 @@ def schedule(
     :param sell_costs: 交易 id -> 该笔卖出的结转成本（本位币最小单位），
         由 ``domain/cost_basis`` 算出后注入。它的差额就是**已实现投资损益**，
         必须参与结转 —— 少了它，``inc_invest`` 在结账后会永久挂着余额。
-    :param user_id: 当前用户 id。**兜底科目必须先按它加域**（见下方说明），
-        不传就等于单用户老库的口径（id 不加域）。
+    :param scope: 系统科目 id 的**作用域 token**（``l_<账本id 短串>``；
+        账本化之前的库是 ``u_<uid>``）。**兜底科目必须先按它加域**（见下方说明），
+        不传就等于无认证场景（id 不加域）。由调用方从 ``Repositories.scope_token``
+        取，本模块不自己推断。
     :return: 按期间升序，每项::
 
         {
@@ -150,14 +152,14 @@ def schedule(
     account_map = {a.id: a for a in accounts}
 
     # 🚨 兜底科目**必须先加域再比对**，否则多用户库上必然结账失败（不是数字错，是 500）。
-    # 库里账户 id 一律是 ``<base>__u_<uid>``，拿未加域的裸常量 ``"inc_invest"`` 去
+    # 库里账户 id 一律是 ``<base>__<scope>``，拿未加域的裸常量 ``"inc_invest"`` 去
     # ``account_map`` 里找**永远不命中** ⇒ 退回 ``"root_income"``，那也是库里不存在的
     # 裸 id ⇒ 结转凭证挂在空科目上 ⇒ ``journal_lines.account_id`` 外键报错。
     # 这段判据与 ``double_entry.build_journal`` 逐字一致，两边分叉的表现是
     # 「结账后损益科目不归零」或「结账直接 500」，都不会自己报出口径问题。
-    fb_income = scoped_id(FALLBACK_INCOME, user_id)
-    fb_expense = scoped_id(FALLBACK_EXPENSE, user_id)
-    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, user_id)
+    fb_income = scoped_id(FALLBACK_INCOME, scope)
+    fb_expense = scoped_id(FALLBACK_EXPENSE, scope)
+    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, scope)
     # 已实现投资损益的承接科目（与 double_entry 同一判据：科目被删则退回收入根）
     invest_account = invest_pnl if invest_pnl in account_map else fb_income
 
@@ -298,7 +300,7 @@ def entries_from_schedule(
     schedule_rows: Sequence[Mapping],
     *,
     base_currency: str,
-    user_id: str | None = None,
+    scope: str | None = None,
 ) -> list[dict]:
     """把结转计划变成凭证（``source_type="closing"``）。
 
@@ -353,7 +355,7 @@ def entries_from_schedule(
             # gl_fx 原来的符号是「收益贷记」，结转必须反过来：收益时借记
             direction = DEBIT if fx > 0 else CREDIT
             amount = abs(fx)
-            lines.append(line(scoped_id(GL_FX, user_id), direction, base_currency, amount,
+            lines.append(line(scoped_id(GL_FX, scope), direction, base_currency, amount,
                               amount if fx > 0 else -amount, BASE_RATE_MICRO))
             swung += fx
 
@@ -362,7 +364,7 @@ def entries_from_schedule(
         equity_signed = -swung
         if equity_signed:
             direction = DEBIT if equity_signed > 0 else CREDIT
-            lines.append(line(scoped_id(GL_CLOSING, user_id), direction, base_currency,
+            lines.append(line(scoped_id(GL_CLOSING, scope), direction, base_currency,
                               abs(equity_signed), equity_signed, BASE_RATE_MICRO))
 
         out.append({
@@ -383,14 +385,14 @@ def closing_entries(
     rate_for: Callable[[str, dt.date | None], int],
     closed_periods: Iterable[str] = (),
     sell_costs: Mapping[str, int] | None = None,
-    user_id: str | None = None,
+    scope: str | None = None,
 ) -> list[dict]:
     """:func:`schedule` + :func:`entries_from_schedule` 的便捷组合。"""
     return entries_from_schedule(
         schedule(accounts, transactions,
                  base_currency=base_currency, rate_for=rate_for,
                  closed_periods=closed_periods, sell_costs=sell_costs,
-                 user_id=user_id),
+                 scope=scope),
         base_currency=base_currency,
-        user_id=user_id,
+        scope=scope,
     )

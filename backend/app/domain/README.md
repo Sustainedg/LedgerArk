@@ -72,16 +72,27 @@
 > 前者管「转账能不能转到它」（购置资产要放行非资金资产），后者管「它算不算一个独立的钱袋子」
 > （侧栏计数、投资现金）。**写新代码前先确认自己要的是哪个口径。**
 
-### per-user ID 隔离（`catalog.scoped_id`）
+### 播种实体的 ID 作用域（`catalog.scoped_id`）
 
 | 符号 | 作用 | 谁在用 |
 | --- | --- | --- |
-| `catalog.scoped_id(base_id, user_id)` | 给基础 ID 加用户后缀（`f"{base_id}__{user_id}"`）实现 per-user 隔离；**`user_id is None` 时原样返回**（向后兼容无认证场景） | `closing.py`（结转分录的各系统科目）、`double_entry.py`（期初权益 / 投资损益 / 汇兑分录）、`catalog.py` 自身 |
+| `catalog.scoped_id(base_id, scope)` | 给基础 ID 拼上作用域 token（`f"{base_id}__{scope}"`）；**`scope is None` 时原样返回**（向后兼容无认证场景） | `closing.py`（结转分录的各系统科目）、`double_entry.py`（期初权益 / 投资损益 / 汇兑分录）、`catalog.py` 自身 |
+| `catalog.ledger_scope_token(ledger_id)` | 账本 id → token（`led_xwzlyvtl7` → `l_wgd48enx9`）。剥掉 `led_` 前缀是为了守住 32 字符列宽（见 `SCOPED_ID_COLUMN_WIDTH`） | `repositories.base.BaseRepository.scope_token`（唯一取 token 的出口） |
+| `catalog.user_scope_token(user_id)` | 用户 id → token（`u_95bmppnx7` 原样，与账本化之前的老 id 逐字一致） | 同上，只在「这个库还没有账本」的过渡态用 |
+| `catalog.root_id_for(nature, scope)` | 「性质 → 根科目」的唯一映射，内部调 `scoped_id` | `services/ledger.py` 新建科目 / 改性质 / 收编游离账户、`services/seed.py` |
 
-> 这是**系统科目能按用户各存一份**的底层机制：`ROOT_*` / `GL_*` / `FALLBACK_*` 都是常量 id，
-> 落到库里必须经它加后缀。⚠️ **凡是在分录 / 结转里写系统科目 id，都必须走 `scoped_id`** ——
-> 漏一层会让不同用户的系统科目串到同一行，是那种「不报错、只是余额慢慢不对」的坑。
-> 同族的 `root_id_for(nature, user_id)` 已经内部调它。
+> 这是**系统科目 / 科目树 / 分类树 / 默认分组标签对象能按账本各存一份**的底层机制：
+> `ROOT_*` / `GL_*` / `FALLBACK_*` 都是常量 id，落到库里必须经它加后缀。
+> ⚠️ **凡是在分录 / 结转里写系统科目 id，都必须走 `scoped_id`** ——
+> 漏一层会让不同账本（或不同用户）的系统科目串到同一行，是那种「不报错、
+> 只是余额慢慢不对」的坑。同族的 `root_id_for(nature, scope)` 已经内部调它。
+>
+> 🚨 **作用域基准是账本，不是用户**（2026-10-14 修）。按 `user_id` 加域的年代，
+> 第二本账本播种时**每个 id 都判定为已存在**（其实属于第一本账本）⇒ 整棵骨架被
+> 静默跳过 ⇒ 新账本连五个根科目都没有，表现为「新增分类提示成功却看不到」。
+> 取 token 一律走 `Repositories.scope_token`（= `BaseRepository.scope_token`），
+> 它与 `scope()` 的隔离优先级（`ledger_id > user_id`）**逐字一致**；
+> 两处一旦分叉，造出来的 id 和查出来的条件就会错开。
 
 **结构图 / 资产构成取数口径**：`worth_leaves(accounts, *, include_holdings=False)`
 把「未归档、非系统、资产/负债类、叶子、非持仓科目」五条过滤收在一处

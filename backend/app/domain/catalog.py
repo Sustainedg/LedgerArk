@@ -101,17 +101,61 @@ NATURE_PREFIX: dict[str, str] = {
 }
 
 
-def scoped_id(base_id: str, user_id: str | None) -> str:
-    """将基础 ID 加上用户后缀，实现 per-user 隔离。
+#: 账本主键前缀（与 ``db.base.StrId("led_")`` 一致）。
+LEDGER_ID_PREFIX = "led_"
 
-    ``user_id`` 为 None 时返回原 ID（向后兼容无认证场景）。
+#: **播种实体 id 的字符预算**。``Account.id`` / ``Account.parent_id`` /
+#: ``Transaction.category`` / ``JournalLine.account_id`` 这些列宽一律 32
+#: （SQLite 不校验、PostgreSQL 校验），而最长的种子基础 id 是
+#: ``a_intangible_contra``（19 字符）。⇒ 作用域 token 一超过 11 字符，
+#: ``19 + 2 + len(token)`` 就顶破 32，**只在 PostgreSQL 上**变成
+#: ``value too long for type character varying(32)``（新建用户当场失败）。
+#: 实测：``l_wgd48enx9``（11）→ 32 正好贴住上限；``led_wgd48enx9``（13）
+#: → 34 直接超宽。改 token 形式前先算这笔账。
+SCOPED_ID_COLUMN_WIDTH = 32
+LONGEST_SEED_BASE_ID = 19
+
+
+def ledger_scope_token(ledger_id: str) -> str:
+    """账本 id → 播种实体 id 的作用域 token（``led_xwzlyvtl7`` → ``l_wgd48enx9``）。
+
+    剥掉 ``led_`` 前缀（4 字符）而不是整段照抄，是为了守住
+    :data:`SCOPED_ID_COLUMN_WIDTH`；留下 ``l_`` 标记是为了「这是账本作用域」
+    一眼可辨 —— 老库的历史后缀是 ``__u_<uid>``，两者不会混淆。
     """
-    if user_id is None:
+    body = (ledger_id[len(LEDGER_ID_PREFIX):]
+            if ledger_id.startswith(LEDGER_ID_PREFIX) else ledger_id)
+    return f"l_{body}"
+
+
+def user_scope_token(user_id: str) -> str:
+    """用户 id → 作用域 token（``u_95bmppnx7`` 原样）。
+
+    只在「这个库还没有账本」的过渡态用到：``User.default_ledger_id`` 为 NULL 时
+    ``BaseRepository.scope()`` 也回退到 ``user_id``，两边必须同源。归一化之后
+    与迁移前的老 id **逐字一致**（老 id 就是 ``<base>__u_<uid>``）。
+    """
+    body = user_id[len("u_"):] if user_id.startswith("u_") else user_id
+    return f"u_{body}"
+
+
+def scoped_id(base_id: str, scope: str | None) -> str:
+    """把基础 id 拼上「作用域 token」后缀，实现 per-账本（回退 per-用户）隔离。
+
+    ``scope`` 由 :func:`ledger_scope_token` / :func:`user_scope_token` 生成，
+    **账本优先**。科目树 / 收支分类 / 系统科目 / 默认分组标签对象都是**账本内**
+    的数据，两本账本必须各持一份：早先按 ``user_id`` 加域时，第二本账本播种
+    每个 id 都「已存在」（其实属于第一本）而整棵骨架被静默跳过 ——
+    表现为「新建分类提示成功，列表里却没有」。
+
+    ``scope`` 为 ``None`` 时返回原 id（兼容无认证场景）。
+    """
+    if scope is None:
         return base_id
-    return f"{base_id}__{user_id}"
+    return f"{base_id}__{scope}"
 
 
-def root_id_for(nature: str | None, user_id: str | None = None) -> str | None:
+def root_id_for(nature: str | None, scope: str | None = None) -> str | None:
     """该性质的根科目 id；未知性质（如系统科目专用的 ``fx``）返回 ``None``。
 
     「性质 → 树」的映射只此一处（数据源是 :data:`ROOT_ACCOUNTS`），
@@ -119,7 +163,7 @@ def root_id_for(nature: str | None, user_id: str | None = None) -> str | None:
     """
     for item in ROOT_ACCOUNTS:
         if item["nature"] == nature:
-            return scoped_id(item["id"], user_id)
+            return scoped_id(item["id"], scope)
     return None
 
 #: 系统科目（复式记账的分录专属科目），随启动自动补齐。

@@ -670,7 +670,8 @@ async def run(args) -> None:
         funding = [a for a in _accs if a.get("nature") in ("asset", "liability")]
         acc_id = (funding[0]["id"] if funding else (_accs or [{}])[0].get("id", ""))
 
-        # ⚠️ 多用户之后账户 / 分类 id 都带上了 `__u_<user>` 后缀，硬编码 `a_cmb` /
+        # ⚠️ 播种出来的账户 / 分类 id 都带**作用域后缀**（账本化之后是 `__l_<账本id 短串>`，
+        # 老库的过渡态是 `__u_<uid>`），硬编码 `a_cmb` /
         # `exp_other` 只会换来 404 / 400，靠这笔造数的几条断言就跟着一起红 ——
         # 看上去像功能坏了，其实是测试数据过期。
         # 另外「招行储蓄卡」在示例账本里是**钱包（父科目）**，直接记账会被后端拒

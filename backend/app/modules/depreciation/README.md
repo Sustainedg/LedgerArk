@@ -61,7 +61,7 @@
 
 与分期同源，都是多用户化（`scoped_id` 加后缀）的漏网之鱼：
 
-**① 系统标签 `t_dep` 的 id 必须加域**（库里是 `t_dep__u_<uid>`），
+**① 系统标签 `t_dep` 的 id 必须加域**（库里是 `t_dep__<scope>`），
 否则「计提一期自动补『折旧』标签」永远不执行。出口：
 `services/plans.py::system_tag_ids(repos, plan, "t_dep")`。
 

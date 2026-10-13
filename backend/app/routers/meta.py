@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query
 
+from ..core.changelog import changelog
 from ..core.modules_runtime import module_runtime
 from ..db.engine import db
 from ..core.deps import get_repos
@@ -119,6 +120,19 @@ def health() -> dict:
         "status": "ok" if info.get("ok") else "degraded",
         **info,
     }
+
+
+@router.get("/meta/version-history", summary="版本历史（设置页「系统信息 → 版本历史」）")
+def version_history() -> dict:
+    """逐版本的变更记录，由新到旧。
+
+    数据源是 ``core/changelog.py`` 的静态表 —— **与版本号同处一个目录**，
+    这样「当前版本」与「最新一条记录」不会各自漂移（详见该模块开头的说明）。
+
+    ⚠️ 刻意**不**做「从 git 历史自动生成」：部署环境可能没有 ``.git``，
+    而提交信息写的是给贡献者看的工程黑话，这一页的读者是用户。
+    """
+    return changelog()
 
 
 @router.get("/meta/cycle-preview", summary="账单周期预览（用于账户表单即时反馈）")

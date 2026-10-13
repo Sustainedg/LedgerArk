@@ -163,7 +163,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（111 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（112 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -178,8 +178,8 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 ### 页面路由（hash 子链接）
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
-下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 17 项**
-（13 项进侧栏 + 1 项 `bottom`（设置）+ 3 项 `hidden`；分析报表另由 `registry.js` 动态生成）。
+下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 19 项**
+（14 项进侧栏 + 1 项 `bottom`（设置）+ 4 项 `hidden`；分析报表另由 `registry.js` 动态生成）。
 
 | 子链接 | 页面 |
 | --- | --- |
@@ -197,6 +197,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/wardrobe` | 电子衣柜（衣物 / 裤子 / 鞋子 + 季节标签；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/assets` | 资产管理（家当登记 + 自定义分类目录；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
+| `#/changelog` | 版本历史（`hidden`，不进侧栏；入口是设置 → 系统设置 → 「系统信息」卡片上的按钮。逐版本列出改了什么，数据源 = 后端 `core/changelog.py`） |
 | `#/recon/<账号id>?on=<日期>` | 对账（`hidden`；对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
 | `#/ai_panel_<panelId>` | 分析报表（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览） |
 | `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |

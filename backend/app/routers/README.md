@@ -56,11 +56,16 @@
 
 ---
 
-## 接口总览（路径 157 条 / 操作 229 个）
+## 接口总览（路径 158 条 / 操作 230 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-11，实测 157 / 229**（155 / 226 → 157 / 229 是**衣柜照片统一规格**：
+> **最近复核：2026-10-14，实测 158 / 230**（157 / 229 → 158 / 230 是**版本历史**：
+> 新增 `GET /api/meta/version-history` —— 设置页「系统设置 → 系统信息 → 版本历史」
+> 那一页的数据源。记录只有后端 `core/changelog.py` 一份（与 `version.py` 同目录，
+> 免得「当前版本」与「最新一条记录」各自漂移）；它挂在 `meta` 前缀下而不是新开一组，
+> 因为它是**只读的静态元数据**，与 `cycle-preview` / `fx-preview` / `plan-preview` 同族。
+> 155 / 226 → 157 / 229 是**衣柜照片统一规格**：
 > 新增 `/api/wardrobe/settings`（GET / PUT，落在 settings 表的
 > `wardrobe_photo_size` / `wardrobe_photo_matting` 两列，数据层是 alembic 0017）
 > 与 `/api/wardrobe/attachments/{id}/normalize`（POST，上传成功后前端紧接着调用：
@@ -224,6 +229,8 @@
 | GET | `/api/meta` | 目录与预设（账户类型/交易类型/分类等，供前端渲染下拉框）。其中 **`instrumentKinds`** = 现金 + 标的类型目录（新增标的的类型下拉）、**`securityKinds`** = 只去掉现金的可交易类型（「记一笔 · 买入」那个「类型」下拉）—— 两者都由 `domain.catalog.kind_options()` / `security_kind_options()` 现读 `instrument_kinds` 表生成。前端不再自己按 `kind !== 'currency'` 过滤。**类型可在设置页增删改，所以每次请求都要现读，不能缓存** |
 | GET | `/api/meta/cycle-preview` | 账单周期预览（账户表单即时反馈） |
 | GET | `/api/meta/fx-preview` | 兑币折算预览（入参 `amount`/`toAmount`；返回折本位币与 `fxGain`，正=收益负=损失；汇率与落库口径同一批函数） |
+| GET | `/api/meta/plan-preview` | 分期还款计划试算（不落库；调的是 `domain.plans` 那**一个**算法实现，前端不另写一份公式） |
+| GET | `/api/meta/version-history` | 版本历史（逐版本列出改了什么，由新到旧）。数据源 `core/changelog.py`；额外回一个 `currentReleased`：最新一条记录的版本号是否就是当前版本，对不上时页面**显式提示**而不是静默 |
 | GET | `/api/health` | 健康检查（含数据库方言信息） |
 
 > `GET /api/db/info` **不在**本组：数据库设定相关接口已迁到 `database.py`

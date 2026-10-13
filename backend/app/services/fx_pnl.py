@@ -59,7 +59,7 @@ def _fx_lines(
     共用同一套判据（此前是「全取 / 不筛 / 筛 exchange」三种写法）。
     """
     rows = repos.journal.lines_by_account(
-        scoped_id(GL_FX, repos.user_id), date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
+        scoped_id(GL_FX, repos.scope_token), date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
     )
     exchange_ids = {t.id for t in repos.transactions.list() if t.type == EXCHANGE}
     return [row for row in rows if row[1] in exchange_ids]

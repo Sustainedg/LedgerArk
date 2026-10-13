@@ -16,7 +16,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 111 个模块
+js/                   共 112 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（160 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
@@ -94,7 +94,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 111 个模块、570 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按语句计数，多行 `import { … } from` 拼一条；2026-10-11 实测），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 112 个模块、573 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按语句计数，多行 `import { … } from` 拼一条；2026-10-14 实测），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 
@@ -186,7 +186,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：17 个视图（`VIEWS` 声明 13 项进侧栏 + 分析报表 1 项按面板动态生成 = 侧栏 14 项，另有 3 项 hidden）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
+覆盖：19 个视图（`VIEWS` 声明 14 项进侧栏 + 分析报表 1 项按面板动态生成 = 侧栏 15 项，另有 4 项 hidden）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
 「设置」、底部那几行状态信息确已移除、合成 DragEvent 拖动后顺序变化 → 落库 `settings.navOrder`
 → **整页刷新后仍是新顺序**、`navOrder` 只含部分 id 时未排过的视图补在后面、清空后回落默认顺序）、
 **侧栏折叠**（点击折叠按钮 → 侧栏缩为图标-only → 刷新后仍保持折叠状态）、

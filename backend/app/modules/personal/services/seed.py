@@ -131,9 +131,9 @@ def seed_personal_defaults(repos: Repositories) -> None:
                 "rate_micro": to_micro(cur["rate"]),
             })
 
-    uid = repos.user_id
+    scope = repos.scope_token
     for group in DEFAULT_GROUPS:
-        gid = scoped_id(group["id"], uid)
+        gid = scoped_id(group["id"], scope)
         if not repos.groups.exists(gid):
             repos.groups.create({
                 "id": gid,
@@ -143,7 +143,7 @@ def seed_personal_defaults(repos: Repositories) -> None:
             })
 
     for tag in DEFAULT_TAGS:
-        tid = scoped_id(tag["id"], uid)
+        tid = scoped_id(tag["id"], scope)
         if not repos.tags.exists(tid):
             repos.tags.create({"id": tid, "name": tag["name"], "color": tag["color"]})
 
@@ -159,7 +159,7 @@ def seed_personal_category_tree(repos: Repositories) -> None:
     natures: dict[str, str] = {item["id"]: item["nature"] for item in ROOT_ACCOUNTS}
 
     for item in CATEGORY_TREE:
-        aid = scoped_id(item["id"], repos.user_id)
+        aid = scoped_id(item["id"], repos.scope_token)
         if repos.accounts.exists(aid):
             continue
         nature = natures.get(item["parent"]) or natures["root_expense"]
@@ -171,7 +171,7 @@ def seed_personal_category_tree(repos: Repositories) -> None:
             "nature": nature,
             "is_system": False,
             "currency": base,
-            "parent_id": scoped_id(item["parent"], repos.user_id),
+            "parent_id": scoped_id(item["parent"], repos.scope_token),
             "sort": item["sort"],
             "icon": item["ic"],
             "initial_balance_minor": 0,
@@ -202,10 +202,10 @@ def seed_non_funding_asset_accounts(repos: Repositories) -> None:
     """
     base = repos.settings.get_singleton().base_currency
     for item in NON_FUNDING_SKELETON:
-        aid = scoped_id(item["id"], repos.user_id)
+        aid = scoped_id(item["id"], repos.scope_token)
         if repos.accounts.exists(aid):
             continue
-        parent_id = scoped_id(item["parent"], repos.user_id)
+        parent_id = scoped_id(item["parent"], repos.scope_token)
         repos.accounts.create({
             "id": aid,
             "name": item["name"],
@@ -224,9 +224,9 @@ def seed_non_funding_asset_accounts(repos: Repositories) -> None:
 
 def seed_demo_ledger(repos: Repositories) -> None:
     """写入完整示例账本：账户 + 对象 + 流水 + 分期 + 对账。"""
-    uid = repos.user_id
+    scope = repos.scope_token
     for acc in DEFAULT_ACCOUNTS:
-        aid = scoped_id(acc["id"], uid)
+        aid = scoped_id(acc["id"], scope)
         if not repos.accounts.exists(aid):
             repos.accounts.create({
                 "id": aid,
@@ -234,8 +234,8 @@ def seed_demo_ledger(repos: Repositories) -> None:
                 "type": acc["type"],
                 "nature": acc.get("nature") or nature_for_type(acc["type"]),
                 "currency": acc["currency"],
-                "group_id": scoped_id(acc["groupId"], uid) if acc.get("groupId") else None,
-                "parent_id": scoped_id(acc["parentId"], uid) if acc.get("parentId") else None,
+                "group_id": scoped_id(acc["groupId"], scope) if acc.get("groupId") else None,
+                "parent_id": scoped_id(acc["parentId"], scope) if acc.get("parentId") else None,
                 "initial_balance_minor": to_minor(acc["initialBalance"]),
                 "icon": acc["icon"],
                 "note": acc["note"],
@@ -246,26 +246,26 @@ def seed_demo_ledger(repos: Repositories) -> None:
             })
 
     for party in DEFAULT_PARTIES:
-        pid = scoped_id(party["id"], uid)
+        pid = scoped_id(party["id"], scope)
         if not repos.parties.exists(pid):
             repos.parties.create({
                 "id": pid,
                 "name": party["name"],
                 "kind": party["kind"],
-                "tag_ids": [scoped_id(t, uid) for t in party["tagIds"]],
+                "tag_ids": [scoped_id(t, scope) for t in party["tagIds"]],
             })
 
     repos.session.flush()
 
     for item in SEED_INSTALLMENTS:
-        iid = scoped_id(item["id"], uid)
+        iid = scoped_id(item["id"], scope)
         if repos.installments.exists(iid):
             continue
         repos.installments.create({
             "id": iid,
             "name": item["name"],
-            "party_id": scoped_id(item["partyId"], uid) if item.get("partyId") else None,
-            "account_id": scoped_id(item["accountId"], uid) if item.get("accountId") else None,
+            "party_id": scoped_id(item["partyId"], scope) if item.get("partyId") else None,
+            "account_id": scoped_id(item["accountId"], scope) if item.get("accountId") else None,
             "total_amount_minor": to_minor(item["totalAmount"]),
             "currency": item.get("currency", "CNY"),
             "periods": item["periods"],
@@ -273,8 +273,8 @@ def seed_demo_ledger(repos: Repositories) -> None:
             "start_date": dt.date.fromisoformat(item["startDate"]),
             "interval": item["interval"],
             "fee_rate_micro": to_micro(fee_rate_from_percent(item.get("feeRate", 0))),
-            "category": scoped_id(_category_id(item.get("category", "other")), uid),
-            "tag_ids": [scoped_id(t, uid) for t in item.get("tagIds", [])],
+            "category": scoped_id(_category_id(item.get("category", "other")), scope),
+            "tag_ids": [scoped_id(t, scope) for t in item.get("tagIds", [])],
             "note": item.get("note", ""),
             "status": item["status"],
             "kind": item.get("kind", "payment"),
@@ -289,24 +289,24 @@ def seed_demo_ledger(repos: Repositories) -> None:
         repos.transactions.create({
             "date": dt.date.fromisoformat(tx["date"]),
             "type": tx["type"],
-            "account_id": scoped_id(tx["accountId"], uid) if tx.get("accountId") else None,
-            "to_account_id": scoped_id(tx["toAccountId"], uid) if tx.get("toAccountId") else None,
+            "account_id": scoped_id(tx["accountId"], scope) if tx.get("accountId") else None,
+            "to_account_id": scoped_id(tx["toAccountId"], scope) if tx.get("toAccountId") else None,
             "amount_minor": amount_minor,
             "to_amount_minor": 0,
             "currency": currency,
             "rate_micro": rate_micro,
             "base_amount_minor": base_amount_minor,
-            "category": scoped_id(_category_id(tx.get("category", "other")), uid),
-            "party_id": scoped_id(tx["partyId"], uid) if tx.get("partyId") else None,
-            "tag_ids": [scoped_id(t, uid) for t in tx.get("tagIds", [])],
+            "category": scoped_id(_category_id(tx.get("category", "other")), scope),
+            "party_id": scoped_id(tx["partyId"], scope) if tx.get("partyId") else None,
+            "tag_ids": [scoped_id(t, scope) for t in tx.get("tagIds", [])],
             "note": tx.get("note", ""),
-            "installment_id": scoped_id(tx["installmentId"], uid) if tx.get("installmentId") else None,
+            "installment_id": scoped_id(tx["installmentId"], scope) if tx.get("installmentId") else None,
             "period_index": tx.get("periodIndex"),
         })
 
     for recon in SEED_RECONCILIATIONS:
         repos.reconciliations.create({
-            "account_id": scoped_id(recon["accountId"], uid),
+            "account_id": scoped_id(recon["accountId"], scope),
             "date": dt.date.fromisoformat(recon["date"]),
             "statement_balance_minor": to_minor(recon["statementBalance"]),
             "system_balance_minor": to_minor(recon["statementBalance"]),

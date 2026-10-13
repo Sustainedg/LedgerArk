@@ -12,6 +12,7 @@ from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session
 
 from ..db.engine import db as _global_db
+from ..domain.catalog import ledger_scope_token, user_scope_token
 
 ModelT = TypeVar("ModelT")
 
@@ -127,6 +128,22 @@ class BaseRepository(Generic[ModelT]):
         elif self.user_scoped and self.user_id and hasattr(self.model, "user_id"):
             conditions.append(self.model.user_id == self.user_id)
         return conditions
+
+    @property
+    def scope_token(self) -> str | None:
+        """播种实体 id 的**作用域 token** —— 账本优先、回退用户。
+
+        播种出来的科目 / 分类 / 标签 / 对象 id 都长成 ``<base>__<token>``
+        （见 ``domain.catalog.scoped_id``）。它的优先级必须与 :meth:`scope`
+        **逐字一致**（``ledger_id > user_id``）：两处一旦分叉，
+        「按 A 账本造出来的 id」就会被「按 B 账本过滤的查询」找不到，
+        而症状是「新增成功了但列表里没有」——不报错，最难查。
+        """
+        if self.ledger_id:
+            return ledger_scope_token(self.ledger_id)
+        if self.user_id:
+            return user_scope_token(self.user_id)
+        return None
 
     def find_one(self, **equals: Any) -> ModelT | None:
         filters = [getattr(self.model, k) == v for k, v in equals.items()]

@@ -85,7 +85,7 @@ function netWorthStripHTML() {
   </div>`;
 }
 
-/** 「未分组」这一筐的哨兵值：真实分组 id 形如 `g_daily__u_xxx`，不会撞上它。 */
+/** 「未分组」这一筐的哨兵值：真实分组 id 形如 `g_daily__l_xxxxxxxxx`，不会撞上它。 */
 const NO_GROUP = '-';
 
 /** 账户卡片的排序：`sort` 是拖动写回来的**显式顺序**，同名同值时退回按名称。

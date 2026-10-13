@@ -29,6 +29,7 @@
 | `security.py` | `hash_password`、`verify_password`、`create_access_token`、`decode_token` | 认证安全：**pbkdf2_sha256** 口令哈希（bcrypt 仅用于校验历史哈希）+ JWT 签发 / 校验（注册 / 登录 / `/api/auth/me` 用） |
 | `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(name, fn, trigger)`、`remove_job(name)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` 两个模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例** |
 | `version.py` | `VERSION`、`VERSION_PREFIX`、`version_label()`、`version_info()` | **系统版本号的唯一真相源**（当前 `V0.01`）。`main.py` 的 `FastAPI(version=)` 与设置页「系统信息」卡片都从这里读 —— 版本号过去硬编码在 `main.py` 两处，改一处漏一处**不报错**，只是界面与接口各说各话 |
+| `changelog.py` | `CHANGE_TYPES`、`RELEASES`、`release_list()`、`changelog()` | **版本历史的唯一真相源**（设置页「系统信息 → 版本历史」那一页）。刻意与 `version.py` 同目录：版本号与「逐条挂在版本号下的记录」分开两处必然各自漂移。`changelog()` 顺手核对「最新一条 == 当前版本」并以 `currentReleased` 回报 —— 发版时忘了补记录，页面会**显式提示**，不是静默地少一版 |
 | `__init__.py` | — | 层说明 |
 
 ### scheduler.py · 全局调度器
