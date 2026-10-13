@@ -282,7 +282,7 @@
   .notif-panel .notif-item:not(.unread) .notif-dot{background:transparent}
   .notif-panel .notif-item .notif-title{font-weight:600;font-size:13px}
   .notif-panel .notif-item .notif-body{color:var(--text-2);font-size:12px;margin-top:2px}
-  .notif-panel .notif-item .notif-time{color:var(--text-3);font-size:11px;margin-top:4px}
+  .notif-panel .notif-item .notif-time{color:var(--muted);font-size:11px;margin-top:4px}
   .notif-panel .notif-footer{display:flex;justify-content:space-between;padding:8px 12px;border-top:1px solid var(--border);margin-top:8px}
   .view{padding:24px 28px 64px}
 
@@ -796,7 +796,7 @@
      「标题包含」宽，不提示的话用户会以为保存前后行为一样。 */
   .rc-legacy{
     margin-bottom:12px;padding:8px 10px;border-radius:var(--radius-xs);
-    background:var(--warn-bg,rgba(214,150,60,.12));border:1px solid rgba(214,150,60,.35);
+    background:var(--warn-soft);border:1px solid rgba(214,150,60,.35);
     font-size:12px;line-height:1.7;
   }
   @media (max-width:680px){
@@ -1473,10 +1473,32 @@ html.boot-auth #boot{
   min-height: 400px;
 }
 
-/* Gridstack item 内容填满容器 */
-.ai-panel-grid .grid-stack-item-content {
+/* Gridstack item 本身就是一张卡片：与总览页 .kpi / .card 用同一套玻璃卡片底。
+   注意选择器要写到 `.ai-panel-grid.grid-stack > .grid-stack-item > .grid-stack-item-content`
+   这个特异性（0,4,0）：index.html 里 vendor/gridstack.min.css 排在 css/style.css **之后**，
+   同特异性下后加载的会赢，而 gridstack 对 .grid-stack-item-content 设了 overflow —— 必须压过它。 */
+.ai-panel-grid.grid-stack > .grid-stack-item > .grid-stack-item-content {
   display: flex;
   flex-direction: column;
+  overflow: hidden;                       /* 圆角裁切 + 挡住右上角那圈光晕 */
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border: var(--glass-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: var(--t1);
+}
+/* 右上角强调色光晕，与 .kpi::after 同一支 */
+.ai-panel-grid.grid-stack > .grid-stack-item > .grid-stack-item-content::after {
+  content: "";position: absolute;right: -30px;top: -30px;
+  width: 120px;height: 120px;border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-soft), transparent 70%);
+  opacity: .6;pointer-events: none;
+}
+/* 悬停轻微抬起（编辑模式要拖拽，抬起会干扰落点，故排除） */
+.ai-panel-grid:not(.edit-mode) > .grid-stack-item > .grid-stack-item-content:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
 }
 
 /* Widget 卡片 */
@@ -1484,39 +1506,49 @@ html.boot-auth #boot{
   height: 100%;
   display: flex;
   flex-direction: column;
+  /* 这张卡同时是**容器查询**的容器：KPI 组件放到 1~2 列宽 / 1 行高时（LLM 常这么排）
+     要靠它自动收窄排版，否则大号数字会被裁掉半边。
+     ⚠️ container-type:size 要求自身高度确定 —— .grid-stack-item-content 是
+     position:absolute（gridstack 定的）+ 行内 width/height ⇒ 100% 能解出来。 */
+  container-type: size;
+  container-name: widget;
 }
+/* 标题区对齐总览页 .card-h（无下边框、14.5px/700） */
 .ai-widget .widget-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 10px;
+  gap: 10px;
+  padding: 14px 16px 10px;
   cursor: move;
-  border-bottom: 1px solid var(--border, #e5e7eb);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: .1px;
+  color: var(--text);
 }
 .ai-widget .widget-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ai-widget .widget-title.editable-title {
   cursor: text;
-  background: rgba(99, 102, 241, 0.06);
-  border-radius: 4px;
+  background: var(--accent-soft);
+  border-radius: 6px;
   padding: 2px 6px;
   outline: none;
 }
 .ai-widget .widget-title.editable-title:focus {
-  background: rgba(99, 102, 241, 0.12);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .ai-widget .widget-controls {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 0 8px;
+  margin: 0;
 }
 .ai-widget .widget-settings-btn {
   border: none;
@@ -1530,7 +1562,7 @@ html.boot-auth #boot{
 }
 .ai-widget .widget-settings-btn:hover {
   color: var(--accent, #6366f1);
-  background: rgba(99, 102, 241, 0.08);
+  background: var(--accent-soft);
 }
 .ai-panel-grid:not(.edit-mode) .widget-settings-btn {
   display: none;
@@ -1556,7 +1588,7 @@ html.boot-auth #boot{
 .ai-widget .widget-range-btn.active {
   color: var(--accent, #6366f1);
   border-color: var(--accent, #6366f1);
-  background: rgba(99, 102, 241, 0.08);
+  background: var(--accent-soft);
 }
 .ai-widget .widget-remove {
   border: none;
@@ -1572,46 +1604,138 @@ html.boot-auth #boot{
 }
 .ai-widget .widget-body {
   flex: 1;
-  padding: 10px;
+  min-height: 0;
+  padding: 0 16px 16px;
   overflow: auto;
 }
 
-/* KPI 卡片 */
+/* ============================================================
+   KPI 卡片组件
+   ------------------------------------------------------------
+   排版**逐项对齐总览页的 `.kpi` 卡片**（不是 `.card`）：小字柔和标签（带图标）
+   → 大号等宽数字 → 次要说明一行。标题区的降级放在 `.ai-widget-kpi_card`
+   下：图表 / 表格卡片的标题是小节标题（14.5px/700），而 KPI 的标题是**指标名**，
+   在总览页它本来就长成 `.kpi .label` 那样的小字 —— 两类卡分开两套排版是设计系统本意。
+   ============================================================ */
+.ai-widget-kpi_card .widget-header {
+  gap: 6px;
+  padding: 16px 16px 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.ai-widget-kpi_card .widget-icon {
+  display: flex;
+  flex: none;
+}
+.ai-widget-kpi_card .widget-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+/* 标题区已经自带 16px 上边距，正文只需 6px */
+.ai-widget-kpi_card .widget-body {
+  padding: 6px 16px 16px;
+}
+
 .kpi-card-content {
-  text-align: center;
-  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* 填满卡片并光学居中：网格卡是定高的，不居中就会「数字挤在顶上、下面一大片空」 */
+  height: 100%;
+  min-height: 0;
+  justify-content: center;
 }
 .kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text, #333);
-  line-height: 1.2;
+  font-size: 30px;
+  /* 按容器**宽 × 高**双向退让（cqi / cqh = 容器宽 / 高的 1%）：
+     实测 1 列 × 1 行的 KPI 卡体只有 76×62px，30px 的数字会被裁掉下半截。
+     上面那行是给不支持容器查询的浏览器的兜底。 */
+  font-size: min(30px, 17cqi, 26cqh);
+  font-weight: 800;
+  letter-spacing: -.8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--text);
+  white-space: nowrap;
 }
 .kpi-unit {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted, #999);
-  margin-left: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: 5px;
+}
+/* 次要说明 + 趋势 pill 同行：说明占满左侧、省略号收尾，pill 靠右不被挤扁 */
+.kpi-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .kpi-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
-  color: var(--muted, #999);
-  margin-top: 4px;
+  color: var(--muted);
 }
 .kpi-trend {
-  display: inline-block;
-  font-size: 12px;
-  margin-top: 4px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
 }
 .kpi-trend.up {
-  color: var(--inc, #22c55e);
-  background: rgba(34, 197, 94, 0.1);
+  color: var(--inc);
+  background: var(--inc-soft);
 }
 .kpi-trend.down {
-  color: var(--exp, #ef4444);
-  background: rgba(239, 68, 68, 0.1);
+  color: var(--exp);
+  background: var(--exp-soft);
+}
+/* 语义色：与总览页 `.kpi.inc` / `.kpi.exp` 用同一组变量。
+   口径也一样 —— **只有收支染色**，净资产 / 账户数 / 储蓄率走主文本色，否则没有重点。 */
+.kpi-card-content.tone-inc > .kpi-value  { color: var(--inc); }
+.kpi-card-content.tone-exp > .kpi-value  { color: var(--exp); }
+.kpi-card-content.tone-warn > .kpi-value { color: var(--warn); }
+.kpi-card-content.tone-info > .kpi-value { color: var(--info); }
+.kpi-card-content.tone-liab > .kpi-value { color: var(--liab); }
+.kpi-card-content.tone-gain > .kpi-value { color: var(--gain); }
+.kpi-card-content.tone-loss > .kpi-value { color: var(--loss); }
+.kpi-card-content.tone-grad > .kpi-value {
+  background: var(--accent-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* 小尺寸退化：LLM 会把 KPI 排成 1~2 列宽 / 1 行高（协议里就这么建议的），
+   此时逐级收窄 —— 先减内边距与单位字号，再丢说明行，最后连图标与单位一起藏掉。
+   查询的是 `.ai-widget` 这个容器（见上面 container-name: widget）。
+   ⚠️ 窄 ≠ 矮：1 列宽 2 行高（实测卡体 76×142）说明行放得下，只有**矮卡**才该丢说明。 */
+@container widget (max-width: 190px) {
+  .ai-widget-kpi_card .widget-header { padding: 12px 12px 0; font-size: 11px; }
+  .ai-widget-kpi_card .widget-body { padding: 4px 12px 12px; }
+  .kpi-card-content { gap: 4px; }
+  .kpi-unit { font-size: 12px; margin-left: 4px; }
+}
+@container widget (max-height: 118px) {
+  /* 一行高的卡片只剩 62px：标题占掉 27px，说明行 + 趋势 pill 一行又要 20px，
+     和数字挤在一起必然裁字 ⇒ 这两样只在矮卡里让位（数据没丢，把卡片拉高就回来）。 */
+  .kpi-subtitle,
+  .kpi-trend { display: none; }
+}
+@container widget (max-width: 128px) {
+  /* 1 列宽（实测 94px 的卡片 ⇒ 卡体 76px）连 7 位数字都放不下，再收一次内边距 */
+  .ai-widget-kpi_card .widget-body { padding: 4px 10px 10px; }
+  .ai-widget-kpi_card .widget-icon { display: none; }
+  .kpi-unit { display: none; }
 }
 
 
@@ -1623,32 +1747,47 @@ html.boot-auth #boot{
   min-height: 120px;
 }
 
-/* 数据表格 */
+/* 数据表格：与全站 .table / .tbl 同一套观感 */
 .data-table-content {
   overflow: auto;
   max-height: 100%;
 }
 .widget-table {
   width: 100%;
-  font-size: 12px;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
 }
 .widget-table th {
   text-align: left;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border, #e5e7eb);
-  font-weight: 600;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  text-transform: uppercase;
+  letter-spacing: .5px;
 }
 .widget-table td {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border, #e5e7eb);
+  padding: 8px 10px;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+.widget-table tbody tr {
+  transition: var(--t1);
+}
+.widget-table tbody tr:hover {
+  background: var(--panel-2);
 }
 
 /* 文字摘要 */
 .text-summary-content {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text, #333);
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-2);
 }
 
 /* AI 对话悬浮头像 */
@@ -1680,7 +1819,8 @@ html.boot-auth #boot{
   right: 24px;
   width: 380px;
   height: 520px;
-  background: var(--card-bg, #fff);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
   border-radius: 12px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
   flex-direction: column;
@@ -1728,7 +1868,7 @@ html.boot-auth #boot{
 }
 .ai-chat-msg-ai {
   align-self: flex-start;
-  background: var(--bg-soft, #f5f5f5);
+  background: var(--panel-3);
   color: var(--text, #333);
 }
 .ai-chat-input-row {
@@ -1776,7 +1916,7 @@ html.boot-auth #boot{
 .ai-panel-global-range {
   display: flex;
   gap: 2px;
-  background: var(--bg-soft, #f5f5f5);
+  background: var(--panel-3);
   border-radius: 8px;
   padding: 3px;
 }
@@ -1795,7 +1935,7 @@ html.boot-auth #boot{
 }
 .ai-range-btn.active {
   color: var(--accent, #6366f1);
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   font-weight: 600;
 }
@@ -1812,7 +1952,7 @@ html.boot-auth #boot{
   padding: 4px 8px;
   font-size: 12px;
   outline: none;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--text, #333);
 }
 .ai-panel-custom-range input[type="date"]:focus {
@@ -1835,9 +1975,16 @@ html.boot-auth #boot{
 }
 
 /* 编辑模式下网格视觉提示 */
-.ai-panel-grid.edit-mode .grid-stack-item {
+.ai-panel-grid.edit-mode > .grid-stack-item {
   outline: 2px dashed var(--accent, #6366f1);
   outline-offset: -2px;
+  border-radius: var(--radius);   /* 让虚线框跟着卡片圆角走 */
+}
+/* 拖拽落点占位块：跟着主题走，别用 gridstack 默认的 rgba(0,0,0,.1) 黑块 */
+.ai-panel-grid .grid-stack-placeholder > .placeholder-content {
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius);
 }
 .ai-panel-grid.edit-mode .widget-header {
   cursor: move;
@@ -1862,7 +2009,8 @@ html.boot-auth #boot{
   justify-content: center;
 }
 .widget-picker-modal {
-  background: var(--card-bg, #fff);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
   border-radius: 12px;
   width: 520px;
   max-height: 80vh;
@@ -1929,7 +2077,7 @@ html.boot-auth #boot{
   padding: 8px 12px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
-  background: var(--bg-soft, #f9f9f9);
+  background: var(--panel-2);
 }
 .widget-pool-icon {
   font-size: 20px;
@@ -2034,7 +2182,7 @@ html.boot-auth #boot{
   padding: 8px 12px;
   font-size: 14px;
   outline: none;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--text, #333);
 }
 .widget-config-select:focus {
@@ -2046,7 +2194,7 @@ html.boot-auth #boot{
   padding: 8px 12px;
   font-size: 14px;
   outline: none;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--text, #333);
 }
 .widget-config-input:focus {
@@ -2058,7 +2206,7 @@ html.boot-auth #boot{
   padding: 8px 12px;
   font-size: 14px;
   outline: none;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--text, #333);
   resize: vertical;
   font-family: inherit;
@@ -2085,7 +2233,7 @@ html.boot-auth #boot{
   padding: 10px 12px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
-  background: var(--bg-soft, #f9f9f9);
+  background: var(--panel-2);
 }
 .ai-panel-row-icon {
   display: flex;
@@ -2094,7 +2242,7 @@ html.boot-auth #boot{
   width: 32px;
   height: 32px;
   border-radius: 6px;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--accent, #6366f1);
   flex-shrink: 0;
 }
@@ -2119,7 +2267,7 @@ html.boot-auth #boot{
   padding: 10px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
-  background: var(--bg-soft, #f9f9f9);
+  background: var(--panel-2);
 }
 .panel-icon-grid {
   display: grid;
@@ -2135,7 +2283,7 @@ html.boot-auth #boot{
   height: 36px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 6px;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--muted, #999);
   cursor: pointer;
   transition: all 0.15s;
@@ -2183,7 +2331,8 @@ html.boot-auth #boot{
   justify-content: center;
 }
 .widget-settings-modal {
-  background: var(--card-bg, #fff);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
   border-radius: 12px;
   width: 360px;
   display: flex;
@@ -2235,7 +2384,7 @@ html.boot-auth #boot{
   padding: 4px 8px;
   font-size: 13px;
   outline: none;
-  background: var(--card-bg, #fff);
+  background: var(--panel);
   color: var(--text, #333);
 }
 .widget-settings-row select:focus,
@@ -2254,7 +2403,7 @@ html.boot-auth #boot{
 .cloud-drive .drive-breadcrumb {
   margin-bottom: 10px;
   padding: 6px 10px;
-  background: var(--bg-alt, #f5f5f5);
+  background: var(--panel-2);
   border-radius: 6px;
   font-size: 13px;
   display: flex;
@@ -2272,7 +2421,7 @@ html.boot-auth #boot{
   text-decoration: underline;
 }
 .cloud-drive .crumb-sep {
-  color: var(--text-muted, #999);
+  color: var(--muted);
   margin: 0 2px;
 }
 .drive-table {
@@ -2283,7 +2432,7 @@ html.boot-auth #boot{
   padding: 8px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-muted, #888);
+  color: var(--muted);
   border-bottom: 1px solid var(--border, #e5e7eb);
 }
 .drive-table td {
@@ -2293,7 +2442,7 @@ html.boot-auth #boot{
   vertical-align: middle;
 }
 .drive-table tr:hover td {
-  background: var(--bg-alt, #f9f9f9);
+  background: var(--panel-2);
 }
 .drive-table .cell-icon {
   font-size: 18px;
@@ -2312,11 +2461,11 @@ html.boot-auth #boot{
   color: var(--text, #333);
 }
 .drive-table .cell-size {
-  color: var(--text-muted, #888);
+  color: var(--muted);
   font-size: 12px;
 }
 .drive-table .cell-date {
-  color: var(--text-muted, #888);
+  color: var(--muted);
   font-size: 12px;
 }
 .drive-table .cell-actions {
@@ -2432,21 +2581,25 @@ html.boot-auth #boot{
 .storage-section > summary .muted{font-weight:400}
 .storage-section[open] > summary{border-bottom:1px solid var(--border)}
 .attachment-list { display: flex; flex-wrap: wrap; gap: 8px; }
+/* ⚠️ 同「云盘上传浮动窗口」那条约定：只用本文件 `:root` 真实定义过的变量。
+   原写的 `--bg-soft` / `--primary` / `--success` / `--danger` 全项目从未定义 ⇒ 全落浅色
+   fallback，深色主题下「白底 + 近白字」。语义对应：底 → --panel-2、链接 → --accent、
+   完成 → --inc、失败 → --exp。 */
 .attachment-item {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 10px; border: 1px solid var(--border, #ddd); border-radius: 6px;
-  font-size: 13px; max-width: 100%; background: var(--bg-soft, #f8f8f8);
+  font-size: 13px; max-width: 100%; background: var(--panel-2);
 }
 .attachment-item .att-icon { font-size: 15px; }
 .attachment-item .att-name {
   max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.attachment-item .att-name.att-link { cursor: pointer; color: var(--primary, #2c7be5); }
+.attachment-item .att-name.att-link { cursor: pointer; color: var(--accent); }
 .attachment-item .att-name.att-link:hover { text-decoration: underline; }
 .attachment-item .att-status { font-size: 11px; color: var(--muted, #999); }
 .attachment-item .att-status.pending { color: var(--warn, #e6a23c); }
-.attachment-item .att-status.done { color: var(--success, #67c23a); }
-.attachment-item .remove { cursor: pointer; color: var(--danger, #f56c6c); font-weight: bold; padding: 0 2px; }
+.attachment-item .att-status.done { color: var(--inc); }
+.attachment-item .remove { cursor: pointer; color: var(--exp); font-weight: bold; padding: 0 2px; }
 .attachment-item .remove:hover { opacity: 0.7; }
 .attachment-item.uploading { border-color: var(--warn, #e6a23c); }
 .attachment-item.uploading .att-icon { animation: att-spin 1s linear infinite; display: inline-block; }

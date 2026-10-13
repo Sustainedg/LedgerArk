@@ -366,14 +366,14 @@ e2e 测试里有**静态断言钉住**这条（防止有人把 `_ensure_widget_i
 ## 七、前端实现
 
 ```text
-frontend/js/views/ai_panel/            # 11 文件 / 1825 行
+frontend/js/views/ai_panel/            # 11 文件 / 1876 行
 ├── index.js          294 行 · 面板容器与状态
-├── grid.js           471 行 · 拖拽 + 缩放 + 布局持久化（本模块最长文件）
+├── grid.js           477 行 · 拖拽 + 缩放 + 布局持久化（本模块最长文件）
 ├── global-chat.js    227 行 · 对话输入区
 ├── widget-picker.js  330 行 · 组件池「添加」交互
 └── widgets/                    # 6 个渲染器 + 1 个注册表
-    ├── index.js      104 行 · widgetType → 渲染函数 注册表
-    ├── kpi_card.js    37 行
+    ├── index.js      107 行 · widgetType → 渲染函数 注册表
+    ├── kpi_card.js    79 行
     ├── bar_chart.js  133 行
     ├── trend_chart.js 120 行
     ├── donut_chart.js  74 行
@@ -387,6 +387,31 @@ frontend/js/views/ai_panel/            # 11 文件 / 1825 行
 
 `widgets/index.js` 把 `widgetType` 映射到渲染函数。**LLM 选类型 ⇒ 前端按类型渲染**，
 两端靠 `WIDGET_TYPES` 枚举对齐 —— 这就是「AI 不生成代码」的具体落地形态。
+
+### 组件卡片与总览页共用一套卡片观感
+
+**卡片底**：`.grid-stack-item-content` 上就是总览页 `.kpi` / `.card` 那套玻璃卡片
+（`--glass-bg` + `--glass-blur` + `--radius` + `--shadow-sm` + 右上角光晕 + hover 抬起）。
+
+**KPI 组件（`kpi_card`）另按总览页 `.kpi` 的排版对齐**（不是 `.card`）：
+标题降级成小字柔和标签（= `.kpi .label`）→ 大号等宽数字 → 说明 + 趋势 pill 同行。
+语义色口径照抄总览页：**只有收支染色**（`month_income` ⇒ `tone-inc`、
+`month_expense` ⇒ `tone-exp`），净资产 / 账户数 / 储蓄率一律走主文本色。
+
+两处新的样式挂点：
+
+| 挂点 | 谁给的 | 为什么必须在这里 |
+| --- | --- | --- |
+| `.ai-widget-kpi_card` | `grid.js::addWidgetToGrid` 把 `widgetType` 拼进 `el.className` | 卡片样式**按类型分化**：图表 / 表格的标题是小节标题，KPI 的标题是指标名 —— 在总览页这两者本来就是两套排版（`.card-h h3` vs `.kpi .label`） |
+| `.widget-icon` | 同上，取 `kpi_card.js::metricIcon(metric)` | 图标插在 `.widget-title` **之前**（同级兄弟）：标题在编辑模式下是 `contenteditable`，图标放进标题里会在改写文本时被一起抹掉 |
+
+**小尺寸必须退化**：协议给 LLM 的建议就是「KPI 卡片占 1-2 列宽、1 行高」，
+实测 1 列 × 1 行的卡体只有 **76×62px**，30px 的数字会被裁掉下半截。
+做法是 `.ai-widget` 上挂 `container-type: size`，数字按 `min(30px, 17cqi, 26cqh)`
+随容器宽高双向退让，再由三条 `@container` 规则逐级减内边距 → 丢说明行与趋势 pill →
+藏图标与单位。⚠️ 阈值只能按**实测的卡体像素**定：网格行高由 `cellHeight: 80` 决定，
+再减 `margin: 8` 与 1px 玻璃边框，1 行高的卡体是 62px 而不是 80px。
+⚠️ 窄 ≠ 矮 —— 1 列宽 2 行高（76×142）放得下说明行，只有矮卡才该丢。
 
 ### 侧栏菜单是动态生成的
 
@@ -425,7 +450,7 @@ frontend/js/views/ai_panel/            # 11 文件 / 1825 行
 | Widget 类型 | **6** | `WIDGET_TYPES` |
 | provider | **2**（`openai` / `local`） | `call_llm` 的分派 |
 | 接口 | **9 路径 / 11 操作** | `app.openapi()['paths']` 按 `/api/ai_panel` 前缀统计 |
-| 前端 | **11 文件 / 1825 行**（含 6 个渲染器 + 1 个注册表） | `find frontend/js/views/ai_panel -name '*.js'` |
+| 前端 | **11 文件 / 1876 行**（含 6 个渲染器 + 1 个注册表） | `find frontend/js/views/ai_panel -name '*.js'` |
 | 组件 id 前缀 | `wg_` | `new_id("wg_")` |
 | 强制走代理的环境变量 | `LEDGER_LLM_TRUST_ENV` | `llm.py::TRUST_ENV_FORCE` |
 

@@ -11,7 +11,7 @@
 import { $ } from '../../core/dom.js';
 import { API } from '../../core/api.js';
 import { handleError } from '../../core/notify.js';
-import { renderWidgetContent, initWidgetChart } from './widgets/index.js';
+import { renderWidgetContent, initWidgetChart, metricIcon } from './widgets/index.js';
 
 let grid = null;
 let layoutData = [];
@@ -137,9 +137,15 @@ function addWidgetToGrid(item) {
 
   const widgetHtml = renderWidgetContent(item);
   const el = document.createElement('div');
-  el.className = 'ai-widget';
+  /* 带上类型类名：卡片样式按类型分化（KPI 的标题要降级成 `.kpi .label` 那样的小字标签，
+     图表 / 表格的标题仍是小节标题），所以样式需要一个挂点。 */
+  el.className = item.widgetType ? `ai-widget ai-widget-${item.widgetType}` : 'ai-widget';
+  /* 图标放标题**外面** —— 标题在编辑模式下是 contenteditable，
+     放进去会在改写文本时被一起抹掉。 */
+  const iconHtml = item.widgetType === 'kpi_card' ? metricIcon(item.metric) : '';
   el.innerHTML = `
     <div class="widget-header">
+      ${iconHtml ? `<span class="widget-icon">${iconHtml}</span>` : ''}
       <span class="widget-title" data-wid="${item.id || ''}">${item.title || ''}</span>
       <div class="widget-controls">
         <button class="widget-settings-btn" data-wid="${item.id || ''}" title="设置">

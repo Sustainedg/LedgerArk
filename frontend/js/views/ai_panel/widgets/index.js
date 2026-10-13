@@ -8,7 +8,7 @@
  * render 返回含 <canvas> 的 HTML，init 在 DOM 插入后创建 Chart.js 实例。
  * 非图表类型只需 render，返回纯 HTML。
  * ============================================================ */
-import { renderKpiCard } from './kpi_card.js';
+import { renderKpiCard, metricIcon } from './kpi_card.js';
 import { renderBarChart, initBarChart } from './bar_chart.js';
 import { renderDonutChart, initDonutChart } from './donut_chart.js';
 import { renderDataTable } from './table.js';
@@ -79,6 +79,9 @@ export const WIDGET_TEMPLATES = {
     defaults: { w: 4, h: 2 },
   },
 };
+
+/* 供 grid.js 给 kpi_card 的标题配图标（渲染器内部用的映射，不经过 widgetType 注册表） */
+export { metricIcon };
 
 export function renderWidgetContent(item) {
   const spec = WIDGET_RENDERERS[item.widgetType];
