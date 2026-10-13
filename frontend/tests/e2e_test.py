@@ -603,6 +603,34 @@ def static_checks() -> None:
     check("AI 组件池：后端发 id + 前端按下标定位（少任一条，「添加」都会静默无反应）",
           not pool_reasons, "；".join(pool_reasons))
 
+    # ---- Service Worker 的附件图豁免（P2）：两条「错了就静默失效」的硬约束 ----
+    # 为什么上静态断言：这两条写错都**不报任何错**，只是缓存永远不生效 ——
+    #   ① 分支若排在 `/api` 判断之后，`/api/attachments/{id}/view` 会被 `apiOnly`
+    #      拦走（它也是 `/api` 前缀），豁免直接失效；
+    #   ② 判据若写成 `req.destination`，永远接不住 —— 前端取图走 `fetch()`，
+    #      destination 是**空串**（`CACHEABLE` 集合同样接不住它）。
+    # 浏览器里的正面验证在 §7c（离线命中 + `/api` 仍然只走网络）。
+    sw_src = _strip_js_comments(
+        (pathlib.Path(__file__).resolve().parents[1] / "sw.js").read_text(encoding="utf-8"))
+    sw_reasons: list[str] = []
+    if "ledgerark-images-" not in sw_src:
+        sw_reasons.append("没有独立的 ledgerark-images-* 命名空间（会混进外壳缓存）")
+    if "isAttachmentImage(url.pathname)" not in sw_src:
+        sw_reasons.append("判据不是 URL 路径（isAttachmentImage(url.pathname) 不见了）")
+    if "isAttachmentImage(req.destination)" in sw_src:
+        sw_reasons.append("判据改回 destination 了（fetch() 的 destination 是空串，永远不命中）")
+    _api_at = sw_src.index("url.pathname.startsWith('/api/')")
+    if sw_src.index("isAttachmentImage(url.pathname)") > _api_at:
+        sw_reasons.append("附件图分支排在 /api 分支之后（会被 apiOnly 拦走）")
+    if "CLEAR_IMAGE_CACHE" not in sw_src:
+        sw_reasons.append("没有 CLEAR_IMAGE_CACHE 消息处理（登出清不掉图片缓存）")
+    check("SW 附件图豁免：独立命名空间 + 按路径判据 + 排在 /api 之前 + 登出可清",
+          not sw_reasons, "；".join(sw_reasons))
+    # 登出的接线也要在：光有 SW 侧的消息处理，页面不发消息等于没清
+    auth_src = (js / "core" / "auth-view.js").read_text(encoding="utf-8")
+    check("登出走 clearImageCache()（否则上一个用户的凭证照片留在缓存里）",
+          "clearImageCache()" in auth_src, "auth-view.js 的 logout() 没调它")
+
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))
@@ -2439,7 +2467,7 @@ async def run(args) -> None:
             # 这是「离线外壳」唯一诚实的验法：模拟断网（CDP 的网络模拟）骗不过 SW，
             # 因为 SW 自己发的请求不受页面那次模拟影响。**把后端真的杀掉**。
             if args.base or backend_proc is None:
-                print("  （--base 模式不接管后端进程，跳过离线自举三条）")
+                print("  （--base 模式不接管后端进程，跳过离线自举与附件图缓存几条）")
             else:
                 backend_proc.kill()
                 backend_proc.wait(timeout=15)
@@ -2494,6 +2522,52 @@ async def run(args) -> None:
                       shell.get("radius") == "12px" and shell.get("grad"), str(shell)[:160])
                 check("JS 模块全部来自缓存（走到「无法连接后端服务」才说明 app.js 跑起来了）",
                       "无法连接后端服务" in shell.get("empty", ""), str(shell)[:160])
+
+                # ---- 7c. 附件图：SW 的图片豁免（P2 · 2026-10-13）----
+                # 不真上传（会往配置的云盘写文件，理由见 §6d），改为**从页面直接往
+                # `ledgerark-images-*` 里塞一条**，再看四件事：
+                #   ① 离线时这条能命中 —— 分支确实在读这个命名空间（若旧版没这条分支，
+                #      请求会落到 `/api` 的 apiOnly ⇒ 503 + JSON，下面第一条就红）；
+                #   ② `/api` 其它路径仍只走网络 —— 豁免没有把纪律②破掉；
+                #   ③ 图片不混进外壳缓存（两个命名空间各管一摊）；
+                #   ④ 登出用的 `CLEAR_IMAGE_CACHE` 真清得掉。
+                img = json.loads(await cdp.eval("""(async () => {
+                  const KEY = 'ledgerark-images-v1';
+                  const U = '/api/attachments/424242/view';
+                  const out = {};
+                  const c = await caches.open(KEY);
+                  await c.put(U, new Response('FAKE-IMG-BYTES',
+                    {status: 200, headers: {'Content-Type': 'image/jpeg'}}));
+                  const hit = await fetch(U);              // 后端已停：能拿到只可能来自缓存
+                  out.hitStatus = hit.status;
+                  out.hitBody = (await hit.text()).slice(0, 32);
+                  const api = await fetch('/api/meta');
+                  out.apiStatus = api.status;
+                  out.apiBody = (await api.text()).includes('离线');
+                  const keys = await caches.keys();
+                  out.hasImages = keys.some(k => k.startsWith('ledgerark-images-'));
+                  const shellKey = keys.filter(k => k.startsWith('ledgerark-shell-'))[0];
+                  out.leaked = !!shellKey && !!(await (await caches.open(shellKey)).match(U));
+                  const ctl = navigator.serviceWorker.controller;
+                  out.hasCtl = !!ctl;
+                  if (ctl) {
+                    ctl.postMessage({type: 'CLEAR_IMAGE_CACHE'});
+                    for (let i = 0; i < 25 && (await caches.keys()).includes(KEY); i++) {
+                      await new Promise(r => setTimeout(r, 100));
+                    }
+                  }
+                  out.cleared = !(await caches.keys()).includes(KEY);
+                  return JSON.stringify(out);
+                })()"""))
+                check("离线时附件图从 ledgerark-images-* 命中（豁免分支真的在生效）",
+                      img.get("hitStatus") == 200 and "FAKE-IMG-BYTES" in img.get("hitBody", ""),
+                      str(img))
+                check("同一时刻 /api 其它路径仍只走网络（503 + 一句人话，纪律②没被破）",
+                      img.get("apiStatus") == 503 and img.get("apiBody"), str(img))
+                check("附件图单开命名空间，不混进外壳缓存",
+                      img.get("hasImages") and not img.get("leaked"), str(img))
+                check("登出的 CLEAR_IMAGE_CACHE 能把图片缓存整体清掉",
+                      img.get("hasCtl") and img.get("cleared"), str(img))
 
     finally:
         for proc in (chrome_proc, backend_proc):

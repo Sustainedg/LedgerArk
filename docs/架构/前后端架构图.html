@@ -300,7 +300,7 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，312 项断言）
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，318 项断言）
 └── js/  ← 100 个模块
     ├── app.js            入口：启动、顶栏交互（334 行）
     ├── actions.js        动作表：data-act → 处理函数（160 条）。入口只挂委托与合并，实体在下面 11 个分片
@@ -423,7 +423,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：14 个菜单项、10 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">312</span> 项断言。菜单计数与默认顺序断言已对齐当前 14 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 144 个动作光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：14 个菜单项、10 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">318</span> 项断言。菜单计数与默认顺序断言已对齐当前 14 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 144 个动作光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -894,7 +894,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 100 个模块的前提。实测口径：后端冒烟 <strong>1204 项 / 失败 0</strong>，前端 e2e <strong>312 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 100 个模块的前提。实测口径：后端冒烟 <strong>1204 项 / 失败 0</strong>，前端 e2e <strong>318 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 

@@ -151,7 +151,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 | `views/ai_panel/widget-picker.js` | 「添加组件」弹窗：上半区手动创建（按分类列 `WIDGET_TEMPLATES`），下半区展示 AI 已生成、还没拖进面板的池组件。池组件**按 `data-pool-idx` 下标定位**，`id` 只用来调接口（理由见下「组件池的 `id`」） |
 | `views/ai_panel/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
 | `views/settings/ai_panel.js` | 「AI 分析设置」弹窗的内容：面板增删改名、provider 切换、六项凭据、清空面板。**挂载点是「模块管理」里 AI 卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
-| Chart.js（CDN） | 图表渲染引擎：`frontend/index.html` 经 CDN 引入 `chart.js@4.4.4`，`widgets/` 里的柱状 / 环形 / 趋势图渲染器都依赖它（两阶段「render + init」架构）。⚠️ 它是**跨域资源**，`sw.js` 不缓存 ⇒ 离线时图表不可用 |
+| Chart.js（`vendor/` 内置） | 图表渲染引擎：`frontend/index.html` 以 `<script defer>` 引入 `frontend/vendor/chart.umd.min.js`，`widgets/` 里的柱状 / 环形 / 趋势图渲染器都依赖它（两阶段「render + init」架构）。它是**同源静态资源**，随首屏每次请求 ⇒ 首次在线访问后就进了 Service Worker 的静态缓存，**离线可用**（曾经是 CDN 上的跨域资源，那时确实缓存不到） |
 
 > ⚠️ 这份设置**渲染在弹窗里**（`views/settings/modules.js::openModal`，DOM 挂在 `#modal-root`，
 > 在 `#view` 之外）：写操作的统一收口 `reload()` 只重绘 `#view` 与侧栏，**碰不到弹窗**。

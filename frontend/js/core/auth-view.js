@@ -17,6 +17,7 @@ import { setAuth, clearAuth, getToken } from './auth.js';
 import { switchLedger } from './session.js';
 import { toast } from './notify.js';
 import { escapeHtml } from './dom.js';
+import { clearImageCache } from './pwa.js';
 
 let mode = 'login'; /* 'login' | 'register' */
 
@@ -426,5 +427,8 @@ function render() {
 /* 登出：清除 token 并显示登录页 */
 export function logout() {
   clearAuth();
+  /* 附件图缓存按 URL 键控、不带身份，必须在这里清掉 ——
+     否则下一个在这台机器上登录的人能看到上一个人的凭证照片。 */
+  clearImageCache();
   showLogin();
 }

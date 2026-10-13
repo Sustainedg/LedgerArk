@@ -11,6 +11,18 @@
  *   ③ 静态资源走「**网络优先** + 缓存兜底」，不用 stale-while-revalidate：
  *      后者会让「改完前端刷新一次还是旧代码」，这个项目已经为此排查过不止一次。
  *
+ * ② 的**唯一例外**：附件图片（2026-10-13 P2）。
+ *   `/api/attachments/{id}/view` 与它 302 的落点 `/attachments-static/**` **进缓存** ——
+ *   这些字节**终身不可变**（`att_` 随机名 + 只软删不删物理文件 + 去重复用同一个 key），
+ *   缓存它等于缓存一张常量图，不存在「给了一份过期快照」的问题；换来的收益是
+ *   PWA 下重复访问**零网络**、断网也能看已经浏览过的图（与「离线外壳」的目标自洽）。
+ *   它们**单开** `ledgerark-images-*` 命名空间，绝不混进外壳缓存，
+ *   `activate` 也**不清**它（字节不可变，SW 升级没有理由让用户重下），
+ *   登出时由页面发 `CLEAR_IMAGE_CACHE` 整体清掉（附件是 per-user 私密数据）。
+ *   ⚠️ 判据是 **URL 路径**，不是 `req.destination` —— 前端取图走 `fetch()`，
+ *   它的 destination 是**空串**（`CACHEABLE` 集合永远接不住它）。
+ *   所以这条分支必须排在下面 `/api` 判断**之前**，否则会被 `apiOnly` 拦走。
+ *
  * ⚠️ 改了 index.html / css / js 之后，如果是**结构性**改动（换了预缓存清单里的文件），
  *    把 VERSION 加一。日常改代码不用动 —— 在线永远是网络优先，拿到的就是最新的；
  *    VERSION 只决定「离线时那份外壳有多新」。
@@ -27,8 +39,8 @@ const VERSION = 'v16';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。
-   运行时缓存（下面的 cacheFirst 兜底里 cache.put）会把首屏实际用到的
-   模块图全部接住 —— 前端没有动态 import，一次在线访问就等于全量预热。
+   其余模块交给运行期缓存（`networkFirst` 里那次 `cache.put`）——
+   视图是 `registry.js` 按需 `import()` 的，切过去那一下才下载、下载完就进缓存。
    手工维护一份 40+ 模块的清单只会和代码脱节。 */
 const SHELL = [
   './',
@@ -46,6 +58,25 @@ const SHELL = [
 /* 能进缓存的请求类型。其余（fetch/json/……）一律放行不管：
    接口数据在 /api 下，其它 JSON 请求也没有缓存价值。 */
 const CACHEABLE = new Set(['document', 'style', 'script', 'image', 'font', 'manifest']);
+
+/* ------------------------------------------------------------
+ * 附件图片：② 的唯一例外（见顶部说明），单开一份缓存
+ * ------------------------------------------------------------ */
+const IMAGES_CACHE = 'ledgerark-images-v1';
+
+/* 条目上限。Cache Storage 不会自己清、浏览器的淘汰时机也不可控，
+   所以自己兜一道：超了按 `keys()` 返回顺序丢最早的几条（近似插入序）。
+   120 条 ≈ 几页衣柜的量级；真到几千张图时该上的是缩略图（P3），不是把这个数调大。 */
+const IMAGES_MAX_ENTRIES = 120;
+
+/* 匹配的是**路径**（不是 destination）：
+   · `/api/attachments/{id}/view` 带鉴权取字节（前端 thumbUrl() 走这条）
+   · `/attachments-static/{file_key}` 上面那条 302 的落点；直接开这个地址也会命中 */
+const IMAGE_PATHS = [/^\/api\/attachments\/[^/]+\/view$/, /^\/attachments-static\//];
+
+function isAttachmentImage(pathname) {
+  return IMAGE_PATHS.some(re => re.test(pathname));
+}
 
 /* ------------------------------------------------------------
  * 安装：把外壳灌进缓存
@@ -103,9 +134,16 @@ self.addEventListener('activate', event => {
   })());
 });
 
-/* 页面侧发来 SKIP_WAITING ⇒ 立刻换新版（否则要等所有标签页关掉） */
+/* 页面侧发来的消息：
+ *   SKIP_WAITING      ⇒ 立刻换新版（否则要等所有标签页关掉）
+ *   CLEAR_IMAGE_CACHE ⇒ 登出时把附件图缓存整体清掉（附件是 per-user 私密数据，
+ *                       不能留给下一个在这台机器上登录的人）
+ */
 self.addEventListener('message', event => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  const msg = event.data;
+  if (!msg) return;
+  if (msg.type === 'SKIP_WAITING') self.skipWaiting();
+  if (msg.type === 'CLEAR_IMAGE_CACHE') event.waitUntil(caches.delete(IMAGES_CACHE));
 });
 
 /* ------------------------------------------------------------
@@ -118,6 +156,15 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;        // 跨域（CDN 等）不碰
   if (req.headers.has('range')) return;                   // 分段请求：缓存里给不出 206
+
+  /* 附件图片：② 的唯一例外（见顶部说明）。判据是**路径**，不是 destination。
+     ⚠️ 必须排在下面 /api 判断**之前** —— 它两条路径里的 `/api/attachments/{id}/view`
+     也是 /api 前缀，落到 apiOnly 就被拦走了（缓存豁免直接失效，且不报任何错）。
+     另一条 `/attachments-static/**` 不在 /api 前缀下，靠同一个判据一起接住。 */
+  if (isAttachmentImage(url.pathname)) {
+    event.respondWith(imageFirst(req, event));
+    return;
+  }
 
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
     event.respondWith(apiOnly(req));
@@ -138,15 +185,61 @@ self.addEventListener('fetch', event => {
  * 策略实现
  * ------------------------------------------------------------ */
 
-/** 接口：只走网络。离线时给一个**说得清原因**的 503，而不是让 fetch 抛异常。 */
+/** 离线时统一的 503：**说得清原因**，而不是让 fetch 抛异常
+ *  （前端那条统一错误处理会把它变成一句人话的提示）。 */
+function offlineJson() {
+  return new Response(
+    JSON.stringify({ detail: '离线：账目数据需要后端，请检查服务是否已启动', kind: 'Offline' }),
+    { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+  );
+}
+
+/** 接口：只走网络。 */
 async function apiOnly(req) {
   try {
     return await fetch(req);
   } catch {
-    return new Response(
-      JSON.stringify({ detail: '离线：账目数据需要后端，请检查服务是否已启动', kind: 'Offline' }),
-      { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
-    );
+    return offlineJson();
+  }
+}
+
+/** 附件图片：**缓存优先** —— 字节终身不可变，命中就是命中，不再发一个网络请求。
+ *
+ *  离线且没命中时不抛异常，回与 /api 同款的 503：前端的 `thumbUrl()` 只判 `resp.ok`，
+ *  拿到 null 就当「这件衣物没有照片」，绝不会挡住整个列表渲染。 */
+async function imageFirst(req, event) {
+  const cache = await caches.open(IMAGES_CACHE);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+
+  try {
+    const res = await fetch(req);
+    // 只缓存「会复用的」200：206 分段给不出完整图，no-store 是明确不许存。
+    // 404 / 403 更不能存 —— 存了离线就会一直看到一张已经不存在的图。
+    if (res.status === 200 && !(res.headers.get('Cache-Control') || '').includes('no-store')) {
+      /* ⚠️ 这里**不能** `await cache.put(...)` 再 return：那要等整条响应体落盘才把
+         响应交给页面，大图会从「边下边显」变成「下完才显」。挂到 waitUntil 上 ——
+         respondWith() 已经登记过 promise，所以此刻 waitUntil 仍然有效
+         （规范：dispatch flag 已清但 pending promises > 0 时允许）。 */
+      event.waitUntil(
+        cache.put(req, res.clone()).then(() => trimImages(cache)).catch(() => {}),
+      );
+    }
+    return res;
+  } catch {
+    return offlineJson();
+  }
+}
+
+/** 图片缓存的条目上限保护（见 IMAGES_MAX_ENTRIES）。 */
+async function trimImages(cache) {
+  try {
+    const keys = await cache.keys();
+    for (let i = 0; i < keys.length - IMAGES_MAX_ENTRIES; i++) {
+      await cache.delete(keys[i]);
+    }
+  } catch {
+    // 清理失败不影响这次请求：最多是缓存多留几条，浏览器自己也会淘汰
   }
 }
 
