@@ -176,6 +176,11 @@ def module_ids() -> tuple[str, ...]:
 # ------------------------------------------------------------------
 # 默认值
 # ------------------------------------------------------------------
+#: 附件本地读缓存的默认容积上限（512MB，见 ``storage.cache_max_bytes``）。
+#: 单独抽出来是因为 DEFAULTS、``storage_cache_max_bytes`` 的兜底分支与
+#: 测试三处都要用同一个数 —— 抄三份必然分叉。
+_DEFAULT_CACHE_MAX_BYTES = 512 * 1024 * 1024
+
 _DEFAULTS: dict[str, Any] = {
     "database": {
         "driver": "sqlite",
@@ -239,6 +244,15 @@ _DEFAULTS: dict[str, Any] = {
             # 空串 = 根目录；上传时拼成 {base_url}/{base_path}/{att_id}_{name}
             "base_path": "",
         },
+        # 附件本地读缓存（2026-10-12 P1，见 services/attachment_cache.py）：
+        # /view 流式代理路径（webdav）的读穿透磁盘缓存 —— 第一次预览回源
+        # 网盘后把字节落到这里，第二次起直接吐本地盘（慢挂载 11.4s → 18ms）。
+        # 纯派生数据：删掉不丢任何账，只是下次预览重新回源拉一遍。
+        # 相对路径以 backend/ 为基准（与 local.storage_dir 同一规矩）。
+        "cache_dir": "../data/attachments-cache",
+        # 缓存容积上限（字节）。超限按 mtime 从旧到新淘汰（LRU 近似）；
+        # 0 或负值 = 不限量。个人记账附件量级远低于默认值。
+        "cache_max_bytes": _DEFAULT_CACHE_MAX_BYTES,
     },
 }
 
@@ -513,6 +527,33 @@ class Settings:
         if not p.is_absolute():
             p = (BACKEND_DIR / p).resolve()
         return p
+
+    @property
+    def storage_cache_dir(self) -> Path:
+        """附件本地读缓存目录（``/view`` 流式代理路径的读穿透缓存，P1）。
+
+        相对路径以 ``backend/`` 为基准，与 :attr:`storage_local_dir` 同一规矩。
+        缓存是**纯派生数据**（网盘文件的本地副本）：删掉不会丢任何账，
+        只是下次预览重新回源拉一遍。
+        """
+        raw = self.storage.get("cache_dir", "../data/attachments-cache")
+        p = Path(raw or "../data/attachments-cache")
+        if not p.is_absolute():
+            p = (BACKEND_DIR / p).resolve()
+        return p
+
+    @property
+    def storage_cache_max_bytes(self) -> int:
+        """缓存目录容积上限（字节）。``<= 0`` = 不限量。
+
+        超限时按 mtime 从旧到新淘汰（LRU 近似）；个人记账的附件量级
+        （几十 MB）远低于默认 512MB，正常根本碰不到淘汰逻辑。
+        """
+        raw = self.storage.get("cache_max_bytes", _DEFAULT_CACHE_MAX_BYTES)
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return _DEFAULT_CACHE_MAX_BYTES
 
     @property
     def storage(self) -> dict[str, Any]:

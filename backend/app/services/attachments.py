@@ -29,6 +29,7 @@ from ..core.config import Settings, settings, write_storage
 from ..db.engine import db
 from ..db.models import Attachment
 from ..repositories.repos import Repositories
+from . import attachment_cache
 from .serializers import attachment_out
 from .storage_providers import (
     StorageProvider,
@@ -230,12 +231,23 @@ def stream_attachment(repos: Repositories, attachment_id: str) -> tuple[Iterator
     外部 URL 需凭据，后端用凭据拉取文件流再返回给浏览器，不暴露凭据。
     路由层用 ``StreamingResponse`` 包裹迭代器回传。
 
+    **读穿透磁盘缓存（2026-10-12 P1）**：先查 ``attachment_cache`` ——
+    命中直接吐本地盘字节（慢挂载 11.4s → 18ms，实测），未命中回源并
+    **边回传边落盘**，下一次即命中。建不了缓存目录 / 写不进去只记
+    warning，预览照常回源 —— 缓存是优化，不是正确性依赖。
+    local 引擎走 302 到 ``/attachments-static``（文件本就在本地盘），
+    永远进不到本函数，因此这里不需要按引擎分辨。
+
     ``content_type`` 取自附件落库时的 ``mime_type``，缺省 ``application/octet-stream``。
     """
     row = repos.attachments.get_or_404(attachment_id, "附件")
-    provider = _provider_for(row.provider)
-    iterator = provider.stream(row.file_key)
     content_type = row.mime_type or "application/octet-stream"
+    cached = attachment_cache.lookup(row.file_key)
+    if cached is not None:
+        log.info("附件缓存命中 | id=%s file_key=%s", row.id, row.file_key)
+        return attachment_cache.read_chunks(cached), content_type
+    provider = _provider_for(row.provider)
+    iterator = attachment_cache.populate(row.file_key, provider.stream(row.file_key))
     log.info("流式代理附件 | id=%s provider=%s file_key=%s", row.id, row.provider, row.file_key)
     return iterator, content_type
 
@@ -307,9 +319,21 @@ def delete_attachment(repos: Repositories, attachment_id: str) -> dict:
     ⚠️ 本方法只登记删除标记，**不通知外部网盘删除文件**。外部文件的清理
     需走专门的清理任务（按 ``deleted_at`` 扫描，调用 Provider 的删除接口），
     避免误删后无法恢复。第一期不实现清理任务。
+
+    **读缓存传播（2026-10-12 P1）**：本地缓存副本跟着软删除一起扫掉 ——
+    一次 stat + unlink 的顺手操作。但内容去重（2026-10-10）让多条记录
+    可共享一个 ``file_key``，所以**只有没有其它存活引用时才真扫**：
+    另一条记录还指着同一份字节，缓存要继续活着，否则下次预览又得回源
+    网盘重拉一遍。
     """
     row = repos.attachments.get_or_404(attachment_id, "附件")
     repos.attachments.update(row, {"deleted_at": dt.datetime.now()})
+    # 作用域内（同用户 + 未删除）再没有同 file_key 的行 ⇒ 这份字节没人引了
+    siblings = repos.attachments.list(
+        filters=[Attachment.file_key == row.file_key], limit=1,
+    )
+    if not siblings:
+        attachment_cache.discard(row.file_key)
     log.info("附件已软删除 | id=%s file_key=%s", row.id, row.file_key)
     return {"id": attachment_id, "deleted": True}
 
@@ -390,6 +414,13 @@ def upload_and_bind(
         file_key = provider.store(
             content, file_name, mime_type, folder=safe_folder(ref_type),
         )
+
+    # ── 读缓存预热（2026-10-12 P1）：content 已在内存，顺手写一份本地副本 ──
+    # 「上传完立刻预览」第一下就走本地盘，不必等第一次回源。只给需要流式
+    # 代理的引擎写：local 的文件本就在 storage_local_dir（同机磁盘），
+    # 再缓存一份纯属重复占地。
+    if engine != "local":
+        attachment_cache.store_bytes(file_key, content)
 
     data = {
         "file_key": file_key,

@@ -464,8 +464,9 @@
         <span class="mod">fx</span><span class="mod">journal</span><span class="mod">state</span>
         <span class="mod">closing</span><span class="mod">fx_pnl</span><span class="mod">positions</span>
         <span class="mod">plans</span><span class="mod">asset_mix</span><span class="mod">modules</span>
-        <span class="mod">attachments</span><span class="mod">backup</span><span class="mod">storage_providers</span>
-        <span class="mod">serializers</span><span class="mod">seed</span><span class="mod">database</span>
+        <span class="mod">attachments</span><span class="mod">attachment_cache</span><span class="mod">backup</span>
+        <span class="mod">storage_providers</span><span class="mod">serializers</span><span class="mod">seed</span>
+        <span class="mod">database</span>
       </div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -880,7 +881,7 @@
           <tr><td class="k">加一个侧边栏菜单/页面</td><td><code>js/core/catalog.js</code> 的 <code>VIEWS</code> + <code>registry.js</code> 的 <code>VIEW_RENDERERS</code> + 新建 <code>views/xxx.js</code>。要沉到底部那一组就加 <code>bottom: true</code>；只参与标题/面包屑、不进菜单就加 <code>hidden: true</code>；属可关停模块再加 <code>module: '&lt;id&gt;'</code>。</td></tr>
           <tr><td class="k">改侧边栏菜单顺序</td><td>用户拖动即改（顺序存 <code>settings.navOrder</code>）；改默认顺序动 <code>VIEWS</code> 的声明次序。</td></tr>
           <tr><td class="k">加一个设置标签</td><td><code>js/core/catalog.js</code> 的 <code>SETTINGS_TABS</code> + 新建 <code>views/settings/xxx.js</code>（<code>grp</code> 决定它落在「配置」还是「账务」那一组）。</td></tr>
-          <tr><td class="k">改存储 / 附件相关行为</td><td><strong>后端</strong> <code>services/storage_providers.py</code>（驱动）+ <code>services/attachments.py</code>（文件读写）；前端 <code>views/clouddrive.js</code> + <code>views/settings/storage.js</code>。</td></tr>
+          <tr><td class="k">改存储 / 附件相关行为</td><td><strong>后端</strong> <code>services/storage_providers.py</code>（驱动）+ <code>services/attachments.py</code>（文件读写）+ <code>services/attachment_cache.py</code>（预览本地读缓存）；前端 <code>views/clouddrive.js</code> + <code>views/settings/storage.js</code>。</td></tr>
           <tr><td class="k">加一个定时任务</td><td><strong>核心层</strong> <code>core/scheduler.py</code> 的 <code>add_job</code>（全局单例），别自己 new 一个 scheduler；job 内部要自检 <code>module_enabled()</code>。</td></tr>
           <tr><td class="k">给某个接口加登录校验</td><td><strong>路由层</strong>叠 <code>Depends(get_current_user)</code>。<strong>判据在路由层、不在仓储层</strong>——仓储的 <code>before_create()</code> 会自动注入 <code>user_id</code>，所以「漏传身份」不会当场报错，只会静默用别人的身份写进去。<code>backend/tests/auth_guard_test.py</code> 遍历 <code>app.routes</code> 兜底：新路由漏写 <code>get_current_user</code> 又不在白名单里，测试当场红。</td></tr>
           <tr><td class="k">加一个接口</td><td><code>routers/</code> 加路由（记得 <code>main.py</code> 里 <code>include_router</code>），逻辑放 <code>services/</code>。</td></tr>

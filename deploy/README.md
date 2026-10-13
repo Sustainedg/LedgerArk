@@ -119,6 +119,13 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer <token>" \
   -H 'If-None-Match: "sha256-..."' \
   https://ledger.example.com/api/attachments/<附件id>/view
 
+# ③c 后端磁盘读缓存（2026-10-13 P1）：预览两次后后端缓存目录应多出文件
+ls -la <部署目录>/data/attachments-cache/ | head
+#     期望：形如 <sha256>.jpg 的缓存文件（第一次预览回源时落盘）。
+#     再预览同一附件应显著变快（慢挂载上 11.4s → 18ms 级）。
+#     缓存目录是纯派生数据：整个删掉不影响账目，只是下次预览重新回源。
+#     ⚠️ 需后端进程对该目录可写（懒创建）；不可写只降级为「每次都回源」，不报错。
+
 # ④ Service Worker 能注册：浏览器 DevTools → Application → Service Workers 应为 activated
 #    控制台执行 navigator.serviceWorker.controller !== null 应为 true
 ```

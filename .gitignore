@@ -29,6 +29,11 @@ data/*.db-wal
 # 手工/急停时留下的库快照：同样含真实账目，一律不入库
 data/backups/
 *.sqlite3
+# 附件本地读缓存（P1）与 local 引擎的附件 / 头像落地目录：运行期产物，
+# 含用户真实照片，删了不丢账（缓存下次预览重新回源拉），一律不入库
+data/attachments-cache/
+data/attachments/
+data/avatars/
 
 # ---- 日志与本地配置 ----
 *.log

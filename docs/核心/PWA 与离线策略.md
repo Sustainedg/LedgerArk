@@ -86,6 +86,14 @@ frontend/
 Cache-Control**——照样被浏览器缓存（`immutable` 下连刷新验证都省），
 只是不参与 304 协商。回填脚本见评估报告 §八.3。
 
+**浏览器缓存之外还有一层后端磁盘缓存（2026-10-13 P1）**：`/view` 的 webdav 流式代理
+路径第一次回源后会把字节落到 `data/attachments-cache/`（`services/attachment_cache.py`），
+之后同一个 `file_key` 直接读本地吐——慢挂载上同一张 7MB 图从 11.4s 降到 18ms 级。
+它**与浏览器缓存 / Service Worker 无关**，所以在无 SW 的非安全上下文（`http://` + 局域网 IP）
+同样生效，且对「换设备 / 换浏览器 / 首次访问」这类浏览器缓存帮不上的场景也有效。
+缓存目录是**纯派生数据**（整个删掉只是下次预览重新回源），已进 `.gitignore`；
+容积上限 `storage.cache_max_bytes`（默认 512MB，按 mtime 淘汰最旧的）。
+
 ### 为什么是「网络优先」而不是常见的 stale-while-revalidate
 
 SWR（先给缓存、后台更新）在前端项目里是更常见的写法，但这个项目**不适合**：

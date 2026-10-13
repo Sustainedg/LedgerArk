@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""附件缓存头回归（P0 · 2026-10-12）——Cache-Control / ETag / 304 三条路径。
+"""附件缓存回归（P0 响应头 / 304 + P1 读穿透磁盘缓存 · 2026-10-12）。
 
 背景：图片缓存研究（``docs/评估/图片缓存与本地同步方案评估.md``）实测发现
 ``/view`` 原本既不发 ``Cache-Control`` 也不认 ``If-None-Match``：同一张
 7MB 衣柜原图每次预览都回源 WebDAV（冷取 11.4s，本地盘读同一文件 18ms，
-630 倍差距），且刷新就重复付一次。P0 给两条预览路径补上缓存：
+630 倍差距），且刷新就重复付一次。两个级别各自堵一层：
 
-* **流式代理**（webdav，``preview_url=None``）：``/view`` 直接发头，
-  并支持 ``If-None-Match`` → 304；
-* **302 重定向**（local）：``/view`` 与它的落点
-  ``/attachments-static/{file_key}`` 各发各的头（浏览器跟随后对落点发
-  条件请求，所以 304 判定在落点那一侧，见 ``main.py::serve_attachment``）。
+* **P0 · 浏览器层**：两条预览路径补 ``Cache-Control`` + ``ETag``，流式
+  代理路径支持 ``If-None-Match`` → 304（零回源）；
+* **P1 · 后端层**：读穿透磁盘缓存（``services/attachment_cache.py``）——
+  第一次回源时顺手把字节落到本地盘，第二次起直接吐本地（18ms 级），
+  覆盖首次访问 / 刷新验证 / 无 Service Worker 的非安全上下文。
+
+§1–§4 覆盖 P0，§5 覆盖 P1：命中不回源、断连不留半成品、软删除传播
+（去重共享的缓存要活着）、上传预热、local 引擎不写缓存、LRU 淘汰、
+过期 ``.part`` 清扫、配置默认值与相对路径基准。
 
 用法（不需要 pytest，也不需要起服务）::
 
@@ -20,12 +24,13 @@
 ⚠️ 与 ``smoke_test.py`` 同一套纪律：**绝不碰 ``data/ledger.db``** ——
 本脚本复制 ``config.yaml`` 到临时目录、改写其中的 ``sqlite.path``，用
 ``LEDGER_CONFIG_PATH`` 指过去（必须在 import ``app.main`` **之前**设置：
-settings 是 import 时载入的快照）。跑完删掉整个临时目录。
+settings 是 import 时载入的快照）。跑完删掉整个临时目录。缓存目录同样
+指到临时处（``storage.cache_dir``），不碰仓库真实的 ``data/attachments-cache/``。
 
-为什么不起真服务而是用 TestClient：被测行为全是**响应头与状态码**，
-走内存 ASGI 就能完整观测；起进程反而多一层端口占用与清理不干净的风险。
-WebDAV 取数链路（PROPFIND / GET 的真实速度）不在这里测 —— 研究阶段已用
-真网盘端到端验过，这里只关心「头发得对不对」。
+为什么不起真服务而是用 TestClient：被测行为全是**响应头、状态码与本地
+文件系统效果**，走内存 ASGI 就能完整观测；起进程反而多一层端口占用与
+清理不干净的风险。WebDAV 取数链路（PROPFIND / GET 的真实速度）不在这里
+测 —— 研究阶段已用真网盘端到端验过，这里只关心「字节走对了没有」。
 """
 from __future__ import annotations
 
@@ -35,6 +40,7 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import time
 from urllib.parse import quote
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -76,10 +82,11 @@ for _key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
 sys.path.insert(0, str(BACKEND_DIR))
 
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.db.engine import db  # noqa: E402
-from app.db.models import Attachment  # noqa: E402
+from app.db.models import Attachment, User  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import storage_providers as sp  # noqa: E402
 
@@ -105,8 +112,12 @@ atexit.register(_cleanup)
 # 测试布置
 # ==================================================================
 # WebDAVProvider.stream 换成假生成器：被测行为是「响应头与状态码」，
-# 不需要真连网盘。
+# 不需要真连网盘。带计数器 —— P1 要断言「缓存命中后不再调 provider」。
+_stream_calls = {"n": 0}
+
+
 def _fake_stream(self, file_key: str):
+    _stream_calls["n"] += 1
     yield b"fake-webdav-image-bytes"
 
 
@@ -117,6 +128,11 @@ sp.WebDAVProvider.stream = _fake_stream
 _LOCAL_DIR = _TMP / "local-attachments"
 _LOCAL_DIR.mkdir(parents=True, exist_ok=True)
 settings.raw.setdefault("storage", {}).setdefault("local", {})["storage_dir"] = str(_LOCAL_DIR)
+
+# P1：读缓存目录同样指到临时处（config.yaml 里已按默认写好，但测试产物
+# 不能落在仓库真实的 data/attachments-cache/）。
+_CACHE_DIR = _TMP / "attachments-cache"
+settings.raw.setdefault("storage", {})["cache_dir"] = str(_CACHE_DIR)
 
 SHA_A = "a" * 64                      # 有摘要的 webdav 附件
 SHA_B = "b" * 64                      # 有摘要的 local 附件
@@ -141,22 +157,33 @@ with TestClient(app) as client:
     user_id = s.json()["user"]["id"]
     AUTH = {"Authorization": f"Bearer {token}"}
 
+    # get_repos 按 User.default_ledger_id 隔离（core/deps.py）。附件行的
+    # ledger_id 必须填真实值，否则仓储的 ledger 作用域会把这些行当成
+    # 「别人家的数据」——P1 的存活引用查询（delete_attachment 里的
+    # siblings 检查）走的正是这条作用域。default_ledger_id 为 NULL 时
+    # 作用域回退 user_id，传 None 与不传等价。
+    with db.session() as session:
+        row = session.execute(
+            select(User.default_ledger_id).where(User.id == user_id)
+        ).first()
+    LEDGER_ID = row[0] if row else None
+
     # ── 造三行附件（绕过上传链路：upload_and_bind 会真 PUT 网盘）──
     with db.session() as session:
         session.add(Attachment(
-            id="att_wd_a", user_id=user_id, provider="webdav",
+            id="att_wd_a", user_id=user_id, ledger_id=LEDGER_ID, provider="webdav",
             file_key=WEBDAV_KEY, file_name="IMG_9919.jpeg",
             mime_type="image/jpeg", size_bytes=len(b"fake-webdav-image-bytes"),
             sha256=SHA_A, ref_type="asset", ref_id="probe_asset",
         ))
         session.add(Attachment(
-            id="att_wd_nod", user_id=user_id, provider="webdav",
+            id="att_wd_nod", user_id=user_id, ledger_id=LEDGER_ID, provider="webdav",
             file_key=WEBDAV_KEY_NO_DIGEST, file_name="无摘要.jpeg",
             mime_type="image/jpeg", size_bytes=17, sha256=None,
             ref_type="asset", ref_id="probe_asset",
         ))
         session.add(Attachment(
-            id="att_local_a", user_id=user_id, provider="local",
+            id="att_local_a", user_id=user_id, ledger_id=LEDGER_ID, provider="local",
             file_key=LOCAL_KEY, file_name="小票.jpg",
             mime_type="image/jpeg", size_bytes=11, sha256=SHA_B,
             ref_type="todo", ref_id="probe_todo",
@@ -245,6 +272,181 @@ with TestClient(app) as client:
     r = client.get("/attachments-static/..%2F..%2Fconfig%2Fconfig.yaml")
     check("路径穿越 → 400/404（绝不是 200）", r.status_code in (400, 404),
           f"HTTP {r.status_code}")
+
+    print("\n§5 P1 读穿透磁盘缓存：命中不回源 / 断连不留半成品 / 删除传播 / 淘汰")
+
+    from app.services import attachment_cache
+
+    def _cache_path(key: str) -> pathlib.Path:
+        return attachment_cache.cache_path_for(key)
+
+    # ---- 5.1 未命中 → 回源并落盘；再访问 → 不再调 provider ----
+    CACHE_KEY = "att_wdtest_cacheable_大图.jpeg"
+    with db.session() as session:
+        session.add(Attachment(
+            id="att_wd_cache", user_id=user_id, ledger_id=LEDGER_ID, provider="webdav",
+            file_key=CACHE_KEY, file_name="大图.jpeg",
+            mime_type="image/jpeg", size_bytes=24, sha256="c" * 64,
+            ref_type="asset", ref_id="probe_asset",
+        ))
+        session.commit()
+    before = _stream_calls["n"]
+    r = client.get("/api/attachments/att_wd_cache/view", headers=AUTH)
+    check("首次预览 200（未命中，回源）", r.status_code == 200, f"HTTP {r.status_code}")
+    check("首次只调一次 provider", _stream_calls["n"] == before + 1,
+          f"calls={_stream_calls['n']} before={before}")
+    check("回源后缓存文件已落盘", _cache_path(CACHE_KEY).is_file(), str(_cache_path(CACHE_KEY)))
+    check("缓存内容与代理流一致",
+          _cache_path(CACHE_KEY).read_bytes() == b"fake-webdav-image-bytes")
+    r = client.get("/api/attachments/att_wd_cache/view", headers=AUTH)
+    check("二次预览 200（命中本地缓存）", r.status_code == 200, f"HTTP {r.status_code}")
+    check("命中不再调 provider", _stream_calls["n"] == before + 1,
+          f"calls={_stream_calls['n']}")
+    check("命中仍带 Cache-Control", r.headers.get("cache-control") == EXPECT_CC)
+    check("命中仍带 ETag", r.headers.get("etag") == '"sha256-' + "c" * 64 + '"')
+    check("命中 body 一致", r.content == b"fake-webdav-image-bytes")
+    r = client.get("/api/attachments/att_wd_cache/view",
+                   headers={**AUTH, "If-None-Match": '"sha256-' + "c" * 64 + '"'})
+    check("命中 + If-None-Match → 304（连盘都不读）", r.status_code == 304,
+          f"HTTP {r.status_code}")
+
+    # ---- 5.2 上游炸 / 客户端断连：半成品当场扫掉 ----
+    def _exploding_chunks():
+        yield b"first-chunk"
+        raise RuntimeError("网盘炸了（模拟）")
+
+    it = attachment_cache.populate("att_wdtest_explode.jpeg", _exploding_chunks())
+    check("tee 透传第一块", next(it) == b"first-chunk")
+    try:
+        next(it)
+        check("上游异常向上抛", False, "异常没出来")
+    except RuntimeError:
+        check("上游异常向上抛", True)
+    it.close()
+    check("异常后无半成品缓存", not _cache_path("att_wdtest_explode.jpeg").is_file())
+    check("异常后无 .part 残留", not list(_CACHE_DIR.glob(".part.*")))
+
+    # 客户端断连 = 生成器被 close（GeneratorExit 落在 yield 上），
+    # 与上游异常走同一段 except BaseException 兜底
+    it2 = attachment_cache.populate("att_wdtest_abort.jpeg", iter([b"aa", b"bb", b"cc"]))
+    check("断连前拿到一块", next(it2) == b"aa")
+    it2.close()
+    check("断连后无半成品缓存", not _cache_path("att_wdtest_abort.jpeg").is_file())
+    check("断连后无 .part 残留", not list(_CACHE_DIR.glob(".part.*")))
+
+    # ---- 5.3 删除传播：无存活引用才扫；去重共享的继续活 ----
+    r = client.delete("/api/attachments/att_wd_cache", headers=AUTH)
+    check("软删除 200", r.status_code == 200, f"HTTP {r.status_code}")
+    check("软删除后缓存副本被扫掉", not _cache_path(CACHE_KEY).is_file())
+
+    SHARED_KEY = "att_wdtest_shared.jpeg"
+    with db.session() as session:
+        session.add(Attachment(
+            id="att_share_1", user_id=user_id, ledger_id=LEDGER_ID, provider="webdav",
+            file_key=SHARED_KEY, file_name="shared.jpeg",
+            mime_type="image/jpeg", size_bytes=24, sha256="e" * 64,
+            ref_type="asset", ref_id="probe_asset",
+        ))
+        session.add(Attachment(
+            id="att_share_2", user_id=user_id, ledger_id=LEDGER_ID, provider="webdav",
+            file_key=SHARED_KEY, file_name="shared.jpeg",
+            mime_type="image/jpeg", size_bytes=24, sha256="e" * 64,
+            ref_type="todo", ref_id="probe_todo",
+        ))
+        session.commit()
+    before = _stream_calls["n"]
+    r = client.get("/api/attachments/att_share_1/view", headers=AUTH)
+    check("共享 file_key 首次预览 200", r.status_code == 200, f"HTTP {r.status_code}")
+    check("共享文件只落一份缓存", _cache_path(SHARED_KEY).is_file())
+    check("首次只回源一次", _stream_calls["n"] == before + 1,
+          f"calls={_stream_calls['n']} before={before}")
+    r = client.delete("/api/attachments/att_share_1", headers=AUTH)
+    check("删其中一条：缓存还在（另一条还活着）", _cache_path(SHARED_KEY).is_file())
+    r = client.get("/api/attachments/att_share_2/view", headers=AUTH)
+    check("存活引用仍命中缓存（没再回源）",
+          r.status_code == 200 and _stream_calls["n"] == before + 1,
+          f"calls={_stream_calls['n']} before={before}")
+    r = client.delete("/api/attachments/att_share_2", headers=AUTH)
+    check("最后一条也删了：缓存才扫掉", not _cache_path(SHARED_KEY).is_file())
+
+    # ---- 5.4 上传路径预热；local 引擎不写缓存 ----
+    from app.db.base import new_id
+
+    def _fake_store(self, content, filename, content_type, folder=""):
+        return f"比特球云盘/应用数据/LedgeArk/{new_id('att_')}_{filename}"
+
+    saved_store = sp.WebDAVProvider.store
+    sp.WebDAVProvider.store = _fake_store
+    try:
+        r = client.post(
+            "/api/attachments/upload?refType=asset&refId=probe_upload",
+            files={"file": ("probe.jpg", b"upload-bytes-1234", "image/jpeg")},
+            headers=AUTH,
+        )
+        check("webdav 上传 201", r.status_code == 201, f"HTTP {r.status_code} {r.text[:120]}")
+        up_key = r.json()["fileKey"]
+        check("上传后缓存已有副本（零成本预热）", _cache_path(up_key).is_file(), up_key)
+
+        # local 引擎：文件本就在本地盘，不写缓存
+        settings.raw["storage"]["engine"] = "local"
+        r = client.post(
+            "/api/attachments/upload?refType=asset&refId=probe_upload",
+            files={"file": ("local.jpg", b"local-upload-bytes", "image/jpeg")},
+            headers=AUTH,
+        )
+        check("local 上传 201", r.status_code == 201, f"HTTP {r.status_code} {r.text[:120]}")
+        local_up_key = r.json()["fileKey"]
+        check("local 引擎不写缓存", not _cache_path(local_up_key).is_file())
+        check("local 文件落在 storage_local_dir", (_LOCAL_DIR / local_up_key).is_file())
+        settings.raw["storage"]["engine"] = "webdav"
+    finally:
+        sp.WebDAVProvider.store = saved_store
+
+    # ---- 5.5 淘汰：超限按 mtime 扫最旧的 ----
+    saved_limit = settings.raw["storage"].get("cache_max_bytes")
+    settings.raw["storage"]["cache_max_bytes"] = 40        # 每份 24 字节，放不下两份
+    try:
+        attachment_cache.store_bytes("k_old", b"o" * 24)
+        time.sleep(0.01)                                   # 保证 mtime 有序
+        attachment_cache.store_bytes("k_new", b"n" * 24)
+        check("超限淘汰最旧的一份", not _cache_path("k_old").is_file())
+        check("新写的活着", _cache_path("k_new").is_file())
+    finally:
+        if saved_limit is None:
+            settings.raw["storage"].pop("cache_max_bytes", None)
+        else:
+            settings.raw["storage"]["cache_max_bytes"] = saved_limit
+
+    # ---- 5.6 过期 .part 清扫；未过期的不动 ----
+    stale = _CACHE_DIR / ".part.stale.999"
+    stale.write_bytes(b"stale-part-junk")
+    fresh = _CACHE_DIR / ".part.fresh.999"
+    fresh.write_bytes(b"fresh-part-in-progress")
+    old_ts = time.time() - 7200
+    os.utime(stale, (old_ts, old_ts))
+    attachment_cache.store_bytes("trigger", b"t" * 8)      # 任意写一次都会顺带清扫
+    check("过期 .part 被扫掉", not stale.exists())
+    check("未过期的 .part 不动", fresh.exists())
+    fresh.unlink(missing_ok=True)
+
+    # ---- 5.7 配置：默认值 / 相对路径基准 / 非法值兜底 ----
+    saved_dir = settings.raw["storage"].pop("cache_dir", None)
+    try:
+        check("默认目录按 backend/ 解析",
+              settings.storage_cache_dir == (BACKEND_DIR / "../data/attachments-cache").resolve(),
+              str(settings.storage_cache_dir))
+        check("默认容积 512MB", settings.storage_cache_max_bytes == 512 * 1024 * 1024)
+        settings.raw["storage"]["cache_dir"] = "相对/探针"
+        check("相对路径按 backend/ 基准解析",
+              settings.storage_cache_dir == (BACKEND_DIR / "相对/探针").resolve(),
+              str(settings.storage_cache_dir))
+    finally:
+        settings.raw["storage"]["cache_dir"] = saved_dir if saved_dir else str(_CACHE_DIR)
+    settings.raw["storage"]["cache_max_bytes"] = "不是数字"
+    check("非法容积回退默认", settings.storage_cache_max_bytes == 512 * 1024 * 1024)
+    settings.raw["storage"]["cache_max_bytes"] = 0
+    check("0 = 不限量", settings.storage_cache_max_bytes == 0)
+    settings.raw["storage"].pop("cache_max_bytes", None)
 
 print(f"\n通过 {len(PASS)} 项 / 失败 {len(FAIL)} 项")
 if FAIL:

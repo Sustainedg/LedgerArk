@@ -31,6 +31,7 @@ from .db.engine import db
 from .db.migrations import MigrationError, upgrade_to_head
 from .repositories.base import RepositoryError
 from .services import attachments as attachments_service
+from .services import attachment_cache
 from .routers import (
     accounts,
     ai_panel,
@@ -172,6 +173,13 @@ async def lifespan(app: FastAPI):
     with db.transaction() as session:
         _bootstrap(session)
     _cleanup_duplicate_settings()
+
+    # ---- 2.5 附件读缓存：扫掉上次进程被 kill -9 留下的 .part 半成品 ----
+    # 缓存目录本身懒创建（第一次写入时才建），这里只做「启动时清理」，
+    # 不预热、不建目录。正常写路径也会扫（_enforce_limit），这里是兜底。
+    swept = attachment_cache.sweep_stale_parts()
+    if swept:
+        log.info("附件缓存：扫掉 %d 个上次残留的半成品临时文件", swept)
 
     # ---- 3. 调度器 ----
     from .core.scheduler import start_scheduler, shutdown_scheduler
