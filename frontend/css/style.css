@@ -530,16 +530,6 @@
   .acc-strip-item .v.liab{color:var(--liab)}
   .acc-strip-item .v.grad{background:var(--accent-grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
 
-  /* ---------- 汇率条 ----------
-     等宽格子取代原先那排会横向滚动的徽标：币种一多，滚动的徽标没有边界，
-     而且「币种码 / 符号 / 汇率」三样挤在一个胶囊里读不出层级。 */
-  .rate-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:8px}
-  .rate-cell{padding:7px 10px;border-radius:10px;background:var(--panel-2);border:1px solid var(--border)}
-  .rate-cell.is-base{border-color:var(--accent);background:var(--accent-soft)}
-  .rate-code{display:flex;align-items:center;gap:5px;font-size:12.5px}
-  .rate-code .badge{padding:1px 6px;font-size:10px}
-  .rate-val{font-size:11.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
-
   /* 分组表头右侧的「合计 + 金额」：原先只有一个裸金额飘在行尾，
      看不出是「这一组的合计」还是「整页的合计」。 */
   .group-sum{display:inline-flex;align-items:baseline;gap:6px}
@@ -576,6 +566,24 @@
   .group-detail > summary::-webkit-details-marker{display:none}
   .group-detail > summary .bar{width:5px;height:20px;border-radius:3px;background:var(--accent-grad)}
   .group-detail[open] > summary .bar{height:24px}
+  /* 分组名：鼠标移到这一行就浮出铅笔，点名字直接原地改（「未分组」同理）。
+     改名那次点击**必须**与「展开 / 收起」分开，否则一点名字整组就被折起来 ——
+     拦在 accounts.js::bindGroupRename 的 preventDefault + stopPropagation 里。 */
+  .group-detail > summary .grp-name{
+    display:inline-flex;align-items:center;gap:5px;padding:2px 6px;
+    border-radius:7px;cursor:text;transition:var(--t1);
+  }
+  .group-detail > summary .grp-name:hover{background:var(--panel-3);box-shadow:inset 0 0 0 1px var(--border)}
+  .group-detail > summary .grp-pen{width:12px;height:12px;color:var(--muted);opacity:0;transition:var(--t1)}
+  .group-detail > summary .grp-name:hover .grp-pen{opacity:1}
+  @media (hover:none){.group-detail > summary .grp-pen{opacity:1}}
+  .group-detail > summary .grp-name-input{padding:2px 7px;height:26px;font-size:13.5px;font-weight:700}
+
+  /* 拖动换分组的落点反馈：网格描边强调色、表头铺底色。拖动中的卡片半透明 ——
+     让它看起来是「被拎起来的那张」，而不是网格里凭空多了一张卡。 */
+  .acc-grid.is-drop{background:var(--accent-soft);border-radius:var(--radius);box-shadow:inset 0 0 0 2px var(--accent)}
+  .group-detail > summary.is-drop{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
+  .acc-card.is-dragging{opacity:.45;border-style:dashed}
 
   /* ============================================================
    * Modal & Toast
@@ -1465,7 +1473,7 @@ html.boot-auth #boot{
   .auth-brand .brand-name{font-size:19px}
 }
 /* ============================================================
-   * AI 动态分析面板
+   * 分析报表
    * ============================================================ */
 
 /* 网格容器 */
@@ -1889,7 +1897,7 @@ html.boot-auth #boot{
   border-color: var(--accent, #4f6ef7);
 }
 /* ============================================================
- * AI 面板 - 工具栏与编辑模式
+ * 分析报表 - 工具栏与编辑模式
  * ============================================================ */
 
 /* 顶部工具栏 */
@@ -2219,7 +2227,7 @@ html.boot-auth #boot{
   margin-top: 8px;
 }
 /* ============================================================
- * AI 面板管理（设置页）
+ * 分析报表管理（设置页）
  * ============================================================ */
 .ai-panel-list {
   display: flex;

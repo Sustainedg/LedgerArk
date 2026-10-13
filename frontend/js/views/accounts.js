@@ -6,9 +6,24 @@
  *
  * **整卡可点**（`data-acc-open`）→ 该账户的详情页（`#/account/<id>`）；
  * 卡内按钮走 `data-act`，不会连带跳页（见 `actions.js` 的 click 委托）。
+ *
+ * 分组行的两件事都**不走动作表**，直接在渲染后绑 DOM（与主菜单拖动排序、
+ * 设置页的 `data-grp-sort` 同一套思路，见 `registry.js::bindNavDrag`）：
+ *   · 折叠 / 展开 —— 用原生 `<details>`。原先写的是 `<div open>` 套 `<summary>`，
+ *     而 `<summary>` 一旦脱离 `<details>` 就不具备折叠语义，点了没有任何反应；
+ *   · **点分组名就地改名**（鼠标移到这一行就能看见铅笔）—— 「未分组」那一行
+ *     同样可点：改完先建分组、再把这一筐账户整批挂进去。所以「先把卡片拖到
+ *     一起、再顺手给这堆起个名」是通的，不必先去设置页建分组再逐个分配。
+ *
+ * 卡片可拖动换分组：原生 HTML5 拖放 —— 拖动期间**直接改 DOM 顺序**（所见即所得），
+ * 松手才把最终结果写回。落点是 `PATCH /api/accounts/{id}` 的 `groupId` / `sort`：
+ * 分组是账户自身的属性，没有第二份「分组 → 账户清单」的真相源。
  * ============================================================ */
+import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { fmtBase, fmtMD, fmtMoney, fmtSigned } from '../core/format.js';
+import { handleError, toast } from '../core/notify.js';
+import { reload } from '../core/session.js';
 import {
     DB,
     accountBalance,
@@ -29,35 +44,13 @@ import {
  * ============================================================ */
 export function renderAccounts(view) {
   view.innerHTML = `
-    <div class="between" style="margin-bottom:12px;gap:14px;align-items:flex-start">
-      <div class="muted small" style="max-width:56ch">
-        一个真实账户一张卡：多币种各占一行，折本位合计在金额区顶部。
-        <strong>点卡片</strong>进入该账户的完整页面（资产构成 / 本期账单 / 最近流水 / 对账记录）。
-      </div>
-      <div class="row" style="gap:8px;flex:0 0 auto">
-        <button class="btn" data-act="manage-groups"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 12h18M3 17h18"/></svg>管理分组</button>
-        <button class="btn" data-act="manage-currencies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>汇率设置</button>
-        <button class="btn primary" data-act="new-account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>新增账户</button>
-      </div>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-bottom:12px">
+      <button class="btn" data-act="manage-groups"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 12h18M3 17h18"/></svg>管理分组</button>
+      <button class="btn" data-act="manage-currencies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>汇率设置</button>
+      <button class="btn primary" data-act="new-account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>新增账户</button>
     </div>
 
     ${netWorthStripHTML()}
-
-    <div class="card" style="margin-bottom:14px;padding:14px 16px">
-      <div class="between" style="margin-bottom:10px">
-        <strong style="font-size:13.5px">汇率（兑基准币种 ${escapeHtml(DB.settings.baseCurrency)}）</strong>
-        <span class="muted small">在「设置 · 币种与汇率」中可批量调整</span>
-      </div>
-      <div class="rate-strip">
-        ${DB.currencies.map(c => `
-          <div class="rate-cell ${c.code === DB.settings.baseCurrency ? 'is-base' : ''}">
-            <div class="rate-code"><strong>${escapeHtml(c.code)}</strong>
-              ${c.code === DB.settings.baseCurrency ? '<span class="badge accent">基准</span>' : ''}</div>
-            <div class="rate-val num">${escapeHtml(c.symbol)} ${num(c.rate).toFixed(4)}</div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
 
     <div id="acc-list"></div>
   `;
@@ -70,49 +63,58 @@ export function renderAccounts(view) {
  * 数字直接取后端算好的 `DB.netWorth`（与总览页同一个口径），**不在这里汇总卡片** ——
  * 卡片口径是「折本位余额之和」，与净资产口径（含持仓市值）本来就不是一回事，
  * 两处各算一遍就会有两个「总资产」，而用户只会相信其中一个。
+ *
+ * 三块只留「标题 + 数字」：标的口径（含持仓市值 / 折基准币种这些）写在下面
+ * 会把一条总览压成三行小字，而这行本来就是用来**一眼扫过**的。
  */
 function netWorthStripHTML() {
   const nw = DB.netWorth || {};
-  const base = DB.settings.baseCurrency;
   return `<div class="acc-strip">
     <div class="acc-strip-item">
       <span class="k">总资产</span>
       <span class="v num">${fmtBase(num(nw.assets))}</span>
-      <span class="muted small">含持仓市值</span>
     </div>
     <div class="acc-strip-item">
       <span class="k">总负债</span>
       <span class="v num liab">${fmtBase(num(nw.liab))}</span>
-      <span class="muted small">信用卡 / 贷款 / 花呗</span>
     </div>
     <div class="acc-strip-item">
       <span class="k">净资产</span>
       <span class="v num grad">${fmtBase(num(nw.net))}</span>
-      <span class="muted small">折 ${escapeHtml(base)} · 与总览页同口径</span>
     </div>
   </div>`;
 }
+
+/** 「未分组」这一筐的哨兵值：真实分组 id 形如 `g_daily__u_xxx`，不会撞上它。 */
+const NO_GROUP = '-';
+
+/** 账户卡片的排序：`sort` 是拖动写回来的**显式顺序**，同名同值时退回按名称。
+ *
+ *  `sort` 全为 0（老数据、刚建的账户）时这等价于原来的「后端按名称排序」，
+ *  所以这条口径本身不改变任何既有页面的观感。 */
+const byCardOrder = (x, y) =>
+  (num(x.sort) - num(y.sort)) || String(x.name).localeCompare(String(y.name), 'zh');
 
 export function renderAccountList() {
   const wrap = $('#acc-list');
   if (!wrap) return;
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   let html = '';
-  const rowsAll = DB.accounts.filter(a => !a.archived && isAccountRow(a));
+  const rowsAll = DB.accounts.filter(a => !a.archived && isAccountRow(a)).sort(byCardOrder);
 
   const groupBlock = (g, rows) => {
     const sum = rows.reduce((acc, r) => acc + rowBaseTotal(r), 0);
     const hasLiab = rows.some(r => isLiability(r));
-    return `<div class="group-detail" open>
-      <summary>
+    return `<details class="group-detail" open>
+      <summary data-drop-head="${g.id}">
         <span class="bar" style="background:${g.color}"></span>
-        <strong>${escapeHtml(g.name)}</strong>
+        <strong class="grp-name" data-rename-group="${g.id}" title="点击改名">${escapeHtml(g.name)}<svg class="grp-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></strong>
         <span class="muted small">${rows.length} 个账户${hasLiab ? ' · 含负债' : ''}</span>
         <span class="right group-sum"><span class="muted small">合计</span>
           <strong class="num">${fmtBase(sum, { sign: sum < 0 })}</strong></span>
       </summary>
-      <div class="acc-grid">${rows.map(cardOf).join('')}</div>
-    </div>`;
+      <div class="acc-grid" data-drop-group="${g.id}">${rows.map(cardOf).join('')}</div>
+    </details>`;
   };
 
   for (const g of groups) {
@@ -123,23 +125,27 @@ export function renderAccountList() {
   const loose = rowsAll.filter(r => !r.groupId);
   if (loose.length) {
     const sum = loose.reduce((acc, r) => acc + rowBaseTotal(r), 0);
-    html += `<div class="group-detail" open>
-      <summary>
+    /* 「未分组」不是库里的一条记录，是「groupId 为空」的兜底筐 —— 所以它的
+       改名入口不是改某个分组的名字，而是**拿这个名字建一个分组、把这一筐
+       账户整批挂进去**（见 renameGroup）。 */
+    html += `<details class="group-detail" open>
+      <summary data-drop-head="${NO_GROUP}">
         <span class="bar" style="background:#737b95"></span>
-        <strong>未分组</strong>
+        <strong class="grp-name" data-rename-group="${NO_GROUP}" title="点击命名：会新建一个分组并把这里的账户整批放进去">未分组<svg class="grp-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></strong>
         <span class="muted small">${loose.length} 个账户</span>
         <span class="right group-sum"><span class="muted small">合计</span>
           <strong class="num">${fmtBase(sum, { sign: sum < 0 })}</strong></span>
       </summary>
-      <div class="acc-grid">${loose.map(cardOf).join('')}</div>
-    </div>`;
+      <div class="acc-grid" data-drop-group="${NO_GROUP}">${loose.map(cardOf).join('')}</div>
+    </details>`;
   }
   /* 系统科目单独成组：它们是分录的对手方（余额由分录反推），
      不是用户持有的账户，因此**不计入任何余额合计**，也不给编辑 / 对账入口，
-     卡片本身也不可点 —— 没有「详情」可看。 */
-  const sysAccs = DB.accounts.filter(a => isSystemAcc(a) && !a.archived);
+     卡片本身也不可点 —— 没有「详情」可看。
+     它**不是拖动落点**：把一张真账户卡丢进「系统科目」只会让人以为它成了对手方。 */
+  const sysAccs = DB.accounts.filter(a => isSystemAcc(a) && !a.archived).sort(byCardOrder);
   if (sysAccs.length) {
-    html += `<div class="group-detail" open>
+    html += `<details class="group-detail" open>
       <summary>
         <span class="bar" style="background:#6b7280"></span>
         <strong>系统科目</strong>
@@ -147,7 +153,7 @@ export function renderAccountList() {
         <span class="right muted small">不计入净资产</span>
       </summary>
       <div class="acc-grid">${sysAccs.map(cardOf).join('')}</div>
-    </div>`;
+    </details>`;
   }
   /* 归档同样只出「整户」：钱包归档时后端会把它的币种科目一起归档，
      一行就是一张卡，不会出现「一个账户归一次档要归好几张」的观感。 */
@@ -160,6 +166,7 @@ export function renderAccountList() {
   }
   if (!html) html = `<div class="empty">还没有任何账户，<a data-act="new-account" style="cursor:pointer">立即新增</a></div>`;
   wrap.innerHTML = html;
+  bindAccountBoard(wrap);
 }
 
 /** 一行 = 一个账户。 */
@@ -277,8 +284,11 @@ export function accountCardHTML(a) {
   const attrs = sys
     ? `data-acc-id="${a.id}"`
     : `data-acc-id="${a.id}" data-acc-open="${a.id}" role="button" tabindex="0" title="查看 ${escapeHtml(a.name)} 的完整信息"`;
+  /* 只有「真账户、且没归档」可拖：系统科目进了任何分组都会让人以为它成了
+     对手方；归档卡片在「已归档」那一块里，而那一块不是落点 —— 拖了也无处可放。 */
+  const draggable = (!sys && !a.archived) ? ' draggable="true" data-acc-drag="1"' : '';
 
-  return `<div class="acc-card ${liab ? 'is-liab' : ''} ${sys ? 'is-sys' : ''}" ${wallet ? `data-wallet="${a.id}"` : ''} ${attrs}>
+  return `<div class="acc-card ${liab ? 'is-liab' : ''} ${sys ? 'is-sys' : ''}" ${wallet ? `data-wallet="${a.id}"` : ''} ${attrs}${draggable}>
     ${head}
     <div class="acc-money">${money}</div>
     ${sys ? '' : meta}
@@ -294,3 +304,228 @@ export const SYS_ACC_HINT = {
   gl_fx: '累计已实现汇兑损益 · 正 = 净收益，负 = 净损失',
   gl_equity: '各账户期初余额的对方科目（净资产里的自有部分）',
 };
+
+/* ============================================================
+ * 分组行的就地改名 / 卡片的拖动换组
+ *
+ * 全部直接绑在**刚渲染出来的 DOM** 上（`renderAccountList` 每次重建 `#acc-list`
+ * 的 innerHTML，监听器会一起丢掉，所以必须在末尾重新挂一次）。
+ * ============================================================ */
+
+/** 正在被拖动的卡片。拖放期间只有一张，模块级变量比到处传参省事。 */
+let draggingCard = null;
+
+function bindAccountBoard(wrap) {
+  bindGroupRename(wrap);
+  bindCardDrag(wrap);
+}
+
+/* ---------- 分组名：点一下就地改 ---------- */
+
+function bindGroupRename(wrap) {
+  wrap.querySelectorAll('[data-rename-group]').forEach(el => {
+    el.addEventListener('click', e => {
+      /* 这个点击**不能**继续冒泡成 `<summary>` 的折叠切换：同一行上，
+         点名字 = 改名、点别处 = 展开/收起，两者必须分得开。 */
+      e.preventDefault();
+      e.stopPropagation();
+      startGroupRename(el);
+    });
+  });
+}
+
+/** 把分组名变成输入框。回车 / 失焦提交，Esc 放弃。
+ *
+ *  「未分组」的提交语义不同：它要**先建分组**再把这一筐账户挂进去 ——
+ *  库里没有「未分组」这条记录，改名改的其实是「新建一个分组」。 */
+function startGroupRename(el) {
+  if (el.querySelector('input')) return;   // 已经在编辑中（点输入框也会走到这）
+  const groupId = el.dataset.renameGroup;
+  const isLoose = groupId === NO_GROUP;
+  const group = isLoose ? null : groupById(groupId);
+  if (!isLoose && !group) return;
+
+  const saved = el.innerHTML;              // 放弃时原样弹回（含那个铅笔图标）
+  const old = isLoose ? '' : group.name;
+  const loose = isLoose ? looseAccountIds() : [];
+
+  const input = document.createElement('input');
+  input.className = 'input grp-name-input';
+  input.type = 'text';
+  input.maxLength = 64;
+  input.value = old;
+  input.placeholder = isLoose ? '给这组账户起个名字' : '分组名';
+  el.textContent = '';
+  el.appendChild(input);
+  const fit = () => { input.style.width = `${Math.min(26, Math.max(7, input.value.length + 2))}ch`; };
+  fit();
+  input.addEventListener('input', fit);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const finish = async commit => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    if (!commit || !name || name === old) { el.innerHTML = saved; return; }
+    try {
+      if (isLoose) {
+        const created = await API.createGroup({ name });
+        for (const id of loose) await API.updateAccount(id, { groupId: created.id });
+        toast(loose.length ? `已建分组「${name}」，${loose.length} 个账户已归入` : `已建分组「${name}」`, 'success');
+      } else {
+        await API.updateGroup(groupId, { name });
+        toast('分组已改名', 'success');
+      }
+      await reload();
+    } catch (err) { handleError(err); el.innerHTML = saved; }
+  };
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+/** 当前「未分组」筐里的账户 id（拖动之后仍以页面上的实际排布为准）。 */
+function looseAccountIds() {
+  const grid = document.querySelector(`.acc-grid[data-drop-group="${NO_GROUP}"]`);
+  return grid ? Array.from(grid.querySelectorAll('.acc-card')).map(c => c.dataset.accId) : [];
+}
+
+/* ---------- 卡片：拖到任意分组 ---------- */
+
+function bindCardDrag(wrap) {
+  let dropped = false;
+  let marked = null;   // 当前高亮的落点。dragover 每秒触发几十次，别每次都扫一遍 DOM
+
+  const clearMarks = () => {
+    if (marked) marked.classList.remove('is-drop');
+    marked = null;
+  };
+  const markDrop = el => {
+    if (marked === el) return;
+    clearMarks();
+    marked = el;
+    el.classList.add('is-drop');
+  };
+
+  wrap.querySelectorAll('.acc-card[data-acc-drag]').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      draggingCard = card;
+      dropped = false;
+      card.classList.add('is-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      // Firefox 必须 setData，否则根本进不了拖动状态（Chrome 不设也行）
+      e.dataTransfer.setData('text/plain', card.dataset.accId);
+    });
+
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      clearMarks();
+      const moved = draggingCard;
+      draggingCard = null;
+      if (!moved) return;
+      /* 松手时没落在任何分组上（丢在空白处 / 按了 Esc）⇒ 拿服务端的顺序重画一遍，
+         不然那张卡会**停在拖动过程中的临时位置**上，看着像改成功了。 */
+      if (!dropped) { renderAccountList(); return; }
+      persistCardMove(moved);
+    });
+  });
+
+  // 落点一：分组里的卡片网格 —— 边拖边按鼠标位置实时插入
+  wrap.querySelectorAll('.acc-grid[data-drop-group]').forEach(grid => {
+    grid.addEventListener('dragover', e => {
+      if (!draggingCard) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      markDrop(grid);
+      placeCard(grid, e);
+    });
+    grid.addEventListener('drop', e => {
+      if (!draggingCard) return;
+      e.preventDefault();
+      dropped = true;
+    });
+  });
+
+  // 落点二：分组表头 —— 拖到这一步就整组挂到队尾（收起的分组顺便展开）
+  wrap.querySelectorAll('summary[data-drop-head]').forEach(sum => {
+    sum.addEventListener('dragover', e => {
+      if (!draggingCard) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      markDrop(sum);
+    });
+    sum.addEventListener('drop', e => {
+      if (!draggingCard) return;
+      e.preventDefault();
+      const details = sum.closest('details');
+      if (details) details.open = true;
+      const grid = details && details.querySelector('.acc-grid');
+      if (grid) grid.appendChild(draggingCard);
+      dropped = true;
+    });
+  });
+}
+
+/** 把被拖的卡片插到鼠标当前指向的那个位置。 */
+function placeCard(grid, e) {
+  const others = Array.from(grid.querySelectorAll('.acc-card')).filter(c => c !== draggingCard);
+  // 第一张「鼠标还没越过中点」的卡，就是要插到它前面的那张；都没有就挂到队尾
+  const before = others.find(c => !pointerPast(c, e));
+  grid.insertBefore(draggingCard, before || null);
+}
+
+/** 鼠标是否已经越过这张卡。网格是**多列**布局：同行比左右，换行比上下。 */
+function pointerPast(card, e) {
+  const r = card.getBoundingClientRect();
+  const sameRow = e.clientY >= r.top && e.clientY <= r.bottom;
+  return sameRow ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+}
+
+/** 松手后把「眼睛看到的顺序」写回后端。 */
+async function persistCardMove(card) {
+  const grid = card.closest('.acc-grid');
+  if (!grid) { renderAccountList(); return; }
+  const zone = grid.dataset.dropGroup;
+  const groupId = zone === NO_GROUP ? null : zone;
+  const ids = Array.from(grid.querySelectorAll('.acc-card')).map(c => c.dataset.accId);
+  const at = ids.indexOf(card.dataset.accId);
+  if (at < 0) { renderAccountList(); return; }
+
+  /* 优先只写**被拖的这一张**：新位置落在一个空隙里就取「前一张的 sort + 1」。
+     空隙用光了（相邻两张的 sort 挨着 / 落在队首且队首 sort 就是 0）才把整组
+     按序号重排 —— 空口子一旦拉开，之后每次拖动都只需一次请求。
+     全组重排是 O(N) 次 PATCH，而后端每次改账户都要重建凭证，所以能少发就少发。 */
+  const sortOf = id => num((DB.accounts.find(x => x.id === id) || {}).sort);
+  const prev = at > 0 ? sortOf(ids[at - 1]) : null;
+  const next = at < ids.length - 1 ? sortOf(ids[at + 1]) : null;
+
+  let target = null;
+  if (prev === null && next === null) target = 0;
+  else if (prev === null) target = next > 0 ? next - 1 : null;
+  else if (next === null) target = prev + 1;
+  else if (next - prev > 1) target = prev + 1;
+
+  // 目标状态：至少包含被拖的那张；重排时把整组按序号摊平
+  const want = target === null
+    ? ids.map((id, i) => ({ id, sort: i }))
+    : [{ id: card.dataset.accId, sort: target }];
+
+  const jobs = want.filter(w => {
+    const a = DB.accounts.find(x => x.id === w.id);
+    if (!a) return false;
+    return (a.groupId || null) !== groupId || num(a.sort) !== w.sort;
+  });
+  if (!jobs.length) { renderAccountList(); return; }
+
+  try {
+    // 串行发送：本地库并发写容易撞锁，而且顺序写才能真正保证落库次序
+    for (const j of jobs) await API.updateAccount(j.id, { groupId, sort: j.sort });
+    await reload();
+    toast('已移动账户', 'success');
+  } catch (err) { handleError(err); renderAccountList(); }
+}
