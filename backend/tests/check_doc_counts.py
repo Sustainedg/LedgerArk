@@ -804,9 +804,9 @@ CHECKS = [
     # 而脚本 193 项**全绿**。判据：**没被登记的事实等于没人管**。
     # ⚠️ 尺子用 `wc -l`，理由见 `truth_core_layer_lines` 的 docstring。
     # ------------------------------------------------------------------
-    ("核心六层合计行数", 19747, truth_core_layers_total,
+    ("核心六层合计行数", 19754, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
-    ("core/ 行数", 1527, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数", 1534, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
     ("db/ 行数", 2493, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
@@ -1450,6 +1450,12 @@ FORBIDDEN = [
      r"models\.py\s+#\s+1491 行|contracts\.py\s+#\s+1139 行|"
      r"ledger\.py\s+#\s+2026 行|serializers\.py\s+#\s+707 行|config\.py\s+#\s+945 行",
      "旧核心六层行数（2026-10-10 通知设置 / 到期时间改造前的值）"),
+    # 2026-10-13：security.py 的 bcrypt 注释纠错（+7 行）后回写的真值。
+    # 旧值 19747 / 1527 / 62 已退役 —— 按纪律 #16 必须登记，否则会静默回流。
+    ("docs/核心/核心账务系统.md",
+     r"合计 19747 行|\*\*19747\*\*|core/\s+#\s+1527 行|security\.py\s+#\s+62 行|"
+     r"\*\*合计 19747 行\*\*",
+     "旧核心六层行数（2026-10-13 bcrypt 注释纠错前的值）"),
     ("docs/模块/待办提醒模块.md", r"全站 134 路径|\b191 操作", "旧接口面 134/191"),
     ("docs/模块/README.md", r"全站 134 路径|\b191 操作", "旧接口面 134/191"),
     ("docs/模块/投资模块.md", r"全站 134 路径|\b191 操作", "旧接口面 134/191"),

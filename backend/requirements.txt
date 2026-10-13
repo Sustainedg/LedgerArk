@@ -1,11 +1,20 @@
 # AI生成
 # LedgerArk · 后端依赖
 # 安装：pip install -r requirements.txt
+#
+# 维护纪律：本文件的每一行都必须能被「代码里真的 import 了它」或
+# 「配置里真的用到它」举证。增删依赖后请同步 README.md 的「技术栈」一节。
+# 校验方式见文件末尾「怎么自查」。
 
 # ---- Web 框架 ----
 fastapi>=0.115
 uvicorn[standard]>=0.32
+# multipart/form-data 解析。auth.py 的头像上传、attachments.py 的附件上传
+# 都用 UploadFile/File，缺它会在**导入路由时**直接抛 RuntimeError。
 python-multipart>=0.0.12
+# 说明：app/routers/attachments.py 直接 `from starlette.responses import Response`。
+# starlette 由 fastapi 强制带入且大版本锁死在 0.4x，**刻意不单独列出** ——
+# 单独钉版本反而容易和 fastapi 的约束打架。
 
 # ---- ORM 与数据库驱动 ----
 sqlalchemy>=2.0
@@ -17,24 +26,91 @@ alembic>=1.13
 pydantic>=2.9
 pyyaml>=6.0
 
-# ---- HTTP 客户端（WebDAV 网盘适配器） ----
-requests>=2.28
+# ---- 定时任务（全局调度器）----
+# app/core/scheduler.py 在**模块顶层** import apscheduler，而该模块由
+# main.py 的 lifespan 启动序列调用 ⇒ 缺包时服务启动即崩，不是功能降级。
+# 三个模块注册 job：recurring（每天 01:00）、income_share（每天 02:00）、
+# todo（规则扫描 / 到期检查 / 通知清理）。
+# ⚠️ 上限 <4 是硬约束：4.x 重写了调度器 API（BackgroundScheduler 迁走、
+#    trigger 换成新模型），本项目的 add_job/trigger 用法在 4.x 下不成立。
+APScheduler>=3.10,<4
 
-# ---- 可选驱动 ----
-# SQLite 由 Python 标准库自带，无需安装。
-# PostgreSQL 驱动，仅在 database.driver 设为 postgresql 时需要：
-psycopg[binary]>=3.2
-# ---- 图像处理（电子衣柜：上传照片自动抠图 + 统一尺寸） ----
+# ---- HTTP 客户端 ----
+# requests：WebDAV 网盘适配器（storage_providers.py）与 Bark 推送（bark.py）。
+requests>=2.28
+# httpx：AI 面板调用 LLM（ai_panel/services/llm.py）。
+# 🚨 这条曾长期漏登记，但它是**硬依赖**：main.py 无条件 import ai_panel 路由
+#    → 路由顶层 import llm → llm 顶层 import httpx。缺包时 app 连导入都失败，
+#    表现为 `uvicorn app.main:app` 起不来，且报错发生在加载阶段、看不出根因。
+# llm.py 只用 trust_env / AsyncClient / TransportError，未用 0.28 移除的
+# proxies= 参数，故 >=0.27 与 0.28+ 均兼容。
+httpx>=0.27
+
+# ---- 图像处理（电子衣柜：上传照片自动抠图 + 统一尺寸）----
 Pillow>=10.0
 
 # ---- 认证 ----
-passlib>=1.7# 口令哈希默认走 pbkdf2_sha256（passlib 内置纯 Python 实现，无外部后端）。
-# 历史 bcrypt 哈希（$2b$）的校验后端 —— **仅当老库里有 bcrypt 口令时才需要装**。
-# ⚠️ 版本上限是硬约束，不是保守：passlib 1.7.4 与 bcrypt>=4.1 不兼容，
-#    装了新版 bcrypt 会让 hash_password() 直接抛 ValueError（注册页 500）。
-#    原因与取舍见 app/core/security.py 的注释。
-# bcrypt<4.1
+# 口令哈希默认走 pbkdf2_sha256（passlib 内置纯 Python 实现，走 hashlib，
+# 无外部后端）。实测：不装 bcrypt 时 hash_password / verify_password 均正常。
+passlib>=1.7
+# JWT 签发与校验（app/core/security.py 用 jose）。
 python-jose[cryptography]>=3.3
+#
+# ---- 关于 bcrypt（可选，仅老库需要）----
+# bcrypt 只用于**校验历史 $2b$ 哈希**（app/core/security.py 的 schemes 里排第二，
+# deprecated="auto" 会在用户下次改口令时自动升到 pbkdf2_sha256）。
+# 新装环境一律不需要它。
+#
+# 🚨 旧注释曾写「passlib 1.7.4 + bcrypt>=4.1 不兼容，hash_password() 必抛
+#    ValueError、注册页 500，所以必须钉 bcrypt<4.1」—— **该结论经实测不成立**：
+#    ① bcrypt 4.2.1 的 hashpw() 对超长口令是**静默截断**而非抛错（72/73/255/256 字节均 OK）；
+#    ② schemes 把 pbkdf2_sha256 放在首位，hash_password() 根本不加载 bcrypt 后端；
+#    ③ 用真实 $2b$ 哈希走 verify() 在 4.2.1 下**校验成功**。
+#    真正会出现的现象只是一条**无害的告警**：
+#    `(trapped) error reading bcrypt version: AttributeError: module 'bcrypt'
+#     has no attribute '__about__'` —— passlib 1.7.4 读 bcrypt.__about__ 取版本，
+#    而 bcrypt 4.x 删掉了该属性。passlib 自己 try/except 兜住了，不影响结果。
+#    ⇒ 因此**不再钉 <4.1 上限**（那个上限反而会把老环境挡在门外）。
+# 需要校验历史哈希时按需装：pip install bcrypt
+#
+# 另外注意：`bcrypt` 与 `psycopg2-binary` / `psycopg` 都**不是**本项目的依赖，
+# 前者是历史哈希校验，后者见下。
 
-# ---- 架构约束 ----
+# ---- 可选：数据库驱动 ----
+# SQLite 由 Python 标准库自带，无需安装。
+# PostgreSQL：仅当 database.driver 设为 postgresql 时需要。
+# ⚠️ 必须装 psycopg（v3），不是 psycopg2 —— 连接串 scheme 是 postgresql+psycopg://
+#    （core/config.py），DRIVERS 的探测模块名也是 "psycopg"（services/database.py）。
+#    装了 psycopg2-binary 满足不了：设置页会显示「缺少 Python 驱动包 psycopg」，
+#    真正切过去时 create_engine 直接失败。
+psycopg[binary]>=3.2
+
+# ---- 架构约束（可选，开发期用）----
+# import-linter 的依赖契约在 setup.cfg，跑法：cd backend && lint-imports
+# 生产部署不跑 lint-imports 的话，这一行可以删。
 import-linter>=2.0
+
+
+# ======================================================================
+# 怎么自查（改依赖后跑一遍，避免再次漏登记）
+# ======================================================================
+# 1) 列出代码真正 import 的第三方包，与本文件对账：
+#      cd backend && grep -rhoE "^(import|from) [a-zA-Z_][a-zA-Z0-9_]*" app/ \
+#        | awk '{print $2}' | sort -u
+#    这份清单里属于第三方、且本文件没有的，就是漏登记。
+#    ⚠️ 两类「看着像漏登记、其实不是」的例外，别误报：
+#      · starlette   —— fastapi 的传递依赖，刻意不单列（见上文 Web 框架一节）
+#      · psycopg     —— 代码里只出现字符串 "psycopg"，不会被上面这条 grep 抓到，
+#                       它是**配置驱动**的可选依赖，由 database.driver 决定装不装
+#    另外顶层包名与 PyPI 名不一致的，对照关系是：
+#      PIL → Pillow · yaml → pyyaml · jose → python-jose · apscheduler → APScheduler
+#
+# 2) 验证整份文件语法合法（能挡住「注释忘了加空格」这类事故）：
+#      cd backend && python -m pip install --dry-run -r requirements.txt
+#
+# ⚠️ 写注释时务必注意：# 前面要有空格。
+#    pip 只把「行首或空白之后的 #」当注释，`passlib>=1.7# 注释` 会被当成
+#    整条 requirement 去解析，直接报 InvalidRequirement，
+#    **整个 pip install -r 全部失败** —— 不是忽略这一行，是全文件装不上。
+#    （2026-10-13 实测：修复前 `pip install -r requirements.txt` 就是这么全灭的。）
+# ======================================================================
