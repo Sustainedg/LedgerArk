@@ -716,7 +716,7 @@ class SettingsPatch(PatchModel):
     #:（视图是前端概念，同 ``nav_order``）。
     nav_hidden: list[str] | None = Field(default=None, max_length=32)
 
-    #: —— AI 动态分析面板 ——
+    #: —— 分析报表 ——
     #: 模块自定义名称
     ai_panel_name: str | None = None
     #: 面板布局（Gridstack.js 格式）。三态：不传=不改；None=清空；[...]=有布局

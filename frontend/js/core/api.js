@@ -575,7 +575,7 @@ export const API = (() => {
     updateLedgerMember: (ledgerId, userId, body) => patch(`/api/ledgers/${ledgerId}/members/${userId}`, body),
     removeLedgerMember: (ledgerId, userId) => del(`/api/ledgers/${ledgerId}/members/${userId}`),
 
-    /* ---------- AI 动态分析面板（多面板） ---------- */
+    /* ---------- 分析报表（多面板） ---------- */
     aiPanel: () => get('/api/ai_panel'),
     aiPanelChat: (body) => post('/api/ai_panel/chat', body),
     aiPanelWidgetData: (body) => post('/api/ai_panel/widget_data', body),

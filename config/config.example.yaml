@@ -110,9 +110,9 @@ modules:
   # 合同负债与收入的金额依旧参与试算平衡；计划数据保留；
   # 后台调度器停止自动摊销。
   income_share: true
-  # AI 动态分析面板（modules/ai_panel）：AI 对话生成数据分析组件、拖拽缩放排版。
+  # 分析报表（modules/ai_panel）：AI 对话生成数据分析组件、拖拽缩放排版。
   # 关掉之后：没有一级菜单入口，`#/ai_panel/**` 回退总览，
-  # 设置页的「AI 分析」标签也一并消失。
+  # 设置页的「分析报表」标签也一并消失。
   ai_panel: true
   # 待办提醒模块（modules/todo）：手动任务 + 规则派生（阈值/频次/时间）+ 站内信通知。
   # 路由在 routers/todo.py，domain + services 在 modules/todo/。

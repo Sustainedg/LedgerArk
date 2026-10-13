@@ -98,7 +98,7 @@
 
 **要同步的文档**（项目纪律：改行为必须同步文档）：
 `ai_panel/README.md`、`docs/模块化架构.md`（services 清单 + ai_panel 条目）、
-`docs/模块/AI分析面板模块.md`、`backend/app/services/README.md`。
+`docs/模块/分析报表模块.md`、`backend/app/services/README.md`。
 
 **成本估计**：半天以内，含文档。风险接近零。
 
@@ -248,7 +248,7 @@ B 是唯一同时满足全部约束的形态。
 | 3 | 写动作幻觉金额/账户 | schema 强校验 + 资金路径强制两段式 + `ai_authored` 来源标记 |
 | 4 | 「加一个数据源改多处」的旧病复发（现在是协议表+resolver 两处，注册表后是枚举+校验+实现+prompt 四处） | 用冒烟测试钉住「枚举声明 ⇔ 注册实现 ⇔ 实际取数」三方一致（现有 §19 冒烟的 12 数据源断言就是现成模式，扩到注册表即可） |
 | 5 | LLM 出网是外部依赖，核心层沾上 httpx | 仅 `services/llm.py` 一个文件依赖 httpx；httpx 已是既有依赖（storage_providers 也在用），不引入新包 |
-| 6 | 文档腐化（本项目历史最大坑） | 每期落地时按「改行为必须同步文档」清单走：模块化架构.md、两层 README、AI分析面板模块.md、check_doc_counts 若涉及行数断言需重跑 |
+| 6 | 文档腐化（本项目历史最大坑） | 每期落地时按「改行为必须同步文档」清单走：模块化架构.md、两层 README、分析报表模块.md、check_doc_counts 若涉及行数断言需重跑 |
 
 ---
 

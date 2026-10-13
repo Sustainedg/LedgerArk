@@ -1,4 +1,4 @@
-"""AI 动态分析面板接口。
+"""分析报表接口（`ai_panel` 模块）。
 
 支持多面板：每个面板独立存储 layout/widgets/widgetPool/globalTimeRange。
 面板数据存储在 Setting.ai_panel_panels（JSON 列表）中。
@@ -77,7 +77,7 @@ def _get_panels(s: Setting) -> list[dict]:
     # 迁移：将旧字段数据转为第一个面板
     panel = {
         "id": "default",
-        "name": s.ai_panel_name or "AI 分析",
+        "name": s.ai_panel_name or "分析报表",
         "icon": "layers",
         "layout": s.ai_panel_layout or [],
         "widgets": s.ai_panel_widgets or [],
@@ -615,7 +615,7 @@ async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> di
     if not panel:
         raise HTTPException(status_code=404, detail="面板不存在")
 
-    panel_name = panel.get("name", "AI 分析")
+    panel_name = panel.get("name", "分析报表")
 
     context = req.context or {}
     current_widgets = context.get("current_widgets", panel.get("widgets", []))

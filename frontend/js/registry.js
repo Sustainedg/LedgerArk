@@ -145,7 +145,7 @@ export function orderedMainViews() {
         if (navHidden.includes(vid)) continue;
         list.push({
           v: vid,
-          lbl: panel.name || 'AI 分析',
+          lbl: panel.name || '分析报表',
           module: 'ai_panel',
           svg: panelIconSvg(panel.icon || 'layers'),
           panelId: panel.id,
@@ -155,7 +155,7 @@ export function orderedMainViews() {
       // 兜底：aiPanelPanels 还没从后端加载时，显示默认面板
       list.push({
         v: 'ai_panel_default',
-        lbl: DB?.settings?.aiPanelName || 'AI 分析',
+        lbl: DB?.settings?.aiPanelName || '分析报表',
         module: 'ai_panel',
         svg: panelIconSvg('layers'),
         panelId: 'default',
@@ -218,7 +218,7 @@ export function renderShell() {
   if (!lbl && isPanelView(currentView)) {
     const panelId = currentView.replace('ai_panel_', '');
     const panel = DB?.settings?.aiPanelPanels?.find(p => p.id === panelId);
-    lbl = panel?.name || 'AI 分析';
+    lbl = panel?.name || '分析报表';
   }
   $('#page-title').textContent = lbl;
   $('#crumb').textContent = '工作台 / ' + lbl + (currentView === 'settings' ? ' / ' + settingsTabLabel(SET_TAB) : '');

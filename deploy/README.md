@@ -96,7 +96,7 @@ WantedBy=multi-user.target
 ```
 
 systemd 同样建议清掉代理环境变量（理由见 `run_server.sh` 的注释：
-桌面/沙箱常把 `HTTP_PROXY` 设成回环短命代理，会把AI 面板的出网请求一起带偏）。
+桌面/沙箱常把 `HTTP_PROXY` 设成回环短命代理，会把分析报表的出网请求一起带偏）。
 
 ## 验证清单
 

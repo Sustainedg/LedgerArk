@@ -1,4 +1,4 @@
-# AI 动态分析面板 · modules/ai_panel
+# 分析报表 · modules/ai_panel
 
 自然语言对话 ⇒ LLM 输出 **Widget 描述（JSON）** ⇒ 前端按有限枚举渲染 ⇒ 用户拖拽缩放排版。
 **AI 不生成代码，只在有限枚举里做选择** —— 这是整个模块能安全存在的前提。
@@ -83,7 +83,7 @@ JSON 解析失败 ⇒ `{reply: "AI 返回格式异常，请重试。", widgets: 
 
 | 优先级 | 来源 |
 | --- | --- |
-| 1 | 「AI 分析设置」弹窗（模块管理 → AI 卡片齿轮）存进 `settings` 表的 6 列（`ai_panel_<provider>_{api_key,model,base_url}`） |
+| 1 | 「分析报表设置」弹窗（模块管理 → 分析报表卡片齿轮）存进 `settings` 表的 6 列（`ai_panel_<provider>_{api_key,model,base_url}`） |
 | 2 | 环境变量：openai 走 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`；local 走 `LOCAL_LLM_*` |
 | 3 | `llm.py` 里的内置默认（`gpt-4o-mini` / `qwen2.5`） |
 
@@ -127,7 +127,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 
 `intent.py` 需要个人模块的统计数据。最直接的写法是 `from ...modules.personal.services import state`
 —— 而这条 import 会被 `modules-no-cross` 契约**当场拦下**，因为 ai_panel 与 personal 是平级的
-功能模块，谁依赖谁都会让「个人模块改个函数名，AI 面板就崩」。
+功能模块，谁依赖谁都会让「个人模块改个函数名，分析报表就崩」。
 
 所以拆成两半：
 
@@ -150,7 +150,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 | `views/ai_panel/grid.js` | Gridstack 网格：`initGrid` / `renderWidgets` / `addWidget` / `clearGrid`，布局变更后 `API.aiPanelSaveLayout` ⇒ **`PUT /api/ai_panel/panels/{panel_id}/layout`** |
 | `views/ai_panel/widget-picker.js` | 「添加组件」弹窗：上半区手动创建（按分类列 `WIDGET_TEMPLATES`），下半区展示 AI 已生成、还没拖进面板的池组件。池组件**按 `data-pool-idx` 下标定位**，`id` 只用来调接口（理由见下「组件池的 `id`」） |
 | `views/ai_panel/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
-| `views/settings/ai_panel.js` | 「AI 分析设置」弹窗的内容：面板增删改名、provider 切换、六项凭据、清空面板。**挂载点是「模块管理」里 AI 卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
+| `views/settings/ai_panel.js` | 「分析报表设置」弹窗的内容：面板增删改名、provider 切换、六项凭据、清空面板。**挂载点是「模块管理」里分析报表卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
 | Chart.js（`vendor/` 内置） | 图表渲染引擎：`frontend/index.html` 以 `<script defer>` 引入 `frontend/vendor/chart.umd.min.js`，`widgets/` 里的柱状 / 环形 / 趋势图渲染器都依赖它（两阶段「render + init」架构）。它是**同源静态资源**，随首屏每次请求 ⇒ 首次在线访问后就进了 Service Worker 的静态缓存，**离线可用**（曾经是 CDN 上的跨域资源，那时确实缓存不到） |
 
 > ⚠️ 这份设置**渲染在弹窗里**（`views/settings/modules.js::openModal`，DOM 挂在 `#modal-root`，
@@ -222,7 +222,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 **关停不删数据、不清配置** —— 面板布局、Widget 配置、六项凭据全部原样保留。
 完整说明与其余模块见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §九。
 
-> 侧栏「AI 分析」的**显示名是可以改的**（在「AI 分析设置」弹窗第一项，存 `settings.ai_panel_name`）：
+> 侧栏「分析报表」的**显示名是可以改的**（在「分析报表设置」弹窗第一项，存 `settings.ai_panel_name`）：
 > 前端 `registry.js` 在渲染前把 `VIEWS` 里那一项的 `lbl` 就地换成 `DB.settings.aiPanelName`。
 > 所以「侧栏显示什么」不等于 `catalog.js` 里写的字面量 —— 别照着源码去数菜单文案。
 
@@ -266,7 +266,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
    这类**归组逻辑下沉到核心层**（对齐 `services/asset_mix.py` 的做法），
    或把 `DataResolver` 改成**多模块注册表**。
 
-   而「AI 分析看不到投资持仓 / 收益率 / 分期计划」这一条**仍然成立** ——
+   而「分析报表看不到投资持仓 / 收益率 / 分期计划」这一条**仍然成立** ——
    那需要新增数据源枚举与实现，不是补分支。
 2. **`/api/ai_panel/chat` 是 `async def`，但 `_PersonalDataResolver` 调的是同步的
    `personal_state.build_*`** —— 取数会阻塞事件循环。当前账本规模下无感，
@@ -274,7 +274,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 3. ~~**本模块进过 `modules-no-cross` 契约但是零 README**~~ —— 本文已补齐。
    ⚠️ 原先还链过设计稿 `docs/待开发/AI动态分析面板设计.md`，
    但该文件已在 `d55691a`（2026-10-02）随本模块一起删除（**功能已实现**）——
-   现行约定以本文与 `docs/模块/AI分析面板模块.md` 为准。
+   现行约定以本文与 `docs/模块/分析报表模块.md` 为准。
 4. **测试覆盖：`/widget_data` 有冒烟了，`/chat` 与面板 CRUD 仍然没有**（2026-10-01 更新）。
    `backend/tests/smoke_test.py` **§19** 现在钉住四件事：① 7 个 `metric` 全部返回数值；
    ② 12 个 `data_source` 逐个 200 且非空；③ **两条口径恒等式**（净资产趋势末格 == KPI 净资产、

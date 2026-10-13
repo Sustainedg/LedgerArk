@@ -20,8 +20,8 @@
 
 <link rel="stylesheet" href="css/style.css">
 
-<!-- Gridstack.js：AI 动态分析面板的网格布局引擎（拖拽/缩放/碰撞检测）
-     Chart.js：AI 动态分析面板的图表渲染引擎
+<!-- Gridstack.js：分析报表的网格布局引擎（拖拽/缩放/碰撞检测）
+     Chart.js：分析报表的图表渲染引擎
 
      ⚠️ 这两个库**必须本地托管，不要改回 CDN**（曾经踩过的坑）：
      ① 跨域资源被 sw.js 明确跳过（`url.origin !== self.location.origin` 直接 return），
@@ -29,7 +29,7 @@
      ② 原来是 `<script src=...>` 不带 defer，**同步阻塞 HTML 解析与首次绘制**，
         首屏白屏时长完全取决于 jsdelivr 的网络状况（实测冷启动单个约 1s，
         网络不通时更会等到 DNS/TCP 超时）；
-     ③ 它们只有「AI 动态分析面板」在用，却让全站首屏为它买单。
+     ③ 它们只有「分析报表」在用，却让全站首屏为它买单。
      改本地后由本服务同源提供，能被 SW 缓存、也能吃到 gzip。
      vendor/ 下的文件版本随目录名锁定，见 vendor/README.md 的再生成方式。 -->
 <link rel="stylesheet" href="vendor/gridstack.min.css">

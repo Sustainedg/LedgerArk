@@ -27,9 +27,9 @@ export const VIEWS = [
   { v: 'depreciations', lbl: '折旧', module: 'depreciation', svg: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>' },
   { v: 'recurring', lbl: '定期交易', module: 'recurring', svg: '<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/>' },
   { v: 'todo', lbl: '待办', module: 'todo', svg: '<path d="M19 3h-14c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
-  /* AI 动态分析面板：可关停模块。支持多面板，每个面板在 registry.js 中动态生成导航项。
+  /* 分析报表：可关停模块。支持多面板，每个面板在 registry.js 中动态生成导航项。
      此条目标记 hidden，实际菜单项由 registry.js 根据 DB.settings.aiPanelPanels 动态生成。 */
-  { v: 'ai_panel', lbl: 'AI 分析', module: 'ai_panel', hidden: true, svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
+  { v: 'ai_panel', lbl: '分析报表', module: 'ai_panel', hidden: true, svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
   /* 收入分摊：**可关停模块**。「一次性收取年费、按月分摊确认为收入」——
      建计划即生成收款挂账凭证（借 银行存款 / 贷 合同负债），到期自动生成摊销凭证
      （借 合同负债 / 贷 主营业务收入），支持提前终止并按需退款。

@@ -41,7 +41,7 @@
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
 | `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型，共 **2 条路径 / 2 个操作**：`GET /api/investment` 聚合（范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现）+ `GET /api/investment/returns/series` 收益率明细（**必须按页取数**，明细逐日展开上千行，每行都要独立回放一次组合估值）；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
-| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**AI 动态分析面板**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `PUT /panels/{id}/time_range` 设时间范围 / 组件池增删 / `POST /widget_data` 刷新单组件，共 **9 条路径 / 11 个操作**；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
+| `ai_panel.py` | `router` | `/api/ai_panel` · ai_panel（**分析报表**：读面板状态 / 面板增删改 / `POST /chat` 走 LLM / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `PUT /panels/{id}/time_range` 设时间范围 / 组件池增删 / `POST /widget_data` 刷新单组件，共 **9 条路径 / 11 个操作**；**可关停** —— `modules.ai_panel` 为假时不注册。⚠️ 它是**唯一带 `async def`** 的路由模块（`/chat` 要 `await` LLM），同时也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/ai_panel/README.md](../modules/ai_panel/README.md)） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
 | `attachments.py` | `router` | `/api/attachments` · attachments（**对象存储**，共 **16 条路径 / 17 个操作**：上传凭证 / 上传 / 元数据登记与改绑 / 预览 / 软删除 + **WebDAV 云盘文件浏览器** 7 条 drive 端点 + 存储配置、连通性测试与占用统计。⚠️ 附件走**后端中转**（方案 A）：浏览器把文件传到本路由，由 Provider 落盘 / PUT 到网盘，网盘凭据只存后端、不下发浏览器；`view` 在 `local` 下走 302、在 `webdav` 下走流式代理，前端始终拿不到文件内容。**核心路由**、**不可关停**） |
@@ -99,10 +99,10 @@
 > 68 / 96 → 72 / 103 是**折旧模块**：`depreciation.py` 的 4 条路径 / 7 个操作
 > （`GET` + `POST /api/depreciations`、`GET` / `PATCH` / `DELETE /api/depreciations/{id}`、
 > `POST /api/depreciations/{id}/accrue`、`POST /api/depreciations/{id}/toggle`）；
-> 72 / 103 → 75 / 107 是**AI 动态分析面板**：`ai_panel.py` 的 3 条路径 / 4 个操作
+> 72 / 103 → 75 / 107 是**分析报表**：`ai_panel.py` 的 3 条路径 / 4 个操作
 > （`GET /api/ai_panel`、`POST /api/ai_panel/chat`、`PUT /api/ai_panel/layout`、
 > `DELETE /api/ai_panel/layout`）。
-> 75 / 107 → 81 / 114 是**AI 面板多面板重构**：`ai_panel.py` 从 3 条路径 / 4 个操作长到
+> 75 / 107 → 81 / 114 是**分析报表多面板重构**：`ai_panel.py` 从 3 条路径 / 4 个操作长到
 > 9 条路径 / 11 个操作（净 +6 路径 / +7 操作）—— 旧的 `PUT` / `DELETE /api/ai_panel/layout`
 > **让位给面板级路径后被删掉**（不是改名），并新增 7 条：
 > `POST /api/ai_panel/panels`、`PUT` / `DELETE /api/ai_panel/panels/{id}`、
@@ -151,7 +151,7 @@
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这两个数是「全模块开启态」**：**八个**可关停模块（投资 / 分期 / 折旧 / 定期 /
-> AI 分析 / 待办提醒 / 电子衣柜 / 资产管理）任一关停都会让对应路径从运行期路由表里整段摘掉。
+> 分析报表 / 待办提醒 / 电子衣柜 / 资产管理）任一关停都会让对应路径从运行期路由表里整段摘掉。
 > 逐组合实测（2026-10-08，临时库 + 独立实例，**不碰 `config.yaml`** ——
 > 用 `LEDGER_MODULES_<ID>=false` 环境变量起实例，见 `core/config.py::Settings.load`）：
 >
@@ -161,15 +161,15 @@
 > | 分期（5 条 / 8 个） | 129 / 183 |
 > | 折旧（4 条 / 7 个） | 130 / 184 |
 > | 定期（5 条 / 8 个） | 129 / 183 |
-> | AI 分析（9 条 / 11 个） | 125 / 180 |
+> | 分析报表（9 条 / 11 个） | 125 / 180 |
 > | 待办提醒（14 条 / 19 个） | 120 / 172 |
 > | 电子衣柜（7 条 / 15 个） | 148 / 211 |
 > | 资产管理（5 条 / 10 个） | 129 / 181 |
 > | **八个全关** | 85 / 116 |
 >
 > 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
-> 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（AI 面板落地之前），现在它只在
-> 「关掉 AI 分析 + 定期」时出现 —— 在**总览位置**看到它就是漂移，别拿这张表把它解释过去。
+> 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（分析报表落地之前），现在它只在
+> 「关掉分析报表 + 定期」时出现 —— 在**总览位置**看到它就是漂移，别拿这张表把它解释过去。
 > 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
 > `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
@@ -558,7 +558,7 @@
 | GET | `/api/investment` | 一次取齐 7 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 关停是把这条路由从**运行期路由表**里真摘掉（启动期配置与设置页热切换走同一套，见 `core/modules_runtime.py`），所以 OpenAPI 里也不会出现它 |
 | GET | `/api/investment/returns/series` | **收益率明细表**：`grain=day\|month\|year` × `page` × `size`（默认 50，上限 200），返回 `{grain, page, size, pages, total, start, end, items[]}`。<br>**为什么单独一条路径**：这张表逐日展开有上千行，而**每一行都要独立回放一次组合估值**（`_portfolio_value_at` 按 `up_to` 重算余额 + 取当日汇率），全量算完再切片等于让分页只省渲染、不省数据库。这里**每页只回放 `size + 1` 个日期**，翻页耗时与账本长度无关。<br>`items` 按日期**倒序**（最新在前，与流水页一致）；每一行是 `{date, value, contributed, withdrawn, profit, rate, periodProfit, periodRate}`。<br>`periodProfit = ΔV + ΔW − ΔC` —— **剔掉期间出入金后剩下的本期投资损益**，逐日粒度下就是当日盈亏（不是「两个累计值相减」的同义反复）。<br>`grain` / `page` 越界**夹取**不报错（从「逐日第 30 页」切到「逐年」只剩 1 页时，用户要的是回落而不是白屏）；`size` 超上限才是 422（不封顶等于留一个「一次要回全部明细」的后门）。<br>口径与聚合接口的 `returns` **同源**（共用 `_scope_returns_inputs` / `_portfolio_value_at`），所以表里最新一行的「期末资产 / 累计收益」与页面顶部 KPI 卡片对得上 —— 冒烟与 e2e 都钉了这条。<br>⚠️ **关停时本路径也 404**（随 `modules.investment` 一起从路由表里摘掉） |
 
-### ai_panel · AI 动态分析面板（可关停）
+### ai_panel · 分析报表（可关停）
 
 > 🚨 它是**唯一带 `async def` 的路由模块**：`/chat` 要 `await` LLM。
 > 它也是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层（`modules/ai_panel`）
@@ -584,7 +584,7 @@
 > ⚠️ **关停时上面每一条路径都 404**（随 `modules.ai_panel` 一起从运行期路由表里摘掉）。
 > 关掉之后：侧栏没有入口、`#/ai_panel/**` 回退总览、
 > **全局悬浮头像（FAB，任何页面可见）也一并隐藏**、
-> 「模块管理」里 AI 卡片上的设置齿轮消失（该卡片只剩「启用」按钮），
+> 「模块管理」里分析报表卡片上的设置齿轮消失（该卡片只剩「启用」按钮），
 > 但**已保存的面板布局、组件池与六项 LLM 凭据原样保留**。
 
 ### closings · 月末结账

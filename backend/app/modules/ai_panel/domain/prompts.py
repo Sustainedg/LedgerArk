@@ -89,7 +89,7 @@ SYSTEM_PROMPT = """你是一个个人记账工作台的 AI 分析助手。你的
 def build_chat_prompt(
     user_message: str,
     current_widgets: list[dict[str, Any]] | None = None,
-    panel_name: str = "AI 分析",
+    panel_name: str = "分析报表",
 ) -> list[dict[str, str]]:
     """构建完整的聊天 prompt（system + user）。
 

@@ -23,10 +23,10 @@ export function mountSetAppearance(body) {
     const panels = DB?.settings?.aiPanelPanels;
     if (panels && panels.length) {
       for (const p of panels) {
-        navItems.push({ v: `ai_panel_${p.id}`, lbl: p.name || 'AI 分析', svg: panelIconSvg(p.icon || 'layers') });
+        navItems.push({ v: `ai_panel_${p.id}`, lbl: p.name || '分析报表', svg: panelIconSvg(p.icon || 'layers') });
       }
     } else {
-      navItems.push({ v: 'ai_panel_default', lbl: DB?.settings?.aiPanelName || 'AI 分析', svg: panelIconSvg('layers') });
+      navItems.push({ v: 'ai_panel_default', lbl: DB?.settings?.aiPanelName || '分析报表', svg: panelIconSvg('layers') });
     }
   }
   const navHidden = DB.settings.navHidden || [];

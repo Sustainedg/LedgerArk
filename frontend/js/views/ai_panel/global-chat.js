@@ -43,7 +43,7 @@ export function initGlobalChat() {
   panel.className = 'ai-chat-panel';
   panel.style.display = 'none';
 
-  const panelName = (panelState?.name) || 'AI 分析';
+  const panelName = (panelState?.name) || '分析报表';
 
   panel.innerHTML = `
     <div class="ai-chat-header">
@@ -128,7 +128,7 @@ export async function sendChat(message) {
       panel_id: panelState?.panelId || null,
       context: {
         current_widgets: currentWidgets,
-        panel_name: panelState?.name || 'AI 分析',
+        panel_name: panelState?.name || '分析报表',
       },
     });
 

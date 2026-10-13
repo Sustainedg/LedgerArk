@@ -39,7 +39,7 @@ app/
     │   ├── domain/    # task（状态机纯函数）、rules（三类条件的评估纯函数）
     │   └── services/  # tasks（任务 CRUD）、rules（规则 CRUD + 扫描落库）、
     │                  # notify（站内信）、scheduler（三个后台 job）
-    └── ai_panel/      # AI 动态分析面板（**可关停**：`modules.ai_panel`）
+    └── ai_panel/      # 分析报表（**可关停**：`modules.ai_panel`）
         ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
         ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
         └── services/  # intent（意图解析，靠注入取数）、llm（openai / local 两种 provider）
@@ -66,8 +66,8 @@ app/
 >
 > ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
 > 见 [模块化架构.md](../../docs/架构/模块化架构.md) §6.2）。
-> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块与 AI 面板照常工作，反之亦然。
-> AI 面板「要读个人模块的统计数据」这个需求就是**靠注入解决**的，不是靠加一条 import 边。
+> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块与分析报表照常工作，反之亦然。
+> 分析报表「要读个人模块的统计数据」这个需求就是**靠注入解决**的，不是靠加一条 import 边。
 
 分层模型与依赖方向见 [../../docs/架构/后端架构.md](../../docs/架构/后端架构.md)。
 

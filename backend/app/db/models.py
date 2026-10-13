@@ -391,9 +391,9 @@ class Setting(TimestampMixin, Base):
     #: 后端只做去重与夹取，不校验视图 id 合法性（视图是前端概念，同 ``nav_order``）。
     nav_hidden: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
-    #: —— AI 动态分析面板（modules/ai_panel）——
-    #: 模块自定义名称（默认 "AI 分析"，用户可改为 "我的核心数据" / "销售大屏" 等）
-    ai_panel_name: Mapped[str] = mapped_column(String(32), nullable=False, default="AI 分析")
+    #: —— 分析报表（modules/ai_panel）——
+    #: 模块自定义名称（默认 "分析报表"，用户可改为 "我的核心数据" / "销售大屏" 等）
+    ai_panel_name: Mapped[str] = mapped_column(String(32), nullable=False, default="分析报表")
     #: 面板布局（Gridstack.js 格式的 widget 位置列表）。三态语义同 nav_order：
     #: None = 从未配置（空白面板）；[] = 明确清空；[...] = 有布局
     ai_panel_layout: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
@@ -402,7 +402,7 @@ class Setting(TimestampMixin, Base):
     #: LLM 服务商（openai / local / 其他），默认 openai
     ai_panel_llm_provider: Mapped[str] = mapped_column(String(16), nullable=False, default="openai")
 
-    #: —— LLM 凭据（设置页「AI 分析」标签可写，`modules/ai_panel/services/llm.py` 读）——
+    #: —— LLM 凭据（设置页「分析报表」标签可写，`modules/ai_panel/services/llm.py` 读）——
     #:
     #: **按 provider 分列，不共用一组**：两家的 base_url / 模型名 / 要不要 key 都不一样。
     #: 共用字段的话，从 OpenAI 切到本地模型时会把 `api.openai.com/v1` 一起带过去 ——
@@ -473,8 +473,8 @@ class Setting(TimestampMixin, Base):
             "nav_order": None,
             "sidebar_collapsed": False,
             "nav_hidden": None,
-            # —— AI 动态分析面板 ——
-            "ai_panel_name": "AI 分析",
+            # —— 分析报表 ——
+            "ai_panel_name": "分析报表",
             "ai_panel_layout": None,
             "ai_panel_widgets": None,
             "ai_panel_llm_provider": "openai",

@@ -4,7 +4,7 @@ Phase 2 实现：封装 OpenAI API 格式的调用，支持 openai / local 两�
 
 **凭据从哪来**（`call_llm` 的三个显式入参，逐项回落）：
 
-1. 设置页「AI 分析」标签保存进 `settings` 表的值（本模块不读库，
+1. 设置页「分析报表」标签保存进 `settings` 表的值（本模块不读库，
    由路由层取出来传进来，见 `routers/ai_panel.py`）；
 2. 环境变量 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`
    （本地模型是 `LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL`）；
@@ -182,7 +182,7 @@ async def _call_openai(messages: list[dict[str, str]], model: str | None,
     if not api_key:
         # 报错文案要指路：这是最常见的一道坎，用户看到「未设置」得知道去哪儿设。
         raise LLMError(
-            "未配置 OpenAI API Key —— 请在「设置 → AI 分析」里填写并保存，"
+            "未配置 OpenAI API Key —— 请在「设置 → 模块管理 → 分析报表」里填写并保存，"
             "或设置 OPENAI_API_KEY 环境变量"
         )
 

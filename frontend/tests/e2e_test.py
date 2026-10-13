@@ -730,7 +730,7 @@ async def run(args) -> None:
 
             section("1b. 主菜单拖动自定义排序")
             default_order = navs[:]
-            # AI 面板的菜单项**不在 VIEWS 里声明** —— VIEWS 里那条 `ai_panel` 标了
+            # 分析报表的菜单项**不在 VIEWS 里声明** —— VIEWS 里那条 `ai_panel` 标了
             # `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
             # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
             # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。

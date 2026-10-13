@@ -124,8 +124,8 @@ def settings_out(row: Setting) -> dict:
         # 左侧菜单用户主动隐藏的视图 id 列表。None = 从未配置（全部可见），
         # [] = 明确什么都不隐藏，[...] = 列表中的视图不渲染。前端兜底成 []。
         "navHidden": row.nav_hidden or [],
-        # —— AI 动态分析面板 ——
-        "aiPanelName": row.ai_panel_name or "AI 分析",
+        # —— 分析报表 ——
+        "aiPanelName": row.ai_panel_name or "分析报表",
         "aiPanelLayout": row.ai_panel_layout,
         "aiPanelWidgets": row.ai_panel_widgets,
         "aiPanelPanels": row.ai_panel_panels,

@@ -183,7 +183,7 @@ def worth_leaves(accounts: Sequence, *, include_holdings: bool = False) -> list:
         所以做成一个开关而不是两份实现。
 
     原住在 ``modules/personal/domain/analytics.py``（私有函数 ``_worth_leaves``），
-    2026-09-30 下沉 —— AI 面板的资产构成也要用它，但核心层不许 import 功能模块。
+    2026-09-30 下沉 —— 分析报表的资产构成也要用它，但核心层不许 import 功能模块。
     """
     leaves = leaf_ids(accounts)
     return [

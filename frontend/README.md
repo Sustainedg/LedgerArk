@@ -10,7 +10,7 @@
 ## 目录
 
 ```
-index.html            骨架 + 启动态内联脚本 + AI 面板引擎（Gridstack / Chart.js，`vendor/` 内置）+ 一个 <script type="module">
+index.html            骨架 + 启动态内联脚本 + 分析报表引擎（Gridstack / Chart.js，`vendor/` 内置）+ 一个 <script type="module">
 manifest.webmanifest  PWA 清单：「装到桌面」的声明（纯数据，无逻辑）
 sw.js                 Service Worker：离线缓存策略只写在这一个文件里
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
@@ -186,7 +186,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：17 个视图（`VIEWS` 声明 13 项进侧栏 + AI 分析 1 项按面板动态生成 = 侧栏 14 项，另有 3 项 hidden）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
+覆盖：17 个视图（`VIEWS` 声明 13 项进侧栏 + 分析报表 1 项按面板动态生成 = 侧栏 14 项，另有 3 项 hidden）、10 个设置标签、深链刷新、**侧栏结构与拖动排序**（14 个主菜单 + 底部独立一组
 「设置」、底部那几行状态信息确已移除、合成 DragEvent 拖动后顺序变化 → 落库 `settings.navOrder`
 → **整页刷新后仍是新顺序**、`navOrder` 只含部分 id 时未排过的视图补在后面、清空后回落默认顺序）、
 **侧栏折叠**（点击折叠按钮 → 侧栏缩为图标-only → 刷新后仍保持折叠状态）、

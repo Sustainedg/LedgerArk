@@ -38,7 +38,7 @@ APScheduler>=3.10,<4
 # ---- HTTP 客户端 ----
 # requests：WebDAV 网盘适配器（storage_providers.py）与 Bark 推送（bark.py）。
 requests>=2.28
-# httpx：AI 面板调用 LLM（ai_panel/services/llm.py）。
+# httpx：分析报表调用 LLM（ai_panel/services/llm.py）。
 # 🚨 这条曾长期漏登记，但它是**硬依赖**：main.py 无条件 import ai_panel 路由
 #    → 路由顶层 import llm → llm 顶层 import httpx。缺包时 app 连导入都失败，
 #    表现为 `uvicorn app.main:app` 起不来，且报错发生在加载阶段、看不出根因。
