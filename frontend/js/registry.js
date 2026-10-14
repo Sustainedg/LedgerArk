@@ -17,7 +17,6 @@ import {
     ACCOUNT_CTX,
     RECON_CTX,
     SET_TAB,
-    STAT_FILTER,
     accById,
     currentView,
     moduleEnabled,
@@ -40,7 +39,6 @@ import {
     setASSETS,
     setRECONS,
     setRECON_BOARD,
-    setSTATS,
     setTXPAGE,
 } from './core/store.js';
 /* 首屏只需要 dashboard 一个视图 —— 它保持**静态导入**。
@@ -94,7 +92,6 @@ const loadRecon = lazy('./views/recon.js');
 const loadClouddrive = lazy('./views/clouddrive.js');
 const loadSettings = lazy('./views/settings/index.js');
 const loadSettingsTabData = lazy('./views/settings/load.js');
-const loadStats = lazy('./views/stats.js');
 const loadTx = lazy('./views/tx.js');
 
 /**
@@ -500,10 +497,6 @@ export const VIEW_RENDERERS = {
           const firstPanelId = panels[0]?.id || 'default';
           (await loadAiPanel()).renderAiPanel(view, firstPanelId);
         },
-      },
-      stats: {
-        load: async () => setSTATS(await API.stats({ period: STAT_FILTER.period })),
-        render: async (v) => (await loadStats()).renderStats(v),
       },
       clouddrive: {
         load: async () => (await loadClouddrive()).loadClouddrive(),

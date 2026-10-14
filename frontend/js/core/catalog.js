@@ -42,7 +42,11 @@ export const VIEWS = [
      ⚠️ 与电子衣柜 / 资产管理不同，它**真的写账**：关掉后已记账的流水与凭证
      全部保留（它们是已经发生的账），只是不再自动摊销。 */
   { v: 'income_share', lbl: '收入分摊', module: 'income_share', svg: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm0-4H7V7h3v2zm7 8h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4h-5V7h5v2z"/>' },
-  { v: 'stats', lbl: '统计', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
+  /* 「统计」一级菜单已于 2026-10-14 **整页移除**：它的内容（收支趋势、分类 /
+     标签 / 交易对象排行、账户结构、币种分布）与总览页、投资页大量重合，
+     常驻一个人人都会点、点完发现「跟总览差不多」的入口，只会稀释导航。
+     后端 `/api/stats` 聚合接口**保留**（AI 面板取数、冒烟测试都在用），
+     只是不再有对应的页面；老链接 `#/stats` 由 `VIEW_ALIASES` 落到总览。 */
   /* 「存储」= 附件存储的文件浏览器（`#/clouddrive`），原名「云存储」。
     这一页其实**两种存储都能进**（本地目录也能列文件），所以名字上不再限定「云」。
     ⚠️ **id 仍是 `clouddrive`（不改）** —— 改名只动 `lbl`；改了会让收藏夹与
@@ -86,9 +90,13 @@ export const VIEWS = [
  */
 
 export const SETTINGS_TABS = [
-  { t: 'profile', lbl: '用户资料', grp: 'config' },
+  /* 「用户资料」与「用户管理」2026-10-14 合并成「用户」这一个标签：
+     两者讲的是同一件事（我是谁 / 这个实例上还有谁），分两页只会让人
+     为了改个显示名点开一页、为了看成员再点开另一页。合并后**没有
+     `adminOnly`** —— 非管理员照样要能改自己的资料，用户列表那块由
+     `views/settings/users.js` 自己按 `isAdmin` 决定渲不渲染。 */
+  { t: 'profile', lbl: '用户', grp: 'config' },
   { t: 'ledgers', lbl: '账本管理', grp: 'config' },
-  { t: 'users', lbl: '用户管理', grp: 'config', adminOnly: true },
   { t: 'appearance', lbl: '外观', grp: 'config' },
   { t: 'currency', lbl: '币种与汇率', grp: 'config' },
   { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
@@ -112,7 +120,13 @@ export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).
  * 里找不到 `database` ⇒ 回退第一个标签），表现为「收藏突然跳到了别的页面」，
  * 而代码里没有任何报错。与 `VIEW_ALIASES` 是同一套做法。
  */
-export const TAB_ALIASES = { data: 'storage', database: 'storage', investment: 'modules', ai_panel: 'modules' };
+export const TAB_ALIASES = {
+  data: 'storage', database: 'storage', investment: 'modules', ai_panel: 'modules',
+  /* 「用户管理」2026-10-14 并入「用户资料」（现名「用户」）⇒ 老链接
+     `#/settings/users` 必须归一过来，否则收藏夹点开会落到第一个标签（外观），
+     表现为「收藏突然跳到了别的页面」而代码里没有任何报错。 */
+  users: 'profile',
+};
 
 /** 把可能是旧名字的设置标签归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
 export const canonicalTab = t =>
@@ -154,7 +168,6 @@ export const INVESTMENT_TAB_KEYS = INVESTMENT_TABS.map(x => x.t);
  *   #/tx?accountId=acc_xxx&page=2      流水（筛选条件跟着链接走）
  *   #/fx?period=year                   汇兑（周期段落）
  *   #/installments                     分期
- *   #/stats?period=3m                  统计
  *   #/recon/acc_xxx?on=2026-08-01      对账（对账天然属于某账户 → 账户 id 走子路径）
  *   #/account/acc_xxx                  账户详情（整卡可点进入，同样把账户 id 走子路径）
  *   #/settings/storage                 设置（标签走子路径；#/settings/data 与
@@ -172,7 +185,7 @@ export const INVESTMENT_TAB_KEYS = INVESTMENT_TABS.map(x => x.t);
 
 export const pickOne = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
 
-/** 周期段落的可选值（统计 / 汇兑 / 凭证三处的按钮组用的是同一套）。 */
+/** 周期段落的可选值（汇兑 / 凭证两处的按钮组用的是同一套；统计页移除后少了一处）。 */
 
 export const PERIODS = ['month', '3m', 'year', 'all'];
 
@@ -187,7 +200,13 @@ export const isPanelView = v => typeof v === 'string' && v.startsWith('ai_panel_
  * 少了这层映射，用户点开旧链接会掉到总览（`isView('positions')` 为假 ⇒ 默认视图），
  * 表现为「收藏突然失效」，而代码里没有任何报错。
  */
-export const VIEW_ALIASES = { positions: 'investment' };
+export const VIEW_ALIASES = {
+  positions: 'investment',
+  /* 「统计」页 2026-10-14 整页移除 ⇒ 老收藏 `#/stats`（含 `#/stats?period=year`）
+     落到总览。少了这一条它其实也会落到总览（未知视图的兜底），但那是「碰巧对」；
+     写在这里等于把这层意图留在代码里，将来总览改名时不会悄悄改掉它的去处。 */
+  stats: 'dashboard',
+};
 
 /** 把可能是旧名字的视图名归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
 export const canonicalView = v => {

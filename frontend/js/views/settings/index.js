@@ -16,7 +16,6 @@ import { mountSetModules } from '../../views/settings/modules.js';
 import { mountSetProfile } from '../../views/settings/profile.js';
 import { mountSetStorage } from '../../views/settings/storage.js';
 import { mountSetTaxonomy } from '../../views/settings/taxonomy.js';
-import { mountSetUsers } from '../../views/settings/users.js';
 import { renderTrash } from '../../views/trash.js';
 
 /* ============================================================
@@ -89,9 +88,10 @@ export function mountSettingsTab() {
   const body = $('#set-body');
   if (!body) return;
   switch (SET_TAB) {
+    /* 「用户」= 我的资料 + 用户管理（后者仅管理员可见，由 profile.js 里的
+       mountUsersSection 自己判），老标签 `users` 已被 TAB_ALIASES 归一到这里。 */
     case 'profile': return mountSetProfile(body);
     case 'ledgers': return mountSetLedgers(body);
-    case 'users': return mountSetUsers(body);
     case 'appearance': return mountSetAppearance(body);
     case 'currency': return mountSetCurrency(body);
     case 'taxonomy': return mountSetTaxonomy(body);

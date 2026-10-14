@@ -163,7 +163,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（112 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（111 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -171,15 +171,15 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**318 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**337 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
 ### 页面路由（hash 子链接）
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
-下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 19 项**
-（14 项进侧栏 + 1 项 `bottom`（设置）+ 4 项 `hidden`；分析报表另由 `registry.js` 动态生成）。
+下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 18 项**
+（13 项进侧栏 + 1 项 `bottom`（设置）+ 4 项 `hidden`；分析报表另由 `registry.js` 动态生成）。
 
 | 子链接 | 页面 |
 | --- | --- |
@@ -192,7 +192,6 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/depreciations` | 折旧（资产成本分摊；**模块可关停**，关停时退总览） |
 | `#/recurring` | 定期交易（**模块可关停**，关停时退总览） |
 | `#/todo` | 待办提醒（**模块可关停**，关停时退总览） |
-| `#/stats?period=…` | 统计 |
 | `#/clouddrive` | 存储（文件浏览器，**原名「云存储」**；菜单 `lbl` 已改，路由 id 不变） |
 | `#/wardrobe` | 电子衣柜（衣物 / 裤子 / 鞋子 + 季节标签；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/assets` | 资产管理（家当登记 + 自定义分类目录；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
@@ -212,6 +211,9 @@ Service Worker 自己发的请求，那样写出来的是假测试。
   没拖过的按 `VIEWS` 声明顺序补在后」（新增视图不必回来重排）。「设置」标 `bottom: true`，
   渲染进侧栏底部的独立一组，不参与排序。
 - **侧栏可折叠**：品牌区右侧有折叠按钮，点击后侧栏缩为 60px 只显示图标，折叠状态存 `settings.sidebarCollapsed`。
+- **退役 / 合并掉的老地址必须留别名**：`VIEW_ALIASES` 把 `#/positions` 落到投资、`#/stats` 落到总览
+  （统计页 2026-10-14 整页下线，后端 `/api/stats` 仍保留），`TAB_ALIASES` 把 `#/settings/users`
+  落到「用户」（用户管理已并入用户资料）。少了这层映射，症状是「收藏突然跳到别的页面」且**不报错**。
 
 ---
 

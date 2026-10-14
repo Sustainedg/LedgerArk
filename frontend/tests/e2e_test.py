@@ -467,9 +467,11 @@ async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25,
 VIEWS = [
     ("dashboard", "总览"), ("accounts", "账户"), ("investment", "投资"),
     ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
-    ("stats", "统计"), ("wardrobe", "电子衣柜"), ("assets", "资产管理"),
+    ("wardrobe", "电子衣柜"), ("assets", "资产管理"),
     ("settings", "设置"),
 ]
+#: 「统计」页 2026-10-14 整页下线（内容与总览 / 投资页大量重合）。老链接 `#/stats`
+#: 由 `VIEW_ALIASES` 落到总览 —— 见 §4a 的两条断言：**视图没了，地址不能死**。
 #: 设置页的**真实**标签（对照 `core/catalog.js` 的 `SETTINGS_TABS`）。
 #: 这里**不能**再放 `investment` —— 它早已不是设置标签，`TAB_ALIASES` 会把它别名到
 #: 「模块管理」，于是用例看着绿、实际根本没测到「投资设置」那套 UI（投资设置现在
@@ -717,7 +719,8 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 15 项（设置已移出主菜单，新增 todo / 收入分摊 / 云存储 / 电子衣柜 / 资产管理）", first["nav"] == 15, f"实际 {first['nav']}")
+            check("主菜单渲染出 14 项（设置已移出主菜单，统计页已下线）",
+                  first["nav"] == 14, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
                   first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
@@ -735,18 +738,18 @@ async def run(args) -> None:
             # `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
             # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
             # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。
-            # 所以声明顺序的尾巴是 `… recurring, todo, income_share, stats, …, ai_panel_default`。
+            # 所以声明顺序的尾巴是 `… recurring, todo, income_share, clouddrive, …, ai_panel_default`。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
                                     "installments", "depreciations", "recurring", "todo",
-                                    "income_share", "stats", "clouddrive", "wardrobe",
+                                    "income_share", "clouddrive", "wardrobe",
                                     "assets", "ai_panel_default"],
                   str(default_order))
-            dragged = await cdp.eval(DRAG_JS % ("stats", "dashboard"))
+            dragged = await cdp.eval(DRAG_JS % ("clouddrive", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
             after = await nav_ids(cdp)
-            check("拖动「统计」到「总览」之前：DOM 顺序当场变化",
-                  after == ["stats"] + [v for v in default_order if v != "stats"], str(after))
+            check("拖动「存储」到「总览」之前：DOM 顺序当场变化",
+                  after == ["clouddrive"] + [v for v in default_order if v != "clouddrive"], str(after))
             saved = wait_nav_saved(base)
             check("拖动结果已落库（settings.navOrder）", saved == after, f"库中 {saved}")
 
@@ -759,18 +762,18 @@ async def run(args) -> None:
 
             # 只写了部分 id：新视图 / 没排过的那些必须**补在后面**，不能整项消失 ——
             # 「排过一次菜单，以后加视图就不显示了」正是这条要挡住的回归。
-            http_json("PATCH", base + "/api/settings", {"navOrder": ["stats", "tx"]}, token=token)
+            http_json("PATCH", base + "/api/settings", {"navOrder": ["clouddrive", "tx"]}, token=token)
             await hard_reload(cdp, "总览")
             partial = await nav_ids(cdp)
             check("navOrder 只含部分 id：全部视图照旧渲染，未排过的按声明顺序补在后",
-                  partial == ["stats", "tx"] + [v for v in default_order
-                                                if v not in ("stats", "tx")], str(partial))
+                  partial == ["clouddrive", "tx"] + [v for v in default_order
+                                                if v not in ("clouddrive", "tx")], str(partial))
             http_json("PATCH", base + "/api/settings", {"navOrder": []}, token=token)
             await hard_reload(cdp, "总览")
             cleared = await nav_ids(cdp)
             check("清空 navOrder → 回到声明顺序", cleared == default_order, str(cleared))
 
-            section("2. 十个一级视图")
+            section("2. 九个一级视图")
             for route, label in VIEWS:
                 r = await visit(cdp, base, f"#{route}", label)
                 check(f"#{route} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
@@ -1220,7 +1223,6 @@ async def run(args) -> None:
             section("4. 深链（刷新可复现）")
             deep = [
                 (f"#/tx?type=expense&page=1", "流水"),
-                (f"#/stats?period=year", "统计"),
                 (f"#/settings/journal?period=all", "设置"),
             ]
             if acc_id:
@@ -1230,6 +1232,32 @@ async def run(args) -> None:
                 check(f"{route} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
                 check(f"{route} 命中「{label}」", label in r.get("title", ""), r.get("title", ""))
                 check(f"{route} 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
+
+            # ---- 4a. 退役 / 合并后的老地址必须**仍有落脚点** ----
+            # 两类：① 整页下线（统计页）；② 合并进别的标签（用户管理 → 用户）。
+            # 少了 `VIEW_ALIASES` / `TAB_ALIASES`，症状是「收藏突然跳到别的页面」
+            # 或者落进「未实现」——**都不报错**，只有真点一次才发现。
+            r = await visit(cdp, base, "#/stats?period=year", "总览")
+            check("#/stats（统计页已下线）落到总览", "总览" in r.get("title", ""), r.get("title", ""))
+            h_stats = await cdp.eval("location.hash")
+            check("#/stats 地址栏被改写为 #/dashboard", h_stats.startswith("#/dashboard"), h_stats)
+
+            await visit(cdp, base, "#/settings/users", "设置")
+            h_users = await cdp.eval("location.hash")
+            check("老地址 #/settings/users 归一到 #/settings/profile（用户管理已并入用户）",
+                  h_users.startswith("#/settings/profile"), h_users)
+            # 归一的判据不止是地址栏：真落在「用户」标签上才算数（否则只是改了个 hash）
+            users_lbl = await cdp.eval(
+                "(document.querySelector('#set-tabs a.active') || {}).textContent || ''")
+            check("归一后确实停在「用户」标签上", "用户" in users_lbl, users_lbl)
+            # 合并后的这一页：改自己的资料 + （管理员才有的）用户列表，同一屏。
+            # 非管理员时容器在、内容为空 —— 所以这条只钉容器，不钉里面的卡片。
+            users_dom = json.loads(await cdp.eval("""JSON.stringify({
+                section: !!document.querySelector('#users-section'),
+                mine: [...document.querySelectorAll('.card-h h3')].map(h => h.textContent.trim()),
+            })"""))
+            check("「用户」标签下挂着用户管理区（两个页面合并后同屏）",
+                  users_dom["section"] is True, str(users_dom))
 
             # ---- 4b. 云存储页的「引擎判定」必须自己取数 ----
             # 由来：`DBINFO` 原本只由「设置 → 存储与数据」标签填充，而云存储视图
@@ -1424,19 +1452,78 @@ async def run(args) -> None:
             check("未点保存时新交易对象**没有**被创建",
                   not any(x["name"] == party_probe for x in (pre_parties or [])), party_probe)
 
-            # 切页签往返一次，已选的标签 / 交易对象要还在（快照要带上它们）
-            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=expense]').click()""")
-            await asyncio.sleep(0.5)
+            # 切页签往返一次，已选的标签 / 交易对象要还在（快照要带上它们）。
+            # 🚨 但**证券交易没有交易对象输入框**（对手方是市场，不是某个商户）：
+            #    切过去时那个框必须消失，切回来时名字必须原样还在 —— 少了后半条，
+            #    「切一下页签交易对象就丢了」这种回归不会有任何断言挡得住。
             await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=trade]').click()""")
+            await asyncio.sleep(0.5)
+            trade_side = json.loads(await cdp.eval("""JSON.stringify({
+                hasParty: !!document.querySelector('#tx-party'),
+                pills: Array.from(document.querySelectorAll('#tx-tags .pill'))
+                    .map(x => x.dataset.tagName),
+            })"""))
+            check("证券交易表单**没有**交易对象输入框", trade_side["hasParty"] is False,
+                  str(trade_side))
+            check("切到证券交易后标签仍在（少的只是交易对象那一块）",
+                  trade_side["pills"] == tag_probe, str(trade_side["pills"]))
+
+            await cdp.eval("""document.querySelector('#tx-type-tabs button[data-t=expense]').click()""")
             await asyncio.sleep(0.5)
             kept = json.loads(await cdp.eval("""JSON.stringify({
                 pills: Array.from(document.querySelectorAll('#tx-tags .pill'))
                     .map(x => x.dataset.tagName),
-                party: document.querySelector('#tx-party').value,
+                party: (document.querySelector('#tx-party') || {}).value || '',
             })"""))
             check("切页签往返后标签仍在", kept["pills"] == tag_probe, str(kept["pills"]))
-            check("切页签往返后交易对象仍在",
+            check("切回支出后交易对象仍在",
                   kept["party"] == party_probe, repr(kept["party"]))
+
+            # ---- 记一笔的字段顺序与「币种 ⇒ 账户」过滤 ----
+            # ① 顺序：日期 → 金额 → 币种 → 账户。日期要在金额之前、币种要挨着账户并在它之前。
+            #    这条只读 DOM，不看源码 —— 顺序是给人用的，改坏了必须有人看得见。
+            field_order = json.loads(await cdp.eval(
+                """JSON.stringify([...document.querySelectorAll('#tx-fields .field > label')]
+                    .map(x => x.textContent.trim()).slice(0, 4))"""))
+            check("字段顺序：日期 → 金额 → 币种 → 账户",
+                  field_order == ["日期", "金额", "币种", "账户"], str(field_order))
+
+            # ② 币种过滤：账户下拉里只该出现该币种的账户。
+            #    判据取 option 文本里的货币符号（`💳 招商银行 (¥)` 这种），
+            #    与 `#tx-cur` 选中项文本开头的那个符号比对 —— 不依赖任何内部状态。
+            async def cur_probe():
+                return json.loads(await cdp.eval("""JSON.stringify((() => {
+                    const cur = document.querySelector('#tx-cur');
+                    const acc = document.querySelector('#tx-acc');
+                    const sel = cur.options[cur.selectedIndex] || { textContent: '' };
+                    return {
+                      code: cur.value,
+                      sym: (sel.textContent || '').split(' ')[0],
+                      accId: acc.value,
+                      accs: [...acc.options].filter(o => o.value)
+                        .map(o => o.textContent.trim()),
+                    };
+                })())"""))
+
+            cur0 = await cur_probe()
+            check(f"账户下拉只列「{cur0['code']}」的账户（币种过滤生效）",
+                  all(cur0["sym"] in a for a in cur0["accs"]), str(cur0["accs"])[:240])
+            # 换成另一个币种 ⇒ 下拉重列，且原来那条不同币种的账户必须被清空 ——
+            # 留着它就会存下一笔「账户与币种打架」的流水（后端未必报错）。
+            await cdp.eval("""(function(){
+                var sel = document.querySelector('#tx-cur');
+                var other = [...sel.options].find(o => o.value !== sel.value);
+                if (!other) return;
+                sel.value = other.value;
+                sel.dispatchEvent(new Event('change', {bubbles:true}));
+            })()""")
+            await asyncio.sleep(0.4)
+            cur1 = await cur_probe()
+            check("换币种后账户下拉跟着重列",
+                  cur1["code"] != cur0["code"]
+                  and all(cur1["sym"] in a for a in cur1["accs"]), str(cur1)[:240])
+            check("换币种后原来那条不同币种的账户被清空",
+                  cur1["accId"] == "", f"{cur0['accId']} → {cur1['accId']}")
 
             tx_errs = json.loads(await cdp.eval(
                 "JSON.stringify({errs: (window.__feErrs||[]).slice()})"))
@@ -1775,12 +1862,39 @@ async def run(args) -> None:
                 trees: document.querySelectorAll('.cat-tree').length,
                 expAdd: !!document.querySelector('[data-act="add-cat"][data-nature="expense"]'),
                 incAdd: !!document.querySelector('[data-act="add-cat"][data-nature="income"]'),
+                grpCard: [...document.querySelectorAll('.card-h h3')]
+                    .some(h => h.textContent.includes('账户分组')),
+                grpInputs: document.querySelectorAll('[data-grp-sort],[data-grp-color]').length,
                 errs: (window.__feErrs||[]).slice(),
             })"""))
             check("分类与标签页出现两张分类树（收入/支出各一）", tree0["trees"] == 2, str(tree0["trees"]))
             check("支出树有「添加顶层」入口", tree0["expAdd"])
             check("收入树有「添加顶层」入口", tree0["incAdd"])
             check("进入分类树无 JS 异常", not tree0["errs"], str(tree0["errs"][:2]))
+            # 账户分组管理 2026-10-14 从这一页**整块移走**（对象是账户不是分类），
+            # 搬到了账户页。这里反向断言：卡片与它的排序 / 颜色输入都不该再出现。
+            check("「账户分组管理」卡片已从分类与标签移走",
+                  tree0["grpCard"] is False and tree0["grpInputs"] == 0, str(tree0))
+
+            # ---- 6a-① 新增交易对象：表单里**不该再有标签选择** ----
+            # 交易对象的标签从来没有消费者（`party.tagIds` 全站只有写入、没有读取），
+            # 留着它只会让人以为「在这里选的标签会作用到流水上」。
+            await cdp.eval("""(function(){
+                document.querySelector('#modal-root').innerHTML='';
+                document.querySelector('[data-act="add-party"]').click();
+            })()""")
+            await asyncio.sleep(0.8)
+            party_form = json.loads(await cdp.eval("""JSON.stringify({
+                hasName: !!document.querySelector('#pt-name'),
+                labels: [...document.querySelectorAll('.modal .field > label')]
+                    .map(x => x.textContent.trim()),
+                pills: document.querySelectorAll('.modal .pill-row, .modal .pill').length,
+            })"""))
+            check("「新增交易对象」弹窗打开", party_form["hasName"] is True, str(party_form))
+            check("交易对象表单只剩「名称 + 类型」，没有标签选择",
+                  party_form["labels"] == ["名称", "类型"] and party_form["pills"] == 0,
+                  str(party_form))
+            await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
 
             # 在支出树加一个顶层分类
             await cdp.eval("""(function(){
@@ -1816,6 +1930,60 @@ async def run(args) -> None:
             names_b = [c["lbl"] for c in meta_b["categories"]["expense"]]
             check("子分类也挂进支出树（支持嵌套）", "E2E树_子" in names_b, str(names_b[:8]))
 
+            # ---- 6a-② 折叠 / 展开 ----
+            # 折叠是**纯 DOM 显隐**（真相源就是按钮自己的 class），所以这里既验
+            # 「子分类真的被藏起来」，也验「再点一下能还回来」—— 只验前者的话，
+            # 一个只能收不能放的实现照样绿。
+            fold_ui = json.loads(await cdp.eval("""JSON.stringify((() => {
+                const rowOf = t => [...document.querySelectorAll('.cat-node')]
+                  .find(n => ((n.querySelector('.cat-name') || {}).textContent || '') === t);
+                const parent = rowOf('E2E树_父'), child = rowOf('E2E树_子');
+                const btn = parent.querySelector('[data-cat-toggle]');
+                if (!btn || !child) return { ok: false };
+                const marks = [];
+                const snapshot = () => ({
+                  childHidden: child.classList.contains('is-hidden'),
+                  glyph: btn.textContent.trim(),
+                  sameNode: parent === rowOf('E2E树_父'),
+                });
+                btn.click(); marks.push(snapshot());
+                btn.click(); marks.push(snapshot());
+                return { ok: true, marks };
+            })())"""))
+            check("有子分类的节点带折叠箭头（没有子分类的只是一段占位）", fold_ui.get("ok") is True,
+                  str(fold_ui))
+            if fold_ui.get("ok"):
+                folded, unfolded = fold_ui["marks"]
+                check("折叠后子分类被隐藏", folded["childHidden"] is True, str(folded))
+                check("展开后子分类重新可见", unfolded["childHidden"] is False, str(unfolded))
+                check("折叠只改显隐、不整块重绘（同一个 DOM 节点还在）",
+                      folded["sameNode"] and unfolded["sameNode"], str(fold_ui["marks"]))
+
+            # ---- 6a-③ 拖动分类改父指针 ----
+            # 拖动的产物是**父指针**（不是 DOM 顺序），所以判据只能取后端下发的 depth。
+            # ⚠️ 顺序不能反：此刻「子」已经是「父」的子分类，再往「父」上拖会被
+            #    `acceptable()` 判成「挪了等于没挪」而**静默忽略** —— 所以先拖出到顶层，
+            #    再拖回去。先拖回去那条会得到一个「看起来没反应」的假绿。
+            _, meta_pre = http_json("GET", f"{base}/api/meta")
+            depth0 = {c["lbl"]: c["depth"] for c in meta_pre["categories"]["expense"]}["E2E树_子"]
+
+            dragged = await cdp.eval(CAT_DRAG_ROOT_JS % "E2E树_子")
+            await asyncio.sleep(2.2)
+            _, meta_out = http_json("GET", f"{base}/api/meta")
+            depth_out = {c["lbl"]: c["depth"] for c in meta_out["categories"]["expense"]}["E2E树_子"]
+            check("合成拖动成功（dragstart → dragover → drop）", dragged == "ok", str(dragged))
+            check("拖到卡片标题行 ⇒ 移回顶层（depth −1）",
+                  depth_out == depth0 - 1, f"{depth0} → {depth_out}")
+
+            dragged = await cdp.eval(CAT_DRAG_JS % ("E2E树_子", "E2E树_父"))
+            await asyncio.sleep(2.2)
+            _, meta_in = http_json("GET", f"{base}/api/meta")
+            depths = {c["lbl"]: c["depth"] for c in meta_in["categories"]["expense"]}
+            check("合成拖动成功（第二次：拖回去）", dragged == "ok", str(dragged))
+            check("拖到另一个分类上 ⇒ 成为它的子分类（depth +1）",
+                  depths.get("E2E树_子") == depth0, f"{depth_out} → {depths.get('E2E树_子')}")
+            check("两趟拖动之后父分类仍在（拖走的不是它）", "E2E树_父" in depths, str(sorted(depths))[:200])
+
             # 删子分类（无子项，应成功）。e2e 用的是裸 CDP，没有对话框自动处理，
             # 这里在点击前把 window.confirm 改成直接返回 true，避免页面卡在原生确认框。
             await cdp.eval("""(function(){
@@ -1844,6 +2012,25 @@ async def run(args) -> None:
 
             # 关掉弹窗，避免影响收尾
             await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
+
+            # ---- 6a-④ 账户分组管理搬到了账户页 ----
+            # 移走的只是**位置**，能力一个不少：工具栏有「新建分组」，每个真实分组行
+            # 右侧有编辑 / 删除。判据取「编辑与删除成对出现」—— 分组列表可能是空的
+            # （新库里一个分组都没建过），所以不能硬要求 > 0，但绝不允许只长出一半。
+            await visit(cdp, base, "#/accounts", "账户")
+            await asyncio.sleep(1.0)
+            grp_ui = json.loads(await cdp.eval("""JSON.stringify({
+                add: !!document.querySelector('[data-act="add-group"]'),
+                edit: document.querySelectorAll('[data-act="edit-group"]').length,
+                del: document.querySelectorAll('[data-act="del-group"]').length,
+                heads: document.querySelectorAll('summary[data-drop-head]').length,
+                rename: document.querySelectorAll('[data-rename-group]').length,
+            })"""))
+            check("账户页工具栏有「新建分组」", grp_ui["add"] is True, str(grp_ui))
+            check("分组行上的编辑 / 删除按钮成对出现",
+                  grp_ui["edit"] == grp_ui["del"], str(grp_ui))
+            check("分组行仍可点击改名（改名入口没在搬家时丢掉）",
+                  grp_ui["rename"] > 0, str(grp_ui))
 
             # ---- 7. PWA：应用清单 / Service Worker / 离线自举 ----
             # 「支持 PWA」这件事的失败方式全部是**静默**的：浏览器不报错，
@@ -2621,6 +2808,71 @@ DRAG_JS = """
                                                          dataTransfer: dt}, at)));
   src.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: dt}));
   return 'ok';
+})()
+"""
+
+#: 分类树拖动：把「名字为 %s 的分类」拖到「名字为 %s 的分类」上 ⇒ 对方成为新的父科目。
+#: 与 `DRAG_JS` 同一套合成手法，区别是**不看坐标** —— 分类树的落点就是整个节点，
+#: 处理函数只认 `draggingCat` 与落点上的 `data-cat-drop`，与指针位置无关。
+#:
+#: ⚠️ 整段包在 `try/catch` 里：`cdp.eval` 只在 `Runtime.evaluate` 的 result 里取 `.value`，
+#: 一旦脚本抛异常（选择器写错、`dataTransfer` 拿不到），返回值就是 **`None`** ——
+#: 断言里只会看到「合成拖动成功 | None」，看不出是谁抛的。把错误原样带回来才可诊断。
+CAT_DRAG_JS = """
+(() => {
+  const fail = m => 'ERR: ' + m;
+  try {
+    const rowOf = t => [...document.querySelectorAll('.cat-node')]
+      .find(n => ((n.querySelector('.cat-name') || {}).textContent || '') === t);
+    const src = rowOf('%s'), dst = rowOf('%s');
+    if (!src) return fail('找不到源分类');
+    if (!dst) return fail('找不到目标分类');
+    if (!dst.dataset.catDrop) return fail('目标分类没有落点（已有流水？）');
+    const dt = new DataTransfer();
+    const handle = src.querySelector('.cat-name');
+    if (!handle) return fail('源分类没有 .cat-name');
+    handle.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: dt}));
+    dst.dispatchEvent(new DragEvent('dragover',
+      {bubbles: true, cancelable: true, dataTransfer: dt}));
+    const okPlain = dst.dispatchEvent(new DragEvent('drop',
+      {bubbles: true, cancelable: true, dataTransfer: dt}));
+    handle.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: dt}));
+    // ⚠️ `dispatchEvent` 在**被** `preventDefault()` 时返回 false。我们的 drop 处理器
+    // 只有认定落点可接受才 preventDefault ⇒ 返回 false 才是「落点放行了」。
+    // 写成 `okPlain ? 'ok' : …` 会把成功判成失败，这里倒过来判。
+    return okPlain === false ? 'ok' : 'ok-not-accepted';
+  } catch (err) { return fail((err && err.message) || String(err)); }
+})()
+"""
+
+#: 分类树拖动（另一个落点）：拖到卡片标题行 ⇒ 移回顶层（父指针置空）。
+#: 与上面分开写，是因为**判据在 DOM 上就不是同一处**：这一版认的是
+#: `[data-cat-drop-root]`（卡片标题），上面那版认的是 `[data-cat-drop]`（节点）。
+CAT_DRAG_ROOT_JS = """
+(() => {
+  const fail = m => 'ERR: ' + m;
+  try {
+    const row = [...document.querySelectorAll('.cat-node')]
+      .find(n => ((n.querySelector('.cat-name') || {}).textContent || '') === '%s');
+    if (!row) return fail('找不到被拖的分类');
+    const tree = document.querySelector('[data-cat-tree=expense]');
+    if (!tree) return fail('找不到支出那棵树');
+    const card = tree.closest('.card');
+    if (!card) return fail('.cat-tree 不在 .card 里');
+    const dst = card.querySelector('[data-cat-drop-root]');
+    if (!dst) return fail('卡片标题行上没有 data-cat-drop-root');
+    const dt = new DataTransfer();
+    const handle = row.querySelector('.cat-name');
+    if (!handle) return fail('被拖的分类没有 .cat-name');
+    handle.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: dt}));
+    dst.dispatchEvent(new DragEvent('dragover',
+      {bubbles: true, cancelable: true, dataTransfer: dt}));
+    const okPlain = dst.dispatchEvent(new DragEvent('drop',
+      {bubbles: true, cancelable: true, dataTransfer: dt}));
+    handle.dispatchEvent(new DragEvent('dragend', {bubbles: true, dataTransfer: dt}));
+    // 同上：被 preventDefault 时 dispatchEvent 返回 false ⇒ 那才是落点放行了。
+    return okPlain === false ? 'ok' : 'ok-not-accepted';
+  } catch (err) { return fail((err && err.message) || String(err)); }
 })()
 """
 

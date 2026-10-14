@@ -1,10 +1,17 @@
 /* ============================================================
- * 设置 · 用户资料（修改用户名、密码、头像、显示名称）
+ * 设置 · 用户（修改自己的资料 + 管理员管理其他用户）
+ * ------------------------------------------------------------
+ * 「用户资料」与「用户管理」原是两个设置标签，2026-10-14 合并成这一个 ——
+ * 它们讲的是同一件事（「我是谁」与「这个实例上还有谁」），分两页只会让人
+ * 为了改显示名点开一页、为了看成员再点开另一页。
+ * 下半块由 `users.js::mountUsersSection` 渲染，**非管理员时它是空的**
+ * （判据在那边，这里不重复判）。
  * ============================================================ */
 import { API } from '../../core/api.js';
 import { setAuth, getToken } from '../../core/auth.js';
 import { $, escapeHtml } from '../../core/dom.js';
 import { toast, handleError } from '../../core/notify.js';
+import { mountUsersSection } from './users.js';
 
 let _userData = null;
 
@@ -31,7 +38,7 @@ export async function mountSetProfile(body) {
 
   body.innerHTML = `
     <div class="card">
-      <div class="card-h"><h3>用户资料</h3><span class="muted small">用户名、密码与头像</span></div>
+      <div class="card-h"><h3>我的资料</h3><span class="muted small">用户名、密码与头像</span></div>
 
       <div class="field">
         <label>头像</label>
@@ -72,6 +79,8 @@ export async function mountSetProfile(body) {
         </div>
       </div>
     </div>
+
+    <div id="users-section" style="margin-top:14px"></div>
   `;
 
   body.addEventListener('click', async (e) => {
@@ -103,6 +112,9 @@ export async function mountSetProfile(body) {
       setAuth(getToken(), updatedUser);
     } catch (err) { handleError(err); }
   });
+
+  /* 下半块：用户管理（仅管理员）。非管理员进来时那个容器保持为空。 */
+  mountUsersSection($('#users-section', body));
 }
 
 async function saveInfo() {

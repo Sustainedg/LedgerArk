@@ -1,7 +1,7 @@
 /* ============================================================
  * 运行期状态仓库：所有来自后端的快照 + 派生读取。
  *
- * 前端不再有任何散落的模块级变量 —— 40 个可变全局与 9 个可变容器全部收在这里，
+ * 前端不再有任何散落的模块级变量 —— 38 个可变全局与 8 个可变容器全部收在这里，
  * 谁改了什么一眼可查。**整体重新赋值**必须走 `setXxx()`：ESM 的 import 绑定是只读的，
  * 这层约束由语言本身保证，而不是靠约定。
  * （就地改属性不重新赋值则不走 setter，见 README「状态」一节 —— 如 `JR_FILTER.period = …`。）
@@ -35,8 +35,6 @@ export let META = null;    // GET /api/meta             静态目录（账户类
 
 export let DASH = null;    // GET /api/dashboard        总览聚合
 
-export let STATS = null;   // GET /api/stats            统计聚合
-
 export let TXPAGE = null;  // GET /api/transactions     当前页流水
 
 export let FXPAGE = null;  // GET /api/fx-pnl           已实现汇兑损益（明细页）
@@ -48,9 +46,6 @@ export let JRPAGE = null;   // GET /api/journal/entries  凭证明细
 export let JRTRIAL = null;  // GET /api/journal/trial-balance 试算平衡表
 
 export let FX_FILTER = { period: 'all' };
-/** 汇兑损益明细默认收起（统计页的那张卡片）。 */
-
-export let fxExpanded = false;
 
 export let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
 
@@ -400,23 +395,16 @@ export let RETURNS_TABLE = { grain: 'day', page: 0 };
  * ============================================================ */
 export const TX_FILTER = { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', q: '', from: '', to: '', page: 0 };
 
-/* ============================================================
- * 十三、视图：统计（全部数据来自 GET /api/stats）
- * ============================================================ */
-export const STAT_FILTER = { period: '3m' };
-
 /* ------------------------------------------------------------
  * 写入口：ESM 的 import 绑定是只读的，改状态必须走这里。
  * ------------------------------------------------------------ */
 export function setDB(v) { DB = v; }
 export function setMETA(v) { META = v; }
 export function setDASH(v) { DASH = v; }
-export function setSTATS(v) { STATS = v; }
 export function setTXPAGE(v) { TXPAGE = v; }
 export function setFXPAGE(v) { FXPAGE = v; }
 export function setJRPAGE(v) { JRPAGE = v; }
 export function setJRTRIAL(v) { JRTRIAL = v; }
-export function setFxExpanded(v) { fxExpanded = v; }
 export function setRECON_BOARD(v) { RECON_BOARD = v; }
 export function setACCOUNT_OV(v) { ACCOUNT_OV = v; }
 export function setRECONS(v) { RECONS = v; }

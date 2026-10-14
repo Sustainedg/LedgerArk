@@ -543,7 +543,7 @@
 | GET / PATCH | `/api/settings` | 读取 / 更新全局设置（主题、强调色、壁纸、基准币种、结算汇率来源、**通知设置**：站内信开关 + Bark 推送配置） |
 | POST | `/api/settings/bark/test` | 按**已保存**的 Bark 配置发一条测试推送（前端固定「先保存、再测试」） |
 | GET | `/api/dashboard` | 总览页聚合 |
-| GET | `/api/stats?period=year` | 统计页聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出） |
+| GET | `/api/stats?period=year` | 统计聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出）。**原「统计」页 2026-10-14 整页下线**，接口保留给 AI 面板取数与冒烟测试 |
 | GET | `/api/net-worth?date=` | 净资产明细（外币按 `fx_rates` 中间价折算） |
 | GET | `/api/fx-pnl?period=` | 已实现汇兑损益（`{range, totals{gain,loss,net,count}, items[]}`）——汇兑明细页数据源。`totals` 与 `detail` **只统计 `exchange` 来源**的分录，买卖差额不再混进来 |
 

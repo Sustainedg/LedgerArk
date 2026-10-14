@@ -15,7 +15,7 @@ export function mountSetCurrency(body) {
     <div class="card" style="margin-bottom:14px">
       <div class="card-h"><h3>基准币种</h3></div>
       <div class="field">
-        <label>所有净资产与统计图表都将按该币种折算显示</label>
+        <label>所有净资产与图表都将按该币种折算显示</label>
         <select class="select" id="set-base">${optFiatCurrencies(DB.settings.baseCurrency)}</select>
       </div>
     </div>
@@ -99,5 +99,5 @@ export function mountSetCurrency(body) {
 }
 
 /* ------------------------------------------------------------
- * 标签：分类与标签（标签 / 交易对象 / 账户分组）
+ * 标签：分类与标签（标签 / 交易对象；账户分组 2026-10-14 搬去账户页）
  * ------------------------------------------------------------ */

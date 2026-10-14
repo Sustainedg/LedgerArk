@@ -27,7 +27,7 @@ modules/personal/
 │   └── catalog.py          个人侧静态目录：账户类型 / 分类树 / 交易类型 / 根科目
 └── services/        # 编排，可依赖核心层 services/
     ├── ledger.py           个人**写**操作：对账记录（分期 / 折旧已于 2026-09-30 迁出）
-    ├── state.py            个人**读**操作：对账面板、仪表盘、统计页、流水列表
+    ├── state.py            个人**读**操作：对账面板、仪表盘、统计聚合、流水列表
     └── seed.py             个人侧播种：示例流水 / 分期 / 对账 + 个人目录幂等修补
 ```
 
@@ -81,7 +81,7 @@ modules/personal/services/  →  core/{services,repositories,domain,db,core}
 | 需求 | 改哪里 |
 | --- | --- |
 | 加一条消费统计维度 | `domain/analytics.py` 加纯函数 → `services/state.py` 组织成返回结构 → 核心 `app/routers/settings_stats.py` 暴露 |
-| 改「收入 / 支出」的统计口径 | `domain/analytics.py` 的 `summarize()`（**唯一入口**）。对账侧的收支口径在 `domain/reconciliation.py`，两者必须用同一个 `exclude_transfer` 语义，否则「统计页总收入 ≠ 对账页总收入」 |
+| 改「收入 / 支出」的统计口径 | `domain/analytics.py` 的 `summarize()`（**唯一入口**）。对账侧的收支口径在 `domain/reconciliation.py`，两者必须用同一个 `exclude_transfer` 语义，否则「统计聚合的总收入 ≠ 对账页总收入」 |
 | 加分期间隔（如「每季度」） | **核心层** `app/domain/plans.py` 的 `_add_periods` + `INTERVAL_LABELS`（分期 / 折旧共用）；若还要改表结构则 `db/models.py` |
 | 改分期金额算法 | **核心层** `app/domain/plans.py` 的 `schedule()` —— **各期之和必须严格等于总额**（尾期兜底），改完请跑 `tests/smoke_test.py` 的 §10 / §10b |
 | 改计划的创建 / 校验规则 | **核心层** `app/services/plans.py` 的 `prepare_plan()`（两家共用，按 `kind` 分派两种校验） |

@@ -7,8 +7,8 @@
  * **整卡可点**（`data-acc-open`）→ 该账户的详情页（`#/account/<id>`）；
  * 卡内按钮走 `data-act`，不会连带跳页（见 `actions.js` 的 click 委托）。
  *
- * 分组行的两件事都**不走动作表**，直接在渲染后绑 DOM（与主菜单拖动排序、
- * 设置页的 `data-grp-sort` 同一套思路，见 `registry.js::bindNavDrag`）：
+ * 分组行的两件事都**不走动作表**，直接在渲染后绑 DOM（与主菜单拖动排序
+ * 同一套思路，见 `registry.js::bindNavDrag`；账户分组的编辑/删除按钮则走 `data-act`）：
  *   · 折叠 / 展开 —— 用原生 `<details>`。原先写的是 `<div open>` 套 `<summary>`，
  *     而 `<summary>` 一旦脱离 `<details>` 就不具备折叠语义，点了没有任何反应；
  *   · **点分组名就地改名**（鼠标移到这一行就能看见铅笔）—— 「未分组」那一行
@@ -45,7 +45,7 @@ import {
 export function renderAccounts(view) {
   view.innerHTML = `
     <div class="row" style="justify-content:flex-end;gap:8px;margin-bottom:12px">
-      <button class="btn" data-act="manage-groups"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 12h18M3 17h18"/></svg>管理分组</button>
+      <button class="btn" data-act="add-group"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 12h18M3 17h18"/></svg>新建分组</button>
       <button class="btn" data-act="manage-currencies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>汇率设置</button>
       <button class="btn primary" data-act="new-account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>新增账户</button>
     </div>
@@ -88,6 +88,22 @@ function netWorthStripHTML() {
 /** 「未分组」这一筐的哨兵值：真实分组 id 形如 `g_daily__l_xxxxxxxxx`，不会撞上它。 */
 const NO_GROUP = '-';
 
+/**
+ * 分组行右侧的「编辑 / 删除」两个小按钮。
+ *
+ * 分组管理**属于账户页**（2026-10-14 从设置页移过来）：分组名点一下就能改、
+ * 账户卡片直接拖进拖出，再跳到设置里管同一件事只是让人多跑一趟。
+ * 两个按钮都是 `data-act`，由全局 click 委托接走（`actions/taxonomy.js`
+ * 的 `edit-group` / `del-group`），因此这里不绑任何事件。
+ *
+ * ⚠️ 「未分组」不是库里的记录，没有 id 可编辑 / 删除，它那一行不渲染按钮。
+ */
+const groupActsHTML = id => `
+  <span class="grp-acts">
+    <button class="iconbtn" data-act="edit-group" data-id="${id}" title="编辑分组（名称 / 颜色 / 排序）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>
+    <button class="iconbtn" data-act="del-group" data-id="${id}" title="删除分组"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+  </span>`;
+
 /** 账户卡片的排序：`sort` 是拖动写回来的**显式顺序**，同名同值时退回按名称。
  *
  *  `sort` 全为 0（老数据、刚建的账户）时这等价于原来的「后端按名称排序」，
@@ -112,6 +128,7 @@ export function renderAccountList() {
         <span class="muted small">${rows.length} 个账户${hasLiab ? ' · 含负债' : ''}</span>
         <span class="right group-sum"><span class="muted small">合计</span>
           <strong class="num">${fmtBase(sum, { sign: sum < 0 })}</strong></span>
+        ${groupActsHTML(g.id)}
       </summary>
       <div class="acc-grid" data-drop-group="${g.id}">${rows.map(cardOf).join('')}</div>
     </details>`;
@@ -299,8 +316,8 @@ export function accountCardHTML(a) {
 /** 四个系统科目的余额含义（正 / 负都按「科目余额方向」显示）。 */
 
 export const SYS_ACC_HINT = {
-  gl_income: '累计收入汇总 · 贷方余额，已计入总览与统计的收入',
-  gl_expense: '累计支出汇总 · 借方余额，已计入总览与统计的支出',
+  gl_income: '累计收入汇总 · 贷方余额，已计入总览的收入',
+  gl_expense: '累计支出汇总 · 借方余额，已计入总览的支出',
   gl_fx: '累计已实现汇兑损益 · 正 = 净收益，负 = 净损失',
   gl_equity: '各账户期初余额的对方科目（净资产里的自有部分）',
 };
@@ -330,6 +347,16 @@ function bindGroupRename(wrap) {
       e.preventDefault();
       e.stopPropagation();
       startGroupRename(el);
+    });
+  });
+
+  /* 分组行上的「编辑 / 删除」按钮同理不能顺带把这组折叠起来 —— `<summary>`
+     的默认动作就是切换展开，必须在 summary 这一层 `preventDefault`。
+     🚨 但**不能**用 `stopPropagation`：动作是全局 click 委托在 document 上接的，
+     拦住冒泡等于把按钮本身也一起废掉（点了没反应，还不报错）。 */
+  wrap.querySelectorAll('summary[data-drop-head]').forEach(sum => {
+    sum.addEventListener('click', e => {
+      if (e.target.closest('[data-act]')) e.preventDefault();
     });
   });
 }

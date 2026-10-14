@@ -52,29 +52,39 @@ export const insCodeDatalist = (kind, listId) =>
 
 export function optAccounts(selectedId, opts = {}) {
   const test = opts.forTransfer ? isTransferAcc : isFundingAcc;
+  /* 币种过滤（`opts.currency`）：账户只装钱，币种就是它的口径 —— 记一笔选了人民币，
+     账户里就不该还列着美元卡。只影响**候选**，不影响「哪个能选中」。
+     🚨 当前已选中的那一条**永远保留、不参与过滤**：后端允许流水的 `currency` 与
+     账户币种不一致（`currency` 可以由入参覆盖），老数据里有这种记录；把它的账户
+     从下拉里抹掉，用户一打开编辑就只剩个空选项，不改账户就保存不了。 */
+  const cur = opts.currency || '';
+  const ok = a => test(a) && (!cur || a.currency === cur || a.id === selectedId);
   const groups = DB.groups.slice().sort((a, b) => a.sort - b.sort);
   const used = new Set();
-  let html = `<option value="">— 选择账户 —</option>`;
+  let body = '';
   groups.forEach(g => {
-    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && test(a));
+    const accs = DB.accounts.filter(a => a.groupId === g.id && !a.archived && ok(a));
     if (!accs.length) return;
-    html += `<optgroup label="${escapeHtml(g.name)}">`;
+    body += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
       if (opts.skipLiab && isLiability(a)) return;
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      body += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
       used.add(a.id);
     });
-    html += `</optgroup>`;
+    body += `</optgroup>`;
   });
-  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && test(a));
+  const others = DB.accounts.filter(a => !used.has(a.id) && !a.archived && ok(a));
   if (others.length) {
-    html += `<optgroup label="未分组">`;
+    body += `<optgroup label="未分组">`;
     others.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      body += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
     });
-    html += `</optgroup>`;
+    body += `</optgroup>`;
   }
-  return html;
+  /* 过滤后一个都不剩时换个提示语 —— 只留「— 选择账户 —」会让人以为是下拉坏了，
+     其实是这个币种下压根没有账户（该去设置里建账户，或者把币种改回来）。 */
+  const ph = (!cur || used.size || others.length) ? '— 选择账户 —' : '— 该币种下没有可用账户 —';
+  return `<option value="">${ph}</option>${body}`;
 }
 /** 买卖表单的账户下拉：**只剩资金账户**了（见 isFundingAcc）。
  *  保留这个具名封装而不是直接调 optAccounts，是为了让「买卖的账户腿 = 资金腿」
@@ -113,6 +123,21 @@ export function descendantIds(id) {
 }
 /** 某科目的全部后代（自身不包括）。把自己或后代选成父科目 = 成环，
  *  后端 `_guard_move` 会拦，但拦得住错误拦不住困惑 —— 不如选项里就不给。 */
+
+/**
+ * 某性质的**根科目 id**（科目树的树干）。根科目由后端标 `metaData.root`，
+ * 前端据此定位，**不硬编码五个根 id**。
+ *
+ * 放在这里而不是 `actions/ctx.js`：设置页的分类树（拖动落点「移到顶层」）
+ * 与动作层（「添加顶层」的默认父科目）都要用它，而依赖方向是
+ * `views → ui`，`views` 不该反向去 import `actions`。
+ * 判据只有这一份，别在别处再写第二遍。
+ *
+ * @param {string} nature `income` | `expense` | `asset` | `liability` | `equity`
+ * @returns {string} 根科目 id，找不到时是空串
+ */
+export const catRootId = nature =>
+  (DB.accounts.find(a => a.nature === nature && (a.metaData || {}).root) || {}).id || '';
 
 export function accountSubtree(nature) {
   const pool = DB.accounts.filter(a => a.nature === nature && !a.isSystem);

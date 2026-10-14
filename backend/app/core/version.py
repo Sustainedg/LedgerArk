@@ -19,14 +19,15 @@ minor 位两位补零）。语义化版本的三位在开发期的作用有限�
 from __future__ import annotations
 
 #: 系统版本号（不含前缀「V」）。对外展示时统一走 :func:`version_label`。
-VERSION = "0.01"
+#: 2026-10-14：V0.01 → V0.11（一轮面向用户的前端精简，见 ``changelog.RELEASES``）。
+VERSION = "0.11"
 
-#: 版本号的展示前缀。刻意留空调用处的拼装空间 —— 界面里通常写「V0.01」。
+#: 版本号的展示前缀。刻意留空调用处的拼装空间 —— 界面里通常写「V0.11」。
 VERSION_PREFIX = "V"
 
 
 def version_label() -> str:
-    """带前缀的版本号，如 ``V0.01``。设置页与接口都用它，不要自己拼。"""
+    """带前缀的版本号，如 ``V0.11``。设置页与接口都用它，不要自己拼。"""
     return f"{VERSION_PREFIX}{VERSION}"
 
 

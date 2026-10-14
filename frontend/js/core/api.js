@@ -277,8 +277,10 @@ export const API = (() => {
     clearAll: () => post('/api/state/clear'),
 
     /* ---------- 聚合 ---------- */
+    /* ⚠️ 曾经这里还有一个 `stats()`（`GET /api/stats`）—— 它服务的「统计」页
+       2026-10-14 整页移除，客户端方法随之删掉。后端那个**聚合接口保留**
+       （AI 面板取数 / 冒烟测试都在用），只是前端不再有页面消费它。 */
     dashboard: () => get('/api/dashboard'),
-    stats: (params) => get('/api/stats', params),
     netWorth: () => get('/api/net-worth'),
     /* 持仓读模型：按标的聚合的 数量 / 成本 / 市值 / 未实现 / 已实现。
        承载这些持仓的科目由后端按标的自动维护，**不出现在账户页与账户下拉里**

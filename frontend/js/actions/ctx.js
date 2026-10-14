@@ -16,16 +16,10 @@
  * ============================================================ */
 
 /**
- * 某性质的根科目 id：分类树的「添加顶层」要挂到它下面。
- * 根科目由后端标记 `metaData.root`，前端据此定位，不硬编码五个根 id。
- *
- * @param {import('../core/store.js').DB} db
- * @param {string} nature `income` | `expense`
- * @returns {string} 根科目 id，找不到时是空串
+ * 某性质的根科目 id 已迁到 `ui/form-controls.js::catRootId` —— 分类树视图
+ * （设置页拖动的「移到顶层」落点）也要用它，而 `views` 不该反向 import
+ * `actions`。这里不再保留转出口：两份判据一定会漂。
  */
-export function rootIdOfNature(db, nature) {
-  return (db.accounts.find(a => a.nature === nature && (a.metaData || {}).root) || {}).id || '';
-}
 
 /**
  * 极简 CSV 解析（导入流水用）。

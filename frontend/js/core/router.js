@@ -23,7 +23,6 @@ import {
     RECON_SEL,
     ROUTE_HASH,
     SET_TAB,
-    STAT_FILTER,
     TX_FILTER,
     currentView,
     setACCOUNT_CTX,
@@ -160,10 +159,6 @@ export const VIEW_ROUTES = {
     decode: ({ seg }) => {
       setINVEST_TAB(pickOne(seg[1], INVESTMENT_TAB_KEYS, 'positions'));
     },
-  },
-  stats: {
-    encode: ({ q }) => q.set('period', STAT_FILTER.period),
-    decode: ({ q }) => { STAT_FILTER.period = pickOne(q.get('period'), PERIODS, '3m'); },
   },
   fx: {
     encode: ({ q }) => q.set('period', FX_FILTER.period),

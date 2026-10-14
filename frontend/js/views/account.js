@@ -135,7 +135,7 @@ function compositionHTML(d, ctx) {
      四道闸管的是菜单 / 路由 / 设置标签，这种**写在别处的入口**同样得跟着关。 */
   const holdingHint = moduleEnabled('investment')
     ? '成本与盈亏请去 <a href="#/investment" data-nav="investment">投资</a> 页看。'
-    : '成本与盈亏可按标的在「统计 · 凭证」里核对。';
+    : '成本与盈亏可在「设置 · 凭证」里按科目核对。';
 
   const shareCell = share => `
     <div class="share-cell">
@@ -253,7 +253,7 @@ function cycleHTML(d) {
     </div>
     <div class="muted small" style="padding:10px 16px 14px">
       只算收入与支出；转账 / 换币 / 买卖对资金账户的影响记在「转账净额」里，不算收支 ——
-      与<a href="#/accounts" data-nav="accounts">账户</a>卡片和统计页同一口径。
+      与<a href="#/accounts" data-nav="accounts">账户</a>卡片同一口径。
     </div>
   </div>`;
 }

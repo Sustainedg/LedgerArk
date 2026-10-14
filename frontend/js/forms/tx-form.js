@@ -218,10 +218,10 @@ function txFieldsHtml(data, x) {
       <div class="grid grid-2">
         <div class="field"><label>转出账户</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
         <div class="field"><label>转入账户</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true })}</select></div>
+        <div class="field" style="grid-column:1/-1"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field"><label>转出金额 <span class="muted small" id="tx-from-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>转入金额 <span class="muted small" id="tx-to-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-to-amount" value="${data.toAmount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>成交汇率</label><input class="input num" type="number" step="0.000001" id="tx-rate" value="${x.fxRateVal}" placeholder="留空则按中间价"></div>
-        <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
         <div class="field" style="grid-column:1/-1"><label>折算参考</label><div id="tx-fx-hint" class="muted small"></div></div>
         ${txCommonFields(data)}
       </div>`;
@@ -255,24 +255,34 @@ function txFieldsHtml(data, x) {
         <div class="field"><label>${isBuy ? '买入数量' : '卖出数量'} <span class="muted small" id="tx-sec-cur"></span></label><input class="input num" type="number" step="0.00000001" id="tx-qty" value="${x.tradeQtyVal}" placeholder="0"></div>
         <div class="field"><label>成交单价</label><input class="input num" type="number" step="0.000001" id="tx-price" value="${x.tradePriceVal}" placeholder="0.00"></div>
         <div class="field"><label>费用 <span class="muted small">${isBuy ? '手续费 · 计入持仓成本' : '手续费 · 冲减卖出收入'}</span></label><input class="input num" type="number" step="0.01" id="tx-fee" value="${x.tradeFeeVal}" placeholder="0.00"></div>
-        <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small" id="tx-amt-formula"></span> <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
-        ${txCommonFields(data)}
+        <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small" id="tx-amt-formula"></span> <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
+        ${txCommonFields(data, false)}
       </div>`;
   }
+  /* 字段顺序：**日期 → 金额 → 币种 → 账户**。
+     日期在最前是「先问什么时候、再问多少钱」；币种必须在账户前面且紧挨着 ——
+     账户下拉按币种过滤（选了人民币就只列人民币账户，见 `optAccounts`），
+     两个框挨着才看得出这层依赖。转账要求两条腿同币种（跨币种要走兑币，
+     后端 `_prepare_transaction` 会拦），所以转入账户也用同一个币种过滤。 */
   return `
       <div class="grid grid-2">
-        <div class="field"><label>金额</label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
-        <div class="field"><label>${isTransfer ? '转出账户' : '账户'}</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
+        <div class="field"><label>金额</label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>币种</label><select class="select" id="tx-cur">${optCurrencies(data.currency)}</select></div>
-        ${isTransfer ? `<div class="field" style="grid-column:1/-1"><label>转入账户 / 科目</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true })}</select></div>` : ''}
+        <div class="field"><label>${isTransfer ? '转出账户' : '账户'}</label><select class="select" id="tx-acc">${optAccounts(data.accountId, { currency: data.currency })}</select></div>
+        ${isTransfer ? `<div class="field" style="grid-column:1/-1"><label>转入账户 / 科目</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true, currency: data.currency })}</select></div>` : ''}
         ${!isTransfer ? `<div class="field"><label>分类</label><select class="select" id="tx-cat">${optCategories(data.category, data.type === 'income' ? 'income' : 'expense')}</select></div>` : ''}
         ${txCommonFields(data, !isTransfer)}
       </div>`;
 }
 
 /** 三种形态共用的尾巴：交易对象 / 标签 / 备注。
+ *
+ *  `withParty=false` 只用于**证券交易** —— 买入 / 卖出没有「交易对象」这一说
+ *  （对手方是市场，不是某个商户），所以那个输入框整块不渲染，
+ *  保存时也必须按「名字为空」处理（见 `openTxForm` 里的 `partyName`）。
+ *  标签 / 备注 / 附件三块买卖照样要有，只是少了交易对象。
  *
  *  交易对象与标签都从「只能从下拉里选」改成了「**可以手输**」：
  *  两者都是**先在前端攒着，保存时才向后端要 id** —— 新建的标签 / 交易对象
@@ -786,13 +796,38 @@ export function openTxForm(id, preset = {}, onSaved = null) {
              金额都该是「数量 × 单价 ± 费用」，而不是上次留下来的旧数。 */
           tradeLink('render');
         } else {
+          /* ------------------------------------------------------------
+           * 币种 ⇄ 账户：币种是账户下拉的**过滤条件**，账户是币种的**来源**。
+           *  - 改币种 ⇒ 两个账户下拉都按新币种重列，选中的那条币种不符就退回「请选择」；
+           *  - 改账户 ⇒ 把它的币种写进 `#tx-cur`，再重列（转账的另一条腿也跟着换）。
+           * 两步都会重绘下拉，但**程序化改 `.value` 不触发 change**，
+           * 所以不存在「改账户 → 改币种 → 又回头改账户」的回环。
+           * ------------------------------------------------------------ */
+          const curSel = $('#tx-cur');
+          const repaintAccounts = () => {
+            const cur = curSel ? curSel.value : '';
+            /* 币种符不合的下拉就清空选择 —— 保留下来只会让用户存下一笔
+               「账户与币种打架」的流水（报不报错看后端，看不出来是常态）。 */
+            const keep = id => {
+              const a = accById(id);
+              return (a && (!cur || a.currency === cur)) ? a.id : '';
+            };
+            if (accSel) accSel.innerHTML = optAccounts(keep(accSel.value), { currency: cur });
+            if (toSel) {
+              toSel.innerHTML = `<option value="">— 选择转入账户 —</option>`
+                + optAccounts(keep(toSel.value), { forTransfer: true, currency: cur });
+            }
+          };
+          if (curSel) curSel.addEventListener('change', repaintAccounts);
           if (accSel) accSel.addEventListener('change', () => {
             const a = accById(accSel.value);
-            if (a) $('#tx-cur').value = a.currency;
+            if (a && curSel) curSel.value = a.currency;
+            repaintAccounts();
           });
           if (toSel) toSel.addEventListener('change', () => {
             const a = accById(toSel.value);
-            if (a) $('#tx-cur').value = a.currency;
+            if (a && curSel) curSel.value = a.currency;
+            repaintAccounts();
           });
         }
 
@@ -858,8 +893,13 @@ export function openTxForm(id, preset = {}, onSaved = null) {
         const toId = toSel ? (toSel.value || null) : null;
         /* 交易对象 / 标签此刻还只是**名字**（可能一个都不存在于库里）。
            解析成 id 的动作放在保存流程里、所有必填校验都过了之后 ——
-           校验没过就不该在库里留下刚敲进去的名字。 */
-        const partyName = ($('#tx-party') ? $('#tx-party').value : (cur.partyName || '')).trim();
+           校验没过就不该在库里留下刚敲进去的名字。
+           🚨 证券交易**恒按「没有交易对象」处理**，不能走 `cur.partyName` 兜底：
+           那个字段是「先填了交易对象、又切到证券交易」时快照带过来的残留
+           （见 `snapshot()`），照单全收会给一笔买入凭空建档一个商户。 */
+        const partyName = tradeMode
+          ? ''
+          : ($('#tx-party') ? $('#tx-party').value : (cur.partyName || '')).trim();
         /* 输入框里可能还剩没按回车的那截（`卡卡,西西`），一并算进去 */
         const tagNames = [...cur.tagNames, ...splitTagInput($('#tx-tag-input')?.value)]
           .map(s => String(s).trim()).filter(Boolean);

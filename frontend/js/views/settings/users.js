@@ -1,11 +1,19 @@
 /* ============================================================
  * 设置 · 用户管理（管理员）
+ * ------------------------------------------------------------
+ * 它**不再单独占一个设置标签**：设置里的「用户资料」与「用户管理」讲的是同一件
+ * 事 —— 「我是谁」和「这个实例上还有谁」，分成两页只会让人为了改个显示名
+ * 点开一页、为了看成员再点开另一页。现在两者同属 `profile` 这一个标签，
+ * 本模块只负责其中最下面那块「用户管理」，由 `profile.js` 调
+ * :func:`mountUsersSection` 挂进去。
+ *
+ * 非管理员进来时整块不渲染（判据在这里，**调用方不要再判一遍**）。
  * ============================================================ */
 import { API } from '../../core/api.js';
 import { getUser } from '../../core/auth.js';
 import { $, escapeHtml } from '../../core/dom.js';
-import { openModal, closeModal } from '../../core/modal.js';
-import { toast, handleError } from '../../core/notify.js';
+import { closeModal, openModal } from '../../core/modal.js';
+import { handleError, toast } from '../../core/notify.js';
 
 let _usersCache = null;
 
@@ -40,7 +48,7 @@ function userRowHTML(u) {
 
   const avatar = u.avatarUrl
     ? `<div class="avatar sm"><img src="${escapeHtml(u.avatarUrl)}" alt=""></div>`
-    : `<div class="avatar sm block">${escapeHtml(u.username.charAt(0).toUpperCase())}</div>`;
+    : `<div class="avatar sm block">${escapeHtml((u.username || '?').charAt(0).toUpperCase())}</div>`;
 
   return `<div class="db-opt ${u.isActive ? 'on' : ''}">
     <div class="db-opt-main">
@@ -51,56 +59,57 @@ function userRowHTML(u) {
   </div>`;
 }
 
-export async function mountSetUsers(body) {
-  body.innerHTML = '<div class="empty">加载中…</div>';
-  const users = await loadUsers();
+/**
+ * 把「用户管理」区块渲染进 `container`。
+ *
+ * `container` 是一个**空容器**（由 `profile.js` 放在用户资料卡片下方），
+ * 本函数负责它的全部内容与刷新。非管理员时保持为空 —— 不是「渲染成隐藏」，
+ * 而是根本不生成那份 HTML，免得用户列表出现在 view-source 里。
+ */
+export function mountUsersSection(container) {
+  if (!container) return;
+  if (!getUser()?.isAdmin) { container.innerHTML = ''; return; }
 
-  body.innerHTML = `
-    <div class="card">
-      <div class="card-h">
-        <h3>用户管理</h3>
-        <button class="btn sm primary" data-act="user-create">创建用户</button>
+  /** 只重画「用户管理」这一块（不动上面那张用户资料卡片）。 */
+  const paint = async () => {
+    const users = await loadUsers();
+    container.innerHTML = `
+      <div class="card">
+        <div class="card-h">
+          <h3>用户管理</h3>
+          <button class="btn sm primary" data-act="user-create">创建用户</button>
+        </div>
+        <div class="col" style="gap:10px">
+          ${users.map(userRowHTML).join('')}
+        </div>
       </div>
-      <div class="col" style="gap:10px">
-        ${users.map(userRowHTML).join('')}
-      </div>
-    </div>
-  `;
+    `;
+  };
 
-  body.addEventListener('click', async (e) => {
+  /* 每次重绘都是新容器 ⇒ 监听器跟着容器一起丢，这里挂一次即可 */
+  container.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
-
     const act = btn.dataset.act;
     const id = btn.dataset.id;
 
     if (act === 'user-create') {
-      openCreateModal(body);
-    } else if (act === 'user-disable') {
+      openCreateModal(paint);
+    } else if (act === 'user-disable' || act === 'user-enable') {
       try {
-        await API.updateUserStatus(id, false);
-        toast('已禁用用户');
-        await refresh(body);
-      } catch (err) { handleError(err); }
-    } else if (act === 'user-enable') {
-      try {
-        await API.updateUserStatus(id, true);
-        toast('已启用用户');
-        await refresh(body);
+        await API.updateUserStatus(id, act === 'user-enable');
+        toast(act === 'user-enable' ? '已启用用户' : '已禁用用户');
+        await paint();
       } catch (err) { handleError(err); }
     } else if (act === 'user-delete') {
-      openDeleteModal(id, body);
+      openDeleteModal(id, paint);
     }
   });
+
+  paint();
 }
 
-async function refresh(body) {
-  const users = await loadUsers();
-  const card = body.querySelector('.card .col');
-  if (card) card.innerHTML = users.map(userRowHTML).join('');
-}
-
-function openCreateModal(body) {
+function openCreateModal(onDone) {
   openModal({
     title: '创建用户',
     body: `
@@ -136,14 +145,14 @@ function openCreateModal(body) {
           await API.createUser({ username, password, displayName: displayName || undefined });
           toast('用户创建成功');
           closeModal();
-          await refresh(body);
+          await onDone();
         } catch (err) { handleError(err); }
       });
     },
   });
 }
 
-function openDeleteModal(id, body) {
+function openDeleteModal(id, onDone) {
   const user = (_usersCache || []).find(u => u.id === id);
   const name = user ? user.username : id;
   openModal({
@@ -163,7 +172,7 @@ function openDeleteModal(id, body) {
           await API.deleteUser(id);
           toast('用户已删除');
           closeModal();
-          await refresh(body);
+          await onDone();
         } catch (err) { handleError(err); }
       });
     },

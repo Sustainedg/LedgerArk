@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 112 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 318 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 111 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 337 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 112 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 111 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -185,11 +185,11 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 112 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 111 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（334 行）
-│   │   ├── actions.js      动作表（160 条）· 按域拆在 actions/ 子目录
+│   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，318 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，337 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -239,7 +239,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1237 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 318 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 337 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。

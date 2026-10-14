@@ -10,11 +10,11 @@ import { $ } from '../core/dom.js';
 import { toast } from '../core/notify.js';
 import { navTo } from '../core/router.js';
 import { reload } from '../core/session.js';
-import { DB, TX_FILTER, accById } from '../core/store.js';
+import { TX_FILTER, accById } from '../core/store.js';
 import { openAccountForm } from '../forms/account.js';
 import { openTxForm } from '../forms/tx-form.js';
 import { openAccountDetail } from '../views/account.js';
-import { rootIdOfNature } from './ctx.js';
+import { catRootId } from '../ui/form-controls.js';
 
 export function buildAccountActions({ act, id, guard }) {
   return {
@@ -23,7 +23,7 @@ export function buildAccountActions({ act, id, guard }) {
     /* ---------- 设置·分类与标签：收入 / 支出 树形管理 ---------- */
     'add-cat': async () => {
       const nature = act.dataset.nature;            // 'income' | 'expense'
-      openAccountForm(null, { nature, parentId: rootIdOfNature(DB, nature), restrictTo: [nature] });
+      openAccountForm(null, { nature, parentId: catRootId(nature), restrictTo: [nature] });
     },
     'add-cat-child': async () => {
       const node = accById(id);                     // 当前节点 = 父
@@ -74,11 +74,9 @@ export function buildAccountActions({ act, id, guard }) {
       return;
     },
     'quick-tx': async () => openTxForm(null, { accountId: id }),
-    'manage-groups': async () => {
-      await navTo('settings', { tab: 'taxonomy' });
-      toast('在「设置」中管理账户分组', 'info');
-      return;
-    },
+    /* 「管理分组」原先是「跳到设置 → 分类与标签」的中转，2026-10-14 分组管理
+       整体搬到账户页（新建在工具栏、编辑 / 删除在分组行上），那个中转连同
+       它跳过去的那张卡片一起去掉了。 */
     'manage-currencies': async () => {
       await navTo('settings', { tab: 'currency' });
       setTimeout(() => $('#cur-table')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);

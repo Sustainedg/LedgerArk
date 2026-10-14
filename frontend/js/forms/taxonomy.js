@@ -73,9 +73,18 @@ export function openTagForm(id) {
   });
 }
 
+/**
+ * 交易对象表单。
+ *
+ * ⚠️ 2026-10-14 去掉了「默认标签（可多选）」这一栏：交易对象身上的 `tagIds`
+ * 在整条链路上**没有任何消费者** —— 交易自己的标签由「记一笔」表单独立给，
+ * 不会从交易对象身上继承。留着一个填了也不起作用的字段，只会让人以为
+ * 「给商户配了标签，以后记它的账就会自动打标」。
+ * 因此也**不再提交** `tagIds`（PATCH 语义下不传即不动，既有数据不会丢）。
+ */
 export function openPartyForm(id) {
   const p = id ? partyById(id) : null;
-  const data = p ? { ...p } : { name: '', kind: '商户', tagIds: [] };
+  const data = p ? { ...p } : { name: '', kind: '商户' };
   openModal({
     title: p ? '编辑交易对象' : '新增交易对象',
     body: `
@@ -86,26 +95,14 @@ export function openPartyForm(id) {
             ${['商户', '个人', '公司', '其他'].map(k => `<option value="${k}" ${k === data.kind ? 'selected' : ''}>${k}</option>`).join('')}
           </select>
         </div>
-        <div class="field" style="grid-column:1/-1">
-          <label>默认标签（可多选）</label>
-          <div class="pill-row" id="pt-tags">
-            ${DB.tags.map(tg => `<span class="pill ${((data.tagIds || []).includes(tg.id)) ? 'active' : ''}" data-tag="${tg.id}"><span class="swatch" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}
-          </div>
-        </div>
       </div>
     `,
     footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="pt-save">保存</button>`,
-    onMount(modal) {
-      const wrap = modal.querySelector('#pt-tags');
-      wrap.addEventListener('click', e => {
-        const el = e.target.closest('.pill'); if (!el) return;
-        el.classList.toggle('active');
-      });
+    onMount() {
       $('#pt-save').addEventListener('click', async () => {
         const v = {
           name: $('#pt-name').value.trim(),
           kind: $('#pt-kind').value,
-          tagIds: Array.from(wrap.querySelectorAll('.pill.active')).map(x => x.dataset.tag),
         };
         if (!v.name) return toast('请填写名称', 'error');
         try {

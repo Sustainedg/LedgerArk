@@ -585,6 +585,15 @@
   .group-detail > summary.is-drop{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
   .acc-card.is-dragging{opacity:.45;border-style:dashed}
 
+  /* 分组行右侧的「编辑 / 删除」（分组管理从设置页移到这里，2026-10-14）：
+     与分类树同一套「hover 才现形」的做法，免得一排图标常驻喧宾夺主。 */
+  .grp-acts{display:flex;gap:2px;opacity:0;transition:opacity .12s;flex:none}
+  .group-detail > summary:hover .grp-acts{opacity:1}
+  .grp-acts .iconbtn{width:24px;height:24px;border-color:transparent;background:transparent}
+  .grp-acts .iconbtn:hover{background:var(--panel-3);border-color:var(--border)}
+  .grp-acts .iconbtn svg{width:13px;height:13px}
+  @media (hover:none){.grp-acts{opacity:1}}
+
   /* ============================================================
    * Modal & Toast
    * ============================================================ */
@@ -1324,6 +1333,16 @@
 .cat-acts .iconbtn{padding:3px 5px;font-size:12px}
 /* 触屏没有 hover：常驻显示操作，免得点不到 */
 @media (hover:none){.cat-acts{opacity:1}}
+/* 折叠箭头 / 拖动：箭头只在有子分类时出现，没有的用等宽占位撑住对齐 */
+.cat-toggle{width:18px;height:18px;flex:none;padding:0;border-color:transparent;background:transparent;font-size:11px;line-height:1;color:var(--muted)}
+.cat-toggle:hover{background:var(--panel-2);color:var(--text);transform:none}
+.cat-toggle-space{width:18px;flex:none}
+.cat-node.is-hidden{display:none}
+.cat-name[draggable]{cursor:grab}
+.cat-name.is-dragging{opacity:.4}
+/* 拖动落点：分类行 / 卡片标题（= 移到顶层） */
+.cat-node.is-drop{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent);border-radius:8px}
+.card-h.is-drop{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent);border-radius:var(--radius)}
 
 /* ============================================================
  * 启动态（首屏归属）

@@ -68,7 +68,7 @@ def dashboard(repos: Repositories = Depends(get_repos)) -> dict:
     return personal_state.build_dashboard(repos)
 
 
-@analytics_router.get("/stats", summary="统计页聚合")
+@analytics_router.get("/stats", summary="统计聚合（供 AI 面板取数与冒烟测试；原「统计」页 2026-10-14 下线）")
 def stats(
     period: str = Query("month", description="month / 3m / year / custom / all"),
     date_from: str | None = Query(None, alias="from"),

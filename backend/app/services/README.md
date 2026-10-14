@@ -48,7 +48,7 @@
 | `journaling.py` | 会计分录重建编排 | `rebuild_journal`（清空重建**全部**凭证：逐笔交易 + 期初建账；向 `build_journal` 注入 `rate_for`、**`sell_costs`**（按 `settings.cost_method` 现算）与 **`kind_units`**（标的类型目录的 `unit`，只给自动摘要用），向 `closing_entries` 注入同一份成本映射 —— 两边必须同源，否则试算平衡与结账单对不上；**末尾顺带跑 `seed.retire_orphan_holdings`**：此刻「哪只标的还有仓位」是最新事实，正好回收孤儿持仓科目） |
 | `fx_pnl.py` | **已实现汇兑损益的唯一读取方**（`journal_lines` 里 `gl_fx` 分录的聚合） | `totals`（区间收益/损失）、`by_source`（`{交易id: 损益}`，正=收益）、`for_transactions`、`detail`（逐笔明细，含 `fxAmount`）。三处判据**统一为只取 `exchange` 来源**的交易 —— 否则 `totals` 会把买卖差额也算进来，而 `detail` 只列兑币，两边对不上 |
 | `balances.py` | **算余额与估值的唯一出口**（收口了曾散在 4 个模块 8 处的重复实现） | `account_balances`（真实账户交易法 + 系统科目分录法，支持 `up_to`）、`balance_of`（单账户）、**`net_worth_series(repos, *, months=6, ref_date=None)`**（**逐月净资产时序**（存量，本位币），`net_worth` 的时间序列版本；每个月按 `up_to=月末` 重算一次，账户/流水/取价只读一次 —— 供分析报表的 `net_worth_trend` data_source 调，**别自己按月重算 `net_worth`**），`net_worth` / `net_worth_detail`（净资产，跳过系统科目）、**`security_kinds`**（「哪些类型算可交易标的」= `instrument_kinds` 表里的全部代码 —— 取代了写死的 frozenset）、**`security_codes`**（哪些标的是证券 —— 判定「余额是数量还是金额」的唯一判据，由 `security_kinds` 推出，收口了曾散在 7 处的同一判断）、**`account_value` / `account_values`**（账户展示口径：证券按「数量 × 单价」折算成金额、货币保持原币）、**`exclude_holdings`**（把持仓科目从「账户」口径里摘掉 —— 账户列表 / 账户下拉 / 侧栏计数都读它）、**`unpriced_security_codes`**（没手工配过价的证券标的，供前端提示）、**`valuation_price_map`**（**估值单价的唯一出口**：`fx_rates` 日价 → `currencies.rate_micro` 建档价 → **证券的持仓成本均价** → 1:1 兜底；「账户页 / 净资产 / 持仓页」三处口径都读它）、**`cost_price_map`**（标的代码 → 持仓成本均价，走 `domain.cost_basis`，与持仓页「持仓均价」同源）、**`cost_method`**（读 `settings.cost_method` 并归一化 —— 此前只定义在 `positions.py`，估值也要用，故上移到这里，`positions.cost_method` 保留为转发别名） |
-| **`positions.py`** | **持仓读模型 —— 持仓科目唯一的展示出口**（`/api/positions` 与统计页投资损益的数据源） | `positions`（按标的聚合：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价 —— 否 = 市值按**成本价**兜底，界面提示「按成本价估算」））、`cost_method`（转发 `balances.cost_method`）、`sell_costs`（喂给 `double_entry` 与 `closing`）、`realized_pnl`（区间已实现损益，返回 `(gain, loss)` 两个正数）。**市价一列走 `balances.valuation_price_map`**，不自己取价。**「孤儿过滤」也在这里**：`positions()` 只保留**名下有流水**的持仓科目 —— 把某笔买入的 `instrument` 改成另一个代码后，原标的会整行消失（不留 `qty=0` 的「已清仓」幽灵），而真·清仓（`qty=0` 但有已实现损益）因为仍有买卖流水所以保留。**判据是「有没有流水」，不是「数量是不是 0」** |
+| **`positions.py`** | **持仓读模型 —— 持仓科目唯一的展示出口**（`/api/positions` 与统计聚合里投资损益的数据源） | `positions`（按标的聚合：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价 —— 否 = 市值按**成本价**兜底，界面提示「按成本价估算」））、`cost_method`（转发 `balances.cost_method`）、`sell_costs`（喂给 `double_entry` 与 `closing`）、`realized_pnl`（区间已实现损益，返回 `(gain, loss)` 两个正数）。**市价一列走 `balances.valuation_price_map`**，不自己取价。**「孤儿过滤」也在这里**：`positions()` 只保留**名下有流水**的持仓科目 —— 把某笔买入的 `instrument` 改成另一个代码后，原标的会整行消失（不留 `qty=0` 的「已清仓」幽灵），而真·清仓（`qty=0` 但有已实现损益）因为仍有买卖流水所以保留。**判据是「有没有流水」，不是「数量是不是 0」** |
 | `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`nontransaction_balances_minor`（只要**不参与交易法**的科目：`is_system`，或 `nature ∈ JOURNAL_ONLY_NATURES` 的收入 / 支出 / 权益 / 汇兑科目）、`trial_balance`、`entries`、**`voucher_numbers`**（凭证号：按会计期间分组、期内「日期 → **单据创建时间** → 单据 id」升序编号，形如 `记-202608-0001`；前缀按来源分「字」，期初建账不带期间段。**派生不落库** —— 分录全量重建，而排序键取自**单据**（不是每次重建都换的凭证 id）所以是确定的）、**`_trade_leg_labels`**（买卖凭证两条腿的科目名：「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；判据是「这张凭证里有没有持仓科目」，不是交易类型） |
 | `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
 | `database.py` | **数据库设定**（设置页「系统设置」标签）：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了）。⚠️ **切驱动需重启** |
@@ -164,7 +164,7 @@
 于是 `gl_fx` 余额恒为 0、汇兑损益从未进过任何统计，净资产的变动对不上账。
 
 现在四处都汇到同一个数：`fx_pnl.by_source()` 供 `state.py` 给流水挂 `fxAmount`，
-`fx_pnl.totals()/detail()` 供统计页与 `/api/fx-pnl`，`domain/analytics.summarize()`
+`fx_pnl.totals()/detail()` 供统计聚合与 `/api/fx-pnl`，`domain/analytics.summarize()`
 接收 `fx_gain/fx_loss` 并并入收入/支出。
 
 > 口径一致性的红线：**净算、分录、统计、前端必须共用 `fx.rate_for()` / `rate_map()`**
@@ -247,8 +247,8 @@
 - **汇兑损益不能被结转吃掉**。`gl_fx` 的余额会被结转到 `gl_closing`，所以
   `services/fx_pnl.py` 读 `gl_fx` 时必须 `exclude_source_type=CLOSING`，
   否则结账后「已实现汇兑损益」会突然归零。smoke §12b 有专门断言。
-- **结账单是分录口径，统计页是重估口径**。结账卡片里的金额按**交易日**汇率冻结，
-  统计页外币按**当前**中间价重估 —— 本位币永远相等，外币会差一个未实现重估。
+- **结账单是分录口径，统计聚合（`/api/stats`）是重估口径**。结账卡片里的金额按**交易日**汇率冻结，
+  统计聚合的外币按**当前**中间价重估 —— 本位币永远相等，外币会差一个未实现重估。
   与上面第 5 条是同一件事的两种说法。
 
 ### 7. 换库：**只写配置文件，当前进程绝不热切**
@@ -293,7 +293,7 @@
 > **不能等下次启动补**（清完之后进程还在跑，用户不会为了这个去重启）。
 
 `purge` 顺手清 `fx_rates` 是有意的：它是净资产重估的唯一真相源，留着旧汇率却没有任何流水，
-统计页会凭空多出一段无主的历史汇兑损益。清完必须立刻 `seed_reference_data()` 重建默认目录与
+统计聚合会凭空多出一段无主的历史汇兑损益。清完必须立刻 `seed_reference_data()` 重建默认目录与
 系统科目 —— 分录要有对手方科目，否则下一次写流水就因为找不到 `gl_equity` 而炸。
 
 ### 7b. 模块开关：**写配置文件 + 运行期立刻生效**（与换库正好相反）
