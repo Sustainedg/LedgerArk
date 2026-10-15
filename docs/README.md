@@ -172,7 +172,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**342 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**347 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 

@@ -792,7 +792,16 @@ CHECKS = [
     # `actor`」的源码级断言。为什么值得占一条：前端退回「只信 `DB.members`」是**静默**
     # 的 —— 单成员账本里那一格永远是对的（就是你自己），只有成员**被移出账本**之后
     # 才露馅（流水还在、名字没了，只剩裸 id `u_xxx`）。**计数变化的原因是断言真的多了一条。**
-    ("前端 e2e 断言数", 342, None,
+    # 📌 2026-10-15 晚再 +5 → **347**：`static_checks()` 补的是「按记账人筛选」那套
+    # 接线 —— ① `TX_FILTER` 字面量与 `resetTxFilter()` 键名逐字一致；② 每个键在
+    # `VIEW_ROUTES.tx` 的 encode / decode **两侧**都写了；③ `userId` 进了请求体；
+    # ④ 记账人下拉的取值域来自后端 `TXPAGE.actors` 而不是 `DB.members`；
+    # ⑤ 每次刷新都重填下拉。这五条都是**静默**退化（漏一处 = 筛选刷新后丢失、
+    # 或「看得见他的账、却筛不出他」），而真浏览器跑一遍也未必撞得上 —— 所以用
+    # 源码级断言钉住（同 `audit_test.py` §4c 是后端侧的对应物）。
+    # ⚠️ 这个数**是实测的**（`env -u PYTHONPATH python frontend/tests/e2e_test.py`
+    # 在本机跑出 347/0），不是按增量推算的。
+    ("前端 e2e 断言数", 347, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
     # 📌 2026-10-08 **删掉**了「分片上传单测断言数」这一项：它钉的是
     # `upload_chunked_test.py` 的 62 条断言，而那个文件整份都在测 Cloudreve
@@ -802,7 +811,7 @@ CHECKS = [
     # 只有 e2e 间接覆盖）记在 `backend/tests/README.md` 的「常见改动」表里。
     # 同一批测试数在「核心账务系统 · 实测基线」表里又抄了一遍 ——
     # 半同步状态比全错更坏（后来人看到有的地方是对的，就不会再核对剩下的）。
-    ("e2e 断言数（核心账务系统实测表）", 342, None,
+    ("e2e 断言数（核心账务系统实测表）", 347, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*(\d+)\*\*", "e2e（实测表）")),
     # 📌 2026-10-08 同上，「分片单测（实测表）」那一项也一并删除 ——
     # 同一个被测文件在**两处**各抄了一遍断言数（README 一处、实测表一处），
@@ -825,8 +834,13 @@ CHECKS = [
     # 涨的是「记账人姓名」那条链：`serializers.py` 新增 `user_labels` / `actor_of`
     # 两个公开函数与 `transaction_out` 的 `actor` 出参（+56 行）、`state.py` 的
     # `_attach_fx` 逐行挂 `actor`（+12 行）、`audit.py` 把私有实现上收成别名（−6 行）。
+    # 📌 2026-10-15 晚再涨一次：`repositories/` 2363 → **2414**、`services/` 9754 → **9818**
+    # （六层合计 21131 → **21246**）。涨的是「按记账人筛选」那条链：`repos.py` 新增
+    # `SYSTEM_ACTOR_ID` 哨兵 + `build_filters(user_id=…)` + `actor_counts()`（+51 行）、
+    # `serializers.py` 新增 `actor_label` / `actor_options` 与 `recurringId` 出参（+64 行）、
+    # `personal/services/state.py` 的入参 + 取值域（+12 行）。
     # **代码行数变了就改这里的 expected + 同步文档，不许按旧值硬凑。**
-    ("核心六层合计行数", 21131, truth_core_layers_total,
+    ("核心六层合计行数", 21246, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
@@ -834,12 +848,12 @@ CHECKS = [
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
     ("schemas/ 行数", 1558, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 9754, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 9818, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
     ("domain/ 行数（实测基线表）", 3180, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
-    ("repositories/ 行数（实测基线表）", 2363, lambda: truth_core_layer_lines("repositories"),
+    ("repositories/ 行数（实测基线表）", 2414, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
     # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
     # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
@@ -850,9 +864,9 @@ CHECKS = [
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
     ("schemas/ 行数（实测基线表）", 1558, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 9754, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 9818, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 21131, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 21246, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
@@ -965,9 +979,9 @@ CHECKS = [
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有两个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 342, None,
+    ("前端 e2e 断言数（docs 索引）", 347, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 342, None,
+    ("前端 e2e 断言数（前端架构）", 347, None,
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
@@ -1012,7 +1026,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
-    ("前端 e2e 断言数（架构图 · 目录树）", 342, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 347, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 334, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),

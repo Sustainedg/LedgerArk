@@ -42,7 +42,7 @@ import {
 export function resetTxFilter() {
   Object.assign(TX_FILTER, {
     type: '', accountId: '', tagIds: [], partyId: '', currency: '',
-    category: '', q: '', from: '', to: '', page: 0,
+    category: '', userId: '', q: '', from: '', to: '', page: 0,
   });
 }
 
@@ -145,6 +145,9 @@ export const VIEW_ROUTES = {
       if (f.partyId) q.set('partyId', f.partyId);
       if (f.currency) q.set('currency', f.currency);
       if (f.category) q.set('category', f.category);
+      /* 记账人：值是后端下发的（真实 id 或「无记账人」的哨兵），原样带走 ——
+         这一页**不解释**这个值是什么意思，只负责别让它在刷新后丢掉。 */
+      if (f.userId) q.set('userId', f.userId);
       if (f.q) q.set('q', f.q);
       if (f.from) q.set('from', f.from);
       if (f.to) q.set('to', f.to);
@@ -159,6 +162,7 @@ export const VIEW_ROUTES = {
       f.partyId = q.get('partyId') || '';
       f.currency = q.get('currency') || '';
       f.category = q.get('category') || '';
+      f.userId = q.get('userId') || '';
       f.q = q.get('q') || '';
       f.from = q.get('from') || '';
       f.to = q.get('to') || '';

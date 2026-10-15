@@ -48,7 +48,7 @@
 | `AccountRepository` | `accounts` | 含按类型/归档筛选、`usage_counts()`（每个账户的流水条数，转出 **+ 转入**，已进回收站的流水不计）、`unassign_group()`（删分组时把组内账户的 `group_id` 置空） |
 | `TagRepository` | `tags` | 含使用次数统计、`name_exists(name, exclude_id=)`（唯一性校验，判断在服务层抛 `RepositoryError`） |
 | `PartyRepository` | `parties` | 继承 `TaggedRepository` |
-| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 + 按账户 / 按 ID / 按分期取（`by_account()`、`by_ids()`、`by_installment()`）；`build_filters(…)`（把接口筛选参数翻译成 SQL 条件，**列表与详情共用**）、`query(filters=/limit=/offset=)`（流水页与回收站页的分页查询）；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行）、`rule_condition_filters()`（把关联规则的 `condition` JSON 翻译成流水筛选条件，供资产管理模块的规则引擎复用） |
+| `TransactionRepository` | `transactions` | 含筛选 + 分页 + 区间汇总 + 关键字搜索 + 按账户 / 按 ID / 按分期取（`by_account()`、`by_ids()`、`by_installment()`）；`build_filters(…)`（把接口筛选参数翻译成 SQL 条件，**列表与详情共用**；含 **`user_id=` 记账人筛选**，取值见下文「按记账人筛选的取值域」）、**`actor_counts(filters=…)`**（按**记账人**分组计数 —— 「记账人」下拉的取值域；调用方传的 `filters` 必须**不含**记账人那一条）、`query(filters=/limit=/offset=)`（流水页与回收站页的分页查询）；**软删除 / 回收站**：`soft_delete()`、`restore()`、`purge()`、`purge_trash()`、`trashed()`、`trashed_count()`、`scope(include_deleted=)`（默认过滤掉 `deleted_at` 非空的行）、`rule_condition_filters()`（把关联规则的 `condition` JSON 翻译成流水筛选条件，供资产管理模块的规则引擎复用） |
 | `ReconciliationRepository` | `reconciliations` | |
 | `InstallmentRepository` | `installments` | 继承 `TaggedRepository` |
 | `RecurringPlanRepository` | `recurring_plans` | 定期交易计划。本类只加了 **`due_plans(ref_date=None)`**（返回 `status == "active"` 且 `next_date <= ref_date` 的计划，供调度器 `modules/recurring/services/scheduler.py::_execute_due_plans` 取到期项）；读列表 / 取详情 / 增删改全走基类 `list()` / `get_or_404()` / `create` / `update` / `delete`。⚠️「前推 `next_date` + `executed_count` +1」**不在仓储层** —— 那是 `modules/recurring/services/plans.py::execute_recurring_period`（与只推日期、不建流水的 `skip_recurring_period`）干的，推算真身是纯函数 `domain/plans.py::calculate_next_date`。本类**没有** `active()` / `due()` / `advance()` |
@@ -211,8 +211,32 @@ for plan in scan.recurring.due_plans(today):
 
 回归：`backend/tests/scheduler_test.py`（§1 语义 / §8 两本账本互不串味 / §9 保存点）。
 
-#### 🚨 双空 ⇒ 拒绝，绝不「删全表」
+#### 「按记账人筛选」的取值域：`actor_counts()` 与 `SYSTEM_ACTOR_ID`
 
+`transactions.user_id` 就是**记账人**。按它筛选要给前端一个**下拉**，而下拉需要
+两样东西：能筛的值、以及每个值有多少条 —— 都由这里出：
+
+| 名字 | 作用 | 关键约束 |
+| --- | --- | --- |
+| `SYSTEM_ACTOR_ID`（`__system__`） | 「**没有记账人**」那一桶的**筛选值** | 那桶的 `user_id` 是 `NULL`，而空串在查询参数里表示「不筛选」⇒ 必须有第三个值。真实 id 恒为 `u_` 前缀，撞不上 |
+| `build_filters(user_id=…)` | 把筛选值翻成 SQL 条件 | `None` = **不加条件**（不筛选）；`SYSTEM_ACTOR_ID` = `IS NULL` 条件。**这两个混起来的表现是「筛了等于没筛」，且不报错** |
+| `actor_counts(filters=…)` | `[(user_id \| None, 条数), …]`，多的在前 | 在 `scope()` 之上叠加传进来的 `filters`，口径与列表**逐字一致** |
+
+两条容易写错的：
+
+1. **调用方传进来的 `filters` 必须去掉「按记账人」那一条**（
+   `modules/personal/services/state.py::build_transaction_page` 为此刻意建了两份
+   filters）。带着它去统计，选中一个人之后下拉里就只剩他自己 —— 用户看到的是
+   「一选人就少了一半选项」。
+2. **不能把取值域限制成「当前成员」**。记账人**可能已经被移出账本**（成员关系比
+   流水短命），拿成员表当取值域就会出现「列表里看得见这个人记的账、下拉里却
+   找不到他」。名字由 `services/serializers.user_labels` 查，与列表行同源。
+
+回归：`backend/tests/audit_test.py` §4c（两人共享账本 → 各筛各的 → 移出成员后
+仍能筛出他 → CSV 里名字还在）、`backend/tests/scheduler_test.py` §2（「系统」
+那一桶能筛，且按请求人自己筛**筛不出** job 生成的那笔）。
+
+#### 🚨 双空 ⇒ 拒绝，绝不「删全表」
 `JournalRepository.clear_lines()`（`rebuild_journal` 的第一步）在
 `ledger_id` 与 `user_id` **同时为空**时**抛 `RepositoryError`**，不执行任何删除。
 

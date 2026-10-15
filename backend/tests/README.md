@@ -10,8 +10,8 @@
 | `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存回归（**P0 + P1**）。§1–§4（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。§5（P1 · 2026-10-13）：磁盘读缓存 —— 首访回源落盘、二访命中不再回源、`.part` 半成品原子换名与清理、去重共享 `file_key` 的删除传播（**无存活引用才扫副本**）、上传预热、`local` 引擎不参与。共 **70 项** |
 | `multi_ledger_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 多账本骨架回归（2026-10-14）：`POST /api/ledgers` 建出来的**第二本**账本必须**立刻**自带五个根科目 + 系统科目 + 分类树（不是等重启后由骨架回填补上）；两本账本科目 id 不相交、作用域后缀互不出现；新增收支分类可见且父指针落在**本账本**的根；不传 `parentId` 也不落到别的账本；拿别的账本的科目当 `parentId` ⇒ 400；骨架回填补丁幂等。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **21 项** |
 | `plans_schedule_test.py` | **pytest 风格**，也可 `python tests/plans_schedule_test.py` 直接跑（自带 `__main__`） | 排期算法回归：等额本息「月供取整偏差」与四种还款方式的不变量。纯 `domain/` 计算，**不碰库、不起服务** |
-| `audit_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 操作日志（审计）回归（2026-10-15）：**三道闸**（读请求 / `/api/auth/login` / `/api/audit` 自己都不记）、**动作判据优先看路径**（`batch-purge` 记 `purge` 而非 `create`、`reset-demo` 记 `clear`）、**只记 `status < 400`**（回滚掉的写请求不落库 —— 记它等于假证据）、`action`/`target_type`/`target_id`/`method`/`path`/`status` 逐字正确且中文名由后端给、**三种范围互不串味**（非管理员的 `all` 静默降级成 `ledger`，不是 403）、两个「刻意不」（不建外键 / 不吃 `TimestampMixin`）；另钉住「记账人」链路两节：**§4**（`transaction_out()` 下发 `userId`，且 `/api/state.members` 能把它翻成名字）、**§4b 姓名必须由后端给**（共享账本 A/B 两人各记一笔 ⇒ 各带本人 `actor.displayName`；**把 B 移出账本后那笔流水仍显示真名** —— 只给 `userId` 时界面会渲染成裸 id `u_xxx`，实测复现过；`/api/state` / 详情 / 回收站 / JSON 导出四条读路径同口径；**写接口恒不下发名字**：写的人就是请求者本人，成员表里翻得到）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **132 项** |
-| `scheduler_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 后台调度 job 回归（2026-10-15）：**真调 job 函数本体**（`_execute_due_plans` / `_execute_due_shares` / `_check_due` / `_scan_rules`）—— 修复前六个真测试里**零覆盖**。钉死「定时生成的数据必须落在实体自己所属的账本里」：流水 / 摊销 / 站内信 / 派生任务的 `ledger_id` 非空且可在列表里看见、`user_id` 为空（前端显示「系统」）；凭证重建后科目 `id` 全部真实存在（不再有裸 `gl_equity`）；**单点失败不拖垮整批、也不留残账**（保存点）；两本账本一起跑互不串味；无作用域调 `rebuild_journal` **必须抛错**（原先那条分支会删**整张** journal 表）；系统路径取设置回退到**账本 owner**。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **53 项** |
+| `audit_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 操作日志（审计）回归（2026-10-15）：**三道闸**（读请求 / `/api/auth/login` / `/api/audit` 自己都不记）、**动作判据优先看路径**（`batch-purge` 记 `purge` 而非 `create`、`reset-demo` 记 `clear`）、**只记 `status < 400`**（回滚掉的写请求不落库 —— 记它等于假证据）、`action`/`target_type`/`target_id`/`method`/`path`/`status` 逐字正确且中文名由后端给、**三种范围互不串味**（非管理员的 `all` 静默降级成 `ledger`，不是 403）、两个「刻意不」（不建外键 / 不吃 `TimestampMixin`）；另钉住「记账人」链路两节：**§4**（`transaction_out()` 下发 `userId`，且 `/api/state.members` 能把它翻成名字）、**§4b 姓名必须由后端给**（共享账本 A/B 两人各记一笔 ⇒ 各带本人 `actor.displayName`；**把 B 移出账本后那笔流水仍显示真名** —— 只给 `userId` 时界面会渲染成裸 id `u_xxx`，实测复现过；`/api/state` / 详情 / 回收站 / JSON 导出四条读路径同口径；**写接口恒不下发名字**：写的人就是请求者本人，成员表里翻得到）；**§4c 按记账人筛选 + 导出列**（下拉取值域由后端下发且**含已被移出账本的人** —— 拿成员表当取值域就会「看得见他的账、却筛不出他」；按 A / 按 B 各筛只剩各自那笔；`__system__` 哨兵是**真筛选**而非「不筛选」；取值域用**去掉记账人条件**的那份 filters 统计 —— 否则一选人就少一半选项；CSV 表头新增 `userId` / `actorName` 且导出跟着筛选走；出参 `recurringId` 与 `installmentId` / `incomeShareId` 对齐）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **159 项** |
+| `scheduler_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 后台调度 job 回归（2026-10-15）：**真调 job 函数本体**（`_execute_due_plans` / `_execute_due_shares` / `_check_due` / `_scan_rules`）—— 修复前六个真测试里**零覆盖**。钉死「定时生成的数据必须落在实体自己所属的账本里」：流水 / 摊销 / 站内信 / 派生任务的 `ledger_id` 非空且可在列表里看见、`user_id` 为空（前端显示「系统」）；凭证重建后科目 `id` 全部真实存在（不再有裸 `gl_equity`）；**单点失败不拖垮整批、也不留残账**（保存点）；两本账本一起跑互不串味；无作用域调 `rebuild_journal` **必须抛错**（原先那条分支会删**整张** journal 表）；系统路径取设置回退到**账本 owner**；**§2 另钉住「按记账人筛选」**（列表行带 `recurringId == plan_id`、取值域里有「系统」那一桶、按「没有记账人」筛正好筛出 job 那笔、而按**请求人自己**筛**筛不出**它 —— job 记的是系统身份）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **59 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
@@ -30,6 +30,16 @@
 > 适配器一删就整体失去被测对象。**云盘侧现在零离线单测**：
 > `WebDAVProvider` 的 PROPFIND XML 解析（`_parse_propfind`）与 MOVE 重命名
 > 都只有 e2e 间接覆盖，是已知的覆盖缺口。
+>
+> 🚨 **自起临时后端的测试跑不起来时，先查 `PYTHONPATH`**（2026-10-15 实测）：
+> 这类测试都是 `subprocess.Popen([sys.executable, "run.py"], env=os.environ.copy())`，
+> 于是**父进程的 `PYTHONPATH` 会被原样带进后端**。若那里面挂着某个
+> `sitecustomize.py` 形式的钩子（IDE / 沙箱 / 运行器注入的文件 I/O 代理就是这种），
+> 后端进程读包元数据（`importlib.metadata.entry_points()` —— alembic 自动迁移
+> 会走到）时会**去等一个只服务于「发起调用的那一刻」的代理连接**，表现为启动
+> 卡死在 lifespan 里，最终只报一句「临时后端 90 秒内没起来」，看起来像代码坏了。
+> 绕法：`env -u PYTHONPATH python tests/smoke_test.py`（父进程去掉，子进程自然继承干净）。
+> **`PYTHONPATH` 本来就不该进被测进程** —— 这既是一个环境坑，也是一个隔离缺陷。
 
 ---
 

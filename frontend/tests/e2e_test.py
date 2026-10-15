@@ -654,6 +654,53 @@ def static_checks() -> None:
     check("记账人姓名优先取后端 actor（成员表只作兜底）",
           not name_reasons, "；".join(name_reasons))
 
+    # ---- 流水筛选的键名清单：三处必须逐字一致 ----
+    # `TX_FILTER` 是**容器**（不是带 setter 的全局），它的键名清单在三个地方各写了
+    # 一份：`core/store.js` 的字面量、`core/router.js::resetTxFilter()`、以及同一个
+    # 文件里 `VIEW_ROUTES.tx` 的 encode / decode。
+    # 漏一处的表现是「筛选刷新后静默丢失」或「点了重置还剩着上一次的值」——
+    # 不报错、不白屏，只是用户看到的东西和他选的不一样（`store.js` 的注释里
+    # 记着这条规矩，这里把它钉成断言）。
+    store_src = _strip_js_comments((js / "core" / "store.js").read_text(encoding="utf-8"))
+    router_src = _strip_js_comments((js / "core" / "router.js").read_text(encoding="utf-8"))
+    tx_view_src = _strip_js_comments((js / "views" / "tx.js").read_text(encoding="utf-8"))
+
+    def _obj_keys(src: str, anchor: str) -> set[str]:
+        i = src.index(anchor)
+        return set(re.findall(r"(\w+)\s*:", src[i:src.index("}", i)]))
+
+    lit_keys = _obj_keys(store_src, "export const TX_FILTER = {")
+    rst_keys = _obj_keys(router_src, "Object.assign(TX_FILTER, {")
+    check("流水筛选：TX_FILTER 字面量与 resetTxFilter() 的键名逐字一致",
+          lit_keys == rst_keys,
+          f"store={sorted(lit_keys)} / router={sorted(rst_keys)}")
+
+    _tx_route = router_src[router_src.index("  tx: {"):]
+    _tx_route = _tx_route[:_tx_route.index("\n  },")]
+    _enc, _dec = _tx_route.split("    decode:")
+    _miss = sorted(k for k in lit_keys
+                   if f"f.{k}" not in _enc or f"f.{k}" not in _dec)
+    check("流水筛选：每个键在 encode / decode 两侧都写了（单边漏写 = 刷新后静默丢失）",
+          not _miss, f"缺：{_miss}")
+
+    check("流水筛选：userId 进了请求体（后端才收得到这个条件）",
+          "userId: TX_FILTER.userId" in tx_view_src,
+          "views/tx.js::txFilterBody() 里没有它")
+
+    # ---- 「记账人」下拉的取值域 ----
+    # 🚨 必须是**后端下发的取值域**（`TXPAGE.actors`），不能拿 `DB.members` 自己拼：
+    # 成员表只覆盖**当前**成员，而记账人**可能已经被移出账本**（成员关系比流水短命）
+    # ⇒ 那样会出现「列表里看得见这个人记的账、下拉里却找不到他」。
+    # 后端侧的取值域口径在 `backend/tests/audit_test.py` §4c。
+    _pa0 = tx_view_src.index("export function paintTxActors(")
+    _pa = tx_view_src[_pa0:tx_view_src.index("\n}", _pa0)]
+    check("记账人下拉的取值域来自后端（TXPAGE.actors），不是当前成员表",
+          "TXPAGE.actors" in _pa and "DB.members" not in _pa,
+          "拿 DB.members 拼取值域 ⇒ 成员被移出账本后「看得见他的账、却筛不出他」")
+    check("记账人下拉在每次刷新后重填（取值域随筛选一起变）",
+          "paintTxActors()" in tx_view_src[tx_view_src.index("export async function refreshTxList("):],
+          "refreshTxList() 里没重填 —— 下拉会停在上一批选项上")
+
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))

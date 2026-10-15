@@ -686,6 +686,175 @@ def test_transaction_actor_chain() -> None:
               f"实际 {(trow or {}).get('userId')!r}")
 
 
+# ==================================================================
+# §4c 按记账人筛选 + 导出列：看得见，也要**筛得出、导得出**
+# ==================================================================
+def test_actor_filter_and_export() -> None:
+    """「记账人」这条链的下半段：出参有了名字，还得能按它筛选、能导出来。
+
+    三处「看得见却取不出来」的收口：
+
+    1. **取值域不能来自当前成员表**。记账人可能**已经被移出账本**（成员关系比
+       流水短命），拿成员表当取值域就会出现「列表里看得见这个人记的账、下拉里
+       却找不到他」—— 与 §4b 同一个根因，只是换了个出口。
+    2. **取值域必须与列表同口径**（只是不含「按记账人」那一条），否则会变成
+       「下拉里有这个选项，选出来一条都没有」。
+    3. **「没有记账人」要用一个独立的值去筛**。查询参数里空串表示「不筛选」，
+       拿空串去选「系统」的话，点它是**全部流水** —— 不报错，只是数字悄悄变多。
+    """
+    from app.repositories.repos import SYSTEM_ACTOR_ID
+    from app.services.serializers import actor_label
+
+    # ---------- ① 纯单元：``actor_label`` 的三级降级 ----------
+    check("§4c actor_label：有姓名用姓名",
+          actor_label({"username": "ub", "displayName": "小B"}, "u_1") == "小B")
+    check("§4c actor_label：只有 username 时拿它顶（姓名缺失不留空）",
+          actor_label({"username": "ub", "displayName": ""}, "u_1") == "ub")
+    check("§4c actor_label：查不到人（已删号）降级到**原始 id**",
+          actor_label(None, "u_ghost") == "u_ghost")
+    check("§4c actor_label：真没有记账人 ⇒ 「系统」而不是留空",
+          actor_label(None, None) == "系统")
+
+    with TestClient(app) as c:
+        c.follow_redirects = False
+
+        # ---------- ② 共享账本：A 与 B 各记一笔 ----------
+        Ha, ua = _register(c, "fxa", display_name="筛A")
+        Hb, ub = _register(c, "fxb", display_name="筛B")
+
+        r = c.post("/api/ledgers", headers=Ha,
+                   json={"name": "筛选账本", "kind": "personal",
+                         "baseCurrency": "CNY"})
+        assert r.status_code == 200, (r.status_code, r.text[:400])
+        shared = r.json()["ledger"]["id"]
+        c.post(f"/api/ledgers/{shared}/members", headers=Ha,
+               json={"username": ub, "role": "write"})
+        c.put(f"/api/ledgers/default/{shared}", headers=Ha)
+        c.put(f"/api/ledgers/default/{shared}", headers=Hb)
+
+        accs = c.get("/api/accounts", headers=Hb).json()
+        fund = _leaf(accs, "asset")
+        cat = _leaf(accs, "expense")
+        check("§4c 共享账本里有资金账户 + 支出分类",
+              bool(fund) and bool(cat), f"fund={fund!r} cat={cat!r}")
+        if not (fund and cat):
+            return
+
+        def _add(headers, amount, note):
+            resp = c.post("/api/transactions", headers=headers,
+                          json={"type": "expense", "accountId": fund,
+                                "amount": amount, "category": cat, "note": note})
+            assert resp.status_code in (200, 201), (resp.status_code, resp.text[:300])
+            return resp.json()["id"]
+
+        b_tx = _add(Hb, 12.5, f"B 记的{ub}")
+        a_tx = _add(Ha, 7.5, f"A 记的{ua}")
+
+        st = c.get("/api/state", headers=Ha).json()
+        ids = {m.get("displayName"): m["userId"] for m in (st.get("members") or [])}
+        a_id, b_id = ids.get("筛A"), ids.get("筛B")
+        check("§4c 从成员名册拿到 A / B 的用户 id",
+              bool(a_id) and bool(b_id), f"a={a_id!r} b={b_id!r}")
+        if not (a_id and b_id):
+            return
+
+        # ---------- ③ 取值域：与列表同一次请求下发 ----------
+        page = c.get("/api/transactions", headers=Ha, params={"size": 100}).json()
+        opts = {a["userId"]: a for a in (page.get("actors") or [])}
+        check("§4c 取值域里 A 与 B 都在（两个人都记过账）",
+              a_id in opts and b_id in opts, f"实际 {sorted(opts)}")
+        check("§4c 取值域带**条数**（下拉里要显示「筛B（1）」）",
+              (opts.get(b_id) or {}).get("count") == 1,
+              f"实际 {(opts.get(b_id) or {}).get('count')!r}")
+        check("§4c 取值域里给的是**姓名**（不是 id、也不是 username）",
+              (opts.get(b_id) or {}).get("displayName") == "筛B",
+              f"实际 {(opts.get(b_id) or {}).get('displayName')!r}")
+
+        # ---------- ④ 按记账人筛选 ----------
+        only_b = c.get("/api/transactions", headers=Ha,
+                       params={"userId": b_id, "size": 100}).json()
+        check("§4c【核心】按 B 筛 ⇒ 只剩 B 那一笔（A 的不许漏进来）",
+              [t["id"] for t in only_b.get("items", [])] == [b_tx],
+              f"实际 {[t['id'] for t in only_b.get('items', [])]}")
+        check("§4c 筛选后的 total 也跟着变（不是只筛了当前页）",
+              only_b.get("total") == 1, f"实际 {only_b.get('total')!r}")
+
+        only_a = c.get("/api/transactions", headers=Ha,
+                       params={"userId": a_id, "size": 100}).json()
+        check("§4c 按 A 筛 ⇒ 只剩 A 那一笔",
+              [t["id"] for t in only_a.get("items", [])] == [a_tx],
+              f"实际 {[t['id'] for t in only_a.get('items', [])]}")
+
+        # 🚨 取值域必须在**筛选之后的那个响应**里检查：前端每次刷新都是拿当前筛选
+        # 去请求、再用同一个响应里的 actors 重填下拉。在「不带筛选」的响应上检查
+        # 是**测不出口径写错**的（那时两种口径恰好等价 —— 变异验证就是这么发现的）。
+        opts_b = {a["userId"]: a for a in (only_b.get("actors") or [])}
+        check("§4c【核心】筛选响应里的取值域**没塌成一个人**（前端就拿它重填下拉）",
+              set(opts_b) == {a_id, b_id}, f"实际 {sorted(opts_b)}")
+        check("§4c 取值域的条数是**不含记账人条件**算出来的（A 仍是 1 条）",
+              (opts_b.get(a_id) or {}).get("count") == 1,
+              f"实际 {(opts_b.get(a_id) or {}).get('count')!r}")
+
+        # ---------- ⑤ 「没有记账人」那一桶：哨兵 ≠ 不筛选 ----------
+        sys_page = c.get("/api/transactions", headers=Ha,
+                         params={"userId": SYSTEM_ACTOR_ID, "size": 100}).json()
+        check("§4c【核心】哨兵是**真筛选**（本账本没有系统流水 ⇒ 0 条，而不是全部）",
+              sys_page.get("total") == 0 and page.get("total", 0) >= 2,
+              f"哨兵 {sys_page.get('total')!r} / 全部 {page.get('total')!r}")
+        check("§4c 哨兵不是任何一个真实用户 id（撞上就分不清了）",
+              SYSTEM_ACTOR_ID not in {a_id, b_id})
+
+        # ---------- ⑥ 导出：CSV 要有名字，也要跟着筛 ----------
+        csv_all = c.get("/api/transactions/export", headers=Ha,
+                        params={"format": "csv"}).text
+        header = (csv_all.splitlines() or [""])[0].split(",")
+        check("§4c CSV 表头补上了 userId 与 actorName 两列",
+              "userId" in header and "actorName" in header, f"实际 {header}")
+        check("§4c CSV 里读得到真名（导出文件不再只剩裸 id）",
+              "筛B" in csv_all and "筛A" in csv_all)
+
+        csv_b = c.get("/api/transactions/export", headers=Ha,
+                      params={"format": "csv", "userId": b_id}).text
+        check("§4c CSV 导出**跟着筛选走**（按 B 导 ⇒ 只有 B 的行）",
+              "筛B" in csv_b and "筛A" not in csv_b,
+              f"行数 {len(csv_b.splitlines())}")
+        check("§4c CSV 里同时留下 id 那一列（拿文件回填时用得上）",
+              b_id in csv_b, f"实际没有 {b_id!r}")
+
+        # ---------- ⑦ 把 B 移出账本 —— 本节存在的理由 ----------
+        r = c.delete(f"/api/ledgers/{shared}/members/{b_id}", headers=Ha)
+        check("§4c 把 B 移出账本",
+              r.status_code in (200, 204), f"实际 {r.status_code} {r.text[:200]}")
+
+        page2 = c.get("/api/transactions", headers=Ha, params={"size": 100}).json()
+        opts2 = {a["userId"]: a for a in (page2.get("actors") or [])}
+        check("§4c【核心】B 不再是成员，取值域里**仍然有他**（成员表当取值域就会丢）",
+              b_id in opts2, f"实际 {sorted(opts2)}")
+        check("§4c 移出之后取值域里的名字仍是真名",
+              (opts2.get(b_id) or {}).get("displayName") == "筛B",
+              f"实际 {(opts2.get(b_id) or {}).get('displayName')!r}")
+
+        only_b2 = c.get("/api/transactions", headers=Ha,
+                        params={"userId": b_id, "size": 100}).json()
+        check("§4c 移出之后按他筛，仍然筛得出那一笔",
+              [t["id"] for t in only_b2.get("items", [])] == [b_tx],
+              f"实际 {[t['id'] for t in only_b2.get('items', [])]}")
+
+        csv_b2 = c.get("/api/transactions/export", headers=Ha,
+                       params={"format": "csv", "userId": b_id}).text
+        check("§4c 移出之后 CSV 里也是真名（导出不依赖成员表）",
+              "筛B" in csv_b2, f"实际 {csv_b2!r}")
+
+        # ---------- ⑧ 归属字段三兄弟齐了 ----------
+        row = next((t for t in (page2.get("items") or []) if t["id"] == b_tx), None)
+        check("§4c 出参带 recurringId（与 installmentId / incomeShareId 对齐）",
+              row is not None and "recurringId" in row, f"实际 {(row or {}).keys()}")
+        check("§4c 手记的流水 recurringId / installmentId 都是 None",
+              (row or {}).get("recurringId") is None
+              and (row or {}).get("installmentId") is None,
+              f"实际 {((row or {}).get('recurringId'), (row or {}).get('installmentId'))!r}")
+
+
 def _main() -> int:
     print("=== §操作日志（审计）回归 ===")
     print("-- §1 纯词法判据 --")
@@ -700,6 +869,8 @@ def _main() -> int:
     test_actor_field()
     print("-- §4b 记账人姓名（成员被移出后仍是真名）--")
     test_transaction_actor_chain()
+    print("-- §4c 按记账人筛选 + 导出列 --")
+    test_actor_filter_and_export()
     print(f"\n通过 {len(PASS)} 项，失败 {len(FAIL)} 项")
     if FAIL:
         print("失败项：", *FAIL, sep="\n  - ")

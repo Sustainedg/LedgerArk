@@ -410,7 +410,7 @@ export let RETURNS_TABLE = { grain: 'day', page: 0 };
 /* ============================================================
  * 十、视图：流水（筛选与分页均由后端完成）
  * ============================================================ */
-export const TX_FILTER = { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', q: '', from: '', to: '', page: 0 };
+export const TX_FILTER = { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', userId: '', q: '', from: '', to: '', page: 0 };
 
 /* ============================================================
  * 十·三、视图：操作日志（筛选与分页均由后端完成）

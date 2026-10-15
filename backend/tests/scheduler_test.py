@@ -276,10 +276,41 @@ def test_recurring_job(c: TestClient) -> None:
           plan.executed_count == 1 and plan.next_date > TODAY,
           f"executed_count={plan.executed_count} next_date={plan.next_date}")
 
-    items = c.get("/api/transactions", headers=H, params={"size": 100}).json()["items"]
+    page = c.get("/api/transactions", headers=H, params={"size": 100}).json()
+    items = page["items"]
     check("§2 这笔流水在**流水列表里看得见**（scope 筛得到）",
           any(x["id"] == tx.id for x in items),
           f"列表 {len(items)} 条，不含 {tx.id}")
+
+    # ---------- 出参：这一笔属于哪个定期计划 ----------
+    row = next((x for x in items if x["id"] == tx.id), None)
+    check("§2 列表行带 recurringId ⇒ 调用方能认出「这笔是定期生成的」",
+          (row or {}).get("recurringId") == plan_id,
+          f"实际 {(row or {}).get('recurringId')!r} / 期望 {plan_id!r}")
+
+    # ---------- 「没有记账人」那一桶：既要**筛得出**，又不能**筛了等于没筛** ----------
+    from app.repositories.repos import SYSTEM_ACTOR_ID
+    opts = {a["userId"]: a for a in (page.get("actors") or [])}
+    check("§2 取值域里有「没有记账人」那一桶（job 生成的流水正落在那里）",
+          SYSTEM_ACTOR_ID in opts, f"实际 {sorted(opts)}")
+    check("§2 那一桶的显示名是「系统」",
+          (opts.get(SYSTEM_ACTOR_ID) or {}).get("displayName") == "系统",
+          f"实际 {(opts.get(SYSTEM_ACTOR_ID) or {}).get('displayName')!r}")
+
+    sys_page = c.get("/api/transactions", headers=H,
+                     params={"userId": SYSTEM_ACTOR_ID, "size": 100}).json()
+    check("§2【核心】按「没有记账人」筛 ⇒ 正好筛出 job 生成的那一笔",
+          [x["id"] for x in sys_page.get("items", [])] == [tx.id],
+          f"实际 {[x['id'] for x in sys_page.get('items', [])]}")
+    mine = c.get("/api/transactions", headers=H,
+                 params={"userId": user_id, "size": 500}).json()
+    check("§2【核心】按请求人自己筛 ⇒ **筛不出**这一笔（job 记的是系统身份，不是他）",
+          all(x["id"] != tx.id for x in mine.get("items", [])),
+          f"筛出 {mine.get('total')} 条，其中含 job 那一笔 {tx.id}")
+    csv_text = c.get("/api/transactions/export", headers=H,
+                     params={"format": "csv", "userId": SYSTEM_ACTOR_ID}).text
+    check("§2 导出 CSV 里记账人那格写的是「系统」（不是空单元格）",
+          "系统" in csv_text, f"实际 {csv_text!r}")
 
     # 凭证：修复前这一步会在裸 gl_equity 上撞外键
     lines = _rows(JournalLine, JournalLine.ledger_id == ledger_id)

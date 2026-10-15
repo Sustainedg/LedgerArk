@@ -15,6 +15,10 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+#: 「没有记账人」那套词汇（筛选哨兵 + 人看的标签）定义在仓储层 —— 因为
+#: ``build_filters`` 要用哨兵、这里要用标签，而**层序只允许 services → repositories**
+#: 这一个方向。两半必须同处一地，分成两处迟早对不上。
+from ..repositories import repos
 from ..db.models import (
     Account,
     AccountGroup,
@@ -275,6 +279,60 @@ def actor_of(labels: Mapping[str, dict], user_id: str | None) -> dict | None:
     return labels.get(user_id) if user_id else None
 
 
+def actor_label(actor: Mapping[str, dict] | None, user_id: str | None) -> str:
+    """记账人的**一行文本**（CSV 导出用）：姓名 → 原始 id → 「系统」。
+
+    一条「降级而不是留空」的规矩，与前端 ``ui/tx-common.js::txActorName`` +
+    ``txActorLabel`` 的级联同源：
+
+    · 有 ``actor`` ⇒ 用姓名（``user_labels`` 保证 ``displayName`` 非空）；
+    · 没有 ``actor`` 但这个流水的 ``user_id`` **有值** ⇒ 用**原始 id** ——
+      这种情况是「记账人已经被删号」（``users`` 表里查不到了），
+      显示 ``u_xxx`` 至少说明「是人记的，只是这个人没了」；
+    · ``user_id`` 也是空 ⇒ :data:`~app.repositories.repos.SYSTEM_ACTOR_LABEL`
+      （定时任务 / 折旧 / 分摊生成的流水）。
+
+    🚨 留空是不行的：CSV 里空单元格分不清「没有记账人」与「这一列没导出来」，
+    而这两种情况的处置完全不同（前者要核对，后者要重导）。
+    """
+    if actor:
+        return actor.get("displayName") or actor.get("username") or (user_id or "")
+    return user_id or repos.SYSTEM_ACTOR_LABEL
+
+
+def actor_options(session: Session, counts: Sequence[tuple[str | None, int]]) -> list[dict]:
+    """把 ``[(user_id | None, 条数), …]`` 翻成「记账人」下拉的**选项**。
+
+    取值域的**唯一出口**（数据来自
+    ``repositories.repos.TransactionRepository.actor_counts``）。两条规矩：
+
+    · ``user_id`` 为空的那一组翻成 :data:`~app.repositories.repos.SYSTEM_ACTOR_ID`
+      —— 前端的选项值**原样回传**给 ``?userId=``，所以前端不需要知道这个哨兵
+      长什么样，也不需要自己拼一个「系统」选项；
+    · 查不到名字的 id（记账人**已被删号**）降级成**原始 id**，而不是丢掉这一项
+      —— 丢掉的后果是「列表里明明有这个人记的账，下拉里却没有他」。
+    """
+    labels = user_labels(session, [uid for uid, _ in counts])
+    options: list[dict] = []
+    for uid, count in counts:
+        if not uid:
+            options.append({
+                "userId": repos.SYSTEM_ACTOR_ID,
+                "username": "",
+                "displayName": repos.SYSTEM_ACTOR_LABEL,
+                "count": count,
+            })
+            continue
+        info = labels.get(uid) or {}
+        options.append({
+            "userId": uid,
+            "username": info.get("username") or "",
+            "displayName": info.get("displayName") or uid,
+            "count": count,
+        })
+    return options
+
+
 # ------------------------------------------------------------------
 # 交易流水
 # ------------------------------------------------------------------
@@ -339,6 +397,12 @@ def transaction_out(row: Transaction, *, actor: dict | None = None) -> dict:
         "note": row.note,
         "installmentId": row.installment_id,
         "periodIndex": row.period_index,
+        #: 定期交易计划的归属（``recurring_plans`` 的 job 生成的流水非空）。
+        #: 与 ``installmentId`` / ``incomeShareId`` 是同一条「这笔流水属于哪个计划」
+        #: 的归属字段，**三条缺一不可**：少了这一条，任何想回答「这笔是不是定期
+        #: 生成的」的调用方（导出文件的使用者、未来的前端徽标）都只能靠金额和
+        #: 备注去猜。它此前恰恰是唯一缺失的那一条 —— 两个兄弟字段都在，它不在。
+        "recurringId": getattr(row, "recurring_id", None),
         #: 收入分摊计划的归属（``share_*`` 三类流水非空，其余为 None）。
         #: 与 ``installmentId`` / ``recurringId`` 同理：它是「这笔流水属于哪个
         #: 计划」的唯一判据，而「已执行到第几期」要靠它 + ``periodIndex`` 反查。

@@ -291,7 +291,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/transactions` | 列表：筛选 + 分页 + 区间汇总（支持 `type` `currency` `q` `tagIds` `accountId`；`type` 可选 `expense`/`income`/`transfer`/`exchange`/`buy`/`sell`） |
+| GET | `/api/transactions` | 列表：筛选 + 分页 + 区间汇总（支持 `type` `currency` `q` `tagIds` `accountId` / `partyId` / `category` / `from` / `to` / **`userId`**（**记账人**，传 `__system__` 选「没有记账人」那一桶 —— 取值见返回体的 **`actors`**）；`type` 可选 `expense`/`income`/`transfer`/`exchange`/`buy`/`sell`）。**返回体的 `actors`** 是「记账人」下拉的取值域（`[{userId, username, displayName, count}]`，**含已被移出账本的人**）—— 前端不必再开一个接口，也就不会出现「两次请求口径不一致」 |
 | GET | `/api/transactions/trash` | **回收站**列表（`keyword`/`limit`/`offset`，附按类型笔数 `byType`） |
 | POST | `/api/transactions/batch-delete` | 批量删除（`TransactionBatchIn`，**软删除**进回收站，单次上限 5000） |
 | POST | `/api/transactions/batch-restore` | 从回收站恢复（`TransactionIdsIn`） |
@@ -300,7 +300,7 @@
 | POST | `/api/transactions` | 新增（201） |
 | PATCH | `/api/transactions/{id}` | 修改 |
 | DELETE | `/api/transactions/{id}` | 删除（**软删除**：置 `deleted_at` 进回收站） |
-| GET | `/api/transactions/export` | **导出筛选结果**（`format=json` 默认 / `csv`）。**筛选参数与列表接口同一套**（`type` / `accountId` / `tagIds` / `partyId` / `currency` / `category` / `q` / **`from`** / **`to`**）⇒ 导出「当前看到的」而不是「全部」。⚠️ 区间两端是 `?from=` / `?to=`，**不是** `dateFrom` / `dateTo`（列表接口用后者，这里是 `Query(alias="from"/"to")`）——两处口径不一致，别照抄 |
+| GET | `/api/transactions/export` | **导出筛选结果**（`format=json` 默认 / `csv`）。**筛选参数与列表接口同一套**（`type` / `accountId` / `tagIds` / `partyId` / `currency` / `category` / **`userId`** / `q` / **`from`** / **`to`**）⇒ 导出「当前看到的」而不是「全部」。**CSV 末尾两列是 `userId` / `actorName`**（id + 人看的名字；`actorName` 的降级链见 `serializers.actor_label`）—— **加在末尾**是为了不把已有脚本的列序号错位 |⚠️ 区间两端是 `?from=` / `?to=`，**不是** `dateFrom` / `dateTo`（列表接口用后者，这里是 `Query(alias="from"/"to")`）——两处口径不一致，别照抄 |
 | POST | `/api/transactions/import` | **导入流水**（`format=json` / `csv`，请求体 `{items: [...]}` 或直接数组）。⚠️ **逐条独立处理、允许部分失败**：返回 `{created, errors[]}`，**不会因为一条坏数据回滚整批** |
 
 > ⚠️ `/trash`、`/batch-*`、`/export`、`/import` **必须声明在 `/{tx_id}` 之前**，否则

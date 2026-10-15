@@ -39,6 +39,7 @@ export function txFilterBody() {
     partyId: TX_FILTER.partyId || undefined,
     currency: TX_FILTER.currency || undefined,
     category: TX_FILTER.category || undefined,
+    userId: TX_FILTER.userId || undefined,
     q: TX_FILTER.q || undefined,
     from: TX_FILTER.from || undefined,
     to: TX_FILTER.to || undefined,
@@ -47,8 +48,51 @@ export function txFilterBody() {
 
 function hasActiveFilter() {
   return !!(TX_FILTER.type || TX_FILTER.accountId || TX_FILTER.currency ||
-    TX_FILTER.partyId || TX_FILTER.category || TX_FILTER.q ||
+    TX_FILTER.partyId || TX_FILTER.category || TX_FILTER.userId || TX_FILTER.q ||
     TX_FILTER.from || TX_FILTER.to || TX_FILTER.tagIds.length);
+}
+
+/** 把 `TX_FILTER` 灌回筛选栏的控件。**两处调用**：整页渲染后、点「重置」后。
+ *
+ *  必成对：只复位状态不复位控件的话，界面会显示「未筛选」而列表是筛过的
+ *  （或反过来）—— 两边对不上还不报错，是这一页最容易骗人的一种退化。 */
+function syncTxFilterUi() {
+  $('#flt-type').value = TX_FILTER.type;
+  $('#flt-acc').value = TX_FILTER.accountId;
+  $('#flt-cur').value = TX_FILTER.currency;
+  $('#flt-party').value = TX_FILTER.partyId;
+  $('#flt-cat').value = TX_FILTER.category;
+  $('#flt-user').value = TX_FILTER.userId;
+  $('#flt-from').value = TX_FILTER.from;
+  $('#flt-to').value = TX_FILTER.to;
+  $('#flt-q').value = TX_FILTER.q;
+}
+
+/** 「记账人」下拉的选项 —— 取值域**由后端下发**（`TXPAGE.actors`），而不是 `DB.members`。
+ *
+ *  🚨 为什么不能用成员表：记账人**可能已经被移出账本**（成员关系比流水短命），
+ *  拿成员表当取值域就会出现「列表里看得见这个人记的账、下拉里却找不到他」——
+ *  同一件事在操作日志页（`views/audit.js`）也踩过。
+ *
+ *  后端那份取值域与列表用的是**同一个筛选范围**（只是不含「记账人」这一条），
+ *  所以「下拉里有的选项一定选得出」。选项值**原样回传**给 `?userId=`，
+ *  包括「无记账人」那一项 —— 本页不解释那个值是什么意思。 */
+export function paintTxActors() {
+  const sel = $('#flt-user');
+  if (!sel) return;
+  const opts = (TXPAGE && TXPAGE.actors) || [];
+  const keep = TX_FILTER.userId;
+  sel.innerHTML = '<option value="">全部</option>' + opts.map(a =>
+    `<option value="${escapeHtml(a.userId)}">${escapeHtml(a.displayName)}（${a.count}）</option>`
+  ).join('');
+  /* 选中的人**可能不在这批选项里**（他名下的流水被别的筛选条件滤光了，
+   * 或者链接里带着一个已经失效的值）——补一个占位项，否则 select 会悄悄跳回
+   * 「全部」：界面说「全部」、列表却是筛过的，两边对不上。 */
+  if (keep && !opts.some(a => a.userId === keep)) {
+    sel.insertAdjacentHTML('beforeend',
+      `<option value="${escapeHtml(keep)}">（已无匹配流水）</option>`);
+  }
+  sel.value = keep || '';
 }
 
 export function renderTx(view) {
@@ -57,7 +101,7 @@ export function renderTx(view) {
     <div class="between" style="margin-bottom:10px">
       <div class="row" style="gap:8px;align-items:center">
         <button class="btn sm" id="flt-toggle">筛选 ▸</button>
-        <span class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围筛选。</span>
+        <span class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围 / 记账人筛选。</span>
       </div>
       <div class="row" style="gap:6px">
         <select class="select sm" id="tx-export-fmt" style="width:auto">
@@ -102,6 +146,12 @@ export function renderTx(view) {
         </select>
       </div>
       <div class="field compact">
+        <label>记账人</label>
+        <!-- 选项由 paintTxActors() 从后端下发的取值域填 —— 见那个函数的注释：
+             不能用 DB.members（记账人可能已被移出账本）。 -->
+        <select class="select" id="flt-user"><option value="">全部</option></select>
+      </div>
+      <div class="field compact">
         <label>开始</label>
         <input class="input" id="flt-from" type="date">
       </div>
@@ -120,14 +170,10 @@ export function renderTx(view) {
 
     <div id="tx-list" class="card" style="padding:0"></div>
   `;
-  $('#flt-type').value = TX_FILTER.type;
-  $('#flt-acc').value = TX_FILTER.accountId;
-  $('#flt-cur').value = TX_FILTER.currency;
-  $('#flt-party').value = TX_FILTER.partyId;
-  $('#flt-cat').value = TX_FILTER.category;
-  $('#flt-from').value = TX_FILTER.from;
-  $('#flt-to').value = TX_FILTER.to;
-  $('#flt-q').value = TX_FILTER.q;
+  /* 先填「记账人」的选项、再把状态灌回控件 —— 顺序反了的话，select 会在选项
+     还是空的时候被赋值，随即被 `paintTxActors` 重建 innerHTML 重置回「全部」。 */
+  paintTxActors();
+  syncTxFilterUi();
 
   const fltToggle = $('#flt-toggle');
   const fltBar = $('#flt-bar');
@@ -141,13 +187,15 @@ export function renderTx(view) {
     fltToggle.textContent = shown ? '筛选 ▸' : '筛选 ▾';
   });
 
-  ['flt-type', 'flt-acc', 'flt-cur', 'flt-party', 'flt-cat', 'flt-from', 'flt-to', 'flt-q'].forEach(id => {
+  ['flt-type', 'flt-acc', 'flt-cur', 'flt-party', 'flt-cat', 'flt-user',
+   'flt-from', 'flt-to', 'flt-q'].forEach(id => {
     $('#' + id).addEventListener('input', debounce(async () => {
       TX_FILTER.type = $('#flt-type').value;
       TX_FILTER.accountId = $('#flt-acc').value;
       TX_FILTER.currency = $('#flt-cur').value;
       TX_FILTER.partyId = $('#flt-party').value;
       TX_FILTER.category = $('#flt-cat').value;
+      TX_FILTER.userId = $('#flt-user').value;
       TX_FILTER.from = $('#flt-from').value;
       TX_FILTER.to = $('#flt-to').value;
       TX_FILTER.q = $('#flt-q').value.trim();
@@ -158,6 +206,7 @@ export function renderTx(view) {
   });
   $('#flt-reset').addEventListener('click', async () => {
     resetTxFilter();
+    syncTxFilterUi();   // 状态复位了、控件也得跟着复位（否则界面与列表对不上）
     TX_SEL.clear();
     await refreshTxList();
   });
@@ -171,6 +220,9 @@ export function renderTx(view) {
 export async function refreshTxList() {
   try {
     setTXPAGE(await API.transactions(txQuery()));
+    // 「记账人」的取值域与列表**同一次请求**下发（后端保证同一个口径），
+    // 所以每次刷新都要跟着重填 —— 筛选一变，可选的记账人也在变。
+    paintTxActors();
     paintTxSummary();
     paintTxList();
     syncRoute(true);

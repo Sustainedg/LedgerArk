@@ -637,14 +637,19 @@ def build_transaction_page(
     keyword: str | None = None,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
+    user_id: str | None = None,
     page: int = 0,
     size: int = 50,
 ) -> dict:
-    filters = repos.transactions.build_filters(
+    # ⚠️ 两份 filters 是**刻意**的：``facet_filters`` 不含「按记账人」那一条，
+    # 它只用来算下拉的取值域。带上记账人那一条去统计的话，选中一个人之后
+    # 下拉里就只剩他自己了 —— 用户看到的是「一选人就少了一半选项」。
+    facet_filters = repos.transactions.build_filters(
         type=type, account_id=account_id, party_id=party_id, currency=currency,
         category=category, keyword=keyword, date_from=date_from, date_to=date_to,
         tag_ids=tag_ids,
     )
+    filters = [*facet_filters, *repos.transactions.build_filters(user_id=user_id)]
 
     total = repos.transactions.count(filters=filters)
     size = max(1, min(size, 500))
@@ -665,6 +670,11 @@ def build_transaction_page(
         "page": page,
         "size": size,
         "pages": pages,
+        # 「记账人」筛选的**取值域**（含每人的条数）。同一次请求顺带下发，
+        # 前端不必再开一个接口 —— 少一个接口就少一处「两次请求口径不一致」。
+        "actors": S.actor_options(
+            repos.session, repos.transactions.actor_counts(filters=facet_filters)
+        ),
         "summary": analytics.summarize(
             matched, _rate_map(repos), fx_gain=fx_gain, fx_loss=fx_loss,
             invest_gain=invest_gain, invest_loss=invest_loss,

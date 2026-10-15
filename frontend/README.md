@@ -115,6 +115,12 @@ app → registry / actions → views → forms → ui → core
 `TX_FILTER` 是 `export const` 容器（在 `core/router.js` 里用 `Object.assign` 就地改），
 `JR_FILTER` 是 `export let` 但只被 `.period = …` 就地改。下图同理。
 
+🚨 **`TX_FILTER` 的键名清单写了三份，必须逐字一致**：`core/store.js` 的字面量、
+`core/router.js::resetTxFilter()`、以及同一文件 `VIEW_ROUTES.tx` 的 `encode` / `decode`
+两侧。漏一处的表现是「筛选刷新后静默丢失」或「点了重置还剩着上一次的值」——
+不报错、不白屏，只是用户看到的东西和他选的不一样。`e2e_test.py::static_checks()`
+里有三条源码级断言钉住这件事（键名一致 / 两侧都写 / `userId` 进了请求体）。
+
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
@@ -211,7 +217,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 （附件图那几条**不真上传**：那会往配置的云盘写文件；改成从页面往缓存里塞一条假响应再离线取回。）
 
-预期输出结尾：**全部修好时**是 `通过 342 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：**全部修好时**是 `通过 347 项 / 失败 0 项` → `全部通过 ✅`。
 
 > ✅ **2026-10-07 实测：全绿，零失败**（具体数字见上方「预期输出」）。
 >

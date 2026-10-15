@@ -383,6 +383,19 @@ class PartyRepository(TaggedRepository):
 # ------------------------------------------------------------------
 # 交易流水
 # ------------------------------------------------------------------
+#: 「**没有记账人**」这一桶的**筛选值**（定时任务 / 折旧 / 分摊生成的流水
+#: ``user_id`` 为空，例如 `modules/recurring` 的 job 走的是系统身份）。
+#:
+#: 🚨 为什么需要一个哨兵而不是用 ``""``：查询参数里的**空串表示「不筛选」**
+#: （``txFilterBody()`` 也是这么发的），拿空串去选「系统」的话，用户点开
+#: 「系统」这一项看到的会是**全部流水** —— 界面不报错，只是数字悄悄变多。
+#: 真实用户 id 一律 ``u_`` 前缀（``StrId("u_")``），撞不上这个值。
+SYSTEM_ACTOR_ID = "__system__"
+
+#: 上面那一桶在**人看的文本**里叫什么（CSV 的 ``actorName`` 用它）。
+SYSTEM_ACTOR_LABEL = "系统"
+
+
 class TransactionRepository(TaggedRepository):
     model = Transaction
     default_order = "date"
@@ -410,7 +423,16 @@ class TransactionRepository(TaggedRepository):
         date_from: dt.date | None = None,
         date_to: dt.date | None = None,
         tag_ids: Sequence[str] | None = None,
+        user_id: str | None = None,
     ) -> list[Any]:
+        """把查询参数翻译成 ``WHERE`` 条件。
+
+        :param user_id: **记账人**筛选（``transactions.user_id``）。传
+            :data:`SYSTEM_ACTOR_ID` 表示「没有记账人的那一桶」（``IS NULL``）。
+            ⚠️ 别把 ``None`` 与 ``SYSTEM_ACTOR_ID`` 混为一谈：前者**不加条件**
+            （不筛选），后者**加一条 ``IS NULL``**（就是一个真的筛选条件）。
+            两者换来换去，表现是「筛了等于没筛」，而查询本身不会报错。
+        """
         filters: list[Any] = []
         if type:
             filters.append(Transaction.type == type)
@@ -457,7 +479,36 @@ class TransactionRepository(TaggedRepository):
                 .distinct()
             )
             filters.append(Transaction.id.in_(sub))
+        if user_id == SYSTEM_ACTOR_ID:
+            filters.append(Transaction.user_id.is_(None))
+        elif user_id:
+            filters.append(Transaction.user_id == user_id)
         return filters
+
+    def actor_counts(self, *, filters: Sequence[Any] | None = None) -> list[tuple[str | None, int]]:
+        """按**记账人**分组计数：``[(user_id | None, 条数), …]``（多者在前）。
+
+        它是「记账人」下拉的**取值域**。两条规矩，别的字段各不相同：
+
+        1. **口径与列表页逐字一致** —— 都在 ``scope()``（账本 + 未软删）之上加
+           ``filters``，所以「下拉里有这一项、选出来却一条都没有」不会发生。
+           调用方要传的那份 ``filters`` 必须是**去掉「按记账人」那一条**的
+           （见 ``modules.personal.services.state.build_transaction_page``）——
+           带着它去统计，选中一个人之后下拉里就只剩他自己了。
+        2. **不做「只列当前成员」的过滤** —— 记账人**可能已经被移出账本**
+           （成员关系比流水短命），拿成员表当取值域就会出现「看得见他的账、
+           却筛不出他」。名字由 ``serializers.user_labels`` 查，与列表行同源。
+
+        ``None`` 是**合法的一组**（``user_id`` 为空的系统流水），调用方把它翻成
+        :data:`SYSTEM_ACTOR_ID` 再下发给前端。
+        """
+        stmt = (
+            select(Transaction.user_id, func.count())
+            .where(*self.scope(), *(filters or []))
+            .group_by(Transaction.user_id)
+            .order_by(func.count().desc())
+        )
+        return [(uid, int(cnt)) for uid, cnt in self.session.execute(stmt).all()]
 
     # ------------------------------------------------------------------
     # 关联规则的条件行（见 ``modules/assets/services/rules.py``）

@@ -18,7 +18,7 @@ from ..schemas import (
     TransactionPurgeIn,
 )
 from ..services import ledger, state
-from ..services.serializers import actor_of, transaction_out, user_labels
+from ..services.serializers import actor_label, actor_of, transaction_out, user_labels
 from ..modules.personal.services import state as personal_state
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -32,6 +32,10 @@ def list_transactions(
     party_id: str | None = Query(None, alias="partyId"),
     currency: str | None = None,
     category: str | None = None,
+    user_id: str | None = Query(
+        None, alias="userId",
+        description="记账人（用户 id）。传 __system__ 表示「没有记账人的那一桶」"
+                    "（定时任务 / 折旧 / 分摊生成的流水；取值见返回体的 actors）"),
     q: str | None = Query(None, description="关键字：备注/分类/对象/标签/账户名"),
     date_from: str | None = Query(None, alias="from"),
     date_to: str | None = Query(None, alias="to"),
@@ -50,6 +54,7 @@ def list_transactions(
         keyword=q,
         date_from=parse_date(date_from),
         date_to=parse_date(date_to),
+        user_id=user_id,
         page=page,
         size=size,
     )
@@ -99,6 +104,12 @@ CSV_COLUMNS = [
     "date", "type", "accountId", "toAccountId", "amount", "toAmount",
     "currency", "rate", "qty", "price", "instrument", "kind",
     "category", "partyId", "tagIds", "note",
+    # 「记账人」两列。**加在末尾**（而不是插在 note 旁边）：已有的脚本 / 表格
+    # 按列序号取数，插在中间会把它们的每一列都错位一格。
+    # ``userId`` 与 JSON 出参同名同值（落库的原始 id）；``actorName`` 是**给人看的
+    # 那一行字**（见 ``serializers.actor_label``：姓名 → 裸 id → 「系统」）。
+    # 两列都要：名字是给人读的，id 是给「拿 CSV 回填 / 二次加工」的人用的。
+    "userId", "actorName",
 ]
 
 
@@ -111,6 +122,8 @@ def export_transactions(
     party_id: str | None = Query(None, alias="partyId"),
     currency: str | None = None,
     category: str | None = None,
+    user_id: str | None = Query(None, alias="userId",
+                               description="记账人。与列表页同一个口径，导出要跟着筛"),
     q: str | None = Query(None),
     date_from: str | None = Query(None, alias="from"),
     date_to: str | None = Query(None, alias="to"),
@@ -126,6 +139,7 @@ def export_transactions(
         date_from=parse_date(date_from),
         date_to=parse_date(date_to),
         tag_ids=tag_ids,
+        user_id=user_id,
     )
     items = repos.transactions.query(filters=filters, limit=None)
     # 导出也是**读**路径（JSON 导出直接就是上面那些字段的形状）⇒ 一律带上记账人姓名，
@@ -141,6 +155,9 @@ def export_transactions(
             row = dict(r)
             if row.get("tagIds"):
                 row["tagIds"] = ";".join(row["tagIds"])
+            # ``actor`` 是**结构化**的（``{username, displayName}``），CSV 一格装不下
+            # ⇒ 拍平成人看的那一行字；JSON 侧不动（那边保留结构）。
+            row["actorName"] = actor_label(row.get("actor"), row.get("userId"))
             writer.writerow(row)
         return Response(
             content=buf.getvalue(),
