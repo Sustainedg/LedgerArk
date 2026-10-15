@@ -234,7 +234,7 @@ key 写进 query 的用法）。早期这类异常落到 router 的 `except Exce
 | --- | --- |
 | 加一种 Widget 类型 | ① `widget_schema.py::WIDGET_TYPES`；② 前端 `views/ai_panel/widgets/` 加渲染器 + 注册进 `WIDGET_RENDERERS`；③ 若它要取数，`routers/ai_panel.py::_PersonalDataResolver` 加分支。**三处缺一就会出现「协议允许、前端不认」或「协议允许、数据是空的」** |
 | 只加一个数据源（不改类型） | `widget_schema.py` 的对应 `data_sources` 列表 + `_PersonalDataResolver.resolve_data_source` 加分支 |
-| 加一个 LLM provider | `llm.py` 加 `_call_xxx` + `DEFAULT_*`；`routers/ai_panel.py::LLM_FIELDS` 加列名；`models.py` 的 `Setting` 加三列 + `_DEFAULT_SETTINGS`；前端 `views/settings/ai_panel.js::LLM_FIELDS` 同步。**五处**，且有 mtime 意义上的关联 —— 这是本模块最容易被改漏的一条 |
+| 加一个 LLM provider | `services/llm.py` 加 `_call_xxx` + `DEFAULT_BASE_URL` / `DEFAULT_MODEL` 各加一项；`routers/ai_panel.py::LLM_FIELDS` 加列名；**核心层** `app/db/models.py` 的 `Setting` 加三列（`ai_panel_<provider>_{api_key,model,base_url}`）**且** `Setting.defaults()` 加同样三项（本模块**没有**自己的 `models.py`）；前端 `views/settings/ai_panel.js::LLM_FIELDS` 同步。**五处**，且有 mtime 意义上的关联 —— 这是本模块最容易被改漏的一条 |
 | 改提示词的输出格式 | `domain/prompts.py` + `widget_schema.py::validate_widget` 要**同时**改：提示词放宽了但校验没跟上 ⇒ AI 生成的东西被静默丢弃，表现为「AI 说了但面板没变」 |
 
 ---

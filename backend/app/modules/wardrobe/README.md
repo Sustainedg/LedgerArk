@@ -44,7 +44,7 @@
 ## 文件清单
 
 ```text
-modules/wardrobe/                  # 10 个 py / 953 行
+modules/wardrobe/                  # 10 个 py / 951 行
 ├── __init__.py                    #  25 行 · 模块定位与依赖方向声明
 ├── README.md                      #      · 层内 README（本文件）
 ├── domain/                        #  纯常量层，零 IO
@@ -53,9 +53,9 @@ modules/wardrobe/                  # 10 个 py / 953 行
 └── services/                      #  编排层：校验 → 落库 → 序列化
     ├── __init__.py                #   1 行 · 空
     ├── items.py                   # 265 行 · 衣物 CRUD + 五路筛选 + 统计 + 聚合读模型
-    ├── types.py                   #  99 行 · 类型目录 CRUD（重名 / 在用校验）
+    ├── types.py                   #  97 行 · 类型目录 CRUD（重名 / 在用校验）
     ├── outfits.py                 # 191 行 · 搭配 CRUD + 四位置槽位一致性校验 + 配饰同步
-    ├── settings.py                #  48 行 · 衣柜专属设置（照片统一规格）读写
+    ├── settings.py                #  66 行 · 衣柜专属设置（照片统一规格）读写
     ├── photos.py                  #  61 行 · 照片归一化编排：读附件 → 处理 → 重存 → 改指向
     └── images.py                  # 142 行 · 纯函数：Pillow 边缘泛洪抠图 + 正方形白底规格化
 ```

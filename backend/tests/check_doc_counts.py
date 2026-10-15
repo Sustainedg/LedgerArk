@@ -20,18 +20,27 @@
 退出码：0 = 全对；1 = 有漂移。
 
 参与断言的文档（`docs/` 2026-10-05 重组为四层，只有「已实施」的层受约束）：
-    - 进 `CHECKS`（**17 个**，数字写错当场变红）：
+    - 进 `CHECKS`（**18 个**，数字写错当场变红）：
       `README.md`（根，门面）、`docs/README.md`（总索引）、
       `docs/架构/{后端架构, 前端架构, 模块化架构}.md`、`docs/架构/前后端架构图.html`、
       `docs/核心/{分类与账户统一模型, PWA 与离线策略, 核心账务系统}.md`、
+      `docs/模块/README.md`（2026-10-15 补：功能模块数 / 可关停模块数 / **接口口径对照表**）、
       `frontend/README.md`、`backend/tests/README.md`、`backend/app/README.md`、
       `backend/app/{core, db, repositories, routers, services}/README.md`。
-    - 只受 `FORBIDDEN` 保护（**12 个**，旧值会被拦、新数字无人校对）：`backend/README.md`、
-      `backend/app/modules/recurring/README.md`、`docs/核心/README.md`、
-      `docs/模块/{README, 投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 分析报表模块, 电子衣柜模块}.md`。
-    - 另有 **20 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
-      逐份清单见 `docs/README.md` 的「文档纪律」一节。📌 2026-10-08 起这个数是 **20**：
-      新增了 `backend/alembic/README.md`（Alembic 落地时加的文档，忘了登记进这份清单）。
+    - 只受 `FORBIDDEN` 保护（**20 个**，旧值会被拦、新数字无人校对）：`backend/README.md`、
+      `backend/app/{domain, schemas}/README.md`、
+      `backend/app/modules/{ai_panel, income_share, recurring, wardrobe}/README.md`、
+      `docs/核心/README.md`、
+      `docs/模块/{投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 分析报表模块, 电子衣柜模块, 资产管理模块}.md`、
+      `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
+      `frontend/vendor/README.md`。
+    - 另有 **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
+      逐份清单见 `docs/README.md` 的「文档纪律」一节。
+      📌 2026-10-15 实测重算（本轮之前长期写 17 / 12 / 20）：三档由
+      18 + 20 + 19 = **57** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`），
+      算法 = `CHECKS` 的 `doc_single` 文档参数 ∪ `FORBIDDEN` 目标文件，再与
+      `git ls-files '*.md' '*.html'` 求差（改动脚本后**必须重算并同步两处**：
+      本 docstring 与 `docs/README.md` 的同一段 —— 它们是同一事实的两处抄写点）。
     `docs/待开发/**`（未实施的设计稿）**故意不参与 CHECKS** ——
     它不承诺与代码一致，钉死只会逼着人把规划稿改得不像规划。
     （📌 该目录**当前根本不存在**：空目录 git 不跟踪，`docs/README.md` 已注明。）
@@ -94,7 +103,7 @@
     ⇒ 教训：**总数对 ≠ 每个模块对**；「别的模块在涨」会把单个模块的漂移吃掉，
       计数类事实必须留一个「总数之外的分解维度」。
 
-    11 个前缀，每个**钉两个方向**：代码实测（`app.openapi()` 拆前缀）+ 文档声明
+    12 个前缀，每个**钉两个方向**：代码实测（`app.openapi()` 拆前缀）+ 文档声明
     （正则从 `routers/README.md` 抠）。⚠️ **只钉代码实测是没用的** —— 第一次补时就只钉了
     那半边，结果把文档改回旧值脚本照样全绿；必须同时抠文档声明值，反向验证才成立
     （已验证：把 assets 改回 5/10、wardrobe 改回 7/15 ⇒ 立刻报 2 项红）。
@@ -118,12 +127,25 @@
     或正文裸写都很自然，要求精确 `` `foo` `` 太苛刻（第一版就这么写，结果刚补的
     `modules_enabled()` 反而被判「没登记」）。
 
+🚨 **2026-10-15 新增第八类检查：`check_module_index_api()`（10 项）—— 「接口口径表的第二个抄写点」。**
+
+    第六类检查（`PREFIX_EXPECT`）只读 `routers/README.md` 的自述计数，
+    **读不到 `docs/模块/README.md` 的「接口口径对照」表** —— 而那张表把同样的
+    「N 路径 / M 操作」又抄了一遍（9 行 + 1 行合计）。全库审计时它整表停在
+    income_share 落地前：`installment` 写 5/8、**整行 income_share 缺失**、
+    合计停在「八模块 63/99」，而**全站 160/232 一直是对的** —— 又是「别的模块在涨
+    把掉队那个抵消掉」的同一病症，只是换了一处抄写点。
+    ⇒ 单行值直接取 `PREFIX_EXPECT[pfx]`（不另存一份），合计行则与**逐行相加**对撞：
+    这样「某行改了、合计没跟」与「合计改了、某行没跟」两种半同步都会当场变红。
+    ⚠️ 与前六类不同，这条**不依赖 OpenAPI**（值全来自 `PREFIX_EXPECT` 字面量），
+    所以 `--no-api` 下也照样跑。
+
 📌 **`docs/架构/前后端架构图.html`：条目曾于 2026-10-04 整体摘除，2026-10-05 已加回。**
 摘除不是因为它不重要，恰恰相反 —— **它是 `.html`，不在 `.md` 扫描范围内**，历史上抄过
 **12 处旧值且是最晚被发现的一处**（俗称「烂得最久」）。2026-10-04 该文件重排版式，
 怕「改到一半被脚本判红」而**整体摘除** CHECKS 与 FORBIDDEN 里指向它的条目；
 2026-10-05 版式定稿、逐字核对「图里的数都已是对的」之后，**照当前文案重写加回**
-（条数：原 13 → 现 28，见 `CHECKS` 末段；新增了功能模块数 / 数据表数 / store 容器数等抄写点，
+（条数：原 13 → 现 29，见 `CHECKS` 末段；新增了功能模块数 / **可关停模块数** / 数据表数 / store 容器数等抄写点，
 原「设置标签数」用的 `个页面、N 个设置标签` 写法已变，改按新版式另起一条）。
 
     ⚠️ 搬运 / 重命名文档时，必须同步本文件的 `CHECKS` 与 `FORBIDDEN` 路径，以及 `docs/README.md` 的索引。
@@ -145,7 +167,7 @@ import tempfile
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
 
-# 🚨 「接口面**按前缀**拆分」的期望值 —— 口径 = 8 个可关停模块全开。
+# 🚨 「接口面**按前缀**拆分」的期望值 —— 口径 = 9 个可关停模块全开。
 #
 # 为什么必须在总数之外再钉一层：2026-10-13 审计时本脚本 341 项**全绿**，
 # 而 `routers/README.md` 的 assets 节挂着「5 条路径 / 10 个操作」，
@@ -170,6 +192,25 @@ PREFIX_EXPECT: dict[str, tuple[int, int]] = {
     # 操作日志：两个端点都是**只读**（列表 + 概览），写路径由中间件自动落库，
     # 不经 HTTP 边界 ⇒ 这里只该有 GET。
     "/api/audit": (2, 2),
+}
+
+# 🚨 「每个可关停模块 → 它的路由前缀」—— 给 `docs/模块/README.md` 那张接口口径表用。
+# 该表是**同一批数字的第二个抄写点**：`check_openapi()` 只读 `routers/README.md` 的
+# 自述计数，读不到这张表。2026-10-15 审计时它整表停在 income_share 落地前
+# （`installment` 写 5/8、压根没有 income_share 行、合计停在「八模块 63/99」）——
+# 而**全站总数 160/232 照样通过**，因为别的模块同时在涨把它抵消掉了。
+# 与 `PREFIX_EXPECT` 的键必须能对上：这里的值直接取 `PREFIX_EXPECT[pfx]`，不另存一份，
+# 免得两处数字各自漂移（那正是这张表当初坏掉的方式）。
+MODULE_PREFIX_ROW: dict[str, str] = {
+    "investment": "/api/investment",
+    "installment": "/api/installments",
+    "depreciation": "/api/depreciations",
+    "recurring": "/api/recurring",
+    "income_share": "/api/income-share",
+    "ai_panel": "/api/ai_panel",
+    "todo": "/api/todo",
+    "wardrobe": "/api/wardrobe",
+    "assets": "/api/assets",
 }
 
 PASS: list[str] = []
@@ -454,12 +495,35 @@ def truth_app_dirs() -> int:
 def truth_modules() -> int:
     """`backend/app/modules/` 下的**功能模块**数（`__pycache__` 不计）。
 
-    真值 = 7：`personal`（常驻）+ 6 个可关停（investment / installment /
-    depreciation / recurring / ai_panel / todo）。
-    架构图顶栏写「核心层 + 7 个功能模块 · 6 个可关停」，说的就是这个 7。
+    真值 = 10：`personal`（常驻）+ 9 个可关停（investment / installment /
+    depreciation / recurring / todo / income_share / wardrobe / assets / ai_panel）。
+    架构图顶栏写「核心层 + 10 个功能模块 · 9 个可关停」，说的就是这个 10。
+
+    📌 2026-10-11 `income_share` 落地 ⇒ 9→10（可关停 8→9）。
+    本函数只数目录、不认「可关停」，所以它**自己不会漂**；漂的永远是文档里
+    那句「N 个模块 / M 个可关停」—— 那两句由 CHECKS 的两条 `doc_single` 钉住。
     """
     return len([p for p in (ROOT / "backend/app/modules").iterdir()
                 if p.is_dir() and not p.name.startswith("__")])
+
+
+def truth_stoppable_modules() -> int:
+    """`core/config.py::MODULES` 的条目数 —— 「可关停模块」的**唯一真相源**。
+
+    真值 = 9（2026-10-15）。它与 `truth_modules()` 的关系是 `-1`：那个数的是
+    `backend/app/modules/` 目录（含**常驻**的 `personal`），这个数的是用户能在
+    设置页「模块管理」里点开关的卡片数。
+
+    📌 **为什么补这个函数**：2026-10-15 审计发现 `income_share`（2026-10-11 落地）
+    造成**全库级静默漂移** —— 12 份文档同时停在「9 个模块 / 8 个可关停」，而本脚本
+    **415 项全绿**：它当时压根不管「可关停数」这条事实（架构图那两条 `doc_single`
+    只是把 `· 8 个可关停` 当**正则字面量**写死，数字变了只是「匹配不上」，
+    而这一条当时恰好有别的抄写点撑着）。现在它是**真值函数**，不再靠字面量。
+    """
+    src = read("backend/app/core/config.py")
+    block = src.split("MODULES: tuple[dict[str, str], ...] = (", 1)[1]
+    block = block.split("\n)", 1)[0]
+    return len(re.findall(r'"id": "', block))
 
 
 def truth_view_files() -> int:
@@ -1017,7 +1081,9 @@ CHECKS = [
     ("接口操作数（架构图 · 顶栏）", 232, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数 1")),
     ("功能模块数（架构图 · 顶栏）", 10, truth_modules,
-     doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · 8 个可关停", "架构图模块数 2")),
+     doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · 9 个可关停", "架构图模块数 2")),
+    ("可关停模块数（架构图 · 顶栏）", 9, truth_stoppable_modules,
+     doc_single("docs/架构/前后端架构图.html", r"核心层 \+ \d+ 个功能模块 · (\d+) 个可关停", "架构图可关停数 1")),
 
     # ---- ② 后端层段（用 <span class="num"> 写法）----
     ("接口路径数（架构图 · 后端层）", 160, None,
@@ -1077,7 +1143,11 @@ CHECKS = [
     ("动作表条数（架构图 · 页脚）", 159, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
     ("功能模块数（架构图 · 页脚）", 10, truth_modules,
-     doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（8 个可关停）", "架构图模块数 4")),
+     doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（9 个可关停）", "架构图模块数 4")),
+    ("功能模块数（模块索引）", 10, truth_modules,
+     doc_single("docs/模块/README.md", r"共 \*\*(\d+) 个\*\*功能模块", "模块索引模块数")),
+    ("可关停模块数（模块索引）", 9, truth_stoppable_modules,
+     doc_single("docs/模块/README.md", r"\*\*1 个常驻\*\* \+ \*\*(\d+) 个可关停\*\*", "模块索引可关停数")),
     ("数据表数（架构图 · 页脚）", 34, truth_tables,
      doc_single("docs/架构/前后端架构图.html", r"数据表 (\d+) 张", "架构图表数")),
 ]
@@ -1253,7 +1323,7 @@ FORBIDDEN = [
      "旧 js 模块数 / 视图数"),
     ("docs/架构/模块化架构.md",
      r"五个可关停模块|18 个路由模块",
-     "旧可关停模块数（现 6 个）/ 路由模块数（现 23 个）"),
+     "旧可关停模块数（现 9 个）/ 路由模块数（现 26 个）"),
     ("docs/核心/核心账务系统.md",
      r"81 路径|114 操作|89 路径|125 操作|103 路径|144 操作|115 路径|157 操作|117 路径|159 操作|118 路径|160 操作|13 个仓储|15 个一级菜单",
      "旧接口面 / 仓储数"),
@@ -1325,7 +1395,7 @@ FORBIDDEN = [
     ("frontend/README.md", r"\b87 个模块|424 条依赖边", "旧 js 模块数 87 / 旧依赖边数 424"),
     ("docs/架构/前端架构.md", r"\b87 个模块|424 条依赖边", "旧 js 模块数 87 / 旧依赖边数 424"),
     ("docs/架构/模块化架构.md", r"当前是\*\*七个\*\*模块|之外的六个",
-     "旧模块数 7（modules-no-cross 现列 8 个）"),
+     "旧模块数 7（modules-no-cross 现列 10 个）"),
     ("docs/模块/待办提醒模块.md",
      r"\b124 路径|\b171 操作|六模块合计|\b39 路径|\b55 操作|其余六个的状态变更",
      "旧接口面 124/171 / 旧六模块合计 39-55 / 旧模块数 6"),
@@ -1524,7 +1594,7 @@ FORBIDDEN = [
     ("backend/app/routers/README.md", r"前端「云存储」页", "旧菜单名「云存储」（已改名「存储」）"),
     ("README.md", r"\*\*云存储附件\*\*", "旧功能名「云存储附件」（已改名「存储与附件」）"),
     # 「可关停模块」的个数：后端架构那句曾写「五个」（AI 分析 / 电子衣柜 / 资产管理落地前）。
-    ("docs/架构/后端架构.md", r"五个是\*\*可关停模块\*\*", "旧可关停模块数（现 7 个进侧栏 + 分析报表 = 8）"),
+    ("docs/架构/后端架构.md", r"五个是\*\*可关停模块\*\*", "旧可关停模块数（现 9 个）"),
 
     # ------------------------------------------------------------------
     # 2026-10-10：通知设置（Bark 推送）+ 待办「到期时间」改造。
@@ -1583,8 +1653,11 @@ FORBIDDEN = [
      r"6 个 py / 389 行|\*\*877\*\*|\*\*12 路径 / 21 操作\*\*|\*\*5 / 10\*\*|"
      r"\*\*6\*\* \| \*\*389\*\*|路由文件 \| 286 行|代码行数 \| \*\*8\*\*|"
      r"assets\.js 资产管理 20|每一条路径都不读写任何账务表|不读写任何账本表|"
-     r"\| `views/assets\.js` \| 370|\| `views/assets-admin\.js` \| 180",
-     "旧 assets 代码量 / 旧接口面 / 被推翻的「完全不碰账本」口径"),
+     r"views/assets\.js` \| 370|views/assets-admin\.js` \| 180|"
+     r"views/asset-detail\.js` \| 542|ui/gallery\.js` \| 789|"
+     r"README\.md\s+#\s+77 行|`app/routers/assets\.py`（136 行）|"
+     r"（\*\*不在模块内\*\*，341 行）|全站 149 路径 / 214 操作",
+     "旧 assets 代码量 / 旧接口面 / 旧前端行数 / 被推翻的「完全不碰账本」口径"),
     ("docs/模块/分期模块.md",
      r"4 个 py / 155 行|# 137 行|137 行 · 三个专属写操作|"
      r"代码行数 \| \*\*155\*\*|只有 155 行|为什么只有 155 行|"
@@ -1969,6 +2042,80 @@ FORBIDDEN = [
      "旧核心六层行数 / 旧数据表数（核心账务系统）"),
     ("docs/模块/README.md", r"全站 158 路径 / 230 操作", "旧接口面 158/230（模块索引）"),
     ("docs/模块/电子衣柜模块.md", r"全站 158 路径 / 230 操作", "旧接口面 158/230（衣柜）"),
+
+    # ------------------------------------------------------------------
+    # 2026-10-15 全库文档审计：`income_share`（2026-10-11 落地）造成的**全库级静默漂移**。
+    #
+    # 🚨 本脚本当时 **415 项全绿**（`--no-api` 389 全绿），却**压根不管「模块数 /
+    #    可关停数 / 路由模块数 / 模块代码量」这几条事实** ⇒ 十来份文档同时停在旧值
+    #    而无人报错。这正是「守卫全绿时，要专门去找它没覆盖的那类事实」的教科书案例。
+    #    本轮已补 `truth_stoppable_modules()` + 3 条 `doc_single`（架构图顶栏 / 模块索引）。
+    #
+    # 本批淘汰（括号内为当前真值）：
+    #   功能模块 9（10）· 可关停 8（9）· 路由模块 24（26 —— 芯片列表此前连 `audit`
+    #   都没列）· 模块索引合计 69 py / 9381 行（71 py / 9715 行）
+    #   · 九模块接口合计 49/75（69/110）· 全站接口 149/214（160/232）
+    #   另有一整批**逐文件行数**（income_share 整表 / wardrobe / todo / assets /
+    #   installment / recurring / ai_panel / investment / personal / 核心账务系统）。
+    # ⚠️ 同批顺手修掉 `assets` 那两条**从未生效**的禁令：旧写法 `` \| `views/assets\.js` \| 370 ``
+    #    要求路径以 `views/` 开头，而文档写的是 `frontend/js/views/assets.js`
+    #    ⇒ 正则永不命中，「已登记」是假的。**禁令也要反向验证一次能不能红。**
+    # ------------------------------------------------------------------
+    ("docs/架构/前后端架构图.html",
+     r"· 9 个模块|8 个可关停|8 个可以整体关停|\b24 个路由模块|现已列全 9 个模块名|"
+     r"149 路径 / 214 操作",
+     "income_share 落地前：功能模块数 9 / 可关停数 8 / 路由模块数 24 / 接口面 149-214"),
+    ("docs/模块/README.md",
+     r"共 \*\*9 个\*\*功能模块|\*\*8 个可关停\*\*|69 个 py|9381 行|八模块合计|"
+     r"\| 5 \| 8 \| `/api/installments`|\*\*63\*\*|1970 行|1102 行",
+     "income_share 落地前：模块数 9 / 可关停数 8 / 代码量 / 旧接口口径"),
+    ("docs/模块/投资模块.md",
+     r"八模块合计|八模块全开态|九个模块里|1970 行|9 个文件 / 1373 行|"
+     r"index\.js\s+101 行|analysis\.js\s+96 行|134 − 49",
+     "旧模块数 9 / 旧代码量 / 旧前端行数 / 旧接口口径（投资模块）"),
+    ("docs/模块/待办提醒模块.md",
+     r"\b1124 行|task\.py\s+#\s+84 行|rules\.py\s+#\s+299 行|notify\.py\s+#\s+211 行|"
+     r"scheduler\.py\s+#\s+105 行|README\.md\s+# 172 行|views/todo\.js` \| 202|"
+     r"forms/todo\.js` \| 181|八模块合计|recurring,ai_panel,wardrobe,assets\}|"
+     r"9 个模块全列|全站 146 路径",
+     "旧 todo 代码量 / 旧模块数 9 / 旧模块清单（漏 income_share）/ 旧接口口径"),
+    ("docs/模块/分期模块.md",
+     r"4 个 py / 258 行|plans\.py\s+#\s+240 行|"
+     r"views/installments\.js` \| 164|forms/installment\.js` \| 195",
+     "旧 installment 代码量 / 旧前端行数"),
+    ("docs/模块/定期交易模块.md",
+     r"5 个 py / 196 行|plans\.py\s+#\s+127 行|scheduler\.py\s+#\s+53 行",
+     "旧 recurring 代码量"),
+    ("docs/模块/分析报表模块.md",
+     r"7 个 py / 586 行|widget_schema\.py\s+#\s+172 行",
+     "旧 ai_panel 代码量"),
+    ("docs/模块/电子衣柜模块.md",
+     r"10 个 py / 953 行|types\.py\s+#\s+99 行|settings\.py\s+#\s+48 行",
+     "旧 wardrobe 代码量"),
+    ("backend/app/modules/wardrobe/README.md",
+     r"10 个 py / 953 行|types\.py\s+#\s+99 行|settings\.py\s+#\s+48 行",
+     "旧 wardrobe 代码量（层内 README）"),
+    ("backend/app/modules/income_share/README.md",
+     r"domain/amortization\.py` \| 200|services/shared\.py` \| 431|"
+     r"services/state\.py` \| 179|services/plans\.py` \| 290|"
+     r"services/scheduler\.py` \| 56|domain/__init__\.py` \| 18|`__init__\.py` \| 25",
+     "旧 income_share 文件清单行数（整表手写且从未复核）"),
+    ("docs/模块/个人记账模块.md",
+     r"9 个 py / 1970 行|catalog\.py\s+#\s+260 行|analytics\.py\s+#\s+371 行|"
+     r"state\.py\s+#\s+669 行|ledger\.py\s+#\s+235 行|其余八个模块",
+     "旧 personal 代码量 / 旧模块数 8"),
+    ("docs/核心/核心账务系统.md",
+     r"double_entry\.py`（545 行）|closing\.py`（379 行）|dialects\.py`（240 行）",
+     "旧核心层单文件行数（double_entry 545 / closing 379 / dialects 240）"),
+    ("docs/架构/后端架构.md",
+     r"约 57 行|硬编码\*\*的 6 个标签页",
+     "旧定位行号（TX_TABS 约 57 行，现约 65）与旧页签数 6（现 5）"),
+    ("docs/架构/模块化架构.md",
+     r"当前是\*\*九个\*\*模块|之外的八个|app\.modules\.recurring\n    app\.modules\.ai_panel|第 7 张卡",
+     "旧模块数 9 / 漏 income_share 的逐字契约片段 / 旧卡片序号（wardrobe 现第 8 张）"),
+    ("frontend/vendor/README.md",
+     r"VENDOR_CACHE_MAXAGE",
+     "失效符号（main.py 里真身是 IMMUTABLE_DIRS / IMMUTABLE_CACHE_CONTROL）"),
 ]
 
 
@@ -2048,6 +2195,40 @@ def check_openapi() -> None:
         check(f"接口面拆分 · {pfx}（文档声明）", ok, detail)
 
 
+def check_module_index_api() -> None:
+    """`docs/模块/README.md` 的「接口口径对照」表：逐行 + 合计都要对。
+
+    为什么单独钉这一处：这张表和 `routers/README.md` 的自述计数是**两处独立抄写**，
+    而 `check_openapi()` 只读后者 ⇒ 前者既无正面断言、也不在它的视线里。
+    它坏起来的样子很有代表性（2026-10-15 实测）：`installment` 停在 5/8、
+    整行 `income_share` 缺失、合计停在「八模块 63/99」——**而全站 160/232 一直是对的**，
+    因为涨起来的模块把掉队的那个抵消了。**总数对 ≠ 每行都对**。
+    """
+    src = read("docs/模块/README.md")
+    total_paths = total_ops = 0
+    for mod, pfx in MODULE_PREFIX_ROW.items():
+        m = re.search(
+            rf"^\|\s*{re.escape(mod)}\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*`{re.escape(pfx)}`\s*\|",
+            src, re.M)
+        want = PREFIX_EXPECT[pfx]
+        if m is None:
+            check(f"模块索引接口表 · {mod}", False,
+                  f"找不到「| {mod} | N | M | `{pfx}` |」这一行 —— 行名或前缀改了？")
+            continue
+        dp, do = int(m.group(1)), int(m.group(2))
+        check(f"模块索引接口表 · {mod}", (dp, do) == want,
+              f"文档写 {dp} / {do}，期望 {want[0]} / {want[1]}")
+        total_paths += dp
+        total_ops += do
+    m = re.search(r"^\|\s*\*\*九模块合计\*\*\s*\|\s*\*\*(\d+)\*\*\s*\|\s*\*\*(\d+)\*\*\s*\|", src, re.M)
+    if m is None:
+        check("模块索引接口表 · 九模块合计", False, "找不到「**九模块合计**」行（写法变了？）")
+    else:
+        dp, do = int(m.group(1)), int(m.group(2))
+        check("模块索引接口表 · 九模块合计", (dp, do) == (total_paths, total_ops),
+              f"文档写 {dp} / {do}，逐行相加是 {total_paths} / {total_ops}")
+
+
 def check_forbidden() -> None:
     """旧值回流检查：`FORBIDDEN` 里的正则必须**零命中**。"""
     for rel, pattern, label in FORBIDDEN:
@@ -2085,6 +2266,7 @@ def main() -> None:
     check_completeness()
     check_tree_line_counts()
     check_action_shards()
+    check_module_index_api()
 
     if not args.no_api:
         check_openapi()

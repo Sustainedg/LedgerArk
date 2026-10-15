@@ -26,7 +26,7 @@ curl -sSLO "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"
 
 换完后建议做两件事：
 
-1. 在 `backend/app/main.py` 的 `VENDOR_CACHE_MAXAGE` 注释里记一笔新版本日期；
+1. 在 `backend/app/main.py` 的 `IMMUTABLE_DIRS` / `IMMUTABLE_CACHE_CONTROL` 那两行注释里记一笔新版本日期；
 2. 改版本**必须**同时把 `index.html` 里 `js/app.js?v=N` 的 `N` 加一
    —— `vendor/` 的 URL 不变，浏览器与 SW 都会按老缓存处理，
    靠 `?v=` 这个缓存闸通知不到它们（见 `index.html` 末尾的说明）。

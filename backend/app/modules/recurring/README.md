@@ -93,7 +93,7 @@ for plan in due:
 不套保存点的话，失败前已经 `flush` 的流水会被后面那次 `commit` 一起提交，
 结果是**流水落了库、凭证却没重建**（账面从此不平，且没有任何提示）。
 唯一出口 `Repositories.for_ledger()` 的语义写在
-[repositories/README.md](../repositories/README.md)；
+[repositories/README.md](../../repositories/README.md)；
 回归钉在 `backend/tests/scheduler_test.py`（§2/§8/§9）。
 
 ## 两条容易踩的坑

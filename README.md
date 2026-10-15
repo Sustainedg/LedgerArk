@@ -162,12 +162,13 @@ LedgerArk/
 │   │   ├── db/             引擎 · 方言 · ORM 模型（建表与迁移已移交 `migrations.py`）
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/        功能模块层（personal 常驻 + 八个可关停模块，见 docs/模块/）
+│   │   └── modules/        功能模块层（personal 常驻 + 九个可关停模块，见 docs/模块/）
 │   │       ├── personal/   个人记账（对账 / 统计 / 分类树）—— **常驻**
 │   │       ├── investment/ 投资（可关停）
 │   │       ├── installment/  分期（可关停；专属写操作）
 │   │       ├── depreciation/ 折旧（可关停；同上）
 │   │       ├── recurring/   定期交易（可关停；排期 + 调度器）
+│   │       ├── income_share/ 收入分摊（可关停；收款挂合同负债，按期摊销确认收入）
 │   │       ├── ai_panel/   分析报表（可关停）
 │   │       ├── todo/       待办与提醒（可关停；任务状态机 + 规则引擎 + 站内信）
 │   │       ├── wardrobe/   电子衣柜（可关停；衣物 + 季节标签，**与账本脱钩**）
@@ -189,7 +190,7 @@ LedgerArk/
 │   │   ├── app.js          入口（334 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，341 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，347 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -202,7 +203,7 @@ LedgerArk/
 │   ├── 架构/                架构设计 + 可视化架构图
 │   ├── 核心/                领域模型与账务规则
 │   ├── 模块/                各功能模块细则
-│   └── 集成/                外部协议档案（WebDAV 实战 + 两份未接入的第三方 API）
+│   └── 评估/                可行性 / 方案评估（带写作日期，不承诺与代码一致）
 └── run_server.sh            自重启启动包装脚本（**本地脚本，`.gitignore` 排除、不随仓库分发**）
 ```
 
@@ -239,7 +240,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1237 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 341 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 347 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -307,9 +308,12 @@ python frontend/tests/e2e_test.py                        # 预期：通过 341 �
 | `docs/核心/记一笔附件功能设计.md` | 附件机制设计（方案 A 后端中转；含已随 Cloudreve 移除的历史设计） |
 | `docs/核心/Cloudreve网盘API集成.md` | Cloudreve v4 接口契约（**历史存档**：适配器已于 2026-10-08 移除） |
 | `docs/核心/WebDAV协议集成与附件内容去重.md` | **WebDAV 协议适配**（PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页）+ **附件内容去重**（SHA-256 内容寻址、存量回填） |
-| `docs/集成/CloudDrive2_gRPC_API_Guide_zh-CN.md` | CloudDrive2 gRPC API 指南（第三方协议参考，**未接入**） |
-| `docs/集成/Cloudreve_v4_API_聚合文档.md` | Cloudreve v4 API 聚合文档（**外部协议档案**，适配器已移除，纯留档） |
-| `docs/模块/README.md` | 九个模块清单（1 常驻 + 8 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
+| `docs/评估/前端引入Vue可行性分析.md` | 要不要从原生 ESM 换成 Vue（**可行性评估**；§一现状盘点带写作日期，会随代码变旧） |
+| `docs/评估/后端引入全局缓存机制可行性分析.md` | 后端要不要引入全局缓存层（**可行性评估**） |
+| `docs/评估/图片缓存与本地同步方案评估.md` | 附件图片三层缓存 + 本地同步（**已分 P0–P2 落地**，本份是当时的设计评估） |
+| `docs/评估/AI能力分层重构方案评估.md` | 把 AI 能力下沉到核心层（**方案评估，未实施**） |
+| `docs/评估/AI能力下沉核心层可行性分析.md` | 上一条的前置可行性分析（**未实施**） |
+| `docs/模块/README.md` | 十个模块清单（1 常驻 + 9 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/分期模块.md` | 分期模块：三个专属写操作、排期算法与尾期兜底 |
@@ -319,13 +323,14 @@ python frontend/tests/e2e_test.py                        # 预期：通过 341 �
 | `docs/模块/分析报表模块.md` | **分析报表**（`ai_panel`）：五步数据流、协议 + 注入、Widget 有限枚举 |
 | `docs/模块/电子衣柜模块.md` | **电子衣柜模块**（`wardrobe`）：衣服 / 裤子 / 鞋子 + 季节标签、存储「电子衣柜」目录、**与账本数据三重脱钩** |
 | `docs/模块/资产管理模块.md` | **资产管理模块**（`assets`）：家当登记 + 可自定义分类目录、存储「资产管理」目录、**与账本完全脱钩**（只记购入价、不做估值折旧） |
+| `docs/模块/收入分摊模块.md` | **收入分摊模块**（`income_share`）：一次性收款按期摊销确认收入 —— 收款挂合同负债、每期自动生成摊销凭证、提前终止 + 可选退款 |
 | `backend/README.md` | 后端运行手册：启动、配置、测试、数据安全 |
 | `backend/alembic/README.md` | **数据库版本控制**：迁移怎么写、基线怎么盖、发布要带哪些文件 |
 | `backend/tests/README.md` | 测试机制（冒烟 / e2e / 鉴权守卫 / 文档计数守卫）与临时库安全约定 |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/README.md` | 组装根 `main.py` 的职责与启动序列 |
 | `backend/app/*/README.md` | 核心六层 + 接口层各层职责说明（`core` / `db` / `domain` / `repositories` / `services` / `schemas` / `routers`） |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `ai_panel` / `todo` / `wardrobe` / `assets`） |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `income_share` / `ai_panel` / `todo` / `wardrobe` / `assets`） |
 
 ---
 
