@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **29 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **30 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -65,6 +65,7 @@
 | `WardrobeOutfitRepository` | `wardrobe_outfits` | 搭配（四位置含外套 + 配饰 0~N）：**覆写 `get()`** —— 理由与 `WardrobeItemRepository` 逐字相同（软删除 + 作用域隔离）；`by_ids()`、`accessory_ids(outfit_ids)`（批量读配饰，按 `sort` 升序）、`set_accessories(outfit_id, ids)`（整体替换，先清后插，重复 id 去重） | 
 | `LedgerRepository` | `ledgers` | 账本（**多账本体系的隔离边界载体**）。⚠️ **本类与本层其余所有仓储都不同**：`user_scoped = False` 且 `ledger_scoped = False` —— 账本表**就是**隔离边界本身，不能按 `ledger_id` / `user_id` 过滤自己，查询一律由调用方**手动传 `filters`**。⚠️ **本类刻意没有专用查询方法**（原 `list_for_user(user_id)` / `list_owned(user_id)` 全项目零调用，2026-10-13 随死代码清理移除）：「我能打开哪些账本」的查询在 `routers/ledgers.py::list_ledgers` 里用手写 `select` 表达（拥有 ∪ 被分享，两段结果按 id 去重） |
 | `LedgerMemberRepository` | `ledger_members` | 账本成员（把账本分享给别人的授权行，`user_id` + `ledger_id` + `role`）。同样 `user_scoped = False` / `ledger_scoped = False` —— 它是**跨越边界的表**，按任一边过滤都会漏掉「别人分享给我的」那半条数据 | 
+| `OperationLogRepository` | `operation_logs` | **操作日志（审计）**。🚨 **本层唯一一个「查询钩子不直接复用 `scope()`」的仓储**，理由写在类文档里并逐条对照：接口有三种观察范围（`mine` 只看人 / `ledger` 本账本 / `all` 跨账本仅管理员。**🚨 日志页只用缺省的 `ledger`** —— 页面只认当前账本，另两档留给 `?scope=` 直连排查），而 `scope()` 的优先级是 `ledger_id > user_id`、一条查询只能落在一个维度上 —— 于是 `mine` 会被强行收窄到当前账本、`all` 会被收窄成单账本，正是这两个档位**想要**的东西的反面。所以 `query()` 自己组装条件（`viewer_user_id` / `viewer_ledger_id` 由路由层从**令牌**取，不是查询串）。三个公开方法：`query()`（分页 + 命中数）、`group_counts(column, …)`（操作人 / 动作 / 资源三个下拉共用一份实现 —— 范围条件抄三遍迟早只改一份）、`count_in_scope(since=)`（`since` 非空时数「今日」那一格）。⚠️ **不覆写 `get()`**：基类 `get()` 走 `session.get()`、不叠加 `scope()`，但本仓储**没有任何调用方**按 id 直查（路由只有列表与概览两个只读端点）；出现第三个端点时要重新评估 | 
 | `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_tags` 多值标签是两种形状；`category_counts()` 按分类聚合条目数（设置页分类列表的计数列）。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
 | `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTypeRepository.name_exists(name, slot, exclude_id=)`（同槽位判重）同一形状 | 
 | `AssetAlbumRepository` | `asset_albums` | 资产附件分组（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，同名冲突只在**同一资产内**判定（「自住房」和「车」都可以有「合同」）。**硬删**，删前由服务层把附件 `album_id` 置空回落未分类 |

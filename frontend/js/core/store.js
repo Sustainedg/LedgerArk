@@ -199,6 +199,23 @@ export const tagById = id => DB.tags.find(t => t.id === id);
 
 export const partyById = id => DB.parties.find(p => p.id === id);
 
+/** 当前账本成员：`userId` → `{userId, username, displayName, role}`（无则 undefined）。
+ *
+ *  名单由 `GET /api/state` 的 `members` 下发（后端 `services/state.py::members_of`），
+ *  用途只有「把流水上的 `userId`（记账人）翻成能读的名字」。
+ *
+ *  ⚠️ 它只覆盖**当前账本**。操作日志页跨账本（`scope=mine` / `all`）时，
+ *  行上的操作人**不走这里** —— 直接用后端挂在每行上的 `actor`
+ *  （见 `AUDIT_PAGE` 的说明）。 */
+export const memberById = id => ((DB && DB.members) || []).find(m => m.userId === id);
+
+/** 记账人显示名。查不到时**返回空串**，由调用方决定「整段不渲染」还是「显示原始 id」。
+ *
+ *  为什么不是返回「未知用户」：单用户账本里 `userId` 永远能查到，一旦返回
+ *  占位名，界面上每条流水都会多出一行无信息量的「未知用户」——
+ *  那会把「多人共用账本」这个信号淹没在噪音里。 */
+export const memberLabel = id => (id ? (memberById(id) || {}).displayName || '' : '');
+
 /** 资产状态的中文名（「在用 / 闲置 / 已处置」）。
  *
  *  字典由 `GET /api/assets` 的 `statuses` 下发（后端 `domain/catalog.py` 是唯一真相）。
@@ -395,6 +412,37 @@ export let RETURNS_TABLE = { grain: 'day', page: 0 };
  * ============================================================ */
 export const TX_FILTER = { type: '', accountId: '', tagIds: [], partyId: '', currency: '', category: '', q: '', from: '', to: '', page: 0 };
 
+/* ============================================================
+ * 十·三、视图：操作日志（筛选与分页均由后端完成）
+ * ------------------------------------------------------------
+ * **没有 `scope`** —— 这一页只看「当前账本」，与流水 / 凭证同一套口径。
+ * （后端接口仍支持 `scope=mine` / `all` 供 `?scope=` 直连排查，但页面
+ *  一个 `scope` 参数都不发，详见 `views/audit.js` 抬头。）
+ *
+ * 与 `TX_FILTER` 同一套写法：**就地改属性**，不走 setter（它是容器，不是
+ * 「整体替换」的全局）。新增字段时两处必须一起加 —— `router.js` 的
+ * `resetAuditFilter()` 与 `AUDIT_FILTER` 的字面量各有一份键名清单，
+ * 漏一处的表现是「筛选刷新后静默丢失」，不报错、不白屏。
+ * ============================================================ */
+export const AUDIT_FILTER = { action: '', targetType: '', userId: '', q: '', from: '', to: '', page: 0 };
+
+/** `GET /api/audit/logs` —— 当前页日志。
+ *  `{ items, total, page, pages, size, scope }`；每行自带 `actor`
+ *  （操作人 `{userId, username, displayName}`，**由后端翻译**，见下）。
+ *
+ *  🚨 每行的操作人**不靠 `DB.members` 查** —— 那一份只覆盖**当前**成员，
+ *  而日志里的操作人可能**已经不在账本里**（被移出的成员留下的记录），
+ *  查不到就成了空白。后端 `services/audit.py::list_logs` 已经把 `actor`
+ *  逐行挂在返回体上（查不到的按原始 id 降级），直接用，别自己再查一遍。 */
+export let AUDIT_PAGE = null;
+
+/** `GET /api/audit/overview` —— 顶部汇总（总条数 / 今日 / 操作人榜 / 动作榜 / 资源榜）。
+ *
+ *  同时充当**筛选下拉的取值域**：`actions` / `targetTypes` 两项带 `present`
+ *  标记（该动作/资源在本范围内**有没有出现过**），下拉只渲染 `present` 的，
+ *  于是「选了个一条都没有的选项、列表空白」不会发生。 */
+export let AUDIT_STATS = null;
+
 /* ------------------------------------------------------------
  * 写入口：ESM 的 import 绑定是只读的，改状态必须走这里。
  * ------------------------------------------------------------ */
@@ -425,6 +473,8 @@ export function setINVESTMENT(v) {
 }
 export function setINVEST_TAB(v) { INVEST_TAB = v; }
 export function setRETURNS_TABLE(v) { RETURNS_TABLE = v; }
+export function setAUDIT_PAGE(v) { AUDIT_PAGE = v; }
+export function setAUDIT_STATS(v) { AUDIT_STATS = v; }
 export function setTRASH(v) { TRASH = v; }
 export function setDBINFO(v) { DBINFO = v; }
 export function setMODULES(v) { MODULES = v; }

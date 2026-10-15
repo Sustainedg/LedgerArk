@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+"""操作日志（审计）回归：中间件自动落库 + 三种观察范围 + 「只记成功的写请求」。
+
+⚠️ 三种观察范围是**接口层**的能力：日志页从 2026-10-15 起只认当前账本、
+**只发缺省的 ``ledger``**（见 `frontend/js/views/audit.js` 抬头）。
+本测试覆盖的是接口契约，不是页面上有没有档位。
+
+为什么值得单独一个测试文件
+--------------------------
+操作日志的失效**全是静默的**：中间件漏记一整类动作、范围过滤多带了一条
+``user_id``、失败请求也被记成「他改了数据」—— 这些都不会让任何一个页面变红，
+只会让日志页**慢慢变得不可信**。而它的唯一价值就是「可信」。
+
+所以本测试钉死六件不变量
+------------------------
+1. **三道闸**（纯词法，见 ``domain/audit.py``）：读请求不记、``/api/auth/login``
+   不记、``/api/audit`` 整个前缀不记（否则「翻一页日志」就多一条日志）。
+2. **动作判据优先看路径**：``POST /api/transactions/batch-purge`` 必须记成
+   ``purge`` 而不是 ``create`` —— 按方法一刀切正是会写错的地方。
+3. **落库的判据是「响应码 < 400」**：4xx / 5xx 的写请求在业务侧已整笔回滚，
+   记成「他改了数据」是**假证据**，比不记更坏。
+4. **日志挂得对**：``action`` / ``target_type`` / ``target_id`` / ``method`` /
+   ``path`` / ``status`` 逐字正确，摘要与两个中文名由**后端**给出。
+5. **三种范围互不串味（接口层；页面只用缺省的 ``ledger``）**：
+   ``mine`` 只看人、``ledger`` 只看本账本、
+   ``all`` 对非管理员**静默降级**成 ``ledger``（不是 403）。
+6. **两个「刻意不」**：``operation_logs`` 不建外键（否则删账本 / 删用户会
+   连带抹掉「谁删的」这句话）、不吃 ``TimestampMixin``（日志行不可变）。
+
+顺带钉住「记账人」那条链：``serializers.transaction_out`` 必须下发 ``userId``，
+且 ``/api/state`` 的 ``members`` 能把它翻译成名字 —— 否则界面上那一格永远是空的。
+
+用法（**不需要起服务**，与 ``multi_ledger_test.py`` 同一套纪律）::
+
+    cd backend && python tests/audit_test.py
+    cd backend && python tests/audit_test.py --keep   # 保留临时目录
+
+⚠️ **绝不碰 ``data/ledger.db``**：复制 ``config.yaml`` 到临时目录、改写其中的
+``sqlite.path``，用 ``LEDGER_CONFIG_PATH`` 指过去，跑完删掉临时目录。
+"""
+from __future__ import annotations
+
+import atexit
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import uuid
+
+BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
+CONFIG_SRC = BACKEND_DIR.parent / "config" / "config.yaml"
+
+# ==================================================================
+# 临时实例（唯一目的：别把真实账本卷进来）
+# ==================================================================
+_TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-audit-"))
+_KEEP = "--keep" in sys.argv
+
+
+def _make_config(tmp: pathlib.Path) -> pathlib.Path:
+    """复制 config.yaml，只改 sqlite.path 指向临时库（判据同 smoke_test）。"""
+    out: list[str] = []
+    for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
+        if line.startswith("    path: ../data/ledger.db"):
+            out.append(f"    path: {(tmp / 'audit.db').as_posix()}")
+        else:
+            out.append(line)
+    cfg = tmp / "config.yaml"
+    cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
+    if (tmp / "audit.db").as_posix() not in cfg.read_text(encoding="utf-8"):
+        raise SystemExit(
+            "临时配置没写进 sqlite 路径（config.yaml 的 database.sqlite.path 变了？）"
+        )
+    return cfg
+
+
+# ⚠️ setdefault 而不是无条件覆盖：settings 是 import 时载入的快照，
+#    同进程里第二个这么写的测试模块只会改变量、改不动已经建好的引擎。
+if "LEDGER_CONFIG_PATH" not in os.environ:
+    os.environ["LEDGER_CONFIG_PATH"] = str(_make_config(_TMP))
+    for _key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
+        os.environ.pop(_key, None)
+    _OWNS_TMP = True
+else:
+    _OWNS_TMP = False
+sys.path.insert(0, str(BACKEND_DIR))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.domain import audit as D  # noqa: E402
+from app.db.models import OperationLog  # noqa: E402
+from app.main import app  # noqa: E402
+from app.services.audit import DEFAULT_SCOPE, SCOPES, normalize_scope  # noqa: E402
+
+PASS, FAIL = [], []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    (PASS if cond else FAIL).append(name)
+    print(f"  {'✅' if cond else '❌'} {name}"
+          + (f" —— {detail}" if detail and not cond else ""))
+
+
+def _cleanup() -> None:
+    if _OWNS_TMP and _TMP.exists() and not _KEEP:
+        shutil.rmtree(_TMP, ignore_errors=True)
+    if _OWNS_TMP:
+        print(f"  临时目录：{_TMP}（{'保留（--keep）' if _KEEP else '已删除'}）")
+
+
+atexit.register(_cleanup)
+
+
+def _register(c: TestClient, prefix: str) -> tuple[dict, str]:
+    """注册一个全新用户，返回 ``(请求头, username)``。"""
+    tag = uuid.uuid4().hex[:8]
+    username = f"{prefix}{tag}"
+    r = c.post("/api/auth/register",
+               json={"username": username, "password": "pass1234"})
+    assert r.status_code in (200, 201), (r.status_code, r.text[:400])
+    body = r.json()
+    token = body.get("token") or body.get("accessToken")
+    assert token, f"注册没回令牌：{body}"
+    return {"Authorization": f"Bearer {token}"}, username
+
+
+# ==================================================================
+# §1 纯词法判据（domain/audit.py —— 不起服务也能跑）
+# ==================================================================
+def test_domain_vocabulary() -> None:
+    """动作 / 资源 / 三道闸 —— 中间件的**唯一**判据来源，必须可单测。"""
+    # ---- 三道闸 ----
+    check("§1 GET 不记", not D.is_recordable("GET", "/api/transactions"))
+    check("§1 HEAD / OPTIONS 不记",
+          not D.is_recordable("HEAD", "/api/transactions")
+          and not D.is_recordable("OPTIONS", "/api/transactions"))
+    for m in ("POST", "PUT", "PATCH", "DELETE"):
+        check(f"§1 {m} 记", D.is_recordable(m, "/api/transactions"))
+        check(f"§1 {m} 小写也认", D.is_recordable(m.lower(), "/api/transactions"))
+    check("§1 登录不记（无令牌 ⇒ 记了也只有 NULL 操作人）",
+          not D.is_recordable("POST", "/api/auth/login"))
+    check("§1 用 POST 表达的只读操作不记（探测 / 签名，不改数据）",
+          not D.is_recordable("POST", "/api/attachments/storage-test")
+          and not D.is_recordable("POST", "/api/attachments/drive/download-url"))
+    check("§1 日志接口自己不记（否则翻页就会刷屏）",
+          not D.is_recordable("POST", "/api/audit/purge")
+          and not D.is_recordable("DELETE", "/api/audit/logs"))
+    check("§1 非 /api 路径不记", not D.is_recordable("POST", "/login"))
+
+    # ---- 动作判据：路径里的动作段 > 方法本身 ----
+    cases = [
+        ("DELETE", "/api/transactions/t_abcd123", "delete"),
+        ("POST", "/api/transactions", "create"),
+        ("PUT", "/api/accounts/a_abcd123", "update"),
+        ("PATCH", "/api/accounts/a_abcd123", "update"),
+        ("POST", "/api/transactions/batch-purge", "purge"),
+        ("POST", "/api/transactions/batch-restore", "restore"),
+        ("POST", "/api/transactions/batch-delete", "delete"),
+        ("POST", "/api/state/clear", "clear"),
+        ("POST", "/api/db/purge", "purge"),
+        ("POST", "/api/state/reset-demo", "clear"),
+        ("POST", "/api/ledgers/default/led_abcd123", "update"),
+        ("POST", "/api/installments/i_abcd123/execute", "execute"),
+        ("POST", "/api/accounts/a_abcd123/archive", "archive"),
+        ("GET", "/api/health", "other"),
+    ]
+    for method, path, want in cases:
+        got = D.action_of(method, path)
+        check(f"§1 {method} {path} → {want}", got == want, f"实际 {got}")
+
+    # ---- 资源判据：长前缀必须先命中 ----
+    res = [
+        ("/api/instrument-kinds", "instrument_kind"),
+        ("/api/instrument-kinds/ik_abcd123", "instrument_kind"),
+        ("/api/transactions", "transaction"),
+        ("/api/transactions/t_abcd123", "transaction"),
+        ("/api/ai_panel/chat", "ai_panel"),
+        ("/api/income-share/plans", "income_share"),
+        ("/api/fx-rates", "fx_rate"),
+        ("/api/audit/logs", "audit"),
+        ("/api/nonsense", "other"),
+    ]
+    for path, want in res:
+        got = D.resource_of(path)
+        check(f"§1 {path} → {want}", got == want, f"实际 {got}")
+
+    # ---- 目标 id：只取「长得像主键」的那一段 ----
+    ids = [
+        ("/api/transactions/t_ab12cdxyz", "t_ab12cdxyz"),
+        ("/api/ledgers/led_ab12/members/lm_9x", "led_ab12"),
+        ("/api/transactions/batch-purge", None),
+        ("/api/state/clear", None),
+        ("/api/currencies/CNY", "CNY"),
+        ("/api/transactions", None),
+    ]
+    for path, want in ids:
+        got = D.target_id_of(path)
+        check(f"§1 target_id({path}) = {want}", got == want, f"实际 {got}")
+
+    check("§1 摘要中文化 + 带目标 id",
+          D.summarize("delete", "transaction", "t_ab12cdxyz")
+          == "删除流水（t_ab12cdxyz）")
+    check("§1 摘要无目标 id 时不带括号",
+          D.summarize("clear", "state", None) == "清空账本数据")
+
+    # ---- 两张表必须闭合（前端下拉直接照 ACTIONS 渲染）----
+    check("§1 ACTIONS 12 种", len(D.ACTIONS) == 12, f"实际 {len(D.ACTIONS)}")
+    check("§1 TARGET_TYPES 35 种", len(D.TARGET_TYPES) == 35,
+          f"实际 {len(D.TARGET_TYPES)}")
+    check("§1 ACTION_LABELS 与 ACTIONS 一一对应",
+          set(D.ACTION_LABELS) == set(D.ACTIONS))
+    check("§1 TARGET_LABELS 与 TARGET_TYPES 一一对应",
+          set(D.TARGET_LABELS) == set(D.TARGET_TYPES))
+
+    # ---- 范围收敛：非管理员传 all 要**静默降级**，不是 403 ----
+    check("§1 缺省范围是 ledger", DEFAULT_SCOPE == "ledger")
+    # ⚠️ 这是**接口契约**，不是界面顺序 —— 2026-10-15 起日志页没有范围档位了
+    # （只认当前账本）。顺序与取值域保留，供 `?scope=` 直连排查用。
+    check("§1 SCOPES 取值域与顺序（接口契约）", SCOPES == ("ledger", "mine", "all"))
+    check("§1 非管理员的 all 降级成 ledger",
+          normalize_scope("all", is_admin=False) == "ledger")
+    check("§1 管理员的 all 保留",
+          normalize_scope("all", is_admin=True) == "all")
+    check("§1 非法范围回落缺省",
+          normalize_scope("bogus", is_admin=True) == "ledger"
+          and normalize_scope(None, is_admin=True) == "ledger")
+    check("§1 mine 任何人都能用",
+          normalize_scope("mine", is_admin=False) == "mine")
+
+
+# ==================================================================
+# §1b 表结构：两个「刻意不」
+# ==================================================================
+def test_table_shape() -> None:
+    t = OperationLog.__table__
+    cols = {c.name for c in t.columns}
+    want = {"id", "user_id", "ledger_id", "action", "target_type", "target_id",
+            "summary", "method", "path", "status", "ip", "affected", "created_at"}
+    check("§1b 表名 operation_logs", t.name == "operation_logs")
+    check("§1b 13 列", len(cols) == 13, f"实际 {len(cols)}：{sorted(cols)}")
+    check("§1b 列名与设计一致", cols == want, f"差集 {sorted(cols ^ want)}")
+    check("§1b 刻意不建外键（日志要比被记录的东西活得久）",
+          len(t.foreign_keys) == 0, f"实际 {len(t.foreign_keys)} 个外键")
+    check("§1b 不吃 TimestampMixin（日志行不可变）",
+          "updated_at" not in cols)
+    idx = {i.name for i in t.indexes}
+    check("§1b 三条观察范围索引齐全",
+          {"ix_operation_logs_ledger_created", "ix_operation_logs_user_created",
+           "ix_operation_logs_target"} <= idx, f"实际 {sorted(idx)}")
+
+
+# ==================================================================
+# §2 中间件端到端（成功的写请求必须落库）
+# ==================================================================
+def test_middleware_records_success() -> None:
+    with TestClient(app) as c:
+        c.follow_redirects = False
+        H, username = _register(c, "aud")
+
+        # ---- 注册本身没有令牌 ⇒ 不会出现在「我的」范围里 ----
+        base = c.get("/api/audit/logs", headers=H, params={"scope": "mine"}).json()
+        check("§2 注册请求不产生「我的」日志（无令牌 ⇒ 操作人为空）",
+              base["total"] == 0, f"实际 {base['total']}")
+
+        # ---- 一次成功的写请求 ----
+        r = c.post("/api/ledgers", headers=H,
+                   json={"name": "审计测试账本", "kind": "personal",
+                         "baseCurrency": "CNY"})
+        assert r.status_code == 200, (r.status_code, r.text[:400])
+        new_ledger = r.json()["ledger"]["id"]
+
+        page = c.get("/api/audit/logs", headers=H, params={"scope": "mine"}).json()
+        rows = [x for x in page["items"]
+                if x["targetType"] == "ledger" and x["action"] == "create"]
+        row = rows[0] if rows else None
+        check("§2 成功的写请求落了一条日志", bool(row),
+              f"本页 {len(page['items'])} 条：{[x['path'] for x in page['items']]}")
+        if row is None:
+            return
+        my_id = row["userId"]
+
+        check("§2 动作 / 资源正确",
+              row["action"] == "create" and row["targetType"] == "ledger",
+              f"{row['action']}/{row['targetType']}")
+        check("§2 集合级新建的 targetId 为 NULL（路径里没有 id）",
+              row["targetId"] is None, f"实际 {row['targetId']!r}")
+        check("§2 HTTP 三要素原样记下",
+              row["method"] == "POST" and row["path"] == "/api/ledgers"
+              and row["status"] == 200,
+              f"{row['method']} {row['path']} {row['status']}")
+        check("§2 摘要由后端生成且中文化",
+              row["summary"].startswith("新增账本"), f"实际 {row['summary']!r}")
+        check("§2 两个中文名由后端给（前端不查字典）",
+              row["actionLabel"] == "新增" and row["targetLabel"] == "账本",
+              f"{row['actionLabel']}/{row['targetLabel']}")
+        check("§2 日志挂在我名下", bool(my_id), f"实际 {my_id!r}")
+        check("§2 操作人显示名可读（actor 已填充）",
+              bool((row.get("actor") or {}).get("displayName")),
+              f"实际 {row.get('actor')}")
+        check("§2 日志记的是当时激活的那本账本", bool(row["ledgerId"]))
+
+        # ---- 读请求一条都不该落 ----
+        n_before = c.get("/api/audit/overview", headers=H).json()["total"]
+        for _ in range(3):
+            c.get("/api/transactions", headers=H)
+            c.get("/api/accounts", headers=H)
+            c.get("/api/audit/logs", headers=H)      # 自指：翻日志也不该记
+        n_after = c.get("/api/audit/overview", headers=H).json()["total"]
+        check("§2 读请求不写日志（含翻日志本身）",
+              n_before == n_after, f"{n_before} → {n_after}")
+
+        # ---- 失败的写请求一条都不该落（回滚掉的不算证据）----
+        bad = [
+            ("404", c.post("/api/transactions", headers=H,
+                           json={"type": "expense", "accountId": "a_not_exist",
+                                 "amount": 10})),
+            ("422", c.post("/api/accounts", headers=H, json={"name": ""})),
+        ]
+        for label, resp in bad:
+            check(f"§2 制造一个 {label}", resp.status_code >= 400,
+                  f"实际 {resp.status_code}")
+        n_bad = c.get("/api/audit/overview", headers=H).json()["total"]
+        check("§2 失败的写请求不写日志（status < 400 才记）",
+              n_bad == n_after, f"{n_after} → {n_bad}")
+
+        # ---- 登录也不该落（它不是「写数据」，是「发令牌」）----
+        login = c.post("/api/auth/login",
+                       json={"username": username, "password": "pass1234"})
+        check("§2 登录是成功的（否则下面的断言没意义）",
+              login.status_code in (200, 201), f"实际 {login.status_code}")
+        logs = c.get("/api/audit/logs", headers=H,
+                     params={"scope": "mine", "size": 200}).json()
+        check("§2 没有任何一条日志来自 /api/auth/login",
+              not any(x["path"] == "/api/auth/login" for x in logs["items"]))
+
+        # ---- 显式造一条 update：PUT /default/{id} 的路径段是 default ----
+        c.put(f"/api/ledgers/default/{new_ledger}", headers=H)
+        after = c.get("/api/audit/logs", headers=H,
+                      params={"scope": "mine", "size": 200}).json()["items"]
+        upd = [x for x in after
+               if x["path"].startswith("/api/ledgers/default/")]
+        check("§2 路径段 default 记为 update（不是 create）",
+              bool(upd) and all(x["action"] == "update" for x in upd),
+              f"实际 {[x['action'] for x in upd]}")
+        check("§2 带 id 的路径把 targetId 记下来了",
+              bool(upd) and all(x["targetId"] == new_ledger for x in upd),
+              f"实际 {[x['targetId'] for x in upd]} / 期望 {new_ledger}")
+
+
+# ==================================================================
+# §3 三种范围互不串味 + 概览
+# ==================================================================
+def test_scopes_and_overview() -> None:
+    with TestClient(app) as c:
+        c.follow_redirects = False
+        H_a, _ = _register(c, "sca")
+        H_b, _ = _register(c, "scb")
+
+        # A 写一笔；B 也写一笔（各自在自己账本上）
+        c.post("/api/ledgers", headers=H_a,
+               json={"name": "A 的账本", "kind": "personal", "baseCurrency": "CNY"})
+        c.post("/api/ledgers", headers=H_b,
+               json={"name": "B 的账本", "kind": "personal", "baseCurrency": "CNY"})
+
+        mine_a = c.get("/api/audit/logs", headers=H_a,
+                       params={"scope": "mine", "size": 200}).json()
+        check("§3 mine 范围只有自己",
+              bool(mine_a["items"])
+              and len({x["userId"] for x in mine_a["items"]}) == 1,
+              f"实际操作人 {sorted({x['userId'] for x in mine_a['items']})}")
+        my_id = mine_a["items"][0]["userId"]
+
+        ledger_a = c.get("/api/audit/logs", headers=H_a,
+                         params={"scope": "ledger", "size": 200}).json()
+        check("§3 ledger 范围只含本账本",
+              all(x["ledgerId"] == ledger_a["items"][0]["ledgerId"]
+                  for x in ledger_a["items"]),
+              f"实际 {sorted({x['ledgerId'] for x in ledger_a['items']})}")
+        check("§3 缺省范围就是 ledger",
+              c.get("/api/audit/logs", headers=H_a,
+                    params={"size": 200}).json()["total"] == ledger_a["total"])
+
+        # B 又写一笔 ⇒ A 的两个范围都不该受影响（隔离）
+        c.post("/api/ledgers", headers=H_b,
+               json={"name": "B 的账本 2", "kind": "personal", "baseCurrency": "CNY"})
+        mine_a2 = c.get("/api/audit/logs", headers=H_a,
+                        params={"scope": "mine", "size": 200}).json()
+        ledger_a2 = c.get("/api/audit/logs", headers=H_a,
+                          params={"scope": "ledger", "size": 200}).json()
+        check("§3 别人记账不会串进我的 mine 范围",
+              mine_a2["total"] == mine_a["total"],
+              f"{mine_a['total']} → {mine_a2['total']}")
+        check("§3 别人记账不会串进我的 ledger 范围",
+              ledger_a2["total"] == ledger_a["total"],
+              f"{ledger_a['total']} → {ledger_a2['total']}")
+
+        # ---- 非管理员传 all ⇒ 静默降级（响应里回显降级后的范围）----
+        all_a = c.get("/api/audit/logs", headers=H_a,
+                      params={"scope": "all", "size": 200}).json()
+        check("§3 非管理员的 all 静默降级成 ledger（不是 403）",
+              all_a["scope"] == "ledger", f"实际 {all_a['scope']!r}")
+        check("§3 降级后的 total 等于 ledger 范围",
+              all_a["total"] == ledger_a["total"])
+
+        # ---- 筛选：动作 / 资源 / 按人 / 关键词 ----
+        only_create = c.get("/api/audit/logs", headers=H_a,
+                            params={"scope": "mine", "action": ["create"],
+                                    "size": 200}).json()
+        check("§3 按动作筛（action=create）",
+              bool(only_create["items"])
+              and all(x["action"] == "create" for x in only_create["items"]))
+        by_target = c.get("/api/audit/logs", headers=H_a,
+                          params={"scope": "mine", "targetType": ["ledger"],
+                                  "size": 200}).json()
+        check("§3 按资源类型筛（targetType=ledger）",
+              bool(by_target["items"])
+              and all(x["targetType"] == "ledger" for x in by_target["items"]))
+        by_user = c.get("/api/audit/logs", headers=H_a,
+                        params={"scope": "ledger", "userId": my_id,
+                                "size": 200}).json()
+        check("§3 按人筛叠加在范围之上",
+              all(x["userId"] == my_id for x in by_user["items"]))
+        kw = c.get("/api/audit/logs", headers=H_a,
+                   params={"scope": "mine", "q": "账本", "size": 200}).json()
+        check("§3 关键词能命中摘要 / 路径",
+              any("账本" in x["summary"] or "账本" in x["path"]
+                  for x in kw["items"]))
+        # 追一条记录的历史：拿本页第一条的 targetId
+        first_target = ledger_a["items"][0]["targetId"]
+        if first_target:
+            hist = c.get("/api/audit/logs", headers=H_a,
+                         params={"scope": "mine", "targetId": first_target,
+                                 "size": 200}).json()
+            check("§3 按 targetId 追单条记录的历史",
+                  bool(hist["items"])
+                  and all(x["targetId"] == first_target for x in hist["items"]))
+
+        # ---- 分页 ----
+        p0 = c.get("/api/audit/logs", headers=H_a,
+                   params={"scope": "mine", "size": 1, "page": 0}).json()
+        p1 = c.get("/api/audit/logs", headers=H_a,
+                   params={"scope": "mine", "size": 1, "page": 1}).json()
+        check("§3 分页：size / pages 算得对",
+              p0["size"] == 1 and p0["pages"] == p0["total"],
+              f"size={p0['size']} pages={p0['pages']} total={p0['total']}")
+        check("§3 分页：第二页是另一条（按时间倒序）",
+              not p0["items"] or not p1["items"]
+              or p0["items"][0]["id"] != p1["items"][0]["id"])
+
+        # ---- 概览 ----
+        ov = c.get("/api/audit/overview", headers=H_a).json()
+        check("§3 概览下发 isAdmin（保留字段，页面已不消费）",
+              ov.get("isAdmin") is False, f"实际 {ov.get('isAdmin')!r}")
+        check("§3 概览下发 scopes", ov.get("scopes") == list(SCOPES),
+              f"实际 {ov.get('scopes')}")
+        check("§3 概览 total 与 ledger 范围一致",
+              ov["total"] == ledger_a["total"],
+              f"{ov['total']} vs {ledger_a['total']}")
+        check("§3 概览 today 不超过 total",
+              0 <= ov["today"] <= ov["total"], f"today={ov['today']}")
+        check("§3 概览 actions 全表 12 项（顺序即词表声明顺序）",
+              [a["action"] for a in ov["actions"]] == list(D.ACTIONS))
+        check("§3 概览 targetTypes 全表 35 项",
+              [t["type"] for t in ov["targetTypes"]] == list(D.TARGET_TYPES))
+        created = next(a for a in ov["actions"] if a["action"] == "create")
+        check("§3 概览里 create 已出现（present=True 且计数 > 0）",
+              created["present"] and created["count"] > 0,
+              f"实际 {created}")
+        check("§3 操作人榜里有我且计数 > 0",
+              any(a["userId"] == my_id and a["count"] > 0 for a in ov["actors"]),
+              f"实际 {ov['actors']}")
+        check("§3 下拉取值域与筛选同源（选项 label 来自后端词表）",
+              created["label"] == D.ACTION_LABELS["create"])
+
+
+# ==================================================================
+# §4 「记账人」那条链（deliverable：补齐谁记的这笔账）
+# ==================================================================
+def test_actor_field() -> None:
+    """``transaction_out`` 必须下发 ``userId``；``/api/state.members`` 能翻译它。"""
+    with TestClient(app) as c:
+        c.follow_redirects = False
+        H, _ = _register(c, "act")
+
+        state = c.get("/api/state", headers=H).json()
+        members = state.get("members")
+        check("§4 /api/state 下发 members（把 userId 翻成名字的唯一来源）",
+              isinstance(members, list) and len(members) >= 1,
+              f"实际 {type(members).__name__} / {members!r:.120}")
+        member_ids = {m["userId"] for m in members or []}
+        check("§4 成员项带 userId + displayName",
+              all(m.get("userId") and m.get("displayName") for m in members or []))
+
+        page = c.get("/api/transactions", headers=H).json()
+        items = page.get("items") or []
+        check("§4 播种账本里本来就有流水可断言", bool(items),
+              f"实际 {len(items)} 条")
+        check("§4 每条流水都带 userId 字段（出参契约）",
+              all("userId" in t for t in items),
+              f"缺字段的行：{[t.get('id') for t in items if 'userId' not in t][:3]}")
+        attributed = [t for t in items if t.get("userId")]
+        check("§4 流水真的有记账人（不是一片空白）", bool(attributed),
+              f"{len(items)} 条里只有 {len(attributed)} 条带 userId")
+        check("§4 记账人 id 能在成员名单里翻到名字",
+              bool(attributed)
+              and {t["userId"] for t in attributed} <= member_ids,
+              f"流水上的 id {sorted({t.get('userId') for t in attributed})} "
+              f"/ 成员 {sorted(member_ids)}")
+
+        # 同一笔「写」在两条链上的操作人必须一致：日志的 userId == 流水的 userId。
+        # 先真做一次写（否则日志里一条都没有，断言会退化成「空集 ⊆ 空集」）。
+        c.post("/api/ledgers", headers=H,
+               json={"name": "记账人链路", "kind": "personal",
+                     "baseCurrency": "CNY"})
+        logs = c.get("/api/audit/logs", headers=H,
+                     params={"scope": "mine", "size": 200}).json()
+        log_ids = {x["userId"] for x in logs["items"] if x.get("userId")}
+        check("§4 我做的写操作在日志里挂在我名下", log_ids == member_ids,
+              f"日志操作人 {sorted(log_ids)} / 成员 {sorted(member_ids)}")
+        check("§4 日志的操作人 == 流水的记账人（同一条链）",
+              bool(attributed) and {t["userId"] for t in attributed} <= log_ids,
+              f"流水 {sorted({t.get('userId') for t in attributed})} "
+              f"/ 日志 {sorted(log_ids)}")
+
+
+def _main() -> int:
+    print("=== §操作日志（审计）回归 ===")
+    print("-- §1 纯词法判据 --")
+    test_domain_vocabulary()
+    print("-- §1b 表结构 --")
+    test_table_shape()
+    print("-- §2 中间件端到端 --")
+    test_middleware_records_success()
+    print("-- §3 三种范围与概览 --")
+    test_scopes_and_overview()
+    print("-- §4 记账人那条链 --")
+    test_actor_field()
+    print(f"\n通过 {len(PASS)} 项，失败 {len(FAIL)} 项")
+    if FAIL:
+        print("失败项：", *FAIL, sep="\n  - ")
+        return 1
+    print("全部通过 ✅")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

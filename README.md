@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 111 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 337 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 112 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 341 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 111 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 112 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -155,7 +155,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 158 路径 / 230 操作
+│   │   ├── routers/        HTTP 边界        → 160 路径 / 232 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -185,11 +185,11 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 111 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 112 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（334 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，337 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，341 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -239,7 +239,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1237 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 337 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 341 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -302,6 +302,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 337 �
 | `docs/核心/分类与账户统一模型.md` | 分类 = 账户（5 类科目） |
 | `docs/核心/多用户.md` | **多用户功能**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 |
 | `docs/核心/多账本与企业级用户体系设计.md` | **多账本体系**：账本 / 组织 / 成员模型与 `ledger_id` 隔离边界 |
+| `docs/核心/操作日志.md` | **操作日志（审计）**：谁动了哪一条数据 —— 中间件自动留痕、动作 × 资源词汇表、日志表两个「刻意不」、**日志页只看当前账本**、已知边界 |
 | `docs/核心/核心账务系统.md` | **核心账务系统**：三套缩放、复式记账引擎、余额与价值的两个口径、成本结转、月末结账 |
 | `docs/核心/记一笔附件功能设计.md` | 附件机制设计（方案 A 后端中转；含已随 Cloudreve 移除的历史设计） |
 | `docs/核心/Cloudreve网盘API集成.md` | Cloudreve v4 接口契约（**历史存档**：适配器已于 2026-10-08 移除） |

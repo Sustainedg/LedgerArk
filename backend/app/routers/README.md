@@ -49,6 +49,7 @@
 | `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**（衣橱模型）：衣物 5 条 + 类型 4 条 + 搭配 5 条 + 设置 2 条 + 照片规格化 1 条，共 **9 条路径 / 18 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 6 + 分类 4 + 附件分组 4 + 换组 1 + 流水关联 3 + 关联规则 5 + 回收站 3，共 **15 条路径 / 26 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）；附件分组归本模块、附件本体走核心接口。服务层在 `modules/assets/services/`） |
 | `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **6 条路径 / 11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
+| `audit.py` | `router` | `/api/audit` · audit（**操作日志（审计）**，共 **2 条路径 / 2 个操作**：`GET /api/audit/logs` 列表 + `GET /api/audit/overview` 概览。🚨 **全库唯一一组「只有读、没有写」的路由** —— 日志由 `services/audit.py::AuditMiddleware` 在每次成功的写请求之后自动落库，应用层**不提供**写入端点（那等于允许伪造审计记录）。**没有任何「账本 id」查询参数**：账本一律取自令牌的 `default_ledger_id`，跨账本读取只经 `scope=all` 且由服务层用 `is_admin` 把关（**日志页不发 `scope`**，只走缺省的「当前账本」；另两档留给 `?scope=` 直连排查）。**核心常驻、不可关停** —— 审计是基础设施，关掉投资模块操作照样要被记下来） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -56,11 +57,17 @@
 
 ---
 
-## 接口总览（路径 158 条 / 操作 230 个）
+## 接口总览（路径 160 条 / 操作 232 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-14，实测 158 / 230**（157 / 229 → 158 / 230 是**版本历史**：
+> **最近复核：2026-10-15，实测 160 / 232**（158 / 230 → 160 / 232 是**操作日志（审计）**：
+> 新增 `routers/audit.py` 的 2 条路径 / 2 个操作 —— `GET /api/audit/logs` 与
+> `GET /api/audit/overview`，两者都是**只读**，只服务新增的「操作日志」页。
+> 这一组是全库唯一「只有读没有写」的路由：写路径（每次成功的写请求）由
+> `services/audit.py::AuditMiddleware` 自动落库，**不经 HTTP 边界** ——
+> 所以日志页的任何筛选都不会在日志里留下自己的痕迹（否则翻一页就多一条记录）。
+> 158 / 230 ← 157 / 229 是**版本历史**：
 > 新增 `GET /api/meta/version-history` —— 设置页「系统设置 → 系统信息 → 版本历史」
 > 那一页的数据源。记录只有后端 `core/changelog.py` 一份（与 `version.py` 同目录，
 > 免得「当前版本」与「最新一条记录」各自漂移）；它挂在 `meta` 前缀下而不是新开一组，

@@ -2,6 +2,7 @@
  * 流水行的通用片段：标题、徽标、金额、一行 HTML。
  * ============================================================ */
 import { escapeHtml, num } from '../core/dom.js';
+import { getUser } from '../core/auth.js';
 import {
     fmtBase,
     fmtDate,
@@ -17,10 +18,11 @@ import {
     TRASH_SEL,
     accById,
     curByCode,
+    memberLabel,
     partyById,
     tagById,
     toBase,
-  } from '../core/store.js';
+} from '../core/store.js';
 import { instrumentKindLabel, kindBadge } from '../ui/form-controls.js';
 import { selSet } from '../ui/selection.js';
 
@@ -83,6 +85,50 @@ export function txBadges(t) {
     ${t.kind ? `<span class="badge ${kindBadge(t.kind)}">${escapeHtml(instrumentKindLabel(t.kind))}</span>` : ''}
     ${t.installmentId ? '<span class="badge liab">分期</span>' : ''}
     ${tags.slice(0, 3).map(tg => `<span class="chip"><span class="dot" style="background:${tg.color}"></span>${escapeHtml(tg.name)}</span>`).join('')}`;
+}
+
+/** 这笔是谁记的（``transactions.user_id`` → 显示名）。**查不到名字时才回空串** ——
+ *  由 :func:`txActorLabel` 决定要不要显示、显示成什么。
+ *
+ *  数据来源与「翻译」的分工：
+ *    · `userId` 由后端在 `transaction_out()` 里下发（`GET /api/transactions`
+ *      **与** `GET /api/state` 都走它 ⇒ 列表页与详情页看到的是同一个人）；
+ *    · 名字走 `DB.members`（`GET /api/state` 的 `members`，**只覆盖当前账本的当前成员**）
+ *      —— 流水天然属于当前账本，所以这一份足够，不必回查。
+ *      ⚠️ 操作日志页**不**用它：那边的操作人可能**已经被移出账本**（日志比成员活得久），
+ *      `members` 里查不到就成了空白 ⇒ 改由后端逐行下发 `actor`（见 `views/audit.js`）。 */
+
+export function txActorName(t) {
+  return memberLabel(t && t.userId);
+}
+
+/** 列表行上要不要显示「记账人」，显示成什么。
+ *
+ *  **只在信息量不为零时显示** —— 单成员账本里「我记的」是废话，每行挂一个
+ *  自己的名字只会把标签 / 徽标挤成一团。三个分支：
+ *    · 多成员账本 ⇒ 一律显示（谁记的是个真问题；查不到名字的显示原始 id 兜底）；
+ *    · 单成员账本 + 我记的 ⇒ 空串（不渲染）；
+ *    · 单成员账本 + `userId` 为空 ⇒ **显示「系统」**。
+ *      这不是占位符：定时任务（定期交易 / 收入分摊 / 折旧）生成的流水
+ *      `user_id` 是空的，真相比「什么都不显示」有用 —— 用户正是靠它看出
+ *      「这一笔不是我记的」。
+ *
+ *  ⚠️ 与详情页的分工：详情页**永远**显示这一格（那一页的职责就是把全部字段摊开，
+ *  一屏只有一个弹窗，不会吵）。列表页负责「被噪音淹没之前先别说话」。 */
+
+export function txActorLabel(t) {
+  const me = getUser();
+  const shared = ((DB && DB.members) || []).length > 1;
+  const mine = !!(me && t && t.userId && t.userId === me.id);
+  if (!shared && mine) return '';
+  return memberLabel(t && t.userId) || (t && t.userId ? t.userId : '系统');
+}
+
+/** 记账人徽标（列表行用，见 :func:`txActorLabel` 的显示条件）。不显示时返回空串。 */
+
+export function txActorBadge(t) {
+  const label = txActorLabel(t);
+  return label ? `<span class="badge" title="记账人">${escapeHtml(label)}</span>` : '';
 }
 
 /** 流水行的副信息：日期 · 账户（→ 对方账户）· 备注。
@@ -152,6 +198,7 @@ export function txRow(t, opts = {}) {
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <strong style="font-size:13.5px">${escapeHtml(txTitle(t))}</strong>
         ${txBadges(t)}
+        ${txActorBadge(t)}
       </div>
       <div class="muted small" style="margin-top:2px">${txMetaText(t)}</div>
     </div>
@@ -175,6 +222,7 @@ export function trashRow(t) {
         <strong style="font-size:13.5px">${escapeHtml(txTitle(t))}</strong>
         <span class="badge warn">已删除</span>
         ${txBadges(t)}
+        ${txActorBadge(t)}
       </div>
       <div class="muted small" style="margin-top:2px">${txMetaText(t)}</div>
       <div class="muted small" style="margin-top:2px">删除于 ${escapeHtml(fmtDateTime(t.deletedAt))}</div>

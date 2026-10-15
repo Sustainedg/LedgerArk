@@ -38,6 +38,7 @@ from ..db.models import (
     WardrobeType,
 )
 from ..domain import balances as balances_domain
+from ..domain.audit import ACTION_LABELS, TARGET_LABELS
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..domain.money import from_micro, from_minor, from_qty_minor
 from .bark import DEFAULT_BARK_SERVER
@@ -253,6 +254,14 @@ def transaction_out(row: Transaction) -> dict:
         "id": row.id,
         "date": _day(row.date),
         "type": row.type,
+        #: **记账人**（写入这一行时登录的那个用户）。
+        #: 它从多账本改造起就在库里（``docs/核心/多账本与企业级用户体系设计.md`` §6.1
+        #: 把它定义为审计字段），但此前**没有任何出口** —— 出参不带、界面不显示，
+        #: 于是「谁记的这笔账」在库里躺着却没人看得到。这里开始下发。
+        #: 🚨 它是**用户名 id 不是姓名**：显示名由前端用本账本成员表翻译
+        #: （``/api/state`` 的 ``members``），因为用户名可以改，而流水该记住
+        #: 的是「当时是谁」，所以落库的是 id、展示时才查名字。
+        "userId": getattr(row, "user_id", None),
         "accountId": row.account_id,
         "toAccountId": row.to_account_id,
         #: 买卖流水的资金腿；其余类型为 None
@@ -424,6 +433,35 @@ def period_closing_out(row: PeriodClosing) -> dict:
         "period": row.period,
         "note": row.note,
         "closedAt": _ts(row.created_at),
+    }
+
+
+# ------------------------------------------------------------------
+# 操作日志（审计）
+# ------------------------------------------------------------------
+def operation_log_out(row) -> dict:
+    """一条操作日志的出参。
+
+    ``actionLabel`` / ``targetLabel`` 两个中文名**由后端给**，前端不拿
+    ``action`` 去自己的字典里查 —— 词表是 ``domain/audit.py`` 的，抄到前端就是
+    第二份，迟早出现「后端新加了一种动作、界面上显示成裸英文」。
+    前端只需要照 ``actionLabel`` 渲染，筛选用 ``action`` 原值。
+    """
+    return {
+        "id": row.id,
+        "userId": row.user_id,
+        "ledgerId": row.ledger_id,
+        "action": row.action,
+        "actionLabel": ACTION_LABELS.get(row.action, ACTION_LABELS["other"]),
+        "targetType": row.target_type,
+        "targetLabel": TARGET_LABELS.get(row.target_type, TARGET_LABELS["other"]),
+        "targetId": row.target_id,
+        "summary": row.summary,
+        "method": row.method,
+        "path": row.path,
+        "status": row.status,
+        "ip": row.ip,
+        "createdAt": _ts(row.created_at),
     }
 
 
@@ -821,6 +859,7 @@ __all__ = [
     "todo_out",
     "todo_rule_out",
     "notification_out",
+    "operation_log_out",
     "transaction_out",
     "trash_transaction_out",
     "wardrobe_item_out",

@@ -22,7 +22,7 @@ import { openModal } from '../core/modal.js';
 import { toast } from '../core/notify.js';
 import { DB, META, accById, partyById, tagById, toBase } from '../core/store.js';
 import { openTxForm } from '../forms/tx-form.js';
-import { txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
+import { txActorName, txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
 
 const TYPE_LABELS = {
   expense: '支出', income: '收入', transfer: '转账',
@@ -68,6 +68,12 @@ export function openTxDetail(txId, { onSaved } = {}) {
       + (t.toAccountId ? ` <span class="muted small">→ ${escapeHtml((accById(t.toAccountId) || {}).name || '—')}</span>` : '')],
     ['分类', escapeHtml(categoryLabel(t))],
     ['交易对象', t.partyId ? escapeHtml((partyById(t.partyId) || {}).name || '—') : '<span class="muted">—</span>'],
+    /* 记账人：多用户共用账本时「这笔是谁记的」。**详情页永远显示** ——
+       它的职责就是把全部字段摊开，一屏只有一个弹窗，不存在「太吵」的问题。
+       （列表行上只在多成员账本 / 非本人记录时显示，见 `tx-common.js::txActorLabel`。）
+       `userId` 为空的是**系统生成**的流水（定时任务 / 收入分摊 / 折旧计提），
+       显示「系统」而不是空白 —— 空白会被读成「数据缺了」。 */
+    ['记账人', escapeHtml(txActorName(t) || '系统')],
   ];
   /* 买卖：数量与单价是这笔流水的核心信息，单独两行，不与金额混在一起。 */
   if (t.type === 'buy' || t.type === 'sell') {

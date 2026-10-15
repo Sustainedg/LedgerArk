@@ -16,6 +16,7 @@ import {
     ACCOUNT_CTX,
     ASSET_ADMIN_TAB,
     ASSET_CTX,
+    AUDIT_FILTER,
     FX_FILTER,
     INVEST_TAB,
     JR_FILTER,
@@ -35,13 +36,25 @@ import {
     setROUTE_HASH,
     setSET_TAB,
     ASSET_SUB_SETTINGS,
-  } from '../core/store.js';
+} from '../core/store.js';
 
 
 export function resetTxFilter() {
   Object.assign(TX_FILTER, {
     type: '', accountId: '', tagIds: [], partyId: '', currency: '',
     category: '', q: '', from: '', to: '', page: 0,
+  });
+}
+
+/** 操作日志的「无筛选」基线。裸链接（`#/audit`）与「重置筛选」共用，
+ *  避免两处漂移 —— 与 `resetTxFilter` 同一套做法。
+ *
+ *  🚨 **键名必须与 `store.js::AUDIT_FILTER` 的字面量逐字一致**：
+ *  这里少了哪个键，`decode` 复位时就漏清哪个键，表现是「换个链接点进来
+ *  还留着上一个链接的筛选」，而代码里没有任何报错。 */
+export function resetAuditFilter() {
+  Object.assign(AUDIT_FILTER, {
+    action: '', targetType: '', userId: '', q: '', from: '', to: '', page: 0,
   });
 }
 
@@ -163,6 +176,34 @@ export const VIEW_ROUTES = {
   fx: {
     encode: ({ q }) => q.set('period', FX_FILTER.period),
     decode: ({ q }) => { FX_FILTER.period = pickOne(q.get('period'), PERIODS, 'all'); },
+  },
+  /* 操作日志：筛选条件全走查询参数（没有「哪一条日志」这种子路径概念）。
+   * 与流水页同一套做法：软状态原地改写地址栏，链接可复制、刷新可复现。
+   *
+   * 🚨 **`scope` 不进地址栏**：这一页只认当前账本（详见 `views/audit.js`
+   * 抬头）。老书签里的 `?scope=all` 之类会被**直接忽略** —— 解码器根本不读它。 */
+  audit: {
+    encode: ({ q }) => {
+      const f = AUDIT_FILTER;
+      if (f.action) q.set('action', f.action);
+      if (f.targetType) q.set('targetType', f.targetType);
+      if (f.userId) q.set('userId', f.userId);
+      if (f.q) q.set('q', f.q);
+      if (f.from) q.set('from', f.from);
+      if (f.to) q.set('to', f.to);
+      if (f.page > 0) q.set('page', String(f.page));
+    },
+    decode: ({ q }) => {
+      resetAuditFilter();   // 先复位：裸链接 #/audit 应当回到「当前账本、无筛选」
+      const f = AUDIT_FILTER;
+      f.action = q.get('action') || '';
+      f.targetType = q.get('targetType') || '';
+      f.userId = q.get('userId') || '';
+      f.q = q.get('q') || '';
+      f.from = q.get('from') || '';
+      f.to = q.get('to') || '';
+      f.page = Math.max(0, parseInt(q.get('page') || '0', 10) || 0);
+    },
   },
 };
 

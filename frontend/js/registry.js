@@ -37,6 +37,8 @@ import {
     ASSET_SUB_SETTINGS,
     setASSET_CTX,
     setASSETS,
+    setAUDIT_PAGE,
+    setAUDIT_STATS,
     setRECONS,
     setRECON_BOARD,
     setTXPAGE,
@@ -90,6 +92,7 @@ const loadChangelog = lazy('./views/changelog.js');
 const loadInvestment = lazy('./views/investment/index.js');
 const loadRecon = lazy('./views/recon.js');
 const loadClouddrive = lazy('./views/clouddrive.js');
+const loadAudit = lazy('./views/audit.js');
 const loadSettings = lazy('./views/settings/index.js');
 const loadSettingsTabData = lazy('./views/settings/load.js');
 const loadTx = lazy('./views/tx.js');
@@ -384,6 +387,21 @@ export const VIEW_RENDERERS = {
   changelog: {
     load: async () => (await loadChangelog()).loadChangelog(),
     render: async (v) => (await loadChangelog()).renderChangelog(v),
+  },
+  /* 操作日志（审计）：列表 + 汇总两个只读接口，**只认当前账本**
+     （没有范围档位，见 `views/audit.js` 抬头）。
+     无 `guard`：它不是可关停模块 —— 关掉投资模块，操作照样要被记下来。
+
+     ⚠️ 两个接口都**不发 `scope`** ⇒ 一起落在后端的缺省值（当前账本）上。
+     若只给其中一个塞个别的 scope，就会出现「计数按一个口径、列表按另一个」
+     这种自相矛盾的页面。 */
+  audit: {
+    load: async () => {
+      const A = await loadAudit();
+      setAUDIT_PAGE(await API.auditLogs(A.auditQuery()));
+      setAUDIT_STATS(await API.auditOverview({}));
+    },
+    render: async (v) => (await loadAudit()).renderAudit(v),
   },
   installments: {
     guard: () => moduleEnabled('installment'),

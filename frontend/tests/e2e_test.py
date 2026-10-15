@@ -468,6 +468,7 @@ VIEWS = [
     ("dashboard", "总览"), ("accounts", "账户"), ("investment", "投资"),
     ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
     ("wardrobe", "电子衣柜"), ("assets", "资产管理"),
+    ("audit", "操作日志"),
     ("settings", "设置"),
 ]
 #: 「统计」页 2026-10-14 整页下线（内容与总览 / 投资页大量重合）。老链接 `#/stats`
@@ -719,8 +720,8 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 14 项（设置已移出主菜单，统计页已下线）",
-                  first["nav"] == 14, f"实际 {first['nav']}")
+            check("主菜单渲染出 15 项（设置已移出主菜单，统计页已下线）",
+                  first["nav"] == 15, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
                   first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
@@ -739,11 +740,13 @@ async def run(args) -> None:
             # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
             # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。
             # 所以声明顺序的尾巴是 `… recurring, todo, income_share, clouddrive, …, ai_panel_default`。
+            # 「操作日志」是**核心视图**（不是可关停模块，`VIEWS` 里没有 `module:`），
+            # 声明在「资产管理」之后、「设置」之前 ⇒ 它排在动态项前面。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
                                     "installments", "depreciations", "recurring", "todo",
                                     "income_share", "clouddrive", "wardrobe",
-                                    "assets", "ai_panel_default"],
+                                    "assets", "audit", "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("clouddrive", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
@@ -773,7 +776,7 @@ async def run(args) -> None:
             cleared = await nav_ids(cdp)
             check("清空 navOrder → 回到声明顺序", cleared == default_order, str(cleared))
 
-            section("2. 九个一级视图")
+            section("2. 十个一级视图")
             for route, label in VIEWS:
                 r = await visit(cdp, base, f"#{route}", label)
                 check(f"#{route} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))

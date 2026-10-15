@@ -13,6 +13,9 @@ import functools
 from decimal import Decimal
 from typing import Sequence
 
+from sqlalchemy import select
+
+from ..db.models import Ledger, LedgerMember, User
 from ..domain.balances import compute_net_worth, is_funding_account
 from ..domain.hierarchy import category_presets, leaf_ids
 from ..domain.cycles import cycle_of, cycle_range_label
@@ -56,6 +59,52 @@ def _balances(repos: Repositories) -> tuple[list, dict[str, int]]:
     系统科目补分录的逻辑只此一处。
     """
     return balances_service.account_balances(repos)
+
+
+def members_of(repos: Repositories) -> list[dict]:
+    """当前账本的成员名单（``userId`` → 用户名 / 显示名 / 角色）。
+
+    用途只有一个：把流水上的 ``userId``（记账人）翻译成人能读的名字
+    （``frontend/js/ui/tx-common.js::txMetaText``）。**下发的成员名单不会**进
+    ``/api/state/export`` 的备份文件 —— 备份是**账本内容**，成员是**用户**，
+    两者不是一回事（``services/backup.py`` 只挑白名单键，天然不带它）。
+
+    三条边界：
+      * ``ledger_id`` 为空（老库未迁移 / 未设默认账本）⇒ 回退成「只有我自己」，
+        至少不会让 `记账人` 那一格显示成空白；
+      * **owner 一定在内**，即使它没有 ``ledger_members`` 行（设计要求里 owner
+        被建议写一行，但 ``routers/ledgers.py::_resolve_role`` 对 owner 是短路判定
+        ⇒ 不能假设那一行存在，否则「账本创建者」会在成员名单里凭空消失）；
+      * 查不到 ``users`` 行的成员（用户已被删）**过滤掉** —— 名单是给「翻译名字」
+        用的，翻译不了就交给前端降级显示原始 id，不必在这里塞一个占位名。
+    """
+    ledger_id = repos.ledger_id
+    if not ledger_id:
+        rows = repos.session.execute(
+            select(User.id, User.username, User.display_name).where(User.id == repos.user_id)
+        ).all()
+        return [{"userId": r[0], "username": r[1] or "",
+                 "displayName": r[2] or r[1] or r[0], "role": "owner"} for r in rows]
+
+    rows = repos.session.execute(
+        select(LedgerMember.user_id, LedgerMember.role, User.username, User.display_name)
+        .join(User, User.id == LedgerMember.user_id)
+        .where(LedgerMember.ledger_id == ledger_id)
+        .order_by(LedgerMember.joined_at)
+    ).all()
+    out = {r[0]: {"userId": r[0], "username": r[2] or "",
+                  "displayName": r[3] or r[2] or r[0], "role": r[1]} for r in rows}
+    owner = repos.session.execute(
+        select(Ledger.owner_user_id).where(Ledger.id == ledger_id)
+    ).scalar_one_or_none()
+    if owner and owner not in out:
+        user = repos.session.execute(
+            select(User.username, User.display_name).where(User.id == owner)
+        ).first()
+        if user:
+            out[owner] = {"userId": owner, "username": user[0] or "",
+                          "displayName": user[1] or user[0] or owner, "role": "owner"}
+    return list(out.values())
 
 
 def _is_funding(account, leaves: set[str] | None = None) -> bool:
@@ -165,6 +214,9 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
         # 不再读 catalog.CATEGORY_PRESETS —— 分类已经是可增删繁殖的账户了，
         # 继续用硬编码常量会立刻变成第二个真相源。
         "categories": category_presets(all_accounts),
+        #: 本账本成员名单。**只给前端翻译「记账人」的 userId 用**，
+        #: 它不进备份文件（见 :func:`members_of` 的三条边界）。
+        "members": members_of(repos),
         "transactions": _attach_fx(transactions, fx_by_tx),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],

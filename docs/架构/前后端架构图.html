@@ -168,8 +168,8 @@
     <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
-      <span class="chip">前端 111 个 JS 模块 · 零构建</span>
-      <span class="chip">后端 158 接口路径 · 230 操作</span>
+      <span class="chip">前端 112 个 JS 模块 · 零构建</span>
+      <span class="chip">后端 160 接口路径 · 232 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
       <span class="chip">两端都是单向分层依赖</span>
@@ -260,14 +260,14 @@
     <p class="lead">三块拼图：浏览器消费静态前端；前端只渲染与交互；后端提供 <code>/api/**</code> 接口并独占全部业务逻辑；数据库通过方言门面可切换。</p>
     <div class="sys">
       <div class="box">
-        <span class="tag" style="background:var(--fe-views)">前端 · 111 模块</span>
+        <span class="tag" style="background:var(--fe-views)">前端 · 112 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 18 项（4 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>13 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 收入分摊 / 存储 / 电子衣柜 / 资产管理）<strong>+ 分析报表 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 14 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">334</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 19 项（4 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>14 个一级菜单</strong>（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / 折旧 / 定期交易 / 待办提醒 / 收入分摊 / 存储 / 电子衣柜 / 资产管理 / 操作日志）<strong>+ 分析报表 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 15 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 9 个标签。入口 <code>app.js</code> 仅 <span class="num">334</span> 行。</p>
       </div>
       <div class="box">
-        <span class="tag" style="background:var(--routers)">后端 · 158 路径</span>
+        <span class="tag" style="background:var(--routers)">后端 · 160 路径</span>
         <h4>后端 API（FastAPI）</h4>
-        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">158</span> 个接口路径 / <span class="num">230</span> 个操作（口径：<strong>8 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">160</span> 个接口路径 / <span class="num">232</span> 个操作（口径：<strong>8 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--db)">存储 · 可切换</span>
@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 111 个模块，入口只剩 334 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 112 个模块，入口只剩 334 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -300,8 +300,8 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，337 项断言）
-└── js/  ← 111 个模块
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，341 项断言）
+└── js/  ← 112 个模块
     ├── app.js            入口：启动、顶栏交互（334 行）
     ├── actions.js        动作表：data-act → 处理函数（159 条）。入口只挂委托与合并，实体在下面 12 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 13 · plan 19 · recon 8 · todo 15
@@ -310,7 +310,7 @@
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，15 个）
     │   ├── api.js        ★ 唯一数据出入口
-    │   ├── store.js      ★ 运行期状态（38 个可变全局 + 8 个可变容器）
+    │   ├── store.js      ★ 运行期状态（40 个可变全局 + 9 个可变容器）
     │   ├── session.js      会话加载：取数 → 应用主题 → 重绘
     │   ├── catalog.js     视图目录（纯数据：菜单与标签）
     │   ├── router.js      hash 路由 + 视图路由表
@@ -319,7 +319,7 @@
     │   ├── pwa.js        Service Worker 注册
     │   └── dom / format / image / notify / modal / theme
     ├── ui/               跨视图复用的展示片段（4 个）
-    ├── views/            一个视图一个文件（55 个 = 顶层 20 个 .js
+    ├── views/            一个视图一个文件（56 个 = 顶层 21 个 .js
     │                     + investment/ 9 + ai_panel/ 4 + ai_panel/widgets/ 7
     │                     + settings/ 12 + income_share/ 3）
     └── forms/            弹窗表单（11 个）</pre>
@@ -384,7 +384,7 @@
         <thead><tr><th style="width:150px">注册表</th><th>它解决什么问题</th></tr></thead>
         <tbody>
           <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 159 条的表决定点它执行什么。最早是<strong>约 350 行的 if 判断链</strong>，后来是 723 行的单张大对象字面量 —— 改一个存储动作要翻 700 行、还得担心撞上别人的键。现在按域拆进 <code>actions/</code> 的 12 个分片：<strong>去对应域加一行</strong>，重名会由 <code>assertNoDup</code> 在启动时直接报出来。</td></tr>
-          <tr><td class="k">视图目录<br><code>VIEWS</code></td><td>侧栏菜单的<strong>纯数据声明</strong>，18 项。三个字段决定一个视图的命运：<code>hidden: true</code> 只参与页面标题/面包屑、不进菜单（对账、账户详情、版本历史、分析报表）；<code>bottom: true</code> 沉到侧栏底部独立一组（设置）；<code>module: '&lt;id&gt;'</code> 绑到可关停模块，关停后菜单不渲染。<strong>分析报表这一项例外</strong>——它的菜单项由 <code>registry.js</code> 读 <code>aiPanelPanels</code> <strong>动态生成</strong>（几个面板就几项），所以它在 <code>VIEWS</code> 里是 <code>hidden</code> 的。</td></tr>
+          <tr><td class="k">视图目录<br><code>VIEWS</code></td><td>侧栏菜单的<strong>纯数据声明</strong>，19 项。三个字段决定一个视图的命运：<code>hidden: true</code> 只参与页面标题/面包屑、不进菜单（对账、账户详情、版本历史、分析报表）；<code>bottom: true</code> 沉到侧栏底部独立一组（设置）；<code>module: '&lt;id&gt;'</code> 绑到可关停模块，关停后菜单不渲染。<strong>分析报表这一项例外</strong>——它的菜单项由 <code>registry.js</code> 读 <code>aiPanelPanels</code> <strong>动态生成</strong>（几个面板就几项），所以它在 <code>VIEWS</code> 里是 <code>hidden</code> 的。</td></tr>
           <tr><td class="k">视图路由表<br><code>VIEW_ROUTES</code></td><td>网址的<strong>编码和解码写在同一个对象里</strong>。以前它们分处两条独立的 if 链，是手写的对称逻辑——漏掉一侧的表现是「刷新后筛选条件静默丢失」：不报错、不白屏，就是悄悄不对，极难排查。现在物理上无法只改一边。</td></tr>
         </tbody>
       </table>
@@ -393,9 +393,9 @@
 
     <div class="card">
       <h3>状态管理：为什么必须写 <code>setXxx()</code></h3>
-      <p style="margin:0 0 8px;font-size:13.5px"><span class="num">38</span> 个可变全局 + <span class="num">8</span> 个可变容器（<code>TX_SEL</code> / <code>TRASH_SEL</code> / <code>RECON_SEL</code> 三个 <code>Set</code>，加 <code>PAGE_IDS</code> 与 <code>INVEST_KIND_FILTER</code> / <code>TX_FILTER</code> 两个筛选对象，加流水页折叠用的 <code>ASSET_MONTH_OPEN</code> 与 <code>ASSET_TX_SEARCH</code>）全部收在 <code>core/store.js</code>，配套 <span class="num">36</span> 个 setter。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
+      <p style="margin:0 0 8px;font-size:13.5px"><span class="num">40</span> 个可变全局 + <span class="num">9</span> 个可变容器（<code>TX_SEL</code> / <code>TRASH_SEL</code> / <code>RECON_SEL</code> 三个 <code>Set</code>，加 <code>PAGE_IDS</code> 与 <code>INVEST_KIND_FILTER</code> / <code>TX_FILTER</code> 两个筛选对象，加流水页折叠用的 <code>ASSET_MONTH_OPEN</code> 与 <code>ASSET_TX_SEARCH</code>，加操作日志的 <code>AUDIT_FILTER</code>）全部收在 <code>core/store.js</code>，配套 <span class="num">38</span> 个 setter。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
       <div class="plain"><b class="lab">原因</b>ESM（浏览器原生模块）的 <code>import</code> 绑定是<strong>只读</strong>的——别的模块拿到的是一扇只能看不能改的窗户。这不是我们定的规矩，是<strong>语言本身强制的</strong>。所以新增状态时，变量和 setter 必须成对出现。</div>
-      <div class="plain tip"><b class="lab">例外</b>有 3 个筛选对象<strong>刻意不给 setter</strong>：<code>JR_FILTER</code> / <code>FX_FILTER</code> / <code>TX_FILTER</code>。它们走<strong>就地改属性</strong>（<code>TX_FILTER.period = …</code>）而不是整体重新赋值——因为重设会连带清掉分页、重绘成本高，而筛选条件本来就是「往同一个对象上打补丁」。<strong>唯一要求：调用方记得 <code>requestRender()</code></strong>。</div>
+      <div class="plain tip"><b class="lab">例外</b>有 4 个筛选对象<strong>刻意不给 setter</strong>：<code>JR_FILTER</code> / <code>FX_FILTER</code> / <code>TX_FILTER</code> / <code>AUDIT_FILTER</code>。它们走<strong>就地改属性</strong>（<code>TX_FILTER.period = …</code>）而不是整体重新赋值——因为重设会连带清掉分页、重绘成本高，而筛选条件本来就是「往同一个对象上打补丁」。<strong>唯一要求：调用方记得 <code>requestRender()</code></strong>。</div>
       <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">⚠️ 踩过的坑：赋值<strong>不能</strong>写成 <code>if (x) FOO = 1;</code> 这种行内形式。批量替换会漏掉它，而 ESM 只在<strong>运行到那一行</strong>时才报错，静态检查抓不到——曾经有 4 处这样的漏网，全靠补了真实点击的测试才揪出来。</p>
     </div>
 
@@ -424,7 +424,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：14 个菜单项、9 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">337</span> 项断言。菜单计数与默认顺序断言已对齐当前 14 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 159 个动作光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：15 个菜单项、9 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">341</span> 项断言。菜单计数与默认顺序断言已对齐当前 15 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> + <code>audit</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 159 个动作光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -727,7 +727,7 @@
         <h4><span class="ic" style="background:var(--db)"></span>多币种复式记账</h4>
         <p>每笔交易派生借贷分录，账户余额由分录反推。</p>
         <ul>
-          <li>共 33 张业务表（+6 张关联表 = 39），主键统一 <code>new_id(prefix)</code></li>
+          <li>共 34 张业务表（+7 张关联表 = 41），主键统一 <code>new_id(prefix)</code></li>
           <li>系统科目<b>只剩 3 个</b>：<code>gl_fx</code> / <code>gl_equity</code> / <code>gl_closing</code>，不计入净资产（<code>gl_income</code> / <code>gl_expense</code> 已退役——收支两棵树自己就是汇总科目）</li>
           <li><code>build_journal</code>（纯函数）→ <code>rebuild_journal</code>（全量重建）挂在所有写操作之后</li>
           <li>期初入账：非零真实账户 <code>source_type="initial"</code>，对方科目是 <code>gl_equity</code></li>
@@ -895,7 +895,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 111 个模块的前提。实测口径：后端冒烟 <strong>1237 项 / 失败 0</strong>，前端 e2e <strong>337 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 112 个模块的前提。实测口径：后端冒烟 <strong>1237 项 / 失败 0</strong>，前端 e2e <strong>341 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 
@@ -926,7 +926,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-14 实测：后端 <strong>158 路径 / 230 操作</strong>（8 个可关停模块全开），前端 <strong>111 个 JS 模块</strong> / 入口 334 行 / 动作表 159 条，功能模块 10 个（8 个可关停），数据表 33 张业务 + 6 张关联 = 39 张，多账本隔离已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-15 实测：后端 <strong>160 路径 / 232 操作</strong>（8 个可关停模块全开），前端 <strong>112 个 JS 模块</strong> / 入口 334 行 / 动作表 159 条，功能模块 10 个（8 个可关停），数据表 34 张业务 + 7 张关联 = 41 张，多账本隔离已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

@@ -32,11 +32,13 @@ from .db.migrations import MigrationError, upgrade_to_head
 from .repositories.base import RepositoryError
 from .services import attachments as attachments_service
 from .services import attachment_cache
+from .services.audit import AuditMiddleware
 from .routers import (
     accounts,
     ai_panel,
     assets,
     attachments,
+    audit,
     auth,
     database,
     depreciation,
@@ -238,6 +240,18 @@ app = FastAPI(
 #      压不压缩的判据是 Accept-Encoding 与自己的 content-type 门槛（min_size=500），
 #      图片/已压缩的字体不在列表里，所以不会二次压缩。
 app.add_middleware(SessionCommitMiddleware)
+# ✳️ 操作日志（`services/audit.py::AuditMiddleware`）：**位置是判据，不是风格**。
+#    `add_middleware` 是「后加的更靠外」，最终从外到内是
+#        StaticCache → GZip → CORS → **Audit** → SessionCommit → 路由
+#    于是它同时满足两条硬约束：
+#      ① 在 SessionCommit **之外** ⇒ 它的 send_wrapper 跑在业务会话**提交/回滚
+#         之后**，拿得到最终 status。「被回滚掉的写请求不许记成已改数据」这条
+#         全靠它 —— 挪到 SessionCommit 之内会**静默**记下一批「改了但库里没有」
+#         的记录，排查时会照着不存在的事实去查。
+#      ② 在 CORS / GZip **之内** ⇒ 不改写那两者既有行为（GZip 仍是最外层，
+#         它必须在别的中间件产出响应之后才压缩，见上面 ② 那条注释）。
+#    因此这三行的**相对顺序不能动**：Audit 要写在 SessionCommit 之后、CORS 之前。
+app.add_middleware(AuditMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -338,7 +352,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 for router_module in (meta, state, accounts, transactions,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth, users, attachments, ledgers):
+                      positions, auth, users, attachments, ledgers, audit):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）。开关落在 ``config.yaml`` 的 ``modules`` 段，

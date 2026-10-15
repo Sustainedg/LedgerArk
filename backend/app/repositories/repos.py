@@ -30,6 +30,7 @@ from ..db.models import (
     Ledger,
     LedgerMember,
     Notification,
+    OperationLog,
     Party,
     PeriodClosing,
     Reconciliation,
@@ -1215,6 +1216,164 @@ class LedgerMemberRepository(BaseRepository):
     ledger_scoped = False
 
 
+class OperationLogRepository(BaseRepository):
+    """操作日志仓储（审计）。
+
+    🚨 **本类是全项目唯一一个「查询钩子不直接复用 ``scope()``」的仓储**，
+    所以先把理由摆在这里，免得后来人以为是漏写：
+
+    接口支持三种观察范围（``services/audit.py::SCOPES``）。🚨 **日志页只用缺省的
+    ``ledger``** —— 那一页只认当前账本，``mine`` / ``all`` 是留给 ``?scope=``
+    直连排查的**接口能力**（2026-10-15 收敛，见 `docs/核心/操作日志.md` §六）：
+
+    ==========  ==========================================  ==============================
+    范围        过滤                                        对应用户的真实意图
+    ==========  ==========================================  ==============================
+    ``mine``    只看自己（``user_id``，**不管账本**）        「我干过什么」（跨账本）
+    ``ledger``  看本账本全部成员（``ledger_id``）            「这本账上发生过什么」（**缺省**）
+    ``all``     跨账本（仅管理员）                           「这台机器上发生过什么」
+    ==========  ==========================================  ==============================
+
+    ``scope()`` 的优先级是 ``ledger_id > user_id``（见 ``base.py``），**一条查询
+    只能落在一个维度上**，而且它总是优先按账本 —— 于是：
+      * ``mine`` 想看「我自己在**所有**账本里的操作」时会被强行收窄到当前账本；
+      * ``all`` 会被强行收窄到当前账本（管理员根本看不到跨账本）。
+
+    所以 :meth:`query` 自己组装条件（缺省的 ``ledger`` 恰好就等于 ``scope()`` 的行为，
+    但三档必须共用同一份实现 —— 拆开写，就一定会有一天只改了其中一份）。
+    **安全性没有被让掉**：``viewer_user_id`` /
+    ``viewer_ledger_id`` 由路由层从**令牌**取，不来自查询串
+    （``routers/audit.py`` 里没有任何一个「账本 id」参数）；``all`` 那道闸
+    在服务层用 ``is_admin`` 判，不是靠这里自觉。
+
+    另：本类**不覆写 ``get()``**。基类 ``get()`` 走 ``session.get()`` 不叠加
+    ``scope()``，对日志的后果只是「用 id 直查能读到别的账本的日志」——
+    但本仓储**没有任何调用方**按 id 直查（路由只有列表与概览两个只读端点），
+    与其覆写一个永不执行的分支，不如在这里写明「出现第三个端点时要重新评估」。
+    """
+
+    model = OperationLog
+    #: 作用域标记保持 True：基类的 list() / count() / create() 若被误用，
+    #: 仍会按「账本优先、回退用户」过滤，而不是静默返回全库日志。
+    user_scoped = True
+    ledger_scoped = True
+    default_order = "-created_at"
+
+    def query(
+        self,
+        *,
+        viewer_user_id: str | None,
+        viewer_ledger_id: str | None,
+        scope: str = "ledger",
+        user_id: str | None = None,
+        actions: Sequence[str] | None = None,
+        target_types: Sequence[str] | None = None,
+        target_id: str | None = None,
+        date_from: dt.date | None = None,
+        date_to: dt.date | None = None,
+        keyword: str | None = None,
+        page: int = 0,
+        size: int = 50,
+    ) -> tuple[list[OperationLog], int]:
+        """分页取日志，返回 ``(本页行, 命中总数)``。"""
+
+        def base_conditions() -> list[Any]:
+            conds: list[Any] = []
+            if scope == "mine":
+                # 「我干过什么」——只看人，不看账本。viewer_user_id 为空（无令牌）
+                # 时给一个恒假条件，绝不退化成「不过滤」。
+                conds.append(OperationLog.user_id == viewer_user_id if viewer_user_id
+                             else false())
+            elif scope == "all":
+                pass                      # 跨账本：由路由层用 is_admin 把关
+            else:                         # ledger（缺省）
+                conds.append(OperationLog.ledger_id == viewer_ledger_id
+                             if viewer_ledger_id else false())
+            return conds
+
+        conds = base_conditions()
+        # 「按人筛」是**叠加**在范围之上的，不是替代它：
+        # 在 all 范围里选某个人 = 「他在这台机器上做过什么」。
+        if user_id:
+            conds.append(OperationLog.user_id == user_id)
+        if actions:
+            conds.append(OperationLog.action.in_(list(actions)))
+        if target_types:
+            conds.append(OperationLog.target_type.in_(list(target_types)))
+        if target_id:
+            conds.append(OperationLog.target_id == target_id)
+        if date_from:
+            conds.append(OperationLog.created_at >= dt.datetime.combine(date_from, dt.time.min))
+        if date_to:
+            # 含当天：上界取次日 0 点（而不是 23:59:59，免得漏掉那一秒里的记录）
+            conds.append(OperationLog.created_at < dt.datetime.combine(date_to, dt.time.min)
+                         + dt.timedelta(days=1))
+        if keyword:
+            like = f"%{_escape_like(keyword)}%"
+            conds.append(or_(OperationLog.summary.like(like, escape="\\"),
+                             OperationLog.path.like(like, escape="\\"),
+                             OperationLog.target_id.like(like, escape="\\")))
+
+        total = int(self.session.execute(
+            select(func.count()).select_from(OperationLog).where(*conds)
+        ).scalar_one() or 0)
+        if total == 0:
+            return [], 0
+        rows = list(self.session.execute(
+            select(OperationLog).where(*conds)
+            .order_by(OperationLog.created_at.desc(), OperationLog.id.desc())
+            .offset(max(0, page) * size).limit(size)
+        ).scalars())
+        return rows, total
+
+    def group_counts(
+        self,
+        column: Any,
+        *,
+        viewer_user_id: str | None,
+        viewer_ledger_id: str | None,
+        scope: str = "ledger",
+        limit: int = 50,
+    ) -> list[tuple[Any, int]]:
+        """按某一列分组计数（操作人 / 动作 / 资源类型三个下拉共用这一份实现）。
+
+        抽成一个方法而不是写三份几乎一样的 `_stats()`：三份里的范围条件
+        （``mine`` / ``ledger`` / ``all``）必须**逐字一致**，抄三遍就一定会
+        有一天只改了其中一份 —— 那种不一致的表现是「筛选下拉里少了一项」，
+        不报错、不白屏，最难发现。
+        """
+        conds: list[Any] = []
+        if scope == "mine":
+            conds.append(OperationLog.user_id == viewer_user_id if viewer_user_id else false())
+        elif scope == "all":
+            pass
+        else:
+            conds.append(OperationLog.ledger_id == viewer_ledger_id
+                         if viewer_ledger_id else false())
+        rows = self.session.execute(
+            select(column, func.count()).where(*conds)
+            .group_by(column).order_by(func.count().desc()).limit(limit)
+        ).all()
+        return [(r[0], int(r[1])) for r in rows]
+
+    def count_in_scope(self, *, viewer_user_id: str | None, viewer_ledger_id: str | None,
+                       scope: str, since: dt.datetime | None = None) -> int:
+        """范围内总条数（``since`` 非空时只数该时刻之后的 —— 「今日」那一格用它）。"""
+        conds: list[Any] = []
+        if scope == "mine":
+            conds.append(OperationLog.user_id == viewer_user_id if viewer_user_id else false())
+        elif scope == "all":
+            pass
+        else:
+            conds.append(OperationLog.ledger_id == viewer_ledger_id
+                         if viewer_ledger_id else false())
+        if since is not None:
+            conds.append(OperationLog.created_at >= since)
+        return int(self.session.execute(
+            select(func.count()).select_from(OperationLog).where(*conds)
+        ).scalar_one() or 0)
+
+
 # ------------------------------------------------------------------
 # 电子衣柜（wardrobe 模块）
 # ------------------------------------------------------------------
@@ -1867,6 +2026,7 @@ class Repositories:
         self.asset_link_rules = AssetLinkRuleRepository(session, database, user_id, ledger_id)
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
+        self.operation_logs = OperationLogRepository(session, database, user_id, ledger_id)
 
     @property
     def scope_token(self) -> str | None:
@@ -1913,4 +2073,5 @@ __all__ = [
     "AssetLinkRuleRepository",
     "LedgerRepository",
     "LedgerMemberRepository",
+    "OperationLogRepository",
 ]

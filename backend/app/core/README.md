@@ -136,8 +136,9 @@
 | `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
 
 > ⚠️ `parse_date` 之前在 `routers/transactions.py`、`routers/journal.py`、
-> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**11 处调用**：
-> `transactions` 4 / `journal` 3 / `settings_stats` 4）。
+> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**13 处调用**：
+> `transactions` 4 / `journal` 3 / `settings_stats` 4 / **`audit` 2**（`dateFrom` / `dateTo`
+> 两个筛选参数的解析））。
 > 复核走 `tests/check_doc_counts.py`（它显式排除 `def` 与 import 行，且按
 > `line.count("parse_date(")` 数同一行里的多次调用）；
 > **裸 `grep -rc "parse_date("` 会数到 10** —— 它数的是**行**而非调用点，

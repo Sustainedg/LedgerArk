@@ -26,7 +26,7 @@
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
 | `migrations.py` | `upgrade_to_head()`、`current_revision(engine)`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章）。`current_revision()` 读当前库记录的版本号、**没有版本表返回 `None`** —— 判「是不是老库、要不要盖章」的第一步 |
-| `models.py` | **33 张业务表** + 6 张关联表（合计 `Base.metadata` 39 张） | ORM 模型 |
+| `models.py` | **34 张业务表** + 7 张关联表（合计 `Base.metadata` 41 张）。🚨 两把尺子都钉在 `check_doc_counts.py` 上：业务表 = `^    __tablename__` 的命中数（34，含**没有外键**的 `operation_logs`），关联表 = 模块级 `Table(...)` 的调用数（7，**它们不写 `__tablename__`** ⇒ 不会被算进业务表） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`base36(value)`、`NAMING_CONVENTION` | 声明基类与公共列。`new_id()` 内部把毫秒时间戳编成 **base36 取末三位**当可读前缀（`_B36` = 0-9a-z），让 id 自带时间信息 —— `base36` 只服务于这一处 |
 | `__init__.py` | — | 层说明 |
 
@@ -73,6 +73,7 @@
 | `asset_albums` | `AssetAlbum` | 资产下的**自定义附件类型**（合同 / 发票 / 保单…，每件资产各建一套，故同名只在**同一资产内**冲突）：`asset_id`、`name`、`icon`、`sort`。⚠️ `asset_id` **不建外键**（资产是软删的，建约束会在删资产时撞 FK） |
 | `asset_tx_links` | `AssetTxLink` | 资产 ↔ 流水的**手动关联**：`asset_id` + `tx_id` + `note` + `excluded`，**只有两个 id，不存任何流水字段**（金额实时读，改流水关联不会过期）。🚨 这是模块**唯一**读 `transactions` 的地方（**只读**，从不写账本表）；`uq_asset_tx_links(user_id, asset_id, tx_id)` 保证不重复关联。`excluded=True` 是**墓碑行**（用户手动解除过），规则应用时见到它就跳过 —— 见 `asset_link_rules` |
 | `asset_link_rules` | `AssetLinkRule` | **流水关联规则**：`asset_id` + `tag_ids`（JSON 数组，须**全部包含**）+ `category` + `keyword` + `enabled`。条件命中的流水会**自动关联**到这件资产。**只增不减**（靠 `asset_tx_links.excluded` 记住用户解除过哪些）；至少要有一个条件，否则会把全部流水关联进来（服务层 400） |
+| `operation_logs` | `OperationLog` | **操作日志（审计）**：谁在什么时候动了哪一条数据。由 `services/audit.py::AuditMiddleware` 在每次**成功的写请求**之后自动落一条（读请求、4xx/5xx 不留痕 —— 回滚掉的请求记账等于**假证据**）。13 列：`user_id` / `ledger_id`（**都是软引用，刻意不建外键**）、`action`（12 种动作）、`target_type`（35 种资源）、`target_id`、`summary`（中文摘要）、`method` / `path` / `status`（原样记下 HTTP 三要素）、`ip`、`affected`、`created_at`。🚨 **两个「刻意不」**：① **不建外键** —— `routers/ledgers.py::_ledger_scoped_tables()` 从 `Base.metadata` 动态推「账本数据表」，挂 `ledgers` 外键会让**那条记录「账本被删」的日志随账本一起被级联删掉**；挂 `users` 外键同理会在删用户时抹掉审计痕迹。② **不吃 `TimestampMixin`** —— 日志行**不可变**，`updated_at` 在这里只会制造「这条日志被改过吗」的假问题。三条索引（`(ledger_id, created_at)` / `(user_id, created_at)` / `(target_type, target_id)`）分别服务「本账本按时间翻页（**日志页用的就是它**）」「跨账本按人查」「追一条记录的历史」。表结构见迁移 `0019_operation_logs`；设计与取舍见 [操作日志.md](../../../docs/核心/操作日志.md) |
 | `transaction_tags` / `party_tags` / `installment_tags` / `recurring_tags` / `wardrobe_item_seasons` / `wardrobe_outfit_accessories` / `wardrobe_outfit_seasons` | `Table` | 多值关系关联表（**不使用 JSON 数组**）。`recurring_tags` 随定期交易模块一同落地，由 `RecurringPlanRepository`（继承 `TaggedRepository`）维护；`wardrobe_item_seasons` 是衣物 ↔ 季节（`spring` / `summer` / `autumn` / `winter`，**固定四值枚举非外键**，取代旧的 `wardrobe_item_tags` + `wardrobe_tags` 两张表 —— 2026-10-10 相册化重构，旧表已随迁移 0014 删除）；`wardrobe_outfit_accessories` 是搭配 ↔ 配饰（0~N，`sort` 记挂入顺序，迁移 0015）。⚠️ **资产管理不走关联表** —— `asset_items.category_id` 是单值外键（一件资产只属于一个分类） |
 
 ---

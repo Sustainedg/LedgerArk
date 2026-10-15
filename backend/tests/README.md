@@ -2,21 +2,22 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录七个脚本，职责不同：
+本目录八个脚本，职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
-| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1085 项接口断言 |
+| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1237 项接口断言 |
 | `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存回归（**P0 + P1**）。§1–§4（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。§5（P1 · 2026-10-13）：磁盘读缓存 —— 首访回源落盘、二访命中不再回源、`.part` 半成品原子换名与清理、去重共享 `file_key` 的删除传播（**无存活引用才扫副本**）、上传预热、`local` 引擎不参与。共 **70 项** |
 | `multi_ledger_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 多账本骨架回归（2026-10-14）：`POST /api/ledgers` 建出来的**第二本**账本必须**立刻**自带五个根科目 + 系统科目 + 分类树（不是等重启后由骨架回填补上）；两本账本科目 id 不相交、作用域后缀互不出现；新增收支分类可见且父指针落在**本账本**的根；不传 `parentId` 也不落到别的账本；拿别的账本的科目当 `parentId` ⇒ 400；骨架回填补丁幂等。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **21 项** |
 | `plans_schedule_test.py` | **pytest 风格**，也可 `python tests/plans_schedule_test.py` 直接跑（自带 `__main__`） | 排期算法回归：等额本息「月供取整偏差」与四种还款方式的不变量。纯 `domain/` 计算，**不碰库、不起服务** |
+| `audit_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 操作日志（审计）回归（2026-10-15）：**三道闸**（读请求 / `/api/auth/login` / `/api/audit` 自己都不记）、**动作判据优先看路径**（`batch-purge` 记 `purge` 而非 `create`、`reset-demo` 记 `clear`）、**只记 `status < 400`**（回滚掉的写请求不落库 —— 记它等于假证据）、`action`/`target_type`/`target_id`/`method`/`path`/`status` 逐字正确且中文名由后端给、**三种范围互不串味**（非管理员的 `all` 静默降级成 `ledger`，不是 403）、两个「刻意不」（不建外键 / 不吃 `TimestampMixin`）；另钉住「记账人」链路（`transaction_out()` 下发 `userId` + `/api/state.members` 能把它翻成名字）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **109 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 5 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
+> 真测试必须叫 `*_test.py`（本目录 6 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
 > 因为它不是测试）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
 > 📌 **2026-10-08 删除了 `upload_chunked_test.py`**（62 条断言）—— 它整份都在钉
@@ -39,7 +40,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 158/230，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 160/232，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -47,7 +48,7 @@ python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应�
 
 ### 🚨 接口面除总数外，还必须**按前缀**钉一层
 
-`PREFIX_EXPECT` 把 11 个可关停模块 / 大前缀的「N 条路径 / M 个操作」逐个钉住，
+`PREFIX_EXPECT` 把 12 个前缀（9 个可关停模块 + `ledgers` / `attachments` / `audit` 等核心前缀）的「N 条路径 / M 个操作」逐个钉住，
 **而且对着两个方向钉**：代码实测值（`app.openapi()`）与文档声明值（正则抠 `routers/README.md`）。
 
 为什么不能只看总数：2026-10-13 审计时本脚本 **341 项全绿**，而 `routers/README.md` 的
@@ -147,8 +148,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 | 启动方式 | 断言数 | 为什么 |
 | --- | --- | --- |
-| 默认：自起临时实例（临时**配置文件**） | **1085** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
-| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **1069** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
+| 默认：自起临时实例（临时**配置文件**） | **1237** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
+| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **1221** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
 
 差 16 不是巧合：跳的是同一段。**以自己实际跑出来的数字为准。**
 
@@ -283,8 +284,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | 脚本 | 风格 | 跑法 |
 | --- | --- | --- |
 | `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带 `main()` 与通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架 |
-| `attachment_cache_test.py` / `multi_ledger_test.py` | 独立脚本（自带 `main()` 与通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` 用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录 |
-| `multi_ledger_test.py` / `plans_schedule_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q` |
+| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` | 独立脚本（自带 `main()` 与通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录 |
+| `multi_ledger_test.py` / `plans_schedule_test.py` / `audit_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q` |
 | `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
 
 > 🚨 **别用 `pytest tests/` 整目录跑。** `smoke_test.py` 在**导入时**就调 `_bootstrap()`

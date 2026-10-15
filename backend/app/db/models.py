@@ -1766,3 +1766,79 @@ class AssetAlbum(TimestampMixin, Base):
     icon: Mapped[str] = mapped_column(String(8), nullable=False, default="📁")
     #: 排序权重（小的在前）
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+# ------------------------------------------------------------------
+# 操作日志（审计）
+# ------------------------------------------------------------------
+class OperationLog(Base):
+    """操作日志：**谁**在**哪本账本**上、对**什么**做了**什么**。
+
+    由来（这是本表存在的唯一理由）
+    ------------------------------
+    ``transactions.user_id`` 从多账本改造起就是「审计字段」（见
+    ``docs/核心/多账本与企业级用户体系设计.md`` §6.1：*记录"谁记的这笔账"，
+    被分享账本里能区分不同成员的操作*），但它**只在流水上有、且只有创建人**：
+    改一笔、删一笔、改一个科目、换一次设置，全都不留痕 ——
+    唯一的时间证据是 ``updated_at`` 里那个时间戳，而它答不出「是谁」。
+    本表把「动过账本数据的每一次写操作」统一留痕，补的正是这块。
+
+    记录方式与范围
+    --------------
+    写入**不由业务代码调用**，而是由 ``services/audit.py::AuditMiddleware`` 在
+    **响应体发出之前、业务会话提交之后**统一落库（判据见那个模块的文档）。
+    这样做的取舍写在 ``docs/核心/操作日志.md``：不侵入任何一个路由，
+    因此也不会有「新加的写接口忘了埋点」这种静默漏记。
+
+    🚨 **两列都刻意不建数据库外键**（与 ``AssetItem.category_id`` /
+    ``AssetAlbum.asset_id`` 同一条惯例，理由不同）：
+    日志是**审计证据**，它必须比被它记录的东西活得更久。
+      * ``ledger_id`` 建 FK ⇒ ``routers/ledgers.py::_ledger_scoped_tables()``
+        会把它现推成「账本数据表」，删账本时连同日志一起删掉
+        （那份清单是 ``Base.metadata`` 的投影，不写死表名）；
+      * ``user_id`` 建 FK ⇒ 删用户时日志会被级联清掉。
+    两者都会让「谁删掉了这本账本」这句最该留下的话正好消失。
+    代价是这两列可能指向一个已经不存在的账本 / 用户 —— 展示层按
+    「查不到就显示原始 id」降级，那是**如实呈现**，不是缺陷。
+    """
+
+    __tablename__ = "operation_logs"
+
+    id: Mapped[str] = StrId("op_")
+    #: 操作人（``users.id`` 的快照）。无令牌的写请求（如注册）为 NULL。
+    user_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    #: 操作**发生时**该用户的激活账本（``User.default_ledger_id`` 的快照，
+    #: 不是回查 —— 用户后来换了账本不该改写历史记录）。
+    ledger_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    #: 动作动词，取值域见 ``domain.audit.ACTIONS``（create / update / delete /
+    #: restore / purge / clear / import / export / execute / skip / archive / other）
+    action: Mapped[str] = mapped_column(String(16), nullable=False, default="other", index=True)
+    #: 资源类型，取值域见 ``domain.audit.TARGET_TYPES``（transaction / account / ledger …）
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False, default="other", index=True)
+    #: 目标主键（路径里那段 id）。批量操作 / 集合级操作（导入、清空、结账）为 NULL。
+    target_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: 人话摘要（「删除流水 · 午餐」这类）。**由后端生成并落库**，前端不拼 ——
+    #: 与 ``Transaction.note`` 同一条理由：摘要的措辞会随版本演进，
+    #: 落库才能保证「今天看到的日志」与「三个月前那一条」口径一致。
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    method: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    #: 请求路径（不含查询串）。**只留路径不留参数** —— 查询串里可能有筛选条件，
+    #: 对「谁改了什么」没有价值，却是最容易顺手夹带用户数据的地方。
+    path: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    #: HTTP 响应码。**只记成功（<400）** —— 失败的写请求在业务侧已整笔回滚，
+    #: 记进来会与「他到底改没改成」混淆（见 ``services/audit.py`` 的范围说明）。
+    status: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 批量操作影响的条数（单条 / 未知为 0）。目前留 0，供后续按响应体回填。
+    affected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: 发生时间。日志行**不可变**，所以不挂 ``TimestampMixin``（那个会带一个
+    #: 永远等于 created_at 的 updated_at，反而让人以为日志能被改）。
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, nullable=False, default=dt.datetime.now, index=True
+    )
+
+    __table_args__ = (
+        Index("ix_operation_logs_ledger_created", "ledger_id", "created_at"),
+        Index("ix_operation_logs_user_created", "user_id", "created_at"),
+        Index("ix_operation_logs_target", "target_type", "target_id"),
+    )

@@ -561,6 +561,24 @@ export const API = (() => {
     deleteReconciliation: (id) => del(`/api/reconciliations/${id}`),
     adjustReconciliation: (id) => post(`/api/reconciliations/${id}/adjust`),
 
+    /* ---------- 操作日志（审计） ----------
+     * 两个端点都是**只读**：日志由后端中间件在每次**成功的写请求**之后落一条
+     * （`backend/app/services/audit.py::AuditMiddleware`），应用层没有写入入口 ——
+     * 「手工补一条日志」等于允许伪造审计记录。
+     *
+     * 🚨 **页面不传 `scope`**：那一页只认当前账本，而后端的缺省值（`ledger`）
+     * 正好就是它 ⇒ 不传 = 当前账本。账本与用户一律由服务端从**令牌**取，
+     * 前端**不传任何 id**。
+     *
+     * 接口本身仍保留三档观察范围（供 `?scope=` 直连排查，**不是页面特性**）：
+     *      mine   —— 我干过什么（只看人，跨账本）
+     *      ledger —— 本账本上发生过什么（**缺省**，页面用的就是它）
+     *      all    —— 这台机器上发生过什么（仅管理员）
+     * 非管理员要 `all` 会被服务端**静默降级**成 `ledger`（不是 403），
+     * 所以返回体里的 `scope` 才是**实际生效**的那一档。 */
+    auditLogs: (params) => get('/api/audit/logs', params),
+    auditOverview: (params) => get('/api/audit/overview', params),
+
     /* ---------- 设置 ---------- */
     settings: () => get('/api/settings'),
     updateSettings: (body) => patch('/api/settings', body),
