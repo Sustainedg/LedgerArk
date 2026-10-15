@@ -115,16 +115,33 @@ done/cancelled ──reopen──> open     ← 仅 source=manual 允许
 | job | 时间 | 做什么 |
 | --- | --- | --- |
 | `todo_scan_rules` | 每天 **01:30** | 扫所有 enabled 规则 → 派生任务 + 发通知 |
+| `todo_check_due` | **每 5 分钟**（`IntervalTrigger`） | 手动任务到期 → 发站内信（幂等靠 `Todo.reminded_at`，不是「通知表里有没有同标题」） |
 | `todo_cleanup_notifications` | 每天 **03:00** | **物理删除** 90 天前已读的通知（`NOTIFICATION_RETENTION_DAYS`） |
-| `todo_check_due` | 每天 **08:00** | 手动任务到期 → 发通知（按 `todo_id + title` 去重，不重复发） |
+
+> `todo_check_due` 曾经是 `CronTrigger(hour=8)`。对**常驻服务**没问题，但这是个本地应用：
+> 后端不开机的日子 job 根本不跑，等第二天开机补扫时任务早就过期 —— 实测 2026-10-07
+> 「到期了但一条提醒都没有」。所以改成分钟级轮询（每 5 分钟一次极轻的 SELECT，
+> 漏提醒的代价是提醒功能形同虚设），另外接口侧还有一道**读时兜底**
+> （`notify.sweep_due()`，用户看铃铛时补扫）。
 
 - **模块关停**：三个 job 的函数体**第一件事**就是 `settings.module_enabled("todo")`，
   为假直接 return（不报错、不派生任务），但**线程不停** —— 重新启用后立即恢复
   （与 `modules/recurring` 同一套模式）
-- **独立事务**：调度器不共享请求级会话，每个 job 自己开 `db.transaction()` 上下文、独立提交
+- **独立事务**：调度器不共享请求级会话，每个 job 自己开 `db.transaction()` 上下文
+- 🚨 **每条任务 / 每条规则都要投回账本作用域**：job 里的 `Repositories` 不带作用域
+  （规则与任务要**跨账本**扫），但派生出来的任务与站内信必须落在**它自己所属的账本 +
+  收件人名下** —— 否则 `ledger_id = NULL`，而 `GET /api/todo/notifications` 是按账本
+  过滤的，用户**永远收不到这条提醒，且不报错**。所以两处都写
+  `repos.for_ledger(rule.ledger_id, user_id=rule.user_id)`（`check_due_tasks` /
+  `scan_rules`）。同一条纪律的完整说明见
+  [recurring/README.md 的同名小节](../recurring/README.md)，回归钉在
+  `backend/tests/scheduler_test.py` §4/§5。
 
-> ⚠️ `_check_due()` 的去重是**全量扫 `notifications` 列表**后在内存里比
-> `todo_id + title`。通知量小的时候没问题；真要放量得改成仓储层按两列过滤。
+> ⚠️ **别把幂等判据改回「通知表里有没有同标题记录」**（2026-10-07 修复前的实现）：
+> 那种判据在用户改标题后会重复提醒，两个同名任务又会被误判成已提醒而漏发。
+> 唯一判据是 `Todo.reminded_at`（写死在 `services/notify.py::check_due_tasks`）。
+> 两条通道都关着时**也要打标记** —— 否则「关提醒期间到期的任务」会在重新打开开关时
+> 被补发一堆过期提醒（时间点已过，语义失真）。
 
 ---
 

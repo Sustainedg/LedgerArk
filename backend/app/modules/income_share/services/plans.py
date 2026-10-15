@@ -269,13 +269,27 @@ def execute_due(
 
     单个计划失败**不中断**整批 —— 一个合同的科目被删了，不该让其他合同
     这个月都不摊销。
+
+    🚨 **每个计划都要投回它自己所属的账本**：调用方是跨账本的调度器
+    （``Repositories(session)`` 不带作用域），拿它直接执行的话写出的摊销流水
+    ``ledger_id`` 为空 —— ``scope()``（``ledger_id == 当前账本``）永远筛不到，
+    用户看不见这笔已确认的收入，而 ``rebuild_journal`` 还会退化成「全库重算」。
+    读那几步（``plan_txs`` / 排期）同样要按账本读，否则会拿别的账本的流水
+    算「已执行期号」。用户手点「立即执行」时调用方本来就绑着账本，
+    ``for_ledger`` 结果与原来逐字一致。
+
+    🚨 **每个计划还要套一个保存点**：下面那个 ``except`` 是**吞掉异常继续跑**
+    的，而整批共用一个事务。不套保存点的话，失败前已经 flush 的流水会被后面
+    那次 commit 一起提交 —— **流水落了库、凭证却没重建**，账面从此不平，
+    而且没有任何提示。保存点让「一个计划 = 一个原子单元」。
     """
     today = ref or dt.date.today()
     executed = 0
     failures: list[str] = []
 
     for plan in repos.income_shares.active_plans():
-        txs = plan_txs(repos, plan.id)
+        target = repos.for_ledger(plan.ledger_id)
+        txs = plan_txs(target, plan.id)
         done = executed_indexes(txs)
         due = [
             r for r in schedule_of(plan)
@@ -284,7 +298,8 @@ def execute_due(
         if not due:
             continue
         try:
-            execute_period(repos, plan.id)
+            with repos.session.begin_nested():
+                execute_period(target, plan.id)
             executed += 1
         except RepositoryError as exc:
             failures.append(f"{plan.name}：{exc.message}")

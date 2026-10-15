@@ -20,7 +20,7 @@
 **不做**
 - ❌ **不实现流水写入** —— 调度器到点后调核心层 `services/ledger.py` 生成流水
 - ❌ **不读 `modules/installment`** —— 定期与分期是两套模型（`recurring_plans` vs `installments`），零 import 边
-- ❌ **不自己管事务** —— 调度器每期独立提交，失败不影响下一期
+- ❌ **不自己管事务** —— 调度器每期独立提交（准确说：**整批一个事务 + 每个计划一个保存点**，见下），失败不影响下一期
 
 ## 文件
 
@@ -59,8 +59,42 @@
 - 🚨 **别在 `start_scheduler()` 里按模块开关挑 job** —— 那会让「关停 → 启用」必须重启后端，
   破坏设置页「模块管理」热切换的承诺。判据是 job 内部，线程是全局的。
 
-> ⚠️ 调度器在**独立线程**里跑，不共享请求级会话。每期执行自己开一个
-> `db.transaction()` 上下文，独立提交。失败的计划记日志、不阻断后续计划。
+> ⚠️ 调度器在**独立线程**里跑，不共享请求级会话。job 自己开一个
+> `db.transaction()` 上下文：**整批**共用一个事务，**每个计划套一个保存点**
+> （`session.begin_nested()`），失败的计划记日志、回滚自己、不阻断后续计划。
+
+### 🚨 跨账本扫描后必须把作用域投回去
+
+job 里的 `Repositories(session)` **不带作用域**（它要扫的是所有账本里到期的计划），
+但**执行时必须逐个投回计划自己所属的账本**：
+
+```python
+scan = Repositories(session)                          # 只用来扫
+due = scan.recurring.due_plans(today)
+for plan in due:
+    with session.begin_nested():
+        execute_recurring_period(scan.for_ledger(plan.ledger_id), plan.id)
+```
+
+不投的两层后果（都可能**不报错**，2026-10-15 实测确认后补本段）：
+
+1. `before_create` 既不给 `ledger_id` 也不给 `user_id` ⇒ 生成的流水
+   `ledger_id = NULL`，被 `scope()`（`ledger_id == 当前账本`）永久挡在列表外 ——
+   **用户看不见这笔账**；
+2. 更糟：`rebuild_journal` 在无作用域时退化成「全库重算」，`scope_token` 也退化成
+   `None` ⇒ `scoped_id('gl_equity', None)` 给出**裸 id**，而系统科目是每账本一份的
+   `gl_equity__l_<账本>` ⇒ 撞外键 `FOREIGN KEY constraint failed` ⇒
+   **定时记账整笔失败**，计划 `next_date` 原地不动、每天重试每天失败，
+   而日志里只有一行「定期交易自动执行失败」。
+
+`user_id` 留空是**有意**的：定时生成的账没有请求人 ⇒ 前端「记账人」显示「系统」。
+
+**保存点也不是可选项**：那个 `except` 是吞掉异常继续跑的，而整批共用一个事务 ——
+不套保存点的话，失败前已经 `flush` 的流水会被后面那次 `commit` 一起提交，
+结果是**流水落了库、凭证却没重建**（账面从此不平，且没有任何提示）。
+唯一出口 `Repositories.for_ledger()` 的语义写在
+[repositories/README.md](../repositories/README.md)；
+回归钉在 `backend/tests/scheduler_test.py`（§2/§8/§9）。
 
 ## 两条容易踩的坑
 

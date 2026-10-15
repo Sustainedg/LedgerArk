@@ -264,17 +264,26 @@ def scan_rules(repos: Repositories, today: dt.date | None = None) -> int:
     """扫描所有 enabled 规则，派生任务 + 通知，返回新建任务数。
 
     去重：dedup_key 已存在且 status in (open, cancelled) → 跳过。
+
+    🚨 **每条规则都要投回它自己所属的账本**：调度器是跨账本跑的
+    （``Repositories(session)`` 不带作用域）。不投的话有两处会错，都不报错：
+    ① 派生的任务 / 通知 ``ledger_id`` 为空 ⇒ 按账本过滤的列表永远看不到它们；
+    ② ``_build_*_snapshot`` 读的是**所有账本**的流水 ⇒ 阈值 / 频次快照算错，
+    可能凭空派生出「本月餐饮超支」这种本账本根本不成立的提醒。
+    去重用的 ``existing_keys`` 保持全库口径是有意的：``dedup_key`` 以规则 id
+    开头（规则 id 全局唯一），全库是超集，只会更保守、不会漏去重。
     """
     today = today or dt.date.today()
     existing_keys = repos.todos.existing_dedup_keys(should_skip_dedup)
     created = 0
 
     for rule in repos.todo_rules.enabled_rules():
-        candidates = _evaluate_single(repos, rule, today)
+        target = repos.for_ledger(rule.ledger_id, user_id=rule.user_id)
+        candidates = _evaluate_single(target, rule, today)
         for c in candidates:
             if c.dedup_key in existing_keys:
                 continue
-            task = repos.todos.create({
+            task = target.todos.create({
                 "title": c.title,
                 "priority": c.priority,
                 "note": "",
@@ -289,7 +298,7 @@ def scan_rules(repos: Repositories, today: dt.date | None = None) -> int:
             existing_keys.add(c.dedup_key)
             created += 1
             create_notification(
-                repos,
+                target,
                 todo_id=task.id,
                 title=c.title,
                 body=f"规则「{rule.name}」触发",

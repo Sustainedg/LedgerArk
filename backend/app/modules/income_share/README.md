@@ -84,6 +84,22 @@
 ⚠️ **关停不动账**：已记账的收款 / 摊销 / 退款流水与凭证全部保留，
 合同负债与收入的金额照旧参与试算平衡。关掉的只是「还能不能新建 / 自动摊销」。
 
+### 🚨 调度 job 必须逐个计划投回账本作用域
+
+`_execute_due_shares` 传进去的 `Repositories` **不带作用域**（它要扫所有账本里到期的
+计划），所以 `services/plans.py::execute_due` 里每一步都要 `repos.for_ledger(plan.ledger_id)`：
+读 `plan_txs` 要按账本读（否则会拿别的账本的流水算「已执行期号」），
+写摊销流水更要按账本写 —— 否则 `ledger_id = NULL`，被 `scope()` 挡在列表外，
+**用户看不见这笔已确认的收入**，而 `rebuild_journal` 还会退化成「全库重算」。
+
+每个计划还套了一个保存点（`session.begin_nested()`）：`execute_due` 对单个计划是
+**吞掉异常继续跑**的，整批又共用一个事务 —— 不套保存点的话，失败前已 `flush` 的
+流水会被后面那次 `commit` 一起提交，留下**流水落了库、凭证没重建**的不平账。
+（写出来的流水 `user_id` 为空 = 系统确认的收入 ⇒ 前端显示「系统」。）
+
+业务理由见 [recurring/README.md 同名小节](../recurring/README.md)；
+回归钉在 `backend/tests/scheduler_test.py` §3。
+
 ## 对核心层的改动（为什么必须改）
 
 本模块是本项目**第一批「写复合分录」的业务**（其余六种流水都是收支 / 转账 /

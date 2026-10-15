@@ -126,16 +126,34 @@ class SettingRepository(BaseRepository):
     default_order = "id"
 
     def get_singleton(self) -> Setting:
-        """读取当前用户的设置，不存在则建默认行。"""
-        obj = self.find_one(user_id=self.user_id) if self.user_id else self.session.get(Setting, 1)
+        """读取当前用户的设置，不存在则建默认行。
+
+        没有请求人（``user_id`` 为空）但绑了账本时取**账本 owner** 那一行：
+
+        设置是用户级的（本表 ``ledger_scoped = False``），而系统路径（调度器）
+        里「这行该属于谁」唯一答得出来的就是账本 owner。少这一步会掉到
+        ``Setting.id == 1`` —— 那是库里的**第一行**，可能是别人的基准币种 /
+        成本结转方法，于是定时任务算出来的本位币金额、卖出成本与你手记的
+        悄悄不一致（不报错，只是账对不上）。
+        """
+        owner_id = self.user_id or self._ledger_owner_id()
+        obj = self.find_one(user_id=owner_id) if owner_id else self.session.get(Setting, 1)
         if obj is None:
             defaults = Setting.defaults()
-            if self.user_id:
-                defaults["user_id"] = self.user_id
+            if owner_id:
+                defaults["user_id"] = owner_id
             obj = Setting(**defaults)
             self.session.add(obj)
             self.session.flush()
         return obj
+
+    def _ledger_owner_id(self) -> str | None:
+        """当前账本的 owner（``ledger_id`` 为空 / 账本不存在时返回 ``None``）。"""
+        if not self.ledger_id:
+            return None
+        return self.session.execute(
+            select(Ledger.owner_user_id).where(Ledger.id == self.ledger_id)
+        ).scalar_one_or_none()
 
 
 # ------------------------------------------------------------------
@@ -919,6 +937,16 @@ class JournalRepository(BaseRepository):
         行还有一条兜底：``ledger_id IS NULL`` 且 ``user_id`` 是我的历史行
         （``ledger_id`` 列是账本化时才加的，老行没有），它们不属于任何一本账本，
         只能在默认账本重建时顺手回收，否则会越叠越多。
+
+        🚨 **没有任何作用域时直接拒绝，绝不「删全表」。** 这一分支曾经是
+        ``delete(JournalLine)`` + ``delete(JournalEntry)`` 无 ``WHERE`` —— 也就是
+        删掉**所有用户所有账本**的凭证。它唯一的触发条件是 ``ledger_id`` 与
+        ``user_id`` **同时为空**，而 ``rebuild_journal`` 是「清空后全量重插」，
+        真跑起来的结果是：重建到一半在别的地方失败 ⇒ 整笔回滚（数据侥幸没坏），
+        那一瞬间的账本完整性其实是**靠一个崩溃在兜底**。2026-10-15 实测确认过
+        这条链路（定期交易 job 用裸 ``Repositories(session)`` 执行 ⇒ 走到这里）。
+        所以现在改成抛错：跨账本的调度器请用
+        ``Repositories.for_ledger(entity.ledger_id)`` 逐个投作用域。
         """
         if self.ledger_id:
             entry_scope = [JournalEntry.ledger_id == self.ledger_id]
@@ -930,14 +958,20 @@ class JournalRepository(BaseRepository):
             entry_scope = line_scope = []
 
         if not entry_scope:
-            self.session.execute(delete(JournalLine))
-            self.session.execute(delete(JournalEntry))
-            self.session.flush()
-            return
+            raise RepositoryError(
+                "拒绝清空分录：仓储的 ledger_id 与 user_id 都为空，"
+                "这会删掉所有用户所有账本的凭证。"
+                "跨账本调用方请用 Repositories.for_ledger(实体.ledger_id) 投作用域。",
+                500,
+            )
 
         mine_entries = select(JournalEntry.id).where(*entry_scope)
         line_filters = [*line_scope, JournalLine.entry_id.in_(mine_entries)]
-        if self.ledger_id:
+        #: 历史行（``ledger_id`` 列是账本化时才加的）不属于任何一本账本，只能在
+        #: **知道「我是谁」**的时候顺手回收。``self.user_id`` 为空说明这是系统路径，
+        #: 此时 ``user_id == None`` 会翻成 ``IS NULL``、把全局孤行也扫进来 ——
+        #: 那等于「重建一本账本，顺手删了别人的垃圾」，所以这条兜底必须带条件。
+        if self.ledger_id and self.user_id:
             line_filters.append(and_(JournalLine.ledger_id.is_(None),
                                      JournalLine.user_id == self.user_id))
         self.session.execute(delete(JournalLine).where(or_(*line_filters)))
@@ -2027,6 +2061,37 @@ class Repositories:
         self.ledgers = LedgerRepository(session, database, user_id, ledger_id)
         self.ledger_members = LedgerMemberRepository(session, database, user_id, ledger_id)
         self.operation_logs = OperationLogRepository(session, database, user_id, ledger_id)
+
+    def for_ledger(self, ledger_id: str | None, *,
+                   user_id: str | None = None) -> "Repositories":
+        """派生一个**绑定到指定账本**的仓储集合（共用同一个 session）。
+
+        给「跨账本扫描、逐个实体执行」的调度器用：job 里的
+        ``Repositories(session)`` 不带作用域，扫出来的却是**所有账本**的实体 ——
+        直接拿它执行，写下去的行 ``ledger_id`` 为空，会被
+        ``scope()``（``ledger_id == 当前账本``）永久挡在列表外：
+        **接口 200、不报错、用户就是看不见**；更糟的是
+        ``rebuild_journal`` 在无作用域时会退化成「全库重算」。
+        所以每处理一个实体，都要用它自己所属的账本把作用域投回去。
+
+        ``user_id`` 默认空 = 该动作**没有请求人**（系统定时生成）⇒ 写下去的
+        流水 ``user_id`` 为空 ⇒ 前端显示「系统」。要留名的调用方显式传
+        （例如站内信应当落到收件人名下）。
+
+        两种「原样返回」都是**刻意的**，它们守的是同一件事：别把调用方已经
+        绑好的作用域抹掉。
+
+        * ``ledger_id`` 为空 —— 老库尚未账本化的行没有「自己的账本」，
+          而请求路径下的调用方本来就绑着账本；
+        * 已经绑在**同一个**账本上、又没显式指定操作人 —— 此时只有一个
+          合理答案（沿用现状），再造一个 ``user_id=None`` 的实例等于把
+          请求人的身份悄悄丢了（症状：手工点的操作在账上变成「系统」）。
+        """
+        if not ledger_id:
+            return self
+        if ledger_id == self.ledger_id and user_id is None:
+            return self
+        return Repositories(self.session, user_id=user_id, ledger_id=ledger_id)
 
     @property
     def scope_token(self) -> str | None:

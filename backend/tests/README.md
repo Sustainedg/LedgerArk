@@ -2,7 +2,7 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录八个脚本，职责不同：
+本目录九个脚本，职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
@@ -11,14 +11,19 @@
 | `multi_ledger_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 多账本骨架回归（2026-10-14）：`POST /api/ledgers` 建出来的**第二本**账本必须**立刻**自带五个根科目 + 系统科目 + 分类树（不是等重启后由骨架回填补上）；两本账本科目 id 不相交、作用域后缀互不出现；新增收支分类可见且父指针落在**本账本**的根；不传 `parentId` 也不落到别的账本；拿别的账本的科目当 `parentId` ⇒ 400；骨架回填补丁幂等。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **21 项** |
 | `plans_schedule_test.py` | **pytest 风格**，也可 `python tests/plans_schedule_test.py` 直接跑（自带 `__main__`） | 排期算法回归：等额本息「月供取整偏差」与四种还款方式的不变量。纯 `domain/` 计算，**不碰库、不起服务** |
 | `audit_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 操作日志（审计）回归（2026-10-15）：**三道闸**（读请求 / `/api/auth/login` / `/api/audit` 自己都不记）、**动作判据优先看路径**（`batch-purge` 记 `purge` 而非 `create`、`reset-demo` 记 `clear`）、**只记 `status < 400`**（回滚掉的写请求不落库 —— 记它等于假证据）、`action`/`target_type`/`target_id`/`method`/`path`/`status` 逐字正确且中文名由后端给、**三种范围互不串味**（非管理员的 `all` 静默降级成 `ledger`，不是 403）、两个「刻意不」（不建外键 / 不吃 `TimestampMixin`）；另钉住「记账人」链路（`transaction_out()` 下发 `userId` + `/api/state.members` 能把它翻成名字）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **109 项** |
+| `scheduler_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 后台调度 job 回归（2026-10-15）：**真调 job 函数本体**（`_execute_due_plans` / `_execute_due_shares` / `_check_due` / `_scan_rules`）—— 修复前六个真测试里**零覆盖**。钉死「定时生成的数据必须落在实体自己所属的账本里」：流水 / 摊销 / 站内信 / 派生任务的 `ledger_id` 非空且可在列表里看见、`user_id` 为空（前端显示「系统」）；凭证重建后科目 `id` 全部真实存在（不再有裸 `gl_equity`）；**单点失败不拖垮整批、也不留残账**（保存点）；两本账本一起跑互不串味；无作用域调 `rebuild_journal` **必须抛错**（原先那条分支会删**整张** journal 表）；系统路径取设置回退到**账本 owner**。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **53 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 6 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
+> 真测试必须叫 `*_test.py`（本目录 7 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
 > 因为它不是测试）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+>
+> 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `audit_test.py` /
+> `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起
+> 一个临时实例，撞在一起会偶发「90 秒内没起来」的**假红**。串行跑即可。
 >
 > 📌 **2026-10-08 删除了 `upload_chunked_test.py`**（62 条断言）—— 它整份都在钉
 > Cloudreve 分片上传的判据（分片边界 / 413 文案 / 重名重试 / S3 收尾三件套），

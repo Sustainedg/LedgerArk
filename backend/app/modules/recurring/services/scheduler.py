@@ -33,19 +33,34 @@ def _execute_due_plans() -> None:
         return
 
     today = dt.date.today()
-    executed = +0
+    executed = 0
     failed = 0
 
     with db.transaction() as session:
-        repos = Repositories(session)
-        due = repos.recurring.due_plans(today)
+        #: 扫描用**无作用域**的 repos（要找的是所有账本里到期的计划），
+        #: 执行时再逐个投回计划自己所属的账本 —— 见下面那行注释。
+        scan = Repositories(session)
+        due = scan.recurring.due_plans(today)
         if not due:
             return
 
         log.info("定期交易调度：发现 %d 个到期计划", len(due))
         for plan in due:
             try:
-                execute_recurring_period(repos, plan.id)
+                # 🚨 两道都要，缺一不可：
+                # ① ``for_ledger`` —— 拿 `scan` 直接执行的话，流水会是
+                #    ``ledger_id = NULL``（``scope()`` 永远筛不到 ⇒ 用户看不见），
+                #    而 ``rebuild_journal`` 更会退化成「全库重算」并在裸
+                #    ``gl_equity`` 上撞外键 —— 定时记账**整笔失败**，且日志里
+                #    只有一行「定期交易自动执行失败」，界面上毫无提示。
+                #    user_id 留空 = 系统生成 ⇒ 前端记账人显示「系统」。
+                # ② ``begin_nested`` —— 下面那个 ``except`` 是**吞掉异常继续跑**
+                #    的，而整批共用一个事务。不套保存点的话，失败前已经 flush 的
+                #    流水会被后面那次 commit 一起提交：**流水落了库、凭证却没重建**
+                #    ⇒ 账面从此不平，而且没有任何提示（2026-10-15 在临时实例上
+                #    实测到的就是这一种）。保存点让「一个计划 = 一个原子单元」。
+                with session.begin_nested():
+                    execute_recurring_period(scan.for_ledger(plan.ledger_id), plan.id)
                 executed += 1
             except Exception as e:
                 failed += 1

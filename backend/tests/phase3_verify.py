@@ -9,6 +9,12 @@
    真正的回归检查请用 ``tests/smoke_test.py``（1085项）与
    ``frontend/tests/e2e_test.py``（262 项），两者都在回归三件套里且全绿。
 
+   📌 2026-10-15 补充：修它时**必须**把 ``Repositories(session)`` 换成带
+   ``user_id`` + ``ledger_id`` 的实例 —— 本文件第 48 行那种「无作用域」的写法
+   现在会被 ``JournalRepository.clear_lines()`` 直接拒掉（那里的
+   ``ledger_id`` / ``user_id`` 双空分支原先会删**整张** journal 表，
+   已改成抛 ``RepositoryError``）。
+
    修好之后请把本段删掉。
 
 ⚠️ 用**临时文件库**而不是 ``sqlite:///:memory:``。

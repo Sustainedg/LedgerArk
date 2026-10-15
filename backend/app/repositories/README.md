@@ -41,7 +41,7 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **39 处调用**） |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **39 处调用**）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
 | `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
 | `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
@@ -52,7 +52,7 @@
 | `ReconciliationRepository` | `reconciliations` | |
 | `InstallmentRepository` | `installments` | 继承 `TaggedRepository` |
 | `RecurringPlanRepository` | `recurring_plans` | 定期交易计划。本类只加了 **`due_plans(ref_date=None)`**（返回 `status == "active"` 且 `next_date <= ref_date` 的计划，供调度器 `modules/recurring/services/scheduler.py::_execute_due_plans` 取到期项）；读列表 / 取详情 / 增删改全走基类 `list()` / `get_or_404()` / `create` / `update` / `delete`。⚠️「前推 `next_date` + `executed_count` +1」**不在仓储层** —— 那是 `modules/recurring/services/plans.py::execute_recurring_period`（与只推日期、不建流水的 `skip_recurring_period`）干的，推算真身是纯函数 `domain/plans.py::calculate_next_date`。本类**没有** `active()` / `due()` / `advance()` |
-| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、**`count_entries()`**（按条件数分录条数，`services/journal.py` 组装分录页时算总条数）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
+| `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建 —— **作用域双空时抛错**，见下文「双空 ⇒ 拒绝」，绝不删全表）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、**`count_entries()`**（按条件数分录条数，`services/journal.py` 组装分录页时算总条数）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
 | `IncomeShareRepository`   | `income_shares`    | 收入分摊计划。只加了一个**`active_plans()`**（返回 `status == "active"` 的计划，供调度器取到期项）；读列表 / 取详情 / 增删改全走基类。⚠️**刻意没有** `execute_period()` / `terminate()` 这类方法 —— 它们要写流水并重建分录，属于编排，住在 `modules/income_share/services/plans.py`；仓储层一旦能写流水，「凭证永远等于流水」这条不变式就多了一条旁路。**也没有**存「已执行期数」的列（那个数从 `transactions.income_share_id` + `period_index` 反查，见 `shared.executed_indexes`） |
@@ -169,6 +169,63 @@ class BaseRepository(Generic[ModelT]):
 3. **故意绕过仓储层的是 `routers/auth.py` 与 `routers/users.py`**：两者都直接
    `session.execute()` / `session.get()` 查 `users` 表本身 —— 账号在 `user_id` 隔离
    之「上」，不该、也无法套仓储层的 user scope（见 `routers/README.md` 的 auth / users 组）。
+
+### 账本隔离：`ledger_id` 优先于 `user_id`，以及「跨账本扫描」怎么办
+
+多账本落地后，`scope()` 的优先级是 **`ledger_id` > `user_id`**：
+
+* 账本数据表（默认 `ledger_scoped=True`）在有 `ledger_id` 时按账本过滤；
+  `ledger_id` 为空（老库未迁移）时**回退到 `user_id`**，保证改造向前兼容；
+* 用户级表（`user_settings` 一类）显式声明 `ledger_scoped = False`；
+* 全局表（`fx_rates` / `instrument_kinds`）两者皆 `False`，不加过滤。
+
+🚨 **`scope_token` 必须与 `scope()` 逐字同源**（都在 `BaseRepository` 里，
+账本优先、回退用户）。它决定**播种实体 id 的后缀**（`<base>__<token>`，
+见 `domain.catalog.scoped_id`）—— 两处一分叉，「按 A 账本造出来的 id」就会被
+「按 B 账本过滤的查询」找不到，症状是**「新增成功了但列表里没有」**（不报错）。
+
+#### `Repositories.for_ledger(ledger_id, *, user_id=None)`
+
+调度器（后台 job）是**跨账本**跑的：它必须用一个**无作用域**的 `Repositories(session)`
+扫出所有账本里到期的实体，但**执行时每一个实体都得投回它自己所属的账本**：
+
+```python
+scan = Repositories(session)                       # 只用来扫
+for plan in scan.recurring.due_plans(today):
+    execute_recurring_period(scan.for_ledger(plan.ledger_id), plan.id)
+```
+
+不投的后果**全都不报错**：写出的行 `ledger_id = NULL`，被 `scope()` 永久挡在
+列表外（**用户看不见**）；`rebuild_journal` 退化成「全库重算」并在裸 `gl_equity`
+上撞外键。三条语义（三条都是刻意设计，改之前先读 docstring）：
+
+| 入参 | 结果 | 为什么 |
+| --- | --- | --- |
+| `ledger_id` 为空 | 原样返回（**同一个对象**） | 老库尚未账本化的行没有「自己的账本」；请求路径下的调用方本来就绑着账本，不该被抹成无作用域 |
+| 已绑在**同一个**账本上、且没显式传 `user_id` | 原样返回 | 只有一个合理答案（沿用现状）；另造一个 `user_id=None` 的实例等于把请求人身份悄悄丢了 |
+| 其余 | 新的 `Repositories`（**共用同一个 session**，所以仍在调用方那个事务里） | job 靠「一个事务包住一批、每个实体一个保存点」保证单点失败不留残账 |
+
+`user_id` 默认空表示**这个动作没有请求人**（系统定时生成）⇒ 写下去的流水
+`user_id` 为空 ⇒ 前端「记账人」显示「系统」。要留名的调用方显式传
+（站内信就应当落到收件人名下）。
+
+回归：`backend/tests/scheduler_test.py`（§1 语义 / §8 两本账本互不串味 / §9 保存点）。
+
+#### 🚨 双空 ⇒ 拒绝，绝不「删全表」
+
+`JournalRepository.clear_lines()`（`rebuild_journal` 的第一步）在
+`ledger_id` 与 `user_id` **同时为空**时**抛 `RepositoryError`**，不执行任何删除。
+
+这条分支以前是 `delete(JournalLine)` + `delete(JournalEntry)` **无 `WHERE`** ——
+删掉的是**所有用户所有账本**的凭证。它唯一的触发条件就是「无作用域」，
+而 `rebuild_journal` 是「清空后全量重插」：真跑起来的结果是重建到一半在别处失败、
+整笔回滚（数据侥幸没坏）—— 换句话说，**那份数据的完整性是靠一个崩溃在兜底**。
+2026-10-15 在临时实例上实测确认了这条链路（定期交易 job 用裸
+`Repositories(session)` 执行 ⇒ 走到这里），随后加了这道闸。
+
+同一条纪律也适用于**用户级 vs 账本级**：`clear_lines()` 按 `user_id` 删是**错的**
+（会把同一用户的**另一本**账本的凭证删掉再按本账本重插，那本账的余额静默归零），
+所以判据必须与 `scope()` 一样账本优先。回归在 `scheduler_test.py` §6。
 
 ---
 

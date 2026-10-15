@@ -208,6 +208,13 @@ def check_due_tasks(
 
     本函数**不自己开事务**，由调用方给一个已开启事务的 ``repos``：
     调度器 job 与接口读时兜底都要复用它，两条路径的差别只在事务边界。
+
+    🚨 **站内信必须投到任务自己所属的账本 + 收件人名下**：调度器是跨账本跑的
+    （``Repositories(session)`` 不带作用域），拿它直接建通知的话
+    ``ledger_id`` / ``user_id`` 双空 —— ``GET /api/todo/notifications``
+    按账本过滤，用户**永远收不到这条提醒，而且不报错**。所以每条任务都用
+    ``for_ledger(task.ledger_id, user_id=task.user_id)`` 单独投作用域。
+    （读时兜底那条路径本来就绑着账本，投进去的结果与原来一致。）
     """
     now = now or dt.datetime.now()
     created = 0
@@ -217,13 +224,16 @@ def check_due_tasks(
         fire_at = effective_remind_at(task)
         if fire_at is None or fire_at > now:
             continue
-        if not _notify_enabled(repos, task.user_id):
+        #: 通知是「给谁的」有明确答案：任务属于哪个账本、哪个人 —— 与请求路径
+        #: 下 `before_create` 自动注入的语义相同，只是这里得自己投。
+        target = repos.for_ledger(task.ledger_id, user_id=task.user_id)
+        if not _notify_enabled(target, task.user_id):
             # 两条通道都关着也**要打标记**，否则用户关掉提醒期间任务到期，
             # 之后重新打开开关会被补发一堆过期提醒（时间点已过，语义失真）。
             repos.todos.update(task, {"reminded_at": now})
             continue
         create_notification(
-            repos,
+            target,
             todo_id=task.id,
             title=task.title,
             body=_due_body(task, fire_at),

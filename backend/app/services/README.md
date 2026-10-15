@@ -355,6 +355,14 @@
 - **不变式**：服务层**不能** import `routers`；也不能直接 `session.execute()` 写 SQL
 - **分录重建**：所有写操作（交易/账户/币种/设置变更）后调用 `_rebuild_journal()`，
   它委托 `journaling.rebuild_journal()` 全量清空并重新演算分录（含汇兑损益）
+  - 🚨 **无作用域 ⇒ 拒绝重建**：`rebuild_journal(repos)` 的 `repos` 必须绑着
+    `ledger_id`（请求路径天然满足：`core/deps.get_repos` 从
+    `User.default_ledger_id` 注入）。`ledger_id` 与 `user_id` **同时为空**时
+    `JournalRepository.clear_lines()` 直接抛 `RepositoryError` —— 它会读**所有账本**的
+    科目与流水（`scope_token` 退化成 `None` ⇒ 造出裸 `gl_equity` ⇒ 外键失败），
+    而清空那一步原先会删**整张** journal 表。跨账本的调度器用
+    `Repositories.for_ledger(实体.ledger_id)` 逐个投作用域，
+    见 [repositories/README.md](../repositories/README.md)。
 
 ---
 
