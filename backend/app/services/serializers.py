@@ -12,6 +12,8 @@ from decimal import Decimal
 from typing import Any, Mapping, Sequence
 
 from pydantic.alias_generators import to_camel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..db.models import (
     Account,
@@ -33,6 +35,7 @@ from ..db.models import (
     Todo,
     TodoRule,
     Transaction,
+    User,
     WardrobeItem,
     WardrobeOutfit,
     WardrobeType,
@@ -236,6 +239,43 @@ def party_out(row: Party) -> dict:
 
 
 # ------------------------------------------------------------------
+# 「用户名 id → 姓名」的唯一出口
+# ------------------------------------------------------------------
+def user_labels(session: Session, user_ids: Sequence[str | None]) -> dict[str, dict]:
+    """``{user_id: {"username": …, "displayName": …}}``；查不到的 id 不进结果。
+
+    **这是「用户名 id → 姓名」的唯一出口。** 之所以要收成一个出口：操作日志页与
+    流水页要显示的是**同一个人的同一个名字**，各写一份的结果就是「日志里叫得出
+    名字、流水里只剩裸 id」（这条链上真的发生过 —— 见 :func:`transaction_out`
+    里 ``userId`` / ``actor`` 那一对字段的注释）。
+
+    ⚠️ ``users`` 是**用户级**表，不参与账本作用域过滤；这里按 id 精确取，
+    调用方要保证「展示这个名字」本身就是被允许的（本账本流水 / 本账本的日志）。
+
+    :param user_ids: 允许含 ``None``（系统生成的流水没有记账人），会被过滤掉。
+    """
+    ids = sorted({u for u in user_ids if u})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(User.id, User.username, User.display_name).where(User.id.in_(ids))
+    ).all()
+    return {
+        r[0]: {"username": r[1] or "", "displayName": r[2] or r[1] or r[0]}
+        for r in rows
+    }
+
+
+def actor_of(labels: Mapping[str, dict], user_id: str | None) -> dict | None:
+    """从 :func:`user_labels` 的结果里取一行的**唯一出口**。
+
+    ``user_id`` 为空 ⇒ ``None``。这个「空记账人 ⇒ 不是空字典而是 ``None``」的判据
+    只写在这里一处：前端据此区分「系统生成的」与「查不到名字的」两种情况。
+    """
+    return labels.get(user_id) if user_id else None
+
+
+# ------------------------------------------------------------------
 # 交易流水
 # ------------------------------------------------------------------
 def fund_account_id(row: Transaction) -> str | None:
@@ -249,7 +289,14 @@ def fund_account_id(row: Transaction) -> str | None:
     return balances_domain.fund_account_id(row)
 
 
-def transaction_out(row: Transaction) -> dict:
+def transaction_out(row: Transaction, *, actor: dict | None = None) -> dict:
+    """流水出参。
+
+    :param actor: 记账人的**显示名**（``{username, displayName}``，见
+        :func:`user_labels`）。**只有读接口会传**：写接口（新建 / 修改）返回的
+        这一行不查名字、恒为 ``None`` —— 写动作的操作者就是请求者本人，前端拿
+        当前账本成员表就能翻出来，没必要为它多开一次 ``users`` 查询。
+    """
     return {
         "id": row.id,
         "date": _day(row.date),
@@ -258,10 +305,16 @@ def transaction_out(row: Transaction) -> dict:
         #: 它从多账本改造起就在库里（``docs/核心/多账本与企业级用户体系设计.md`` §6.1
         #: 把它定义为审计字段），但此前**没有任何出口** —— 出参不带、界面不显示，
         #: 于是「谁记的这笔账」在库里躺着却没人看得到。这里开始下发。
-        #: 🚨 它是**用户名 id 不是姓名**：显示名由前端用本账本成员表翻译
-        #: （``/api/state`` 的 ``members``），因为用户名可以改，而流水该记住
-        #: 的是「当时是谁」，所以落库的是 id、展示时才查名字。
+        #: 🚨 它是**用户名 id 不是姓名**：落库的是 id、展示时才查名字 ——
+        #: 用户名可以改，而流水该记住的是「当时是谁」。
         "userId": getattr(row, "user_id", None),
+        #: 记账人的**姓名**，由**读接口**逐行下发（见 :func:`user_labels`）。
+        #: 🚨 为什么不能只给 ``userId`` 让前端自己翻：``userId`` 要靠**当前账本的
+        #: 成员表**（``/api/state`` 的 ``members``）翻译，而**成员是可以被移出账本的**
+        #: —— 日志 / 流水比成员关系活得久。只给 id 时，被移除的成员在流水里会渲染成
+        #: 裸 id ``u_xxx``（实测复现过）。取值口径见 ``ui/tx-common.js::txActorName``：
+        #: **后端姓名优先，成员表只作兜底**。
+        "actor": actor,
         "accountId": row.account_id,
         "toAccountId": row.to_account_id,
         #: 买卖流水的资金腿；其余类型为 None
@@ -301,14 +354,17 @@ def transaction_out(row: Transaction) -> dict:
     }
 
 
-def trash_transaction_out(row: Transaction) -> dict:
+def trash_transaction_out(row: Transaction, *, actor: dict | None = None) -> dict:
     """回收站里的流水：在常规字段之外多带一个删除时间。
 
     单独一个函数而不是给 ``transaction_out`` 加参数，是为了让「回收站」这个
     概念不渗进正常流水的出参 —— 正常流水永远不该带 ``deletedAt``，
     否则前端很难判断一个字段到底是「有值」还是「已删除」。
+
+    :param actor: 同 :func:`transaction_out` —— 回收站也是**读**接口，
+        所以同样下发记账人姓名（恢复前先确认「这笔是谁删的账」是有用的）。
     """
-    return {**transaction_out(row), "deletedAt": _ts(row.deleted_at)}
+    return {**transaction_out(row, actor=actor), "deletedAt": _ts(row.deleted_at)}
 
 
 # ------------------------------------------------------------------

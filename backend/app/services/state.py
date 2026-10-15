@@ -124,15 +124,22 @@ def _is_category(account) -> bool:
             and (account.nature or "") in ("income", "expense"))
 
 
-def _attach_fx(rows: Sequence, fx_by_tx: dict) -> list[dict]:
-    """给兑币交易挂上已实现汇兑损益（``fxAmount``），供流水行 / 最近流水渲染。
+def _attach_fx(rows: Sequence, fx_by_tx: dict,
+               repos: Repositories | None = None) -> list[dict]:
+    """流水出参的**统一漏斗**：挂汇兑损益（``fxAmount``）+ 记账人姓名（``actor``）。
 
-    ``/api/state``、``/api/dashboard``、``/api/transactions`` 三处都要挂，
-    否则换个页面看同一笔兑币就是两种呈现。
+    ``/api/state``、``/api/dashboard``、``/api/transactions`` 三处都要走它，
+    否则换个页面看同一笔兑币就是两种呈现、看同一个人就是两种名字。
+
+    :param repos: 传了才查**记账人姓名**。按批查一次（同一批流水的记账人通常只有
+        一两个人），不是逐行查 —— 这是它与 ``S.transaction_out`` 的唯一区别。
+        ``None`` 时 ``actor`` 恒为 ``None``（= 本接口不下发名字）。
     """
+    labels = (S.user_labels(repos.session, [getattr(r, "user_id", None) for r in rows])
+              if repos is not None else {})
     items = []
     for row in rows:
-        item = S.transaction_out(row)
+        item = S.transaction_out(row, actor=S.actor_of(labels, getattr(row, "user_id", None)))
         if row.id in fx_by_tx:
             item["fxAmount"] = float(fx_by_tx[row.id])
         items.append(item)
@@ -214,10 +221,12 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
         # 不再读 catalog.CATEGORY_PRESETS —— 分类已经是可增删繁殖的账户了，
         # 继续用硬编码常量会立刻变成第二个真相源。
         "categories": category_presets(all_accounts),
-        #: 本账本成员名单。**只给前端翻译「记账人」的 userId 用**，
-        #: 它不进备份文件（见 :func:`members_of` 的三条边界）。
+        #: 本账本成员名单。**只给前端翻译「记账人」的 userId 用** ——
+        #: 而它只是**兜底**：姓名的权威来源是流水出参里逐行下发的 ``actor``
+        #: （见 :func:`serializers.user_labels`），因为成员**会被移出账本**，
+        #: 而流水比成员关系活得久。它不进备份文件（见 :func:`members_of` 的三条边界）。
         "members": members_of(repos),
-        "transactions": _attach_fx(transactions, fx_by_tx),
+        "transactions": _attach_fx(transactions, fx_by_tx, repos),
         "reconciliations": [S.reconciliation_out(r) for r in reconciliations],
         "installments": [S.installment_out(i) for i in installments],
         "balances": {a.id: float(values.get(a.id, Decimal("0"))) for a in all_accounts},
@@ -302,8 +311,11 @@ def build_trash_page(
     for row in repos.transactions.trashed(keyword=keyword):
         by_type[row.type] = by_type.get(row.type, 0) + 1
 
+    # 回收站同样是**读**接口 ⇒ 同样下发记账人姓名（与 :func:`_attach_fx` 同一口径）。
+    labels = S.user_labels(repos.session, [r.user_id for r in rows])
+
     return {
-        "items": [S.trash_transaction_out(r) for r in rows],
+        "items": [S.trash_transaction_out(r, actor=S.actor_of(labels, r.user_id)) for r in rows],
         "total": total,
         "limit": limit,
         "offset": offset,

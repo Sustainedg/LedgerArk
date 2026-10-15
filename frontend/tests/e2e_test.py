@@ -634,6 +634,26 @@ def static_checks() -> None:
     check("登出走 clearImageCache()（否则上一个用户的凭证照片留在缓存里）",
           "clearImageCache()" in auth_src, "auth-view.js 的 logout() 没调它")
 
+    # ---- 记账人姓名：必须**优先**用后端逐行下发的 `actor` ----
+    # 为什么上静态断言：退化成「只信 `DB.members`」是**静默**的 —— 单成员账本里
+    # 那一格永远是对的（就是你自己），只有「成员被移出账本」之后才露馅：
+    # 流水还在、成员没了 ⇒ 只剩裸 id `u_xxx`，全程不报任何错。
+    # 后端那条链在 `backend/app/services/serializers.py::user_labels`（读接口逐行
+    # 下发姓名），后端侧的回归在 `backend/tests/audit_test.py` §4b。
+    # 前端这一格必须**先**看 `t.actor`，`members` 只作兜底（写接口回参 / 本地乐观插入）。
+    # ⚠️ 必须先剥注释：上面那段 JSDoc 里正好写着 `t.actor`，不剥就是**自证**。
+    tx_src = _strip_js_comments((js / "ui" / "tx-common.js").read_text(encoding="utf-8"))
+    _f0 = tx_src.index("export function txActorName(")
+    _f1 = tx_src.index("export function", _f0 + 1)
+    body = tx_src[_f0:_f1]
+    name_reasons: list[str] = []
+    if "t.actor" not in body:
+        name_reasons.append("txActorName 不再读后端下发的 t.actor（成员被移出账本后只剩裸 id）")
+    elif "memberLabel(" in body and body.index("t.actor") > body.index("memberLabel("):
+        name_reasons.append("txActorName 先查成员表、后看 actor（兜底被提到了权威前面）")
+    check("记账人姓名优先取后端 actor（成员表只作兜底）",
+          not name_reasons, "；".join(name_reasons))
+
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))

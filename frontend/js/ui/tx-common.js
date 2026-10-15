@@ -90,15 +90,26 @@ export function txBadges(t) {
 /** 这笔是谁记的（``transactions.user_id`` → 显示名）。**查不到名字时才回空串** ——
  *  由 :func:`txActorLabel` 决定要不要显示、显示成什么。
  *
- *  数据来源与「翻译」的分工：
- *    · `userId` 由后端在 `transaction_out()` 里下发（`GET /api/transactions`
- *      **与** `GET /api/state` 都走它 ⇒ 列表页与详情页看到的是同一个人）；
- *    · 名字走 `DB.members`（`GET /api/state` 的 `members`，**只覆盖当前账本的当前成员**）
- *      —— 流水天然属于当前账本，所以这一份足够，不必回查。
- *      ⚠️ 操作日志页**不**用它：那边的操作人可能**已经被移出账本**（日志比成员活得久），
- *      `members` 里查不到就成了空白 ⇒ 改由后端逐行下发 `actor`（见 `views/audit.js`）。 */
+ *  两级取值，**顺序不能反**：
+ *
+ *    ① `t.actor.displayName` —— 后端**逐行下发**的姓名（后端
+ *       `serializers.user_labels()`）。它是**权威**的：`userId` 只能靠当前账本的
+ *       成员表翻译，而**记账人是可以被移出账本的**（成员关系比流水短命），
+ *       那种情况下 `members` 里查不到、页面只剩裸 id `u_xxx`（实测复现过）。
+ *       ⇒ 名字必须由后端给，不能指望前端拿成员表硬翻。
+ *
+ *    ② `DB.members`（`GET /api/state` 的 `members`，**只覆盖当前成员**）—— 兜底。
+ *       后端只在**读接口**下发 `actor`（流水列表 / 详情 / 回收站 / `/api/state`）；
+ *       **写接口**（新建 / 修改的返回值）不下发，因为写的人就是请求者本人、
+ *       他一定在成员表里，没必要为它多开一次 `users` 查询。本地乐观插入的行同理。
+ *
+ *  与操作日志页（`views/audit.js`）是**同一套口径、同一个字段名 `actor`** ——
+ *  两条链显示的是同一个人的同一个名字；早先各写一份的结果就是「日志里叫得出
+ *  名字、流水里只剩裸 id」。 */
 
 export function txActorName(t) {
+  const a = t && t.actor;
+  if (a && (a.displayName || a.username)) return a.displayName || a.username;
   return memberLabel(t && t.userId);
 }
 
@@ -106,7 +117,7 @@ export function txActorName(t) {
  *
  *  **只在信息量不为零时显示** —— 单成员账本里「我记的」是废话，每行挂一个
  *  自己的名字只会把标签 / 徽标挤成一团。三个分支：
- *    · 多成员账本 ⇒ 一律显示（谁记的是个真问题；查不到名字的显示原始 id 兜底）；
+ *    · 多成员账本 ⇒ 一律显示（谁记的是个真问题）；
  *    · 单成员账本 + 我记的 ⇒ 空串（不渲染）；
  *    · 单成员账本 + `userId` 为空 ⇒ **显示「系统」**。
  *      这不是占位符：定时任务（定期交易 / 收入分摊 / 折旧）生成的流水
@@ -114,14 +125,18 @@ export function txActorName(t) {
  *      「这一笔不是我记的」。
  *
  *  ⚠️ 与详情页的分工：详情页**永远**显示这一格（那一页的职责就是把全部字段摊开，
- *  一屏只有一个弹窗，不会吵）。列表页负责「被噪音淹没之前先别说话」。 */
+ *  一屏只有一个弹窗，不会吵）。列表页负责「被噪音淹没之前先别说话」。
+ *
+ *  名字一律走 :func:`txActorName`（后端 `actor` 优先），**裸 id 只是最后兜底**：
+ *  只有「后端没下发 `actor`（写接口回参 / 本地乐观行）**且** 这人不在当前成员表
+ *  里」才会走到它 —— 正常读路径下这条分支已经不可达。 */
 
 export function txActorLabel(t) {
   const me = getUser();
   const shared = ((DB && DB.members) || []).length > 1;
   const mine = !!(me && t && t.userId && t.userId === me.id);
   if (!shared && mine) return '';
-  return memberLabel(t && t.userId) || (t && t.userId ? t.userId : '系统');
+  return txActorName(t) || (t && t.userId ? t.userId : '系统');
 }
 
 /** 记账人徽标（列表行用，见 :func:`txActorLabel` 的显示条件）。不显示时返回空串。 */

@@ -51,7 +51,7 @@ from ..db.engine import db
 from ..db.models import OperationLog, User
 from ..domain import audit as audit_domain
 from ..repositories.repos import Repositories
-from .serializers import operation_log_out
+from .serializers import operation_log_out, user_labels
 
 log = logging.getLogger("ledger.audit")
 
@@ -297,18 +297,12 @@ def overview(
     }
 
 
-def _user_labels(session: Session, user_ids: list[str | None]) -> dict[str, dict]:
-    """``{user_id: {username, displayName}}``；查不到的 id 由调用方降级显示原始 id。"""
-    ids = sorted({u for u in user_ids if u})
-    if not ids:
-        return {}
-    rows = session.execute(
-        select(User.id, User.username, User.display_name).where(User.id.in_(ids))
-    ).all()
-    return {
-        r[0]: {"username": r[1] or "", "displayName": r[2] or r[1] or r[0]}
-        for r in rows
-    }
+#: ``_user_labels`` —— 「用户名 id → 姓名」的实现已**上收**到
+#: :func:`services.serializers.user_labels`：操作日志与流水两条链要显示的是
+#: 同一个人的同一个名字，各留一份私有实现的代价是它们会各自漂移
+#: （历史上就是「日志里叫得出名字、流水里只剩裸 id」）。这里只保留别名，
+#: 调用点一处都不改。
+_user_labels = user_labels
 
 
 __all__ = [

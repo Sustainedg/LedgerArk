@@ -27,8 +27,11 @@
 6. **两个「刻意不」**：``operation_logs`` 不建外键（否则删账本 / 删用户会
    连带抹掉「谁删的」这句话）、不吃 ``TimestampMixin``（日志行不可变）。
 
-顺带钉住「记账人」那条链：``serializers.transaction_out`` 必须下发 ``userId``，
-且 ``/api/state`` 的 ``members`` 能把它翻译成名字 —— 否则界面上那一格永远是空的。
+顺带钉住「记账人」那条链：
+* ``serializers.transaction_out`` 必须下发 ``userId``（§4）；
+* **姓名必须由后端逐行下发**（``actor``，§4b）—— ``userId`` 只能靠**当前成员表**
+  翻译，而**成员关系比流水短命**：把某人移出账本后，只发 id 的界面会渲染成裸 id
+  ``u_xxx``（实测复现过）。所以读接口给姓名、成员表只作前端兜底。
 
 用法（**不需要起服务**，与 ``multi_ledger_test.py`` 同一套纪律）::
 
@@ -112,17 +115,36 @@ def _cleanup() -> None:
 atexit.register(_cleanup)
 
 
-def _register(c: TestClient, prefix: str) -> tuple[dict, str]:
-    """注册一个全新用户，返回 ``(请求头, username)``。"""
+def _register(c: TestClient, prefix: str,
+              display_name: str | None = None) -> tuple[dict, str]:
+    """注册一个全新用户，返回 ``(请求头, username)``。
+
+    ``display_name`` 传了就与 username **不同** —— §4b 要靠这个差别证明
+    「界面上显示的是后端从 ``users`` 表查出来的姓名」，而不是拿 username 顶的。
+    """
     tag = uuid.uuid4().hex[:8]
     username = f"{prefix}{tag}"
-    r = c.post("/api/auth/register",
-               json={"username": username, "password": "pass1234"})
+    payload = {"username": username, "password": "pass1234"}
+    if display_name is not None:
+        payload["displayName"] = display_name
+    r = c.post("/api/auth/register", json=payload)
     assert r.status_code in (200, 201), (r.status_code, r.text[:400])
     body = r.json()
     token = body.get("token") or body.get("accessToken")
     assert token, f"注册没回令牌：{body}"
     return {"Authorization": f"Bearer {token}"}, username
+
+
+def _leaf(accs: list[dict], nature: str) -> str | None:
+    """挑一个该性质的**真叶子**科目（有子科目的父科目挂不了流水）。"""
+    parents = {a["parentId"] for a in accs if a.get("parentId")}
+    for a in accs:
+        if a.get("nature") != nature or a.get("isSystem"):
+            continue
+        if (a.get("metaData") or {}).get("root") or a["id"] in parents:
+            continue
+        return a["id"]
+    return None
 
 
 # ==================================================================
@@ -524,6 +546,146 @@ def test_actor_field() -> None:
               f"/ 日志 {sorted(log_ids)}")
 
 
+# ==================================================================
+# §4b 记账人「姓名」：成员被移出账本后仍必须是真名
+# ==================================================================
+def test_transaction_actor_chain() -> None:
+    """读接口必须逐行下发 ``actor``（姓名），而不是只给一个要靠成员表翻译的 ``userId``。
+
+    为什么值得单独一节：§4 钉的是「出参带 ``userId``」，而 ``userId`` 只能靠
+    **当前账本的成员表**（``/api/state.members``）翻译。**成员关系比流水短命** ——
+    把某人移出账本之后，界面上那一格就只剩裸 id ``u_xxx``（实测复现过：流水还在、
+    名字没了，同一件事在操作日志页却叫得出名字，两条链口径分叉）。
+
+    ⇒ 姓名的**权威来源收在后端**（``serializers.user_labels``），前端
+    ``txActorName`` 优先用它、成员表只作兜底。
+    """
+    with TestClient(app) as c:
+        c.follow_redirects = False
+
+        # ---------- ① 纯单元：``actor_of`` 的「空记账人」判据只写在一处 ----------
+        from app.services.serializers import actor_of
+        check("§4b actor_of：空 userId ⇒ None（系统流水，不是空字典）",
+              actor_of({"u_1": {"username": "a", "displayName": "A"}}, None) is None)
+        check("§4b actor_of：查不到的 id ⇒ None",
+              actor_of({}, "u_ghost") is None)
+        check("§4b actor_of：查得到就原样返回（不做二次包装）",
+              actor_of({"u_1": {"username": "a", "displayName": "A"}}, "u_1")
+              == {"username": "a", "displayName": "A"})
+
+        # ---------- ② 共享账本：A（owner）+ B（write，显示名与用户名不同）----------
+        Ha, ua = _register(c, "ara", display_name="账本A主")
+        Hb, ub = _register(c, "arb", display_name="小B")
+
+        r = c.post("/api/ledgers", headers=Ha,
+                   json={"name": "共享账本", "kind": "personal",
+                         "baseCurrency": "CNY"})
+        assert r.status_code == 200, (r.status_code, r.text[:400])
+        shared = r.json()["ledger"]["id"]
+
+        r = c.post(f"/api/ledgers/{shared}/members", headers=Ha,
+                   json={"username": ub, "role": "write"})
+        check("§4b A 把 B 邀进共享账本",
+              r.status_code in (200, 201), f"实际 {r.status_code} {r.text[:200]}")
+
+        # 两边都切到这本账本（新建账本**不会**自动切默认账本，见 multi_ledger_test）
+        c.put(f"/api/ledgers/default/{shared}", headers=Ha)
+        c.put(f"/api/ledgers/default/{shared}", headers=Hb)
+
+        # ⚠️ ``accountId`` 要的是**资金账户**（资产 / 负债），支出分类是另一个字段
+        # —— 拿支出科目当 accountId 会被 400「账户必须是资产 / 负债类科目」挡下。
+        accs_b = c.get("/api/accounts", headers=Hb).json()
+        fund = _leaf(accs_b, "asset")
+        cat = _leaf(accs_b, "expense")
+        check("§4b 共享账本里有资金账户 + 支出分类（否则记不了账）",
+              bool(fund) and bool(cat), f"fund={fund!r} cat={cat!r}")
+
+        r = c.post("/api/transactions", headers=Hb,
+                   json={"type": "expense", "accountId": fund, "amount": 12.5,
+                         "category": cat or "", "note": f"B 记的{ub}"})
+        check("§4b B 在共享账本里记了一笔",
+              r.status_code in (200, 201), f"实际 {r.status_code} {r.text[:200]}")
+        if r.status_code not in (200, 201):
+            return
+        b_tx = r.json()["id"]
+        check("§4b 写接口回参的 actor 恒为 None（名字只由读接口下发）",
+              r.json().get("actor") is None, f"实际 {r.json().get('actor')!r}")
+
+        # ---------- ③ 读路径：姓名由后端给 ----------
+        def _find(page_items: list[dict]) -> dict | None:
+            return next((t for t in page_items if t["id"] == b_tx), None)
+
+        page = c.get("/api/transactions", headers=Ha, params={"size": 200}).json()
+        row = _find(page.get("items") or [])
+        check("§4b A 能在流水列表里看到 B 记的那笔", row is not None)
+        check("§4b【核心】列表行带 actor.displayName（后端从 users 表查的名字）",
+              ((row or {}).get("actor") or {}).get("displayName") == "小B",
+              f"实际 {(row or {}).get('actor')!r}")
+        check("§4b actor 同时带 username（前端降级用）",
+              ((row or {}).get("actor") or {}).get("username") == ub,
+              f"实际 {(row or {}).get('actor')!r}")
+
+        d = c.get(f"/api/transactions/{b_tx}", headers=Ha).json()
+        check("§4b 详情页同样下发 actor 姓名",
+              (d.get("actor") or {}).get("displayName") == "小B",
+              f"实际 {d.get('actor')!r}")
+
+        st = c.get("/api/state", headers=Ha).json()
+        strow = _find(st.get("transactions") or [])
+        check("§4b /api/state 的 transactions 也带 actor（首页最近流水同一口径）",
+              ((strow or {}).get("actor") or {}).get("displayName") == "小B",
+              f"实际 {(strow or {}).get('actor')!r}")
+
+        exp = c.get("/api/transactions/export", headers=Ha,
+                    params={"format": "json"}).json()
+        check("§4b JSON 导出也是读路径（每行带 actor 键，与列表同源）",
+              all("actor" in t for t in exp),
+              f"实际 {(exp or [])[:1]}")
+        check("§4b 导出的那一行认得出记账人姓名（导出文件不再只剩裸 id）",
+              ((_find(exp) or {}).get("actor") or {}).get("displayName") == "小B",
+              f"实际 {(_find(exp) or {}).get('actor')!r}")
+
+        b_id = next((m["userId"] for m in (st.get("members") or [])
+                     if m.get("displayName") == "小B"), None)
+        check("§4b 拿到 B 的用户 id（从成员名册里，与前端同一条路）", bool(b_id))
+
+        # ---------- ④ 把 B 移出账本 —— 这一节存在的理由 ----------
+        r = c.delete(f"/api/ledgers/{shared}/members/{b_id}", headers=Ha)
+        check("§4b 把 B 移出账本成功",
+              r.status_code in (200, 204), f"实际 {r.status_code} {r.text[:200]}")
+
+        st2 = c.get("/api/state", headers=Ha).json()
+        member_ids = {m["userId"] for m in (st2.get("members") or [])}
+        member_names = {m.get("displayName") for m in (st2.get("members") or [])}
+        check("§4b 前置：成员名册里确实已经没有 B 了（否则下面的断言证明不了什么）",
+              b_id not in member_ids, f"成员 {sorted(member_ids)}")
+        check("§4b 前置：成员名册**也翻不出**「小B」这个名字（兜底链已死）",
+              "小B" not in member_names, f"成员名 {sorted(n for n in member_names if n)}")
+
+        page2 = c.get("/api/transactions", headers=Ha, params={"size": 200}).json()
+        row2 = _find(page2.get("items") or [])
+        check("§4b【核心】B 被移出账本后，那笔流水的记账人**仍是真名**（不是裸 id）",
+              ((row2 or {}).get("actor") or {}).get("displayName") == "小B",
+              f"实际 {(row2 or {}).get('actor')!r}")
+        check("§4b 与此同时 userId 仍是 B 的 id（口径没变，只是多了姓名）",
+              (row2 or {}).get("userId") == b_id,
+              f"实际 {(row2 or {}).get('userId')!r} / 期望 {b_id!r}")
+
+        # ---------- ⑤ 回收站也是读路径 ----------
+        r = c.delete(f"/api/transactions/{b_tx}", headers=Ha)
+        check("§4b A 删掉 B 记的那笔（进回收站）",
+              r.status_code in (200, 204), f"实际 {r.status_code} {r.text[:200]}")
+        trash = c.get("/api/transactions/trash", headers=Ha,
+                      params={"limit": 200}).json()
+        trow = _find(trash.get("items") or [])
+        check("§4b 回收站也下发 actor（恢复之前先看清这笔是谁记的）",
+              ((trow or {}).get("actor") or {}).get("displayName") == "小B",
+              f"实际 {(trow or {}).get('actor')!r}")
+        check("§4b 回收站的记账人同样不受「B 已不是成员」影响",
+              (trow or {}).get("userId") == b_id,
+              f"实际 {(trow or {}).get('userId')!r}")
+
+
 def _main() -> int:
     print("=== §操作日志（审计）回归 ===")
     print("-- §1 纯词法判据 --")
@@ -536,6 +698,8 @@ def _main() -> int:
     test_scopes_and_overview()
     print("-- §4 记账人那条链 --")
     test_actor_field()
+    print("-- §4b 记账人姓名（成员被移出后仍是真名）--")
+    test_transaction_actor_chain()
     print(f"\n通过 {len(PASS)} 项，失败 {len(FAIL)} 项")
     if FAIL:
         print("失败项：", *FAIL, sep="\n  - ")

@@ -56,9 +56,14 @@ def _balances(repos: Repositories):
     return bs.account_balances(repos)
 
 
-def _attach_fx(rows, fx_by_source):
+def _attach_fx(rows, fx_by_source, repos=None):
+    """流水出参统一漏斗的转发（见 ``services.state._attach_fx``）。
+
+    ``repos`` 传了才下发记账人姓名 —— 转发时**必须一起转**，否则本模块的四个
+    调用点会静默退化成「只有汇兑标记、没有记账人」。
+    """
     from ....services.state import _attach_fx as _af
-    return _af(rows, fx_by_source)
+    return _af(rows, fx_by_source, repos)
 
 
 def _json_safe(fn):
@@ -123,7 +128,7 @@ def build_recon_board(repos: Repositories, account_id: str,
             "reconciledCount": reconciled,
             "unreconciledCount": flows["count"] - reconciled,
         },
-        "items": _attach_fx(rows, fx_pnl.by_source(repos)),
+        "items": _attach_fx(rows, fx_pnl.by_source(repos), repos),
         "reconciliation": S.reconciliation_out(current) if current else None,
     }
 
@@ -408,7 +413,7 @@ def build_account_overview(repos: Repositories, account_id: str,
             "rows": cycle_rows,
             "total": cycle_total,
         },
-        "recentTransactions": _attach_fx(recent, fx_pnl.by_source(repos)),
+        "recentTransactions": _attach_fx(recent, fx_pnl.by_source(repos), repos),
         "reconciliations": [S.reconciliation_out(r) for r in recon_rows],
     }
 
@@ -486,7 +491,7 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
         "monthlyTrend": trend,
         "categoryBreakdown": categories,
         "groupStructure": structure,
-        "recentTransactions": _attach_fx(recent, fx_pnl.by_source(repos)),
+        "recentTransactions": _attach_fx(recent, fx_pnl.by_source(repos), repos),
         "todos": todos,
         "alerts": {
             "diffReconciliations": sum(1 for r in reconciliations if r.status == "diff"),
@@ -655,7 +660,7 @@ def build_transaction_page(
     non_cash_ids = _build_non_cash_ids(repos)
 
     return {
-        "items": _attach_fx(rows, fx_pnl.by_source(repos)),
+        "items": _attach_fx(rows, fx_pnl.by_source(repos), repos),
         "total": total,
         "page": page,
         "size": size,

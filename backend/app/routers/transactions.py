@@ -18,7 +18,7 @@ from ..schemas import (
     TransactionPurgeIn,
 )
 from ..services import ledger, state
-from ..services.serializers import transaction_out
+from ..services.serializers import actor_of, transaction_out, user_labels
 from ..modules.personal.services import state as personal_state
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -128,7 +128,10 @@ def export_transactions(
         tag_ids=tag_ids,
     )
     items = repos.transactions.query(filters=filters, limit=None)
-    rows = [transaction_out(t) for t in items]
+    # 导出也是**读**路径（JSON 导出直接就是上面那些字段的形状）⇒ 一律带上记账人姓名，
+    # 否则导出的文件里只剩 ``userId`` 这种裸 id，而成员关系早就不在了。
+    labels = user_labels(repos.session, [t.user_id for t in items])
+    rows = [transaction_out(t, actor=actor_of(labels, t.user_id)) for t in items]
 
     if format == "csv":
         buf = io.StringIO()
@@ -181,7 +184,11 @@ def import_transactions(
 def get_transaction(tx_id: str, repos: Repositories = Depends(get_repos)) -> dict:
     tx = repos.transactions.get_or_404(tx_id, "交易")
 
-    return transaction_out(tx)
+    # 详情页**永远**显示「记账人」这一格，所以要在这里就把姓名查出来：
+    # ``userId`` 只能靠本账本成员表翻译，而记账人**可能已经被移出账本**了
+    # （成员关系比流水短命），那种情况下前端会渲染成裸 id。
+    labels = user_labels(repos.session, [tx.user_id])
+    return transaction_out(tx, actor=actor_of(labels, tx.user_id))
 
 
 @router.post("", status_code=201, summary="新增流水")
