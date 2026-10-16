@@ -22,6 +22,7 @@ import {
     partyById,
     tagById,
     toBase,
+    walletOf,
 } from '../core/store.js';
 import { instrumentKindLabel, kindBadge } from '../ui/form-controls.js';
 import { selSet } from '../ui/selection.js';
@@ -40,6 +41,20 @@ const SHARE_TYPE_LABELS = {
 
 const isShareTx = t => typeof t.type === 'string' && t.type.startsWith('share_');
 
+/** 账户在流水行里的显示名：**取钱包母账户名**（`招行储蓄卡`），不取币种叶子名
+ *  （`招行储蓄卡 · 人民币`）。
+ *
+ *  母账户才是用户心里「一个账户」；叶子名上的 `· 人民币` 是复式记账的内部口径
+ *  （一个币种一个科目，见 `core/store.js` 的「钱包」一节）。转账两条腿在界面上
+ *  本就是**同一个真实账户名对同一个真实账户名**，把这个内部后缀带出来只会让
+ *  「招行储蓄卡 · 人民币 转至 花呗 · 人民币」变长而没有任何新信息。
+ *  非钱包账户（老数据里散落的单币种账户）没有母账户，返回它自己的名字。 */
+const accDisplayName = id => {
+  const leaf = accById(id);
+  if (!leaf) return '';
+  return (walletOf(id) || leaf).name;
+};
+
 export function txTitle(t) {
   const party = partyById(t.partyId);
   const to = accById(t.toAccountId);
@@ -49,6 +64,18 @@ export function txTitle(t) {
        所以统一用它，比按 type 分别硬编码三套更不容易错。 */
     const label = SHARE_TYPE_LABELS[t.type] || t.type;
     return party ? `${label} · ${party.name}` : label;
+  }
+  /* 转账：标题写「A 转至 B」。
+     🚨 这一支**必须在分类查找之前**。转账没有真正的分类 —— 表单不给它选分类，
+     保存时落的是**支出树里那个「其他」叶子**（`expense` 的 `exp_other`）。
+     原先它一路落到下面那句分类查找里，而那句查的是 **income** 树（非 expense
+     的类型都查 income）⇒ 永远查不到 ⇒ 标题渲染成**裸的科目 id**
+     `exp_other__u_xxx`。用户看到的就是一串英文字母。
+     两个账户名走 `accDisplayName`（钱包母账户名），与副信息行同一口径。 */
+  if (t.type === 'transfer') {
+    const from = accDisplayName(t.accountId);
+    const toName = t.toAccountId ? accDisplayName(t.toAccountId) : '';
+    return from || toName ? `${from || '—'} 转至 ${toName || '—'}` : '转账';
   }
   const catLabel = ((META.categories[t.type === 'expense' ? 'expense' : 'income']) || [])
     .find(c => c.v === t.category)?.lbl || t.category;
@@ -157,10 +184,16 @@ export function txMetaText(t) {
   const isTrade = t.type === 'buy' || t.type === 'sell';
   const acc = accById(isTrade ? t.fundAccountId : t.accountId);
   const to = accById(t.toAccountId);
+  /* 转账：账户对已经进了**标题**（`A 转至 B`，见 :func:`txTitle`），这里就不再
+     原样重复一遍 —— 同一笔账说两遍只会把备注挤到行尾，而列表行的信息量没增加。
+     日期 + 备注足够；账户与金额分别在标题与右侧金额块里。 */
+  if (t.type === 'transfer') {
+    return `${fmtDate(t.date)}${t.note ? ' · ' + escapeHtml(t.note) : ''}`;
+  }
   /* 收入分摊三型也是「两个科目之间」的钱流动，所以同样显示 `A → B`。
      不显示的话，流水页上只会看到「合同负债 · 借方科目」，用户完全看不出
      这笔钱从哪来、到哪去 —— 而这正是这个模块最需要一眼看懂的事。 */
-  const twoLeg = t.type === 'transfer' || isFx || isShareTx(t);
+  const twoLeg = isFx || isShareTx(t);
   return `${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}`
     + (twoLeg ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
     + (isTrade ? ` · ${escapeHtml(t.instrument || '—')} ${escapeHtml(fmtQty(t.qty))} 份 @ ${escapeHtml(fmtPrice(t.price))}` : '')

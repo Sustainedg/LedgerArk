@@ -33,11 +33,23 @@ const TYPE_LABELS = {
   share_receipt: '收款挂账', share_release: '摊销确认收入', share_refund: '提前终止退款',
 };
 
-/** 分类中文名：与 `tx-common.js::txTitle` 同一口径（后端的科目字典）。 */
+/** 分类中文名：与 `tx-common.js::txTitle` 同一口径（后端的科目字典）。
+ *
+ *  🚨 **两棵树都要查，不能按 type 挑一棵。** 早先按 `t.type === 'expense' ? 支出 : 收入`
+ *  二选一，而**转账 / 兑币 / 买卖 / 收入分摊**这几种流水的 `category` 落的是
+ *  「支出树里那个『其他』叶子」（表单不给它们选分类，后端 `default_category` 兜的
+ *  就是它）⇒ 拿支出科目去收入树里查，永远查不到 ⇒ 这一格渲染成**裸的科目 id**
+ *  `exp_other__u_xxx`。两棵树合起来查就与 `txTitle` 真正同口径了。
+ *
+ *  最后再兜一层 `accById`：收入分摊三型（`share_*`）的 `category` 存的是**科目 id**
+ *  而不是收支分类（是后端分录那条腿的科目，见 `income_share/services/shared.py`），
+ *  它不在 `META.categories` 里 —— 不兜就会把那些行也渲染成裸 id。 */
 function categoryLabel(t) {
-  const list = (META.categories && META.categories[t.type === 'expense' ? 'expense' : 'income']) || [];
-  const hit = list.find(c => c.v === t.category);
-  return (hit && hit.lbl) || t.category || '—';
+  const cats = META.categories || {};
+  const all = [...(cats.expense || []), ...(cats.income || [])];
+  const hit = all.find(c => c.v === t.category);
+  const acc = accById(t.category);
+  return (hit && hit.lbl) || (acc && acc.name) || t.category || '—';
 }
 
 /**
