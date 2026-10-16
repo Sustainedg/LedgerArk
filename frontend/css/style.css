@@ -742,6 +742,10 @@
   }
   .filter-bar .field{min-width:120px}
   .filter-bar .field.compact{min-width:90px}
+  /* 流水页筛选栏：宽屏一行排开（nowrap + 横滑兜底），窄屏放回 wrap 自然换行
+     —— nowrap 在手机上会让日期 / 关键词等宽控件溢出后因滚动条不可见而看起来重叠。 */
+  #flt-bar{flex-wrap:nowrap;overflow-x:auto}
+  @media (max-width:680px){#flt-bar{flex-wrap:wrap;overflow-x:visible}}
 
   .type-tabs{display:inline-flex;border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--panel-2);padding:3px;gap:2px}
   .type-tabs button{padding:7px 14px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:13px;border-radius:8px;font-weight:500;transition:var(--t1)}

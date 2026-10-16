@@ -101,12 +101,11 @@ export function renderTx(view) {
     <div class="between" style="margin-bottom:10px">
       <div class="row" style="gap:8px;align-items:center">
         <button class="btn sm" id="flt-toggle">筛选 ▸</button>
-        <span class="muted small">所有交易按时间倒序，支持按账户 / 类型 / 标签 / 交易对象 / 币种 / 日期范围 / 记账人筛选。</span>
       </div>
       <div class="row" style="gap:6px">
         <select class="select sm" id="tx-export-fmt" style="width:auto">
-          <option value="json">JSON</option>
           <option value="csv">CSV</option>
+          <option value="json">JSON</option>
         </select>
         <button class="btn" data-act="tx-export" title="导出流水">导出</button>
         <button class="btn" data-act="tx-import" title="导入流水">导入</button>
@@ -151,13 +150,13 @@ export function renderTx(view) {
              不能用 DB.members（记账人可能已被移出账本）。 -->
         <select class="select" id="flt-user"><option value="">全部</option></select>
       </div>
-      <div class="field compact">
-        <label>开始</label>
-        <input class="input" id="flt-from" type="date">
-      </div>
-      <div class="field compact">
-        <label>结束</label>
-        <input class="input" id="flt-to" type="date">
+      <div class="field" style="min-width:200px">
+        <label>日期</label>
+        <div class="row" style="gap:6px;align-items:center">
+          <input class="input" id="flt-from" type="date" style="flex:1;min-width:0">
+          <span class="muted" style="flex:none">-</span>
+          <input class="input" id="flt-to" type="date" style="flex:1;min-width:0">
+        </div>
       </div>
       <div class="field" style="flex:1;min-width:140px">
         <label>关键词</label>
