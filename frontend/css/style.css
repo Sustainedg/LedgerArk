@@ -1920,7 +1920,7 @@ html.boot-auth #boot{
   color: var(--text-2);
 }
 
-/* AI 对话悬浮头像 */
+/* AI 对话悬浮头像 —— 可拖拽移动，位置记忆在 localStorage */
 .ai-chat-fab {
   position: fixed;
   bottom: 24px;
@@ -1936,10 +1936,20 @@ html.boot-auth #boot{
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(79, 110, 247, 0.4);
   z-index: 1000;
-  transition: transform 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
+  touch-action: none;             /* 拖拽时不触发页面滚动 / 双击缩放 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .ai-chat-fab:hover {
   transform: scale(1.08);
+}
+.ai-chat-fab.dragging {
+  cursor: grabbing;
+  transform: scale(1.12);
+  box-shadow: 0 8px 24px rgba(79, 110, 247, 0.55);
+  transition: none;               /* 拖拽中禁用过渡，跟手不延迟 */
 }
 
 /* AI 对话面板 */
@@ -1949,6 +1959,8 @@ html.boot-auth #boot{
   right: 24px;
   width: 380px;
   height: 520px;
+  max-width: calc(100vw - 48px);  /* 窄屏不溢出 */
+  max-height: calc(100vh - 48px);
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
   border-radius: 12px;
@@ -1965,6 +1977,7 @@ html.boot-auth #boot{
   border-bottom: 1px solid var(--border, #e5e7eb);
   font-weight: 600;
   font-size: 15px;
+  flex-shrink: 0;
 }
 .ai-chat-close {
   border: none;
@@ -1978,6 +1991,7 @@ html.boot-auth #boot{
 .ai-chat-messages {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
@@ -2006,6 +2020,7 @@ html.boot-auth #boot{
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--border, #e5e7eb);
+  flex-shrink: 0;
 }
 .ai-chat-input-row input {
   flex: 1;
@@ -3329,6 +3344,47 @@ html.boot-auth #boot{
 
   /* 通知面板原本 360px 固定宽，窄屏撑出屏外；改成左右贴边 */
   .notif-panel{left:14px;right:14px;width:auto;top:52px;max-height:70vh}
+
+  /* ---- AI 聊天：移动端全屏独立页面 ----
+     桌面端是右下角 380×520 浮窗，窄屏改为铺满整个视口，
+     头部 / 消息 / 输入完整可见，不再被裁切。
+     · 用 top:0 + bottom:0 隐式撑满视口，**不叠 height:100dvh** ——
+       同时设 height 和 bottom 会让 height 取胜，键盘收放时 dvh 变化
+       导致面板高度与视口脱节，用户得手动缩小才看得到全页。
+     · overflow:hidden 防止内容溢出引发页面缩放 / 横滚。
+     · safe-area-inset 适配刘海屏 / 底部 home indicator
+     · FAB 缩小到 48px 并降低 bottom/right 边距，少挡内容 */
+  .ai-chat-fab{
+    width:48px;height:48px;bottom:16px;right:16px;
+  }
+  .ai-chat-panel{
+    top:0;left:0;right:0;bottom:0;
+    width:100%;max-width:100%;
+    height:auto;max-height:none;     /* 覆盖桌面端 520px / calc(100vh-48px) */
+    border-radius:0;border:none;
+    overflow:hidden;
+  }
+  .ai-chat-header{
+    flex-shrink:0;
+    padding-top:max(12px,env(safe-area-inset-top));
+    padding-left:max(16px,env(safe-area-inset-left));
+    padding-right:max(16px,env(safe-area-inset-right));
+  }
+  .ai-chat-close{
+    width:36px;height:36px;font-size:24px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .ai-chat-messages{
+    padding-left:max(16px,env(safe-area-inset-left));
+    padding-right:max(16px,env(safe-area-inset-right));
+    overflow-x:hidden;
+  }
+  .ai-chat-input-row{
+    flex-shrink:0;
+    padding-bottom:max(12px,env(safe-area-inset-bottom));
+    padding-left:max(16px,env(safe-area-inset-left));
+    padding-right:max(16px,env(safe-area-inset-right));
+  }
 }
 
 
