@@ -110,6 +110,8 @@ CSV_COLUMNS = [
     # 那一行字**（见 ``serializers.actor_label``：姓名 → 裸 id → 「系统」）。
     # 两列都要：名字是给人读的，id 是给「拿 CSV 回填 / 二次加工」的人用的。
     "userId", "actorName",
+    # 末尾追加：可选时刻，留空 = 只记到日期。加在最后不破坏已有脚本的列序号。
+    "time",
 ]
 
 

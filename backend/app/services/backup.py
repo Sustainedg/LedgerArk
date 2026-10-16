@@ -514,6 +514,7 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
         tx_rows.append({
             "id": tx.get("id") or new_id("t_"),
             "date": _to_date(tx.get("date")) or dt.date.today(),
+            "time": _to_time(tx.get("time")),
             "type": tx_type,
             "account_id": account_id,
             "to_account_id": to_account_id,
@@ -658,6 +659,18 @@ def _to_date(value, *, strict: bool = False) -> dt.date | None:
     except ValueError:
         if strict:
             raise
+        return None
+
+
+def _to_time(value) -> dt.time | None:
+    """``"HH:MM"`` / ``time`` → ``time``，空值 → None。给 transactions.time 用。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, dt.time):
+        return value
+    try:
+        return dt.time.fromisoformat(str(value))
+    except ValueError:
         return None
 
 

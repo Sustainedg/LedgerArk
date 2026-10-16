@@ -742,6 +742,10 @@ class Transaction(TimestampMixin, Base):
     user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
     ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    #: 可选的**当天时刻**（``HH:MM``）。与 ``date`` 拆成两列而不是合成 DateTime：
+    #: 流水按日期分组 / 筛选 / 结账全用 ``date``，时刻只是「同一笔账更精确发生在
+    #: 几点」的补充信息，留空 = 不记时刻。与 Todo.due_time 同一形状。
+    time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)
     #: expense | income | transfer | exchange | buy | sell
     type: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
     account_id: Mapped[str | None] = mapped_column(

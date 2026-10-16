@@ -358,6 +358,9 @@
   .input:focus,.select:focus,.textarea:focus{
     border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);
   }
+  /* 原生 date / time 控件在部分浏览器（尤其 iOS Safari）里默认把值居中显示，
+     与旁边的文本输入框（左起）对不齐。显式左对齐统一观感。 */
+  .input[type="date"],.input[type="time"]{text-align:left}
   .textarea{min-height:80px;resize:vertical}
 
   /* ============================================================
@@ -666,7 +669,8 @@
   }
   @keyframes fade{from{opacity:0}to{opacity:1}}
   .modal{
-    width:min(640px,100%);max-height:90vh;overflow:auto;
+    width:min(640px,100%);max-height:90vh;
+    display:flex;flex-direction:column;overflow:hidden;
     background:var(--glass-bg);
     backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
     border:1px solid var(--border);
@@ -676,11 +680,29 @@
   }
   @keyframes pop{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
   .modal.large{width:min(880px,100%)}
-  .modal-h{display:flex;align-items:center;gap:10px;padding:18px 22px;border-bottom:1px solid var(--border)}
+  /* 弹窗 = 固定头 + 滚动体 + 固定尾。头 / 尾 flex:none 不缩，
+     体 flex:1 + overflow-y:auto 独占滚动 —— 长表单（记一笔）滚动时
+     头部标题与关闭按钮、底部保存 / 取消始终可见，不会被滚出视口。 */
+  .modal-h{display:flex;align-items:center;gap:10px;padding:18px 22px;border-bottom:1px solid var(--border);flex:none}
   .modal-h h3{margin:0;font-size:16px;font-weight:700}
   .modal-h .close{margin-left:auto}
-  .modal-b{padding:20px 22px}
-  .modal-f{padding:14px 22px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;background:var(--panel-2)}
+  .modal-b{padding:20px 22px;overflow-y:auto;flex:1;min-height:0}
+  .modal-f{padding:14px 22px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;background:var(--panel-2);flex:none}
+
+  /* 窄屏：弹窗缩窄、留出可点空白关闭。
+     病根：.modal 是 width:min(640px,100%)，手机上 ≈ 视口宽 − 两侧 padding，
+     .modal-bg 只留 18px、.modal 又 max-height:90vh —— 弹窗几乎贴满全屏，
+     上下各只剩 5vh（≈33px）、左右只剩 18px，低于 44px 最小可点区域，
+     用户点不到空白处关闭（点遮罩 = closeModal，见 core/modal.js）。
+     上下空白条横贯整个视口宽，是最可靠的关闭热区，所以优先保它：
+     max-height 用 dvh 不用 vh —— vh 含移动端地址栏，86vh 常比可见区高，
+     弹窗顶部被地址栏遮住「看不到」；dvh 跟随可见区，86dvh 上下各留 7dvh（≈47px）。
+     padding 18px→24px 把弹窗整体收窄，左右各留 24px 边距，不再顶到屏幕边。
+     头 / 尾已 flex:none 固定（见上），体在弹窗内滚动，内容不丢。 */
+  @media (max-width:680px){
+    .modal-bg{padding:24px}
+    .modal{max-height:86dvh;border-radius:16px}
+  }
 
   /* ⚠️ `width:fit-content` + `max-width` 缺一不可：
      `position:fixed` 的 flex 列在 `width:auto` 时会被**拉伸到占满视口**，
@@ -732,6 +754,19 @@
      买卖是本项目的主要入口之一，补上高亮。 */
   .type-tabs button.active.buy{background:var(--accent);color:#fff;box-shadow:0 4px 12px -4px var(--accent)}
   .type-tabs button.active.sell{background:var(--warn);color:#fff;box-shadow:0 4px 12px -4px var(--warn)}
+
+  /* 窄屏：记一笔的五个类型页签（支出/收入/转账/兑币/证券交易）横向滑动选择。
+     桌面用 inline-flex 按内容定宽、五个排得下；手机上塞不下会溢出弹窗、
+     撑出整弹窗的横向滚动条（.modal 有 overflow:auto），视觉上像「两行字」。
+     改成 flex 占满弹窗宽 + overflow-x:auto 横滑：按钮 flex:none 保持原宽不缩、
+     white-space:nowrap 文字不换行，排不下就左右滑动选，不再撑破弹窗。
+     只作用于 #tx-type-tabs（五页签）；#tx-direction（买入/卖出两按钮）保持
+     inline-flex 原样 —— 两个按钮手机上也排得下，没必要拉满宽。 */
+  @media (max-width:680px){
+    #tx-type-tabs{display:flex;width:100%;overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+    #tx-type-tabs button{flex:none;white-space:nowrap}
+    #tx-type-tabs::-webkit-scrollbar{display:none}
+  }
 
   .pill-row{display:flex;flex-wrap:wrap;gap:6px}
   /* 标签多选时 pills 只读（由旁边的 × 删除），光标不该停在它上面 */
@@ -1497,7 +1532,11 @@ html.boot-auth #boot{
 .auth-field>span{display:block;font-size:12px;font-weight:600;letter-spacing:.2px;color:var(--muted);margin-bottom:6px}
 .auth-field input{
   width:100%;padding:11px 13px;border:1px solid var(--border);border-radius:10px;
-  background:var(--panel-2);color:var(--text);font-size:14px;outline:none;transition:var(--t1);
+  background:var(--panel-2);color:var(--text);outline:none;transition:var(--t1);
+  /* font-size 必须 ≥16px：iOS Safari / 部分 Android 浏览器在聚焦 font-size<16px 的
+     输入框时会自动放大整个视口（Apple 文档行为），这正是「点输入框界面就放大」的根因。
+     不要为了视觉把它调回 14px，会重新触发自动缩放。 */
+  font-size:16px;
 }
 .auth-field input::placeholder{color:var(--muted);opacity:.75}
 .auth-field input:focus{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 3px var(--accent-soft)}

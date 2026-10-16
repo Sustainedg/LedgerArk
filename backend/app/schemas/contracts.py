@@ -249,6 +249,8 @@ class InstrumentKindPatch(PatchModel):
 # ==================================================================
 class TransactionIn(CamelModel):
     date: dt.date | None = None
+    #: 可选当天时刻（``HH:MM``）。留空 = 只记到日期；与 Todo.due_time 同构。
+    time: dt.time | None = None
     type: TxType = "expense"
     account_id: OptionalId = None
     to_account_id: OptionalId = None
@@ -298,6 +300,7 @@ class TransactionIn(CamelModel):
 
 class TransactionPatch(PatchModel):
     date: dt.date | None = None
+    time: dt.time | None = None
     type: TxType | None = None
     account_id: OptionalId = None
     to_account_id: OptionalId = None

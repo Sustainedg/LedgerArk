@@ -68,7 +68,7 @@ export function openTxDetail(txId, { onSaved } = {}) {
   }
 
   const rows = [
-    ['日期', escapeHtml(fmtDate(t.date))],
+    ['日期', escapeHtml(fmtDate(t.date)) + (t.time ? ` <span class="muted small">${escapeHtml(t.time)}</span>` : '')],
     ['类型', escapeHtml(TYPE_LABELS[t.type] || t.type)],
     /* 折算口径与 `ui/tx-common.js::txAmountHTML` 一致（先信后端的 baseAmount，
        没有才按当前汇率折算），否则同一笔流水在两个地方会显示两个数。 */

@@ -826,6 +826,7 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
     is_trade = tx.type in {"buy", "sell"}
     merged: dict = {
         "date": tx.date,
+        "time": getattr(tx, "time", None),
         "type": tx.type,
         "account_id": (S.fund_account_id(tx) or tx.account_id) if is_trade else tx.account_id,
         "to_account_id": None if is_trade else tx.to_account_id,
@@ -1283,6 +1284,11 @@ def _prepare_transaction(
     if isinstance(date_value, str):
         date_value = dt.date.fromisoformat(date_value)
 
+    # 可选时刻：前端 <input type="time"> 给 "HH:MM" 或空串；空串 / None = 不记时刻
+    time_value = payload.get("time")
+    if isinstance(time_value, str):
+        time_value = dt.time.fromisoformat(time_value) if time_value.strip() else None
+
     base_currency = repos.settings.get_singleton().base_currency
 
     # 分类腿现在就是**一个科目**，而且必须是那个类别的叶子。
@@ -1366,6 +1372,7 @@ def _prepare_transaction(
 
     data: dict = {
         "date": date_value,
+        "time": time_value,
         "type": tx_type,
         "account_id": account_id,
         "to_account_id": to_account_id,

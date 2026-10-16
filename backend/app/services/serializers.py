@@ -371,6 +371,7 @@ def transaction_out(row: Transaction, *, actor: dict | None = None) -> dict:
     return {
         "id": row.id,
         "date": _day(row.date),
+        "time": _time(getattr(row, "time", None)),
         "type": row.type,
         #: **记账人**（写入这一行时登录的那个用户）。
         #: 它从多账本改造起就在库里（``docs/核心/多账本与企业级用户体系设计.md`` §6.1

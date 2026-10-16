@@ -188,13 +188,13 @@ export function txMetaText(t) {
      原样重复一遍 —— 同一笔账说两遍只会把备注挤到行尾，而列表行的信息量没增加。
      日期 + 备注足够；账户与金额分别在标题与右侧金额块里。 */
   if (t.type === 'transfer') {
-    return `${fmtDate(t.date)}${t.note ? ' · ' + escapeHtml(t.note) : ''}`;
+    return `${fmtDate(t.date)}${t.time ? ' ' + t.time : ''}${t.note ? ' · ' + escapeHtml(t.note) : ''}`;
   }
   /* 收入分摊三型也是「两个科目之间」的钱流动，所以同样显示 `A → B`。
      不显示的话，流水页上只会看到「合同负债 · 借方科目」，用户完全看不出
      这笔钱从哪来、到哪去 —— 而这正是这个模块最需要一眼看懂的事。 */
   const twoLeg = isFx || isShareTx(t);
-  return `${fmtDate(t.date)} · ${escapeHtml(acc ? acc.name : '—')}`
+  return `${fmtDate(t.date)}${t.time ? ' ' + t.time : ''} · ${escapeHtml(acc ? acc.name : '—')}`
     + (twoLeg ? ` → ${escapeHtml(to ? to.name : '—')}` : '')
     + (isTrade ? ` · ${escapeHtml(t.instrument || '—')} ${escapeHtml(fmtQty(t.qty))} 份 @ ${escapeHtml(fmtPrice(t.price))}` : '')
     + (t.note ? ' · ' + escapeHtml(t.note) : '');

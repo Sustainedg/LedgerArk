@@ -106,6 +106,7 @@ function txFormData(t, preset) {
     toAccountId: preset.toAccountId || '',
     amount: preset.amount ?? '', toAmount: preset.toAmount ?? '',
     currency: preset.currency || DB.settings.baseCurrency, date: preset.date || todayStr(),
+    time: preset.time || '',
     // 默认分类取该方向下第一个叶子：'other' 这个短码已被科目树叶子取代
     // 注意：这里还在对象字面量里，不能引用 data（TDZ），只能用 preset
     category: preset.category
@@ -218,7 +219,7 @@ function txFieldsHtml(data, x) {
       <div class="grid grid-2">
         <div class="field"><label>转出账户</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
         <div class="field"><label>转入账户</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true })}</select></div>
-        <div class="field" style="grid-column:1/-1"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
+        <div class="field" style="grid-column:1/-1"><label>日期</label><div class="row" style="gap:8px"><input class="input" type="date" id="tx-date" value="${data.date}" style="flex:1.4"><input class="input" type="time" id="tx-time" value="${data.time || ''}" style="flex:1" title="可选时间，留空则只记到日期"></div></div>
         <div class="field"><label>转出金额 <span class="muted small" id="tx-from-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>转入金额 <span class="muted small" id="tx-to-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-to-amount" value="${data.toAmount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>成交汇率</label><input class="input num" type="number" step="0.000001" id="tx-rate" value="${x.fxRateVal}" placeholder="留空则按中间价"></div>
@@ -255,7 +256,7 @@ function txFieldsHtml(data, x) {
         <div class="field"><label>${isBuy ? '买入数量' : '卖出数量'} <span class="muted small" id="tx-sec-cur"></span></label><input class="input num" type="number" step="0.00000001" id="tx-qty" value="${x.tradeQtyVal}" placeholder="0"></div>
         <div class="field"><label>成交单价</label><input class="input num" type="number" step="0.000001" id="tx-price" value="${x.tradePriceVal}" placeholder="0.00"></div>
         <div class="field"><label>费用 <span class="muted small">${isBuy ? '手续费 · 计入持仓成本' : '手续费 · 冲减卖出收入'}</span></label><input class="input num" type="number" step="0.01" id="tx-fee" value="${x.tradeFeeVal}" placeholder="0.00"></div>
-        <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
+        <div class="field"><label>日期</label><div class="row" style="gap:8px"><input class="input" type="date" id="tx-date" value="${data.date}" style="flex:1.4"><input class="input" type="time" id="tx-time" value="${data.time || ''}" style="flex:1" title="可选时间，留空则只记到日期"></div></div>
         <div class="field"><label>${isBuy ? '买入金额' : '卖出金额'} <span class="muted small" id="tx-amt-formula"></span> <span class="muted small" id="tx-fund-cur"></span></label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         ${txCommonFields(data, false)}
       </div>`;
@@ -267,7 +268,7 @@ function txFieldsHtml(data, x) {
      后端 `_prepare_transaction` 会拦），所以转入账户也用同一个币种过滤。 */
   return `
       <div class="grid grid-2">
-        <div class="field"><label>日期</label><input class="input" type="date" id="tx-date" value="${data.date}"></div>
+        <div class="field"><label>日期</label><div class="row" style="gap:8px"><input class="input" type="date" id="tx-date" value="${data.date}" style="flex:1.4"><input class="input" type="time" id="tx-time" value="${data.time || ''}" style="flex:1" title="可选时间，留空则只记到日期"></div></div>
         <div class="field"><label>金额</label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>币种</label><select class="select" id="tx-cur">${optCurrencies(data.currency)}</select></div>
         <div class="field"><label>${isTransfer ? '转出账户' : '账户'}</label><select class="select" id="tx-acc">${optAccounts(data.accountId, { currency: data.currency })}</select></div>
@@ -345,7 +346,7 @@ export function openTxForm(id, preset = {}, onSaved = null) {
     onMount(modal) {
       const tabsEl = $('#tx-type-tabs', modal);
       const fieldsEl = $('#tx-fields', modal);
-      const scroller = modal.querySelector('.modal') || modal;
+      const scroller = modal.querySelector('.modal-b') || modal.querySelector('.modal') || modal;
       /* 当前形态的 data —— 页脚的保存/删除只绑一次，点的时候读它 */
       let cur = null;
       /* 附件状态：选文件后立即上传，不等保存。
@@ -387,6 +388,8 @@ export function openTxForm(id, preset = {}, onSaved = null) {
         fxRate: $('#tx-rate') ? $('#tx-rate').value : null,
         qty: $('#tx-qty') ? num($('#tx-qty').value) : null,
         price: $('#tx-price') ? num($('#tx-price').value) : null,
+        /* 可选时刻跟着日期一起走：切类型不该把用户填的时间弄丢 */
+        time: $('#tx-time') ? $('#tx-time').value : '',
         /* 费用是纯前端联动字段（不落库），快照必须显式带上，
            否则「新增标的」往返一趟就把用户填的手续费弄丢了 */
         fee: $('#tx-fee') ? num($('#tx-fee').value) : null,
@@ -399,6 +402,7 @@ export function openTxForm(id, preset = {}, onSaved = null) {
         instrumentName: $('#tx-instrument-name') ? $('#tx-instrument-name').value : '',
         currency: $('#tx-cur') ? $('#tx-cur').value : (accById($('#tx-acc').value) || {}).currency,
         date: $('#tx-date').value || todayStr(),
+        time: $('#tx-time') ? $('#tx-time').value : '',
         category: $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense'),
         /* 交易对象 / 标签现在都以**名字**为准（id 要到保存时才定，见 txCommonFields），
            所以快照带的是名字、**不带 partyId** —— 带着走会出现「名字改了、id 还是
@@ -909,6 +913,8 @@ export function openTxForm(id, preset = {}, onSaved = null) {
           toAccountId: toId,
           amount: num($('#tx-amount').value),
           date: $('#tx-date').value || todayStr(),
+          /* 可选时刻：空串 → null（不记时刻），有值 → "HH:MM" */
+          time: $('#tx-time') ? ($('#tx-time').value || null) : null,
           partyId: null,
           tagIds: [],
           note: $('#tx-note').value,
