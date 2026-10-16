@@ -2751,6 +2751,20 @@ html.boot-auth #boot{
 .storage-section > summary:hover{color:var(--text)}
 .storage-section > summary .muted{font-weight:400}
 .storage-section[open] > summary{border-bottom:1px solid var(--border)}
+
+/* 待办分组折叠区 —— 与 .storage-section 同一套 <details>/<summary> 模式，
+   但标题更轻（12px / muted），贴合原 sectionHTML 的视觉。 */
+.todo-section{margin-bottom:18px}
+.todo-section > summary{
+  display:flex;align-items:center;gap:6px;
+  margin-bottom:10px;font-size:13px;font-weight:700;color:var(--text-2);
+  user-select:none;
+}
+.todo-section > summary::before{content:'▸';font-size:12px;color:var(--muted);transition:transform var(--t1)}
+.todo-section[open] > summary::before{transform:rotate(90deg)}
+.todo-section > summary:hover{color:var(--text)}
+.todo-section > summary .muted{font-weight:400;font-size:12px}
+
 .attachment-list { display: flex; flex-wrap: wrap; gap: 8px; }
 /* ⚠️ 同「云盘上传浮动窗口」那条约定：只用本文件 `:root` 真实定义过的变量。
    原写的 `--bg-soft` / `--primary` / `--success` / `--danger` 全项目从未定义 ⇒ 全落浅色

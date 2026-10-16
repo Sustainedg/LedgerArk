@@ -80,43 +80,44 @@ function todoCardHTML(t) {
   const dueAt = t.dueDate ? new Date(`${t.dueDate}T${t.dueTime || '09:00'}`) : null;
   const overdue = t.status === 'open' && dueAt && dueAt < new Date();
 
-  const dueLine = t.dueDate
-    ? `<span style="${overdue ? 'color:var(--exp);font-weight:600' : ''}">${overdue ? '已逾期 · ' : '到期 · '}${fmtDate(t.dueDate)}${t.dueTime ? ` ${t.dueTime}` : ''}</span>`
-    : '<span class="muted">无到期时间</span>';
+  /* 到期用 badge 统一呈现：逾期红底，普通灰底，无到期也给一个淡 badge 占位 */
+  const dueBadge = t.dueDate
+    ? `<span class="badge ${overdue ? 'exp' : ''}">${overdue ? '已逾期 · ' : '到期 · '}${fmtDate(t.dueDate)}${t.dueTime ? ` ${t.dueTime}` : ''}</span>`
+    : '<span class="badge">无到期</span>';
   const remindedBadge = t.remindedAt && t.status === 'open'
     ? '<span class="badge">已提醒</span>'
     : '';
 
   return `<div class="card">
     <div class="between" style="margin-bottom:8px">
-      <div>
-        <div style="font-weight:700;font-size:15px">${escapeHtml(t.title)}</div>
-        <div class="muted small">${priBadge} ${sourceBadge} ${remindedBadge} ${dueLine}</div>
-      </div>
-      <div class="row" style="gap:4px">
-        ${statusBadge}
+      <div style="font-weight:700;font-size:15px;flex:1;min-width:0;word-break:break-word">${escapeHtml(t.title)}</div>
+      <div class="row" style="gap:4px;flex:none">
         ${isManual && t.status === 'open' ? `<button class="iconbtn" data-act="edit-todo" data-id="${t.id}" title="编辑">${EDIT_ICON}</button>` : ''}
         <button class="iconbtn" data-act="del-todo" data-id="${t.id}" title="删除">${DEL_ICON}</button>
       </div>
+    </div>
+
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      ${priBadge}${sourceBadge}${statusBadge}${remindedBadge}${dueBadge}
     </div>
 
     ${t.note ? `<div class="md-body" style="margin-bottom:8px">${renderMarkdown(t.note)}</div>` : ''}
 
     <div data-todo-att-host="${t.id}" style="margin-bottom:6px">${attachmentChipsHTML(t.id)}</div>
 
-    <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">
+    <div class="row" style="gap:6px;flex-wrap:wrap">
       ${t.status === 'open' ? `<button class="btn sm primary" data-act="todo-complete" data-id="${t.id}">完成</button><button class="btn sm" data-act="todo-cancel" data-id="${t.id}">取消</button>` : ''}
       ${isManual && t.status !== 'open' ? `<button class="btn sm" data-act="todo-reopen" data-id="${t.id}">重新激活</button>` : ''}
     </div>
   </div>`;
 }
 
-function sectionHTML(title, list) {
+function sectionHTML(title, list, defaultOpen = true) {
   if (!list.length) return '';
-  return `<div style="margin-bottom:18px">
-    <div class="muted small" style="margin-bottom:8px;font-weight:600">${title}（${list.length}）</div>
+  return `<details class="todo-section"${defaultOpen ? ' open' : ''}>
+    <summary>${title}<span class="muted">（${list.length}）</span></summary>
     <div class="grid grid-2">${list.map(todoCardHTML).join('')}</div>
-  </div>`;
+  </details>`;
 }
 
 function renderTasksTab() {
@@ -185,8 +186,7 @@ export function renderTodo(view) {
       <button class="${_tab === 'tasks' ? 'active' : ''}" data-act="todo-tab-tasks">任务</button>
       <button class="${_tab === 'rules' ? 'active' : ''}" data-act="todo-tab-rules">规则</button>
     </div>
-    <div class="between" style="margin-bottom:14px">
-      <div class="muted small">${_tab === 'tasks' ? '管理待办任务。可手动创建，规则引擎生成的任务也会出现在列表中。' : '配置自动派生规则。条件满足时自动生成待办任务。'}</div>
+    <div style="margin-bottom:14px;display:flex;justify-content:flex-end">
       <button class="btn primary" data-act="${_tab === 'tasks' ? 'new-todo' : 'new-todo-rule'}">${_tab === 'tasks' ? '新增待办' : '新增规则'}</button>
     </div>
     <div id="todo-content"></div>
