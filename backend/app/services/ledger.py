@@ -1561,6 +1561,11 @@ def reset_to_demo(repos: Repositories) -> dict:
         "wallpaper_custom": setting.wallpaper_custom,
         "wallpaper_opacity": setting.wallpaper_opacity,
         "wallpaper_blur": setting.wallpaper_blur,
+        # 两套颜色方案都是**纯外观偏好**，跟着账本数据一起被重置没有任何理由：
+        # 用户点了「重置为示例数据」，发现自己的红收绿支 / 红涨绿跌悄悄变回默认，
+        # 只会以为是设置没保存上。`gain_color` 此前一直漏在这里（同批修掉）。
+        "gain_color": setting.gain_color,
+        "income_expense_color": setting.income_expense_color,
         "sidebar_collapsed": setting.sidebar_collapsed,
     }
     _wipe_ledger(repos)

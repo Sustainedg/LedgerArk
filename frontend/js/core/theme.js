@@ -27,6 +27,20 @@ export function applyGainColor() {
   const mode = DB.settings.gainColor || 'green';
   document.documentElement.setAttribute('data-gain-color', mode);
 }
+
+/** 收入 / 支出颜色（外观设置）。
+ *
+ *  ⚠️ 与 `applyGainColor()` **是两件事、两个属性**，不要合并：
+ *  涨跌色（`--gain`/`--loss`）只作用于投资页的盈亏，收支色（`--amt-inc`/`--amt-exp`）
+ *  作用于收入 / 支出金额。合起来就再也选不出「投资红涨绿跌 + 记账绿收红支」这种组合。
+ *
+ *  属性值直接落 `green` / `red`（缺省 `green` = 绿收红支，与库里默认一致）；
+ *  只有 `red` 那条在 CSS 里有规则，`green` 落到 `:root` 的默认指向。 */
+export function applyIncomeExpenseColor() {
+  const mode = DB.settings.incomeExpenseColor || 'green';
+  document.documentElement.setAttribute('data-income-expense-color', mode);
+}
+
 /* 壁纸明暗采样缓存：dataUrl -> 'dark' | 'light'
    pending 用于防止拖动透明度滑块时对同一张图重复采样 */
 

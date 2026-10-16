@@ -11,6 +11,9 @@ import { applyWallpaper } from '../../core/theme.js';
 export function mountSetAppearance(body) {
   const wp = DB.settings.wallpaper || { id: 'none' };
   const accent = DB.settings.accent || 'indigo';
+  /* 收支颜色方案：只认 `red`（红收绿支）；其余（含老库/未配置的 undefined）都是
+     默认的 `green`（绿收红支）。前端不在这里兜一个默认值写回库里 —— 与 gainColor 同口径。 */
+  const ieColor = DB.settings.incomeExpenseColor === 'red' ? 'red' : 'green';
   const presets = META.wallpaperPresets;
 
   /* 左侧菜单可管理项 = 静态主菜单项 + 分析报表动态项。
@@ -53,6 +56,31 @@ export function mountSetAppearance(body) {
         <div class="row" style="gap:8px">
           <button class="btn ${DB.settings.theme === 'light' ? 'primary' : ''}" data-act="set-theme" data-v="light">☀ 浅色</button>
           <button class="btn ${DB.settings.theme === 'dark' ? 'primary' : ''}" data-act="set-theme" data-v="dark">🌙 深色</button>
+        </div>
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="field">
+        <label>收入 / 支出颜色</label>
+        <div class="muted small" style="margin-bottom:8px">
+          只影响<b>收支金额</b>的染色：流水与回收站的金额、收支合计卡片、记一笔的收支页签、月度柱状图。
+          投资页的涨跌盈亏是<b>另一项独立设置</b>（模块管理 → 投资 → 涨跌颜色），在这里怎么选都不会动它。
+        </div>
+        <!-- 预览直接读 --amt-inc / --amt-exp，与切换后生效的是同一对变量 —— 所见即所改 -->
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn ${ieColor === 'red' ? '' : 'primary'}" data-act="set-income-expense-color" data-v="green">
+            <span style="color:var(--amt-inc);font-weight:800">+100</span>&nbsp;收入
+            <span style="color:var(--muted)">·</span>
+            <span style="color:var(--amt-exp);font-weight:800">−100</span>&nbsp;支出
+            <span style="margin-left:8px">绿收红支</span>
+          </button>
+          <button class="btn ${ieColor === 'red' ? 'primary' : ''}" data-act="set-income-expense-color" data-v="red">
+            <span style="color:var(--amt-inc);font-weight:800">+100</span>&nbsp;收入
+            <span style="color:var(--muted)">·</span>
+            <span style="color:var(--amt-exp);font-weight:800">−100</span>&nbsp;支出
+            <span style="margin-left:8px">红收绿支</span>
+          </button>
         </div>
       </div>
 

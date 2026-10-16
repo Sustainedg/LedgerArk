@@ -73,6 +73,9 @@ RecurringTxType = Literal["expense", "income", "transfer"]
 RecurringStatus = Literal["active", "paused", "done"]
 Theme = Literal["light", "dark"]
 GainColor = Literal["green", "red"]
+#: 收入 / 支出颜色方案。**与 ``GainColor`` 是两个字段、两套 CSS 变量**：
+#: 前者管收支金额（``--amt-inc`` / ``--amt-exp``），后者管投资涨跌（``--gain`` / ``--loss``）。
+IncomeExpenseColor = Literal["green", "red"]
 #: 可切换的数据库驱动。加新库时先扩这里，再补 db/dialects 的后端实现。
 DbDriver = Literal["sqlite", "postgresql"]
 
@@ -704,6 +707,10 @@ class SettingsPatch(PatchModel):
     investment_include_ungrouped: bool | None = None
     #: 涨跌颜色方案：``green`` = 绿涨红跌（默认），``red`` = 红涨绿跌（中国/亚洲惯例）
     gain_color: GainColor | None = None
+    #: 收入 / 支出颜色方案：``green`` = 绿收入 / 红支出（默认，西方记账惯例），
+    #: ``red`` = 红收入 / 绿支出（中国 / 亚洲记账惯例）。**不影响投资页的涨跌颜色**，
+    #: 那是上面 ``gain_color`` 的事。
+    income_expense_color: IncomeExpenseColor | None = None
     #: 左侧一级菜单的自定义顺序（视图 id 列表）。**不传 = 不改**；``[]`` = 恢复默认顺序
     #: （前端把空列表当成「没排过」，回落到 ``VIEWS`` 的声明顺序）。
     #: 服务端只做去重与长度夹取，**不校验 id 合法性** —— 视图是前端的概念，

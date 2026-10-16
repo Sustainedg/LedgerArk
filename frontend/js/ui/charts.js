@@ -18,8 +18,8 @@ export function monthlyBarsSVG(months) {
   months.forEach((m, i) => {
     const xc = padL + i * bw + 4;
     const bw2 = bw - 8;
-    bars += `<rect x="${xc}" y="${yFor(m.income)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(m.income) - padT))}" fill="var(--inc)" rx="2"/>`;
-    bars += `<rect x="${xc + bw2 / 2 + 1}" y="${yFor(m.expense)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(m.expense) - padT))}" fill="var(--exp)" rx="2"/>`;
+    bars += `<rect x="${xc}" y="${yFor(m.income)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(m.income) - padT))}" fill="var(--amt-inc)" rx="2"/>`;
+    bars += `<rect x="${xc + bw2 / 2 + 1}" y="${yFor(m.expense)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(m.expense) - padT))}" fill="var(--amt-exp)" rx="2"/>`;
     bars += `<text x="${xc + bw2 / 2}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--muted)">${m.label}</text>`;
   });
   let yax = '';
@@ -32,8 +32,8 @@ export function monthlyBarsSVG(months) {
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:200px">
     ${yax}${bars}
     <g transform="translate(${padL},${padT - 2})">
-      <rect width="9" height="9" fill="var(--inc)" rx="2"/><text x="14" y="8" font-size="11" fill="var(--text-2)">收入</text>
-      <rect x="50" width="9" height="9" fill="var(--exp)" rx="2"/><text x="64" y="8" font-size="11" fill="var(--text-2)">支出</text>
+      <rect width="9" height="9" fill="var(--amt-inc)" rx="2"/><text x="14" y="8" font-size="11" fill="var(--text-2)">收入</text>
+      <rect x="50" width="9" height="9" fill="var(--amt-exp)" rx="2"/><text x="64" y="8" font-size="11" fill="var(--text-2)">支出</text>
     </g>
   </svg>`;
 }
@@ -49,8 +49,8 @@ export function trendChartSVG(rows) {
   rows.forEach((r, i) => {
     const xc = padL + i * bw;
     const bw2 = bw - 6;
-    html += `<rect x="${xc + 2}" y="${yFor(r.income)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(r.income) - padT))}" fill="var(--inc)" rx="2"/>`;
-    html += `<rect x="${xc + bw2 / 2 + 1}" y="${yFor(r.expense)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(r.expense) - padT))}" fill="var(--exp)" rx="2"/>`;
+    html += `<rect x="${xc + 2}" y="${yFor(r.income)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(r.income) - padT))}" fill="var(--amt-inc)" rx="2"/>`;
+    html += `<rect x="${xc + bw2 / 2 + 1}" y="${yFor(r.expense)}" width="${bw2 / 2 - 1}" height="${Math.max(2, innerH - (yFor(r.expense) - padT))}" fill="var(--amt-exp)" rx="2"/>`;
     html += `<text x="${xc + bw2 / 2}" y="${H - 12}" text-anchor="middle" font-size="10" fill="var(--muted)">${r.ym.slice(5)}月</text>`;
   });
   let yax = '';

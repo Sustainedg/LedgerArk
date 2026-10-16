@@ -6,7 +6,7 @@ import { num } from '../core/dom.js';
 import { handleError, toast } from '../core/notify.js';
 import { refreshMeta, reload } from '../core/session.js';
 import { DB, MODULES } from '../core/store.js';
-import { applyAccent, applyGainColor, applyTheme } from '../core/theme.js';
+import { applyAccent, applyGainColor, applyIncomeExpenseColor, applyTheme } from '../core/theme.js';
 
 export function buildAppearanceActions({ act, guard, wallpaperPatch }) {
   return {
@@ -59,6 +59,17 @@ export function buildAppearanceActions({ act, guard, wallpaperPatch }) {
         applyGainColor();
         await reload();
         toast('涨跌颜色已切换', 'success');
+      });
+    },
+    /* 收入 / 支出颜色（**记账语义**）。与上面 `set-gain-color` 那条刻意分开：
+       一个在「外观」里管收支金额，一个在「模块管理 → 投资」里管涨跌盈亏。 */
+    'set-income-expense-color': async () => {
+      return guard(async () => {
+        const r = await API.updateSettings({ incomeExpenseColor: act.dataset.v });
+        DB.settings.incomeExpenseColor = r.incomeExpenseColor;
+        applyIncomeExpenseColor();
+        await reload();
+        toast(act.dataset.v === 'red' ? '已切换为红收绿支' : '已切换为绿收红支', 'success');
       });
     },
     'set-wallpaper': async () => {

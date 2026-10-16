@@ -133,7 +133,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
 | 🗂️ | **多账本** | 账本 CRUD / 归档 / 级联删除 + 成员分享，所有 per-ledger 数据按 `ledger_id` 隔离 |
 | 🧭 | **版本与迁移** | **Alembic** 版本控制（`backend/alembic/`）+ 系统版本号（设置 → 系统设置，版本真相源 `app/core/version.py`） |
-| 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态，可自定义 |
+| 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态与收支颜色（绿收红支 / 红收绿支），可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
 侧栏 **14 个一级菜单**（总览 / 账户 / 投资 / 流水 / 汇兑 / 分期 / **折旧 / 定期交易 / 待办提醒 / 存储 / 电子衣柜 / 资产管理** / 统计 / **分析报表**）
@@ -188,7 +188,7 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 112 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（334 行）
-│   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
+│   │   ├── actions.js      动作表（160 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，347 项）
 ├── config/                 配置（跑的东西与配的东西分开）

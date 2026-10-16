@@ -51,7 +51,7 @@
 | `CurrencyCode` | **标的代码**：1–24 字符，`^[A-Za-z0-9][A-Za-z0-9._:-]*$`（首字符必须是字母或数字，允许 `.` `_` `-` `:`）。写成 `SH.600519` / `SH600519.SS` / `0700.HK` / `AAPL` 这类真实代码都合法；**曾经限死 8 字符**，把最普通的 `SH.600519` 挡在门外且报错像是用户输错。列宽须与 `db/models.py` 的 `String(24)` 一致 |
 | `HexColor` | `#RGB` 或 `#RRGGBB` |
 | `OptionalId` | 空字符串 → `None`（前端下拉框常传 `""` 表示"不选"） |
-| `TxType`（含 `exchange`、`buy`、`sell`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` / `ReturnMethod`（`cumulative` / `xirr` / `twr`） / `GainColor`（`green` / `red`） / `InstallmentKind`（`payment` / `depreciation`） | `Literal` 枚举 |
+| `TxType`（含 `exchange`、`buy`、`sell`） / `Interval` / `ReconStatus` / `InstStatus` / `Theme` / `ReturnMethod`（`cumulative` / `xirr` / `twr`） / `GainColor`（投资涨跌：`green` 绿涨红跌 / `red` 红涨绿跌） / `IncomeExpenseColor`（收支金额：`green` 绿收红支 / `red` 红收绿支） / `InstallmentKind`（`payment` / `depreciation`） | `Literal` 枚举 |
 | `InstrumentKindCode` | 1–16 字符；**刻意不是 `Literal`** —— 合法值由 `instrument_kinds` 目录（用户可在设置页增删改）决定，写死枚举会让「自己新建的类型」一选就 422。真正的校验在 `ledger._assert_known_kind()` |
 | `CostMethod`（`wavg` / `fifo`） | 持仓成本结转方法；合法值由 `domain/cost_basis.METHODS` 定义，加方法时两处一起改 |
 | `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |

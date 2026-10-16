@@ -33,6 +33,17 @@
     /* 语义色 */
     --inc:#1f9d63; --inc-soft:#e7f6ee;
     --exp:#e04a4a; --exp-soft:#fdecec;
+    /* 收支金额色（**记账语义**）：--amt-inc = 收入色，--amt-exp = 支出色。
+       默认**指向** --inc/--exp（绿收红支，西方记账惯例）；设置页选「红收绿支」
+       时由 [data-income-expense-color="red"]（见下方）交换指向（中国/亚洲惯例）。
+
+       ⚠️ 为什么不直接翻转 --inc/--exp：那一对在本项目里**兼两份语义** ——
+       既是收支金额色，又是全局的「成功 / 危险」色（删除键、未读角标、
+       超卖 / 有差异徽标、上传失败…）。直接交换会把删除键和红色角标一起变绿。
+       所以只有「确是收支」的那批规则改读 --amt-*（见各处 `var(--amt-inc)`），
+       --inc/--exp 本身的取值与语义不动。 */
+    --amt-inc:var(--inc); --amt-inc-soft:var(--inc-soft);
+    --amt-exp:var(--exp); --amt-exp-soft:var(--exp-soft);
     --warn:#d98520; --warn-soft:#fdf3e3;
     --info:#1b9ddb; --info-soft:#e3f4fc;
     --liab:#a259e6; --liab-soft:#f1ebfc;
@@ -114,6 +125,14 @@
   [data-theme="dark"][data-gain-color="red"]{
     --gain:#ff7b7b; --gain-soft:#3a1f1f;
     --loss:#3ed598; --loss-soft:#15312a;
+  }
+
+  /* 红收绿支（中国/亚洲记账惯例）：只交换**收支金额**色，--inc/--exp 不动。
+     两条 --amt-* 反向指到 --exp/--inc 上，深色主题因此自动跟着走 ——
+     不必再写一条 [data-theme="dark"] 变体（gain/loss 那组是因为写死了色值才需要）。 */
+  [data-income-expense-color="red"]{
+    --amt-inc:var(--exp); --amt-inc-soft:var(--exp-soft);
+    --amt-exp:var(--inc); --amt-exp-soft:var(--inc-soft);
   }
 
   /* ============================================================
@@ -385,8 +404,8 @@
   .kpi .v.grad{background:var(--accent-grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
   .kpi .sub{font-size:12px;color:var(--muted)}
   .kpi .pill{position:absolute;right:14px;top:14px;font-size:11px;padding:2px 8px;border-radius:10px;background:var(--panel-2);color:var(--muted)}
-  .kpi.inc .v{color:var(--inc)}
-  .kpi.exp .v{color:var(--exp)}
+  .kpi.inc .v{color:var(--amt-inc)}
+  .kpi.exp .v{color:var(--amt-exp)}
   .kpi.warn .v{color:var(--warn)}
   .kpi.gain .v{color:var(--gain)}
   .kpi.loss .v{color:var(--loss)}
@@ -539,8 +558,12 @@
   /* 数字列右对齐：表头已经 inline 右对齐，明细单元格也照做，数值才与标题对齐。 */
   .asset-table .num{text-align:right}
   .asset-table tfoot td{border-top:2px solid var(--border-strong);border-bottom:0;font-size:13px}
-  .asset-table .num.inc{color:var(--inc)}
-  .asset-table .num.exp{color:var(--exp)}
+  .asset-table .num.inc{color:var(--amt-inc)}
+  .asset-table .num.exp{color:var(--amt-exp)}
+  /* 对账差异的正负号：**不是收支**，刻意不跟收支色走 ——
+     差异为正不是「收入」，跟着一起翻会读成「正差异 = 红」。 */
+  .asset-table .num.pos{color:var(--inc)}
+  .asset-table .num.neg{color:var(--exp)}
   /* 归组行：一个资产类型一行（类型名 + 项数 + 该类的折本位小计与占比）。
      底色比表头再深一档 + 上边框，把它与它下面的明细行切开；明细行保持透明。
      整行可点：折叠 / 展开这一类资产的明细行。 */
@@ -664,8 +687,8 @@
   .type-tabs{display:inline-flex;border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--panel-2);padding:3px;gap:2px}
   .type-tabs button{padding:7px 14px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:13px;border-radius:8px;font-weight:500;transition:var(--t1)}
   .type-tabs button:hover{color:var(--text-2)}
-  .type-tabs button.active.exp{background:var(--exp);color:#fff;box-shadow:0 4px 12px -4px var(--exp)}
-  .type-tabs button.active.inc{background:var(--inc);color:#fff;box-shadow:0 4px 12px -4px var(--inc)}
+  .type-tabs button.active.exp{background:var(--amt-exp);color:#fff;box-shadow:0 4px 12px -4px var(--amt-exp)}
+  .type-tabs button.active.inc{background:var(--amt-inc);color:#fff;box-shadow:0 4px 12px -4px var(--amt-inc)}
   .type-tabs button.active.transfer{background:var(--info);color:#fff;box-shadow:0 4px 12px -4px var(--info)}
   .type-tabs button.active.exchange{background:var(--fx);color:#fff;box-shadow:0 4px 12px -4px var(--fx)}
   /* 买入 / 卖出：这两个标签一直存在但**没有配色**，选中的标签因此看起来像没选中。
@@ -737,8 +760,8 @@
   .list-card .row2:hover{background:var(--panel-2)}
   .list-card .row2 .meta{flex:1;min-width:0}
   .list-card .row2 .amt{font-variant-numeric:tabular-nums;font-weight:700}
-  .list-card .row2 .amt.exp{color:var(--exp)}
-  .list-card .row2 .amt.inc{color:var(--inc)}
+  .list-card .row2 .amt.exp{color:var(--amt-exp)}
+  .list-card .row2 .amt.inc{color:var(--amt-inc)}
 
   /* ---- 「按月折叠」通用件（资产详情页 · 关联流水标签）----
      工具条 + 月份标题 + 组内列表卡三层。月份标题是**真实的 button** 而不是
@@ -766,8 +789,8 @@
   /* 月份标题右侧的金额汇总：等宽数字 + 收支色，让同一竖列的数字对得齐。 */
   .month-sums{display:flex;gap:10px;margin-left:auto;font-variant-numeric:tabular-nums}
   .month-sum{font-weight:600;font-size:12.5px}
-  .month-sum.exp{color:var(--exp)}
-  .month-sum.inc{color:var(--inc)}
+  .month-sum.exp{color:var(--amt-exp)}
+  .month-sum.inc{color:var(--amt-inc)}
 
   /* ---- 关联规则列表（forms/asset-rule.js）---- */
   .ar-row{
@@ -943,8 +966,8 @@
      弹窗里没有那个祖先，光靠 `txAmountHTML` 的输出会是一坨普通黑字
      （同 `.tx-focus` 那次踩的坑）。这里把这几个属性补齐。 */
   .tx-detail-top .amt{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
-  .tx-detail-top .amt.exp{color:var(--exp)}
-  .tx-detail-top .amt.inc{color:var(--inc)}
+  .tx-detail-top .amt.exp{color:var(--amt-exp)}
+  .tx-detail-top .amt.inc{color:var(--amt-inc)}
   .tx-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px}
   .tx-detail-row{display:flex;gap:10px;align-items:baseline;min-width:0}
   /* 标签列定宽：两列的「值」才能对齐成一条竖线，否则每行都在飘 */
@@ -1088,8 +1111,8 @@
   .sheet-row .k{color:var(--muted);font-size:12.5px;flex:0 0 auto}
   .sheet-row .v{font-weight:600;text-align:right;min-width:0}
   .sheet-row .v.big{font-size:16px;font-weight:800;letter-spacing:-.2px}
-  .sheet-row .v.inc{color:var(--inc)}
-  .sheet-row .v.exp{color:var(--exp)}
+  .sheet-row .v.inc{color:var(--amt-inc)}
+  .sheet-row .v.exp{color:var(--amt-exp)}
 
   /* Helpers */
   .right{margin-left:auto}
@@ -1732,8 +1755,8 @@ html.boot-auth #boot{
 }
 /* 语义色：与总览页 `.kpi.inc` / `.kpi.exp` 用同一组变量。
    口径也一样 —— **只有收支染色**，净资产 / 账户数 / 储蓄率走主文本色，否则没有重点。 */
-.kpi-card-content.tone-inc > .kpi-value  { color: var(--inc); }
-.kpi-card-content.tone-exp > .kpi-value  { color: var(--exp); }
+.kpi-card-content.tone-inc > .kpi-value  { color: var(--amt-inc); }
+.kpi-card-content.tone-exp > .kpi-value  { color: var(--amt-exp); }
 .kpi-card-content.tone-warn > .kpi-value { color: var(--warn); }
 .kpi-card-content.tone-info > .kpi-value { color: var(--info); }
 .kpi-card-content.tone-liab > .kpi-value { color: var(--liab); }
@@ -2888,8 +2911,8 @@ html.boot-auth #boot{
    所以这里只补 `.amt` 的定位 —— `.amt` 没有基础样式，它只在 `.list-card .row2 .amt`
    与 `.hbar-row .amt` 这两个语境里被定义过。固定宽度让一列金额右对齐。 */
 .tk-row .amt{font-size:13px;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
-.tk-row .amt.exp{color:var(--exp)}
-.tk-row .amt.inc{color:var(--inc)}
+.tk-row .amt.exp{color:var(--amt-exp)}
+.tk-row .amt.inc{color:var(--amt-inc)}
 .tk-row .muted.small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tk-tag{
   font-size:10px;color:var(--muted);border:1px dashed var(--border-strong);

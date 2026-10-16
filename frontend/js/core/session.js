@@ -8,7 +8,7 @@ import { API } from '../core/api.js';
 import { getToken, setAuth } from '../core/auth.js';
 import { requestRender } from '../core/render-hook.js';
 import { setDB, setMETA, setLEDGERS } from '../core/store.js';
-import { applyAccent, applyGainColor, applyTheme, applyWallpaper } from '../core/theme.js';
+import { applyAccent, applyGainColor, applyIncomeExpenseColor, applyTheme, applyWallpaper } from '../core/theme.js';
 
 /**
  * 拉快照 → 应用主题/壁纸 → （由调用方）重绘。
@@ -31,7 +31,7 @@ export async function loadState(themeReady) {
   setDB(snapshot);
   setLEDGERS(ledgers?.ledgers || []);
   if (themeReady) await themeReady;
-  applyTheme(); applyAccent(); applyGainColor(); applyWallpaper();
+  applyTheme(); applyAccent(); applyGainColor(); applyIncomeExpenseColor(); applyWallpaper();
 }
 
 /** 写操作统一出口：请求 -> 重新拉快照 -> 重绘 */

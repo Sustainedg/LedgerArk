@@ -918,16 +918,21 @@ CHECKS = [
     # （多 Key 归一 + 密钥长度保存期校验）、`db/models.py` 1844 → 1883 与
     # `schemas/contracts.py` 1346 → 1368（六个新设置字段）、
     # `services/serializers.py` 991 → 1001（下发新字段）。
+    # 📌 2026-10-16：「收入 / 支出颜色」设置那条链 —— `db/models.py` 1883 → 1894、
+    # `schemas/contracts.py` 1368 → 1375（`IncomeExpenseColor` + `SettingsPatch` 字段）、
+    # `services/serializers.py` 1001 → 1004（下发 `incomeExpenseColor`）、
+    # `services/ledger.py` 2117 → 2122（`reset_to_demo` 的保留设置补进两套颜色方案）。
+    # 六层合计 21766 → 21792；动作表 +1（`set-income-expense-color`）：159 → 160。
     # **代码行数变了就改这里的 expected + 同步文档，不许按旧值硬凑。**
-    ("核心六层合计行数", 21766, truth_core_layers_total,
+    ("核心六层合计行数", 21792, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2594, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2605, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1580, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1587, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 10192, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 10200, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
     ("domain/ 行数（实测基线表）", 3265, lambda: truth_core_layer_lines("domain"),
@@ -939,26 +944,26 @@ CHECKS = [
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2594, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2605, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
-    ("schemas/ 行数（实测基线表）", 1580, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数（实测基线表）", 1587, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 10192, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 10200, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 21766, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 21792, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
      lambda: _one_file_lines("backend/app/services/storage_providers.py"),
      doc_single("docs/核心/核心账务系统.md",
                 r"storage_providers\.py\s+#\s+(\d+) 行", "storage_providers 行数")),
-    ("ledger.py 行数", 2117,
+    ("ledger.py 行数", 2122,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1883,
+    ("models.py 行数", 1894,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1368,
+    ("contracts.py 行数", 1375,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
@@ -969,9 +974,9 @@ CHECKS = [
     ("前端 js 模块数（docs 架构）", 112, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 159, truth_actions,
+    ("动作表条目数（根 README）", 160, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 159, truth_actions,
+    ("动作表条目数（frontend）", 160, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
     ("store 可变全局数", 40, truth_store_globals,
@@ -1050,10 +1055,10 @@ CHECKS = [
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
     # ---- 动作表条数 ----
-    ("动作表条数（前端架构）", 159, truth_actions,
+    ("动作表条数（前端架构）", 160, truth_actions,
      doc_single("docs/架构/前端架构.md",
                 r"动作表：(\d+) 条动作", "前端架构动作表")),
-    ("动作表条数（frontend 兜底句）", 159, truth_actions,
+    ("动作表条数（frontend 兜底句）", 160, truth_actions,
      doc_single("frontend/README.md",
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
@@ -1113,7 +1118,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 56, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
-    ("动作表条数（架构图 · 目录树）", 159, truth_actions,
+    ("动作表条数（架构图 · 目录树）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
     ("store 可变全局数（架构图 · 目录树）", 40, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
@@ -1122,11 +1127,11 @@ CHECKS = [
                 r"运行期状态（\d+ 个可变全局 \+ (\d+) 个可变容器", "架构图容器 1")),
 
     # ---- ③ 前端层说明：动作表的另外三个抄写点 ----
-    ("动作表条数（架构图 · 层级说明）", 159, truth_actions,
+    ("动作表条数（架构图 · 层级说明）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"actions 是 (\d+) 条按钮动作表", "架构图动作表 2")),
-    ("动作表条数（架构图 · 模块卡）", 159, truth_actions,
+    ("动作表条数（架构图 · 模块卡）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r'<span class="mod">(\d+) 条动作表</span>', "架构图动作表 3")),
-    ("动作表条数（架构图 · 表格）", 159, truth_actions,
+    ("动作表条数（架构图 · 表格）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
 
     # ---- ④ 前端状态卡 ----
@@ -1155,7 +1160,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 334, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
-    ("动作表条数（架构图 · 页脚）", 159, truth_actions,
+    ("动作表条数（架构图 · 页脚）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
     ("功能模块数（架构图 · 页脚）", 10, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（9 个可关停）", "架构图模块数 4")),
@@ -1955,21 +1960,26 @@ FORBIDDEN = [
     #    这正是本条注释自己预警过的失效方式，第二次踩：**旧值禁令会随着真值移动而
     #    变成假阳性**。教训：禁令里的值必须带足够的上下文，且每次真值变动都要回头
     #    清一遍这条列表，而不是只往里加。
+    #
+    # 🚨 **2026-10-16 第三次踩**：「收入 / 支出颜色」设置新增一个动作
+    #    （`set-income-expense-color`）⇒ 动作表 159 → **160**。上面那批禁令里的
+    #    「动作表 160」于是**变回真值**，必须换成**现在的旧值 159**；只加不禁的话，
+    #    新版文档会被自己的守卫判红（正是本节开头说的失效方式）。
     # ------------------------------------------------------------------
-    ("README.md", r"动作表（160 条）",
-     "旧动作表 160（根 README）"),
+    ("README.md", r"动作表（159 条）",
+     "旧动作表 159（根 README）"),
     ("frontend/README.md",
-     r"处理函数（160 条）|点不到全部 160 个动作|10 个设置标签",
-     "旧前端计数（160 动作 / 10 标签）"),
+     r"处理函数（159 条）|点不到全部 159 个动作|10 个设置标签",
+     "旧前端计数（159 动作 / 10 标签）"),
     ("docs/架构/前端架构.md",
-     r"动作表：160 条动作|\+ 10 个设置标签",
-     "旧前端计数（160 动作 / 10 标签）"),
+     r"动作表：159 条动作|\+ 10 个设置标签",
+     "旧前端计数（159 动作 / 10 标签）"),
     ("docs/架构/后端架构.md", r"`SETTINGS_TABS` 声明（现 10 个", "旧设置标签数 10"),
     ("docs/架构/前后端架构图.html",
      r"设置页 10 个标签|"
-     r"处理函数（160 条）|actions 是 160 条按钮动作表|<span class=\"mod\">160 条动作表|"
-     r"由一张 160 条的表决定点它执行什么|动作表 160 条",
-     "旧前端计数（10 标签 / 160 动作）"),
+     r"处理函数（159 条）|actions 是 159 条按钮动作表|<span class=\"mod\">159 条动作表|"
+     r"由一张 159 条的表决定点它执行什么|动作表 159 条",
+     "旧前端计数（10 标签 / 159 动作）"),
 
     # ------------------------------------------------------------------
     # 2026-10-15 操作日志（审计）这一批淘汰的旧值。

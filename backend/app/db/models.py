@@ -354,6 +354,16 @@ class Setting(TimestampMixin, Base):
     wallpaper_blur: Mapped[int] = mapped_column(Integer, nullable=False, default=16)
     #: 涨跌颜色方案：``green`` = 绿涨红跌（西方惯例，默认），``red`` = 红涨绿跌（中国/亚洲惯例）
     gain_color: Mapped[str] = mapped_column(String(8), nullable=False, default="green")
+    #: 收入 / 支出颜色方案（**记账语义**，与涨跌无关）：``green`` = 绿收入 / 红支出
+    #: （西方记账惯例，默认），``red`` = 红收入 / 绿支出（中国 / 亚洲记账惯例）。
+    #:
+    #: ⚠️ 与 ``gain_color`` **刻意分开、互不派生**：后者管投资页的涨跌盈亏
+    #: （CSS 变量 ``--gain`` / ``--loss``），本字段管收支金额（``--amt-inc`` /
+    #: ``--amt-exp``）。用户要「中国式记账」时不该顺带把投资页的盈亏也翻过来 ——
+    #: 那两件事各有各的设置项，绑在一起就会让其中一个无法单独调。
+    income_expense_color: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="green"
+    )
 
     # —— 电子衣柜 · 照片统一规格（2026-10-11） ——
     #: 上传照片自动规格化为「边长 px 的正方形白底 JPEG」，默认 800。
@@ -494,6 +504,7 @@ class Setting(TimestampMixin, Base):
             "wallpaper_opacity": 0.78,
             "wallpaper_blur": 16,
             "gain_color": "green",
+            "income_expense_color": "green",
             # —— 电子衣柜 · 照片统一规格 ——
             "wardrobe_photo_size": 800,
             "wardrobe_photo_matting": True,

@@ -44,7 +44,7 @@
 | `ledger_members` | `LedgerMember` | 账本成员授权行（把账本分享给别人）：`ledger_id` + `user_id` + `role`（**`owner` / `admin` / `write` / `read`** 从高到低）。⚠️ **跨边界的表** —— 按 `ledger_id` 或 `user_id` 单独过滤都会漏掉「别人分享给我的」那半条数据，故两个仓储都不自动 scope |
 | `organizations` | `Organization` | 企业组织（**为多租户预留**）。第一期**没有路由读它**，personal 账本的 `org_id` 恒为 NULL |
 | `org_members` | `OrgMember` | 组织成员与组织角色（同上，预留） |
-| `settings` | `Setting` | **per-user 设置行**（按 `user_id` 定位，无则建默认行）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、**收益率口径**（`return_method`，默认 `cumulative`）、**涨跌颜色**（`gain_color`，`green` 绿涨红跌 / `red` 红涨绿跌，默认 `green`）、主题、强调色、壁纸 |
+| `settings` | `Setting` | **per-user 设置行**（按 `user_id` 定位，无则建默认行）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、**收益率口径**（`return_method`，默认 `cumulative`）、**涨跌颜色**（`gain_color`，`green` 绿涨红跌 / `red` 红涨绿跌，默认 `green`，只管投资页盈亏）、**收入 / 支出颜色**（`income_expense_color`，`green` 绿收红支 / `red` 红收绿支，默认 `green`，只管收支金额；**与涨跌色互不派生**）、主题、强调色、壁纸 |
 | `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`code`（**标的代码**，`String(24)`，允许 `SH.600519` 这类带点号 / 后缀的写法，与 `schemas.contracts.CurrencyCode` 的 24 必须一致）、`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`（现金）或 **`instrument_kinds` 表里的一个代码**，不再是写死的枚举） |
 | `instrument_kinds` | `InstrumentKind` | **「标的类型」目录**（设置页可增删改）：`code` 是**人类可读主键**（`bond`/`fund`/`stock`/`future`…，不走 `StrId` —— 它要落到 `currencies.kind` 与 `transactions.kind` 上，随机串两处都读不懂）、`name`、`unit`（**数量单位**：股 / 份 / 张 / 手，只用在措辞上 —— 凭证摘要「买入 1000 股 贵州茅台」；空串 = 不提单位。**放在目录里而不是写死在代码里**：类型是用户可增删改的，写死一份映射会让新建类型永远没有单位）、`sort`。现金 `currency` **不在这张表里**（结构性常量）。改 `code` 等于让引用它的标的失去类型，故 PATCH 不收 `code` |
 | `account_groups` | `AccountGroup` | 账户分组 |

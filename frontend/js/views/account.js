@@ -279,11 +279,14 @@ function reconHTML(d) {
     const status = r.status === 'balanced' ? '<span class="badge success">已平账</span>'
       : r.status === 'adjusted' ? '<span class="badge info">已调整</span>'
         : '<span class="badge warn">有差异</span>';
+    /* 差异列用 `pos` / `neg`，**不是** `inc` / `exp`：差异为正是「账面比对账单宽」，
+       不是「收入」。用收支类名就会跟着「外观 → 收入 / 支出颜色」一起翻转，
+       在红收绿支下变成「正差异 = 红」这种读不懂的状态。 */
     return `<tr>
       <td>${fmtDate(r.date)}</td>
       <td class="num">${fmtMoney(r.systemBalance, c)}</td>
       <td class="num">${fmtMoney(r.statementBalance, c)}</td>
-      <td class="num ${num(r.diff) < 0 ? 'exp' : 'inc'}"><strong>${fmtSigned(r.diff, c)}</strong></td>
+      <td class="num ${num(r.diff) < 0 ? 'neg' : 'pos'}"><strong>${fmtSigned(r.diff, c)}</strong></td>
       <td>${status}</td>
       <td class="muted small">${escapeHtml(r.note || '')}</td>
     </tr>`;
