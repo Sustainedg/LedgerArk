@@ -183,10 +183,36 @@ document.addEventListener('DOMContentLoaded', () => {
 /* ============================================================
  * 二十一、启动
  * ============================================================ */
+
+/* 仅在 standalone 模式（装到桌面/主屏幕后以独立 App 形态打开）下禁用双指捏合缩放，
+ * 让 PWA 用起来更像原生 App；普通浏览器里保留缩放，兼顾无障碍。
+ *
+ * 检测 standalone：标准 matchMedia('(display-mode: standalone)') 覆盖安卓 Chrome
+ * 与新版浏览器；iOS Safari 另用 navigator.standalone（私有但长期稳定）。命中其一即算。
+ *
+ * 两道闸同时下：
+ *   ① 动态把 viewport meta 写成 user-scalable=no —— 安卓 Chrome、旧版 iOS Safari、
+ *      以及 standalone 下的 iOS Safari 都尊重这条；
+ *   ② 拦 gesturestart —— iOS Safari 10+ 在浏览器模式会忽略 meta，standalone 下虽已尊重，
+ *      仍挂上做双保险。gesturestart 是 iOS 私有事件，安卓/桌面不触发，无副作用。
+ * 非 standalone（含桌面浏览器）直接 return，缩放照常可用。 */
+function lockPinchZoom() {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches
+                  || navigator.standalone === true;
+  if (!standalone) return;
+
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp) vp.setAttribute('content',
+    'width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=no,viewport-fit=cover');
+
+  document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+}
+
 export async function init() {
   // 排在最前面：即使后端没起（离线冷启动），也希望 Service Worker 已经注册上，
   // 否则「打开就是白屏 + 无法连接后端」时连缓存外壳都用不上
   initPWA();
+  lockPinchZoom();
 
   /* 未登录 → **先同步画出登录页**，再回头问后端「要不要初始化」。
      ⚠️ 顺序是修出来的，别改回去：原先写成先 `await API.setupStatus()`、再由结果决定

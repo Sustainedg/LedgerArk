@@ -3,6 +3,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- viewport：默认允许缩放（无障碍友好）。仅在 standalone 模式（装到桌面/主屏幕后以
+     独立 App 形态打开）下，由 app.js 的 lockPinchZoom() 动态收紧成 user-scalable=no
+     并拦 gesturestart，让 PWA 用起来更像原生 App；普通浏览器里保留缩放。 -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- theme-color 会被 core/theme.js 的 applyAccent() 改成当前主题色，这里只是首屏兜底 -->
 <meta name="theme-color" content="#4f6ef7">
