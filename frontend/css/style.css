@@ -292,6 +292,19 @@
   .topbar h1{margin:0;font-size:18px;font-weight:800;letter-spacing:-.2px}
   .topbar .crumbs{color:var(--muted);font-size:12px}
   .topbar .actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+  /* 标题列：flex 子项默认 min-width:auto 会顶住不缩，窄屏下把右侧操作区挤出屏。
+     给 0 才能在 flex 里被压窄、配合 ellipsis 截断。桌面端无副作用。 */
+  .topbar-title{min-width:0}
+  /* 移动端菜单按钮：桌面端隐藏，窄屏由 @media (max-width:680px) 显出来。 */
+  .menu-btn{
+    display:none;
+    width:38px;height:38px;flex:0 0 38px;border:1px solid var(--border);border-radius:10px;
+    background:var(--panel);color:var(--text);cursor:pointer;place-items:center;
+    box-shadow:var(--shadow-sm);transition:var(--t1);
+  }
+  .menu-btn svg{width:18px;height:18px}
+  /* 移动端侧栏抽屉遮罩：桌面端隐藏，窄屏由媒体查询显出来。 */
+  .sidebar-backdrop{display:none}
   .bell-badge{position:absolute;top:2px;right:2px;background:var(--exp);color:#fff;font-size:10px;font-weight:600;min-width:16px;height:16px;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:0 4px}
   .notif-panel{position:absolute;top:56px;right:28px;width:360px;max-height:480px;overflow-y:auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.12);z-index:200;padding:12px}
   .notif-panel .notif-item{padding:10px 12px;border-radius:10px;cursor:pointer;display:flex;gap:10px;align-items:flex-start}
@@ -358,7 +371,9 @@
   .grid-4{grid-template-columns:repeat(4,1fr)}
   .grid-5{grid-template-columns:repeat(5,1fr)}
   @media (max-width:1100px){.grid-4{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:repeat(2,1fr)}.grid-5{grid-template-columns:repeat(3,1fr)}}
-  @media (max-width:680px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}.grid-5{grid-template-columns:repeat(2,1fr)}#app{grid-template-columns:1fr}.sidebar{display:none}}
+  /* 窄屏网格退回单列；侧栏不再 display:none（那样菜单彻底打不开），
+     改由下面的「移动端侧栏抽屉」一段做成从左滑入的抽屉。 */
+  @media (max-width:680px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}.grid-5{grid-template-columns:repeat(2,1fr)}#app{grid-template-columns:1fr}}
   .field{display:flex;flex-direction:column;gap:6px}
   .field label,.field > .k{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.2px}
   .sep{height:1px;background:var(--border);margin:10px 0}
@@ -534,6 +549,28 @@
     margin-top:auto;padding-top:10px;border-top:1px dashed var(--border);
   }
   .acc-foot .btn.ghost{margin-left:auto;color:var(--accent)}
+
+  /* ---------- 账户详情页头部 ----------
+     旧版把「← 账户」返回按钮、图标、账户名、类型 / 分组徽标全塞进同一行，
+     名字 18px 与 11.5px 徽标挤在一起、图标与名字因居中对齐而错位，看着很散。
+     现在拆成两行：上面一条返回链接，下面图标 + 名字（大号独占一行）+ 徽标行
+     + 周期副标题，操作按钮靠右；窄屏自动折行。 */
+  .acct-head{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+  .acct-back{
+    align-self:flex-start;
+    font-size:12.5px;font-weight:600;color:var(--muted);
+    padding:2px 0;transition:var(--t1);
+  }
+  .acct-back:hover{color:var(--accent)}
+  .acct-titlebar{display:flex;align-items:center;gap:14px;min-width:0;flex-wrap:wrap}
+  .acct-info{flex:1 1 220px;min-width:0}
+  .acct-name{
+    font-size:20px;font-weight:800;letter-spacing:-.3px;line-height:1.2;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .acct-tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}
+  .acct-sub{margin-top:5px}
+  .acct-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto;margin-left:auto}
 
   /* ---------- 账户页头部：总资产 / 总负债 / 净资产 ---------- */
   .acc-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
@@ -3180,5 +3217,79 @@ html.boot-auth #boot{
 .ver-t.perf{background:var(--warn-soft);color:var(--warn)}
 .ver-t.refactor{background:var(--fx-soft);color:var(--fx)}
 .ver-t.docs{background:var(--panel-3);color:var(--muted)}
+
+/* ============================================================
+ * 移动端（≤680px）侧栏抽屉 + 顶栏自适应
+ * ------------------------------------------------------------
+ * 以前窄屏直接 `.sidebar{display:none}`，菜单彻底打不开、也无法导航到
+ * 设置 / 待办等页面。现在侧栏改成从左滑入的固定抽屉，由顶栏汉堡按钮
+ * （#btn-menu）拉开、点遮罩或点菜单项合上。抽屉样式只在媒体查询内生效，
+ * 桌面端完全不受影响。遮罩 #sidebar-backdrop 是 #app 直接子元素，固定定位
+ * 的参照系是视口（#app 没有 transform）。
+ * ============================================================ */
+@media (max-width:680px){
+  /* 汉堡按钮显出来，放在顶栏最左 */
+  .menu-btn{display:grid}
+
+  /* 侧栏抽屉：固定在左侧，默认平移到屏外，.sidebar-open 时滑入。
+     100dvh 适应移动端地址栏收放，100vh 兜底老浏览器。 */
+  .sidebar{
+    position:fixed;top:0;left:0;
+    width:280px;max-width:86vw;
+    height:100vh;height:100dvh;
+    border-right:1px solid var(--border);
+    box-shadow:0 0 0 transparent;
+    transform:translateX(-100%);
+    transition:transform .25s ease, box-shadow .25s ease;
+    z-index:100;
+    padding:20px 14px;
+  }
+  #app.sidebar-open .sidebar{
+    transform:translateX(0);
+    box-shadow:8px 0 32px -12px rgba(0,0,0,.35);
+  }
+  /* 抽屉里不折叠：哪怕桌面端存过 sidebar-collapsed，窄屏也按完整宽度展示，
+     否则菜单只剩图标、文字被 display:none 藏掉，抽屉就失去意义。 */
+  #app.sidebar-collapsed{grid-template-columns:1fr}
+  .sidebar-collapsed .sidebar{padding:20px 14px}
+  .sidebar-collapsed .brand-text{display:block}
+  .sidebar-collapsed .brand{justify-content:flex-start;padding:6px 8px 16px}
+  .sidebar-collapsed .nav :is(button,a){justify-content:flex-start;padding:10px 12px}
+  .sidebar-collapsed .nav :is(button,a) span:not(.badge){display:inline}
+  .sidebar-collapsed .nav :is(button,a) svg{flex:0 0 18px;width:18px;height:18px}
+  .sidebar-collapsed .nav .badge{display:inline-flex}
+  /* 折叠按钮在抽屉里没意义（抽屉用汉堡 + 遮罩开关），藏掉免得误触 */
+  .sidebar-toggle{display:none}
+
+  /* 遮罩：抽屉拉开时盖住右侧内容，点一下合上 */
+  .sidebar-backdrop{display:none}
+  #app.sidebar-open .sidebar-backdrop{
+    display:block;position:fixed;inset:0;
+    background:rgba(0,0,0,.42);
+    z-index:90;
+    animation:fadeBackdrop .2s ease;
+  }
+  @keyframes fadeBackdrop{from{opacity:0}to{opacity:1}}
+
+  /* 顶栏收紧、标题列可缩，操作区按窄屏重排 */
+  .topbar{padding:12px 14px;gap:10px}
+  .topbar-title{flex:1 1 auto;overflow:hidden}
+  .topbar-title h1{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .crumbs{display:none}
+  .topbar .actions{gap:6px}
+  /* 本位币选择窄屏藏起（仍可在设置页切换），把空间让给账本切换与记一笔 */
+  #base-cur{display:none}
+  /* 账本切换收窄：内联 style 的 width 优先级高，需 !important 才压得过 */
+  #ledger-switcher{width:104px !important;max-width:30vw}
+  /* 记一笔只留加号图标，文字藏起 */
+  .quick-add-btn{padding:10px 12px}
+  .qa-text{display:none}
+
+  /* 内容区左右内边距收窄，避免卡片贴边 */
+  .view{padding:16px 14px 48px}
+
+  /* 通知面板原本 360px 固定宽，窄屏撑出屏外；改成左右贴边 */
+  .notif-panel{left:14px;right:14px;width:auto;top:52px;max-height:70vh}
+}
 
 

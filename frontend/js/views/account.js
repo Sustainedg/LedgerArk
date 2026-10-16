@@ -46,32 +46,29 @@ export function renderAccountDetail(view) {
     </div>`;
 
   view.innerHTML = `
-    <div class="between" style="margin-bottom:14px;align-items:flex-start;gap:14px">
-      <div class="row" style="gap:12px;align-items:center;min-width:0">
-        <a class="btn sm" href="#/accounts" data-nav="accounts">← 账户</a>
+    <div class="acct-head">
+      <a class="acct-back" href="#/accounts" data-nav="accounts">← 账户列表</a>
+      <div class="acct-titlebar">
         <div class="acc-ico" style="background:${t ? t.clr : '#737b95'}">${a.icon || (t ? t.lbl[0] : '账')}</div>
-        <div style="min-width:0">
-          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-            <strong style="font-size:18px;letter-spacing:-.2px">${escapeHtml(a.name)}</strong>
+        <div class="acct-info">
+          <div class="acct-name">${escapeHtml(a.name)}</div>
+          <div class="acct-tags">
             <span class="badge">${escapeHtml(t ? t.lbl : a.type)}</span>
             ${group ? `<span class="chip"><span class="dot" style="background:${escapeHtml(group.color)}"></span>${escapeHtml(group.name)}</span>` : '<span class="chip">未分组</span>'}
             ${d.isWallet ? `<span class="badge accent">${totals.currencyCount} 个币种</span>` : ''}
             ${d.isSystem ? '<span class="badge">系统科目</span>' : ''}
             ${a.archived ? '<span class="badge warn">已归档</span>' : ''}
           </div>
-          <div class="muted small" style="margin-top:5px">
-            ${escapeHtml(d.cycle.label)} · 本期 ${fmtMD(d.cycle.start)} ~ ${fmtMD(d.cycle.end)}
-            ${a.note ? ' · ' + escapeHtml(a.note) : ''}
-          </div>
+          <div class="acct-sub muted small">${escapeHtml(d.cycle.label)} · 本期 ${fmtMD(d.cycle.start)} ~ ${fmtMD(d.cycle.end)}${a.note ? ' · ' + escapeHtml(a.note) : ''}</div>
         </div>
-      </div>
-      <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
-        ${d.isSystem ? '' : `
-          <button class="btn" data-act="quick-tx" data-id="${a.id}">记一笔</button>
-          ${d.canReconcile ? `<button class="btn" data-act="recon" data-id="${a.id}">对账</button>` : ''}
-          <button class="btn" data-act="edit-account" data-id="${a.id}">编辑</button>
-          <button class="btn" data-act="archive-account" data-id="${a.id}">${a.archived ? '取消归档' : '归档'}</button>
-          <button class="btn danger" data-act="del-account" data-id="${a.id}">删除</button>`}
+        <div class="acct-actions">
+          ${d.isSystem ? '' : `
+            <button class="btn" data-act="quick-tx" data-id="${a.id}">记一笔</button>
+            ${d.canReconcile ? `<button class="btn" data-act="recon" data-id="${a.id}">对账</button>` : ''}
+            <button class="btn" data-act="edit-account" data-id="${a.id}">编辑</button>
+            <button class="btn" data-act="archive-account" data-id="${a.id}">${a.archived ? '取消归档' : '归档'}</button>
+            <button class="btn danger" data-act="del-account" data-id="${a.id}">删除</button>`}
+        </div>
       </div>
     </div>
 

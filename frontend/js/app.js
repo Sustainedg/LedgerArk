@@ -96,6 +96,33 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { handleError(err); }
   });
 
+  /* 移动端侧栏抽屉：汉堡拉开、遮罩 / 菜单项点合上。
+     桌面端 #btn-menu 被 CSS 隐藏，不会触发；sidebar-open 类也只在
+     @media (max-width:680px) 下生效，桌面端是纯 no-op，所以无需 matchMedia 判定。 */
+  const appEl = document.getElementById('app');
+  const backdrop = $('#sidebar-backdrop');
+  const setDrawer = (open) => {
+    if (!appEl) return;
+    appEl.classList.toggle('sidebar-open', open);
+    /* 抽屉拉开时锁住背景滚动，免得背后内容跟着动 */
+    document.body.style.overflow = open ? 'hidden' : '';
+  };
+  bind('#btn-menu', 'click', () => setDrawer(!appEl.classList.contains('sidebar-open')));
+  if (backdrop) backdrop.addEventListener('click', () => setDrawer(false));
+  /* 点菜单项 / 登出后合上抽屉 —— navTo 在 actions.js 的委托里异步执行，
+     这里只管合抽屉，与导航互不干扰。用捕获阶段确保比导航委托先跑到也无所谓。 */
+  const closeOnNav = (e) => {
+    if (e.target.closest('[data-nav]') || e.target.closest('#btn-logout')) setDrawer(false);
+  };
+  const navEl = $('#nav');
+  const navBottomEl = $('#nav-bottom');
+  if (navEl) navEl.addEventListener('click', closeOnNav);
+  if (navBottomEl) navBottomEl.addEventListener('click', closeOnNav);
+  /* 从窄屏拉宽到桌面后，顺手清掉 sidebar-open 与滚动锁，免得残留 */
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 680 && appEl?.classList.contains('sidebar-open')) setDrawer(false);
+  });
+
   /* 外观设置里菜单显隐切换后，重画左侧菜单（renderShell 只重画 #nav / #nav-bottom，
      不会冲掉设置页内容）。用事件解耦，避免 views 反向 import registry.js。 */
   window.addEventListener('ledger:nav-changed', renderShell);

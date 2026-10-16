@@ -87,9 +87,16 @@
     <!-- 底部独立一组：设置与日常菜单分开，靠 .nav-bottom 的 margin-top:auto 贴住侧栏底部 -->
     <nav class="nav nav-bottom" id="nav-bottom"></nav>
   </aside>
+  <!-- 移动端侧栏抽屉的遮罩：桌面端 display:none，仅 @media (max-width:680px) 下可见。
+       放在 #app 直接子元素，避免被侧栏的 transform 影响固定定位的参照系。 -->
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
   <div class="main">
     <header class="topbar">
-      <div>
+      <!-- 移动端菜单按钮：桌面端隐藏，仅窄屏可见，用于拉开侧栏抽屉 -->
+      <button class="menu-btn" id="btn-menu" title="打开菜单" aria-label="打开菜单">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <div class="topbar-title">
         <div class="crumbs" id="crumb">工作台</div>
         <h1 id="page-title">总览</h1>
       </div>
@@ -105,7 +112,7 @@
         </button>
         <button class="quick-add-btn" id="btn-quick-add">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="16" height="16"><path d="M12 5v14M5 12h14"/></svg>
-          记一笔
+          <span class="qa-text">记一笔</span>
         </button>
       </div>
     </header>
@@ -135,6 +142,6 @@
      但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。
      ⚠️ 注意口径：视图是 `registry.js` 用 `lazy()` 按需 `import()` 的，**不在 app.js 的
      静态 import 图里** —— 改视图文件不需要加这个 `?v=`（它们由 Service Worker 管）。 -->
-<script type="module" src="js/app.js?v=9"></script>
+<script type="module" src="js/app.js?v=10"></script>
 </body>
 </html>
