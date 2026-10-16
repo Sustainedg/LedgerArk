@@ -2085,8 +2085,10 @@ async def run(args) -> None:
 
             # ---- 6a-④ 账户分组管理搬到了账户页 ----
             # 移走的只是**位置**，能力一个不少：工具栏有「新建分组」，每个真实分组行
-            # 右侧有编辑 / 删除。判据取「编辑与删除成对出现」—— 分组列表可能是空的
-            # （新库里一个分组都没建过），所以不能硬要求 > 0，但绝不允许只长出一半。
+            # 右侧有编辑按钮（删除已收进编辑弹窗）。判据取「行上不再有独立删除按钮」——
+            # 分组列表可能是空的（新库里一个分组都没建过），所以不能硬要求 edit > 0，
+            # 但删除按钮绝不该再出现在行上。「未分组」那行仍可点击命名（先建分组再
+            # 整批挂入），既有分组的改名则走编辑弹窗。
             await visit(cdp, base, "#/accounts", "账户")
             await asyncio.sleep(1.0)
             grp_ui = json.loads(await cdp.eval("""JSON.stringify({
@@ -2097,9 +2099,9 @@ async def run(args) -> None:
                 rename: document.querySelectorAll('[data-rename-group]').length,
             })"""))
             check("账户页工具栏有「新建分组」", grp_ui["add"] is True, str(grp_ui))
-            check("分组行上的编辑 / 删除按钮成对出现",
-                  grp_ui["edit"] == grp_ui["del"], str(grp_ui))
-            check("分组行仍可点击改名（改名入口没在搬家时丢掉）",
+            check("分组行上不再有独立删除按钮（删除收进编辑弹窗）",
+                  grp_ui["del"] == 0, str(grp_ui))
+            check("「未分组」行仍可点击命名（改名入口没在搬家时丢掉）",
                   grp_ui["rename"] > 0, str(grp_ui))
 
             # ---- 7. PWA：应用清单 / Service Worker / 离线自举 ----

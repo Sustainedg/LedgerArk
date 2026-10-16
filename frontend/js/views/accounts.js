@@ -8,12 +8,13 @@
  * 卡内按钮走 `data-act`，不会连带跳页（见 `actions.js` 的 click 委托）。
  *
  * 分组行的两件事都**不走动作表**，直接在渲染后绑 DOM（与主菜单拖动排序
- * 同一套思路，见 `registry.js::bindNavDrag`；账户分组的编辑/删除按钮则走 `data-act`）：
+ * 同一套思路，见 `registry.js::bindNavDrag`；账户分组的编辑按钮则走 `data-act`）：
  *   · 折叠 / 展开 —— 用原生 `<details>`。原先写的是 `<div open>` 套 `<summary>`，
  *     而 `<summary>` 一旦脱离 `<details>` 就不具备折叠语义，点了没有任何反应；
- *   · **点分组名就地改名**（鼠标移到这一行就能看见铅笔）—— 「未分组」那一行
- *     同样可点：改完先建分组、再把这一筐账户整批挂进去。所以「先把卡片拖到
- *     一起、再顺手给这堆起个名」是通的，不必先去设置页建分组再逐个分配。
+ *   · **「未分组」点分组名就地命名**（鼠标移到这一行就能看见铅笔）—— 改完先建
+ *     分组、再把这一筐账户整批挂进去。所以「先把卡片拖到一起、再顺手给这堆
+ *     起个名」是通的，不必先去设置页建分组再逐个分配。既有分组的改名 / 删除
+ *     都收在金额旁那个编辑按钮弹出的模态里，行上不再单独放铅笔和垃圾桶。
  *
  * 卡片可拖动换分组：原生 HTML5 拖放 —— 拖动期间**直接改 DOM 顺序**（所见即所得），
  * 松手才把最终结果写回。落点是 `PATCH /api/accounts/{id}` 的 `groupId` / `sort`：
@@ -89,19 +90,18 @@ function netWorthStripHTML() {
 const NO_GROUP = '-';
 
 /**
- * 分组行右侧的「编辑 / 删除」两个小按钮。
+ * 分组行右侧的「编辑」小按钮。
  *
  * 分组管理**属于账户页**（2026-10-14 从设置页移过来）：分组名点一下就能改、
  * 账户卡片直接拖进拖出，再跳到设置里管同一件事只是让人多跑一趟。
- * 两个按钮都是 `data-act`，由全局 click 委托接走（`actions/taxonomy.js`
- * 的 `edit-group` / `del-group`），因此这里不绑任何事件。
+ * 按钮走 `data-act`，由全局 click 委托接走（`actions/taxonomy.js` 的 `edit-group`），
+ * 因此这里不绑任何事件。删除入口已收进编辑弹窗，不再单独占一格图标。
  *
  * ⚠️ 「未分组」不是库里的记录，没有 id 可编辑 / 删除，它那一行不渲染按钮。
  */
 const groupActsHTML = id => `
   <span class="grp-acts">
-    <button class="iconbtn" data-act="edit-group" data-id="${id}" title="编辑分组（名称 / 颜色 / 排序）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>
-    <button class="iconbtn" data-act="del-group" data-id="${id}" title="删除分组"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+    <button class="iconbtn" data-act="edit-group" data-id="${id}" title="编辑分组（名称 / 颜色 / 排序 / 删除）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>
   </span>`;
 
 /** 账户卡片的排序：`sort` 是拖动写回来的**显式顺序**，同名同值时退回按名称。
@@ -120,12 +120,10 @@ export function renderAccountList() {
 
   const groupBlock = (g, rows) => {
     const sum = rows.reduce((acc, r) => acc + rowBaseTotal(r), 0);
-    const hasLiab = rows.some(r => isLiability(r));
     return `<details class="group-detail" open>
       <summary data-drop-head="${g.id}">
         <span class="bar" style="background:${g.color}"></span>
-        <strong class="grp-name" data-rename-group="${g.id}" title="点击改名">${escapeHtml(g.name)}<svg class="grp-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></strong>
-        <span class="muted small">${rows.length} 个账户${hasLiab ? ' · 含负债' : ''}</span>
+        <strong class="grp-name">${escapeHtml(g.name)}</strong>
         <span class="right group-sum"><span class="muted small">合计</span>
           <strong class="num">${fmtBase(sum, { sign: sum < 0 })}</strong></span>
         ${groupActsHTML(g.id)}
@@ -149,7 +147,6 @@ export function renderAccountList() {
       <summary data-drop-head="${NO_GROUP}">
         <span class="bar" style="background:#737b95"></span>
         <strong class="grp-name" data-rename-group="${NO_GROUP}" title="点击命名：会新建一个分组并把这里的账户整批放进去">未分组<svg class="grp-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></strong>
-        <span class="muted small">${loose.length} 个账户</span>
         <span class="right group-sum"><span class="muted small">合计</span>
           <strong class="num">${fmtBase(sum, { sign: sum < 0 })}</strong></span>
       </summary>

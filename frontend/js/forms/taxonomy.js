@@ -26,7 +26,7 @@ export function openGroupForm(id) {
         <div class="field" style="grid-column:1/-1"><label>颜色</label>${colorRow('gp-color', data.color)}</div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="gp-save">保存</button>`,
+    footer: `${g ? '<button class="btn danger" id="gp-del">删除分组</button>' : ''}<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="gp-save">保存</button>`,
     onMount(modal) {
       const getColor = bindColorRow(modal, 'gp-color', data.color);
       $('#gp-save').addEventListener('click', async () => {
@@ -40,6 +40,19 @@ export function openGroupForm(id) {
           toast(g ? '已更新' : '已新增', 'success');
         } catch (err) { handleError(err); }
       });
+      /* 删除入口从分组行上的独立图标收进编辑弹窗：移动端一行只留一个按钮，
+         避免和编辑按钮并排挤在一起。只有编辑既有分组时才出现。 */
+      if (g) {
+        $('#gp-del')?.addEventListener('click', async () => {
+          if (!confirm('确定删除该分组？组内账户将变为未分组。')) return;
+          try {
+            await API.deleteGroup(g.id);
+            closeModal();
+            await reload();
+            toast('已删除', 'success');
+          } catch (err) { handleError(err); }
+        });
+      }
     },
   });
 }
