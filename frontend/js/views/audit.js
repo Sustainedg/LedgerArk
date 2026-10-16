@@ -305,19 +305,24 @@ export function renderAudit(view) {
         <label>资源</label>
         <select class="select" id="audit-flt-target"><option value="">全部</option></select>
       </div>
-      <div class="field compact">
-        <label>开始</label>
-        <input class="input" id="audit-flt-from" type="date">
+      <div class="audit-flt-dates">
+        <div class="field compact">
+          <label>开始</label>
+          <input class="input" id="audit-flt-from" type="date">
+        </div>
+        <span class="audit-flt-dash">-</span>
+        <div class="field compact">
+          <label>结束</label>
+          <input class="input" id="audit-flt-to" type="date">
+        </div>
       </div>
-      <div class="field compact">
-        <label>结束</label>
-        <input class="input" id="audit-flt-to" type="date">
+      <div class="audit-flt-search">
+        <div class="field" style="flex:1;min-width:0">
+          <label>关键词</label>
+          <input class="input" id="audit-flt-q" placeholder="摘要 / 接口路径 / 目标 id">
+        </div>
+        <button class="btn" id="audit-flt-reset">重置</button>
       </div>
-      <div class="field" style="flex:1;min-width:150px">
-        <label>关键词</label>
-        <input class="input" id="audit-flt-q" placeholder="摘要 / 接口路径 / 目标 id">
-      </div>
-      <button class="btn" id="audit-flt-reset">重置</button>
     </div>
 
     <div id="audit-kpi"></div>
