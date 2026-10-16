@@ -999,8 +999,10 @@
 
   /* Schedule list */
   .schedule{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  /* 最后一列是期次操作（记一笔 / 金额）。90px 装不下「记一笔」+「金额」两个按钮，
+     窄的那格会把按钮文字挤成两行、整行被撑高；改为按内容取宽，并要求按钮文字不换行。 */
   .schedule .row{
-    display:grid;grid-template-columns:36px 1fr 130px 110px 90px;align-items:center;gap:10px;
+    display:grid;grid-template-columns:36px 1fr 130px 110px max-content;align-items:center;gap:10px;
     padding:10px 12px;border:1px solid var(--border);border-radius:10px;
     background:var(--panel-2);
     transition:var(--t1);
@@ -1009,6 +1011,8 @@
   .schedule .row.paid{background:var(--inc-soft);border-color:transparent}
   .schedule .row .idx{font-weight:700;color:var(--muted);text-align:center;font-family:var(--font-num)}
   .schedule .row .due{font-size:12px;color:var(--muted)}
+  /* 期次操作按钮恒为一行：文字不折断、按钮不被压窄（宽度由内容决定）。 */
+  .schedule .row .btn.sm{white-space:nowrap;flex:0 0 auto}
 
   /* ---------- 分期列表（紧凑单行 + 点击进详情弹窗）----------
      原先是 grid-2 卡片网格，schedule 直接铺在卡内，信息密度过高。
