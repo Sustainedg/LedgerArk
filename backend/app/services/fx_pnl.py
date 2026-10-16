@@ -29,7 +29,7 @@ import datetime as dt
 from decimal import Decimal
 
 from ..domain.balances import EXCHANGE
-from ..domain.catalog import scoped_id
+from ..domain.catalog import resolve_scoped_id
 from ..domain.double_entry import CLOSING, GL_FX
 from ..domain.money import from_micro, from_minor
 from ..repositories.repos import Repositories
@@ -58,8 +58,14 @@ def _fx_lines(
     第 2 条同时还让 :func:`totals` / :func:`by_source` / :func:`detail` 三处
     共用同一套判据（此前是「全取 / 不筛 / 筛 exchange」三种写法）。
     """
+    # 🚨 必须解析成库里**真实存在**的 gl_fx：老账本的骨架后缀是历史 ``__u_<uid>``，
+    # 拿纯推导的 ``gl_fx__l_<账本>`` 去按科目取行**永远查不到** ⇒ 汇兑损益页恒显示 0。
+    # 这是**读**路径，不会报错，只会静默给出一个错的数（与写路径的外键 500 同源）。
+    gl_fx = resolve_scoped_id(
+        GL_FX, {a.id for a in repos.accounts.list()}, repos.scope_token
+    )
     rows = repos.journal.lines_by_account(
-        scoped_id(GL_FX, repos.scope_token), date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
+        gl_fx, date_from=date_from, date_to=date_to, exclude_source_type=CLOSING
     )
     exchange_ids = {t.id for t in repos.transactions.list() if t.type == EXCHANGE}
     return [row for row in rows if row[1] in exchange_ids]

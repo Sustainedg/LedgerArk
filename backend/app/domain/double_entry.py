@@ -108,7 +108,12 @@ from __future__ import annotations
 import datetime as dt
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .catalog import INVEST_PNL_ACCOUNT, ROOT_EXPENSE, ROOT_INCOME, scoped_id
+from .catalog import (
+    INVEST_PNL_ACCOUNT,
+    ROOT_EXPENSE,
+    ROOT_INCOME,
+    resolve_scoped_id,
+)
 from .money import from_micro, from_minor, from_qty_minor, to_minor
 from .balances import SHARE_RECEIPT, SHARE_RELEASE, SHARE_REFUND, SHARE_TYPES
 
@@ -355,6 +360,10 @@ def _opening_entries(
     from .hierarchy import children_map, is_leaf
 
     children = children_map(accounts)
+    # 期初权益的对方科目必须是**库里那个真的 gl_equity** —— 老账本的后缀是
+    # 历史 ``__u_<uid>``，纯推导出来的 ``gl_equity__l_<账本>`` 在库里不存在，
+    # 挂上去就是 journal_lines.account_id 外键报错（任何写操作 500）。
+    equity_id = resolve_scoped_id(GL_EQUITY, {a.id for a in accounts}, scope)
     out: list[dict] = []
     for acc in sorted(accounts, key=lambda a: a.id):
         if not is_worth_account(getattr(acc, "nature", None)):
@@ -380,7 +389,7 @@ def _opening_entries(
             "description": f"期初建账 · {acc.name}",
             "lines": [
                 line(acc.id, acc_dir, acc.currency, opening, signed_base, rate),
-                line(scoped_id(GL_EQUITY, scope), opp_dir, base_currency,
+                line(equity_id, opp_dir, base_currency,
                      abs(signed_base), -signed_base, 1_000_000),
             ],
         })
@@ -424,6 +433,7 @@ def build_journal(
              首个凭证可能是期初建账（``source_type="initial"``，日期为 :data:`OPENING_DATE`）
     """
     account_map = {a.id: a for a in accounts}
+    account_ids = set(account_map)
     kind_units = kind_units or {}
 
     def account_name(account_id: str | None) -> str:
@@ -436,9 +446,11 @@ def build_journal(
 
     # 已实现投资损益的承接科目（收入树叶子「理财收益」）。种子树里本来就有；
     # 万一账本里被删干净了，退回收入根科目 —— 宁可挂在根上，也不能少一条腿。
-    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, scope)
-    fb_income = scoped_id(FALLBACK_INCOME, scope)
-    fb_expense = scoped_id(FALLBACK_EXPENSE, scope)
+    invest_pnl = resolve_scoped_id(INVEST_PNL_ACCOUNT, account_ids, scope)
+    fb_income = resolve_scoped_id(FALLBACK_INCOME, account_ids, scope)
+    fb_expense = resolve_scoped_id(FALLBACK_EXPENSE, account_ids, scope)
+    #: 汇兑损益科目同样要落到库里真实存在的那一个（见 resolve_scoped_id）。
+    gl_fx = resolve_scoped_id(GL_FX, account_ids, scope)
     invest_account = (
         invest_pnl if invest_pnl in account_map else fb_income
     )
@@ -511,7 +523,7 @@ def build_journal(
             if gain != 0:
                 # 损失借记、收益贷记
                 fx_dir = DEBIT if gain < 0 else CREDIT
-                add_line(scoped_id(GL_FX, scope), fx_dir, base_currency, abs(gain),
+                add_line(gl_fx, fx_dir, base_currency, abs(gain),
                          _signed(abs(gain), fx_dir), 1_000_000, None)
 
         elif tx_type == "buy":

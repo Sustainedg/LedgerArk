@@ -440,12 +440,42 @@ class Setting(TimestampMixin, Base):
     #: Bark 服务地址（自建 Bark 服务器时改这里，默认走官方 ``https://api.day.app``）。
     #: 可空 —— NULL 时由服务层兜底成官方地址。
     notify_bark_server: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
-    #: Bark 设备 Key（App 详情页那一串）。可空 = 没配；开关打开但没配 key 时静默跳过。
-    notify_bark_key: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    #: Bark 设备 Key。可空 = 没配；开关打开但没配 key 时静默跳过。
+    #:
+    #: 🚨 这是一个**多设备**字段：一行一个 Key（内部由 ``services/bark.py``
+    #: 的 ``parse_keys`` 归一成列表，逗号 / 空格 / 分号也认）。所以列宽是
+    #: ``Text`` 而不是早先的 ``String(200)`` —— 200 字符只够 8 个左右的 Key，
+    #: 而官方公共服务器单次最多推 10 台设备，再多一位用户就会被**静默截断**
+    #: （SQLite 不校验长度，PostgreSQL 直接报错，两边行为还不一致）。
+    notify_bark_key: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     #: 推送分组（Bark 通知中心的 ``group``，便于把待办提醒归到一起）。
     notify_bark_group: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     #: 推送铃声（Bark 的 ``sound`` 参数，如 alarm / birdsong），空 = 用 Bark 默认。
     notify_bark_sound: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    #: 自定义通知图标（Bark 的 ``icon`` 参数，填**图片 URL**，iOS 15+）。
+    #: 空 = 用 Bark 默认图标。Bark 会在手机侧按 URL 缓存，同一张图只下一次。
+    notify_bark_icon: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    #: 推送级别（Bark 的 ``level``）：active / timeSensitive / passive / critical。
+    #: 取值是**大小写敏感**的驼峰（``timeSensitive``），所以由服务层白名单归一，
+    #: 不合法一律落 NULL = 用 Bark 默认（active）。
+    notify_bark_level: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+
+    #: —— Bark 端到端加密（可选开关）——
+    #: 打开后推送内容（标题 / 正文 / 铃声 / 分组 / 图标 / 级别）**整体加密**，
+    #: Bark 服务器与苹果 APNs 都看不到明文。密钥必须与 Bark App
+    #: 「首页 → 推送加密 → 加密设置」里填的那一份**逐字一致**，否则手机上
+    #: 只会显示 ``Decryption Failed``。
+    notify_bark_crypto: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: 加密密钥（共享密钥）。长度由算法决定：AES128→16 / AES192→24 / AES256→32，
+    #: 且必须是**可打印 ASCII 字符**（Bark 直接拿字符串的 UTF-8 字节当密钥，
+    #: 见其 ``AESCryptoModel``）。校验在服务层做，这里只留够宽度。
+    notify_bark_crypto_key: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    #: 加密算法：AES128 / AES192 / AES256。空 = AES128（Bark App 的默认首项）。
+    notify_bark_crypto_algo: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+    #: 分组模式：CBC / ECB / GCM。空 = CBC。
+    #: 填充**不单独设**：Bark App 里 GCM 只允许 noPadding、其余只允许 pkcs7，
+    #: 所以这里由模式唯一决定，少一个会配错的字段。
+    notify_bark_crypto_mode: Mapped[str | None] = mapped_column(String(8), nullable=True, default=None)
 
     @classmethod
     def defaults(cls) -> dict:
@@ -495,6 +525,15 @@ class Setting(TimestampMixin, Base):
             "notify_bark_key": None,
             "notify_bark_group": None,
             "notify_bark_sound": None,
+            # None = 用 Bark 默认图标 / 默认级别（active）
+            "notify_bark_icon": None,
+            "notify_bark_level": None,
+            # 端到端加密默认**关**：打开后密钥必须与手机 App 里填的一致，
+            # 没对齐只会得到一条「Decryption Failed」。让用户自己开。
+            "notify_bark_crypto": False,
+            "notify_bark_crypto_key": None,
+            "notify_bark_crypto_algo": None,
+            "notify_bark_crypto_mode": None,
         }
 
 

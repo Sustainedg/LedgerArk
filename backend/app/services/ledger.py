@@ -21,7 +21,12 @@ from sqlalchemy import or_
 from ..db.base import new_id
 from ..db.models import Account, Reconciliation, Transaction
 from ..domain.balances import compute_balances_minor, is_holding_account, is_wallet_account
-from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG, ROOT_ASSET, WALLET_FLAG, root_id_for, scoped_id
+from ..domain.catalog import (
+    CURRENCY_KIND,
+    HOLDING_FLAG,
+    WALLET_FLAG,
+    resolve_root_id_for,
+)
 from ..domain.double_entry import base_minor
 from ..domain.money import (
     from_micro,
@@ -51,6 +56,19 @@ from .seed import (
 # ==================================================================
 # 账户
 # ==================================================================
+def _existing_root(repos: Repositories, nature: str | None) -> str | None:
+    """该性质的根科目，取**库里真实存在**的那个 id。
+
+    🚨 不能直接用 ``root_id_for(nature, repos.scope_token)``：那是纯推导，
+    算出来的 ``root_expense__l_<账本>`` 在账本化之前播种的老账本里不存在
+    （那边的后缀是历史 ``__u_<uid>``，按《多账本与企业级用户体系设计》§15.5
+    **不做改写**）。拿推导值当兜底父指针，``_ensure_parent`` 会 400
+    「父科目不存在」⇒ 新建账户 / 收支分类整个不可用。
+    """
+    ids = {a.id for a in repos.accounts.list()}
+    return resolve_root_id_for(nature, ids, repos.scope_token)
+
+
 def _ensure_parent(repos: Repositories, parent_id: str | None) -> str | None:
     """校验父科目存在、**属于当前账本**、且可以承载子节点；返回清洗后的 id。
 
@@ -163,7 +181,7 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         # 空父指针意味着「新建了一棵游离的新根」，它不在任何汇总之下，
         # 却照样按叶子口径参与净资产 —— 「资产根 = 各资产之和」这条恒等式
         # 因此静默失效（不报错，只是数字对不上）。
-        parent_id = _ensure_parent(repos, root_id_for(nature, repos.scope_token))
+        parent_id = _ensure_parent(repos, _existing_root(repos, nature))
     account = repos.accounts.create({
         "name": payload["name"],
         "type": account_type,
@@ -299,7 +317,7 @@ def create_wallet(repos: Repositories, payload: dict) -> dict:
     nature = payload.get("nature") or _wallet_nature(account_type)
     # 钱包一律挂在它所属性质的根科目下——「挂到哪棵树」由性质决定，
     # 让用户再选一次父科目等于让他回答一个后端已经知道答案的问题。
-    parent_id = _ensure_parent(repos, root_id_for(nature, repos.scope_token))
+    parent_id = _ensure_parent(repos, _existing_root(repos, nature))
     meta = dict(payload.get("meta_data") or {})
     meta[WALLET_FLAG] = True
     initials = _initials_of(payload, codes)
@@ -460,13 +478,13 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
             # 科目的性质一起变、父指针落到新树的根上。普通科目在这里会被
             # ``_guard_nature_change`` 拦住（子树换不了性质），钱包不怕 ——
             # 它的子树本来就是自己的币种，整棵一起换不存在混性质的问题。
-            data["parent_id"] = root_id_for(data["nature"], repos.scope_token)
+            data["parent_id"] = _existing_root(repos, data["nature"])
         else:
             # 改性质 = 换一棵树：顺带把父指针指向新性质的根科目。
             # 少了这一步，「储蓄卡改信用卡」会停在「性质变成 liability、
             # 却仍挂在 root_asset 下」这个自相矛盾的状态上。
             _guard_nature_change(repos, account)
-            data["parent_id"] = root_id_for(data["nature"], repos.scope_token) or data.get("parent_id")
+            data["parent_id"] = _existing_root(repos, data["nature"]) or data.get("parent_id")
     if "parent_id" in data:
         # 移动子树：环检测必须在写之前做，成环后整棵树再也走不到根，
         # 而报错会晚到「某次余额上卷死循环」时才出现。
@@ -989,11 +1007,13 @@ def default_category(repos: Repositories, tx_type: str) -> str:
     兜底也必须是**叶子**：返回根（父科目）会让流水挂到聚合节点上，
     破坏「父 = 子树之和」，净资产与统计从此对不上，而且不报错。
     """
-    from ..domain.catalog import ROOT_EXPENSE, ROOT_INCOME
     from ..domain.hierarchy import children_map, leaf_ids
 
     wanted = "income" if tx_type == "income" else "expense"
-    root = scoped_id(ROOT_INCOME if wanted == "income" else ROOT_EXPENSE, repos.scope_token)
+    # 根科目必须是**库里真实存在**的那一个：老账本（账本化之前播种）的骨架后缀
+    # 是历史 ``__u_<uid>``，纯推导的 ``root_expense__l_<账本>`` 在库里查不到 ⇒
+    # 下面这段「从根往下摊平找『其他』叶子」会一棵树都认不出来（静默记错科目）。
+    root = _existing_root(repos, wanted)
 
     accounts = repos.accounts.list()
     children = children_map(accounts)
@@ -1195,7 +1215,7 @@ def _resolve_instrument_account(repos: Repositories, code: str) -> Account:
         "type": "invest",
         "nature": "asset",
         "currency": instrument.code,
-        "parent_id": scoped_id(ROOT_ASSET, repos.scope_token),
+        "parent_id": _existing_root(repos, "asset"),
         "sort": 0,
         "meta_data": {HOLDING_FLAG: True},
         "initial_balance_minor": 0,
@@ -1465,13 +1485,57 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
     # Bark 推送配置：空串同样归一成 None（「清空 = 用默认 / 不推送」只有一个表示法）。
     # server 是例外 —— 它的 NULL 语义是「用官方地址」，由序列化层兜底成
     # ``DEFAULT_BARK_SERVER``，所以这里照样归一成 None。
+    # ⚠️ ``notify_bark_key`` **不在这一组**：它是多设备字段，要按行拆开去重，
+    #    见下面单独处理。
     _bark_fields = {
-        "notify_bark_server": 200, "notify_bark_key": 200,
+        "notify_bark_server": 200, "notify_bark_icon": 200,
         "notify_bark_group": 64, "notify_bark_sound": 64,
     }
     for _field, _limit in _bark_fields.items():
         if _field in data:
             data[_field] = str(data[_field] or "").strip()[:_limit] or None
+
+    from . import bark as bark_service
+
+    # 设备 Key：**多设备** —— 归一成「一行一个、去重保序」再落库。
+    # 为什么要归一而不是原样存：界面用多行文本框编辑，用户会换着用逗号 / 空格 /
+    # 换行分隔。原样存下去，同一份配置每次回填 / 再保存都会长得不一样，
+    # 而且重复的 Key 会让同一条提醒在**同一台手机**上弹两次。
+    if "notify_bark_key" in data:
+        data["notify_bark_key"] = "\n".join(bark_service.parse_keys(data["notify_bark_key"])) or None
+
+    # 级别 / 算法 / 模式：契约层已用 ``Literal`` 把非法取值挡在门外（→422），
+# 这里再归一一次，兜的是**绕过 API 直接调服务层**的调用方 —— 与上面 LLM 凭据
+# 再夹一次长度的理由完全相同（SQLite 不校验、PostgreSQL 会）。
+# 这条路径上真正会变的是**空串**：界面用空串表示「用默认」，落库统一成 None，
+# 好让「没配过」在库里只有一个表示法（与 server / group / sound 同一口径）。
+    for _field, _norm in (
+        ("notify_bark_level", bark_service.normalize_level),
+        ("notify_bark_crypto_algo", bark_service.normalize_algo),
+        ("notify_bark_crypto_mode", bark_service.normalize_mode),
+    ):
+        if _field in data:
+            data[_field] = _norm(data[_field])
+    if "notify_bark_crypto" in data:
+        data["notify_bark_crypto"] = bool(data["notify_bark_crypto"])
+    if "notify_bark_crypto_key" in data:
+        data["notify_bark_crypto_key"] = str(data["notify_bark_crypto_key"] or "").strip()[:64] or None
+
+    # 🚨 加密密钥长度必须与**生效后**的算法一致，否则手机上只会显示
+    # ``Decryption Failed`` —— Bark 不会告诉你哪里不对，事后极难定位。
+    # 所以在这里当场 400，把错误拦在保存那一刻。
+    # 「生效后」= 本次补丁里的值优先，没传才看库里已有的那一行（用户可能只改算法、
+    # 只改密钥，两种都要能对上）。密钥为空时不算错 —— 那只是「还没配完」。
+    _eff_algo = data.get("notify_bark_crypto_algo", getattr(row, "notify_bark_crypto_algo", None))
+    _eff_key = data.get("notify_bark_crypto_key", getattr(row, "notify_bark_crypto_key", None))
+    if _eff_key:
+        _want = bark_service.key_length(_eff_algo)
+        if _want and len(_eff_key) != _want:
+            raise RepositoryError(
+                f"加密密钥长度不对：{bark_service.algo_label(_eff_algo)} 需要 {_want} 个字符，"
+                f"当前 {len(_eff_key)} 个。密钥必须与 Bark App 里填的那一份完全一致。",
+                400,
+            )
 
     row = repos.settings.update(row, data)
     _rebuild_journal(repos)

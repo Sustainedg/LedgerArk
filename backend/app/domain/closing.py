@@ -32,12 +32,13 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Collection
 from typing import Callable, Iterable, Mapping, Sequence
 
 from .balances import EXCHANGE, EXPENSE, INCOME, SELL, SHARE_RELEASE
 from .catalog import INVEST_PNL_ACCOUNT
 from .cycles import make_date
-from .catalog import scoped_id
+from .catalog import resolve_scoped_id
 from .double_entry import (
     CLOSING,
     CLOSING_PREFIX,
@@ -157,9 +158,9 @@ def schedule(
     # 裸 id ⇒ 结转凭证挂在空科目上 ⇒ ``journal_lines.account_id`` 外键报错。
     # 这段判据与 ``double_entry.build_journal`` 逐字一致，两边分叉的表现是
     # 「结账后损益科目不归零」或「结账直接 500」，都不会自己报出口径问题。
-    fb_income = scoped_id(FALLBACK_INCOME, scope)
-    fb_expense = scoped_id(FALLBACK_EXPENSE, scope)
-    invest_pnl = scoped_id(INVEST_PNL_ACCOUNT, scope)
+    fb_income = resolve_scoped_id(FALLBACK_INCOME, account_map, scope)
+    fb_expense = resolve_scoped_id(FALLBACK_EXPENSE, account_map, scope)
+    invest_pnl = resolve_scoped_id(INVEST_PNL_ACCOUNT, account_map, scope)
     # 已实现投资损益的承接科目（与 double_entry 同一判据：科目被删则退回收入根）
     invest_account = invest_pnl if invest_pnl in account_map else fb_income
 
@@ -301,6 +302,7 @@ def entries_from_schedule(
     *,
     base_currency: str,
     scope: str | None = None,
+    known_ids: Collection[str] = (),
 ) -> list[dict]:
     """把结转计划变成凭证（``source_type="closing"``）。
 
@@ -326,7 +328,16 @@ def entries_from_schedule(
 
     借贷必然自平：所有科目行之和 + fx 行 + 差额行 = 0。
     金额全为 0 的期间不生成凭证（空凭证只会污染凭证明细页）。
+
+    :param known_ids: 该账本**库里真实存在**的科目 id 集合。``schedule_rows`` 里
+        逐科目的 id 直接来自流水（一定存在），但 ``gl_fx`` / ``gl_closing`` 是
+        **推导**出来的 —— 老账本的后缀是历史 ``__u_<uid>``，推导值在库里不存在，
+        挂上去就是 ``journal_lines.account_id`` 外键报错（结账 500）。
+        缺省空集合 = 不解析，退回旧的纯推导行为。
     """
+    account_ids = set(known_ids)
+    gl_fx = resolve_scoped_id(GL_FX, account_ids, scope)
+    gl_closing = resolve_scoped_id(GL_CLOSING, account_ids, scope)
     out: list[dict] = []
     for item in schedule_rows:
         carry = item.get("carry")
@@ -355,7 +366,7 @@ def entries_from_schedule(
             # gl_fx 原来的符号是「收益贷记」，结转必须反过来：收益时借记
             direction = DEBIT if fx > 0 else CREDIT
             amount = abs(fx)
-            lines.append(line(scoped_id(GL_FX, scope), direction, base_currency, amount,
+            lines.append(line(gl_fx, direction, base_currency, amount,
                               amount if fx > 0 else -amount, BASE_RATE_MICRO))
             swung += fx
 
@@ -364,7 +375,7 @@ def entries_from_schedule(
         equity_signed = -swung
         if equity_signed:
             direction = DEBIT if equity_signed > 0 else CREDIT
-            lines.append(line(scoped_id(GL_CLOSING, scope), direction, base_currency,
+            lines.append(line(gl_closing, direction, base_currency,
                               abs(equity_signed), equity_signed, BASE_RATE_MICRO))
 
         out.append({
@@ -395,4 +406,7 @@ def closing_entries(
                  scope=scope),
         base_currency=base_currency,
         scope=scope,
+        # 结转要挂 gl_fx / gl_closing —— 这两个是**推导** id，必须对着库里真实
+        # 存在的科目解析（老账本是历史 __u_<uid> 后缀），否则结账直接外键 500。
+        known_ids={a.id for a in accounts},
     )

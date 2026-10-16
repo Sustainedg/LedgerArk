@@ -744,12 +744,34 @@ class SettingsPatch(PatchModel):
     notify_bark_enabled: bool | None = None
     #: Bark 服务地址，空串 = 回落官方地址（服务层归一成 ``None``）
     notify_bark_server: str | None = Field(default=None, max_length=200)
-    #: Bark 设备 Key，**空串 = 清空**（服务层归一成 ``None``）
-    notify_bark_key: str | None = Field(default=None, max_length=200)
+    #: Bark 设备 Key，**空串 = 清空**（服务层归一成 ``None``）。
+    #: **多设备**：一行一个，也认逗号 / 空格 / 分号（服务层 ``parse_keys`` 归一）。
+    #: 上限 1000 字符纯粹是防滥用；Bark 公共服务器单次最多 10 台，超了由服务端
+    #: 拒绝 —— 不在契约层替它定这个业务上限，否则自建服务器（无上限）会被误伤。
+    notify_bark_key: str | None = Field(default=None, max_length=1000)
     #: Bark 推送分组，空串 = 不分组
     notify_bark_group: str | None = Field(default=None, max_length=64)
     #: Bark 推送铃声，空串 = 用 Bark 默认铃声
     notify_bark_sound: str | None = Field(default=None, max_length=64)
+    #: 通知图标（图片 URL），空串 = 用 Bark 默认图标。iOS 15+ 生效。
+    notify_bark_icon: str | None = Field(default=None, max_length=200)
+    #: 推送级别。**取值大小写敏感**（``timeSensitive`` 是驼峰），用 Literal 钉死
+    #: 比手写白名单更早报错；空串 = 回落 Bark 默认（active）。
+    #: ``critical`` 需要在手机 App 里授权「重要警告」，没授权时 Bark 自行降级。
+    notify_bark_level: Literal["", "active", "timeSensitive", "passive", "critical"] | None = None
+
+    #: —— Bark 端到端加密（可选）——
+    #: 打开后推送内容整体加密，Bark 服务器与 APNs 都看不到明文。
+    notify_bark_crypto: bool | None = None
+    #: 加密密钥，**必须与 Bark App「推送加密 → 加密设置」里填的那一份逐字一致**，
+    #: 否则手机上只显示 ``Decryption Failed``。长度按算法校验（16 / 24 / 32），
+    #: 那是服务层的事（要结合 algo 才知道期望长度），这里只设上限。空串 = 清空。
+    notify_bark_crypto_key: str | None = Field(default=None, max_length=64)
+    #: 加密算法，与 Bark App 的选项逐字对应（``AES128`` / ``AES192`` / ``AES256``）。
+    notify_bark_crypto_algo: Literal["", "AES128", "AES192", "AES256"] | None = None
+    #: 分组模式。``GCM`` 在 Bark App 里只允许 noPadding、其余只允许 pkcs7 ——
+    #: 填充由模式唯一决定，所以刻意**没有**单独的 padding 字段可配错。
+    notify_bark_crypto_mode: Literal["", "CBC", "ECB", "GCM"] | None = None
 
 
 # ==================================================================

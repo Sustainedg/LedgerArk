@@ -55,6 +55,12 @@ Pillow>=10.0
 passlib>=1.7
 # JWT 签发与校验（app/core/security.py 用 jose）。
 python-jose[cryptography]>=3.3
+# AES：Bark 端到端加密推送（app/services/bark.py 的 encrypt_text / _encrypt）。
+# 🚨 它本来就会被上面那行的 `[cryptography]` extra 带进来，但那是**传递依赖** ——
+#    靠它等于把「开了加密推送」这个功能挂在另一个包的依赖决策上：对方哪天去掉
+#    extra，本功能只会在用户点开加密时才炸。代码既然直接 import 了它，
+#    就按本文件开头的纪律单独登记（同类情形见上面 starlette 的反例说明）。
+cryptography>=42.0
 #
 # ---- 关于 bcrypt（可选，仅老库需要）----
 # bcrypt 只用于**校验历史 $2b$ 哈希**（app/core/security.py 的 schemes 里排第二，

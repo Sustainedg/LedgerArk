@@ -63,6 +63,22 @@ function collectNotifySettings() {
   if (group) out.notifyBarkGroup = group.value || '';
   const sound = $('#notify-bark-sound');
   if (sound) out.notifyBarkSound = sound.value || '';
+  const icon = $('#notify-bark-icon');
+  if (icon) out.notifyBarkIcon = icon.value || '';
+  /* 三个 <select> 的空值是一个**真的空串选项**（="用默认"），
+     所以这里原样送空串，由后端的白名单归一成 None —— 不要在前端
+     擅自把空串换成某个「默认值」，那会把「没选过」写成「选过 XX」，
+     以后想改默认算法时老库不会跟着变。 */
+  const level = $('#notify-bark-level');
+  if (level) out.notifyBarkLevel = level.value || '';
+  const crypto = $('#notify-bark-crypto');
+  if (crypto) out.notifyBarkCrypto = crypto.checked;
+  const cryptoKey = $('#notify-bark-crypto-key');
+  if (cryptoKey) out.notifyBarkCryptoKey = cryptoKey.value || '';
+  const cryptoAlgo = $('#notify-bark-crypto-algo');
+  if (cryptoAlgo) out.notifyBarkCryptoAlgo = cryptoAlgo.value || '';
+  const cryptoMode = $('#notify-bark-crypto-mode');
+  if (cryptoMode) out.notifyBarkCryptoMode = cryptoMode.value || '';
   return out;
 }
 

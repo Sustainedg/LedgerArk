@@ -34,6 +34,37 @@ import { sheetRow } from '../../views/settings/closing.js';
 
 export const DB_LABEL = { sqlite: 'SQLite', postgresql: 'PostgreSQL' };
 
+/* Bark 的取值域。**必须与后端 `services/bark.py` 的白名单逐字一致** ——
+   写岔了不会报错，只会让那个选项被后端静默归一成「用默认」，用户看到的是
+   「我明明选了时效性，怎么还是不亮屏」。
+   级别里 `timeSensitive` 是**驼峰**，大小写错了同样静默失效。
+
+   密钥长度直接写进算法选项（而不是另做一个会随选择变化的提示）：
+   选项少、长度是算法的固有属性，写在一起用户一眼就能对上手机 App 里的要求，
+   也省掉一段要在 change 事件里维护的联动。 */
+const BARK_LEVELS = [
+  ['', '默认（立即亮屏）'],
+  ['active', 'active · 立即亮屏'],
+  ['timeSensitive', 'timeSensitive · 时效性，专注模式也能显示'],
+  ['passive', 'passive · 只进通知列表，不亮屏'],
+  ['critical', 'critical · 重要警告，静音也响（需手机端授权）'],
+];
+const BARK_ALGOS = [
+  ['AES128', 'AES128 · 密钥 16 位'],
+  ['AES192', 'AES192 · 密钥 24 位'],
+  ['AES256', 'AES256 · 密钥 32 位'],
+];
+const BARK_MODES = [
+  ['CBC', 'CBC（推荐）'],
+  ['ECB', 'ECB'],
+  ['GCM', 'GCM'],
+];
+
+/** ``[['v','l'],…]`` + 当前值 → ``<option>`` 串。空值项由列表自己给出。 */
+const barkOptions = (pairs, current) => pairs.map(([v, lbl]) =>
+  `<option value="${escapeHtml(v)}"${(current || '') === v ? ' selected' : ''}>${lbl}</option>`
+).join('');
+
 export const dbLabel = id => DB_LABEL[id] || id || '—';
 
 /** 数据库结构版本（Alembic）的展示文案。
@@ -156,6 +187,17 @@ export function mountSetStorage(body) {
   const barkKey = s.notifyBarkKey || '';
   const barkGroup = s.notifyBarkGroup || '';
   const barkSound = s.notifyBarkSound || '';
+  const barkIcon = s.notifyBarkIcon || '';
+  const barkLevel = s.notifyBarkLevel || '';
+  /* 加密三段。默认值只在**展示**时补（AES128 / CBC 是 Bark App 里排第一的选项）；
+     存进库里的仍是 NULL，语义是「用户没特别选过」，与「选过 AES128」分开。 */
+  const barkCrypto = s.notifyBarkCrypto === true;
+  const barkCryptoKey = s.notifyBarkCryptoKey || '';
+  const barkCryptoAlgo = s.notifyBarkCryptoAlgo || 'AES128';
+  const barkCryptoMode = s.notifyBarkCryptoMode || 'CBC';
+  /* 设备 Key 的条数：summary 上显示「已设置 · 2 台设备」比只显示「已设置」有用，
+     因为「多设备」正是这一版新增的能力，用户需要看见自己填的生效了没有。 */
+  const barkKeyCount = (barkKey.match(/[^\s,;]+/g) || []).length;
 
   /* ⚠️ 下面 WebDAV 那几个 input 必须带 `class="input"`：
      裸 input 不会继承面板配色（`.input` 才带 background/color），
@@ -348,16 +390,18 @@ export function mountSetStorage(body) {
         <span>Bark 推送 <span class="muted small">推送到 iPhone / iPad</span></span>
       </label>
 
-      <details class="storage-section" style="margin-top:10px"${barkKey ? ' open' : ''}>
-        <summary>Bark 配置 <span class="muted small">${barkKey ? '· 已设置设备 Key' : '· 未设置'}</span></summary>
+      <details class="storage-section" style="margin-top:10px"${barkKeyCount ? ' open' : ''}>
+        <summary>Bark 配置 <span class="muted small">${
+          barkKeyCount ? `· 已设置 ${barkKeyCount} 台设备` : '· 未设置'}</span></summary>
         <div class="col" style="gap:10px;margin-top:10px">
           <label class="field">
             <span class="k">服务地址</span>
             <input class="input" type="text" id="notify-bark-server" value="${escapeHtml(barkServer)}" placeholder="https://api.day.app">
           </label>
           <label class="field">
-            <span class="k">设备 Key</span>
-            <input class="input" type="text" id="notify-bark-key" value="${escapeHtml(barkKey)}" placeholder="Bark App 首页地址里的那一串">
+            <span class="k">设备 Key <span class="muted small">多台设备一行一个</span></span>
+            <textarea class="textarea" id="notify-bark-key" rows="3"
+              placeholder="Bark App 首页地址里的那一串；多台手机就一行填一个">${escapeHtml(barkKey)}</textarea>
           </label>
           <div class="grid grid-2" style="gap:10px">
             <label class="field">
@@ -369,11 +413,57 @@ export function mountSetStorage(body) {
               <input class="input" type="text" id="notify-bark-sound" value="${escapeHtml(barkSound)}" placeholder="如 alarm">
             </label>
           </div>
+          <div class="grid grid-2" style="gap:10px">
+            <label class="field">
+              <span class="k">通知图标（可选）</span>
+              <input class="input" type="text" id="notify-bark-icon" value="${escapeHtml(barkIcon)}" placeholder="图片 URL">
+            </label>
+            <label class="field">
+              <span class="k">推送级别</span>
+              <select class="select" id="notify-bark-level">${barkOptions(BARK_LEVELS, barkLevel)}</select>
+            </label>
+          </div>
           <div class="muted small">
             在 App Store 安装 <b>Bark</b> 并打开，首页会给出
-            <code>https://api.day.app/你的Key</code> 这样的地址，把最后的 Key 填进上面即可。
-            自建 Bark 服务器时改「服务地址」；分组与铃声留空就用 Bark 默认。
+            <code>https://api.day.app/你的Key</code> 这样的地址，把最后的 Key 填进上面即可
+            （整条地址直接粘进来也行）。自建 Bark 服务器时改「服务地址」。
+            <br>分组与铃声留空就用 Bark 默认；<b>图标</b>填图片 URL，会替换通知里的 Bark 图标
+            （iOS 15+，手机侧按 URL 缓存，同一张图只下一次；建议用固定不变的地址）。
           </div>
+
+          <details class="storage-section"${barkCrypto ? ' open' : ''}>
+            <summary>端到端加密 <span class="muted small">${
+              barkCrypto ? '· 已开启' : '· 未开启（推送内容对 Bark 服务器可见）'}</span></summary>
+            <div class="col" style="gap:10px;margin-top:10px">
+              <label class="row" style="gap:8px;cursor:pointer">
+                <input type="checkbox" id="notify-bark-crypto"${barkCrypto ? ' checked' : ''}>
+                <span>加密推送内容 <span class="muted small">Bark 服务器与苹果 APNs 都看不到明文</span></span>
+              </label>
+              <div class="grid grid-2" style="gap:10px">
+                <label class="field">
+                  <span class="k">算法</span>
+                  <select class="select" id="notify-bark-crypto-algo">${barkOptions(BARK_ALGOS, barkCryptoAlgo)}</select>
+                </label>
+                <label class="field">
+                  <span class="k">模式</span>
+                  <select class="select" id="notify-bark-crypto-mode">${barkOptions(BARK_MODES, barkCryptoMode)}</select>
+                </label>
+              </div>
+              <label class="field">
+                <span class="k">加密密钥</span>
+                <input class="input" type="text" id="notify-bark-crypto-key" value="${escapeHtml(barkCryptoKey)}"
+                  autocomplete="off" placeholder="与手机 App 里填的那一串完全一致">
+              </label>
+              <div class="muted small">
+                <b>先在手机 App 里设好，再照着填这里。</b>Bark App →「推送加密 → 加密设置」里
+                选择算法与模式、填写同一串密钥；<b>上表选了什么，手机里就得选什么</b>，
+                密钥长度要对得上（AES128 16 位 / AES192 24 位 / AES256 32 位，只填可打印字符）。
+                任一处不一致，手机上只会显示 <code>Decryption Failed</code>。
+                每次推送会随机生成 IV 一并下发，所以不需要在这里填 IV。
+                加密覆盖标题 / 正文 / 分组 / 铃声 / 图标 / 级别这些<b>内容</b>参数。
+              </div>
+            </div>
+          </details>
         </div>
       </details>
 

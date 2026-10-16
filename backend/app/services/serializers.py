@@ -154,9 +154,19 @@ def settings_out(row: Setting) -> dict:
         # server / key 原样下发：设置页要回填，方便用户核对自己填的是不是那一串。
         "notifyBarkEnabled": row.notify_bark_enabled is True,
         "notifyBarkServer": row.notify_bark_server or DEFAULT_BARK_SERVER,
+        # key 是**多设备**字段（一行一个），原样下发让用户能核对 / 增删。
         "notifyBarkKey": row.notify_bark_key,
         "notifyBarkGroup": row.notify_bark_group,
         "notifyBarkSound": row.notify_bark_sound,
+        "notifyBarkIcon": row.notify_bark_icon,
+        "notifyBarkLevel": row.notify_bark_level,
+        # 加密段。**密钥原样下发，不做掩码**（与上面 LLM 凭据同一口径）：
+        # 掩码就得让前端「留空 = 不改」去猜用户是想保留还是想清空，猜错一次
+        # 就是静默把密钥抹掉 —— 而症状要到下一条推送「解密失败」时才出现。
+        "notifyBarkCrypto": row.notify_bark_crypto is True,
+        "notifyBarkCryptoKey": row.notify_bark_crypto_key,
+        "notifyBarkCryptoAlgo": row.notify_bark_crypto_algo,
+        "notifyBarkCryptoMode": row.notify_bark_crypto_mode,
     }
 
 

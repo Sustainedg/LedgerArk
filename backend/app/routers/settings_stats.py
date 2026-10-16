@@ -43,20 +43,35 @@ def test_bark_push(repos: Repositories = Depends(get_repos)) -> dict:
 
     刻意不接收请求体里的临时值：测试的意义就是「保存下来的这串 key 到底通不通」，
     拿还没落库的输入去测，测通了保存失败也没用。前端因此是「先保存、再测试」。
+
+    文案把**生效口径**一并说出来（推几台设备 / 有没有加密 / 什么级别）：
+    用户最容易搞错的正是「我改了设置但手机没变」——而那多半是没点保存，
+    或者加密密钥与手机 App 里那份对不上。
     """
     from ..services import bark as bark_service
 
     setting = repos.settings.get_singleton()
-    if not bark_service.is_configured(setting.notify_bark_server, setting.notify_bark_key):
+    keys = bark_service.parse_keys(setting.notify_bark_key)
+    if not bark_service.is_configured(setting.notify_bark_server, keys):
         return {"ok": False, "error": "请先填写 Bark 设备 Key 并保存"}
     ok, message = bark_service.send(
         setting.notify_bark_server,
-        setting.notify_bark_key,
+        keys,
         "LedgerArk 测试通知",
         "如果你在手机上看到了这条，说明 Bark 配置正确。",
         group=setting.notify_bark_group,
         sound=setting.notify_bark_sound,
+        icon=setting.notify_bark_icon,
+        level=setting.notify_bark_level,
+        crypto=setting.notify_bark_crypto is True,
+        crypto_key=setting.notify_bark_crypto_key,
+        crypto_algo=setting.notify_bark_crypto_algo,
+        crypto_mode=setting.notify_bark_crypto_mode,
     )
+    if ok and setting.notify_bark_crypto is True:
+        # 加密是唯一一种「发出去了但手机可能解不开」的情况，
+        # 回执里点出来，避免用户把「Decryption Failed」当成本项目的 bug。
+        message += "；已加密，手机需用同一密钥才能解密"
     return {"ok": ok, "message": message}
 
 

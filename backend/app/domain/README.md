@@ -81,6 +81,8 @@
 | `catalog.ledger_scope_token(ledger_id)` | 账本 id → token（`led_xwzlyvtl7` → `l_wgd48enx9`）。剥掉 `led_` 前缀是为了守住 32 字符列宽（见 `SCOPED_ID_COLUMN_WIDTH`） | `repositories.base.BaseRepository.scope_token`（唯一取 token 的出口） |
 | `catalog.user_scope_token(user_id)` | 用户 id → token（`u_95bmppnx7` 原样，与账本化之前的老 id 逐字一致） | 同上，只在「这个库还没有账本」的过渡态用 |
 | `catalog.root_id_for(nature, scope)` | 「性质 → 根科目」的唯一映射，内部调 `scoped_id` | `services/ledger.py` 新建科目 / 改性质 / 收编游离账户、`services/seed.py` |
+| `catalog.resolve_scoped_id(base_id, existing, scope)` | 把**纯推导**的基础 id 解析成库里**真实存在**的那个 id：先试 `scoped_id(base, scope)`，再按 `base + "__"` 前缀找（老账本的历史 `__u_<uid>` 行），都没有才退回推导值。`existing` 传该账本全部科目 id | `domain/double_entry.py`（`gl_equity` / 投资损益 / `gl_fx`）、`domain/closing.py`（`gl_fx` / `gl_closing`）、`services/fx_pnl.py`（按 `gl_fx` 取数） |
+| `catalog.resolve_root_id_for(nature, existing, scope)` | 同上的「根科目」版本（内部对 `ROOT_ACCOUNTS` 里那个基础 id 调 `resolve_scoped_id`）。未知性质返回 `None` | `services/ledger.py` 的 `_existing_root`（新建科目 / 改性质 / 钱包 / 持仓科目的兜底父指针、无分类兜底） |
 
 > 这是**系统科目 / 科目树 / 分类树 / 默认分组标签对象能按账本各存一份**的底层机制：
 > `ROOT_*` / `GL_*` / `FALLBACK_*` 都是常量 id，落到库里必须经它加后缀。
@@ -94,6 +96,16 @@
 > 取 token 一律走 `Repositories.scope_token`（= `BaseRepository.scope_token`），
 > 它与 `scope()` 的隔离优先级（`ledger_id > user_id`）**逐字一致**；
 > 两处一旦分叉，造出来的 id 和查出来的条件就会错开。
+>
+> 🚨 **`scoped_id` 是纯推导，推导值不保证在库里**（2026-10-16 修）。账本化之前
+> 播种的老账本，骨架 id 的后缀是 `__u_<uid>`；而 `scope_token` 早已是账本优先的
+> `l_<账本id 短串>`。老账本的历史行**按设计不改写**（见《多账本与企业级用户体系
+> 设计》§15.5），于是「算出来就当它存在」的调用点必然踩空：
+> 写分录 → `journal_lines.account_id` 外键 500（**任何写操作都挂**，典型症状是
+> 通知设置存不进去）；挂新科目 → `_ensure_parent` 报 400「父科目不存在」
+> （新建账户 / 收支分类整个不可用）；按 `gl_fx` 取数 → **静默返回 0**（读路径不报错）。
+> **写分录 / 挂科目 / 按科目取数一律先解析**：`resolve_scoped_id` /
+> `resolve_root_id_for`（`services/ledger.py` 的 `_existing_root` 是后者的一层包装）。
 
 **结构图 / 资产构成取数口径**：`worth_leaves(accounts, *, include_holdings=False)`
 把「未归档、非系统、资产/负债类、叶子、非持仓科目」五条过滤收在一处

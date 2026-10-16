@@ -903,19 +903,34 @@ CHECKS = [
     # `SYSTEM_ACTOR_ID` 哨兵 + `build_filters(user_id=…)` + `actor_counts()`（+51 行）、
     # `serializers.py` 新增 `actor_label` / `actor_options` 与 `recurringId` 出参（+64 行）、
     # `personal/services/state.py` 的入参 + 取值域（+12 行）。
+    # 📌 2026-10-16：`domain/` 3180 → **3265**、`services/` 9818 → **9844**
+    # （六层合计 21246 → **21357**）。涨的是「老账本历史作用域后缀」这条链：
+    # `domain/catalog.py` 新增 `resolve_scoped_id` / `resolve_root_id_for` 两个公开
+    # 函数（纯推导出来的 id 不保证在库里 —— 账本化之前播种老账本的骨架后缀是
+    # `__u_<uid>`，用它挂科目会撞外键 500），`domain/double_entry.py` +
+    # `domain/closing.py` 改走解析，`services/{ledger,fx_pnl}.py` 的兜底父科目 /
+    # 汇兑损益取数同样改为解析。`ledger.py` 2053 → **2073**。
+    # 📌 2026-10-16：`db/` 2555 → **2594**、`schemas/` 1558 → **1580**、
+    # `services/` 9844 → **10192**（六层合计 21357 → **21766**）。涨的是
+    # 「Bark 推送补齐图标 / 多设备 Key / 级别 / 端到端加密」那条链：
+    # `services/bark.py` 140 → 434（多 Key 拆分、白名单归一、AES-128·192·256 ×
+    # CBC·ECB·GCM 加密、请求体两条路径）、`services/ledger.py` 2073 → 2117
+    # （多 Key 归一 + 密钥长度保存期校验）、`db/models.py` 1844 → 1883 与
+    # `schemas/contracts.py` 1346 → 1368（六个新设置字段）、
+    # `services/serializers.py` 991 → 1001（下发新字段）。
     # **代码行数变了就改这里的 expected + 同步文档，不许按旧值硬凑。**
-    ("核心六层合计行数", 21246, truth_core_layers_total,
+    ("核心六层合计行数", 21766, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2555, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2594, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1558, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1580, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 9818, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 10192, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
-    ("domain/ 行数（实测基线表）", 3180, lambda: truth_core_layer_lines("domain"),
+    ("domain/ 行数（实测基线表）", 3265, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
     ("repositories/ 行数（实测基线表）", 2414, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
@@ -924,26 +939,26 @@ CHECKS = [
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2555, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2594, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
-    ("schemas/ 行数（实测基线表）", 1558, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数（实测基线表）", 1580, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 9818, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 10192, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 21246, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 21766, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
      lambda: _one_file_lines("backend/app/services/storage_providers.py"),
      doc_single("docs/核心/核心账务系统.md",
                 r"storage_providers\.py\s+#\s+(\d+) 行", "storage_providers 行数")),
-    ("ledger.py 行数", 2053,
+    ("ledger.py 行数", 2117,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1844,
+    ("models.py 行数", 1883,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1346,
+    ("contracts.py 行数", 1368,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 

@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from collections.abc import Collection
+
 #: **保留类型：现金**（即 ``Currency.kind == "currency"``）。
 CURRENCY_KIND = "currency"
 CURRENCY_KIND_LABEL = "现金"
@@ -155,6 +157,45 @@ def scoped_id(base_id: str, scope: str | None) -> str:
     return f"{base_id}__{scope}"
 
 
+def resolve_scoped_id(base_id: str, existing: Collection[str],
+                      scope: str | None) -> str:
+    """把基础常量 id 解析成**库里真实存在**的那个 id（兼容老账本的历史后缀）。
+
+    🚨 为什么必须有这个函数：:func:`scoped_id` 是**纯推导**，它算出来的 id
+    **不保证在库里**。账本化之前播种的老账本，骨架 id 的后缀是 ``__u_<uid>``；
+    而运行期的 ``scope_token`` 早已是账本优先的 ``l_<账本id 短串>``。老账本里
+    已经落库的 ``__u_<uid>`` 行**按设计不做改写**（见《多账本与企业级用户体系
+    设计》§15.5：改写主键要同步改写全库引用，漏一处就是悬空引用）。
+
+    于是「算出来就当它存在」的调用点会在这种库上撞
+    ``journal_lines.account_id`` 外键 ⇒ **任何写操作 500**。而它在库里的判据
+    （``ensure_ledger_skeletons`` 的「有根科目就够了」）恰恰把这本老账本当作
+    **健康账本**，不会补骨架 —— 两处判据合起来就是「永远修不好的死局」。
+    典型症状：通知设置存不进去（``PATCH /api/settings`` 500）。
+
+    判据顺序（``existing`` 传该账本的**全部科目 id**）：
+
+    1. ``scoped_id(base, scope)`` 命中 ⇒ 用它（新库 / 已账本化的库走这条）；
+    2. 否则找 ``base + "__"`` 前缀命中的 id ⇒ 用它（老库的历史 ``__u_<uid>`` 行）；
+    3. 都没有 ⇒ 返回第 1 步的值（保持旧行为：库里真缺这个科目，由上层兜底接住）。
+
+    第 2 步用 ``"__"`` 前缀而不是 ``base`` —— 分隔符让前缀**无歧义**：
+    ``exp_food__u_x`` 命中 ``exp_food``，而 ``exp_food_lunch__u_x`` **不会**
+    （它接着的是 ``_l`` 不是 ``__``）。少了这个 ``__``，「餐饮」会被「工作餐」
+    顶掉，而且错得毫无声息。
+
+    多个候选时取 ``sorted`` 的第一个：set 的迭代序不稳定，凭证每次重建的行序
+    不同会在凭证明细页产生一堆没有意义的 diff（与 ``entries_from_schedule``
+    那里排序的理由一致）。
+    """
+    scoped = scoped_id(base_id, scope)
+    if scope is None or scoped in existing:
+        return scoped
+    prefix = base_id + "__"
+    hits = sorted(i for i in existing if i.startswith(prefix))
+    return hits[0] if hits else scoped
+
+
 def root_id_for(nature: str | None, scope: str | None = None) -> str | None:
     """该性质的根科目 id；未知性质（如系统科目专用的 ``fx``）返回 ``None``。
 
@@ -164,6 +205,24 @@ def root_id_for(nature: str | None, scope: str | None = None) -> str | None:
     for item in ROOT_ACCOUNTS:
         if item["nature"] == nature:
             return scoped_id(item["id"], scope)
+    return None
+
+
+def resolve_root_id_for(nature: str | None, existing: Collection[str],
+                        scope: str | None) -> str | None:
+    """该性质的根科目，取库里**真实存在**的那一个（兼容老账本的历史后缀）。
+
+    与 :func:`root_id_for` 的唯一差别：后者是**纯推导**，算出来的
+    ``root_expense__l_<账本>`` 在账本化之前播种的老账本里**并不存在**
+    （那边的后缀是 ``__u_<uid>``）。拿推导值去挂新科目，``_ensure_parent``
+    的存在性校验会当场 400「父科目不存在」—— 表现是**新建账户 / 收支分类
+    整个功能不可用**，而这与 ``resolve_scoped_id`` 修的是同一类错。
+
+    ``existing`` 传该账本**全部科目 id**，用法见 ``services.ledger._existing_root``。
+    """
+    for item in ROOT_ACCOUNTS:
+        if item["nature"] == nature:
+            return resolve_scoped_id(item["id"], existing, scope)
     return None
 
 #: 系统科目（复式记账的分录专属科目），随启动自动补齐。
