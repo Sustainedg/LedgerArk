@@ -38,6 +38,7 @@
 import { API } from '../core/api.js';
 import { $, $$, debounce, escapeHtml } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
+import { openModal } from '../core/modal.js';
 import { handleError } from '../core/notify.js';
 import { resetAuditFilter, syncRoute } from '../core/router.js';
 import { AUDIT_PAGE_SIZE } from '../core/catalog.js';
@@ -60,6 +61,18 @@ const ACTION_BADGE = {
   clear: 'warn',
 };
 
+/** 当前有多少个筛选条件处于激活状态（用于折叠按钮上的计数徽标）。 */
+function activeFilterCount() {
+  let n = 0;
+  if (AUDIT_FILTER.userId) n++;
+  if (AUDIT_FILTER.action) n++;
+  if (AUDIT_FILTER.targetType) n++;
+  if (AUDIT_FILTER.q) n++;
+  if (AUDIT_FILTER.from) n++;
+  if (AUDIT_FILTER.to) n++;
+  return n;
+}
+
 /** 列表请求参数。**刻意不发 `scope`**：本页只认当前账本，而后端的缺省值
  *  就是「当前账本」（`services/audit.py::DEFAULT_SCOPE`）。发一个恒等于缺省的
  *  参数没有意义，还会让人误以为这一页有范围可调。
@@ -78,28 +91,56 @@ export function auditQuery() {
   };
 }
 
-/** 单条日志行。 */
-function logRow(r) {
+/** 单条日志行。
+ *  列表里只显示「动作 + 资源名」与「时间 · 操作人」—— 端点、目标 id、IP 等
+ *  细节收到点击展开的详情弹窗里（见 `openDetail`），避免列表信息过载。 */
+function logRow(r, idx) {
   const actor = r.actor || {};
   const who = actor.displayName || actor.username || r.userId || '系统';
-  const parts = [
-    escapeHtml(fmtDateTime(r.createdAt)),
-    `记账人 ${escapeHtml(who)}`,
-    escapeHtml(r.targetLabel || r.targetType || '其他'),
-  ];
-  if (r.method) parts.push(escapeHtml(`${r.method} ${r.path}`));
-  if (r.ip) parts.push(escapeHtml(r.ip));
-  return `<div class="row2">
+  const title = (r.actionLabel || r.action) + (r.targetLabel || r.targetType || '其他');
+  return `<div class="row2 audit-row" data-idx="${idx}">
     <div style="min-width:0;flex:1">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <strong style="font-size:13.5px">${escapeHtml(r.summary || '(无摘要)')}</strong>
+        <strong style="font-size:13.5px">${escapeHtml(title)}</strong>
         <span class="badge ${ACTION_BADGE[r.action] || ''}">${escapeHtml(r.actionLabel || r.action)}</span>
-        ${r.targetId ? `<span class="chip">${escapeHtml(r.targetId)}</span>` : ''}
       </div>
-      <div class="muted small" style="margin-top:2px">${parts.join(' · ')}</div>
+      <div class="muted small" style="margin-top:2px">${escapeHtml(fmtDateTime(r.createdAt))} · 记账人 ${escapeHtml(who)}</div>
     </div>
     <span class="badge ${r.status >= 400 ? 'warn' : 'success'}">${r.status}</span>
   </div>`;
+}
+
+/** 点击日志行 → 弹窗显示完整详情（含端点、目标 id、IP 等列表里省略的字段）。 */
+function openDetail(r) {
+  const actor = r.actor || {};
+  const who = actor.displayName || actor.username || r.userId || '系统';
+  const title = (r.actionLabel || r.action) + (r.targetLabel || r.targetType || '其他');
+  const endpoint = r.method && r.path ? `${r.method} ${r.path}` : '';
+  const dlRow = (label, value) => {
+    if (value === null || value === undefined || value === '') return '';
+    return `<div class="audit-dl-row"><span class="audit-dl-label">${escapeHtml(label)}</span><span class="audit-dl-value">${escapeHtml(String(value))}</span></div>`;
+  };
+  openModal({
+    title: '操作详情',
+    body: `
+      <div class="audit-detail-hero">
+        <strong style="font-size:15px">${escapeHtml(title)}</strong>
+        <span class="badge ${ACTION_BADGE[r.action] || ''}">${escapeHtml(r.actionLabel || r.action)}</span>
+        <span class="badge ${r.status >= 400 ? 'warn' : 'success'}">${r.status}</span>
+      </div>
+      <div class="audit-dl">
+        ${dlRow('完整摘要', r.summary)}
+        ${dlRow('操作人', who)}
+        ${dlRow('时间', fmtDateTime(r.createdAt))}
+        ${dlRow('资源类型', r.targetLabel || r.targetType)}
+        ${dlRow('目标 ID', r.targetId)}
+        ${dlRow('接口', endpoint)}
+        ${dlRow('状态码', r.status != null ? String(r.status) : '')}
+        ${dlRow('来源 IP', r.ip)}
+        ${dlRow('日志 ID', r.id)}
+      </div>
+    `,
+  });
 }
 
 /* ------------------------------------------------------------
@@ -160,7 +201,7 @@ function paintList() {
     list.innerHTML = '<div class="empty" style="border:0;background:transparent">这个范围里还没有操作记录</div>';
     return;
   }
-  let h = '<div class="list-card">' + items.map(logRow).join('') + '</div>';
+  let h = '<div class="list-card">' + items.map((r, i) => logRow(r, i)).join('') + '</div>';
   if (AUDIT_PAGE.pages > 1) {
     h += `<div class="between" style="padding:10px;border-top:1px solid var(--border)">
       <span class="muted small">第 ${AUDIT_PAGE.page + 1} / ${AUDIT_PAGE.pages} 页 · 共 ${AUDIT_PAGE.total} 条</span>
@@ -171,6 +212,14 @@ function paintList() {
     </div>`;
   }
   list.innerHTML = h;
+  /* 点击行 → 弹窗详情。用局部监听（见文件头第 2 条：本页不进动作表）。 */
+  $$('#audit-list .audit-row[data-idx]').forEach(el => {
+    el.addEventListener('click', () => {
+      const idx = parseInt(el.dataset.idx, 10);
+      const row = items[idx];
+      if (row) openDetail(row);
+    });
+  });
   const prev = $('#audit-prev');
   const next = $('#audit-next');
   if (prev) prev.onclick = async () => { AUDIT_FILTER.page--; await refreshAudit(); };
@@ -201,8 +250,19 @@ function paintFilterOptions() {
     x => x.type, x => `${x.label}（${x.count}）`, AUDIT_FILTER.targetType);
 }
 
+/** 更新筛选按钮上的激活条件计数徽标（折叠时也能看到有几条筛选在生效）。 */
+function paintFilterToggle() {
+  const count = activeFilterCount();
+  const badge = $('#audit-flt-count');
+  if (badge) {
+    badge.textContent = String(count);
+    badge.style.display = count > 0 ? '' : 'none';
+  }
+}
+
 /** 重绘**数据区**（不动筛选栏，见文件头第 2 条）。 */
 export function paintAudit() {
+  paintFilterToggle();
   paintKpi();
   paintFilterOptions();
   paintActors();
@@ -222,16 +282,17 @@ export async function refreshAudit() {
 }
 
 export function renderAudit(view) {
+  const hasFilter = activeFilterCount() > 0;
   view.innerHTML = `
-    <div style="margin-bottom:10px">
-      <div class="muted small">
-        本页只显示<b>当前账本</b>的操作日志 —— 顶栏切换账本，这里跟着换。
-        每次成功的写操作都会自动留痕（新增 / 修改 / 删除 / 导入 / 清空…）；
-        被拒或失败的请求不留，读请求不留。日志只增不改，本项目不提供写入入口。
-      </div>
+    <div class="audit-toolbar">
+      <button class="btn sm" id="audit-flt-toggle" aria-expanded="${hasFilter}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg>
+        筛选
+        <span class="badge" id="audit-flt-count" ${hasFilter ? '' : 'style="display:none"'}>${activeFilterCount()}</span>
+      </button>
     </div>
 
-    <div class="filter-bar" id="audit-flt-bar">
+    <div class="filter-bar" id="audit-flt-bar" ${hasFilter ? '' : 'style="display:none"'}>
       <div class="field compact">
         <label>操作人</label>
         <select class="select" id="audit-flt-user"><option value="">全部</option></select>
@@ -263,6 +324,14 @@ export function renderAudit(view) {
     <div id="audit-actors"></div>
     <div id="audit-list" class="card" style="padding:0"></div>
   `;
+
+  /* 筛选栏折叠 / 展开：点一下切显示。有激活条件时初始展开，否则折叠。 */
+  $('#audit-flt-toggle').addEventListener('click', () => {
+    const bar = $('#audit-flt-bar');
+    const hidden = bar.style.display === 'none';
+    bar.style.display = hidden ? '' : 'none';
+    $('#audit-flt-toggle').setAttribute('aria-expanded', String(hidden));
+  });
 
   $('#audit-flt-from').value = AUDIT_FILTER.from;
   $('#audit-flt-to').value = AUDIT_FILTER.to;

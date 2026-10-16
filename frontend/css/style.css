@@ -748,6 +748,19 @@
   }
   .filter-bar .field{min-width:120px}
   .filter-bar .field.compact{min-width:90px}
+
+  /* 操作日志：筛选工具栏（折叠按钮 + 计数徽标） */
+  .audit-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .audit-toolbar .btn .badge{margin-left:2px;font-size:10.5px;padding:1px 6px}
+  /* 操作日志：可点击行 */
+  .list-card .audit-row{cursor:pointer}
+  /* 操作日志：详情弹窗 */
+  .audit-detail-hero{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+  .audit-dl{display:flex;flex-direction:column}
+  .audit-dl-row{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--border)}
+  .audit-dl-row:last-child{border-bottom:0}
+  .audit-dl-label{flex:0 0 80px;color:var(--muted);font-size:12.5px;font-weight:500;line-height:1.5}
+  .audit-dl-value{flex:1;min-width:0;font-size:13px;word-break:break-all;line-height:1.5}
   /* 流水页筛选栏：宽屏一行排开（nowrap + 横滑兜底），窄屏放回 wrap 自然换行
      —— nowrap 在手机上会让日期 / 关键词等宽控件溢出后因滚动条不可见而看起来重叠。 */
   #flt-bar{flex-wrap:nowrap;overflow-x:auto}
