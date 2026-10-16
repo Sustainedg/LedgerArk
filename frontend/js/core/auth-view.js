@@ -30,14 +30,44 @@ function endBoot() {
   document.documentElement.classList.remove('boot-auth');
 }
 
+/* 未登录页右上角的明暗主题切换。
+ *
+ *  data-theme 已由 index.html 的内联脚本按「localStorage 偏好 → 系统明暗」就位，
+ *  这里只负责让用户能改、并把选择记进 localStorage（ledger_auth_theme）。
+ *  与已登录顶栏的 #btn-theme 是两套：登录页拿不到后端用户设置，只能本地存；
+ *  登录后由 core/theme.js 的 applyTheme() 读后端设置接管，两者互不干扰。
+ *
+ *  图标语言与顶栏 #btn-theme 一致：浅色主题显月亮（点切到深色），
+ *  深色主题显太阳（点切到浅色），由 CSS 按 [data-theme] 显隐对应 svg。 */
+const AUTH_THEME_TOGGLE = `<button class="auth-theme-toggle" id="btn-auth-theme" type="button" title="切换深色 / 浅色" aria-label="切换深色 / 浅色">
+  <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+  <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2M12 20.5v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1.5 12h2M20.5 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+</button>`;
+
+function wireAuthThemeToggle(app) {
+  const btn = app.querySelector('#btn-auth-theme');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') || 'light';
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('ledger_auth_theme', next); } catch { /* 隐私模式：切当前会话即可，不持久化 */ }
+  });
+}
+
 /** 把一段 HTML 铺成 #app 的内容，并宣告启动结束。
  *
  *  ⚠️ 顺序不能反（先铺内容、再摘标记）：反过来的话，`boot-auth` 已经摘了、
  *  而 #app 里还是旧内容，中间就会闪一帧「可见但内容不对」——
- *  正是这次要修掉的那类问题。 */
+ *  正是这次要修掉的那类问题。
+ *
+ *  顺手把明暗切换按钮挂上：登录 / 注册 / 初始化向导 / 账本选择都走 paint()，
+ *  在这里挂一处全覆盖，免得每个 render 各自重复。按钮是 position:fixed，
+ *  放在 innerHTML 末尾不影响表单查询。 */
 function paint(app, html) {
-  app.innerHTML = html;
+  app.innerHTML = html + AUTH_THEME_TOGGLE;
   endBoot();
+  wireAuthThemeToggle(app);
 }
 
 /* ============================================================

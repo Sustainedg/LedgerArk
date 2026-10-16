@@ -62,7 +62,16 @@
 (function () {
   try {
     if (!localStorage.getItem('ledger_token')) {
-      document.documentElement.classList.add('boot-auth');
+      var html = document.documentElement;
+      html.classList.add('boot-auth');
+      /* 未登录首屏主题：优先用登录页上手动切过的偏好（ledger_auth_theme），
+         否则跟随系统明暗（prefers-color-scheme）。
+         ⚠️ 必须内联同步落成：模块脚本要等文档解析完才跑，那时首屏已按 :root
+         浅色画过，再切深色会闪一帧白。data-theme 在登录后由 core/theme.js 的
+         applyTheme() 接管（读后端用户设置），登录页这套是独立的本地偏好。 */
+      var t = localStorage.getItem('ledger_auth_theme');
+      if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      html.setAttribute('data-theme', t);
     }
   } catch (e) {
     /* 隐私模式 / 禁用存储：按未登录处理，这是两边里更保守的一种 —— 宁可多让一个人
@@ -145,6 +154,6 @@
      但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。
      ⚠️ 注意口径：视图是 `registry.js` 用 `lazy()` 按需 `import()` 的，**不在 app.js 的
      静态 import 图里** —— 改视图文件不需要加这个 `?v=`（它们由 Service Worker 管）。 -->
-<script type="module" src="js/app.js?v=12"></script>
+<script type="module" src="js/app.js?v=13"></script>
 </body>
 </html>

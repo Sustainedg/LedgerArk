@@ -180,7 +180,7 @@
    * App Layout
    * ============================================================ */
   #app{
-    display:grid;grid-template-columns:240px 1fr;
+    display:grid;grid-template-columns:200px 1fr;
     min-height:100vh;
     transition:grid-template-columns .2s ease;
   }
@@ -189,7 +189,7 @@
     background:var(--glass-bg);
     backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
     border-right:1px solid var(--border);
-    padding:20px 14px;
+    padding:20px 12px;
     position:sticky;top:0;height:100vh;
     display:flex;flex-direction:column;gap:8px;
     z-index:5;
@@ -198,8 +198,8 @@
   }
   .sidebar-collapsed .sidebar{padding:20px 8px}
   .brand{
-    display:flex;align-items:center;gap:12px;
-    padding:6px 8px 16px;
+    display:flex;align-items:center;gap:10px;
+    padding:6px 6px 16px;
     margin-bottom:8px;
     border-bottom:1px solid var(--border);
     position:relative;
@@ -229,16 +229,22 @@
     background:radial-gradient(circle at 30% 20%,rgba(255,255,255,.4),transparent 60%);
     pointer-events:none;
   }
-  .brand-name{font-weight:800;font-size:15px;letter-spacing:.2px}
-  .brand-sub{font-size:11px;color:var(--muted);margin-top:2px}
+  .brand-name{font-weight:800;font-size:15px;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brand-sub{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* brand-text 在 .brand 的 flex 行里：默认 min-width:auto 会顶住不缩，侧栏收窄后
+     「多币种 · 分期 · 对账」可能挤溢出。给 0 让它能缩，配合上面的 ellipsis 兜底截断，
+     而不是把整条品牌区顶出侧栏（.sidebar 虽 overflow:hidden 会裁，但裁掉的字不好看）。 */
+  .brand-text{min-width:0;overflow:hidden}
 
   /* 导航项是真链接（<a href="#/xxx">，可中键新标签 / 右键复制子链接），
      因此选择器同时覆盖 button 与 a —— 保持两种元素外观完全一致。 */
   .nav{display:flex;flex-direction:column;gap:3px;margin-top:6px}
   /* 主菜单可滚动：菜单项过多时在 #nav 内部滚，底部「设置」与品牌区始终可见。
      min-height:0 是 flex 子项可滚动的必要条件（默认 auto 会阻止压缩到 content 高度以下）。
-     用 #nav 而非 .nav，避免 .nav-bottom 也跟着 flex:1。 */
-  #nav{flex:1 1 auto;min-height:0;overflow-y:auto}
+     用 #nav 而非 .nav，避免 .nav-bottom 也跟着 flex:1。
+     overflow-x:hidden：菜单文字短、不会超出，但 overflow-y:auto 会让 overflow-x
+     计算成 auto 而可能冒出一条多余的横向滚动条 —— 显式压住，只允许纵向滚。 */
+  #nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden}
   #nav::-webkit-scrollbar{width:6px}
   #nav::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}
   #nav::-webkit-scrollbar-track{background:transparent}
@@ -1487,9 +1493,9 @@ html.boot-auth #boot{
 /* ============================================================
  * 登录 / 注册 / 首次初始化
  * ------------------------------------------------------------
- * ⚠️ 这几个页面是 #app 的**唯一子元素**，而 #app 是「240px 侧栏 + 内容」的两列网格
- *    （见上面的 App Layout）。不显式跨列的话，整页会被自动放进第一列 —— 只有 240px 宽，
- *    卡片再 flex 居中也是居中在「左边那 240px」里，看着就是没居中。
+ * ⚠️ 这几个页面是 #app 的**唯一子元素**，而 #app 是「200px 侧栏 + 内容」的两列网格
+ *    （见上面的 App Layout）。不显式跨列的话，整页会被自动放进第一列 —— 只有 200px 宽，
+ *    卡片再 flex 居中也是居中在「左边那 200px」里，看着就是没居中。
  *    根因在网格列，不在 flex。下面两行是同一个修复的两种写法：
  *      · :has() 让 #app 直接退出网格（Chrome 105+ / Safari 15.4+ / Firefox 121+）
  *      · grid-column 跨列兜住不支持 :has() 的老浏览器
@@ -1525,6 +1531,22 @@ html.boot-auth #boot{
 .auth-brand .brand-logo::after{border-radius:13px}
 .auth-brand .brand-name{font-size:21px;font-weight:800;letter-spacing:.2px;color:var(--text)}
 .auth-brand .brand-sub{font-size:12.5px;color:var(--muted);margin-top:4px}
+
+/* 未登录页右上角明暗切换：固定在视口角落，与已登录顶栏 #btn-theme 同一图标语言。
+   data-theme 已由 index.html 内联脚本就位（系统偏好或本地偏好），这里只随它
+   显隐对应图标 —— 浅色显月亮（点切到深色），深色显太阳（点切到浅色）。 */
+.auth-theme-toggle{
+  position:fixed;top:20px;right:20px;z-index:50;
+  width:40px;height:40px;border-radius:12px;border:1px solid var(--border);
+  background:var(--panel);color:var(--text);cursor:pointer;
+  display:grid;place-items:center;
+  box-shadow:var(--shadow-sm);transition:var(--t1);
+}
+.auth-theme-toggle:hover{background:var(--panel-2);transform:translateY(-1px)}
+.auth-theme-toggle svg{width:18px;height:18px}
+.auth-theme-toggle .ico-sun{display:none}
+[data-theme="dark"] .auth-theme-toggle .ico-moon{display:none}
+[data-theme="dark"] .auth-theme-toggle .ico-sun{display:block}
 
 /* 登录 / 注册切换：滑块式分段控件，与站内 .seg 同一套观感 */
 .auth-tabs{display:flex;padding:3px;margin-bottom:22px;border-radius:11px;background:var(--panel-3)}
