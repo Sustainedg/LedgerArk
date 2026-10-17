@@ -762,6 +762,10 @@
   .audit-flt-search .field{flex:1;min-width:0}
   @media (max-width:680px){
     .audit-flt-selects,.audit-flt-dates,.audit-flt-search{flex:0 0 100%;min-width:0}
+    /* 日期输入框缩窄：减小内边距与字号，让两个日期 + 分隔符正好放一行 */
+    .audit-flt-dates .input[type="date"]{padding:7px 6px;font-size:12px}
+    .audit-flt-dates .field.compact{min-width:0}
+    .audit-flt-dash{padding-bottom:7px}
   }
   /* 操作日志：可点击行 */
   .list-card .audit-row{cursor:pointer}
