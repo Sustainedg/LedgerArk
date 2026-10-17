@@ -42,6 +42,7 @@ import { buildTxActions } from './actions/tx.js';
 import { buildWardrobeActions } from './actions/wardrobe.js';
 import { handleDriveAction } from './views/clouddrive.js';
 import { openInstDetail } from './views/installments.js';
+import { openDeprDetail } from './views/depreciations.js';
 
 /**
  * 合并各域的动作表。
@@ -123,6 +124,15 @@ document.addEventListener('click', async e => {
     if (!plain) return;
     e.preventDefault();
     openInstDetail(instRow.dataset.instOpen);
+    return;
+  }
+
+  // 折旧列表行可点开详情弹窗（同分期模式）。
+  const deprRow = e.target.closest('[data-depr-open]');
+  if (deprRow && !e.target.closest('[data-act]')) {
+    if (!plain) return;
+    e.preventDefault();
+    openDeprDetail(deprRow.dataset.deprOpen);
     return;
   }
 

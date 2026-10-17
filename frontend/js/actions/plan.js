@@ -14,6 +14,7 @@ import { openInstForm } from '../forms/installment.js';
 import { openInstPayForm, openInstSettleForm } from '../forms/inst-pay.js';
 import { openRecForm } from '../forms/recurring.js';
 import { openInstDetail } from '../views/installments.js';
+import { openDeprDetail } from '../views/depreciations.js';
 
 export function buildPlanActions({ act, id, guard }) {
   return {
@@ -51,10 +52,11 @@ export function buildPlanActions({ act, id, guard }) {
         await API.accrueDepreciation(id, period);
         await reload();
         toast(`第 ${period} 期已计提`, 'success');
+        openDeprDetail(id);
       });
     },
     'depr-toggle': async () => {
-      return guard(async () => { await API.toggleDepreciation(id); await reload(); toast('已更新', 'success'); });
+      return guard(async () => { await API.toggleDepreciation(id); await reload(); toast('已更新', 'success'); openDeprDetail(id); });
     },
 
     /* ---------- 定期交易 ---------- */

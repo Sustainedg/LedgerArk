@@ -1250,14 +1250,14 @@
     .schedule .row{
       grid-template-columns:auto 1fr auto;
       grid-template-areas:
-        "idx amt acts"
-        "due due due";
+        "idx amt stat"
+        "due acts acts";
       gap:6px 10px;padding:10px;
     }
     .schedule .row .idx{grid-area:idx;align-self:start}
     .schedule .row .sched-amt{grid-area:amt;min-width:0}
     .schedule .row .sched-due{grid-area:due;font-size:11.5px}
-    .schedule .row .sched-stat{grid-area:acts;justify-self:end}
+    .schedule .row .sched-stat{grid-area:stat;justify-self:end}
     .schedule .row .sched-acts{
       grid-area:acts;justify-content:flex-end;flex-wrap:wrap;
     }
@@ -1268,6 +1268,118 @@
     /* 详情底部操作按钮：占满宽度排列 */
     .inst-detail-actions{gap:8px}
     .inst-detail-actions .btn{flex:1 1 auto;justify-content:center}
+  }
+
+  /* ---------- 折旧列表（紧凑单行 + 点击进详情弹窗）----------
+     与分期列表（.inst-*）同一套布局与交互：页头只放「新增折旧」按钮（右对齐单行，
+     窄屏不被挤成多行）；列表每行只放核心摘要，完整 schedule 在弹窗里看。 */
+  .depr-head{display:flex;justify-content:flex-end;margin-bottom:14px}
+  .depr-head .btn{white-space:nowrap}
+  .depr-list{display:flex;flex-direction:column;gap:8px}
+  .depr-row{
+    display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:14px;
+    padding:12px 14px;border:1px solid var(--border);border-radius:12px;
+    background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    box-shadow:var(--shadow-sm);transition:var(--t1);cursor:pointer;
+  }
+  .depr-row:hover{border-color:var(--border-strong);box-shadow:var(--shadow);transform:translateY(-1px)}
+  .depr-row:active{transform:translateY(0)}
+  .depr-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--muted)}
+  .depr-dot.active{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .depr-dot.done{background:var(--inc)}
+  .depr-main{min-width:0}
+  .depr-name{font-weight:700;font-size:14.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .depr-sub{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .depr-nums{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .depr-total{font-weight:700;font-size:15px}
+  .depr-remain{font-size:13px;font-weight:600}
+  .depr-remain.warn{color:var(--warn)}
+  .depr-progress{width:80px;flex:0 0 auto}
+  .depr-tools{display:flex;gap:4px;flex:0 0 auto;opacity:0;transition:var(--t1)}
+  .depr-row:hover .depr-tools,.depr-tools:focus-within{opacity:1}
+  @media (hover:none){.depr-tools{opacity:1}}
+  .depr-tools .iconbtn{width:26px;height:26px;border-color:transparent;background:transparent}
+  .depr-tools .iconbtn:hover{background:var(--panel-3);border-color:var(--border)}
+  .depr-tools .iconbtn svg{width:13px;height:13px}
+  /* 窄屏：两行布局 —— 上行状态点+名称+操作图标，下行数字+进度条 */
+  @media (max-width:780px){
+    .depr-row{
+      grid-template-columns:auto 1fr auto;
+      grid-template-areas:
+        "dot main tools"
+        "nums nums nums";
+      gap:6px 10px;
+    }
+    .depr-dot{grid-area:dot}
+    .depr-main{grid-area:main}
+    .depr-tools{grid-area:tools;order:unset}
+    .depr-nums{
+      grid-area:nums;order:unset;gap:10px;
+      justify-content:space-between;align-items:center;
+      padding-top:4px;border-top:1px solid var(--border);
+      flex-wrap:wrap;
+    }
+    .depr-progress{display:none}
+  }
+
+  /* ---------- 折旧详情弹窗 ----------
+     弹窗内的信息分四层：元信息行 / 三栏统计 / 进度 / 计提计划列表。
+     桌面端紧凑布局；移动端在下方 @media 里逐层重排（同分期详情弹窗）。 */
+  .depr-detail-meta{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-bottom:10px;flex-wrap:wrap;
+  }
+  .depr-detail-meta .muted.small{min-width:0;flex:1 1 auto}
+  .depr-progress-info{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-top:6px;margin-bottom:14px;flex-wrap:wrap;
+  }
+  .depr-detail-actions{gap:6px;margin-top:14px;flex-wrap:wrap}
+
+  /* ---------- 折旧计提计划行（独立于分期 .schedule .row）----------
+     折旧每期只有一个计提金额（无本金/利息拆分），布局比分期简单：
+     桌面端单行 4 列：序号(左对齐) | 计提金额 | 到期日 | 状态+计提按钮。
+     序号靠左（分期是居中）—— 折旧期号是纯序数，左对齐更自然。 */
+  .depr-schedule{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  .depr-sched-row{
+    display:grid;grid-template-columns:32px auto 1fr auto;
+    align-items:center;gap:10px;
+    padding:10px 12px;border:1px solid var(--border);border-radius:10px;
+    background:var(--panel-2);transition:var(--t1);
+  }
+  .depr-sched-row:hover{border-color:var(--border-strong)}
+  .depr-sched-row.paid{background:var(--inc-soft);border-color:transparent}
+  .depr-sched-idx{font-weight:700;color:var(--muted);text-align:left;font-family:var(--font-num)}
+  .depr-sched-amt{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .depr-sched-due{font-size:12px;color:var(--muted);white-space:nowrap}
+  .depr-sched-side{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+  .depr-sched-acts{display:inline-flex;gap:6px}
+  .depr-sched-acts .btn.sm{white-space:nowrap;flex:0 0 auto}
+
+  /* ---- 折旧详情弹窗：移动端优化（同分期详情弹窗）---- */
+  @media (max-width:680px){
+    .depr-detail-meta{flex-direction:column;align-items:flex-start;gap:4px}
+    .depr-detail-meta .badge{align-self:flex-start}
+    .depr-stats{grid-template-columns:repeat(3,1fr) !important;gap:8px}
+    .depr-stats > div > div:last-child{font-size:15px !important}
+    .depr-progress-info{gap:6px 12px}
+    .depr-detail-actions{gap:8px}
+    .depr-detail-actions .btn{flex:1 1 auto;justify-content:center}
+    /* 计提计划行：两行布局
+       上行：序号 | 计提金额(紧贴序号) | 状态+计提按钮(同行右对齐)
+       下行：到期日（左对齐） */
+    .depr-sched-row{
+      grid-template-columns:auto auto 1fr;
+      grid-template-areas:
+        "idx amt side"
+        "due due due";
+      gap:6px 10px;
+    }
+    .depr-sched-idx{grid-area:idx}
+    .depr-sched-amt{grid-area:amt}
+    .depr-sched-due{grid-area:due;font-size:11.5px}
+    .depr-sched-side{grid-area:side}
+    .depr-sched-acts .btn.sm{padding:4px 10px;font-size:11.5px}
   }
 
   .scroll-x{overflow-x:auto;display:flex;gap:8px;padding-bottom:4px}
