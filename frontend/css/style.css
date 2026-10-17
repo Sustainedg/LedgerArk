@@ -1352,8 +1352,9 @@
   .depr-sched-idx{font-weight:700;color:var(--muted);text-align:left;font-family:var(--font-num)}
   .depr-sched-amt{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
   .depr-sched-due{font-size:12px;color:var(--muted);white-space:nowrap}
-  .depr-sched-side{display:flex;align-items:center;gap:8px;justify-content:flex-end}
-  .depr-sched-acts{display:inline-flex;gap:6px}
+  .depr-sched-side{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:flex-end}
+  .depr-sched-stat{display:flex;justify-content:center}
+  .depr-sched-acts{display:inline-flex;gap:6px;justify-content:center}
   .depr-sched-acts .btn.sm{white-space:nowrap;flex:0 0 auto}
 
   /* ---- 折旧详情弹窗：移动端优化（同分期详情弹窗）---- */
