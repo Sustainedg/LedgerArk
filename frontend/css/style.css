@@ -761,7 +761,7 @@
   .audit-flt-search{display:flex;align-items:end;gap:8px;flex:1;min-width:0}
   .audit-flt-search .field{flex:1;min-width:0}
   @media (max-width:680px){
-    .audit-flt-selects,.audit-flt-dates{flex:1;min-width:0}
+    .audit-flt-selects,.audit-flt-dates,.audit-flt-search{flex:0 0 100%;min-width:0}
   }
   /* 操作日志：可点击行 */
   .list-card .audit-row{cursor:pointer}
