@@ -32,7 +32,7 @@
 | `balances.py` | `compute_balances_minor`、`compute_net_worth`（**跳过系统科目**；`security_codes` 命中则按「数量 × 单价」估值）、**`security_value`**（数量 × 单价 → 金额）、**`account_value`**（账户展示口径：证券折算成金额、货币**保持原币不折汇率**）、**`net_worth_value`**（净资产口径：在 `account_value` 之上再对货币腿折汇率）、**`is_holding_account`**（是不是「按标的自动维护的持仓科目」）、**`is_wallet_account`**（是不是**钱包母账户** —— 那层壳自己不装钱，只为让「招行有人民币 + 美元」在底层是两个分立科目、在界面上是一张卡）、**`is_funding_account(account, leaves=None)`**（**「算不算一个资金账户」的唯一判据**：侧栏「账户 N」与投资模块的「投资现金」共用它，才不会两边各报一个数）、**`fund_account_id(tx)`**（买卖流水的**资金腿**账户 id：买入取 `account_id`、卖出取 `to_account_id`，**「某笔买卖经由哪个账户」的唯一判据**）、`is_liability_nature`、`account_sign_of`、`is_worth_account`、`EXCHANGE`、**`BUY` / `SELL`**、`WORTH_NATURES`、`JOURNAL_ONLY_NATURES` | 余额与净资产的**权威实现**（真实账户走交易法）；三个「账户口径」判据的唯一出口见下文「账户口径的三个唯一出口」 |
 | **`cost_basis.py`** | **`METHODS`**（方法注册表：**`wavg`** 移动加权平均 / **`fifo`** 先进先出）、`DEFAULT_METHOD`、`normalize_method`（非法值静默回退默认）、**`sell_costs`**（交易 id → 该笔卖出的结转成本）、**`positions`**（账户 → `{qtyMinor, costMinor, oversoldMinor}`）、**`avg_cost_price_micro`**（剩余成本 ÷ 数量 → 与 `rate_micro` 同量纲的**成本均价**，供「没有行情时按成本价估值」用） | **持仓成本结转**：决定卖出按什么成本价出账，进而决定已实现投资损益。**减法反推**（剩余成本 = 累计成本 − 累计已结转）保证清仓后归零，不会因浮点累积留下尾差 |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day`、**`resolve_period`** | 账单周期 + **月份算术的唯一出口**（`make_date`）；`resolve_period` 从个人模块下沉到核心层 |
-| `catalog.py` | **`CURRENCY_KIND`**（`"currency"`，现金这个**保留类型**）、`CURRENCY_KIND_LABEL`（「现金」）、**`DEFAULT_INSTRUMENT_KINDS`**（标的类型目录的**种子默认值**：`bond`/`fund`/`stock`/`future`，含各自的**数量单位** `unit`（张 / 份 / 股 / 手）—— 只影响新建库，老库由 `seed.seed_instrument_kinds` 按 NULL 回填）、**`kind_options(instrument_kinds)`** / **`security_kind_options(instrument_kinds)`**（把目录压成前端下拉要的 `{v,lbl,unit}`，后者去掉现金，给「记一笔 · 买入」的类型下拉用）、**`HOLDING_FLAG`**（`"holding"`，持仓科目的标识）、**`ROOT_ASSET`**（持仓科目挂靠的资产根）、**`root_id_for(nature)`**（**「性质 → 根科目」的唯一映射**，数据源是 `ROOT_ACCOUNTS`；新建科目挂哪棵树、游离账户挂回哪里都问它，未知性质返回 `None`）、`CATEGORY_TREE`、`LEGACY_CATEGORY_IDS`、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、`LIABILITY_TYPES`、`nature_for_type` | 核心层静态目录常量：标的类型、持仓标记、根科目、系统科目。业务类型枚举（账户类型、交易类型、分类树等）已迁至 `modules/personal/domain/catalog.py` |
+| `catalog.py` | **`CURRENCY_KIND`**（`"currency"`，现金这个**保留类型**）、`CURRENCY_KIND_LABEL`（「现金」）、**`DEFAULT_INSTRUMENT_KINDS`**（标的类型目录的**种子默认值**：`bond`/`fund`/`stock`/`future`，含各自的**数量单位** `unit`（张 / 份 / 股 / 手）—— 只影响新建库，老库由 `seed.seed_instrument_kinds` 按 NULL 回填）、**`kind_options(instrument_kinds)`** / **`security_kind_options(instrument_kinds)`**（把目录压成前端下拉要的 `{v,lbl,unit}`，后者去掉现金，给「记一笔 · 买入」的类型下拉用）、**`HOLDING_FLAG`**（`"holding"`，持仓科目的标识）、**`ROOT_ASSET`**（持仓科目挂靠的资产根）、**`root_id_for(nature)`**（**「性质 → 根科目」的唯一映射**，数据源是 `ROOT_ACCOUNTS`；新建科目挂哪棵树、游离账户挂回哪里都问它，未知性质返回 `None`）、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、**`WALLET_FLAG`**（钱包母账户标记）、**`CONTRA_FLAG`**（备抵科目标记，累计折旧 / 累计摊销）、**`NON_FUNDING_ASSET_TYPES`**（不算资金账户的资产类型） | 核心层静态目录常量：标的类型、持仓 / 钱包 / 备抵标记、根科目、系统科目。业务类型枚举（账户类型、交易类型、分类树、`LIABILITY_TYPES` / `nature_for_type` 等）已迁至 `modules/personal/domain/catalog.py` |
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`SUMMARY_VERBS`、`base_minor`、`balance_direction`、`quantity_text`、`entry_summary`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 与 `kind_units` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入。**凭证摘要的唯一出口** `entry_summary`：备注优先，没填就按业务形态生成（`买入 1000 股 贵州茅台` / `转账 A → B` / 收支退回分类名）—— 摘要为空在会计上不合格，而买卖自带全部信息 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
@@ -136,7 +136,7 @@
 > 🤖 **那条「数量腿」的科目由后端按标的自动维护**（`ledger._resolve_instrument_account`），
 > 用户侧只谈「资金账户 + 标的类型 + 标的代码」，没有「证券账户」这个概念。
 > 判据是 `meta_data.holding`（`catalog.HOLDING_FLAG`），`balances.is_holding_account()`
-> 是唯一出口；`analytics._worth_leaves` 也要把它排掉，否则持仓会以「账户」的身份
+> 是唯一出口；`balances.worth_leaves()` 也要把它排掉，否则持仓会以「账户」的身份
 > 混进结构图与币种分布。
 
 负债类账户的 `initial_balance` 语义是「初始欠款」。
@@ -176,7 +176,7 @@
 已全部收敛。月份算术的三个小工具也在这层：`shift_month`（按 0-based 月份平移）、
 `month_key`（`YYYY-MM` 键，账单分组用）、`month_label`（`YYYY年M月` 展示文案）。
 
-### 账单周期对账（`reconciliation.py`）
+### 账单周期对账（`modules/personal/domain/reconciliation.py`）
 
 对账页要的两件事：**逐笔清单**（`cycle_rows`）与**收支汇总**（`cycle_flows`）。
 三条口径：
@@ -214,7 +214,7 @@
 > （分摊摊销统计）。两者算法完全不同，只是都叫「把一堆行压成统计」。
 > 而**记账摘要**的唯一出口是 `double_entry.entry_summary()`（见下节），**不叫 `summary`**。
 
-### 统计聚合（`analytics.py`）
+### 统计聚合（`modules/personal/domain/analytics.py`）
 
 原先全部在前端算（`renderMonthlyBars` / `renderCategoryDonut` / …），
 现已下沉到后端，前端只负责把返回数组画成图。配色常量 `CHART_PALETTE` 也在这里。

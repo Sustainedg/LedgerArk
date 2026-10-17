@@ -70,7 +70,8 @@
 
 ## 测试覆盖
 
-`backend/tests/smoke_test.py` §10b（折旧计划）：创建 / 列表按 `kind` 过滤 /
-计提一期 / 补 `t_dep` 标签 / 按状态筛 / 切换状态，外加**四个跨端点方向**的
-`require_plan_kind` 断言（分期 ↔ 折旧互相调不对口的写接口都必须 400）+
-「分期列表只含分期计划（与折旧列表不重叠）」1 条。
+`backend/tests/smoke_test.py` §10b（折旧计划，18 条断言）：创建 / 列表按 `kind` 过滤 /
+计提一期 / 补 `t_dep` 标签 / 按状态筛 / 切换状态，**5 条跨端点**的
+`require_plan_kind` 断言（分期 ↔ 折旧互相调不对口的写接口都必须 400：折旧侧
+`accrue` / `toggle`，分期侧 `pay` / `settle` / `toggle`）+
+「分期列表只含分期计划（与折旧列表不重叠）」1 条 + `state.counts` 侧栏角标 3 条。

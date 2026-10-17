@@ -34,20 +34,32 @@ app/
     ├── recurring/     # 定期交易模块（**可关停**：`modules.recurring`）
     │   ├── README.md  # 职责边界 / 排期引擎 / 调度器
     │   └── services/  # plans（CRUD / 暂停 / 恢复 / 跳过）、scheduler（后台调度）
+    ├── income_share/  # 收入分摊模块（**可关停**：`modules.income_share`）
+    │   ├── README.md  # 一次性收款按期摊销 / 三个科目的性质校验
+    │   ├── domain/    # amortization（按期摊销的纯推算）
+    │   └── services/  # plans（记一期 / 提前终止）、scheduler、shared、state
     ├── todo/          # 待办与提醒模块（**可关停**：`modules.todo`）
     │   ├── README.md  # 三类规则 / dedup_key 去重 / 状态机 / 三个定时 job
     │   ├── domain/    # task（状态机纯函数）、rules（三类条件的评估纯函数）
     │   └── services/  # tasks（任务 CRUD）、rules（规则 CRUD + 扫描落库）、
     │                  # notify（站内信）、scheduler（三个后台 job）
-    └── ai_panel/      # 分析报表（**可关停**：`modules.ai_panel`）
-        ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
-        ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
-        └── services/  # intent（意图解析，靠注入取数）、llm（openai / local 两种 provider）
+    ├── ai_panel/      # 分析报表（**可关停**：`modules.ai_panel`）
+    │   ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
+    │   ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
+    │   └── services/  # intent（意图解析，靠注入取数）、llm（openai / local 两种 provider）
+    ├── wardrobe/      # 电子衣柜模块（**可关停**：`modules.wardrobe`，与账本脱钩）
+    │   ├── README.md  # 相册模型 / 五槽位 / 类型目录 / 照片统一规格
+    │   ├── domain/    # catalog（槽位 / 状态 / 季节枚举）
+    │   └── services/  # items / types / outfits / photos / settings / images
+    └── assets/        # 资产管理模块（**可关停**：`modules.assets`，与账本脱钩）
+        ├── README.md  # 家当登记 / 自定义分类 / 附件分组 / 流水关联与规则
+        ├── domain/    # catalog（状态与枚举字典）
+        └── services/  # items / categories / albums / links / rules
 ```
 
 > **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
-> **六个**可关停功能模块的路由文件分别是
-> `routers/{investment,installment,depreciation,recurring,ai_panel,todo}.py`，
+> **九个**可关停功能模块的路由文件分别是
+> `routers/{investment,installment,depreciation,recurring,income_share,ai_panel,todo,wardrobe,assets}.py`，
 > 但它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），**不在核心路由元组里**。
 > `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完：**专属**写操作
 > 各自住自己的 `services/plans.py`，两家**共用**的计划 CRUD（`prepare_plan` /
@@ -61,8 +73,11 @@ app/
 > [modules/installment/README.md](modules/installment/README.md)、
 > [modules/depreciation/README.md](modules/depreciation/README.md)、
 > [modules/recurring/README.md](modules/recurring/README.md)、
-> [modules/todo/README.md](modules/todo/README.md) 与
-> [modules/ai_panel/README.md](modules/ai_panel/README.md)。
+> [modules/income_share/README.md](modules/income_share/README.md)、
+> [modules/todo/README.md](modules/todo/README.md)、
+> [modules/ai_panel/README.md](modules/ai_panel/README.md)、
+> [modules/wardrobe/README.md](modules/wardrobe/README.md) 与
+> [modules/assets/README.md](modules/assets/README.md)。
 >
 > ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
 > 见 [模块化架构.md](../../docs/架构/模块化架构.md) §6.2）。
@@ -91,7 +106,7 @@ app/
 ```python
 for router_module in (meta, state, accounts, transactions,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth, users, attachments):
+                      positions, auth, users, attachments, ledgers, audit):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）：经 module_runtime 注册，开关在 config.yaml 的 modules 段
@@ -102,9 +117,11 @@ module_runtime.bind(app, {
     "installment": installment.router,
     "depreciation": depreciation.router,
     "recurring": recurring.router,
+    "income_share": income_share.router,
     "ai_panel": ai_panel.router,
     "todo": todo.router,
     "wardrobe": wardrobe.router,
+    "assets": assets.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

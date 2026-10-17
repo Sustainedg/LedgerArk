@@ -582,7 +582,12 @@ Cloudreve v4 使用 URI 标识文件和目录：
 
 ## 6. LedgerArk 集成方案
 
-### 6.1 当前实现（已完成）
+### 6.1 当时的实现（🚨 **已随适配器整体删除，下表全部失效**）
+
+> ⚠️ 下表里每一个「✅ 已完成」都是**2026-10-08 之前**的状态。
+> 今天 `storage_providers.py` 里 `_login` / `_upload_chunked` / `CHUNK_THRESHOLD` /
+> `CloudreveProvider` **一个都不存在**（`grep -c` 实测为 0），设置页也没有 cloudreve 分支。
+> 保留这张表只为说明当时做到哪一步。
 
 | 能力 | 实现状态 | 代码位置 |
 |------|---------|---------|
@@ -613,7 +618,7 @@ code == 40080 → 密码或邮箱错误
 code == 203 → 需要 2FA（POST /api/v4/session/token/2fa）
 ```
 
-### 6.3 上传流程（已实现，方案 A：后端中转）
+### 6.3 上传流程（当时已实现，方案 A：后端中转；🚨 **现已删除**）
 
 评审未采纳「前端直传」（原始红线 1），而是选**统一后端中转**——理由见
 [`记一笔附件功能设计.md`](记一笔附件功能设计.md) 第 2 节：`access_token` 不下发浏览器、
@@ -637,7 +642,7 @@ CloudreveProvider.upload_file(uri, stream, content_type, size=size)
 > ⚠️ 路由函数是**同步 `def`** 而非 `async def`：`async def` 里做同步 I/O
 > （读流、`requests`）会阻塞事件循环；同步 `def` 由 FastAPI 丢进线程池。
 
-### 6.4 下载流程（已实现）
+### 6.4 下载流程（当时已实现；🚨 **现已删除** —— 现在 WebDAV 走流式代理，不 302）
 
 ```
 GET /api/attachments/{id}/view

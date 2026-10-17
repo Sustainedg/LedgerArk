@@ -162,22 +162,27 @@
 > **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
-> ⚠️ **这两个数是「全模块开启态」**：**八个**可关停模块（投资 / 分期 / 折旧 / 定期 /
-> 分析报表 / 待办提醒 / 电子衣柜 / 资产管理）任一关停都会让对应路径从运行期路由表里整段摘掉。
-> 逐组合实测（2026-10-08，临时库 + 独立实例，**不碰 `config.yaml`** ——
+> ⚠️ **这两个数是「全模块开启态」**：**九个**可关停模块（投资 / 分期 / 折旧 / 定期 /
+> 收入分摊 / 分析报表 / 待办提醒 / 电子衣柜 / 资产管理）任一关停都会让对应路径从运行期路由表里整段摘掉。
+> 逐组合实测（**2026-10-17 复核**，临时库 + 独立实例，**不碰 `config.yaml`** ——
 > 用 `LEDGER_MODULES_<ID>=false` 环境变量起实例，见 `core/config.py::Settings.load`）：
 >
 > | 关停 | 实测得到 |
 > | --- | --- |
-> | 投资（2 条路径 / 2 个操作） | 132 / 189 |
-> | 分期（5 条 / 8 个） | 129 / 183 |
-> | 折旧（4 条 / 7 个） | 130 / 184 |
-> | 定期（5 条 / 8 个） | 129 / 183 |
-> | 分析报表（9 条 / 11 个） | 125 / 180 |
-> | 待办提醒（14 条 / 19 个） | 120 / 172 |
-> | 电子衣柜（7 条 / 15 个） | 148 / 211 |
-> | 资产管理（5 条 / 10 个） | 129 / 181 |
-> | **八个全关** | 85 / 116 |
+> | 投资（2 条路径 / 2 个操作） | 158 / 230 |
+> | 分期（7 条 / 12 个） | 153 / 220 |
+> | 折旧（4 条 / 7 个） | 156 / 225 |
+> | 定期（5 条 / 8 个） | 155 / 224 |
+> | 收入分摊（4 条 / 7 个） | 156 / 225 |
+> | 分析报表（9 条 / 11 个） | 151 / 221 |
+> | 待办提醒（14 条 / 19 个） | 146 / 213 |
+> | 电子衣柜（9 条 / 18 个） | 151 / 214 |
+> | 资产管理（15 条 / 26 个） | 145 / 206 |
+> | **九个全关** | 91 / 122 |
+>
+> 📌 2026-10-08 首测时这张表的基准是 134 / 191（当时还没落地 `income_share`，`audit` 也还没加）
+> —— 表里每一行都是「当时的全开态 − 该模块」，**模块路由条数一变，整列都要重测**；
+> 上面的 2026-10-17 一列是以 160 / 232 为基准重新实测的。
 >
 > 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
 > 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（分析报表落地之前），现在它只在
@@ -218,7 +223,7 @@
 > 只是给下一个用户制造幽灵行。前端必须在确认弹窗里说清「该用户的账本会一起消失」。
 >
 > ⚠️ 级联清单**不再手写**：`users.py::_user_scoped_tables()` 从 `Base.metadata` 现推
-> 「所有带 `user_id` 外键指向 `users.id` 的表」（当前 **17 张**），按 `sorted_tables`
+> 「所有带 `user_id` 外键指向 `users.id` 的表」（当前 **28 张**），按 `sorted_tables`
 > 反序删（先子后父）。**加一张带 `user_id` 的新表不必再回来补一行。**
 >
 > 🚨 它曾经是手写的 12 张表，漏了后加的 5 张（`todos` / `todo_rules` / `notifications` /
@@ -331,7 +336,7 @@
 | GET | `/api/installments/{id}` | 详情 |
 | POST | `/api/installments` | 新增（201） |
 | PATCH / DELETE | `/api/installments/{id}` | 修改 / 删除 |
-| POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；模型 `PayPeriodIn` 定义在 `schemas/contracts.py:475`，由 `routers/installment.py` 与 `routers/depreciation.py` 共用） |
+| POST | `/api/installments/{id}/pay` | 标记某期已还（入参 `{period}`；模型 `PayPeriodIn` 定义在 `schemas/contracts.py:500`，由 `routers/installment.py` 与 `routers/depreciation.py` 共用） |
 | POST | `/api/installments/{id}/settle` | 一次性结清 |
 | POST | `/api/installments/{id}/toggle` | 切换 active / done |
 
@@ -449,8 +454,8 @@
 | GET | `/api/attachments/storage-stats` | **附件占用统计**（设置页「附件占用」卡片）。作用域同列表接口（当前账本/用户）：`count` 未删除附件数 / `totalBytes` 逻辑占用 / `physicalBytes` 按 `file_key` 去重后的物理占用 / `savedBytes` 内容去重省下的 / `dedupHits` 复用记录数 / `trashedCount` 回收站条数（物理文件仍在，不计入占用） |
 | GET | `/api/attachments/upload-token` | 签发直传指令。必传 `filename`，`contentType` 可省（由网盘推断） |
 | POST | `/api/attachments/bind` | 直传成功后登记元数据（`AttachmentBindIn`），不收文件内容 |
-| POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`webdav` PUT 到网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:88`） |
-| POST | `/api/attachments/rebind` | **批量改绑**：把 `fromRefId` 下的附件全部改绑到 `toRefId`。新建流水时附件先挂在临时 `temp_xxx` 下，流水保存后调它归位到真实的 `tx.id`（`attachments.py:116`） |
+| POST | `/api/attachments/upload` | **后端中转上传**（multipart，`file` 字段）：`local` 落盘到 `data/attachments/`，`webdav` PUT 到网盘。必传 `refType`（默认 `transaction`）与 `refId`。上传并登记一步完成，**拿到返回的元数据就不用再调 `/bind`**（`attachments.py:115`） |
+| POST | `/api/attachments/rebind` | **批量改绑**：把 `fromRefId` 下的附件全部改绑到 `toRefId`。新建流水时附件先挂在临时 `temp_xxx` 下，流水保存后调它归位到真实的 `tx.id`（`attachments.py:148`） |
 | GET | `/api/attachments/{id}/view` | **302** 跳转到预览地址。按**这条附件当初落库时的** `provider` 实例化 StorageProvider（不是当前配置）⇒ 切了存储商后老附件仍能打开。**缓存（2026-10-12 P0）**：两条路径都发 `Cache-Control: private, max-age=31536000, immutable` + `sha256` 强 ETag；webdav 流式代理路径认 `If-None-Match` → `304`（local 的 302 由落点 `/attachments-static/` 认，见 `main.py`）。⚠️ 部署侧 nginx 必须给本路径单开 location，否则 `location /api/` 的 `no-store` 追加会静默杀掉缓存（`deploy/nginx.conf` 有注释） |
 | DELETE | `/api/attachments/{id}` | **软删除**（置 `deleted_at`）。⚠️ **不删网盘上的物理文件** —— 外部文件的清理要走专门任务，第一期不实现 |
 | PUT | `/api/attachments/storage-config` | 保存云存储配置到 `config.yaml`，**当前进程不跟着换**（重启后生效，与 `PUT /api/db/driver` 同一模式）。`password` 传空串 = 清空、省略 = 不动 |
@@ -727,8 +732,8 @@
 | POST | `/api/wardrobe/items` | 新增衣物（201，`WardrobeItemIn`：槽位 / 类型 / 材质 / 季节多选 / 存储位置 / 状态 / 备注）。类型与槽位不一致 ⇒ 400 |
 | PATCH | `/api/wardrobe/items/{id}` | 更新（`WardrobeItemPatch`，PATCH 语义）。改槽位时类型自动置空 |
 | DELETE | `/api/wardrobe/items/{id}` | 删除衣物（**软删除**，进 `deleted_at`；返回 `outfitsDetached` —— 它在多少处搭配里被摘掉） |
-| GET | `/api/wardrobe/settings` | 衣柜专属设置（照片统一规格 `photoSize` / `photoMatting` + 陈列框格子顺序 `outfitOrder`，落在 settings 表，不在全局设置中心） |
-| PUT | `/api/wardrobe/settings` | 更新衣柜设置（PATCH 语义，`WardrobeSettingsPatch`：边长 256~2000 / 抠图开关 / `outfitOrder` 五键全排列） |
+| GET | `/api/wardrobe/settings` | 衣柜专属设置（照片统一规格 `wardrobePhotoSize` / `wardrobePhotoMatting` + 陈列框格子顺序 `wardrobeOutfitOrder`，落在 settings 表，不在全局设置中心） |
+| PUT | `/api/wardrobe/settings` | 更新衣柜设置（PATCH 语义，`WardrobeSettingsPatch`：边长 256~2000 / 抠图开关 / `wardrobeOutfitOrder` 五键全排列） |
 | POST | `/api/wardrobe/attachments/{id}/normalize` | 衣柜照片规格化：按当前设置做**边缘泛洪抠图 + 统一为正方形白底 JPEG**，把附件 `file_key` 换成处理后文件（原图留在存储里不删）。非 `refType=wardrobe` 的附件 ⇒ 400 |
 | GET | `/api/wardrobe/types` | 类型列表（每项带 `usageCount`） |
 | POST | `/api/wardrobe/types` | 新增类型（201，`WardrobeTypeIn`：名称 + 槽位 + 排序）。同用户同槽位重名 ⇒ 400 |

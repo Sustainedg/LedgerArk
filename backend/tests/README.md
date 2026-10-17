@@ -7,7 +7,7 @@
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
 | `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1237 项接口断言 |
-| `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存回归（**P0 + P1**）。§1–§4（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。§5（P1 · 2026-10-13）：磁盘读缓存 —— 首访回源落盘、二访命中不再回源、`.part` 半成品原子换名与清理、去重共享 `file_key` 的删除传播（**无存活引用才扫副本**）、上传预热、`local` 引擎不参与。共 **70 项** |
+| `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存回归（**P0 + P1**）。§1–§4（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。§5（P1 · 2026-10-13）：磁盘读缓存 —— 首访回源落盘、二访命中不再回源、`.part` 半成品原子换名与清理、去重共享 `file_key` 的删除传播（**无存活引用才扫副本**）、上传预热、`local` 引擎不参与。共 **70 项**。⚠️ **2026-10-17 实测：69 通过 / 1 失败**，失败的是 §5.4「上传后缓存已有副本（零成本预热）」—— 该断言取决于 `settings.storage_engine`（上传按引擎分派），而测试只替身了 `WebDAVProvider.store`、**没有把引擎钉成 `webdav`**；当 `config/config.yaml` 是默认的 `storage.engine: local` 时，上传路径**按设计不写缓存**，这条必红。想让它在任何机器上都能跑，要么把引擎改成 `webdav`，要么让这条断言在 `local` 下跳过 |
 | `multi_ledger_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 多账本骨架回归（2026-10-14）：`POST /api/ledgers` 建出来的**第二本**账本必须**立刻**自带五个根科目 + 系统科目 + 分类树（不是等重启后由骨架回填补上）；两本账本科目 id 不相交、作用域后缀互不出现；新增收支分类可见且父指针落在**本账本**的根；不传 `parentId` 也不落到别的账本；拿别的账本的科目当 `parentId` ⇒ 400；骨架回填补丁幂等。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **21 项** |
 | `plans_schedule_test.py` | **pytest 风格**，也可 `python tests/plans_schedule_test.py` 直接跑（自带 `__main__`） | 排期算法回归：等额本息「月供取整偏差」与四种还款方式的不变量。纯 `domain/` 计算，**不碰库、不起服务** |
 | `audit_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 操作日志（审计）回归（2026-10-15）：**三道闸**（读请求 / `/api/auth/login` / `/api/audit` 自己都不记）、**动作判据优先看路径**（`batch-purge` 记 `purge` 而非 `create`、`reset-demo` 记 `clear`）、**只记 `status < 400`**（回滚掉的写请求不落库 —— 记它等于假证据）、`action`/`target_type`/`target_id`/`method`/`path`/`status` 逐字正确且中文名由后端给、**三种范围互不串味**（非管理员的 `all` 静默降级成 `ledger`，不是 403）、两个「刻意不」（不建外键 / 不吃 `TimestampMixin`）；另钉住「记账人」链路两节：**§4**（`transaction_out()` 下发 `userId`，且 `/api/state.members` 能把它翻成名字）、**§4b 姓名必须由后端给**（共享账本 A/B 两人各记一笔 ⇒ 各带本人 `actor.displayName`；**把 B 移出账本后那笔流水仍显示真名** —— 只给 `userId` 时界面会渲染成裸 id `u_xxx`，实测复现过；`/api/state` / 详情 / 回收站 / JSON 导出四条读路径同口径；**写接口恒不下发名字**：写的人就是请求者本人，成员表里翻得到）；**§4c 按记账人筛选 + 导出列**（下拉取值域由后端下发且**含已被移出账本的人** —— 拿成员表当取值域就会「看得见他的账、却筛不出他」；按 A / 按 B 各筛只剩各自那笔；`__system__` 哨兵是**真筛选**而非「不筛选」；取值域用**去掉记账人条件**的那份 filters 统计 —— 否则一选人就少一半选项；CSV 表头新增 `userId` / `actorName` 且导出跟着筛选走；出参 `recurringId` 与 `installmentId` / `incomeShareId` 对齐）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **159 项** |
@@ -15,7 +15,7 @@
 | `bark_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**；所有 `requests.post` 都被替身接住，**不发任何真实推送**） | Bark 推送回归（2026-10-16）：多设备 Key / 图标 / 级别 / **端到端加密**。钉四件事：①**取值归一** —— 多 Key 三种分隔符 + 整条地址只取尾段、去重保序；级别**大小写敏感**（`timesensitive` 必须落 `None`，因为 Bark 会静默忽略它并退回默认级）。②**加密口径与 Bark 逐字一致** —— 用 Bark 官方 `docs/encryption.md` 给出的**两条已知答案向量直接比对密文**（自转自解的自洽测试证明不了口径对不对：密钥当 base64 解、漏了 PKCS7 都照样自洽）；九种「AES128/192/256 × CBC/ECB/GCM」组合再用独立实现解回原文；IV 长度 CBC16/ECB无/GCM12 且每次随机。③**请求体形状** —— 单设备走 `device_key`（`device_keys` 要求 bark-server ≥2.1.9）、多设备走数组、**加密时请求体只有 `ciphertext`/`iv`，正文 / 标题 / 分组 / 铃声 / 图标 / 级别一个字都不外泄**，且手机解出来的内容与明文路径同一份。④**设置接口往返** + **密钥长度与算法不匹配在保存那一刻就 400**（否则手机上只显示 `Decryption Failed`，Bark 不会说哪里错，事后查不出来）。另钉住一处**实测踩到的假成功**：多设备走 `device_keys` 时服务端回执是「顶层 `code` 恒 200 + 逐台结果在 `data[]` 里」，只看顶层 code 会把「三台全部 400」报成「已发送」—— 现按逐台数一遍，全失败 / 部分失败一律算失败并说清几台到了。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **67 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
-| `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存 |
+| `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存。⚠️ **2026-10-17 实测：已经跑不通**（停在 Phase-3 时期的 schema 上，播种时 `currencies.user_id` 的 `NOT NULL` 直接 `IntegrityError`）—— 这是历史存档的正常老化，**不是回归**，别照它去改代码 |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
@@ -46,8 +46,8 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 157/229、冒烟 1085、前端 262、模块 93、
-动作表 132、表 28、仓储 24、`get_singleton()` 35 处、`parse_date` 11 处……）。
+各层 README 里有一批「写死的数字」（接口 160/232、冒烟 1237、前端 347、模块 112、
+动作表 160、表 34、仓储 30、`get_singleton()` 39 处、`parse_date` 13 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -299,8 +299,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 | 脚本 | 风格 | 跑法 |
 | --- | --- | --- |
-| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带 `main()` 与通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架 |
-| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` | 独立脚本（自带 `main()` 与通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录 |
+| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架。⚠️ **两者都没有 `if __name__ == "__main__"` 闸门**：`check_doc_counts.py` 显式定义 `main()` 并在文件尾调用，而 `smoke_test.py` 是**模块级顺序执行**（所以在 pytest 下会被收集并炸掉，见下） |
+| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` | 独立脚本（通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。⚠️ `attachment_cache_test.py` 与 `smoke_test.py` 一样是**模块级顺序执行**（无 `main()`、无 `__main__` 闸门），另三个有 `main()`。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录 |
 | `multi_ledger_test.py` / `plans_schedule_test.py` / `audit_test.py` / `bark_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q`。⚠️ `bark_test.py` 的替身只拦 `requests.post`：**用 pytest 跑也不会发出真实推送** |
 | `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
 
@@ -313,7 +313,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。
 
 > 🚨 **pytest 不在项目 venv 的依赖里，需要先装**：
-> `bin/python -m pip install pytest`。实测记录：**项目 venv 与系统 `python3` 都没有 pytest**
+> `python3 -m pip install pytest`（项目里**没有** `bin/` 或 venv 目录，用你实际跑后端的那个解释器）。
+> 实测记录：**系统 `python3` 没有 pytest**
 > （`No module named pytest`），`which pytest` 也是空的 —— 而文档上一版写的
 > 「实测本机 pytest 9.0.2」已经不成立了。
 > **别把「跑不起来」和「静默空跑」混为一谈**：报 `No module named pytest` 是**环境缺依赖**，

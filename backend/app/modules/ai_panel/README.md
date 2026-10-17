@@ -42,10 +42,10 @@
 | `widgetType` | 必填 | 可选 | 可选 `metric` / `data_source` |
 | --- | --- | --- | --- |
 | `kpi_card` | `title` `metric` | `subtitle` `trend` `color` | 7 个 `metric`：`net_worth` / `month_income` / `month_expense` / `account_count` / `savings_rate` / `total_assets` / `total_liabilities` |
-| `bar_chart` | `title` `data_source` | `period` `group_by` | `monthly_income_expense` / `category_breakdown` / `account_balance` |
-| `trend_chart` | `title` `data_source` `period` | —— | `net_worth_trend` / `expense_trend` / `income_trend` |
-| `donut_chart` | `title` `data_source` | —— | `expense_by_category` / `asset_structure` / `income_by_category` |
-| `data_table` | `title` `data_source` | `columns` `limit` `sort_by` | `recent_transactions` / `account_list` / `installment_schedule` |
+| `bar_chart` | `title` `data_source` | `time_range` `group_by` | `monthly_income_expense` / `category_breakdown` / `account_balance` |
+| `trend_chart` | `title` `data_source` | `time_range` | `net_worth_trend` / `expense_trend` / `income_trend` |
+| `donut_chart` | `title` `data_source` | `time_range` | `expense_by_category` / `asset_structure` / `income_by_category` |
+| `data_table` | `title` `data_source` | `columns` `limit` `sort_by` `time_range` | `recent_transactions` / `account_list` / `installment_schedule` |
 | `text_summary` | `title` `content` | —— | ——（AI 直接写正文，不取数） |
 
 > ✅ **协议 = 当前能力（2026-09-30 逐条核对）**：上表 6 种 `widgetType`、7 个 `metric`、

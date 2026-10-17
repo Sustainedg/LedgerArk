@@ -3,8 +3,13 @@
 纯渲染层：**没有构建步骤**，用浏览器原生 ES Module，由后端按 `server.serve_static` 同源托管。
 
 - 不出现业务逻辑（余额、周期、统计全在后端算好下发）
-- 不出现 `localStorage`，数据出入口只有 `js/core/api.js`
-  （**唯一例外**是 `index.html` `<head>` 里那段启动态内联脚本 —— 见「启动与首屏归属」）
+- **账目数据一个字节都不落浏览器**：`localStorage` 只用来存「不是账」的几样东西 ——
+  ① 登录令牌 / 用户快照（`js/core/auth.js`、`index.html` `<head>` 的启动态内联脚本：
+     它要在**任何模块加载之前**判断是否已登录，才能不闪错页）；
+  ② 登录页明暗主题（`js/core/auth-view.js` 的 `ledger_auth_theme`）；
+  ③ 衣柜陈列框格子顺序（`js/core/wardrobe.js` —— **服务端 `settings.wardrobe_outfit_order` 才是权威值**，本地只是同步快照）；
+  ④ 分析报表悬浮头像的位置与聊天记录本地缓存（`js/views/ai_panel/global-chat.js`）。
+  真正的数据出入口只有 `js/core/api.js`（后端数据库是唯一持久化）
 - 不做字段映射（后端字段名与前端一致，camelCase）
 
 ## 目录
@@ -19,7 +24,7 @@ tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
 js/                   共 112 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（160 条），实体按域拆进下面 12 个分片
-    ctx.js            分片共享的纯函数（CSV 解析、根科目定位）
+    ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
     tx.js             流水与回收站 12
     account.js        账户与分类树 13
     plan.js           分期 / 折旧 / 定期交易 19
@@ -45,10 +50,10 @@ js/                   共 112 个模块
     router.js         hash 子链接路由（含视图路由表）
     render-hook.js    渲染钩子：打破「底层要触发重绘」的循环依赖
     pwa.js            注册 Service Worker / 更新与离线提示（只接线，不发请求）
-    dom.js format.js image.js notify.js modal.js theme.js
+    dom.js format.js image.js markdown.js notify.js modal.js theme.js
   ui/                 跨视图复用的展示片段
-    charts.js tx-common.js form-controls.js selection.js
-  views/              一个视图一个文件；investment/ 与 settings/ 按子标签、ai_panel/ 按面板与组件（widgets/）分子目录；顶层另有 depreciations.js 等
+    charts.js tx-common.js form-controls.js selection.js combo.js gallery.js
+  views/              一个视图一个文件；investment/ · settings/ · income_share/ 按子标签、ai_panel/ 按面板与组件（widgets/）分子目录；顶层另有 depreciations.js 等
   forms/              模态表单（attachments.js 为 todo / wardrobe 共享的附件挂载 helper）
 ```
 
@@ -94,7 +99,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 112 个模块、579 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按语句计数，多行 `import { … } from` 拼一条；2026-10-15 复算 —— 新增 `views/audit.js` 及随行 import 后 +9），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 112 个模块、**577** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-17 复算：同一口径下引入 `views/audit.js` 的提交是 `3334409^` → 565、`3334409` → **574**（正好 +9，与旧注记「新增 audit.js 及随行 import 后 +9」吻合），此后只有 `7c366b2`（折旧页移动端）+3 ⇒ HEAD **577**。⚠️ 原句写的 579、以及 10-17 前半段一度写上的 581，用同一口径都复算不出来 —— 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 

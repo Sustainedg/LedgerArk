@@ -82,48 +82,69 @@ server:
 # 已选中的分组，全部原样保留 —— 点回开关或改回 true 重启后一切复原。
 # ============================================================
 modules:
-  # 投资模块（modules/investment）：持仓数据 / 现金 / 投资分析 / 收益率 /
-  # 已实现与未实现损益。它是原来「持仓」页面的取代者。
-  # 关掉之后：没有一级菜单入口，`#/investment/**` 回退总览，
-  # 设置页的「投资」标签也一并消失。
+  # 投资（modules/investment）：持仓数据 / 现金 / 投资分析 / 收益率统计 /
+  # 年度分析 / 已实现与待实现损益。它是原来「持仓」页面的取代者。
+  # 关掉之后：侧栏「证券投资」入口消失，设置页「模块管理」里它的卡片转为
+  # 「已停用」（卡片右侧的「投资设置」齿轮随之下线），`#/investment/**`
+  # 回退总览；持仓科目、流水、成本账本与已选中的投资分组全部保留。
   investment: true
-  # 分期模块（modules/installment）：分期付款计划 —— 每期还款 / 手续费 /
+  # 分期（modules/installment）：分期付款计划 —— 每期还款 / 手续费 /
   # 下期提醒 / 提前结清。路由在 routers/installment.py，专属写操作在
   # modules/installment/services/plans.py；共用的计划 CRUD 下沉在核心
   # services/plans.py（见 docs/架构/模块化架构.md §7.4）。
-  # 关掉之后：没有一级菜单入口，`#/installments/**` 回退总览，
-  # 设置页的「分期」标签也一并消失；计划数据与已记账流水全部保留。
+  # 关掉之后：侧栏「分期交易」入口消失（设置页「模块管理」里的卡片仍在，
+  # 随时可重新启用），`#/installments/**` 回退总览；计划数据与已记账流水全部保留。
   installment: true
-  # 折旧模块（modules/depreciation）：资产成本分摊 —— 按期计提 / 累计折旧 / 净值。
+  # 折旧（modules/depreciation）：资产成本分摊 —— 按期计提 / 累计折旧 / 净值。
   # 路由在 routers/depreciation.py，专属写操作在
   # modules/depreciation/services/plans.py；共用计划 CRUD 下沉在核心 services/plans.py（§7.5）。
-  # 关掉之后：没有一级菜单入口，`#/depreciations/**` 回退总览，
-  # 设置页的「折旧」标签也一并消失；⚠️ 已计提的流水仍是普通支出，
+  # 关掉之后：侧栏「资产折旧」入口消失（设置页「模块管理」里的卡片仍在），
+  # `#/depreciations/**` 回退总览；⚠️ 已计提的流水仍是普通支出，
   # 会继续出现在流水页与支出统计里 —— 它们是已经发生的账，不会因为关掉模块而消失。
   depreciation: true
-  # 收入分摊模块（modules/income_share）：一次性收取年费、按月分摊确认为收入。
+  # 定期交易（modules/recurring）：按周期自动记账（房租 / 通勤 / 工资 / 订阅费等）。
+  # 共用的排期内核在核心 domain/plans.py，调度由 core/scheduler.py 起 APScheduler job。
+  # 关掉之后：侧栏入口消失（设置页「模块管理」里的卡片仍在），
+  # `#/recurring/**` 回退总览；已记账流水全部保留；
+  # 后台调度器停止自动执行，重新启用后恢复。
+  recurring: true
+  # 收入分摊（modules/income_share）：一次性收取年费、按月分摊确认为收入。
   # 建计划即生成「借 银行存款 / 贷 合同负债」收款凭证；到期自动生成
   # 「借 合同负债 / 贷 主营业务收入」摊销凭证；支持提前终止并按需退款。
-  # 路由在 routers/income_share.py，写操作在 modules/income_share/services/plans.py。
-  # 关掉之后：没有一级菜单入口，`#/income_share/**` 回退总览；
+  # 关掉之后：侧栏「收入分摊」入口消失（设置页「模块管理」里的卡片仍在），
+  # `#/income_share/**` 回退总览。
   # ⚠️ 已记账的收款 / 摊销 / 退款流水与凭证全部保留（它们是已经发生的账），
   # 合同负债与收入的金额依旧参与试算平衡；计划数据保留；
   # 后台调度器停止自动摊销。
   income_share: true
   # 分析报表（modules/ai_panel）：AI 对话生成数据分析组件、拖拽缩放排版。
-  # 关掉之后：没有一级菜单入口，`#/ai_panel/**` 回退总览，
-  # 设置页的「分析报表」标签也一并消失。
+  # 关掉之后：侧栏入口消失，设置页「模块管理」里它的卡片转为「已停用」
+  # （右侧的「分析报表设置」齿轮随之下线），`#/ai_panel/**` 回退总览；
+  # 全局悬浮的 AI 聊天头像也一并消失；已保存的面板布局与 Widget 配置全部保留。
   ai_panel: true
-  # 待办提醒模块（modules/todo）：手动任务 + 规则派生（阈值/频次/时间）+ 站内信通知。
+  # 待办提醒（modules/todo）：手动任务 + 规则派生（阈值/频次/时间三类）+ 站内信 / Bark 推送。
   # 路由在 routers/todo.py，domain + services 在 modules/todo/。
-  # 关掉之后：没有一级菜单入口，`#/todo/**` 回退总览，
-  # 设置页的「待办提醒」标签也一并消失；任务与规则数据全部保留。
+  # 关掉之后：侧栏「待办提醒」入口消失（设置页「模块管理」里的卡片仍在），
+  # `#/todo/**` 回退总览；任务与规则数据全部保留；后台调度器停止规则扫描。
   todo: true
+  # 电子衣柜（modules/wardrobe）：衣服 / 裤子 / 鞋子三类归档 + 季节标签，
+  # 照片存到云存储的「电子衣柜」目录（附件 refType='wardrobe'）。
+  # 关掉之后：侧栏入口消失，`#/wardrobe/**` 回退总览；衣物与标签数据全部保留。
+  # ⚠️ 与账本数据完全脱钩 —— 关掉它，余额与报表一分钱都不会变。
+  wardrobe: true
+  # 资产管理（modules/assets）：家当登记（分类目录可自定义）+ 购入价与备注，
+  # 附件存到云存储的「资产管理」目录（附件 refType='asset'）。
+  # 关掉之后：侧栏入口消失，`#/assets/**` 回退总览；资产与分类数据全部保留。
+  # ⚠️ 与账本完全脱钩（只记购入价，不做估值折旧）—— 关掉它不影响余额与报表。
+  assets: true
 
-# 这份清单必须与 `app/core/config.py::MODULES` 的 6 张卡片一一对应
+# 这份清单必须与 `app/core/config.py::MODULES` 的 9 张卡片一一对应
 # （少了哪一项，设置页「模块管理」里就看不见那个开关）。
 # 本节列出的顺序与 MODULES 的声明顺序一致：investment / installment /
-# depreciation / ai_panel / todo。
+# depreciation / recurring / income_share / ai_panel / todo / wardrobe / assets。
+#
+# ⚠️ 当前**没有任何设置标签与模块绑定**：模块自己的设置都收在「模块管理」里
+# 卡片的齿轮弹窗中（只有 investment 与 ai_panel 有齿轮）。
 
 # ============================================================
 # 认证配置

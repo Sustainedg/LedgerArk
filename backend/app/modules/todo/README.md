@@ -29,7 +29,9 @@
 **不做**
 - ❌ **不生成流水** —— 规则只派生「待办任务」，记账动作由用户决定
 - ❌ **不 import 别的功能模块** —— 分期 / 定期 / 结账的到期数据是**经核心层仓储**
-  查出来再注入 domain 层的（`services/rules.py` 只 import `....repositories.repos`），
+  查出来再注入 domain 层的（`services/rules.py` 的 import 只有核心层的
+  `....repositories.repos` / `....services.serializers` / `....domain.*` / `....schemas.*`
+  与自己的 `domain` / `services`，一行别的功能模块都没有），
   所以 `installment` / `recurring` 关掉时本模块照常工作
 - ❌ **不在 domain 层碰 IO** —— `domain/rules.py` 的评估函数全部是纯函数，
   数据由 services 查成 frozen dataclass 注入
@@ -145,7 +147,7 @@ done/cancelled ──reopen──> open     ← 仅 source=manual 允许
 
 ---
 
-## 三条容易踩的坑
+## 四条容易踩的坑
 
 **① 规则参数一律经 `_normalize_params()` 走 Pydantic schema 校验**，不要直接
 `json.loads` 后塞进 `params` —— 那样 `operator` 拼错、`window` 写错要到评估时才发现，
@@ -159,10 +161,12 @@ done/cancelled ──reopen──> open     ← 仅 source=manual 允许
 `2026-Q4` / `2026`），services 层只是**注入原始统计**。别在 services 里自己拼桶号 ——
 两处拼法不一致的症状是「规则明明命中了却一条都不派生」，而且只在跨月/跨季时才发作。
 
-> ⚠️ **2026-10-05 复核：坑已经踩上了。** `_window_bucket()` 在
+> ✅ **2026-10-05 复核时确实踩上了，现已收口。** 当时 `_window_bucket()` 在
 > `domain/rules.py:109` 与 `services/rules.py:137` **各有一份**，代码逐字相同
-> （只差一行 docstring）—— 正是上面警告的「两处拼法」。同模块内 import 是零成本的，
-> 应该只留 `domain` 那份。见 [docs/模块/待办提醒模块.md §十二③](../../../../docs/模块/待办提醒模块.md)。
+> （只差一行 docstring）—— 正是上面警告的「两处拼法」。现在 `services/rules.py:22`
+> 已改成 `from ..domain.rules import _window_bucket`（同模块内 import 零成本），
+> 全仓只有 `domain/rules.py:109` 一处定义，`services/rules.py:115` 只是调用。
+> 别再把定义复制回来。见 [docs/模块/待办提醒模块.md §十二③](../../../../docs/模块/待办提醒模块.md)。
 
 **④ 时间类规则会把折旧计划也当成到期项**（2026-10-05 新增）。
 `_build_schedule_snapshot()` 的 `installment` 分支只判 `status == "active"`，

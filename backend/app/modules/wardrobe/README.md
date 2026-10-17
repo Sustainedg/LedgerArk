@@ -65,18 +65,21 @@ modules/wardrobe/                  # 10 个 py / 951 行
 
 | 层 | 文件 | 关键符号 |
 | --- | --- | --- |
-| domain | `catalog.py` | `WARDROBE_SLOTS`（`top`/`bottom`/`shoes`/`accessory`）、`SLOT_GROUPS` / `GROUP_LABELS`（服装 = 上装+下装）、`WARDROBE_SEASONS`（春夏秋冬）、`WARDROBE_STATUSES`、`is_valid_slot()` / `is_valid_season()` / `is_valid_status()` / `label_for_*()` |
+| domain | `catalog.py` | `WARDROBE_SLOTS`（`top`/`bottom`/`coat`/`shoes`/`accessory` 五槽位）、`SLOT_GROUPS` / `GROUP_LABELS`（服装 = 上装 + 下装 + **外套**）、`WARDROBE_SEASONS`（春夏秋冬）、`WARDROBE_STATUSES`、`is_valid_slot()` / `is_valid_season()` / `is_valid_status()` / `label_for_*()` |
 | services | `items.py` | `list_items` / `get_item` / `create_item` / `update_item` / `delete_item`（含 `detach_from_outfits`）/ `stats` / `build_snapshot`；内部 `_normalize` / `_check_type` / `_decorate` |
 | services | `types.py` | `list_types`（带 `usageCount`）/ `create_type` / `update_type`（改槽位在用 400）/ `delete_type`（在用 400，**硬删**） |
 | services | `outfits.py` | `list_outfits`（四个位置与配饰都解析成卡片摘要）/ `create_outfit` / `update_outfit` / `delete_outfit`；内部 `_validate_positions`（槽位一致性）、`_validate_accessories`（配饰必须 slot=accessory；PATCH 未提交=保持 / 空列表=清空） |
-| services | `settings.py` | `get_settings` / `update_settings`（白名单只放行 `wardrobe_photo_size` / `wardrobe_photo_matting`） |
+| services | `settings.py` | `get_settings` / `update_settings`（白名单只放行 `wardrobe_photo_size` / `wardrobe_photo_matting` / `wardrobe_outfit_order` 三列） |
 | services | `photos.py` | `normalize_attachment`：读附件流 → `images.normalize_image` → 重存「电子衣柜」目录 → 附件 `file_key` 改指向（原图不删）；非 `refType=wardrobe` ⇒ 400 |
 | services | `images.py` | `normalize_image` / `_cutout`（**纯函数**）：边缘泛洪抠图（掩膜在 256px 缩小图上算）+ `ImageOps.contain` 正方形白底 JPEG |
 
 ## 数据模型（核心层 `db/models.py`）
 
-四张表：`wardrobe_types`（类型目录）、`wardrobe_items`（衣物卡片）、
-`wardrobe_item_seasons`（季节多选关联表）、`wardrobe_outfits`（搭配）、`wardrobe_outfit_accessories`（搭配 ↔ 配饰关联表，`sort` 记挂入顺序）。
+六张表 = **3 张映射表 + 3 张关联表**：`wardrobe_types`（类型目录）、`wardrobe_items`（衣物卡片）、
+`wardrobe_outfits`（搭配）；关联表 `wardrobe_item_seasons`（衣物 ↔ 季节多选）、
+`wardrobe_outfit_accessories`（搭配 ↔ 配饰，`sort` 记挂入顺序）、
+`wardrobe_outfit_seasons`（搭配 ↔ 适用季节，迁移 0018 加入）。后三张都是 `Table(...)`
+而非 ORM 类，季节一律是**固定四值枚举、非外键**。
 列级说明见 [`app/db/README.md`](../../db/README.md)。
 
 🚨 **与账本脱钩的三重保证**（不变）：模型层零账本外键、服务层零账本 SQL、

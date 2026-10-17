@@ -9,7 +9,7 @@
 | 事项 | 只跑 uvicorn 会怎样|
 |---|---|
 | **HTTPS** | Service Worker **完全不注册**（非安全上下文），离线外壳功能消失。`frontend/js/core/pwa.js` 里`if (!('serviceWorker' in navigator)) return;` |
-| **HTTP/2** | 首屏 64 个 ES 模块受 HTTP/1.1 的 6 连接上限约束，依赖图 5 层，只能分批并发 |
+| **HTTP/2** | 首屏 76 个 ES 模块（口径：从 `js/app.js` 出发的 **`import` 闭包，含 `import()` 动态引入的视图** —— 只算静态 import 是 27 个，2026-10-17 复算；同一脚本在本配置落笔那次提交是 64）受 HTTP/1.1 的 6 连接上限约束，依赖图 5 层（口径：分层依赖栈 `app → registry/actions → views → forms → ui → core` 共 6 级 = 5 次跳转；**不是** import 链长度 —— 按文件算最长 7 跳，含 `import()` 是 10 跳），只能分批并发 |
 | **gzip** | 后端已有 `GZipMiddleware`，直连也有效；但静态资源在 nginx 压更省后端 CPU |
 | **上传** | 无nginx 时用应用自己的上传端点，没有 1m 限制（该限制只来自 nginx） |
 
@@ -29,25 +29,29 @@ server:
 `host` 保持 `127.0.0.1`，公网入口**只**由 nginx 承担。
 改成 `0.0.0.0` 等于把一个没配HTTPS、没有限流、没有安全头的服务直接暴露。
 
-### 2. CORS 收紧（公网部署必做）
+### 2. CORS 收紧（**前后端分离部署**才需要）
 
-同源部署下**根本不需要 CORS**。`config/config.yaml` 里默认是：
-
-```yaml
-  cors_origins:
-    - "*"
-```
-
-上云前把它改成实际域名，或留空数组（同源，最安全）：
+同源部署下**根本不需要 CORS**，而 `config/config.yaml`（模板 `config.example.yaml` 同）
+**现在的默认值已经就是空数组**：
 
 ```yaml
   cors_origins: []       # 同源部署：nginx 与前端同域，不需要 CORS
 ```
 
-⚠️ 为什么必须改：`backend/app/main.py` 里是
+同源部署（本仓库的默认形态）**这一步不用做**。只有前端被放到另一个域名下时，
+才把实际来源逐个列出：
+
+```yaml
+  cors_origins:
+    - https://app.example.com
+```
+
+⚠️ 为什么**不要**写 `"*"`：`backend/app/main.py` 里是
 `allow_origins=settings.cors_origins` + `allow_credentials=True`。
 `"*"` 配`allow_credentials` 等于**允许任意站点发带凭证的跨域请求**。
-本机开发无所谓，一旦挂到公网域名下就成了可被利用的入口。
+本机开发无所谓，一旦挂到公网域名下就成了可被利用的入口 ——
+所以后端在启动时也会就 `cors_origins` 含 `"*"` 打一条告警
+（`backend/app/main.py` 的 `origins` 检查）。
 
 ### 3. JWT 密钥必须改
 
@@ -77,8 +81,8 @@ sudo systemctl reload nginx
 
 ### 5. 进程守护
 
-`run_server.sh` 是本机开发脚本（含 macOS 绝对路径，已 gitignore），**不要**直接拿去用。
-用 systemd：
+`run_server.sh` 是本机开发脚本（含 macOS 绝对路径，已 gitignore、**不在仓库里**），
+**不要**直接拿去用。用 systemd：
 
 ```ini
 [Unit]
@@ -95,8 +99,12 @@ Environment=PYTHONUNBUFFERED=1
 WantedBy=multi-user.target
 ```
 
-systemd 同样建议清掉代理环境变量（理由见 `run_server.sh` 的注释：
-桌面/沙箱常把 `HTTP_PROXY` 设成回环短命代理，会把分析报表的出网请求一起带偏）。
+systemd 同样建议清掉代理环境变量（桌面/沙箱常把 `HTTP_PROXY` 设成回环短命代理，
+而 `httpx` 默认会把环境代理应用到**包括回环 / 内网**在内的所有请求上）。
+📌 代码侧另有一层防护 —— `modules/ai_panel/services/llm.py::trust_env_for()`
+对本机与内网端点一律直连（要强制采信环境代理时置 `LEDGER_LLM_TRUST_ENV=1`）；
+本地启动脚本 `run_server.sh` 里的 `unset` 是第二层，两者互补。
+**该脚本不在仓库里**，所以理由在这里写全，不必去翻它的注释。
 
 ## 验证清单
 

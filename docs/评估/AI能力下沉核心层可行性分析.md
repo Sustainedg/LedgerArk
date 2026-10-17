@@ -97,7 +97,7 @@
   （services 本来就在 core 侧，且它不 import modules）。
 
 **要同步的文档**（项目纪律：改行为必须同步文档）：
-`ai_panel/README.md`、`docs/模块化架构.md`（services 清单 + ai_panel 条目）、
+`ai_panel/README.md`、`docs/架构/模块化架构.md`（services 清单 + ai_panel 条目）、
 `docs/模块/分析报表模块.md`、`backend/app/services/README.md`。
 
 **成本估计**：半天以内，含文档。风险接近零。
@@ -108,7 +108,7 @@
    不随功能摇摆的引擎（模块化架构.md §一）。LLM 传输层算基础设施，可以进；
    但**提示词工程、Widget 协议、面板 CRUD** 是典型的产品业务，且还在高频演进
    （README 的「常见改动」表就是证据）。业务进核心 = 把变化最快的东西焊死在最稳定的层里。
-2. **关停四道闸失效。** ai_panel 是 9 个可关停模块之一（`core/config.py::MODULES`；本份写于 2026-10-13，当时是 8 个，`income_share` 于 2026-10-11 落地后为 9 个）。
+2. **关停四道闸失效。** ai_panel 是 9 个可关停模块之一（`core/config.py::MODULES`；本份写于 2026-10-11 —— 原注记「写于 2026-10-13、当时是 8 个」两处都与 git 记录不符：`income_share` 已于 2026-10-11 00:01 落地，落笔时 MODULES 即 9 项。此为 2026-10-17 复核）。
    核心层不参与模块开关 —— 搬进去之后用户关不掉 AI（或要做一套「核心功能也可关停」的补丁机制，
    那是把 MODULES 机制整个推翻重来）。
 3. **数据访问反而更难（最关键）。** 见下。

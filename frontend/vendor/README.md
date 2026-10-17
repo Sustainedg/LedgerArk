@@ -9,18 +9,24 @@
 |---|---|---|---|
 | `gridstack.min.css` | gridstack | 11.2.0 | MIT |
 | `gridstack-all.js` | gridstack | 11.2.0 | MIT |
+| `gridstack-all.js.LICENSE.txt` | gridstack | 11.2.0 | MIT |
 | `chart.umd.min.js` | chart.js | 4.4.4 | MIT |
+
+⚠️ `gridstack-all.js` 的**首行**就是 `For license information please see
+gridstack-all.js.LICENSE.txt` —— 那个 183 字节的 `.LICENSE.txt` 是它的许可证与
+版本号（`GridStack 11.2.0`）的唯一落点，**必须跟它一起换**，别当成临时文件删掉。
 
 ## 再生成方式
 
-升级版本时改下面命令里的版本号，重新下载并覆盖即可（三个文件都要换，
-且gridstack 的 css 与 js 必须同版本）：
+升级版本时改下面命令里的版本号，重新下载并覆盖即可（四个文件都要换，
+且 gridstack 的 css 与 js 必须同版本）：
 
 ```bash
 cd frontend/vendor
 V=11.2.0
 curl -sSLO "https://cdn.jsdelivr.net/npm/gridstack@$V/dist/gridstack.min.css"
 curl -sSLO "https://cdn.jsdelivr.net/npm/gridstack@$V/dist/gridstack-all.js"
+curl -sSLO "https://cdn.jsdelivr.net/npm/gridstack@$V/dist/gridstack-all.js.LICENSE.txt"
 curl -sSLO "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"
 ```
 

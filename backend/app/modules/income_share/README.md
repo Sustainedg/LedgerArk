@@ -54,6 +54,14 @@
 路由在**核心层** `app/routers/income_share.py`（4 路径 / 7 操作）——
 模块不自带 `routers/`，这是全项目硬约定。
 
+计划本体存在核心层 `income_shares` 表（`IncomeShare`，列级说明见
+[`app/db/README.md`](../../db/README.md)）：三个科目各一列（`account_id` 收款 /
+`liability_account_id` 合同负债 / `income_account_id` 收入，**都用用户既有账户，不另开科目**）、
+`total_amount_minor` + `currency`、`interval` + `start_date`（**第 1 期**分摊日）+ `periods`、
+`received_at`（收款日，与首期分摊日**刻意分开**）、`receipt_tx_id`（收款流水，供凭证号反查）、
+`status`（`active` 分摊中 / `done` 已摊完 / `terminated` 提前终止，**没有 `paused`**）、
+`terminated_at`、`note`。⚠️ **不存「已执行期数」** —— 与下面恒等式 ⑤ 同一条纪律：真相源只能是流水。
+
 ## 口径与恒等式
 
 写完这个模块，这几条必须恒成立（`tests/` 之外可用服务层直接验）：

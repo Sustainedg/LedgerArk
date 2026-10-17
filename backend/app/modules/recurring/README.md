@@ -14,7 +14,7 @@
 
 **做**
 - 定期计划的 CRUD：新建 / 修改 / 删除 / 暂停 / 恢复 / 跳过本期
-- 排期引擎：按 `interval`（daily / weekly / monthly / yearly）推算 `next_date`
+- 排期引擎：按 `interval`（`monthly` / `biweekly` / `weekly` / `quarterly` / `yearly`）推算 `next_date`
 - 后台调度器：到点自动生成一笔流水，前推 `next_date` + `executed_count` +1
 
 **不做**
@@ -26,7 +26,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `services/plans.py` | 计划 CRUD + 三个动作：`execute_recurring_period`（记一期）/ `toggle_recurring_status`（暂停⇄恢复）/ `skip_recurring_period`（跳过本期） |
+| `services/plans.py` | **三个专属动作**（计划的 CRUD **不在这里** —— 它住在核心 `app/services/plans.py`，由 `routers/recurring.py` 直接调）：`execute_recurring_period`（记一期）/ `toggle_recurring_status`（暂停⇄恢复）/ `skip_recurring_period`（跳过本期） |
 | `services/scheduler.py` | 后台调度：`register_jobs()` —— 往 **`core.scheduler` 全局调度器**注册 `recurring_execute`（每天 01:00） |
 
 `domain/` 目前是空的（只有 `__init__.py`）。
@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | 表 | `installments` | `recurring_plans` |
 | 金额 | 总额 ÷ 期数（每期可不同） | **每期固定**（`amount_minor`，没有「总额」概念） |
-| 间隔 | 固定月间隔 | `daily` / `weekly` / `monthly` / `yearly` |
+| 间隔 | 固定月间隔 | `monthly` / `biweekly` / `weekly` / `quarterly` / `yearly` |
 | 期数 | 固定 | `periods=0` 表示**无限期** |
 | 执行 | 手动「还一期」 | **后台自动**（调度器到点生成流水） |
 | 状态 | active / done | active / paused / done |

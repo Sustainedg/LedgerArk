@@ -27,7 +27,7 @@
 | `deps.py` | `get_session`、`get_repos`、`get_current_user`、`require_admin`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** + **认证 / 管理员两道闸** |
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `security.py` | `hash_password`、`verify_password`、`create_access_token`、`decode_token` | 认证安全：**pbkdf2_sha256** 口令哈希（bcrypt 仅用于校验历史哈希）+ JWT 签发 / 校验（注册 / 登录 / `/api/auth/me` 用） |
-| `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(name, fn, trigger)`、`remove_job(name)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` 两个模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例** |
+| `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(job_id, func, trigger)`、`remove_job(job_id)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` / `income_share` 等模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例** |
 | `version.py` | `VERSION`、`VERSION_PREFIX`、`version_label()`、`version_info()` | **系统版本号的唯一真相源**（当前 `V0.11`）。`main.py` 的 `FastAPI(version=)` 与设置页「系统信息」卡片都从这里读 —— 版本号过去硬编码在 `main.py` 两处，改一处漏一处**不报错**，只是界面与接口各说各话 |
 | `changelog.py` | `CHANGE_TYPES`、`RELEASES`、`release_list()`、`changelog()` | **版本历史的唯一真相源**（设置页「系统信息 → 版本历史」那一页）。刻意与 `version.py` 同目录：版本号与「逐条挂在版本号下的记录」分开两处必然各自漂移。`changelog()` 顺手核对「最新一条 == 当前版本」并以 `currentReleased` 回报 —— 发版时忘了补记录，页面会**显式提示**，不是静默地少一版 |
 | `__init__.py` | — | 层说明 |
@@ -45,8 +45,8 @@
 > **别在 `start_scheduler()` 里按模块开关挑 job** —— 那会让「关停 → 启用」必须重启后端，
 > 破坏设置页「模块管理」热切换的承诺。
 
-`add_job(name, fn, trigger)` 是模块注册 job 的唯一入口（`name` 全局唯一，重复注册会顶掉前一个）；
-`remove_job(name)` 目前**没有调用点**（`xref 0`），保留是因为注册与注销成对才不容易漏。
+`add_job(job_id, func, trigger)` 是模块注册 job 的唯一入口（`job_id` 全局唯一，重复注册会顶掉前一个）；
+`remove_job(job_id)` 目前**没有调用点**（`xref 0`），保留是因为注册与注销成对才不容易漏。
 
 模块自己不在 `main.py` 里注册 —— 它们在 `lifespan` 阶段调 `add_job`，
 这样「加一个带定时任务的功能模块」不需要改组装根。
@@ -141,8 +141,10 @@
 > 两个筛选参数的解析））。
 > 复核走 `tests/check_doc_counts.py`（它显式排除 `def` 与 import 行，且按
 > `line.count("parse_date(")` 数同一行里的多次调用）；
-> **裸 `grep -rc "parse_date("` 会数到 10** —— 它数的是**行**而非调用点，
-> 多出来的那 1 是 `deps.py` 里的**定义行**（`def parse_date(value…` 自己带括号），不是调用点，别被它带走。
+> **裸 `grep -rc "parse_date(" app/ --include="*.py"` 合计会数到 12** —— 它数的是**行**而非调用点：
+> 这 12 行里有 1 行是 `deps.py` 的**定义行**（`def parse_date(value…` 自己带括号），
+> 而 `journal.py` / `settings_stats.py` 又各有 1 行写了两次调用 ⇒ 12 行 ≠ 13 个调用点
+> （两个方向的偏差各一次），别被它带走。
 > **例外**：`services/ledger.py::_to_date(value, strict=False)` 只服务
 > `import_state` 的脏日期（宽松解析），不要拿它做接口入参校验。
 

@@ -202,8 +202,12 @@ storage:
   `https://host/remote.php/dav/files/用户名`，坚果云形如
   `https://dav.jianguoyun.com/dav/`。
 - `base_path`：上传附件时默认进入的子目录（相对路径）。空串 = 根目录。
-  ⚠️ 上传附件（`store()`）**不会**自动创建该目录 —— 若目录不存在，PUT 会失败。
-  可在「云盘管理」页用「新建文件夹」手动创建（走 MKCOL，见 §5），或预先在服务器上建好。
+  📌 **`store()` 会自己幂等建目录**（`ensure_directory()`：MKCOL 逐级创建，
+  已存在返回 405 视为成功；建目录失败只降级成 info 日志，真正的失败由随后的 PUT 抛明确错误）
+  —— 所以目录不存在**不会**让 PUT 失败。
+  ⚠️ 本节早先写的是「`store()` **不会**自动创建该目录，需在云盘管理页用『新建文件夹』手动建」，
+  那句话**已过期**（建目录是 `store()` 的日常步骤，见
+  [记一笔附件功能设计.md](记一笔附件功能设计.md) §7 第 11 条）。
 - `username` / `password`：Basic Auth 凭据。密码是敏感值，设置页脱敏回显。
 
 ### 2.2 切换引擎的语义
@@ -392,8 +396,10 @@ WebDAV 没有临时签名链接（文件 URL 需凭据），所以查看**必须
 2. **流式代理占后端带宽**：预览/下载走后端中转，与方案 A 一致。个人记账场景可接受。
 3. **文件查看用 blob**：`driveStreamView` 把整个文件读进内存转 blob URL，大文件有内存压力。
    云盘管理页查看的文件一般较小（PDF / 图片），可接受。大文件可右键另存。
-4. **密码明文存 config.yaml**：密码加密存储是独立需求（见
-   `project-config-yaml-password-encryption.md`），不在本次范围。
+4. **密码明文存 config.yaml**：密码加密存储是独立需求，不在本次范围。
+   ⚠️ 原文在这里引了一篇 `project-config-yaml-password-encryption.md` ——
+   **那份稿子已经不在库里**（`docs/待开发/` 目录本身已于 2026-10-05 撤掉，见 [../README.md](../README.md)），
+   别照着找。
 5. **零离线单测**：2026-10-08 移除 Cloudreve 时，`upload_chunked_test.py` 一并删除。
    `_parse_propfind`（207 XML 解析）与 `rename_file`（MOVE 中文路径编码）
    都**只有 e2e 间接覆盖** —— 这两处恰好是「错了也不报错、只表现成列不出目录 /

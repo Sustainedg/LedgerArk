@@ -66,7 +66,7 @@
 | `LedgerRepository` | `ledgers` | 账本（**多账本体系的隔离边界载体**）。⚠️ **本类与本层其余所有仓储都不同**：`user_scoped = False` 且 `ledger_scoped = False` —— 账本表**就是**隔离边界本身，不能按 `ledger_id` / `user_id` 过滤自己，查询一律由调用方**手动传 `filters`**。⚠️ **本类刻意没有专用查询方法**（原 `list_for_user(user_id)` / `list_owned(user_id)` 全项目零调用，2026-10-13 随死代码清理移除）：「我能打开哪些账本」的查询在 `routers/ledgers.py::list_ledgers` 里用手写 `select` 表达（拥有 ∪ 被分享，两段结果按 id 去重） |
 | `LedgerMemberRepository` | `ledger_members` | 账本成员（把账本分享给别人的授权行，`user_id` + `ledger_id` + `role`）。同样 `user_scoped = False` / `ledger_scoped = False` —— 它是**跨越边界的表**，按任一边过滤都会漏掉「别人分享给我的」那半条数据 | 
 | `OperationLogRepository` | `operation_logs` | **操作日志（审计）**。🚨 **本层唯一一个「查询钩子不直接复用 `scope()`」的仓储**，理由写在类文档里并逐条对照：接口有三种观察范围（`mine` 只看人 / `ledger` 本账本 / `all` 跨账本仅管理员。**🚨 日志页只用缺省的 `ledger`** —— 页面只认当前账本，另两档留给 `?scope=` 直连排查），而 `scope()` 的优先级是 `ledger_id > user_id`、一条查询只能落在一个维度上 —— 于是 `mine` 会被强行收窄到当前账本、`all` 会被收窄成单账本，正是这两个档位**想要**的东西的反面。所以 `query()` 自己组装条件（`viewer_user_id` / `viewer_ledger_id` 由路由层从**令牌**取，不是查询串）。三个公开方法：`query()`（分页 + 命中数）、`group_counts(column, …)`（操作人 / 动作 / 资源三个下拉共用一份实现 —— 范围条件抄三遍迟早只改一份）、`count_in_scope(since=)`（`since` 非空时数「今日」那一格）。⚠️ **不覆写 `get()`**：基类 `get()` 走 `session.get()`、不叠加 `scope()`，但本仓储**没有任何调用方**按 id 直查（路由只有列表与概览两个只读端点）；出现第三个端点时要重新评估 | 
-| `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_tags` 多值标签是两种形状；`category_counts()` 按分类聚合条目数（设置页分类列表的计数列）。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
+| `AssetItemRepository` | `asset_items` | 家当登记（**资产管理模块**，与账本完全脱钩）：**覆写 `scope()`** 追加 `deleted_at IS NULL`（软删除，与 `TransactionRepository` / `WardrobeItemRepository` 同一模式）；分类走 `category_id` **单值外键**（一件资产只属于一个分类）⇒ **不涉及关联表**，与衣柜的 `wardrobe_item_seasons` 多值季节是两种形状；`category_counts()` 按分类聚合条目数（设置页分类列表的计数列）。⚠️ 资产**不产生流水**、不参与余额 / 净资产 / 试算平衡 |
 | `AssetCategoryRepository` | `asset_categories` | 资产分类（**可自定义**，设置页可增删改，故不是枚举而是真表）：`name_exists(name, exclude_id=)`（重名判据，服务层抛 `RepositoryError` ⇒ 400）—— 与 `WardrobeTypeRepository.name_exists(name, slot, exclude_id=)`（同槽位判重）同一形状 | 
 | `AssetAlbumRepository` | `asset_albums` | 资产附件分组（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，同名冲突只在**同一资产内**判定（「自住房」和「车」都可以有「合同」）。**硬删**，删前由服务层把附件 `album_id` 置空回落未分类 |
 | `AssetTxLinkRepository` | `asset_tx_links` | 资产 ↔ 流水关联（**资产管理模块**）：表里**只有两个 id**，不存流水字段。`list_by_assets()` 一次查询返回 `{asset_id: [...]}`（列表页用，避免 N+1）；`exclude_for_asset()` 带上 `asset_id` 一起过滤，防止端点动到别的资产的关联。🔄 解除关联是**打 `excluded` 标记（软删，2026-10-09 起，原硬删版 `delete_for_asset()` 已移除）**而不是删行：关联规则会自动补关联，墓碑行同时挡住「规则把用户解除过的流水加回来」与唯一索引重复插入。配套：`tx_ids_for_asset()`（该资产已有记录的全部流水 id，**含墓碑行**，规则应用时判「这笔要不要插」）、`revive_for_asset()`（用户重新手动关联同一笔时把墓碑行复活） |
@@ -82,16 +82,19 @@
 > `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）、
 > **`app/modules/income_share/services/` 1（`shared.py::write_refund` 取本位币 ——
 > 退款按本位币退，不按合同原币）**、
-> `app/modules/todo/services/` 1（`notify.py` 写通知时取当前用户设置）。
+> `app/modules/todo/services/` 1（`notify.py` 写通知时取当前用户设置）、
+> **`app/modules/wardrobe/services/` 2（`settings.py` 读衣柜专属设置 —— 照片统一规格与
+> 陈列框格子顺序；它是最后加进来的一处，明细漏了它就会像上面那样「总数与明细不闭合」）**。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
 > 20 那一版的明细写「`services` 17 + `routers` 2 + `modules/personal/services/seed` 1」，
 > 恰好漏掉 `modules/personal/services/state.py` 那一处，总数、明细与它推荐的复核命令
 > 三者互不闭合。**改这里的计数请重新 `grep` 一遍，别按旧值加增量。**
 >
-> ⚠️ 2026-10-04 复核：**总数仍是 35，但明细变了** —— `routers` 从 2 涨到 12
-> （`ai_panel` 一个模块就占 10 处），`services` 仍是 17 处但构成变了，
-> 并新增 `modules/todo` 那一处。**总数对、明细错**是更隐蔽的一种漂移：
+> ⚠️ **2026-10-04 复核时**这个数是 **35**，明细也不同（`routers` 从 2 涨到 12，
+> `ai_panel` 一个模块就占 10 处；`services` 17 处但构成变了；新增 `modules/todo` 那一处）。
+> 此后电子衣柜的 `services/settings.py`（+2）等新增调用点把它推到 **39**。
+> 判据不变：**总数对、明细错**是更隐蔽的一种漂移 ——
 > 只核对总数的检查照样绿，所以明细必须与总数一起改。
 
 > `lines_by_account()` / `lines_with_account()` 返回的 `base_amount_minor` 带符号（**借正贷负**）。
@@ -176,7 +179,7 @@ class BaseRepository(Generic[ModelT]):
 
 * 账本数据表（默认 `ledger_scoped=True`）在有 `ledger_id` 时按账本过滤；
   `ledger_id` 为空（老库未迁移）时**回退到 `user_id`**，保证改造向前兼容；
-* 用户级表（`user_settings` 一类）显式声明 `ledger_scoped = False`；
+* 用户级表（`settings` 一类）显式声明 `ledger_scoped = False`；
 * 全局表（`fx_rates` / `instrument_kinds`）两者皆 `False`，不加过滤。
 
 🚨 **`scope_token` 必须与 `scope()` 逐字同源**（都在 `BaseRepository` 里，

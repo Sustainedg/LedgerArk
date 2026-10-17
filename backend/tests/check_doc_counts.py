@@ -81,7 +81,7 @@
 🚨 **同日再加第五类检查：`check_action_shards()`（4 项）—— 「动作分片清单」。**
 
     `frontend/README.md` 把 `js/actions/` 每个分片的条数**逐个列了出来**，
-    而 `CHECKS` 只钉**总数 132**。**总数对、清单错**完全可能发生 ——
+    而 `CHECKS` 只钉**总数 160**。**总数对、清单错**完全可能发生 ——
     审计当天就抓到 `assets.js 资产管理 12` 被**连写两遍**，清单加起来 144，
     而总数断言一路绿灯。
     现在判四件事：每个分片**恰好出现一次**、没有漏登记、
@@ -283,8 +283,8 @@ def truth_store_containers() -> int:
     所以本节当年那条「8 = 虚增」的禁令**已经失效**，必须撤掉 ——
     **旧值禁令会随着真值移动而变成假阳性**，这是这类脚本最容易踩的坑：
     真值一旦走到禁令上，绿色断言会突然变红，而「照着禁令改文档」会把对的改错。
-    现值 = 8：`TX_SEL` / `TRASH_SEL` / `RECON_SEL`（3 个 `Set`）+ `PAGE_IDS` /
-    `INVEST_KIND_FILTER` / `TX_FILTER`（2 个筛选对象）+ `ASSET_MONTH_OPEN` /
+    现值 = 9：`TX_SEL` / `TRASH_SEL` / `RECON_SEL`（3 个 `Set`）+ `PAGE_IDS` /
+    `INVEST_KIND_FILTER` / `TX_FILTER` / `AUDIT_FILTER`（4 个筛选对象）+ `ASSET_MONTH_OPEN` /
     `ASSET_TX_SEARCH`（2 个折叠态对象）。
 
     判据：**「全项目只读」= 该名字除定义行外，只出现在 `.includes(...)` 一类只读调用里。**
@@ -774,7 +774,7 @@ def check_tree_line_counts() -> None:
 # 🚨 2026-10-08 第五类检查：`check_action_shards()` —— 「动作分片清单」
 #
 # 为什么单列：`frontend/README.md` 把 `js/actions/` 每个分片的动作条数**逐个列了出来**，
-# 而 `CHECKS` 只钉**总数 132**。总数对、清单错的情形完全可能发生 ——
+# 而 `CHECKS` 只钉**总数 160**。总数对、清单错的情形完全可能发生 ——
 # 2026-10-08 审计时 `assets.js 资产管理 12` 就被**连写了两遍**，
 # 清单加起来是 144，而总数断言照样通过。
 #
@@ -923,16 +923,23 @@ CHECKS = [
     # `services/serializers.py` 1001 → 1004（下发 `incomeExpenseColor`）、
     # `services/ledger.py` 2117 → 2122（`reset_to_demo` 的保留设置补进两套颜色方案）。
     # 六层合计 21766 → 21792；动作表 +1（`set-income-expense-color`）：159 → 160。
+    # 📌 2026-10-17 补记（10-16 那批提交漏了同步文档与脚本）：
+    # 「记一笔移动端优化 + 可选时刻」（`47f318f`）给流水加了可选时刻 ——
+    # `db/models.py` 1894 → 1898、`schemas/contracts.py` 1375 → 1378、
+    # `services/ledger.py` 2122 → 2129、`services/backup.py` 690 → 703
+    # （备份包带上时刻）、`services/serializers.py` 1004 → 1005；六层合计 21792 → 21820。
+    # 同一天的两次前端改动（`902bb2c` +27 行、`8607bd3` +26 行）把 `js/app.js`
+    # 334 → 387 行，四个抄写点一起改。
     # **代码行数变了就改这里的 expected + 同步文档，不许按旧值硬凑。**
-    ("核心六层合计行数", 21792, truth_core_layers_total,
+    ("核心六层合计行数", 21820, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2605, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2609, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1587, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1590, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 10200, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 10221, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
     ("domain/ 行数（实测基线表）", 3265, lambda: truth_core_layer_lines("domain"),
@@ -944,26 +951,26 @@ CHECKS = [
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 1721, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2605, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2609, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
-    ("schemas/ 行数（实测基线表）", 1587, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数（实测基线表）", 1590, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 10200, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 10221, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 21792, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 21820, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
      lambda: _one_file_lines("backend/app/services/storage_providers.py"),
      doc_single("docs/核心/核心账务系统.md",
                 r"storage_providers\.py\s+#\s+(\d+) 行", "storage_providers 行数")),
-    ("ledger.py 行数", 2122,
+    ("ledger.py 行数", 2129,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1894,
+    ("models.py 行数", 1898,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1375,
+    ("contracts.py 行数", 1378,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
@@ -1009,7 +1016,7 @@ CHECKS = [
     # ---- 根 README：同一批事实的第二处抄写点 ----
     ("前端 js 模块数（根 README）", 112, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 334, truth_app_js_lines,
+    ("app.js 行数（根 README）", 387, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
     ("接口路径数（根 README）", 160, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
@@ -1089,7 +1096,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
     ("设置页标签数（架构图 · 前端层）", 9, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
-    ("app.js 行数（架构图 · 前端层）", 334, truth_app_js_lines,
+    ("app.js 行数（架构图 · 前端层）", 387, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html",
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
@@ -1114,7 +1121,7 @@ CHECKS = [
     # ---- ③ 前端目录树 ----
     ("前端 e2e 断言数（架构图 · 目录树）", 347, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
-    ("app.js 行数（架构图 · 目录树）", 334, truth_app_js_lines,
+    ("app.js 行数（架构图 · 目录树）", 387, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 56, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
@@ -1158,7 +1165,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
     ("前端 js 模块数（架构图 · 页脚）", 112, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
-    ("app.js 行数（架构图 · 页脚）", 334, truth_app_js_lines,
+    ("app.js 行数（架构图 · 页脚）", 387, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
     ("动作表条数（架构图 · 页脚）", 160, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
