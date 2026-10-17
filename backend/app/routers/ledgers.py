@@ -158,8 +158,13 @@ def create_ledger(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> dict:
-    if payload.kind != "personal":
-        raise HTTPException(status_code=400, detail="目前仅支持创建个人账本")
+    # team 账本必须挂在组织下（org_id 必填），目前没有组织创建入口，
+    # 所以暂时只放行 personal / enterprise。enterprise 暂以个人身份持有
+    # （org_id=NULL），等组织管理接口落地后再补 org_id 绑定。
+    if payload.kind == "team":
+        raise HTTPException(status_code=400, detail="团队账本需先创建组织，暂不支持")
+    if payload.kind not in ("personal", "enterprise"):
+        raise HTTPException(status_code=400, detail=f"不支持的账本类型：{payload.kind}")
     ledger = Ledger(
         name=payload.name,
         kind=payload.kind,

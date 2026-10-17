@@ -84,6 +84,25 @@ function openCreateModal(body) {
         <input type="text" id="led-name" class="input" placeholder="如：日常记账" maxlength="64">
       </div>
       <div class="form-group">
+        <label>账本类型</label>
+        <div class="setup-db-options" id="led-kind-options">
+          <label class="setup-db-option selected">
+            <input type="radio" name="led-kind" value="personal" checked>
+            <div class="setup-db-info">
+              <div class="setup-db-name">个人账本</div>
+              <div class="setup-db-desc">个人日常记账，适合家庭财务与个人资产</div>
+            </div>
+          </label>
+          <label class="setup-db-option">
+            <input type="radio" name="led-kind" value="enterprise">
+            <div class="setup-db-info">
+              <div class="setup-db-name">企业账本</div>
+              <div class="setup-db-desc">企业级记账，适合公司账务与多成员协作</div>
+            </div>
+          </label>
+        </div>
+      </div>
+      <div class="form-group">
         <label>本位币</label>
         <select id="led-currency" class="select">${currencyOptions('CNY')}</select>
       </div>
@@ -98,13 +117,26 @@ function openCreateModal(body) {
     `,
   });
 
+  /* 账本类型卡片切换（复用 setup-db-option 的观感） */
+  const kindOptions = document.getElementById('led-kind-options');
+  if (kindOptions) {
+    kindOptions.querySelectorAll('input[name="led-kind"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        kindOptions.querySelectorAll('.setup-db-option').forEach(opt => opt.classList.remove('selected'));
+        radio.closest('.setup-db-option').classList.add('selected');
+      });
+    });
+  }
+
   $('#led-create-btn').addEventListener('click', async () => {
     const name = $('#led-name').value.trim();
     if (!name) return toast('请输入账本名称', 'warn');
+    const kindEl = document.querySelector('input[name="led-kind"]:checked');
+    const kind = kindEl ? kindEl.value : 'personal';
     try {
       await API.createLedger({
         name,
-        kind: 'personal',
+        kind,
         baseCurrency: $('#led-currency').value.trim() || 'CNY',
         description: $('#led-desc').value.trim(),
         icon: '',

@@ -137,8 +137,16 @@ export function showLogin() {
 
 /* ============================================================
  * 首次初始化向导
- * ============================================================ */
-let setupStep = 0; /* 0=创建管理员, 1=数据库配置, 2=完成 */
+ * ============================================================
+ * 流程：创建管理员 → 数据库配置 → 选择账本 → 进入应用。
+ *
+ * 之所以最后一步是「选择账本」而不是直接进入：注册时后端会自动建一个
+ * 演示账本并设为默认，但用户可能想先看一眼有哪些账本、或新建一个
+ * 不同类型（个人 / 企业）的账本再开始。直接 reload 会跳过这个选择，
+ * 用户被默认账本「绑死」到演示数据里，要换还得去设置中心翻。
+ * 让向导的终点就是「选一本开始记」，与登录后的 showLedgerPicker 同构。
+ */
+let setupStep = 0; /* 0=创建管理员, 1=数据库配置, 2=选择账本 */
 
 export async function showSetup() {
   setupStep = 0;
@@ -154,7 +162,7 @@ async function renderSetup() {
   } else if (setupStep === 1) {
     await renderSetupDatabase(app);
   } else if (setupStep === 2) {
-    renderSetupDone(app);
+    await renderSetupPickLedger(app);
   }
 }
 
@@ -170,7 +178,7 @@ function renderSetupAdmin(app) {
         <div class="setup-progress">
           <div class="setup-step active">1. 管理员</div>
           <div class="setup-step">2. 数据库</div>
-          <div class="setup-step">3. 完成</div>
+          <div class="setup-step">3. 选择账本</div>
         </div>
         <form id="setup-form" class="auth-form">
           <p class="setup-desc">首次部署，请创建管理员账户。管理员可管理用户、配置系统。</p>
@@ -241,7 +249,7 @@ async function renderSetupDatabase(app) {
         <div class="setup-progress">
           <div class="setup-step done">1. 管理员 ✓</div>
           <div class="setup-step active">2. 数据库</div>
-          <div class="setup-step">3. 完成</div>
+          <div class="setup-step">3. 选择账本</div>
         </div>
         <form id="setup-db-form" class="auth-form">
           <p class="setup-desc">选择数据存储方式。当前使用 <strong>${driverLabel}</strong>。</p>
@@ -344,33 +352,162 @@ async function renderSetupDatabase(app) {
   });
 }
 
-function renderSetupDone(app) {
+async function renderSetupPickLedger(app) {
+  /* 拉用户可访问的账本列表。注册时后端已自动建了一本演示账本，
+     所以这里通常至少有一本；万一接口失败或为空，兜底直接进应用。 */
+  let ledgers = [];
+  try {
+    const data = await API.ledgers();
+    ledgers = (data.ledgers || []).filter(l => !l.isArchived);
+  } catch { /* 后端不可用，兜底直接 reload 进应用 */ }
+
+  if (ledgers.length === 0) {
+    location.reload();
+    return;
+  }
+
+  const cards = ledgers.map(l => {
+    const kindLabel = l.kind === 'personal' ? '个人' : (l.kind === 'team' ? '团队' : '企业');
+    const roleLabel = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' }[l.role] || l.role || '';
+    return `<div class="ledger-pick-card" data-id="${l.id}">
+      <div class="ledger-pick-icon">📓</div>
+      <div class="ledger-pick-info">
+        <div class="ledger-pick-name">${escapeHtml(l.name)}</div>
+        <div class="ledger-pick-meta">
+          <span class="badge">${kindLabel}</span>
+          <span class="badge">${roleLabel}</span>
+          ${l.baseCurrency ? `<span class="muted small">${escapeHtml(l.baseCurrency)}</span>` : ''}
+        </div>
+        ${l.description ? `<div class="muted small">${escapeHtml(l.description)}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+
   paint(app, `
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
           <div class="brand-logo">记</div>
           <div class="brand-name">LedgerArk · 初始化</div>
-          <div class="brand-sub">第 3 步 / 共 3 步 · 完成</div>
+          <div class="brand-sub">第 3 步 / 共 3 步 · 选择账本</div>
         </div>
         <div class="setup-progress">
           <div class="setup-step done">1. 管理员 ✓</div>
           <div class="setup-step done">2. 数据库 ✓</div>
-          <div class="setup-step active">3. 完成</div>
+          <div class="setup-step active">3. 选择账本</div>
         </div>
-        <div class="setup-done">
-          <div class="setup-done-icon">✓</div>
-          <h2>初始化完成！</h2>
-          <p>管理员账户已创建，数据库已配置。</p>
-          <p class="muted">如需切换数据库，可稍后在「设置 → 系统设置」中修改。</p>
-          <button type="button" class="auth-submit" id="setup-enter-btn">进入 LedgerArk</button>
-        </div>
+        <p class="setup-desc">初始化即将完成。选择一个账本开始记账，或新建一个属于你的账本。</p>
+        <div class="ledger-pick-list">${cards}</div>
+        <button type="button" class="auth-submit auth-submit-secondary" id="setup-new-ledger-btn">+ 新建账本</button>
       </div>
     </div>`);
 
-  app.querySelector('#setup-enter-btn').addEventListener('click', () => {
-    location.reload();
+  /* 选择已有账本：走 switchLedger 统一入口（回写 defaultLedgerId），再 reload */
+  app.querySelectorAll('.ledger-pick-card').forEach(card => {
+    card.addEventListener('click', async () => {
+      const id = card.dataset.id;
+      try {
+        await switchLedger(id);
+      } catch { /* 设置默认失败也允许进入 */ }
+      location.reload();
+    });
   });
+
+  /* 新建账本：内联一个简易表单，选个人 / 企业，建完即选它进入 */
+  app.querySelector('#setup-new-ledger-btn').addEventListener('click', () => {
+    renderSetupNewLedger(app);
+  });
+}
+
+function renderSetupNewLedger(app) {
+  paint(app, `
+    <div class="auth-page">
+      <div class="auth-card auth-card-wide">
+        <div class="auth-brand">
+          <div class="brand-logo">记</div>
+          <div class="brand-name">LedgerArk · 初始化</div>
+          <div class="brand-sub">第 3 步 / 共 3 步 · 新建账本</div>
+        </div>
+        <div class="setup-progress">
+          <div class="setup-step done">1. 管理员 ✓</div>
+          <div class="setup-step done">2. 数据库 ✓</div>
+          <div class="setup-step active">3. 选择账本</div>
+        </div>
+        <form id="setup-ledger-form" class="auth-form">
+          <p class="setup-desc">创建一个新账本。个人账本适合家庭与个人财务，企业账本适合公司账务。</p>
+          <label class="auth-field">
+            <span>账本名称</span>
+            <input type="text" id="setup-ledger-name" maxlength="64" required placeholder="如：我的账本">
+          </label>
+          <div class="form-group" style="margin-bottom:16px">
+            <label>账本类型</label>
+            <div class="setup-db-options" id="setup-ledger-kind-options">
+              <label class="setup-db-option selected">
+                <input type="radio" name="setup-ledger-kind" value="personal" checked>
+                <div class="setup-db-info">
+                  <div class="setup-db-name">个人账本</div>
+                  <div class="setup-db-desc">个人日常记账，适合家庭财务与个人资产</div>
+                </div>
+              </label>
+              <label class="setup-db-option">
+                <input type="radio" name="setup-ledger-kind" value="enterprise">
+                <div class="setup-db-info">
+                  <div class="setup-db-name">企业账本</div>
+                  <div class="setup-db-desc">企业级记账，适合公司账务与多成员协作</div>
+                </div>
+              </label>
+            </div>
+          </div>
+          <label class="auth-field">
+            <span>说明（可选）</span>
+            <input type="text" id="setup-ledger-desc" maxlength="200" placeholder="备注">
+          </label>
+          <button type="submit" class="auth-submit">创建并进入</button>
+          <button type="button" class="auth-submit auth-submit-secondary" id="setup-back-btn">返回选择账本</button>
+        </form>
+      </div>
+    </div>`);
+
+  /* 账本类型卡片切换 */
+  const kindOptions = app.querySelector('#setup-ledger-kind-options');
+  if (kindOptions) {
+    kindOptions.querySelectorAll('input[name="setup-ledger-kind"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        kindOptions.querySelectorAll('.setup-db-option').forEach(opt => opt.classList.remove('selected'));
+        radio.closest('.setup-db-option').classList.add('selected');
+      });
+    });
+  }
+
+  app.querySelector('#setup-back-btn').addEventListener('click', () => {
+    renderSetupPickLedger(app);
+  });
+
+  const form = app.querySelector('#setup-ledger-form');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = app.querySelector('#setup-ledger-name').value.trim();
+    if (!name) return toast('请输入账本名称', 'warn');
+    const kindEl = app.querySelector('input[name="setup-ledger-kind"]:checked');
+    const kind = kindEl ? kindEl.value : 'personal';
+    const description = app.querySelector('#setup-ledger-desc').value.trim();
+    const submitBtn = app.querySelector('.auth-submit');
+    submitBtn.disabled = true;
+    submitBtn.textContent = '创建中…';
+    try {
+      const resp = await API.createLedger({ name, kind, baseCurrency: 'CNY', description, icon: '' });
+      /* 建完即选它为默认，再 reload 进应用 */
+      await switchLedger(resp.ledger.id);
+      toast('账本已创建', 'success');
+      location.reload();
+    } catch (err) {
+      toast(err.message || '创建失败', 'error');
+      submitBtn.disabled = false;
+      submitBtn.textContent = '创建并进入';
+    }
+  });
+
+  app.querySelector('#setup-ledger-name')?.focus();
 }
 
 function render() {
