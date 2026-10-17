@@ -35,8 +35,7 @@ const SOURCE_BADGE = {
  * ============================================================ */
 export function renderInstallments(view) {
   view.innerHTML = `
-    <div class="between" style="margin-bottom:14px">
-      <div class="muted small">记录分期付款计划（房贷、车贷、信用卡分期、白条、花呗等），系统自动按周期生成待还清单并标记进度。点击列表项查看完整还款计划。</div>
+    <div class="inst-head">
       <button class="btn primary" data-act="new-inst">新增分期</button>
     </div>
     <div class="inst-list" id="inst-list"></div>
@@ -109,25 +108,25 @@ export function instDetailHTML(inst) {
   const basisLabel = basis && basis.v !== 'monthly' ? `，计息基准 ${basis.lbl}` : '';
 
   return `
-    <div class="between" style="margin-bottom:10px">
+    <div class="inst-detail-meta">
       <div class="muted small">${party ? escapeHtml(party.name) + ' · ' : ''}${acc ? escapeHtml(acc.name) + ' · ' : ''}${inst.currency} · ${repayMethodLabel(inst.repayMethod)} · ${label}${rateLabel(inst) ? ' · ' + rateLabel(inst) : ''}</div>
       ${isActive ? '<span class="badge info">进行中</span>' : '<span class="badge success">已结清</span>'}
     </div>
 
-    <div class="grid grid-3" style="margin:8px 0 12px">
+    <div class="grid grid-3 inst-stats" style="margin:8px 0 12px">
       <div><div class="muted small">总额</div><div style="font-weight:700;font-size:18px">${fmtMoney(inst.totalAmount, inst.currency)}</div></div>
       <div><div class="muted small">已付 / 期数</div><div style="font-weight:700;font-size:18px">${paid} / ${inst.periods}</div></div>
       <div><div class="muted small">剩余应还</div><div style="font-weight:700;font-size:18px">${fmtMoney(info.remainSum || 0, inst.currency)}</div></div>
     </div>
 
     <div class="progress"><span style="width:${pct}%"></span></div>
-    <div class="between" style="margin-top:6px;margin-bottom:14px">
+    <div class="inst-progress-info">
       <span class="muted small">进度 ${pct}%</span>
       ${num(info.interestTotal) ? `<span class="muted small">${isLoan ? '利息' : '手续费'}合计 ${fmtMoney(info.interestTotal, inst.currency)}</span>` : ''}
       <span class="muted small">${isLoan ? '首期' : '每期'}约 ${fmtMoney(info.perPeriod || 0, inst.currency)}</span>
     </div>
 
-    <div class="muted small" style="font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px">还款计划</div>
+    <div class="muted small" style="font-weight:700;margin:14px 0 8px;text-transform:uppercase;letter-spacing:.5px">还款计划</div>
     <div class="schedule">
       ${sched.map(r => {
         /* 已按银行账单改过的期：显示实际值，并标出与合同口径的差额。
@@ -141,16 +140,16 @@ export function instDetailHTML(inst) {
         return `
         <div class="row ${r.paid ? 'paid' : ''}">
           <div class="idx">${r.index}</div>
-          <div>
+          <div class="sched-amt">
             <div style="font-weight:600">${fmtMoney(r.total, inst.currency)}${
               src ? ` <span class="badge ${src.cls}" title="${src.tip}">${src.lbl}</span>` : ''}${
               showDiff ? ` <span class="muted small">（计划 ${fmtMoney(r.plannedTotal, inst.currency)}）</span>` : ''}</div>
             <div class="due">本金 ${fmtMoney(r.principal, inst.currency)}${r.fee ? ` · ${feeWord} ${fmtMoney(r.fee, inst.currency)}` : ''}${
               showDiff ? ` · <span class="muted small">实际（差 ${d > 0 ? '+' : ''}${d.toFixed(2)}）</span>` : ''}</div>
           </div>
-          <div class="due">到期 ${fmtDate(r.dueDate)}</div>
-          <div>${r.paid ? '<span class="badge success">已付</span>' : '<span class="badge warn">待付</span>'}</div>
-          <div style="display:flex;gap:6px;justify-content:flex-end">
+          <div class="due sched-due">到期 ${fmtDate(r.dueDate)}</div>
+          <div class="sched-stat">${r.paid ? '<span class="badge success">已付</span>' : '<span class="badge warn">待付</span>'}</div>
+          <div class="sched-acts">
             ${!r.paid && isActive ? `<button class="btn sm primary" data-act="inst-pay" data-id="${inst.id}" data-period="${r.index}">记一笔</button>` : ''}
             <button class="btn sm" data-act="inst-period" data-id="${inst.id}" data-period="${r.index}"
               title="${r.paid ? '修改这一期的金额（会改已记流水）' : '手填这一期的金额（覆盖计划值）'}">金额</button>
@@ -159,19 +158,19 @@ export function instDetailHTML(inst) {
       }).join('')}
     </div>
 
-    <div class="muted small" style="margin-top:12px;line-height:1.6">
+    <div class="muted small inst-note">
       计划按「逐期计息、四舍五入到分、末期一次性调整」计算${basisLabel}。
       银行报价口径各家不同（计息基准 360/365、月供取整方式），所以<b>记账时按银行账单填实际金额</b>：
       差额会摆在明面上，后续期按新的剩余本金自动重算，计划本身不被改写。
     </div>
 
-    <div class="row" style="gap:6px;margin-top:14px;flex-wrap:wrap">
+    <div class="row inst-detail-actions">
       <button class="btn sm" data-act="inst-calibrate" data-id="${inst.id}">
         ${inst.calibrated ? '重新校准口径' : '按银行账单校准'}</button>
       ${isActive ? `<button class="btn success sm" data-act="inst-settle" data-id="${inst.id}">提前结清</button>` : ''}
       <button class="btn sm" data-act="inst-toggle" data-id="${inst.id}">${isActive ? '标记结清' : '重新激活'}</button>
     </div>
-    ${inst.calibrated ? `<div class="muted small" style="margin-top:8px;line-height:1.6">
+    ${inst.calibrated ? `<div class="muted small inst-note" style="margin-top:8px">
       当前按<b>实测校准口径</b>推算未还期${inst.calibRate ? `（有效年利率 ${(inst.calibRate * 100).toFixed(4)}%）` : ''}。
       <b>合同条款没有被改动</b>（总额 / 期数 / 合同利率原样保留），可随时一键还原。
     </div>` : ''}

@@ -1146,10 +1146,34 @@
   .schedule .row .due{font-size:12px;color:var(--muted)}
   /* 期次操作按钮恒为一行：文字不折断、按钮不被压窄（宽度由内容决定）。 */
   .schedule .row .btn.sm{white-space:nowrap;flex:0 0 auto}
+  .schedule .row .sched-acts{display:flex;gap:6px;justify-content:flex-end}
+
+  /* ---------- 分期详情弹窗 ----------
+     弹窗内的信息分四层：元信息行 / 三栏统计 / 进度 / 还款计划列表。
+     桌面端沿用原有紧凑布局；移动端在下方 @media 里逐层重排。 */
+  .inst-detail-meta{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-bottom:10px;flex-wrap:wrap;
+  }
+  .inst-detail-meta .muted.small{min-width:0;flex:1 1 auto}
+  /* 进度信息行：三段摘要，桌面端一行排开 */
+  .inst-progress-info{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-top:6px;margin-bottom:14px;flex-wrap:wrap;
+  }
+  /* 底部说明文字：行高放宽便于阅读 */
+  .inst-note{margin-top:12px;line-height:1.6}
+  /* 详情操作按钮行 */
+  .inst-detail-actions{gap:6px;margin-top:14px;flex-wrap:wrap}
 
   /* ---------- 分期列表（紧凑单行 + 点击进详情弹窗）----------
      原先是 grid-2 卡片网格，schedule 直接铺在卡内，信息密度过高。
      改为列表后每行只放核心摘要，完整 schedule 在弹窗里看。 */
+  /* 页头：只放「新增分期」按钮。按钮文字必须一行不换行 ——
+     窄屏下 .between 的 space-between 会把按钮挤到只剩几十像素，
+     四个字被逐字折成四行。改用右对齐单行布局。 */
+  .inst-head{display:flex;justify-content:flex-end;margin-bottom:14px}
+  .inst-head .btn{white-space:nowrap}
   .inst-list{display:flex;flex-direction:column;gap:8px}
   .inst-row{
     display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:14px;
@@ -1166,7 +1190,7 @@
   .inst-main{min-width:0}
   .inst-name{font-weight:700;font-size:14.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .inst-sub{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .inst-nums{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
+  .inst-nums{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .inst-total{font-weight:700;font-size:15px}
   .inst-remain{font-size:13px;font-weight:600}
   .inst-remain.warn{color:var(--warn)}
@@ -1180,11 +1204,70 @@
   .inst-tools .iconbtn{width:26px;height:26px;border-color:transparent;background:transparent}
   .inst-tools .iconbtn:hover{background:var(--panel-3);border-color:var(--border)}
   .inst-tools .iconbtn svg{width:13px;height:13px}
+  /* 窄屏：信息分层展示，不再把所有数字挤在一行。
+     布局变为两行 —— 上行：状态点 + 名称 + 操作图标；
+     下行：总额 / 期数 / 剩余 + 迷你进度条。
+     副信息（机构 · 账户 · 币种 · 方式 · 费率）独占一行，省略号截断。 */
   @media (max-width:780px){
-    .inst-row{grid-template-columns:auto 1fr auto;gap:10px}
-    .inst-nums{order:3;gap:8px}
+    .inst-row{
+      grid-template-columns:auto 1fr auto;
+      grid-template-areas:
+        "dot main tools"
+        "nums nums nums";
+      gap:6px 10px;
+    }
+    .inst-dot{grid-area:dot}
+    .inst-main{grid-area:main}
+    .inst-tools{grid-area:tools;order:unset}
+    .inst-nums{
+      grid-area:nums;order:unset;gap:10px;
+      justify-content:space-between;align-items:center;
+      padding-top:4px;border-top:1px solid var(--border);
+      flex-wrap:wrap;
+    }
     .inst-progress{display:none}
-    .inst-tools{order:2}
+  }
+
+  /* ---- 分期详情弹窗：移动端优化 ----
+     病根：桌面端 schedule .row 是 5 列固定网格（36px 1fr 130px 110px max-content），
+     375px 屏幕上固定列就占 276px，中间金额列只剩 ~60px，本金/费率行被截断；
+     三栏统计 grid-3 在 680px 以下变单列，三个数字纵向排占三行高度；
+     元信息行 + 状态徽标在 .between 里挤成一行，长串文字把徽标推出视口。
+     方案：统计栏保持三列（数字本身不长）；schedule row 改为两行布局——
+     上行放期号+金额+状态+操作，下行放到期日本金明细。 */
+  @media (max-width:680px){
+    /* 元信息行：文字和徽标各自一行，不再互相挤压 */
+    .inst-detail-meta{flex-direction:column;align-items:flex-start;gap:4px}
+    .inst-detail-meta .badge{align-self:flex-start}
+    /* 三栏统计：保持三列但缩小字号，三个数字一行排得下 */
+    .inst-stats{grid-template-columns:repeat(3,1fr) !important;gap:8px}
+    .inst-stats > div > div:last-child{font-size:15px !important}
+    /* 进度信息：允许换行，各段之间留间距 */
+    .inst-progress-info{gap:6px 12px}
+    /* schedule 每期：改为两行布局
+       上行：期号 | 金额+本金 | 状态+操作
+       下行：到期日（右对齐） */
+    .schedule .row{
+      grid-template-columns:auto 1fr auto;
+      grid-template-areas:
+        "idx amt acts"
+        "due due due";
+      gap:6px 10px;padding:10px;
+    }
+    .schedule .row .idx{grid-area:idx;align-self:start}
+    .schedule .row .sched-amt{grid-area:amt;min-width:0}
+    .schedule .row .sched-due{grid-area:due;font-size:11.5px}
+    .schedule .row .sched-stat{grid-area:acts;justify-self:end}
+    .schedule .row .sched-acts{
+      grid-area:acts;justify-content:flex-end;flex-wrap:wrap;
+    }
+    /* 金额列里的本金/费率子行允许换行，不再被截断 */
+    .schedule .row .sched-amt .due{white-space:normal;line-height:1.5}
+    /* 操作按钮缩小，确保两个按钮在窄屏也能并排 */
+    .schedule .row .sched-acts .btn.sm{padding:4px 8px;font-size:11px}
+    /* 详情底部操作按钮：占满宽度排列 */
+    .inst-detail-actions{gap:8px}
+    .inst-detail-actions .btn{flex:1 1 auto;justify-content:center}
   }
 
   .scroll-x{overflow-x:auto;display:flex;gap:8px;padding-bottom:4px}
