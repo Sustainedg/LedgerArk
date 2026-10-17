@@ -70,15 +70,15 @@ export function mountSetAppearance(body) {
         <!-- 预览直接读 --amt-inc / --amt-exp，与切换后生效的是同一对变量 —— 所见即所改 -->
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn ${ieColor === 'red' ? '' : 'primary'}" data-act="set-income-expense-color" data-v="green">
-            <span style="color:var(--amt-inc);font-weight:800">+100</span>&nbsp;收入
+            <span style="color:var(--inc);font-weight:800">+100</span>&nbsp;收入
             <span style="color:var(--muted)">·</span>
-            <span style="color:var(--amt-exp);font-weight:800">−100</span>&nbsp;支出
+            <span style="color:var(--exp);font-weight:800">−100</span>&nbsp;支出
             <span style="margin-left:8px">绿收红支</span>
           </button>
           <button class="btn ${ieColor === 'red' ? 'primary' : ''}" data-act="set-income-expense-color" data-v="red">
-            <span style="color:var(--amt-inc);font-weight:800">+100</span>&nbsp;收入
+            <span style="color:var(--exp);font-weight:800">+100</span>&nbsp;收入
             <span style="color:var(--muted)">·</span>
-            <span style="color:var(--amt-exp);font-weight:800">−100</span>&nbsp;支出
+            <span style="color:var(--inc);font-weight:800">−100</span>&nbsp;支出
             <span style="margin-left:8px">红收绿支</span>
           </button>
         </div>

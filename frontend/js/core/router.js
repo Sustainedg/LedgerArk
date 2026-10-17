@@ -74,13 +74,23 @@ export const VIEW_ROUTES = {
   settings: {
     encode: ({ q, seg }) => {
       seg.push(SET_TAB);
-      if (SET_TAB === 'journal') q.set('period', JR_FILTER.period);
     },
     decode: ({ q, seg }) => {
+      /* 「凭证明细」「回收站」2026-10-17 从设置标签提升为一级菜单视图。
+         老收藏 / 聊天记录里的 `#/settings/journal` / `#/settings/trash`
+         必须重定向到 `#/journal` / `#/trash`，否则会落到第一个设置标签
+         （外观），表现为「收藏突然跳到了别的页面」。这里直接改视图并
+         把查询参数也一并转过去，applyRoute 返回的规范 hash 会把地址栏
+         也一并改过来。 */
+      if (seg[1] === 'journal') {
+        setCurrentView('journal');
+        JR_FILTER.period = pickOne(q.get('period'), PERIODS, 'all');
+        return;
+      }
+      if (seg[1] === 'trash') { setCurrentView('trash'); return; }
       // 老标签名经别名归一（#/settings/database ⇒ storage），
       // 认不出来的一律落回第一个标签 —— 与未知视图落总览同一套做法
       setSET_TAB(canonicalTab(seg[1]) || 'appearance');
-      if (SET_TAB === 'journal') JR_FILTER.period = pickOne(q.get('period'), PERIODS, 'all');
     },
   },
   recon: {
@@ -180,6 +190,13 @@ export const VIEW_ROUTES = {
   fx: {
     encode: ({ q }) => q.set('period', FX_FILTER.period),
     decode: ({ q }) => { FX_FILTER.period = pickOne(q.get('period'), PERIODS, 'all'); },
+  },
+  /* 凭证明细（独立一级菜单视图）：period 走查询参数，与汇兑页同一套做法。
+     从设置标签提升出来后，地址从 `#/settings/journal?period=all` 变成
+     `#/journal?period=all`，老地址由 settings 的 decode 重定向过来。 */
+  journal: {
+    encode: ({ q }) => q.set('period', JR_FILTER.period),
+    decode: ({ q }) => { JR_FILTER.period = pickOne(q.get('period'), PERIODS, 'all'); },
   },
   /* 操作日志：筛选条件全走查询参数（没有「哪一条日志」这种子路径概念）。
    * 与流水页同一套做法：软状态原地改写地址栏，链接可复制、刷新可复现。

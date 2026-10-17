@@ -12,7 +12,7 @@ import { $, $$, escapeHtml, num } from '../core/dom.js';
 import { fmtBase, fmtBaseSigned, fmtPrice, fmtQty } from '../core/format.js';
 import { handleError } from '../core/notify.js';
 import { syncRoute } from '../core/router.js';
-import { DB, JRPAGE, JRTRIAL, JR_FILTER, setJRPAGE } from '../core/store.js';
+import { DB, JRPAGE, JR_FILTER, setJRPAGE } from '../core/store.js';
 
 /* ============================================================
  * 十五、视图：凭证（试算平衡 + 分录明细）
@@ -212,34 +212,20 @@ function bindPaginationEvents() {
 }
 
 export function renderJournal(view) {
-  const tb = JRTRIAL;
-  const totals = (tb && tb.totals) || {};
   view.innerHTML = `
     <div class="between" style="margin-bottom:14px">
       <div class="muted small" style="max-width:620px">
-        这里是<b>账务口径</b>：每笔业务生成一张复式凭证，借贷必须相等；账户的期初余额也已入账
-        （对方科目「期初权益」），因此全账借方合计恒等于贷方合计。
-        月末结账会额外追加一张<b>「结转损益」</b>凭证，把当期损益结平到「结转损益」科目。
-        账户页里的系统科目余额就是从这里反推的。
+        每笔业务生成一张复式凭证，借贷必须相等。月末结账会额外追加一张
+        <b>「结转损益」</b>凭证，把当期损益结平到「结转损益」科目。
+        点开每张凭证可展开分录行（会计科目 × 借方 × 贷方）。
       </div>
-      <div class="seg" id="jr-period">
-        ${JR_PERIODS.map(x => `<button data-p="${x.p}" class="${x.p === JR_FILTER.period ? 'active' : ''}">${x.lbl}</button>`).join('')}
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:14px">
-      <div class="card-h">
-        <h3>试算平衡表</h3>
-        <span class="muted small">借 ${fmtBase(totals.debit)} · 贷 ${fmtBase(totals.credit)} · ${trialBalancedBadge(tb)}</span>
-      </div>
-      <div class="list-card">
-        <div class="row2" style="color:var(--muted);font-weight:500">
-          <div class="meta">科目</div>
-          <div style="min-width:96px;text-align:right">借方合计</div>
-          <div style="min-width:96px;text-align:right">贷方合计</div>
-          <div style="min-width:112px;text-align:right">余额</div>
+      <div class="row" style="gap:8px;align-items:center">
+        <a class="btn icon" href="#/trash" title="回收站">
+          <svg viewBox="0 0 24 24" fill="currentColor" style="width:18px;height:18px"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+        </a>
+        <div class="seg" id="jr-period">
+          ${JR_PERIODS.map(x => `<button data-p="${x.p}" class="${x.p === JR_FILTER.period ? 'active' : ''}">${x.lbl}</button>`).join('')}
         </div>
-        ${trialBalanceRows(tb)}
       </div>
     </div>
 

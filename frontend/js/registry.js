@@ -17,6 +17,7 @@ import {
     ACCOUNT_CTX,
     RECON_CTX,
     SET_TAB,
+    JR_FILTER,
     accById,
     currentView,
     moduleEnabled,
@@ -42,6 +43,9 @@ import {
     setRECONS,
     setRECON_BOARD,
     setTXPAGE,
+    setJRPAGE,
+    setJRTRIAL,
+    setTRASH,
 } from './core/store.js';
 /* 首屏只需要 dashboard 一个视图 —— 它保持**静态导入**。
    其余视图全部走下面 lazy() 在首次进入时按需import。 */
@@ -96,6 +100,9 @@ const loadAudit = lazy('./views/audit.js');
 const loadSettings = lazy('./views/settings/index.js');
 const loadSettingsTabData = lazy('./views/settings/load.js');
 const loadTx = lazy('./views/tx.js');
+const loadJournal = lazy('./views/journal.js');
+const loadTrialBalance = lazy('./views/trial-balance.js');
+const loadTrash = lazy('./views/trash.js');
 
 /**
  * 一级菜单里**可见**的视图。
@@ -311,7 +318,7 @@ async function saveNavOrder() {
 }
 
 export function navBadge(v) {
-  /* 🚨 数字**由后端下发**（`GET /api/state` 的 `counts.installmentsActive` /
+  /* �@ (🚨 数字**由后端下发**（`GET /api/state` 的 `counts.installmentsActive` /
      `depreciationsActive`），前端只渲染。此前在这里
      `DB.installments.filter(i => i.status === 'active' && …)` 自己数 ——
      「什么算进行中」这条判据因此存在两份，而它们分列在两个文件里，
@@ -402,6 +409,25 @@ export const VIEW_RENDERERS = {
       setAUDIT_STATS(await API.auditOverview({}));
     },
     render: async (v) => (await loadAudit()).renderAudit(v),
+  },
+  /* 凭证明细（独立一级菜单视图）：凭证明细列表 + 筛选 + 分页。
+     2026-10-17 从设置标签提升出来，并与试算平衡表拆成两个独立页面。
+     取数只需 journalEntries（凭证明细列表）；试算平衡表有自己的页面与取数。 */
+  journal: {
+    load: async () => setJRPAGE(await API.journalEntries(JR_FILTER)),
+    render: async (v) => (await loadJournal()).renderJournal(v),
+  },
+  /* 试算平衡表（独立一级菜单视图）：全账借贷合计与余额。
+     不随凭证明细的区间筛选变化 —— 永远是全账口径，无 period 参数。 */
+  trial_balance: {
+    load: async () => setJRTRIAL(await API.trialBalance({})),
+    render: async (v) => (await loadTrialBalance()).renderTrialBalance(v),
+  },
+  /* 回收站（hidden 视图）：软删除的流水，可恢复 / 彻底删除。
+     不进左侧菜单 —— 只通过凭证明细页内的回收站图标进入。 */
+  trash: {
+    load: async () => setTRASH(await API.trash({})),
+    render: async (v) => (await loadTrash()).renderTrash(v),
   },
   installments: {
     guard: () => moduleEnabled('installment'),

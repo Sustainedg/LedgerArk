@@ -477,8 +477,7 @@ VIEWS = [
 #: 这里**不能**再放 `investment` —— 它早已不是设置标签，`TAB_ALIASES` 会把它别名到
 #: 「模块管理」，于是用例看着绿、实际根本没测到「投资设置」那套 UI（投资设置现在
 #: 是模块卡片上的齿轮弹窗，见 §3d ⑤）。`profile` 才是还没被别的用例覆盖的真标签。
-TABS = ["profile", "appearance", "currency", "taxonomy", "storage", "modules",
-        "trash", "journal"]
+TABS = ["profile", "appearance", "currency", "taxonomy", "storage", "modules"]
 
 #: 「投资」取代了原来的「持仓」页 —— 侧栏里**不再**有「持仓」这一项。
 #: 少了这条断言，某天有人把 VIEWS 改回 positions，八个视图的循环照样全绿。
@@ -787,8 +786,8 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 15 项（设置已移出主菜单，统计页已下线）",
-                  first["nav"] == 15, f"实际 {first['nav']}")
+            check("主菜单渲染出 17 项（凭证明细与试算平衡表从设置提升为一级菜单，回收站不进菜单）",
+                  first["nav"] == 17, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
                   first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
@@ -813,7 +812,8 @@ async def run(args) -> None:
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
                                     "installments", "depreciations", "recurring", "todo",
                                     "income_share", "clouddrive", "wardrobe",
-                                    "assets", "audit", "ai_panel_default"],
+                                    "assets", "audit", "journal", "trial_balance",
+                                    "ai_panel_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("clouddrive", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
@@ -910,7 +910,7 @@ async def run(args) -> None:
             #   ② 表头三列是否还在（缺一列不报错，只是看起来「不像凭证」了）
             #   ③ 合计行是否存在（借方/贷方分栏最容易漏掉表尾）
             section("3b. 凭证明细（会计凭证版式）")
-            await visit(cdp, base, "#/settings/journal?period=all", "设置")
+            await visit(cdp, base, "#/journal?period=all", "凭证明细")
             vch = json.loads(await cdp.eval("""JSON.stringify((() => {
               const list = document.querySelector('#jr-list');
               if (!list) return {ok: false};
@@ -939,7 +939,25 @@ async def run(args) -> None:
             check("凭证表有合计行且首列是「合计」",
                   bool(vch.get("foot")) and vch["foot"][0] == "合计", str(vch.get("foot")))
             check("凭证有摘要行", vch.get("desc", "").startswith("摘要："), vch.get("desc", ""))
-            check("借贷两栏一行只落一边", vch.get("oneSided"), "同一行借贷栏同时有值")
+            check("借贷两栏一行只落/ (落一边", vch.get("oneSided"), "同一行借贷栏同时有值")
+
+            # ---- 3b-1. 试算平衡表（独立页面） ----
+            # 2026-10-17 从凭6 (从凭证明细页拆出为独立一级菜单页面。
+            # 钉住：① 页面能打开 ② 借贷平衡标志为真 ③ 科目行非空
+            section("3b-1. 试算平衡表（独立页面）")
+            await visit(cdp, base, "#/trial_balance", "试算平衡表")
+            tb_dom = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const card = document.querySelector('.card');
+              const rows = document.querySelectorAll('.list-card .row2');
+              return {
+                hasCard: !!card,
+                nRows: rows.length,
+                text: (card || {}).textContent || '',
+              };
+            })())"""))
+            check("试算平衡表页面渲染出卡片", tb_dom.get("hasCard"), str(tb_dom))
+            check("试算平衡表有科目行", tb_dom.get("nRows", 0) > 0, str(tb_dom))
+            check("试算平衡表显示「借贷平衡」", "借贷平衡" in tb_dom.get("text", ""), str(tb_dom)[:200])
 
             # ---- 3b-2. 凭证明细筛选栏：真实点击，断言「结果真的变了」 ----
             # 由来：`/api/journal/entries` 的 sourceType / accountId / pageSize
@@ -950,7 +968,7 @@ async def run(args) -> None:
             # 所以这里的断言**不能只看「请求发出去了」**（请求确实发了，URL 也带对了参数），
             # 必须断言**列表内容 / 张数真的变了**。这一段的存在就是为了钉死这一点。
             section("3b-2. 凭证明细筛选栏（关键词 / 来源 / 科目 / 每页条数）")
-            await visit(cdp, base, "#/settings/journal?period=all", "设置")
+            await visit(cdp, base, "#/journal?period=all", "凭证明细")
             await cdp.eval("""
             window.__jrProbe = () => {
               const list = document.querySelector('#jr-list');
@@ -1077,7 +1095,7 @@ async def run(args) -> None:
             # 先绕一站再回来：同一 hash 的 Page.navigate 不会重新加载文档，
             # 而刚造的那笔买卖要重新拉一次 /api/journal/entries 才会出现在列表里。
             await visit(cdp, base, "#/dashboard", "总览")
-            await visit(cdp, base, "#/settings/journal?period=all", "设置")
+            await visit(cdp, base, "#/journal?period=all", "凭证明细")
             trade = json.loads(await cdp.eval("""JSON.stringify((() => {
               const cards = [...document.querySelectorAll('#jr-list .voucher')];
               const desc = c => ((c.querySelector('.voucher-desc') || {}).textContent || '').trim();
@@ -1293,7 +1311,7 @@ async def run(args) -> None:
             section("4. 深链（刷新可复现）")
             deep = [
                 (f"#/tx?type=expense&page=1", "流水"),
-                (f"#/settings/journal?period=all", "设置"),
+                (f"#/journal?period=all", "凭证明细"),
             ]
             if acc_id:
                 deep.append((f"#/recon/{acc_id}", "对账"))
@@ -1328,6 +1346,18 @@ async def run(args) -> None:
             })"""))
             check("「用户」标签下挂着用户管理区（两个页面合并后同屏）",
                   users_dom["section"] is True, str(users_dom))
+
+            # ---- 4a-2. 凭证明细 / 回收站从设置标签提升为一级菜单 ----
+            # 老收藏 / 聊天记录里的 `#/settings/journal` / `#/settings/trash`
+            # 必须重定向到 `#/journal` / `#/trash`，否则会落到第一个设置标签。
+            await visit(cdp, base, "#/settings/journal?period=all", "凭证明细")
+            h_journal = await cdp.eval("location.hash")
+            check("老地址 #/settings/journal 重定向到 #/journal",
+                  h_journal.startswith("#/journal"), h_journal)
+            await visit(cdp, base, "#/settings/trash", "回收站")
+            h_trash = await cdp.eval("location.hash")
+            check("老地址 #/settings/trash 重定向到 #/trash",
+                  h_trash.startswith("#/trash"), h_trash)
 
             # ---- 4b. 云存储页的「引擎判定」必须自己取数 ----
             # 由来：`DBINFO` 原本只由「设置 → 存储与数据」标签填充，而云存储视图

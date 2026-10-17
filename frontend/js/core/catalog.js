@@ -75,6 +75,14 @@ export const VIEWS = [
      `hidden` 不设 ⇒ 进主菜单（用户明确要「一个能看到谁动了哪些数据的页面」，
      藏起来就失去了它的意义）。 */
   { v: 'audit', lbl: '操作日志', svg: '<path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>' },
+  /* 「凭证明细」与「试算平衡表」原本收在设置页的一个标签里，
+     2026-10-17 按用户要求提升为左侧一级菜单的两个独立页面。
+     「回收站」不进菜单 —— 只通过凭证明细页内的回收站图标进入（见下方 hidden）。 */
+  { v: 'journal', lbl: '凭证明细', svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
+  { v: 'trial_balance', lbl: '试算平衡表', svg: '<path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6L11.5 1z"/>' },
+  /* 「回收站」不进左侧菜单（hidden），只通过凭证明细页内的回收站图标进入。
+     仍保留为注册视图以便路由 / 懒加载 / 面包屑查表正常工作（与 recon / account 同一套做法）。 */
+  { v: 'trash', lbl: '回收站', hidden: true, svg: '<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>' },
   /* 「设置」**不在主菜单里滚动**：它是「配置」而不是「去哪儿看账」，
      常驻在菜单中间只会让天天要点的入口离鼠标更远。
      标 `bottom: true` ⇒ registry.js 把它渲染进侧栏底部的独立一组（分隔线之上是日常视图）。
@@ -86,8 +94,8 @@ export const VIEWS = [
 /**
  * 设置页的标签页。
  *
- * 「回收站」「凭证」原本是左侧一级菜单，但它们都属于「偶尔进去看一眼 / 处理一下」
- * 的账务工具，常驻菜单只会稀释导航；移进设置后左侧只剩下天天要点的入口。
+ * 「回收站」「凭证明细」原本是设置页的两个标签，2026-10-17 按用户要求
+ * 提升为左侧一级菜单（见 `VIEWS` 里的 `journal` / `trash`），不再出现在这里。
  * `badge` 由 :func:`settingsTabBadge` 动态给出（如回收站待处理笔数）。
  *
  * 两个曾各自占一个标签的页面被合并 / 新增：
@@ -119,8 +127,6 @@ export const SETTINGS_TABS = [
      旧链接 `#/settings/storage` 全部失效（见下方 TAB_ALIASES 的说明）。 */
   { t: 'storage', lbl: '系统设置', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
-  { t: 'trash', lbl: '回收站', grp: 'ledger' },
-  { t: 'journal', lbl: '凭证', grp: 'ledger' },
 ];
 
 export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
