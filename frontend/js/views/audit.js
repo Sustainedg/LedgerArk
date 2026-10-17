@@ -293,17 +293,19 @@ export function renderAudit(view) {
     </div>
 
     <div class="filter-bar" id="audit-flt-bar" ${hasFilter ? '' : 'style="display:none"'}>
-      <div class="field compact">
-        <label>操作人</label>
-        <select class="select" id="audit-flt-user"><option value="">全部</option></select>
-      </div>
-      <div class="field compact">
-        <label>动作</label>
-        <select class="select" id="audit-flt-action"><option value="">全部</option></select>
-      </div>
-      <div class="field compact">
-        <label>资源</label>
-        <select class="select" id="audit-flt-target"><option value="">全部</option></select>
+      <div class="audit-flt-selects">
+        <div class="field compact">
+          <label>操作人</label>
+          <select class="select" id="audit-flt-user"><option value="">全部</option></select>
+        </div>
+        <div class="field compact">
+          <label>动作</label>
+          <select class="select" id="audit-flt-action"><option value="">全部</option></select>
+        </div>
+        <div class="field compact">
+          <label>资源</label>
+          <select class="select" id="audit-flt-target"><option value="">全部</option></select>
+        </div>
       </div>
       <div class="audit-flt-dates">
         <div class="field compact">
