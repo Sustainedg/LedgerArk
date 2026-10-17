@@ -6,15 +6,15 @@
 
 export const VIEWS = [
   { v: 'dashboard', lbl: '总览', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
-  { v: 'accounts', lbl: '账户', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
+  { v: 'accounts', lbl: '账户管理', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
   /* 投资：**取代**原来的「持仓」页。差别不只是改名 —— 它按「设置里选中的分组」
      圈定一个范围，只有范围内的账户与经由它们买入的标的才进来，并在这一个页面里
      同时给出 持仓数据 / 现金 / 投资分析 / 收益率 / 年度分析 / 已实现 / 待实现 七个视角。
      ⚠️ 这是一个**可关停模块**：`meta.modules.investment` 为假时菜单不渲染、
      路由由 `guard` 退回总览、设置标签也不出现（四道闸，缺一就是半关停）。 */
-  { v: 'investment', lbl: '投资', module: 'investment', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
-  { v: 'tx', lbl: '流水', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
-  { v: 'fx', lbl: '汇兑', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
+  { v: 'investment', lbl: '证券投资', module: 'investment', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
+  { v: 'tx', lbl: '流水明细', svg: '<path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/>' },
+  { v: 'fx', lbl: '汇兑损益', svg: '<path d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/>' },
   /* 「对账」不再是左侧一级菜单：对账天然属于**某一个账户**（账单周期、期初期末、
      逐笔核对都挂在账户上），常驻菜单只会让人先在空页上选账户。入口改到账户卡片上。
      这里保留这一项但标记 `hidden`，是为了让 renderShell 的页面标题 / 面包屑照旧工作。 */
@@ -29,10 +29,10 @@ export const VIEWS = [
      ⚠️ 它**不是**设置标签：一版几十条变更挤在设置面板里要一层套一层地滚，
      而且返回语义也不对（见 `views/changelog.js` 开头）。 */
   { v: 'changelog', lbl: '版本历史', hidden: true, svg: '<path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>' },
-  { v: 'installments', lbl: '分期', module: 'installment', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
-  { v: 'depreciations', lbl: '折旧', module: 'depreciation', svg: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>' },
+  { v: 'installments', lbl: '分期交易', module: 'installment', svg: '<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>' },
+  { v: 'depreciations', lbl: '资产折旧', module: 'depreciation', svg: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>' },
   { v: 'recurring', lbl: '定期交易', module: 'recurring', svg: '<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/>' },
-  { v: 'todo', lbl: '待办', module: 'todo', svg: '<path d="M19 3h-14c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
+  { v: 'todo', lbl: '待办提醒', module: 'todo', svg: '<path d="M19 3h-14c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
   /* 分析报表：可关停模块。支持多面板，每个面板在 registry.js 中动态生成导航项。
      此条目标记 hidden，实际菜单项由 registry.js 根据 DB.settings.aiPanelPanels 动态生成。 */
   { v: 'ai_panel', lbl: '分析报表', module: 'ai_panel', hidden: true, svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
@@ -51,7 +51,7 @@ export const VIEWS = [
     这一页其实**两种存储都能进**（本地目录也能列文件），所以名字上不再限定「云」。
     ⚠️ **id 仍是 `clouddrive`（不改）** —— 改名只动 `lbl`；改了会让收藏夹与
     聊天记录里的旧链接 `#/clouddrive` 全部失效（与 VIEW_ALIASES 同一套做法）。 */
-  { v: 'clouddrive', lbl: '存储', svg: '<path d="M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm2 3h2v2H4V7zm2-3h12v2H6V4zm0 6h12v2H6v-2z"/>' },
+  { v: 'clouddrive', lbl: '附件存储', svg: '<path d="M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm2 3h2v2H4V7zm2-3h12v2H6V4zm0 6h12v2H6v-2z"/>' },
   /* 电子衣柜：**可关停模块**。衣物（衣服 / 裤子 / 鞋子）+ 季节标签（秋装/冬装/夏装），
      照片走附件机制落到云存储默认路径下的「电子衣柜」目录。
      ⚠️ 它**与账本数据完全脱钩**：不读流水、不写科目，关掉它账务口径一分钱不变。

@@ -465,8 +465,8 @@ async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25,
 # 用例
 # ----------------------------------------------------------------------
 VIEWS = [
-    ("dashboard", "总览"), ("accounts", "账户"), ("investment", "投资"),
-    ("tx", "流水"), ("fx", "汇兑"), ("installments", "分期"),
+    ("dashboard", "总览"), ("accounts", "账户管理"), ("investment", "证券投资"),
+    ("tx", "流水明细"), ("fx", "汇兑损益"), ("installments", "分期交易"),
     ("wardrobe", "电子衣柜"), ("assets", "资产管理"),
     ("audit", "操作日志"),
     ("settings", "设置"),
@@ -818,7 +818,7 @@ async def run(args) -> None:
             dragged = await cdp.eval(DRAG_JS % ("clouddrive", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
             after = await nav_ids(cdp)
-            check("拖动「存储」到「总览」之前：DOM 顺序当场变化",
+            check("拖动「附件存储」到「总览」之前：DOM 顺序当场变化",
                   after == ["clouddrive"] + [v for v in default_order if v != "clouddrive"], str(after))
             saved = wait_nav_saved(base)
             check("拖动结果已落库（settings.navOrder）", saved == after, f"库中 {saved}")
@@ -1111,7 +1111,7 @@ async def run(args) -> None:
             section("3d. 投资模块（引导态 / 子标签路由 / 分组配置）")
 
             # ① 未配置分组 ⇒ 引导态，而不是一个「看起来像数据丢了」的空页面
-            r = await visit(cdp, base, "#/investment", "投资")
+            r = await visit(cdp, base, "#/investment", "证券投资")
             check("#/investment 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
             guided = json.loads(await cdp.eval(
                 "JSON.stringify({guide: !!document.querySelector('#invest-go-settings'), "
@@ -1120,19 +1120,19 @@ async def run(args) -> None:
             check("引导态下 7 个子标签照样渲染（先让用户看见全貌）", guided["tabs"] == 7, str(guided))
 
             # ② 子标签走子路径：刷新可复现（编码 / 解码对称）
-            await visit(cdp, base, "#/investment/returns", "投资")
+            await visit(cdp, base, "#/investment/returns", "证券投资")
             act = json.loads(await cdp.eval(
                 "JSON.stringify({t: (document.querySelector('#inv-tabs a.active') || {}).textContent || ''})"))
             check("#/investment/returns 刷新后仍停在「收益率统计」", "收益率统计" in act["t"], act["t"])
 
             # ③ 老收藏 / 聊天记录里的 #/positions 必须落到投资页，而不是掉回总览
-            r = await visit(cdp, base, "#/positions", "投资")
-            check("#/positions（老地址）落到投资页", "投资" in r.get("title", ""), r.get("title", ""))
+            r = await visit(cdp, base, "#/positions", "证券投资")
+            check("#/positions（老地址）落到投资页", "证券投资" in r.get("title", ""), r.get("title", ""))
             h_now = await cdp.eval("location.hash")
             check("#/positions 地址栏被改写为 #/investment", h_now.startswith("#/investment"), h_now)
 
             # ④ 非法子标签退回默认的「持仓数据」，不能渲染出一个空面板
-            await visit(cdp, base, "#/investment/nonsense", "投资")
+            await visit(cdp, base, "#/investment/nonsense", "证券投资")
             act = json.loads(await cdp.eval(
                 "JSON.stringify({t: (document.querySelector('#inv-tabs a.active') || {}).textContent || ''})"))
             check("非法子标签 #/investment/nonsense 退回「持仓数据」", "持仓数据" in act["t"], act["t"])
@@ -1183,7 +1183,7 @@ async def run(args) -> None:
                   "已配置" in modal_state["text"], str(modal_state["text"])[:80])
 
             await cdp.eval("document.querySelector('#modal-root').innerHTML='';")
-            await visit(cdp, base, "#/investment", "投资")
+            await visit(cdp, base, "#/investment", "证券投资")
             after = json.loads(await cdp.eval(
                 "JSON.stringify({guide: !!document.querySelector('#invest-go-settings')})"))
             check("配置后不再是引导态", after["guide"] is False, str(after))
@@ -1192,7 +1192,7 @@ async def run(args) -> None:
             #    这张表按**页**取数（逐日展开上千行，而每行都要独立回放一次
             #    组合估值），所以它单独走 `/api/investment/returns/series`，
             #    不在 `GET /api/investment` 那份快照里。
-            await visit(cdp, base, "#/investment/returns", "投资")
+            await visit(cdp, base, "#/investment/returns", "证券投资")
             await asyncio.sleep(1.2)
             probe = json.loads(await cdp.eval("""JSON.stringify((() => {
               const grains = [...document.querySelectorAll('#ret-grain button')]
@@ -1240,7 +1240,7 @@ async def run(args) -> None:
             # ⑦ 年度分析：逐年一行 + 本年截至今天 + 与收益率页同口径
             #    后端与「收益率统计」共用 `_window_rows`，所以本年那一行的
             #    「年末资产」必须与收益率页顶部的「期末资产」是**同一个数**。
-            await visit(cdp, base, "#/investment/annual", "投资")
+            await visit(cdp, base, "#/investment/annual", "证券投资")
             await asyncio.sleep(1.0)
             ann = json.loads(await cdp.eval("""JSON.stringify((() => {
               const tabs = [...document.querySelectorAll('#inv-tabs a')]
@@ -1278,7 +1278,7 @@ async def run(args) -> None:
                   ann["empty"] or (ann["yearKpi"] or "").startswith(str(ann["rowCount"])),
                   f"{ann['yearKpi']} vs rows={ann['rowCount']}")
 
-            await visit(cdp, base, "#/investment/returns", "投资")
+            await visit(cdp, base, "#/investment/returns", "证券投资")
             await asyncio.sleep(1.0)
             vend = json.loads(await cdp.eval("""JSON.stringify((() => {
               const k = [...document.querySelectorAll('.kpi')]
@@ -1610,7 +1610,7 @@ async def run(args) -> None:
 
             # 下面两条专测 `navTo` 的可选分支 —— 它们只在真实点击时才走得到，
             # 直接改 hash 走的是 applyRoute，覆盖不到（setter 漏改就藏在这条路上）
-            await visit(cdp, base, "#/accounts", "账户")
+            await visit(cdp, base, "#/accounts", "账户管理")
             await cdp.eval("window.__feErrs = [];")
             await cdp.eval("""document.querySelector('[data-act="recon"]').click()""")
             await asyncio.sleep(2.0)
@@ -1631,7 +1631,7 @@ async def run(args) -> None:
             # 全靠弹窗里的币种多选撑起来。这里把「选第二个币种 → 期初变两行 →
             # 保存 → 列表聚合成一张卡 → 卡内切币种」整条路点一遍。
             section("6. 新增账户（多币种钱包）")
-            await visit(cdp, base, "#/accounts", "账户")
+            await visit(cdp, base, "#/accounts", "账户管理")
             await cdp.eval("window.__feErrs = [];")
             await cdp.eval("""document.querySelector('[data-act="new-account"]').click()""")
             await asyncio.sleep(1.0)
@@ -1743,7 +1743,7 @@ async def run(args) -> None:
             # 卡片不再「一种账户一种排法」：钱包 / 单币种 / 系统科目共用
             # 「抬头 → 金额区 → 状态行 → 动作行」四段骨架，多币种只在金额区里
             # 多长出几行币种明细。骨架一致才谈得上「横向比较」，也才是「协调」的定义。
-            await visit(cdp, base, "#/accounts", "账户")
+            await visit(cdp, base, "#/accounts", "账户管理")
             await cdp.eval("window.__feErrs = [];")
             await asyncio.sleep(0.8)
             shape = json.loads(await cdp.eval("""(function(){
@@ -1893,12 +1893,12 @@ async def run(args) -> None:
                     await cdp.eval("""document.querySelector('[data-act="acc-tx"]').click()""")
                     await asyncio.sleep(2.0)
                     jumped = json.loads(await cdp.eval(PROBE))
-                    check("点「查看 →」跳到流水页", "流水" in jumped.get("title", ""), jumped.get("title"))
+                    check("点「查看 →」跳到流水页", "流水明细" in jumped.get("title", ""), jumped.get("title"))
                     check("流水跳转无 JS 异常", not jumped.get("errs"), str(jumped.get("errs", [])[:2]))
 
             # 账户弹窗只应暴露「资金账户」三棵树（资产/负债/权益），
             # 收入/支出已整棵挪到「设置·分类与标签」，不应出现在这里。
-            await visit(cdp, base, "#/accounts", "账户")
+            await visit(cdp, base, "#/accounts", "账户管理")
             await cdp.eval("window.__feErrs = [];")
             await cdp.eval("""(function(){
                 document.querySelector('#modal-root').innerHTML='';
@@ -2089,7 +2089,7 @@ async def run(args) -> None:
             # 分组列表可能是空的（新库里一个分组都没建过），所以不能硬要求 edit > 0，
             # 但删除按钮绝不该再出现在行上。「未分组」那行仍可点击命名（先建分组再
             # 整批挂入），既有分组的改名则走编辑弹窗。
-            await visit(cdp, base, "#/accounts", "账户")
+            await visit(cdp, base, "#/accounts", "账户管理")
             await asyncio.sleep(1.0)
             grp_ui = json.loads(await cdp.eval("""JSON.stringify({
                 add: !!document.querySelector('[data-act="add-group"]'),

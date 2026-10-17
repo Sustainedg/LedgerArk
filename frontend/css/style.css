@@ -180,7 +180,7 @@
    * App Layout
    * ============================================================ */
   #app{
-    display:grid;grid-template-columns:200px 1fr;
+    display:grid;grid-template-columns:220px 1fr;
     min-height:100vh;
     transition:grid-template-columns .2s ease;
   }
@@ -245,10 +245,17 @@
      overflow-x:hidden：菜单文字短、不会超出，但 overflow-y:auto 会让 overflow-x
      计算成 auto 而可能冒出一条多余的横向滚动条 —— 显式压住，只允许纵向滚。 */
   #nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden}
+  /* 侧栏滚动条：overlay 风格 —— 默认透明，鼠标进入导航区才淡入，
+     悬停滚轮本身再加深。比常驻一条灰杠更干净，也不抢视觉焦点。
+     WebKit 不支持 scrollbar 伪元素的 transition，所以是即时显隐；
+     Firefox 通过 scrollbar-color 的 transition 可以平滑过渡。 */
   #nav::-webkit-scrollbar{width:6px}
-  #nav::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}
   #nav::-webkit-scrollbar-track{background:transparent}
-  #nav{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+  #nav::-webkit-scrollbar-thumb{background:transparent;border-radius:3px}
+  #nav:hover::-webkit-scrollbar-thumb{background:var(--border-strong)}
+  #nav::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+  #nav{scrollbar-width:thin;scrollbar-color:transparent transparent;transition:scrollbar-color .2s ease}
+  #nav:hover{scrollbar-color:var(--border-strong) transparent}
   .nav :is(button,a){
     display:flex;align-items:center;gap:11px;
     padding:10px 12px;border-radius:11px;border:0;background:transparent;
@@ -1717,9 +1724,9 @@ html.boot-auth #boot{
 /* ============================================================
  * 登录 / 注册 / 首次初始化
  * ------------------------------------------------------------
- * ⚠️ 这几个页面是 #app 的**唯一子元素**，而 #app 是「200px 侧栏 + 内容」的两列网格
- *    （见上面的 App Layout）。不显式跨列的话，整页会被自动放进第一列 —— 只有 200px 宽，
- *    卡片再 flex 居中也是居中在「左边那 200px」里，看着就是没居中。
+ * ⚠️ 这几个页面是 #app 的**唯一子元素**，而 #app 是「220px 侧栏 + 内容」的两列网格
+ *    （见上面的 App Layout）。不显式跨列的话，整页会被自动放进第一列 —— 只有 220px 宽，
+ *    卡片再 flex 居中也是居中在「左边那 220px」里，看着就是没居中。
  *    根因在网格列，不在 flex。下面两行是同一个修复的两种写法：
  *      · :has() 让 #app 直接退出网格（Chrome 105+ / Safari 15.4+ / Firefox 121+）
  *      · grid-column 跨列兜住不支持 :has() 的老浏览器
