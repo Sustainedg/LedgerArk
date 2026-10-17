@@ -243,11 +243,11 @@ function paintFilterOptions() {
     sel.value = keep || '';
   };
   fill('#audit-flt-user', st.actors || [],
-    a => a.userId || '', a => `${a.displayName || a.username || a.userId}（${a.count}）`, AUDIT_FILTER.userId);
+    a => a.userId || '', a => `${a.displayName || a.username || a.userId}`, AUDIT_FILTER.userId);
   fill('#audit-flt-action', (st.actions || []).filter(x => x.present),
-    x => x.action, x => `${x.label}（${x.count}）`, AUDIT_FILTER.action);
+    x => x.action, x => `${x.label}`, AUDIT_FILTER.action);
   fill('#audit-flt-target', (st.targetTypes || []).filter(x => x.present),
-    x => x.type, x => `${x.label}（${x.count}）`, AUDIT_FILTER.targetType);
+    x => x.type, x => `${x.label}`, AUDIT_FILTER.targetType);
 }
 
 /** 更新筛选按钮上的激活条件计数徽标（折叠时也能看到有几条筛选在生效）。 */
