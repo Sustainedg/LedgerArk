@@ -916,10 +916,30 @@ class UserCreateIn(CamelModel):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     password: str = Field(min_length=6, max_length=128)
     display_name: str | None = Field(default=None, max_length=64)
+    #: 是否管理员（仅管理员创建用户时可指定，默认 False）。
+    is_admin: bool = False
+    #: 用户主模式：personal（默认）/ enterprise。
+    mode: Literal["personal", "enterprise"] = "personal"
 
 
 class UserStatusPatch(CamelModel):
     is_active: bool
+
+
+class UserAdminPatch(PatchModel):
+    """管理员编辑其他用户：可改显示名 / 管理员标记 / 主模式 / 启用状态 / 模块权限。
+
+    所有字段可选（PATCH 语义）。``module_permissions`` 传 ``null`` 清空（回到
+    「全部可访问」的简单权限）；传 ``{}`` 表示不限制；传 ``{mid: bool}`` 表示
+    精细化授权。仅系统管理员可调，由路由层 ``require_admin`` 守门。
+    """
+    display_name: str | None = Field(default=None, max_length=64)
+    is_admin: bool | None = None
+    mode: Literal["personal", "enterprise"] | None = None
+    is_active: bool | None = None
+    #: per-user 功能模块权限。``None`` = 清空（全放行）；``{}`` = 不限制；
+    #: ``{module_id: bool}`` = 精细化授权。
+    module_permissions: dict[str, bool] | None = None
 
 # ==================================================================
 # 待办任务（todo 模块）

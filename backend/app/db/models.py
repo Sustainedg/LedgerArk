@@ -194,6 +194,17 @@ class User(TimestampMixin, Base):
     #: 用户主模式：personal（默认）/ enterprise。影响首屏与权限链路。
     #: 个人模式用户也能被拉进组织账本，mode 只决定默认姿态。
     mode: Mapped[str] = mapped_column(String(16), nullable=False, default="personal")
+    #: per-user 功能模块权限（企业级精细化授权）。
+    #:
+    #: ``None`` = 从未配置 ⇒ 全部模块可访问（个人模式默认，向后兼容）；
+    #: ``{}`` = 不限制 ⇒ 全部可访问；
+    #: ``{module_id: bool}`` = 明确授权 / 拒绝某些模块，未列出的默认可访问。
+    #:
+    #: 与 ``settings.module_overrides``（账本级）正交：最终可见性 = 账本级 AND 用户级。
+    #: 由系统管理员在「用户管理 → 编辑」里配置；个人模式用户通常留 NULL（简单权限）。
+    module_permissions: Mapped[dict | None] = mapped_column(
+        JSON, nullable=True, default=None
+    )
 
 
 # ------------------------------------------------------------------

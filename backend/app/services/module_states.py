@@ -132,3 +132,37 @@ def set_module_override(repos: Repositories, name: str, enabled: bool) -> dict[s
     repos.settings.update(setting, {"module_overrides": overrides})
     repos.session.flush()
     return compute_module_states(repos)
+
+
+# ------------------------------------------------------------------
+# per-user 模块权限（企业级精细化授权）
+# ------------------------------------------------------------------
+def effective_module_states(repos: Repositories) -> dict[str, bool]:
+    """当前用户在当前账本里**实际可见**的模块状态。
+
+    合并两层：
+
+    1. **账本级**（``compute_module_states``）：per-ledger 覆盖 + 账本类型约束；
+    2. **用户级**（``User.module_permissions``）：管理员对每个用户的功能模块授权。
+
+    最终可见性 = 账本级 AND 用户级。用户级 ``None`` / ``{}`` = 不限制（全放行），
+    个人模式用户通常如此；企业模式用户由管理员按模块精细化授权。
+
+    本函数供 ``GET /api/meta`` 下发前端菜单，是**前端模块可见性的唯一真相源**。
+    ``GET /api/modules``（设置页「模块管理」）仍用 ``compute_module_states``，
+    因为那一页管的是账本级配置，不该被当前用户自己的权限过滤掉。
+    """
+    states = compute_module_states(repos)
+    if not repos.user_id:
+        return states
+    from ..db.models import User
+    user = repos.session.get(User, repos.user_id)
+    if user is None:
+        return states
+    perms = getattr(user, "module_permissions", None)
+    if not perms:
+        return states
+    for mid, allowed in perms.items():
+        if mid in states and not allowed:
+            states[mid] = False
+    return states

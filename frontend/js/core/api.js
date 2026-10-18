@@ -110,8 +110,10 @@ export const API = (() => {
 
     /* ---------- 用户管理 ---------- */
     users: () => get('/api/users'),
+    userModules: () => get('/api/users/modules'),
     createUser: (body) => post('/api/users', body),
     updateUserStatus: (id, isActive) => patch(`/api/users/${id}/status`, { isActive }),
+    updateUser: (id, body) => patch(`/api/users/${id}`, body),
     deleteUser: (id) => del(`/api/users/${id}`),
 
     /* ---------- 元信息 ---------- */
