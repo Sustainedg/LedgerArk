@@ -3872,7 +3872,12 @@ html.boot-auth #boot{
 .chip{cursor:pointer}
 .chip:hover{border-color:var(--accent);color:var(--accent-strong)}
 .fs-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-@media(max-width:760px){.fs-grid{grid-template-columns:1fr}}
+@media(max-width:680px){.fs-grid{grid-template-columns:1fr}}
+/* 工具栏 / 说明文字 */
+.fs-tabs{margin-bottom:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fs-periods{margin-left:12px;display:inline-flex;gap:8px;flex-wrap:wrap}
+.fs-toolbar-right{margin-left:auto;display:flex;gap:10px;align-items:center}
+.fs-desc{margin-bottom:14px;max-width:680px;line-height:1.65}
 .fs-sec-h .meta{font-weight:600;color:var(--text-1)}
 .fs-sec-h .amt{font-weight:600}
 .fs-subtotal{border-top:1px solid var(--border)!important;font-weight:600}
@@ -3882,6 +3887,21 @@ html.boot-auth #boot{
 .fs-grand .meta{font-weight:700}
 .fs-grand .amt{font-weight:700;font-size:13.5px}
 .fs-section .amt.neg{color:var(--amt-exp)}
+/* 科目分组展开 / 折叠：默认折叠，点击标题展开看子账户明细 */
+.fs-toggle{cursor:pointer;user-select:none}
+.fs-toggle .fs-caret{display:inline-block;width:1.1em;margin-right:2px;color:var(--text-3);transition:transform .15s ease;transform-origin:center}
+.fs-section[data-collapsed="1"] .fs-rows{display:none}
+.fs-rows > .row2:first-child{border-top:1px solid var(--border)}
+.fs-section:not([data-collapsed="1"]) .fs-caret{transform:rotate(90deg)}
+.fs-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* 移动端：工具栏自然换行、隐藏冗余准则文字、精简说明、收紧卡片 */
+@media(max-width:680px){
+  .fs-toolbar-right{margin-left:0}
+  .fs-std{display:none}
+  .fs-desc-detail{display:none}
+  .fs-desc{line-height:1.5}
+  .fs-grid .card{padding:14px}
+}
 .fs-standard-select{padding:3px 8px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);color:var(--text-1);font-size:11.5px;font-weight:500;cursor:pointer;outline:none}
 .fs-standard-select:hover{border-color:var(--accent)}
 .fs-standard-select:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}

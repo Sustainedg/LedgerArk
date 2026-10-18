@@ -65,9 +65,11 @@ function moduleHTML(m) {
       <div class="db-opt-t"><strong>${escapeHtml(m.label)}</strong>${badge}${pending}</div>
       <div class="muted small">${escapeHtml(m.summary)}</div>
       <div class="muted small">${
-        m.running
-          ? `关闭后：${escapeHtml(m.impact)}`
-          : '当前已关闭。<b>启用后</b>菜单入口与设置入口会立刻回来，数据一直都在。'}</div>
+        m.locked
+          ? escapeHtml(m.impact)
+          : m.running
+            ? `关闭后：${escapeHtml(m.impact)}`
+            : '当前已关闭。<b>启用后</b>菜单入口与设置入口会立刻回来，数据一直都在。'}</div>
       ${m.envLocked ? `<div class="muted small">${escapeHtml(m.lockHint)}</div>` : ''}
     </div>
     <div class="db-opt-act">

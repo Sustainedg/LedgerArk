@@ -47,14 +47,35 @@ function sectionRows(section) {
 function sectionBlock(section) {
   if (!section || !section.rows || !section.rows.length) return '';
   return `
-    <div class="fs-section">
-      <div class="row2 fs-sec-h">
-        <div class="meta">${escapeHtml(section.label)}</div>
+    <div class="fs-section" data-collapsed="1">
+      <div class="row2 fs-sec-h fs-toggle" role="button" tabindex="0" aria-expanded="false">
+        <div class="meta"><span class="fs-caret">▸</span>${escapeHtml(section.label)}</div>
         <div class="amt">${fmtBase(section.total)}</div>
       </div>
-      ${sectionRows(section)}
+      <div class="fs-rows">${sectionRows(section)}</div>
     </div>
   `;
+}
+
+/* ---- 科目分组展开 / 折叠 ----
+ * 默认折叠（只看分组合计），点击标题展开看每个子账户。
+ * 合计 / 总计行（fs-subtotal / fs-grand）不在 fs-section 内，始终可见。
+ */
+function toggleSection(sec) {
+  const collapsed = sec.dataset.collapsed === '1';
+  sec.dataset.collapsed = collapsed ? '0' : '1';
+  const header = sec.querySelector('.fs-toggle');
+  if (header) header.setAttribute('aria-expanded', collapsed ? 'true' : 'false');
+}
+
+function syncExpandAllBtn(view) {
+  const btn = view.querySelector('[data-fs-expand-all]');
+  if (!btn) return;
+  const secs = view.querySelectorAll('.fs-section');
+  if (!secs.length) return;
+  const allOpen = [...secs].every(s => s.dataset.collapsed === '0');
+  btn.dataset.fsExpandAll = allOpen ? '0' : '1';
+  btn.textContent = allOpen ? '折叠全部' : '展开全部';
 }
 
 /* ---- 当前账本的会计准则（从 LEDGERS 读，不可切换） ---- */
@@ -78,11 +99,11 @@ function renderBalanceSheet() {
   const stdDesc = bs.standardLabel || currentStandardLabel();
 
   return `
-    <div class="muted small" style="margin-bottom:14px;max-width:680px">
-      <b>资产负债表</b>是某一时点的财务快照：你手上的资产 = 你欠的负债 + 你真正拥有的权益。
+    <div class="fs-desc muted small">
+      <b>资产负债表</b><span class="fs-desc-detail">是某一时点的财务快照：你手上的资产 = 你欠的负债 + 你真正拥有的权益。
       资产按<b>市值</b>计价（金融投资用当前行情），备抵科目（累计折旧 / 摊销）显示为减项，
-      持仓浮动盈亏以「未实现损益」单列在权益侧，使两边配平。
-      <br>会计准则：<b>${escapeHtml(stdDesc)}</b>（创建账本时选定，不可变更）
+      持仓浮动盈亏以「未实现损益」单列在权益侧，使两边配平。</span>
+      <br>会计准则：<b>${escapeHtml(stdDesc)}</b><span class="fs-desc-detail">（创建账本时选定，不可变更）</span>
       ${bs.balanced ? '' : '<br><b class="tone-exp">⚠️ 两边未配平</b>，差额 ' + fmtBase(bs.diff) + '，请检查分录。'}
     </div>
 
@@ -141,7 +162,7 @@ function renderIncomeStatement() {
   const stdDesc = is.standardLabel || currentStandardLabel();
 
   return `
-    <div class="muted small" style="margin-bottom:14px;max-width:680px">
+    <div class="fs-desc muted small">
       <b>利润表</b>是一段时间的经营成果：收入 − 支出 = 净利润。
       ${range.from ? `区间：${fmtDate(range.from)} ~ ${range.to ? fmtDate(range.to) : '至今'}` : '从建账起累计'}
       · 准则：<b>${escapeHtml(stdDesc)}</b>
@@ -153,27 +174,35 @@ function renderIncomeStatement() {
         <span class="muted small">${PERIOD_LABELS[FS_FILTER.period] || ''}</span>
       </div>
       <div class="list-card">
-        <div class="row2 fs-sec-h">
-          <div class="meta">${escapeHtml(inc.label || '收入')}</div>
-          <div class="amt tone-inc">${fmtBase(inc.total)}</div>
-        </div>
-        ${(inc.rows || []).map(r => `
-          <div class="row2" style="padding-left:20px">
-            <div class="meta">${r.icon ? r.icon + ' ' : ''}${escapeHtml(r.name)}</div>
-            <div class="amt">${fmtBase(r.amount)}</div>
+        <div class="fs-section" data-collapsed="1">
+          <div class="row2 fs-sec-h fs-toggle" role="button" tabindex="0" aria-expanded="false">
+            <div class="meta"><span class="fs-caret">▸</span>${escapeHtml(inc.label || '收入')}</div>
+            <div class="amt tone-inc">${fmtBase(inc.total)}</div>
           </div>
-        `).join('')}
+          <div class="fs-rows">
+            ${(inc.rows || []).map(r => `
+              <div class="row2" style="padding-left:20px">
+                <div class="meta">${r.icon ? r.icon + ' ' : ''}${escapeHtml(r.name)}</div>
+                <div class="amt">${fmtBase(r.amount)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
 
-        <div class="row2 fs-sec-h" style="margin-top:8px">
-          <div class="meta">${escapeHtml(exp.label || '支出')}</div>
-          <div class="amt tone-exp">${fmtBase(exp.total)}</div>
-        </div>
-        ${(exp.rows || []).map(r => `
-          <div class="row2" style="padding-left:20px">
-            <div class="meta">${r.icon ? r.icon + ' ' : ''}${escapeHtml(r.name)}</div>
-            <div class="amt">${fmtBase(r.amount)}</div>
+        <div class="fs-section" data-collapsed="1" style="margin-top:8px">
+          <div class="row2 fs-sec-h fs-toggle" role="button" tabindex="0" aria-expanded="false">
+            <div class="meta"><span class="fs-caret">▸</span>${escapeHtml(exp.label || '支出')}</div>
+            <div class="amt tone-exp">${fmtBase(exp.total)}</div>
           </div>
-        `).join('')}
+          <div class="fs-rows">
+            ${(exp.rows || []).map(r => `
+              <div class="row2" style="padding-left:20px">
+                <div class="meta">${r.icon ? r.icon + ' ' : ''}${escapeHtml(r.name)}</div>
+                <div class="amt">${fmtBase(r.amount)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
 
         <div class="row2 fs-grand" style="margin-top:8px">
           <div class="meta">${netLabel}</div>
@@ -196,11 +225,14 @@ function periodButtons() {
 /* ---- 主渲染 ---- */
 export function renderFinancialStatements(view) {
   view.innerHTML = `
-    <div class="fs-tabs" style="margin-bottom:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="fs-tabs">
       <button class="chip ${tab === 'balance' ? 'on' : ''}" data-tab="balance">资产负债表</button>
       <button class="chip ${tab === 'income' ? 'on' : ''}" data-tab="income">利润表</button>
-      ${tab === 'income' ? `<span style="margin-left:12px">${periodButtons()}</span>` : ''}
-      <span style="margin-left:auto" class="muted small">准则：${escapeHtml(currentStandardLabel())}</span>
+      ${tab === 'income' ? `<span class="fs-periods">${periodButtons()}</span>` : ''}
+      <span class="fs-toolbar-right">
+        <button class="chip" data-fs-expand-all="1">展开全部</button>
+        <span class="muted small fs-std">准则：${escapeHtml(currentStandardLabel())}</span>
+      </span>
     </div>
     ${tab === 'balance' ? renderBalanceSheet() : renderIncomeStatement()}
   `;
@@ -221,6 +253,34 @@ export function renderFinancialStatements(view) {
       const { setFS_INCOME_STATEMENT } = await import('../core/store.js');
       setFS_INCOME_STATEMENT(await API.incomeStatement(FS_FILTER));
       renderFinancialStatements(view);
+    });
+  });
+
+  // 科目分组展开 / 折叠（点击标题或键盘 Enter / Space）
+  view.querySelectorAll('.fs-toggle').forEach(h => {
+    h.addEventListener('click', () => {
+      toggleSection(h.closest('.fs-section'));
+      syncExpandAllBtn(view);
+    });
+    h.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        h.click();
+      }
+    });
+  });
+
+  // 展开全部 / 折叠全部
+  view.querySelectorAll('[data-fs-expand-all]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const wantExpand = btn.dataset.fsExpandAll === '1';
+      view.querySelectorAll('.fs-section').forEach(sec => {
+        sec.dataset.collapsed = wantExpand ? '0' : '1';
+        const header = sec.querySelector('.fs-toggle');
+        if (header) header.setAttribute('aria-expanded', wantExpand ? 'true' : 'false');
+      });
+      btn.dataset.fsExpandAll = wantExpand ? '0' : '1';
+      btn.textContent = wantExpand ? '折叠全部' : '展开全部';
     });
   });
 }
