@@ -15,6 +15,7 @@ import { openInstPayForm, openInstSettleForm } from '../forms/inst-pay.js';
 import { openRecForm } from '../forms/recurring.js';
 import { openInstDetail } from '../views/installments.js';
 import { openDeprDetail } from '../views/depreciations.js';
+import { openRecDetail } from '../views/recurring.js';
 
 export function buildPlanActions({ act, id, guard }) {
   return {
@@ -71,14 +72,15 @@ export function buildPlanActions({ act, id, guard }) {
         await API.executeRecurring(id);
         await reload();
         toast('已执行一期', 'success');
+        openRecDetail(id);
       });
     },
     'rec-skip': async () => {
       if (!confirm('确定跳过本期？下次执行日期将顺延。')) return;
-      return guard(async () => { await API.skipRecurring(id); await reload(); toast('已跳过本期', 'success'); });
+      return guard(async () => { await API.skipRecurring(id); await reload(); toast('已跳过本期', 'success'); openRecDetail(id); });
     },
     'rec-toggle': async () => {
-      return guard(async () => { await API.toggleRecurring(id); await reload(); toast('已更新', 'success'); });
+      return guard(async () => { await API.toggleRecurring(id); await reload(); toast('已更新', 'success'); openRecDetail(id); });
     },
   };
 }

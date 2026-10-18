@@ -43,6 +43,7 @@ import { buildWardrobeActions } from './actions/wardrobe.js';
 import { handleDriveAction } from './views/clouddrive.js';
 import { openInstDetail } from './views/installments.js';
 import { openDeprDetail } from './views/depreciations.js';
+import { openRecDetail } from './views/recurring.js';
 
 /**
  * 合并各域的动作表。
@@ -133,6 +134,15 @@ document.addEventListener('click', async e => {
     if (!plain) return;
     e.preventDefault();
     openDeprDetail(deprRow.dataset.deprOpen);
+    return;
+  }
+
+  // 定期交易列表行可点开详情弹窗（同分期 / 折旧模式）。
+  const recRow = e.target.closest('[data-rec-open]');
+  if (recRow && !e.target.closest('[data-act]')) {
+    if (!plain) return;
+    e.preventDefault();
+    openRecDetail(recRow.dataset.recOpen);
     return;
   }
 

@@ -1402,6 +1402,119 @@
     .depr-sched-acts .btn.sm{padding:4px 10px;font-size:11.5px}
   }
 
+  /* ---------- 定期交易列表（紧凑单行 + 点击进详情弹窗）----------
+     与分期 / 折旧列表（.inst-* / .depr-*）同一套布局与交互：页头只放
+     「新增计划」按钮（右对齐单行，窄屏不被挤成多行）；列表每行只放核心摘要，
+     完整 schedule 在弹窗里看。原 grid-2 卡片网格把 schedule 直接铺在卡内，
+     移动端每张卡占满整屏，信息密度过高。 */
+  .rec-head{display:flex;justify-content:flex-end;margin-bottom:14px}
+  .rec-head .btn{white-space:nowrap}
+  .rec-list{display:flex;flex-direction:column;gap:8px}
+  .rec-row{
+    display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:14px;
+    padding:12px 14px;border:1px solid var(--border);border-radius:12px;
+    background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    box-shadow:var(--shadow-sm);transition:var(--t1);cursor:pointer;
+  }
+  .rec-row:hover{border-color:var(--border-strong);box-shadow:var(--shadow);transform:translateY(-1px)}
+  .rec-row:active{transform:translateY(0)}
+  /* 状态点：进行中用强调色脉冲，已暂停用警告色，已完成用绿色实心 */
+  .rec-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--muted)}
+  .rec-dot.active{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .rec-dot.paused{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft,transparent)}
+  .rec-dot.done{background:var(--inc)}
+  .rec-main{min-width:0}
+  .rec-name{font-weight:700;font-size:14.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rec-sub{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rec-nums{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .rec-total{font-weight:700;font-size:15px}
+  .rec-next{font-size:13px;font-weight:600}
+  .rec-progress{width:80px;flex:0 0 auto}
+  .rec-tools{display:flex;gap:4px;flex:0 0 auto;opacity:0;transition:var(--t1)}
+  .rec-row:hover .rec-tools,.rec-tools:focus-within{opacity:1}
+  @media (hover:none){.rec-tools{opacity:1}}
+  .rec-tools .iconbtn{width:26px;height:26px;border-color:transparent;background:transparent}
+  .rec-tools .iconbtn:hover{background:var(--panel-3);border-color:var(--border)}
+  .rec-tools .iconbtn svg{width:13px;height:13px}
+  /* 窄屏：两行布局 —— 上行状态点+名称+操作图标，下行数字+进度条 */
+  @media (max-width:780px){
+    .rec-row{
+      grid-template-columns:auto 1fr auto;
+      grid-template-areas:
+        "dot main tools"
+        "nums nums nums";
+      gap:6px 10px;
+    }
+    .rec-dot{grid-area:dot}
+    .rec-main{grid-area:main}
+    .rec-tools{grid-area:tools;order:unset}
+    .rec-nums{
+      grid-area:nums;order:unset;gap:10px;
+      justify-content:space-between;align-items:center;
+      padding-top:4px;border-top:1px solid var(--border);
+      flex-wrap:wrap;
+    }
+    .rec-progress{display:none}
+  }
+
+  /* ---------- 定期交易详情弹窗 ----------
+     弹窗内的信息分四层：元信息行 / 三栏统计 / 进度 / 排期预览列表。
+     桌面端紧凑布局；移动端在下方 @media 里逐层重排（同分期 / 折旧详情弹窗）。 */
+  .rec-detail-meta{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-bottom:10px;flex-wrap:wrap;
+  }
+  .rec-detail-meta .muted.small{min-width:0;flex:1 1 auto}
+  .rec-progress-info{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-top:6px;margin-bottom:14px;flex-wrap:wrap;
+  }
+  .rec-detail-actions{gap:6px;margin-top:14px;flex-wrap:wrap}
+
+  /* ---------- 定期交易排期预览行 ----------
+     每期只有一个金额（无本金/利息拆分），与折旧计提行同构：
+     桌面端单行 4 列：序号(左对齐) | 金额 | 执行日 | 状态。
+     不放逐期「执行」按钮 —— 定期执行接口只认「下一期」，逐期按钮会让人
+     以为能挑期执行，实际点了第 3 期却执行第 1 期。执行入口在底部操作栏。 */
+  .rec-schedule{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  .rec-sched-row{
+    display:grid;grid-template-columns:32px auto 1fr auto;
+    align-items:center;gap:10px;
+    padding:10px 12px;border:1px solid var(--border);border-radius:10px;
+    background:var(--panel-2);transition:var(--t1);
+  }
+  .rec-sched-row:hover{border-color:var(--border-strong)}
+  .rec-sched-idx{font-weight:700;color:var(--muted);text-align:left;font-family:var(--font-num)}
+  .rec-sched-amt{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .rec-sched-due{font-size:12px;color:var(--muted);white-space:nowrap}
+  .rec-sched-side{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:flex-end}
+  .rec-sched-stat{display:flex;justify-content:center}
+
+  /* ---- 定期交易详情弹窗：移动端优化（同分期 / 折旧详情弹窗）---- */
+  @media (max-width:680px){
+    .rec-detail-meta{flex-direction:column;align-items:flex-start;gap:4px}
+    .rec-detail-meta .badge{align-self:flex-start}
+    .rec-stats{grid-template-columns:repeat(3,1fr) !important;gap:8px}
+    .rec-stats > div > div:last-child{font-size:15px !important}
+    .rec-progress-info{gap:6px 12px}
+    .rec-detail-actions{gap:8px}
+    .rec-detail-actions .btn{flex:1 1 auto;justify-content:center}
+    /* 排期预览行：两行布局
+       上行：序号 | 金额(紧贴序号) | 状态(同行右对齐)
+       下行：执行日（左对齐） */
+    .rec-sched-row{
+      grid-template-columns:auto auto 1fr;
+      grid-template-areas:
+        "idx amt side"
+        "due due due";
+      gap:6px 10px;
+    }
+    .rec-sched-idx{grid-area:idx}
+    .rec-sched-amt{grid-area:amt}
+    .rec-sched-due{grid-area:due;font-size:11.5px}
+    .rec-sched-side{grid-area:side}
+  }
+
   .scroll-x{overflow-x:auto;display:flex;gap:8px;padding-bottom:4px}
   .scroll-x::-webkit-scrollbar{height:6px}
 
