@@ -89,12 +89,16 @@ export function voucherHTML(e) {
   return `
     <article class="voucher collapsed${e.balanced ? '' : ' unbalanced'}" data-voucher-id="${escapeHtml(e.id)}">
       <div class="voucher-h" data-toggle="voucher">
-        <span class="voucher-toggle">▶</span>
-        <span class="voucher-no">${escapeHtml(e.voucherNo || '—')}</span>
-        <span class="badge${e.sourceType === 'closing' ? ' accent' : ''}">${entrySourceLabel(e)}</span>
-        <span class="muted small">共 ${(e.lines || []).length} 行</span>
-        <span class="voucher-date">${e.isOpening ? '期初' : escapeHtml(e.date)}</span>
-        <span class="voucher-bal">${e.balanced ? '<span class="fx-pnl gain">平衡</span>' : '<span class="fx-pnl loss">未配平</span>'}</span>
+        <div class="voucher-h-main">
+          <span class="voucher-toggle">▶</span>
+          <span class="voucher-no">${escapeHtml(e.voucherNo || '—')}</span>
+          <span class="badge${e.sourceType === 'closing' ? ' accent' : ''}">${entrySourceLabel(e)}</span>
+          <span class="voucher-bal">${e.balanced ? '<span class="fx-pnl gain">平衡</span>' : '<span class="fx-pnl loss">未配平</span>'}</span>
+        </div>
+        <div class="voucher-h-meta">
+          <span class="muted small voucher-count">共 ${(e.lines || []).length} 行</span>
+          <span class="voucher-date">${e.isOpening ? '期初' : escapeHtml(e.date)}</span>
+        </div>
       </div>
       <div class="voucher-desc">摘要：${escapeHtml(e.description || '(无摘要)')}</div>
       <div class="voucher-t-wrap">
@@ -106,8 +110,8 @@ export function voucherHTML(e) {
           <tfoot>
             <tr>
               <td>合计</td>
-              <td class="vch-num">${fmtBase(e.debit)}</td>
-              <td class="vch-num">${fmtBase(e.credit)}</td>
+              <td class="vch-num dr">${fmtBase(e.debit)}</td>
+              <td class="vch-num cr">${fmtBase(e.credit)}</td>
             </tr>
           </tfoot>
         </table>
@@ -213,7 +217,7 @@ function bindPaginationEvents() {
 
 export function renderJournal(view) {
   view.innerHTML = `
-    <div class="between" style="margin-bottom:14px">
+    <div class="between jr-top" style="margin-bottom:14px">
       <div class="muted small" style="max-width:620px">
         每笔业务生成一张复式凭证，借贷必须相等。月末结账会额外追加一张
         <b>「结转损益」</b>凭证，把当期损益结平到「结转损益」科目。
@@ -229,7 +233,7 @@ export function renderJournal(view) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card jr-card">
       <div class="card-h">
         <h3>凭证明细</h3>
         <span class="muted small" id="jr-range">${journalCountHTML(JRPAGE)}</span>

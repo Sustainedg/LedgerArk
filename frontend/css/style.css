@@ -1698,13 +1698,17 @@
     padding:10px 14px;border-bottom:1px dashed var(--border);
     background:var(--panel-2);
   }
+  /* 抬头分主/副两组：主组（序号/来源/平衡）靠左，副组（行数/日期）靠右。
+     桌面端一行排开；移动端在下方 @media 里让两组各占一行。 */
+  .voucher-h-main{display:flex;align-items:center;gap:9px;min-width:0}
+  .voucher-h-meta{display:flex;align-items:center;gap:9px;margin-left:auto}
   .voucher-no{
     font-family:var(--font-num);font-size:12px;font-weight:700;letter-spacing:.3px;
     color:var(--accent-strong);background:var(--accent-soft);
     padding:3px 9px;border-radius:8px;white-space:nowrap;
   }
   .voucher-date{
-    margin-left:auto;font-family:var(--font-num);font-size:12px;
+    font-family:var(--font-num);font-size:12px;
     color:var(--muted);white-space:nowrap;
   }
   .voucher-desc{padding:9px 14px 0;font-size:13px;color:var(--text-2)}
@@ -1790,6 +1794,57 @@
   .jr-page-nav:hover:not(.disabled){border-color:var(--accent)}
   .jr-page-nav.disabled{opacity:.4;cursor:default}
   .jr-page-size-select{padding:4px 8px;font-size:12px}
+
+  /* ---- 凭证明细：移动端优化 ----
+     病根：① 顶部 .between 把长说明与期间分段控件挤一行，375px 屏说明被压成
+     窄列、控件溢出；② 筛选栏四控件 flex-wrap 后排版散乱；③ 凭证抬头靠
+     margin-left:auto 撑开，折行时出现大空隙；④ 分录表三列（科目 | 借方 140px |
+     贷方 140px）固定 280px，科目列只剩 ~60px 被截断，整表要横向滚动才能看全
+     两栏；⑤ 分页 7 个页码 + 上下页 + 计数 + 每页条数挤一行。
+     方案：顶部纵向堆叠；筛选栏控件全宽堆叠；抬头主/副两组各占一行；分录表
+     改为每行 block（科目独占一行，金额标借/贷跟在下方，空栏隐藏）；分页允许
+     换行、页码按钮缩小。 */
+  @media (max-width:680px){
+    /* 顶部：说明在上，期间控件在下，不再左右挤压 */
+    .jr-top{flex-direction:column;align-items:stretch;gap:10px}
+    .jr-top .muted.small{max-width:none}
+    .jr-top .row{flex-wrap:wrap}
+    .jr-card .card-h{flex-wrap:wrap}
+
+    /* 筛选栏：搜索框 + 两个下拉 + 重置 全宽堆叠，不再横排挤一行 */
+    .jr-filter-bar{flex-direction:column;align-items:stretch;gap:6px}
+    .jr-search-input{max-width:none;min-width:0}
+    .jr-select{width:100%}
+    .jr-reset-btn{align-self:flex-start}
+
+    /* 凭证抬头：主组（号/来源/平衡）独占一行，副组（行数/日期）第二行 */
+    .voucher-h{gap:6px 8px}
+    .voucher-h-main{flex:1 1 100%}
+    .voucher-h-meta{margin-left:0}
+    .voucher-date{margin-left:auto}
+
+    /* 分录表：三列横排 → 每行两段。
+       每行只落借或贷一边，空栏用 :empty 隐藏，非空栏用 ::before 标方向，
+       这样 375px 屏上科目名完整可读，不用横向滚动。 */
+    .voucher-t thead{display:none}
+    .voucher-t,.voucher-t tbody,.voucher-t tr,.voucher-t td{display:block}
+    .voucher-t tr{padding:7px 0;border-bottom:1px solid var(--border)}
+    .voucher-t tbody tr:last-child{border-bottom:0}
+    .voucher-t td{border:0;border-left:0;padding:1px 0;text-align:right}
+    .voucher-t td:first-child{text-align:left}
+    .voucher-t .vch-num{width:auto}
+    .voucher-t .vch-num:empty{display:none}
+    .voucher-t .vch-num.dr::before{content:'借 ';color:var(--muted);font-weight:400}
+    .voucher-t .vch-num.cr::before{content:'贷 ';color:var(--muted);font-weight:400}
+    /* 合计行：合计列 + 借贷两数一行排开 */
+    .voucher-t tfoot tr{display:flex;align-items:baseline;gap:10px;padding-top:7px}
+    .voucher-t tfoot td:first-child{flex:1;text-align:left}
+    .voucher-t tfoot .vch-num{display:inline}
+
+    /* 分页：允许换行，页码按钮缩小 */
+    .jr-pagination{gap:4px}
+    .jr-page-btn{min-width:28px;padding:3px 6px}
+  }
 
 /* ---------- 设置·分类与标签：收入/支出 树形管理 ---------- */
 .cat-tree{
