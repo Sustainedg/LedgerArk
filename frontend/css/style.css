@@ -1798,6 +1798,23 @@ html.boot-auth #boot{
 .auth-field input::placeholder{color:var(--muted);opacity:.75}
 .auth-field input:focus{border-color:var(--accent);background:var(--panel);box-shadow:0 0 0 3px var(--accent-soft)}
 
+/* 密码输入框右侧「显示 / 隐藏」图标：按钮绝对定位贴右边，输入框留出 padding 不被压住。
+   .shown 由 wirePasswordToggle() 切换，驱动 CSS 显隐对应眼睛 svg。 */
+.auth-input-wrap{position:relative}
+.auth-field .auth-input-wrap input{padding-right:42px}
+.auth-pw-toggle{
+  position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  width:30px;height:30px;border:0;border-radius:8px;background:transparent;
+  color:var(--muted);cursor:pointer;display:grid;place-items:center;
+  transition:var(--t1);
+}
+.auth-pw-toggle:hover{color:var(--text-2);background:var(--panel-3)}
+.auth-pw-toggle:active{color:var(--accent-strong)}
+.auth-pw-toggle svg{width:18px;height:18px}
+.auth-pw-toggle .ico-eye-off{display:none}
+.auth-pw-toggle.shown .ico-eye{display:none}
+.auth-pw-toggle.shown .ico-eye-off{display:block}
+
 .auth-submit{
   width:100%;margin-top:4px;padding:12px 0;border:0;border-radius:11px;
   background:var(--accent-grad);color:#fff;font-size:15px;font-weight:700;letter-spacing:.3px;

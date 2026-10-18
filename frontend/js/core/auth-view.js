@@ -55,6 +55,31 @@ function wireAuthThemeToggle(app) {
   });
 }
 
+/* 密码输入框右侧的「显示 / 隐藏」小图标。
+ *
+ *  与明暗切换同一套内联 SVG 语言：默认显眼睛（密码被遮蔽），点一下变划线眼睛
+ *  （密码明文可见）。按钮 type=button 不会触发表单提交，tab 顺序仍在输入框之后。
+ *  状态用 .shown 类驱动 CSS 显隐对应 svg，aria-label / title 同步给屏幕阅读器。 */
+const AUTH_PW_TOGGLE = `<button type="button" class="auth-pw-toggle" aria-label="显示密码" title="显示密码">
+  <svg class="ico-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+  <svg class="ico-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+</button>`;
+
+function wirePasswordToggle(scope) {
+  scope.querySelectorAll('.auth-pw-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const wrap = btn.closest('.auth-input-wrap');
+      const input = wrap && wrap.querySelector('input');
+      if (!input) return;
+      const shown = input.type === 'text';
+      input.type = shown ? 'password' : 'text';
+      btn.classList.toggle('shown', !shown);
+      btn.setAttribute('aria-label', shown ? '显示密码' : '隐藏密码');
+      btn.title = shown ? '显示密码' : '隐藏密码';
+    });
+  });
+}
+
 /** 把一段 HTML 铺成 #app 的内容，并宣告启动结束。
  *
  *  ⚠️ 顺序不能反（先铺内容、再摘标记）：反过来的话，`boot-auth` 已经摘了、
@@ -536,8 +561,11 @@ function render() {
           </label>
           <label class="auth-field">
             <span>密码</span>
-            <input type="password" id="auth-password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" required
-                   minlength="6" maxlength="128" placeholder="至少 6 位">
+            <div class="auth-input-wrap">
+              <input type="password" id="auth-password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" required
+                     minlength="6" maxlength="128" placeholder="至少 6 位">
+              ${AUTH_PW_TOGGLE}
+            </div>
           </label>
           ${!isLogin ? `
           <label class="auth-field">
@@ -557,6 +585,9 @@ function render() {
       render();
     });
   });
+
+  /* 密码显示 / 隐藏 */
+  wirePasswordToggle(app);
 
   /* 表单提交 */
   const form = app.querySelector('#auth-form');
