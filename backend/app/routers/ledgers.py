@@ -41,6 +41,8 @@ def _ledger_dict(ledger: Ledger, role: str | None = None) -> dict:
         "isActive": ledger.is_active,
         "createdAt": ledger.created_at.isoformat() if ledger.created_at else None,
         "role": role,
+        # 会计准则：创建时选定，不可变更。老库 ADD COLUMN 后有 server_default 兜底。
+        "accountingStandard": getattr(ledger, "accounting_standard", None) or "general",
     }
 
 
@@ -172,6 +174,8 @@ def create_ledger(
         base_currency=payload.base_currency,
         description=payload.description,
         icon=payload.icon,
+        # 会计准则在创建时选定，不可变更。个人账本恒为 general。
+        accounting_standard=payload.accounting_standard if payload.kind != "personal" else "general",
     )
     session.add(ledger)
     session.flush()
@@ -187,12 +191,19 @@ def create_ledger(
     from ..repositories.repos import Repositories
     from ..services.seed import seed_reference_data
     from ..services.journaling import rebuild_journal
+    from ..services.module_states import default_overrides_for_new_ledger
     from ..modules.personal.services.seed import seed_personal_reference_data
 
     repos = Repositories(session, user_id=current_user.id, ledger_id=ledger.id)
     seed_reference_data(repos)
     seed_personal_reference_data(repos)
     rebuild_journal(repos)
+    # 新账本默认所有非系统模块 OFF，保持纯净状态。
+    # 用户按需在设置页启用。
+    setting = repos.settings.get_singleton()
+    repos.settings.update(setting, {
+        "module_overrides": default_overrides_for_new_ledger(),
+    })
     session.flush()
 
     return {"ledger": _ledger_dict(ledger, "owner")}

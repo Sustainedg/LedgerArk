@@ -127,6 +127,9 @@ def settings_out(row: Setting) -> dict:
         # 老库 ADD COLUMN 后这一列是 NULL，兜底成默认（绿收入 / 红支出）。
         # 与 gainColor 一样**只下发、不在前端派生**：两套颜色各自读各自的字段。
         "incomeExpenseColor": row.income_expense_color or "green",
+        # 会计准则（财务报表模块）。老库 ADD COLUMN 后有 server_default 兜底，
+        # 但保险起见再兜一次。
+        "accountingStandard": row.accounting_standard or "general",
         # 左侧菜单自定义顺序。**None 与 [] 都原样下发**：None = 从未排过（前端按声明顺序），
         # [] = 用户显式清过（同样落回默认顺序）—— 两者前端行为一致，但别在后端把 None 改成 []，
         # 那会抹掉「从来没排过」这个事实，以后想区分「默认 vs 用户排过」就没有依据了。

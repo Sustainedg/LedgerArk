@@ -3658,4 +3658,25 @@ html.boot-auth #boot{
   }
 }
 
+/* ============================================================
+ * 财务报表（financial_statements 模块）
+ * ============================================================ */
+.chip.on{border-color:var(--accent);color:var(--accent-strong);background:var(--accent-soft);font-weight:600}
+.chip{cursor:pointer}
+.chip:hover{border-color:var(--accent);color:var(--accent-strong)}
+.fs-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:760px){.fs-grid{grid-template-columns:1fr}}
+.fs-sec-h .meta{font-weight:600;color:var(--text-1)}
+.fs-sec-h .amt{font-weight:600}
+.fs-subtotal{border-top:1px solid var(--border)!important;font-weight:600}
+.fs-subtotal .meta{font-weight:600}
+.fs-subtotal .amt{font-weight:600}
+.fs-grand{border-top:2px solid var(--text-3)!important;font-weight:700;font-size:13px}
+.fs-grand .meta{font-weight:700}
+.fs-grand .amt{font-weight:700;font-size:13.5px}
+.fs-section .amt.neg{color:var(--amt-exp)}
+.fs-standard-select{padding:3px 8px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);color:var(--text-1);font-size:11.5px;font-weight:500;cursor:pointer;outline:none}
+.fs-standard-select:hover{border-color:var(--accent)}
+.fs-standard-select:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+
 

@@ -344,3 +344,155 @@ def _has_real_ledger(repos: Repositories) -> bool:
     if repos.transactions.list():
         return True
     return any(is_funding_account(a) for a in repos.accounts.list())
+
+
+# ==================================================================
+# 企业级账本演示数据
+# ==================================================================
+#: 企业演示账本的账户（小企业会计准则口径）
+ENTERPRISE_ACCOUNTS: list[dict] = [
+    # ---- 资产 → 流动资产 ----
+    {"id": "ast_current", "name": "流动资产", "parentId": "root_asset", "type": "other",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "🏦",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_cash", "name": "库存现金", "parentId": "ast_current", "type": "cash", "currency": "CNY", "groupId": "g_daily",
+     "initialBalance": "5000", "icon": "💵", "note": "备用金", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_bank_icbc", "name": "工行基本户", "parentId": "ast_current", "type": "debit", "currency": "CNY", "groupId": "g_savings",
+     "initialBalance": "320000", "icon": "🏦", "note": "基本存款账户", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_bank_cmb", "name": "招行一般户", "parentId": "ast_current", "type": "debit", "currency": "CNY", "groupId": "g_savings",
+     "initialBalance": "185000", "icon": "🏦", "note": "一般存款账户", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_ar", "name": "应收账款", "parentId": "ast_current", "type": "other", "currency": "CNY", "groupId": "g_savings",
+     "initialBalance": "68000", "icon": "📋", "note": "客户应收款", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_inventory", "name": "库存商品", "parentId": "ast_current", "type": "prepaid", "currency": "CNY", "groupId": "g_savings",
+     "initialBalance": "120000", "icon": "📦", "note": "存货", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    # ---- 资产 → 非流动资产 ----
+    {"id": "ast_fixed", "name": "固定资产", "parentId": "root_asset", "type": "fixed",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "🖥",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_equipment", "name": "办公设备", "parentId": "ast_fixed", "type": "fixed", "currency": "CNY",
+     "initialBalance": "80000", "icon": "🖥", "note": "电脑 / 打印机等", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_fixed_contra", "name": "累计折旧", "parentId": "ast_fixed", "type": "fixed",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📉",
+     "note": "备抵科目", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31,
+     "metaData": {"contra": True}},
+    {"id": "ast_intangible", "name": "无形资产", "parentId": "root_asset", "type": "intangible",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "💡",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_software", "name": "软件资产", "parentId": "ast_intangible", "type": "intangible", "currency": "CNY",
+     "initialBalance": "30000", "icon": "💡", "note": "财务软件", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "a_intangible_contra", "name": "累计摊销", "parentId": "ast_intangible", "type": "intangible",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📉",
+     "note": "备抵科目", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31,
+     "metaData": {"contra": True}},
+    {"id": "ast_prepaid", "name": "预付费用", "parentId": "root_asset", "type": "prepaid",
+     "nature": "asset", "currency": "CNY", "initialBalance": "0", "icon": "📋",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    # ---- 负债 ----
+    {"id": "lia_card", "name": "流动负债", "parentId": "root_liability", "type": "other",
+     "nature": "liability", "currency": "CNY", "initialBalance": "0", "icon": "💳",
+     "note": "", "archived": False, "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_ap", "name": "应付账款", "parentId": "lia_card", "type": "other", "currency": "CNY", "groupId": "g_credit",
+     "initialBalance": "45000", "icon": "📋", "note": "供应商应付款", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_tax", "name": "应交税费", "parentId": "lia_card", "type": "other", "currency": "CNY", "groupId": "g_credit",
+     "initialBalance": "12000", "icon": "🧾", "note": "增值税 / 所得税", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_salary_payable", "name": "应付职工薪酬", "parentId": "lia_card", "type": "other", "currency": "CNY", "groupId": "g_credit",
+     "initialBalance": "28000", "icon": "👥", "note": "本月工资待发", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+    {"id": "e_loan", "name": "短期借款", "parentId": "lia_card", "type": "loan", "currency": "CNY", "groupId": "g_credit",
+     "initialBalance": "100000", "icon": "🏦", "note": "经营周转贷款", "archived": False,
+     "cycleStartDay": 1, "cycleEndDay": 31},
+]
+
+#: 企业演示流水（2026 年 10 月的经营数据）
+ENTERPRISE_TRANSACTIONS: list[dict] = [
+    # 销售收入
+    {"date": "2026-10-05", "type": "income", "accountId": "e_bank_icbc", "amount": "156000",
+     "category": "inc_salary", "note": "10 月销售收入 - 客户A"},
+    {"date": "2026-10-12", "type": "income", "accountId": "e_bank_icbc", "amount": "98000",
+     "category": "inc_invest", "note": "10 月销售收入 - 客户B"},
+    {"date": "2026-10-18", "type": "income", "accountId": "e_bank_cmb", "amount": "67000",
+     "category": "inc_salary", "note": "10 月销售收入 - 客户C"},
+    # 采购支出
+    {"date": "2026-10-03", "type": "expense", "accountId": "e_bank_icbc", "amount": "82000",
+     "category": "exp_food_lunch", "note": "原材料采购"},
+    {"date": "2026-10-08", "type": "expense", "accountId": "e_bank_icbc", "amount": "15000",
+     "category": "exp_trans", "note": "物流运输费"},
+    # 工资
+    {"date": "2026-10-15", "type": "expense", "accountId": "e_bank_icbc", "amount": "28000",
+     "category": "exp_food_lunch", "note": "10 月工资发放"},
+    # 日常费用
+    {"date": "2026-10-06", "type": "expense", "accountId": "e_bank_cmb", "amount": "3500",
+     "category": "exp_trans", "note": "办公水电费"},
+    {"date": "2026-10-10", "type": "expense", "accountId": "e_bank_cmb", "amount": "5200",
+     "category": "exp_food_lunch", "note": "办公用品采购"},
+    {"date": "2026-10-14", "type": "expense", "accountId": "e_cash", "amount": "800",
+     "category": "exp_trans", "note": "差旅报销"},
+    # 税费缴纳
+    {"date": "2026-10-20", "type": "expense", "accountId": "e_bank_icbc", "amount": "12000",
+     "category": "exp_food_lunch", "note": "缴纳增值税"},
+    # 内部转账
+    {"date": "2026-10-02", "type": "transfer", "accountId": "e_bank_icbc", "toAccountId": "e_cash",
+     "amount": "5000", "note": "提取备用金"},
+]
+
+
+def seed_demo_enterprise_ledger(repos: Repositories) -> None:
+    """写入企业级示例账本：账户 + 流水。
+
+    与 ``seed_demo_ledger``（个人版）同构，但用的是企业会计科目：
+    库存现金 / 银行存款 / 应收账款 / 存货 / 固定资产 / 应付账款 / 应交税费 等。
+    收支分类复用个人模块的 ``CATEGORY_TREE``（企业也可以用它做明细分类）。
+    """
+    scope = repos.scope_token
+    for acc in ENTERPRISE_ACCOUNTS:
+        aid = scoped_id(acc["id"], scope)
+        if not repos.accounts.exists(aid):
+            repos.accounts.create({
+                "id": aid,
+                "name": acc["name"],
+                "type": acc["type"],
+                "nature": acc.get("nature") or nature_for_type(acc["type"]),
+                "currency": acc["currency"],
+                "group_id": scoped_id(acc["groupId"], scope) if acc.get("groupId") else None,
+                "parent_id": scoped_id(acc["parentId"], scope) if acc.get("parentId") else None,
+                "initial_balance_minor": to_minor(acc["initialBalance"]),
+                "icon": acc["icon"],
+                "note": acc["note"],
+                "archived": acc["archived"],
+                "cycle_start_day": acc["cycleStartDay"],
+                "cycle_end_day": acc["cycleEndDay"],
+                "meta_data": acc.get("metaData") or {},
+            })
+    repos.session.flush()
+
+    for tx in ENTERPRISE_TRANSACTIONS:
+        currency = tx.get("currency", "CNY")
+        cur = repos.currencies.get(currency)
+        rate_micro = int(cur.rate_micro) if cur else 1_000_000
+        amount_minor = to_minor(tx["amount"])
+        base_amount_minor = base_minor(amount_minor, rate_micro)
+        repos.transactions.create({
+            "date": dt.date.fromisoformat(tx["date"]),
+            "type": tx["type"],
+            "account_id": scoped_id(tx["accountId"], scope) if tx.get("accountId") else None,
+            "to_account_id": scoped_id(tx["toAccountId"], scope) if tx.get("toAccountId") else None,
+            "amount_minor": amount_minor,
+            "to_amount_minor": 0,
+            "currency": currency,
+            "rate_micro": rate_micro,
+            "base_amount_minor": base_amount_minor,
+            "category": scoped_id(_category_id(tx.get("category", "other")), scope),
+            "party_id": None,
+            "tag_ids": [],
+            "note": tx.get("note", ""),
+        })
+    repos.session.flush()

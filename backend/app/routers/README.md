@@ -37,6 +37,7 @@
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
+| `financial_statements.py` | `router` | `/api/financial_statements` · financial_statements（**财务报表**：`GET /balance-sheet` 资产负债表 + `GET /income-statement` 利润表，共 **2 条路径 / 2 个操作**；**可关停** —— `modules.financial_statements` 为假时不注册。只读不写，余额与估值一律回 `services/balances.py` 取） |
 | `database.py` | `router` | `/api/db` · database（**设置 · 系统设置**：切换驱动 / 试连 / 清除账本数据） |
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
@@ -57,11 +58,11 @@
 
 ---
 
-## 接口总览（路径 160 条 / 操作 232 个）
+## 接口总览（路径 162 条 / 操作 234 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-15，实测 160 / 232**（158 / 230 → 160 / 232 是**操作日志（审计）**：
+> **最近复核：2026-10-17，实测 162 / 234**（160 / 232 → 162 / 234 是**财务报表模块**：
 > 新增 `routers/audit.py` 的 2 条路径 / 2 个操作 —— `GET /api/audit/logs` 与
 > `GET /api/audit/overview`，两者都是**只读**，只服务新增的「操作日志」页。
 > 这一组是全库唯一「只有读没有写」的路由：写路径（每次成功的写请求）由

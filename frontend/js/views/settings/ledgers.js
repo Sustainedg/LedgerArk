@@ -102,6 +102,14 @@ function openCreateModal(body) {
           </label>
         </div>
       </div>
+      <div class="form-group" id="led-standard-group" style="display:none">
+        <label>会计准则<span class="muted small">（创建后不可变更）</span></label>
+        <select id="led-standard" class="select">
+          <option value="general">企业会计准则</option>
+          <option value="small_business" selected>小企业会计准则</option>
+          <option value="non_profit">事业单位会计准则</option>
+        </select>
+      </div>
       <div class="form-group">
         <label>本位币</label>
         <select id="led-currency" class="select">${currencyOptions('CNY')}</select>
@@ -119,11 +127,14 @@ function openCreateModal(body) {
 
   /* 账本类型卡片切换（复用 setup-db-option 的观感） */
   const kindOptions = document.getElementById('led-kind-options');
+  const stdGroup = document.getElementById('led-standard-group');
   if (kindOptions) {
     kindOptions.querySelectorAll('input[name="led-kind"]').forEach(radio => {
       radio.addEventListener('change', () => {
         kindOptions.querySelectorAll('.setup-db-option').forEach(opt => opt.classList.remove('selected'));
         radio.closest('.setup-db-option').classList.add('selected');
+        // 企业账本才显示会计准则选择
+        if (stdGroup) stdGroup.style.display = radio.value === 'enterprise' ? '' : 'none';
       });
     });
   }
@@ -133,6 +144,7 @@ function openCreateModal(body) {
     if (!name) return toast('请输入账本名称', 'warn');
     const kindEl = document.querySelector('input[name="led-kind"]:checked');
     const kind = kindEl ? kindEl.value : 'personal';
+    const stdSel = document.getElementById('led-standard');
     try {
       await API.createLedger({
         name,
@@ -140,6 +152,7 @@ function openCreateModal(body) {
         baseCurrency: $('#led-currency').value.trim() || 'CNY',
         description: $('#led-desc').value.trim(),
         icon: '',
+        accountingStandard: kind === 'enterprise' && stdSel ? stdSel.value : 'general',
       });
       closeModal();
       await refreshLedgers();

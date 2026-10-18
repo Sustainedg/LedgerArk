@@ -362,12 +362,18 @@ def seed_user_data(session, user_id: str) -> None:
     from ..modules.personal.services.seed import (
         seed_personal_reference_data,
         seed_demo_ledger,
+        seed_demo_enterprise_ledger,
         _has_real_ledger,
     )
     from .journaling import rebuild_journal
+    from .module_states import default_overrides_for_new_ledger
     from ..db.models import Ledger, LedgerMember, User
 
-    # 1. 创建演示账本（含示例数据，帮助新用户了解功能）
+    # 演示账本的模块默认值：非系统模块也全开（演示账本要让用户看到所有功能）。
+    # 与 create_ledger API 不同 —— 那里新账本默认纯净（全关）。
+    demo_overrides = {mid: True for mid in default_overrides_for_new_ledger()}
+
+    # 1. 创建个人演示账本（含示例数据，帮助新用户了解功能）
     ledger = Ledger(
         name="演示账本",
         kind="personal",
@@ -402,6 +408,43 @@ def seed_user_data(session, user_id: str) -> None:
         seed_demo_ledger(repos)
     upgrade_accounts_to_wallets(repos)
     rebuild_journal(repos)
+    # 演示账本：所有模块开（让用户看到完整功能）
+    setting = repos.settings.get_singleton()
+    repos.settings.update(setting, {"module_overrides": demo_overrides})
+    session.flush()
+
+    # 5. 创建企业演示账本（小企业会计准则，含示例经营数据）
+    ent_ledger = Ledger(
+        name="演示企业账本",
+        kind="enterprise",
+        owner_user_id=user_id,
+        base_currency="CNY",
+        accounting_standard="small_business",
+        description="小企业会计准则演示账本：含库存商品 / 应收应付 / 固定资产等科目与经营流水。",
+    )
+    session.add(ent_ledger)
+    session.flush()
+    ent_member = LedgerMember(
+        ledger_id=ent_ledger.id,
+        user_id=user_id,
+        role="owner",
+        joined_at=dt.datetime.now(),
+    )
+    session.add(ent_member)
+    session.flush()
+    ent_repos = Repositories(session, user_id=user_id, ledger_id=ent_ledger.id)
+    seed_reference_data(ent_repos)
+    seed_personal_reference_data(ent_repos)
+    adopt_holding_accounts(ent_repos)
+    adopt_orphan_accounts(ent_repos)
+    backfill_trade_instruments(ent_repos)
+    if not _has_real_ledger(ent_repos):
+        seed_demo_enterprise_ledger(ent_repos)
+    upgrade_accounts_to_wallets(ent_repos)
+    rebuild_journal(ent_repos)
+    # 演示企业账本：所有模块开
+    ent_setting = ent_repos.settings.get_singleton()
+    ent_repos.settings.update(ent_setting, {"module_overrides": demo_overrides})
     session.flush()
 
 def _ledger_backfill_tables() -> list:
@@ -566,4 +609,76 @@ def migrate_to_ledgers(session) -> int:
 
     session.flush()
     return migrated
+
+
+def ensure_enterprise_demo_for_existing_users(session) -> int:
+    """为存量用户补建企业演示账本（幂等），返回补建数。
+
+    每个没有企业演示账本的用户都会得到一本独立的 ``演示企业账本``，
+    数据写在 per-ledger 表里（按 ``ledger_id`` 隔离），**用户之间互不影响** ——
+    A 改了自己的企业账本数据，B 的企业账本一分钱不变。
+
+    幂等判据：该用户名下已有 ``kind=enterprise AND name='演示企业账本'`` 的账本 ⇒ 跳过。
+    """
+    from sqlalchemy import select
+
+    from ..db.models import Ledger, LedgerMember, User
+    from ..modules.personal.services.seed import (
+        seed_personal_reference_data,
+        seed_demo_enterprise_ledger,
+        _has_real_ledger,
+    )
+    from .journaling import rebuild_journal
+    from .module_states import default_overrides_for_new_ledger
+
+    users = list(session.execute(select(User)).scalars().all())
+    created = 0
+    for user in users:
+        # 已有企业演示账本 ⇒ 跳过
+        existing = session.execute(
+            select(Ledger).where(
+                Ledger.owner_user_id == user.id,
+                Ledger.kind == "enterprise",
+                Ledger.name == "演示企业账本",
+            )
+        ).scalars().first()
+        if existing:
+            continue
+
+        ledger = Ledger(
+            name="演示企业账本",
+            kind="enterprise",
+            owner_user_id=user.id,
+            base_currency="CNY",
+            accounting_standard="small_business",
+            description="小企业会计准则演示账本：含库存商品 / 应收应付 / 固定资产等科目与经营流水。",
+        )
+        session.add(ledger)
+        session.flush()
+        session.add(LedgerMember(
+            ledger_id=ledger.id,
+            user_id=user.id,
+            role="owner",
+            joined_at=dt.datetime.now(),
+        ))
+        session.flush()
+
+        repos = Repositories(session, user_id=user.id, ledger_id=ledger.id)
+        seed_reference_data(repos)
+        seed_personal_reference_data(repos)
+        adopt_holding_accounts(repos)
+        adopt_orphan_accounts(repos)
+        backfill_trade_instruments(repos)
+        if not _has_real_ledger(repos):
+            seed_demo_enterprise_ledger(repos)
+        upgrade_accounts_to_wallets(repos)
+        rebuild_journal(repos)
+        # 演示账本：所有模块开
+        demo_overrides = {mid: True for mid in default_overrides_for_new_ledger()}
+        setting = repos.settings.get_singleton()
+        repos.settings.update(setting, {"module_overrides": demo_overrides})
+        session.flush()
+        created += 1
+
+    return created
 

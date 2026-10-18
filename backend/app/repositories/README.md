@@ -74,7 +74,7 @@
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那几处字面出现**也算进去。真实调用点是 **39 处** ——
+> **本文档自身那几处字面出现**也算进去。真实调用点是 **45 处** ——
 > 只数 `.py` 并排除定义行才准：`grep -rn "get_singleton()" app/ --include="*.py" | grep -v "def get_singleton" | wc -l`。分布：
 > `app/routers/` 13（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 2）、
 > `app/services/` 17（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /

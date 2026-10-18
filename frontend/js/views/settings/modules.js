@@ -50,7 +50,8 @@ function moduleHTML(m) {
 
   let btn;
   if (m.locked) {
-    btn = `<button class="btn sm" disabled title="${escapeHtml(m.lockHint)}">环境变量接管中</button>`;
+    const label = m.system ? '系统级' : (m.personalOnly ? '仅个人账本' : (m.enterpriseOnly ? '仅企业账本' : '环境变量接管中'));
+    btn = `<button class="btn sm" disabled title="${escapeHtml(m.lockHint)}">${label}</button>`;
   } else if (m.running) {
     btn = `<button class="btn sm danger" data-act="module-toggle"
         data-module="${m.id}">停用</button>`;

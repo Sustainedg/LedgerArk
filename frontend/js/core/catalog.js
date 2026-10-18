@@ -80,6 +80,10 @@ export const VIEWS = [
      「回收站」不进菜单 —— 只通过凭证明细页内的回收站图标进入（见下方 hidden）。 */
   { v: 'journal', lbl: '凭证明细', svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
   { v: 'trial_balance', lbl: '试算平衡表', svg: '<path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6L11.5 1z"/>' },
+  /* 财务报表：可关停模块。资产负债表（资产=负债+权益）+ 利润表（收入−支出=净利润）。
+     只读不写，余额与估值一律回后端 services/balances.py 取。资产按市值、备抵科目
+     作减项、未实现损益单列。关停时菜单不渲染、路由由 guard 退回总览（四道闸）。 */
+  { v: 'financial_statements', lbl: '财务报表', module: 'financial_statements', svg: '<path d="M19 3H5c-1.11 0-2 .89-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm0-4H7V7h3v2zm7 8h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4h-5V7h5v2z"/>' },
   /* 「回收站」不进左侧菜单（hidden），只通过凭证明细页内的回收站图标进入。
      仍保留为注册视图以便路由 / 懒加载 / 面包屑查表正常工作（与 recon / account 同一套做法）。 */
   { v: 'trash', lbl: '回收站', hidden: true, svg: '<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>' },

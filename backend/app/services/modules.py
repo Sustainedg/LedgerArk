@@ -59,6 +59,7 @@ def _option(live: Settings, runtime: ModuleRuntime, meta: dict[str, str]) -> dic
     running = runtime.is_enabled(name) if runtime.bound else live.module_enabled(name)
     configured = live.module_enabled(name)
     env_lock = live.module_env_lock(name)
+    system = bool(meta.get("system"))
     return {
         "id": name,
         "label": meta["label"],
@@ -71,11 +72,14 @@ def _option(live: Settings, runtime: ModuleRuntime, meta: dict[str, str]) -> dic
         "pending": configured != running,
         "envLock": env_lock or "",
         "envLocked": bool(env_lock),
-        "locked": bool(env_lock),
+        "locked": bool(env_lock) or system,
+        "system": system,
         "lockHint": (
             f"环境变量 {env_lock} 接管了这个模块，改配置文件重启后会被它覆盖。"
             f"去掉该环境变量后本页才能切换。"
-        ) if env_lock else "",
+        ) if env_lock else (
+            "系统级模块，不可禁用。"
+        ) if system else "",
     }
 
 
@@ -111,6 +115,12 @@ def set_enabled(settings: Settings, runtime: ModuleRuntime,
     meta = _resolve(name)
     key = meta["id"]
     live = _fresh(settings)
+
+    # 系统级模块不可禁用
+    if meta.get("system") and not enabled:
+        raise RepositoryError(
+            f"「{meta['label']}」是系统级模块，不可禁用。"
+        )
 
     lock = live.module_env_lock(key)
     if lock:

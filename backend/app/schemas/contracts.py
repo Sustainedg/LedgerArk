@@ -76,6 +76,9 @@ GainColor = Literal["green", "red"]
 #: 收入 / 支出颜色方案。**与 ``GainColor`` 是两个字段、两套 CSS 变量**：
 #: 前者管收支金额（``--amt-inc`` / ``--amt-exp``），后者管投资涨跌（``--gain`` / ``--loss``）。
 IncomeExpenseColor = Literal["green", "red"]
+#: 会计准则（财务报表模块）。``general`` = 企业会计准则，``small_business`` = 小企业会计准则，
+#: ``non_profit`` = 事业单位会计准则。影响资产负债表与利润表的格式与披露口径。
+AccountingStandard = Literal["general", "small_business", "non_profit"]
 #: 可切换的数据库驱动。加新库时先扩这里，再补 db/dialects 的后端实现。
 DbDriver = Literal["sqlite", "postgresql"]
 
@@ -714,6 +717,8 @@ class SettingsPatch(PatchModel):
     #: ``red`` = 红收入 / 绿支出（中国 / 亚洲记账惯例）。**不影响投资页的涨跌颜色**，
     #: 那是上面 ``gain_color`` 的事。
     income_expense_color: IncomeExpenseColor | None = None
+    #: 会计准则（财务报表模块）。切换不影响账本数据，只影响报表格式与披露口径。
+    accounting_standard: AccountingStandard | None = None
     #: 左侧一级菜单的自定义顺序（视图 id 列表）。**不传 = 不改**；``[]`` = 恢复默认顺序
     #: （前端把空列表当成「没排过」，回落到 ``VIEWS`` 的声明顺序）。
     #: 服务端只做去重与长度夹取，**不校验 id 合法性** —— 视图是前端的概念，
@@ -1100,6 +1105,9 @@ class LedgerCreateIn(CamelModel):
     base_currency: str = Field(default="CNY", max_length=24)
     description: str = Field(default="", max_length=500)
     icon: str = Field(default="", max_length=8)
+    #: 会计准则（创建时选定，不可变更）。仅企业 / 团队账本有意义；
+    #: 个人账本忽略此字段（恒为 general）。
+    accounting_standard: AccountingStandard = "general"
 
 
 class LedgerPatch(CamelModel):

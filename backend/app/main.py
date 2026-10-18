@@ -42,6 +42,7 @@ from .routers import (
     auth,
     database,
     depreciation,
+    financial_statements,
     fx_rates,
     income_share,
     installment,
@@ -72,6 +73,7 @@ from .services.seed import (
     repair_cross_ledger_parents,
     retire_orphan_holdings,
     upgrade_accounts_to_wallets,
+    ensure_enterprise_demo_for_existing_users,
 )
 from .modules.personal.services.seed import (
     seed_personal_reference_data,
@@ -111,6 +113,11 @@ def _bootstrap(session) -> None:
     moved = repair_cross_ledger_parents(session)
     if moved:
         log.info("账本骨架 | 已把 %d 个父指针指向别的账本的科目收回本账本", moved)
+
+    # 为存量用户补建企业演示账本（幂等）。每用户独立一份，互不影响。
+    ent_created = ensure_enterprise_demo_for_existing_users(session)
+    if ent_created:
+        log.info("企业演示账本 | 已为 %d 个用户补建", ent_created)
 
 
 def _cleanup_duplicate_settings() -> None:
@@ -382,6 +389,7 @@ module_runtime.bind(app, {
     "todo": todo.router,
     "wardrobe": wardrobe.router,
     "assets": assets.router,
+    "financial_statements": financial_statements.router,
 })
 for _module_id in module_ids():
     if modules_enabled(_module_id):

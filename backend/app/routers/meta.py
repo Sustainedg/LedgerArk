@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 
 from ..core.changelog import changelog
 from ..core.modules_runtime import module_runtime
+from ..services.module_states import compute_module_states
 from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
@@ -64,7 +65,7 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         #: 判据必须是「此刻到底挂没挂」，配置只是「下次启动该怎样」。
         #: 两者不一致时（手改了 config.yaml 没重启），设置页的「模块管理」标签
         #: 会把差值显示出来，靠的是 `/api/modules` 快照里的 `pending`。
-        "modules": module_runtime.snapshot(),
+        "modules": compute_module_states(repos),
         "accountTypes": personal_catalog.ACCOUNT_TYPES,
         #: 五大会计要素（资产 / 负债 / 权益 / 收入 / 支出）：「新增科目」弹窗
         #: 第一问的性质选择器读它。科目的第一层类型是**这几个**，不是

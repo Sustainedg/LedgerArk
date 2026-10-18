@@ -1,32 +1,91 @@
+# AI生成
 """功能模块管理接口（设置页的「模块管理」标签）。
 
-两件事：看有哪些可关停模块、各自开着还是关着；以及**热切换**某一个。
+**per-ledger 模块开关**：每个账本独立控制非系统模块的显隐。
+系统级模块（如财务报表）始终启用，不可禁用。
 
-⚠️ 与「存储与数据」标签里的数据库切换不同：那边只能「写配置 + 重启生效」，
-   这里切完**本进程立刻生效** —— 路由会真的从运行期路由表里摘掉 / 装回
-   （``core/modules_runtime.py``）。写回 ``config.yaml`` 只是让重启后仍然
-   记得这个选择。
+模块开关写在 ``Setting.module_overrides``（per-ledger），不再写全局配置文件。
+全局配置（``config.yaml`` 的 ``modules`` 段）仍作为**默认值**（老账本回退用），
+但运行期判据以 per-ledger 覆盖为准。
+
 ⚠️ 关停**不删数据、不清配置**：持仓科目、流水、已选的投资分组原样保留。
 """
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from ..core.config import settings
+from ..core.config import MODULES, settings
 from ..core.modules_runtime import module_runtime
+from ..repositories.repos import Repositories
+from ..core.deps import get_repos
 from ..schemas import ModuleSwitchIn
 from ..services import modules as modules_service
+from ..services.module_states import compute_module_states, set_module_override
 
 router = APIRouter(prefix="/api/modules", tags=["modules"])
 
 
-@router.get("", summary="可关停模块清单（运行态 / 配置态 / 是否被环境变量接管）")
-def list_modules() -> dict:
-    return modules_service.snapshot(settings, module_runtime)
+@router.get("", summary="可关停模块清单（per-ledger 状态）")
+def list_modules(repos: Repositories = Depends(get_repos)) -> dict:
+    """返回当前账本的模块开关状态。
+
+    合并全局配置 + 账本覆盖，系统级模块始终 True。
+    个人专属模块在非个人账本里始终 False 且不可切换。
+    """
+    states = compute_module_states(repos)
+    from ..services.module_states import _ledger_kind, _is_personal, _is_enterprise
+    kind = _ledger_kind(repos)
+    personal = _is_personal(kind)
+    enterprise = _is_enterprise(kind)
+    # 组装展示信息（label / summary / impact / system 等）
+    options = []
+    for meta in MODULES:
+        mid = meta["id"]
+        running = states.get(mid, True)
+        system = bool(meta.get("system"))
+        personal_only = bool(meta.get("personal_only"))
+        enterprise_only = bool(meta.get("enterprise_only"))
+        # 类型不匹配的"锁定为关
+        locked_by_kind = (personal_only and not personal) or (enterprise_only and not enterprise)
+        options.append({
+            "id": mid,
+            "label": meta["label"],
+            "summary": meta["summary"],
+            "entry": meta.get("entry", ""),
+            "impact": meta["impact"],
+            "running": running,
+            "configured": running,
+            "pending": False,
+            "envLock": "",
+            "envLocked": False,
+            "locked": system or locked_by_kind,
+            "system": system,
+            "personalOnly": personal_only,
+            "enterpriseOnly": enterprise_only,
+            "lockHint": (
+                "系统级模块，不可禁用。" if system else
+                "个人账本专属模块，不适用于企业 / 团队账本。" if personal_only and not personal else
+                "企业账本专属模块，不适用于个人账本。" if enterprise_only and not enterprise else ""
+            ),
+        })
+    return {
+        "count": len(options),
+        "enabledCount": len([o for o in options if o["running"]]),
+        "modules": options,
+    }
 
 
-@router.put("", summary="启用 / 停用一个模块（写配置文件并**立即生效**）")
-def switch_module(payload: ModuleSwitchIn) -> dict:
-    return modules_service.set_enabled(
-        settings, module_runtime, payload.name, payload.enabled,
-    )
+@router.put("", summary="启用 / 停用一个模块（per-ledger）")
+def switch_module(
+    payload: ModuleSwitchIn,
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """切换当前账本某个模块的开关。
+
+    系统级模块拒绝禁用。非系统模块写入 ``Setting.module_overrides``。
+    """
+    states = set_module_override(repos, payload.name, payload.enabled)
+    return {
+        "changed": True,
+        "modules": states,
+    }

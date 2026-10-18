@@ -45,6 +45,9 @@ import {
     setTXPAGE,
     setJRPAGE,
     setJRTRIAL,
+    setFS_BALANCE_SHEET,
+    setFS_INCOME_STATEMENT,
+    FS_FILTER,
     setTRASH,
 } from './core/store.js';
 /* 首屏只需要 dashboard 一个视图 —— 它保持**静态导入**。
@@ -102,6 +105,7 @@ const loadSettingsTabData = lazy('./views/settings/load.js');
 const loadTx = lazy('./views/tx.js');
 const loadJournal = lazy('./views/journal.js');
 const loadTrialBalance = lazy('./views/trial-balance.js');
+const loadFinancialStatements = lazy('./views/financial-statements.js');
 const loadTrash = lazy('./views/trash.js');
 
 /**
@@ -116,7 +120,28 @@ const loadTrash = lazy('./views/trash.js');
  */
 export const visibleViews = () => {
   const hidden = DB?.settings?.navHidden || [];
-  return VIEWS.filter(v => !v.hidden && (!v.module || moduleEnabled(v.module)) && (v.bottom || !hidden.includes(v.v)));
+  const lid = getUser()?.defaultLedgerId || '';
+  const ledger = (LEDGERS || []).find(l => l.id === lid);
+  const kind = ledger?.kind || '';
+  const isPersonal = kind === 'personal';
+  const isEnterprise = kind === 'enterprise' || kind === 'team';
+
+  /* 模块按账本类型过滤（与后端 module_states 的分类约束一致）：
+   *   financial_statements → 系统级，仅企业可见（个人账本不渲染）
+   *   wardrobe             → 个人专属，仅个人可见（企业账本不渲染）
+   *   income_share         → 企业专属，仅企业可见（个人账本不渲染）
+   * moduleEnabled() 是第二道防线（META.modules 的 per-ledger 状态），
+   * 但类型过滤不依赖 META 刷新 —— 切账本后 LEDGERS 立即可用，META 异步重取，
+   * 用 LEDGERS 的 kind 判断能避免「切了账本菜单还闪一下旧状态」。 */
+  const PERSONAL_ONLY = new Set(['wardrobe']);
+  const ENTERPRISE_ONLY = new Set(['financial_statements', 'income_share']);
+
+  return VIEWS.filter(v => !v.hidden
+    && (!v.module || moduleEnabled(v.module))
+    && (v.bottom || !hidden.includes(v.v))
+    && (!PERSONAL_ONLY.has(v.v) || isPersonal)
+    && (!ENTERPRISE_ONLY.has(v.v) || isEnterprise)
+  );
 };
 
 /**
@@ -240,9 +265,14 @@ export function renderShell() {
   const switcher = $('#ledger-switcher');
   if (switcher && LEDGERS) {
     const currentId = getUser()?.defaultLedgerId || '';
+    const KIND_LABELS = { personal: '个人', enterprise: '企业', team: '团队' };
     switcher.innerHTML = LEDGERS
       .filter(l => !l.isArchived)
-      .map(l => `<option value="${l.id}" ${l.id === currentId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`)
+      .map(l => {
+        const kindLbl = KIND_LABELS[l.kind] || '';
+        const prefix = kindLbl ? `[${kindLbl}] ` : '';
+        return `<option value="${l.id}" ${l.id === currentId ? 'selected' : ''}>${prefix}${escapeHtml(l.name)}</option>`;
+      })
       .join('');
   }
 }
@@ -423,6 +453,25 @@ export const VIEW_RENDERERS = {
     load: async () => setJRTRIAL(await API.trialBalance({})),
     render: async (v) => (await loadTrialBalance()).renderTrialBalance(v),
   },
+  /* 财务报表（可关停模块）：资产负债表 + 利润表。
+     关停闸第三道：路由进不来。后端关停时不注册 /api/financial_statements
+     （404 而非 500），guard 先判 moduleEnabled 挡住取数。
+     **仅企业 / 团队账本可见**：个人账本不需要财务报表，guard 同时判账本类型。 */
+  financial_statements: {
+    guard: () => {
+      if (!moduleEnabled('financial_statements')) return false;
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      /* 账本不存在 / 未加载时放行（让后端 404 兜底，不卡在白屏） */
+      return !ledger || ledger.kind !== 'personal';
+    },
+    fallback: 'dashboard',
+    load: async () => {
+      setFS_BALANCE_SHEET(await API.balanceSheet({}));
+      setFS_INCOME_STATEMENT(await API.incomeStatement(FS_FILTER));
+    },
+    render: async (v) => (await loadFinancialStatements()).renderFinancialStatements(v),
+  },
   /* 回收站（hidden 视图）：软删除的流水，可恢复 / 彻底删除。
      不进左侧菜单 —— 只通过凭证明细页内的回收站图标进入。 */
   trash: {
@@ -453,7 +502,12 @@ export const VIEW_RENDERERS = {
        那是把「按设计关停」渲染成了「服务出故障」。
        关停不影响已记账的账：收款 / 摊销流水与凭证照旧参与试算平衡，
        只是不再自动摊销。 */
-    guard: () => moduleEnabled('income_share'),
+    guard: () => {
+      if (!moduleEnabled('income_share')) return false;
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      return !ledger || ledger.kind === 'enterprise' || ledger.kind === 'team';
+    },
     fallback: 'dashboard',
     load: async () => setINCOMESHARES(await API.incomeShares()),
     render: async (v) => (await loadIncomeShare()).renderIncomeShare(v),
@@ -470,8 +524,14 @@ export const VIEW_RENDERERS = {
   wardrobe: {
     /* 关停闸第三道：模块关掉时后端根本不注册 `/api/wardrobe`（404 不是 500），
        所以必须在这里挡住取数，否则用户会看到「加载失败：404」——
-       那是把「按设计关停」渲染成了「服务出故障」。 */
-    guard: () => moduleEnabled('wardrobe'),
+       那是把「按设计关停」渲染成了「服务出故障」。
+       **仅个人账本可用**：企业账本里 guard 直接拦，不依赖 META 刷新。 */
+    guard: () => {
+      if (!moduleEnabled('wardrobe')) return false;
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      return !ledger || ledger.kind === 'personal';
+    },
     fallback: 'dashboard',
     load: async () => setWARDROBE(await API.wardrobe(wardrobeQuery())),
     render: async (v) => (await loadWardrobe()).renderWardrobe(v),

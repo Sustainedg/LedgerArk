@@ -61,6 +61,9 @@ export async function syncAuthUser() {
 export async function switchLedger(id) {
   await API.setDefaultLedger(id);
   setAuth(getToken(), await API.me());
+  // 模块开关现在是 per-ledger，切账本后必须重取 META
+  // （modules 状态随账本变化，不重取会导致菜单 / 路由 guard 用旧账本的状态）
+  try { setMETA(await API.meta()); } catch { /* 保持旧目录 */ }
 }
 
 /**

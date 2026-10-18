@@ -18,6 +18,7 @@ import {
     ASSET_CTX,
     AUDIT_FILTER,
     FX_FILTER,
+    FS_FILTER,
     INVEST_TAB,
     JR_FILTER,
     RECON_CTX,
@@ -197,6 +198,11 @@ export const VIEW_ROUTES = {
   journal: {
     encode: ({ q }) => q.set('period', JR_FILTER.period),
     decode: ({ q }) => { JR_FILTER.period = pickOne(q.get('period'), PERIODS, 'all'); },
+  },
+  /* 财务报表：利润表的区间筛选走查询参数（与凭证明细同一套做法）。 */
+  financial_statements: {
+    encode: ({ q }) => q.set('period', FS_FILTER.period),
+    decode: ({ q }) => { FS_FILTER.period = pickOne(q.get('period'), PERIODS, 'all'); },
   },
   /* 操作日志：筛选条件全走查询参数（没有「哪一条日志」这种子路径概念）。
    * 与流水页同一套做法：软状态原地改写地址栏，链接可复制、刷新可复现。

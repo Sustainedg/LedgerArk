@@ -45,6 +45,12 @@ export let JRPAGE = null;   // GET /api/journal/entries  凭证明细
 
 export let JRTRIAL = null;  // GET /api/journal/trial-balance 试算平衡表
 
+export let FS_FILTER = { period: 'all' };  // 财务报表 · 利润表区间筛选
+
+export let FS_BALANCE_SHEET = null;  // GET /api/financial_statements/balance-sheet  资产负债表
+
+export let FS_INCOME_STATEMENT = null;  // GET /api/financial_statements/income-statement  利润表
+
 export let FX_FILTER = { period: 'all' };
 
 export let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
@@ -453,6 +459,8 @@ export function setTXPAGE(v) { TXPAGE = v; }
 export function setFXPAGE(v) { FXPAGE = v; }
 export function setJRPAGE(v) { JRPAGE = v; }
 export function setJRTRIAL(v) { JRTRIAL = v; }
+export function setFS_BALANCE_SHEET(v) { FS_BALANCE_SHEET = v; }
+export function setFS_INCOME_STATEMENT(v) { FS_INCOME_STATEMENT = v; }
 export function setRECON_BOARD(v) { RECON_BOARD = v; }
 export function setACCOUNT_OV(v) { ACCOUNT_OV = v; }
 export function setRECONS(v) { RECONS = v; }

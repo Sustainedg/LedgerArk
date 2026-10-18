@@ -227,6 +227,13 @@ class Ledger(TimestampMixin, Base):
     icon: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: 会计准则（创建时选定，**不可变更**）：``general`` = 企业会计准则（默认），
+    #: ``small_business`` = 小企业会计准则，``non_profit`` = 事业单位会计准则。
+    #: 仅企业 / 团队账本有意义；个人账本恒为 ``general``（不使用）。
+    #: 放在 Ledger 而非 Setting —— 准则是账本的固有属性，不是可随意切换的偏好。
+    accounting_standard: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="general"
+    )
 
 
 class LedgerMember(TimestampMixin, Base):
@@ -364,6 +371,12 @@ class Setting(TimestampMixin, Base):
     income_expense_color: Mapped[str] = mapped_column(
         String(8), nullable=False, default="green"
     )
+    #: 会计准则（财务报表模块用）：``general`` = 企业会计准则（默认），
+    #: ``small_business`` = 小企业会计准则，``non_profit`` = 事业单位会计准则。
+    #: 影响资产负债表与利润表的格式、科目分类与披露口径。
+    accounting_standard: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="general"
+    )
 
     # —— 电子衣柜 · 照片统一规格（2026-10-11） ——
     #: 上传照片自动规格化为「边长 px 的正方形白底 JPEG」，默认 800。
@@ -400,6 +413,19 @@ class Setting(TimestampMixin, Base):
     #: ``[...]`` —— 列表中的视图不渲染菜单入口。
     #: 后端只做去重与夹取，不校验视图 id 合法性（视图是前端概念，同 ``nav_order``）。
     nav_hidden: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+
+    #: **per-ledger 模块开关覆盖**：``{module_id: bool}``。
+    #: 三态语义：
+    #:   ``None``           —— 从未配置（老库 ADD COLUMN 后天然 NULL）⇒ 回退全局配置；
+    #:   ``{}``             —— 明确「不覆盖任何模块」⇒ 全部用全局配置；
+    #:   ``{investment: false}`` —— 该账本里投资模块关，其余用全局配置。
+    #:
+    #: **系统级模块**（``MODULES`` 里标了 ``system: True`` 的）不受此字段影响 ——
+    #: 它们始终启用，覆盖里写了也会被忽略。
+    #:
+    #: 为什么放在 Setting 而非单独建表：Setting 已经是 per-ledger 的单行表，
+    #: 模块开关是「账本级偏好」而非需要跨账本聚合的实体，建表反而过度设计。
+    module_overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
 
     #: —— 分析报表（modules/ai_panel）——
     #: 模块自定义名称（默认 "分析报表"，用户可改为 "我的核心数据" / "销售大屏" 等）
@@ -505,6 +531,7 @@ class Setting(TimestampMixin, Base):
             "wallpaper_blur": 16,
             "gain_color": "green",
             "income_expense_color": "green",
+            "accounting_standard": "general",
             # —— 电子衣柜 · 照片统一规格 ——
             "wardrobe_photo_size": 800,
             "wardrobe_photo_matting": True,

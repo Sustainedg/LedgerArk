@@ -304,6 +304,14 @@ export const API = (() => {
     trialBalance: (params) => get('/api/journal/trial-balance', params),
     journalEntries: (params) => get('/api/journal/entries', params),
 
+    /* ---------- 财务报表（可关停模块：modules.financial_statements） ---------- */
+    /* 资产负债表：资产 = 负债 + 权益。资产按市值，备抵科目作减项，未实现损益单列。
+       ⚠️ 关停时后端不注册路由，这里拿到 404（不是 500）——
+       registry 的 guard 先判 moduleEnabled，别指望 catch 兜底。 */
+    balanceSheet: (params) => get('/api/financial_statements/balance-sheet', params),
+    /* 利润表：收入 − 支出 = 本期净利润。支持 period / from / to 区间。 */
+    incomeStatement: (params) => get('/api/financial_statements/income-statement', params),
+
     /* ---------- 账户 ---------- */
     accounts: (params) => get('/api/accounts', params),
     accountStatement: (id, on) => get(`/api/accounts/${id}/statement`, { on }),
