@@ -30,7 +30,8 @@ def list_modules(repos: Repositories = Depends(get_repos)) -> dict:
     """返回当前账本的模块开关状态。
 
     合并全局配置 + 账本覆盖，系统级模块始终 True。
-    个人专属模块在非个人账本里始终 False 且不可切换。
+    个人专属模块在非个人账本里**不返回**（整张卡片不可见，而非禁用）；
+    企业专属模块在非企业账本里同理。
     """
     states = compute_module_states(repos)
     from ..services.module_states import _ledger_kind, _is_personal, _is_enterprise
@@ -47,6 +48,11 @@ def list_modules(repos: Repositories = Depends(get_repos)) -> dict:
         enterprise_only = bool(meta.get("enterprise_only"))
         # 类型不匹配的"锁定为关
         locked_by_kind = (personal_only and not personal) or (enterprise_only and not enterprise)
+        # 类型不匹配的模块**不展示**给当前账本：个人专属模块对企业 / 团队账本
+        # 完全不可见，企业专属模块对个人账本完全不可见。留着一张禁用卡片等于
+        # 「看得到却用不了」，用户要求「企业账本看不到电子衣柜」—— 直接从清单摘掉。
+        if locked_by_kind:
+            continue
         options.append({
             "id": mid,
             "label": meta["label"],
