@@ -168,7 +168,11 @@ MODULES: tuple[dict[str, str], ...] = (
                   "本模块只读不写，关掉它账本数据一分钱都不会变，重新启用后原样恢复。",
         # 系统级模块：不可禁用 / 不可删除。财务报表是会计的基本职能，
         # 与试算平衡表同属账务基础设施，不应作为可选项关停。
+        # **仅企业 / 团队账本可见**：个人账本不需要资产负债表与利润表，
+        # enterprise_only 让设置页「模块管理」在个人账本里整张卡片不渲染
+        # （与 income_share 同一套过滤，见 routers/modules.py::list_modules）。
         "system": True,
+        "enterprise_only": True,
     },
     {
         "id": "assets",

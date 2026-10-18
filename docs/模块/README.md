@@ -45,7 +45,7 @@
 | `todo` | 待办提醒 | 通用 | 9 py / 1185 行 | [待办提醒模块.md](待办提醒模块.md) |
 | `wardrobe` | 电子衣柜 | **个人专属** | 10 py / 951 行 | [电子衣柜模块.md](电子衣柜模块.md) |
 | `assets` | 资产管理 | 通用 | 9 py / 1268 行 | [资产管理模块.md](资产管理模块.md) |
-| `financial_statements` | 财务报表 | **系统级** | 7 py / 220 行 | — |
+| `financial_statements` | 财务报表 | **系统级 + 企业专属** | 7 py / 220 行 | — |
 
 > 📌 上表「名称」列 = 侧栏菜单名，逐字取自 `backend/app/core/config.py::MODULES` 的 `label`
 > （`frontend/js/core/catalog.js::VIEWS` 的 `lbl` 与它一致）；模块 id 与入口地址也以那份表为准。
