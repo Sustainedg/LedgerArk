@@ -205,24 +205,6 @@ def is_contra_account(account) -> bool:
     return bool((getattr(account, "meta_data", None) or {}).get(CONTRA_FLAG))
 
 
-def is_transfer_counterparty(account, leaves: set[str] | None = None) -> bool:
-    """能否作为转账的对手方 —— 购置固定资产就靠它。
-
-    比 ``is_funding_account`` 宽松：**非资金资产科目放行**（钱换成设备是资产
-    内部的重分类）；比它严格的地方：备抵科目不做转账目标（它是计提的对手方，
-    不是钱能流进的地方）。
-    """
-    if account.is_system or (account.nature or "") not in WORTH_NATURES:
-        return False
-    if (account.meta_data or {}).get("root"):
-        return False
-    if is_holding_account(account):
-        return False
-    if is_contra_account(account):
-        return False
-    return leaves is None or account.id in leaves
-
-
 def fund_account_id(tx) -> str | None:
     """买卖流水的**资金腿**账户 id（买入 = 转出方，卖出 = 转入方），其余类型为 ``None``。
 

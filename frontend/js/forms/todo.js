@@ -14,6 +14,7 @@ import { handleError, toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
 import { TODO_TASKS } from '../core/store.js';
 import { mountAttachments } from './attachments.js';
+import { formFooter } from './modal-form.js';
 
 const PRIORITIES = [
   { v: 1, lbl: '低' },
@@ -60,7 +61,7 @@ export function openTodoForm(id) {
         </div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="todo-save">保存</button>`,
+    footer: formFooter('todo-save'),
     onMount(modal) {
       /* ---------- 备注：Markdown 实时预览 ---------- */
       const noteEl = $('#todo-note', modal);

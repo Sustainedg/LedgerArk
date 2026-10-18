@@ -62,3 +62,27 @@ def remove_job(job_id: str) -> None:
         log.info("已移除调度任务 | job=%s", job_id)
     except Exception:
         pass
+
+
+def run_module_job(module_id: str, func: Callable, *, logger: logging.Logger | None = None):
+    """模块调度任务的公共壳：检查模块开关 → 开事务 → 调 ``func(repos, session)``。
+
+    ``func`` 接收 ``(repos, session)``，返回值原样透传给调用方。
+    模块未启用时安静跳过，返回 ``None``。
+
+    原先 recurring / income_share / todo 三个模块的 5 个 job 各自手写
+    这套「lazy import → module_enabled 判 → db.transaction → Repositories(session)」
+    骨架；本函数收拢为单一来源，各 job 只需提供模块名与业务回调。
+    """
+    from .config import settings
+    from ..db.engine import db
+    from ..repositories.repos import Repositories
+
+    if not settings.module_enabled(module_id):
+        if logger:
+            logger.debug("%s 模块未启用，跳过调度执行", module_id)
+        return None
+
+    with db.transaction() as session:
+        repos = Repositories(session)
+        return func(repos, session)

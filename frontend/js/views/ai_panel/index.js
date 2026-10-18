@@ -12,12 +12,10 @@ import {
   initGrid, renderWidgets, clearGrid,
   setEditMode, isEditMode, getGlobalTimeRange, setGlobalTimeRange,
   refreshAllWidgets, addWidget,
+  TIME_RANGES, TIME_RANGE_LABELS,
 } from './grid.js';
 import { setPanelState } from './global-chat.js';
 import { openWidgetPicker, closeWidgetPicker, setWidgetPool, setCurrentPanelId } from './widget-picker.js';
-
-const TIME_RANGES = ['30d', '90d', '6m', '1y', 'all'];
-const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
 
 let currentPanelId = null;
 let currentPanel = null;

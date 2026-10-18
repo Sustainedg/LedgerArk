@@ -4,9 +4,9 @@
 import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { todayStr } from '../core/format.js';
-import { closeModal, openModal } from '../core/modal.js';
-import { handleError, toast } from '../core/notify.js';
-import { reload } from '../core/session.js';
+import { openModal } from '../core/modal.js';
+import { toast } from '../core/notify.js';
+import { formFooter, handleSave } from './modal-form.js';
 import { DB, RECURRING, accById, isFundingAcc, isTransferAcc } from '../core/store.js';
 import {
     firstCategory,
@@ -59,7 +59,7 @@ export function openRecForm(id) {
         <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="rec-note" value="${escapeHtml(data.note || '')}"></div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="rec-save">保存</button>`,
+    footer: formFooter('rec-save'),
     onMount() {
       const typeSel = $('#rec-type');
       const accField = $('#rec-acc-field');
@@ -78,7 +78,7 @@ export function openRecForm(id) {
         const a = accById($('#rec-acc').value); if (a) $('#rec-cur').value = a.currency;
       });
 
-      $('#rec-save').addEventListener('click', async () => {
+      $('#rec-save').addEventListener('click', () => {
         const txType = typeSel.value;
         const v = {
           name: $('#rec-name').value.trim(),
@@ -100,13 +100,7 @@ export function openRecForm(id) {
         if (!v.accountId) return toast('请选择账户', 'error');
         if (txType === 'transfer' && !v.toAccountId) return toast('转账类型必须选择转入账户', 'error');
         if (v.amount <= 0) return toast('请输入每期金额', 'error');
-        try {
-          if (rec) await API.updateRecurring(rec.id, v);
-          else await API.createRecurring(v);
-          closeModal();
-          await reload();
-          toast(rec ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: rec, create: v => API.createRecurring(v), update: (id, v) => API.updateRecurring(id, v), payload: v });
       });
     },
   });

@@ -34,8 +34,6 @@ import {
  * ============================================================ */
 
 /* 兑币金额/汇率的展示精度：金额 2 位、成交汇率 6 位 */
-export const amt2 = x => Math.round(num(x) * 100) / 100;
-
 export const rate6 = x => Math.round(num(x) * 1e6) / 1e6;
 /** 金额保留两位（与后端的 round2 同一语义，用于买卖表单的金额联动）。 */
 
@@ -633,11 +631,11 @@ export function openTxForm(id, preset = {}, onSaved = null) {
                   rateEl.value = rates.crossRate ? String(rate6(rates.crossRate)) : '';
                 }
                 if (amt > 0 && !toAmtEl.value && num(rateEl.value) > 0) {
-                  toAmtEl.value = String(amt2(amt * num(rateEl.value)));
+                  toAmtEl.value = String(round2(amt * num(rateEl.value)));
                 }
               } else if (changed === 'amount' || changed === 'rate') {
                 const rate = num(rateEl.value);
-                if (amt > 0 && rate > 0) toAmtEl.value = String(amt2(amt * rate));
+                if (amt > 0 && rate > 0) toAmtEl.value = String(round2(amt * rate));
               } else if (changed === 'toAmount') {
                 const to = num(toAmtEl.value);
                 if (amt > 0 && to > 0) rateEl.value = String(rate6(to / amt));

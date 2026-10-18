@@ -38,7 +38,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .base import Base, StrId, TimestampMixin
+from .base import Base, StrId, TimestampMixin, UserLedgerScopeMixin
 
 # ------------------------------------------------------------------
 # 关联表
@@ -326,12 +326,10 @@ class OrgMember(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 设置（单行表）
 # ------------------------------------------------------------------
-class Setting(TimestampMixin, Base):
+class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     __tablename__ = "settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
@@ -651,12 +649,10 @@ class InstrumentKind(Base):
 # ------------------------------------------------------------------
 # 账户分组
 # ------------------------------------------------------------------
-class AccountGroup(Base):
+class AccountGroup(Base, UserLedgerScopeMixin):
     __tablename__ = "account_groups"
 
     id: Mapped[str] = StrId("g_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#4f6ef7")
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -667,7 +663,7 @@ class AccountGroup(Base):
 # ------------------------------------------------------------------
 # 账户
 # ------------------------------------------------------------------
-class Account(TimestampMixin, Base):
+class Account(TimestampMixin, UserLedgerScopeMixin, Base):
     """科目（「分类 = 账户」大一统模型：`Transaction.category` 存的即是本表主键）。
 
     三个**互相正交**的维度，谁也别越界替谁做决定：
@@ -702,8 +698,6 @@ class Account(TimestampMixin, Base):
     __tablename__ = "accounts"
 
     id: Mapped[str] = StrId("a_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 【维度一】财务元类别：决定数学口径（净资产怎么算），见类文档
     nature: Mapped[str] = mapped_column(String(16), nullable=False, default="asset", index=True)
@@ -745,12 +739,10 @@ class Account(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 标签
 # ------------------------------------------------------------------
-class Tag(Base):
+class Tag(Base, UserLedgerScopeMixin):
     __tablename__ = "tags"
 
     id: Mapped[str] = StrId("t_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#737b95")
 
@@ -758,12 +750,10 @@ class Tag(Base):
 # ------------------------------------------------------------------
 # 交易对象
 # ------------------------------------------------------------------
-class Party(Base):
+class Party(Base, UserLedgerScopeMixin):
     __tablename__ = "parties"
 
     id: Mapped[str] = StrId("p_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="商户")
 
@@ -773,12 +763,10 @@ class Party(Base):
 # ------------------------------------------------------------------
 # 交易流水
 # ------------------------------------------------------------------
-class Transaction(TimestampMixin, Base):
+class Transaction(TimestampMixin, UserLedgerScopeMixin, Base):
     __tablename__ = "transactions"
 
     id: Mapped[str] = StrId("t_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: 可选的**当天时刻**（``HH:MM``）。与 ``date`` 拆成两列而不是合成 DateTime：
     #: 流水按日期分组 / 筛选 / 结账全用 ``date``，时刻只是「同一笔账更精确发生在
@@ -871,12 +859,10 @@ class Transaction(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 对账记录
 # ------------------------------------------------------------------
-class Reconciliation(TimestampMixin, Base):
+class Reconciliation(TimestampMixin, UserLedgerScopeMixin, Base):
     __tablename__ = "reconciliations"
 
     id: Mapped[str] = StrId("r_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     account_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True
     )
@@ -892,12 +878,10 @@ class Reconciliation(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 分期付款计划
 # ------------------------------------------------------------------
-class Installment(TimestampMixin, Base):
+class Installment(TimestampMixin, UserLedgerScopeMixin, Base):
     __tablename__ = "installments"
 
     id: Mapped[str] = StrId("inst_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
@@ -977,7 +961,7 @@ class Installment(TimestampMixin, Base):
     tags: Mapped[list[Tag]] = relationship(secondary=installment_tags, lazy="selectin")
 
 
-class RecurringPlan(TimestampMixin, Base):
+class RecurringPlan(TimestampMixin, UserLedgerScopeMixin, Base):
     """定期交易计划。
 
     **不复用 ``installments``**：那张表的 ``total_amount_minor`` / ``periods`` /
@@ -990,8 +974,6 @@ class RecurringPlan(TimestampMixin, Base):
     __tablename__ = "recurring_plans"
 
     id: Mapped[str] = StrId("rec_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
 
     # ── 交易类型与记账腿 ──
@@ -1043,7 +1025,7 @@ class RecurringPlan(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 收入分摊计划（一次性收款、按期摊销确认收入）
 # ------------------------------------------------------------------
-class IncomeShare(TimestampMixin, Base):
+class IncomeShare(TimestampMixin, UserLedgerScopeMixin, Base):
     """收入分摊计划（一次性收款 → 按月摊销确认为收入）。
 
     业务形态：客户一次性付清一年期服务费（1200元 / 12 期），收款时**不确认收入**，
@@ -1071,8 +1053,6 @@ class IncomeShare(TimestampMixin, Base):
     __tablename__ = "income_shares"
 
     id: Mapped[str] = StrId("is_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     #: 客户名称 / 业务摘要（凭证摘要优先用它，见 domain.double_entry.entry_summary）
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     party_id: Mapped[str | None] = mapped_column(
@@ -1130,14 +1110,12 @@ class IncomeShare(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 会计分录（复式记账框架）
 # ------------------------------------------------------------------
-class JournalEntry(TimestampMixin, Base):
+class JournalEntry(TimestampMixin, UserLedgerScopeMixin, Base):
     """一笔业务对应的凭证头（借贷平衡的根）。"""
 
     __tablename__ = "journal_entries"
 
     id: Mapped[str] = StrId("j_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
     #: 业务单据来源类型：transaction | initial | reconcile
     source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="transaction")
@@ -1150,14 +1128,12 @@ class JournalEntry(TimestampMixin, Base):
     )
 
 
-class JournalLine(Base):
+class JournalLine(Base, UserLedgerScopeMixin):
     """凭证分录行：一行 = 借或贷一个科目，携带原币与折本位币两个金额维度。"""
 
     __tablename__ = "journal_lines"
 
     id: Mapped[str] = StrId("l_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     entry_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -1235,7 +1211,7 @@ class FxRate(Base):
 # ------------------------------------------------------------------
 # 待办任务与通知（todo 模块）
 # ------------------------------------------------------------------
-class Todo(TimestampMixin, Base):
+class Todo(TimestampMixin, UserLedgerScopeMixin, Base):
     """待办任务。手动创建与规则派生统一存储，source 字段区分来源。
 
     模块说明：``docs/模块/待办提醒模块.md`` §3.1
@@ -1244,8 +1220,6 @@ class Todo(TimestampMixin, Base):
     __tablename__ = "todos"
 
     id: Mapped[str] = StrId("todo_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     # ── 内容 ──
     title: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -1284,7 +1258,7 @@ class Todo(TimestampMixin, Base):
     completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class Notification(TimestampMixin, Base):
+class Notification(TimestampMixin, UserLedgerScopeMixin, Base):
     """站内信通知。任务创建 / 到期时产生，用户在通知列表查看。
 
     第一期只有站内信一种通道，不引入 channel 字段。
@@ -1294,8 +1268,6 @@ class Notification(TimestampMixin, Base):
     __tablename__ = "notifications"
 
     id: Mapped[str] = StrId("ntf_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     #: 关联任务
     todo_id: Mapped[str | None] = mapped_column(
@@ -1307,7 +1279,7 @@ class Notification(TimestampMixin, Base):
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     read_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
-class TodoRule(TimestampMixin, Base):
+class TodoRule(TimestampMixin, UserLedgerScopeMixin, Base):
     """用户自定义的派生规则——条件满足时自动生成 todo 任务。
 
     三类条件（threshold / frequency / schedule）由 ``condition_type`` 判别，
@@ -1317,8 +1289,6 @@ class TodoRule(TimestampMixin, Base):
     __tablename__ = "todo_rules"
 
     id: Mapped[str] = StrId("tr_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
 
     # ── 条件 ──
@@ -1445,7 +1415,7 @@ class Attachment(TimestampMixin, Base):
 #: 它保留 ``user_id`` / ``ledger_id`` 两列**只为复用 ``BaseRepository.scope()``
 #: 那套行级隔离**（多用户下各看各的衣柜），并不代表衣柜挂在某个账本的账务口径下。
 #: ``ledger_id`` 允许为 NULL（老库 / 未迁移用户），此时回退按 ``user_id`` 隔离。
-class WardrobeType(TimestampMixin, Base):
+class WardrobeType(TimestampMixin, UserLedgerScopeMixin, Base):
     """衣柜类型目录（T恤 / 衬衫 / 运动鞋 / 项链 …，**用户可自建**）。
 
     类型挂在**槽位**（``slot``）下：上装下的 T恤 / 衬衫、鞋子下的运动鞋 / 皮鞋、
@@ -1458,8 +1428,6 @@ class WardrobeType(TimestampMixin, Base):
     __tablename__ = "wardrobe_types"
 
     id: Mapped[str] = StrId("wty_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     #: 槽位：top=上装 | bottom=下装 | shoes=鞋子 | accessory=配饰（白名单在模块 domain 层）
     slot: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
@@ -1471,7 +1439,7 @@ class WardrobeType(TimestampMixin, Base):
     )
 
 
-class WardrobeItem(TimestampMixin, Base):
+class WardrobeItem(TimestampMixin, UserLedgerScopeMixin, Base):
     """一件衣物 = 相册里的一张照片卡片。
 
     「电子衣柜是相册」：用户在某个槽位（上装 / 下装 / 鞋子 / 配饰）上传一张照片、
@@ -1486,8 +1454,6 @@ class WardrobeItem(TimestampMixin, Base):
     __tablename__ = "wardrobe_items"
 
     id: Mapped[str] = StrId("wr_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     # ── 归类 ──
     #: top=上装 | bottom=下装 | shoes=鞋子 | accessory=配饰（白名单在模块 domain 层）。
@@ -1521,7 +1487,7 @@ class WardrobeItem(TimestampMixin, Base):
     )
 
 
-class WardrobeOutfit(TimestampMixin, Base):
+class WardrobeOutfit(TimestampMixin, UserLedgerScopeMixin, Base):
     """一套搭配 = 上衣 + 下衣 + 鞋子 + 外套 的**固定四位置**。
 
     四个位置各存一个 ``wardrobe_items.id``（可空 —— 允许先建半套再补）。
@@ -1532,8 +1498,6 @@ class WardrobeOutfit(TimestampMixin, Base):
     __tablename__ = "wardrobe_outfits"
 
     id: Mapped[str] = StrId("wo_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     #: 上衣（必须是 slot=top 的衣物，服务层校验）
@@ -1572,7 +1536,7 @@ class WardrobeOutfit(TimestampMixin, Base):
 #: 它保留 ``user_id`` / ``ledger_id`` 两列**只为复用 ``BaseRepository.scope()``
 #: 那套行级隔离**（多用户下各看各的资产清单），并不代表资产挂在某个账本的账务口径下。
 #: ``ledger_id`` 允许为 NULL（老库 / 未迁移用户），此时回退按 ``user_id`` 隔离。
-class AssetCategory(TimestampMixin, Base):
+class AssetCategory(TimestampMixin, UserLedgerScopeMixin, Base):
     """资产分类目录（房产 / 汽车 / 数码 / 家电 …；**用户可自建**）。
 
     与投资模块的 ``instrument_kinds`` 同一条设计（「类型目录化」）：分类不是写死的
@@ -1589,8 +1553,6 @@ class AssetCategory(TimestampMixin, Base):
     __tablename__ = "asset_categories"
 
     id: Mapped[str] = StrId("ac_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     #: 分类名（房产 / 汽车 / 数码…）—— **同一用户下同名 400**（分类靠名字辨认）
     name: Mapped[str] = mapped_column(String(32), nullable=False)
     #: 展示用图标（一个 emoji，如 🏠 🚗 💻），前端渲染成小徽章
@@ -1601,7 +1563,7 @@ class AssetCategory(TimestampMixin, Base):
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
-class AssetItem(TimestampMixin, Base):
+class AssetItem(TimestampMixin, UserLedgerScopeMixin, Base):
     """一件资产（汽车 / 房子 / 家电 / 数码 / 收藏品 …）。
 
     🚨 ``price_minor`` 是**购入价**这个资产属性，**不生成任何流水、不进余额 /
@@ -1617,8 +1579,6 @@ class AssetItem(TimestampMixin, Base):
     __tablename__ = "asset_items"
 
     id: Mapped[str] = StrId("as_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
 
     # ── 基本属性 ──
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -1686,7 +1646,7 @@ class AssetItem(TimestampMixin, Base):
     )
 
 
-class AssetTxLink(Base):
+class AssetTxLink(Base, UserLedgerScopeMixin):
     """资产 ↔ 流水 的**手动关联**（哪几笔流水是这件资产来的）。
 
     🚨🚨 **本表是「资产与账本彻底脱钩」这条纪律的一个例外，且是有意的** ——
@@ -1714,8 +1674,6 @@ class AssetTxLink(Base):
     __tablename__ = "asset_tx_links"
 
     id: Mapped[str] = StrId("atl_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     #: 关联到哪一件资产
     asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
     #: 关联到哪一笔流水
@@ -1749,7 +1707,7 @@ class AssetTxLink(Base):
     )
 
 
-class AssetLinkRule(TimestampMixin, Base):
+class AssetLinkRule(TimestampMixin, UserLedgerScopeMixin, Base):
     """**流水关联规则**：条件命中的流水自动关联到这件资产。
 
     为什么要有这一层
@@ -1788,8 +1746,6 @@ class AssetLinkRule(TimestampMixin, Base):
     __tablename__ = "asset_link_rules"
 
     id: Mapped[str] = StrId("alr_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     #: 归属资产（``asset_items.id``）。规则不能脱离资产独立存在。
     asset_id: Mapped[str] = mapped_column(String(32), nullable=False)
     #: 条件行（JSON 数组文本：``[{"field","op","value"}]``；空 = 这条规则还是旧格式）
@@ -1814,7 +1770,7 @@ class AssetLinkRule(TimestampMixin, Base):
     )
 
 
-class AssetAlbum(TimestampMixin, Base):
+class AssetAlbum(TimestampMixin, UserLedgerScopeMixin, Base):
     """资产下的**自定义附件类型**（合同 / 发票 / 保单 / 产权证 …；用户可自建）。
 
     两层结构：::
@@ -1847,8 +1803,6 @@ class AssetAlbum(TimestampMixin, Base):
     __tablename__ = "asset_albums"
 
     id: Mapped[str] = StrId("alb_")
-    user_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True, index=True)
-    ledger_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True)
     #: 归属资产（``asset_items.id``）。**必填** —— 分组不能脱离资产独立存在。
     #: 同样不建外键（软删的资产行仍在表里并指着它，见类注释）。
     asset_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)

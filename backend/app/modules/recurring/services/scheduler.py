@@ -11,7 +11,7 @@ import logging
 
 from apscheduler.triggers.cron import CronTrigger
 
-from ....core.scheduler import add_job
+from ....core.scheduler import add_job, run_module_job
 
 log = logging.getLogger("ledger.recurring.scheduler")
 
@@ -23,28 +23,20 @@ def register_jobs() -> None:
 
 def _execute_due_plans() -> None:
     """扫描所有 active 且 next_date <= today 的定期计划，逐个执行。"""
-    from ....db.engine import db
-    from ....repositories.repos import Repositories
-    from ....core.config import settings
     from .plans import execute_recurring_period
 
-    if not settings.module_enabled("recurring"):
-        log.debug("recurring 模块未启用，跳过调度执行")
-        return
-
     today = dt.date.today()
-    executed = 0
-    failed = 0
 
-    with db.transaction() as session:
+    def run(repos, session):
         #: 扫描用**无作用域**的 repos（要找的是所有账本里到期的计划），
         #: 执行时再逐个投回计划自己所属的账本 —— 见下面那行注释。
-        scan = Repositories(session)
-        due = scan.recurring.due_plans(today)
+        due = repos.recurring.due_plans(today)
         if not due:
-            return
+            return 0, 0
 
         log.info("定期交易调度：发现 %d 个到期计划", len(due))
+        executed = 0
+        failed = 0
         for plan in due:
             try:
                 # 🚨 两道都要，缺一不可：
@@ -60,10 +52,15 @@ def _execute_due_plans() -> None:
                 #    ⇒ 账面从此不平，而且没有任何提示（2026-10-15 在临时实例上
                 #    实测到的就是这一种）。保存点让「一个计划 = 一个原子单元」。
                 with session.begin_nested():
-                    execute_recurring_period(scan.for_ledger(plan.ledger_id), plan.id)
+                    execute_recurring_period(repos.for_ledger(plan.ledger_id), plan.id)
                 executed += 1
             except Exception as e:
                 failed += 1
                 log.error("定期交易自动执行失败 | plan=%s err=%s", plan.id, e)
+        return executed, failed
 
+    result = run_module_job("recurring", run, logger=log)
+    if result is None:
+        return
+    executed, failed = result
     log.info("定期交易调度完成 | executed=%d failed=%d", executed, failed)

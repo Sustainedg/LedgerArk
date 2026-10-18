@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import DateTime, MetaData, String, func
+from sqlalchemy import DateTime, ForeignKey, MetaData, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 #: 统一命名约定，保证跨数据库生成一致的约束名（Alembic 迁移友好）
@@ -65,3 +65,18 @@ class TimestampMixin:
 def StrId(prefix: str = "", length: int = 32):
     """字符串主键列工厂。"""
     return mapped_column(String(length), primary_key=True, default=lambda: new_id(prefix))
+
+
+class UserLedgerScopeMixin:
+    """``user_id`` / ``ledger_id`` 作用域列 —— 23 张业务表共有的两列。
+
+    ``ledger_id`` 带 ``ondelete="CASCADE"``：删账本时连带清掉该账本下的数据。
+    两列均可空（全局表如 ``Currency`` 不需要它们，不混入此 Mixin 即可）。
+    """
+
+    user_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id"), nullable=True, index=True
+    )
+    ledger_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=True, index=True
+    )

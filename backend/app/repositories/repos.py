@@ -51,7 +51,7 @@ from ..db.models import (
     wardrobe_outfit_accessories,
     wardrobe_outfit_seasons,
 )
-from .base import BaseRepository, NotFound, RepositoryError
+from .base import BaseRepository, NotFound, RepositoryError, SoftDeleteRepository
 
 
 def _escape_like(s: str) -> str:
@@ -354,16 +354,6 @@ class TagRepository(BaseRepository):
         _accumulate(installment_tags)
         return counts
 
-    def name_exists(self, name: str, exclude_id: str | None = None) -> bool:
-        filters = [Tag.name == name]
-        if exclude_id:
-            filters.append(Tag.id != exclude_id)
-        return self.count(filters=filters) > 0
-
-
-# ------------------------------------------------------------------
-# 交易对象
-# ------------------------------------------------------------------
 class PartyRepository(TaggedRepository):
     model = Party
     default_order = "name"
@@ -638,21 +628,6 @@ class TransactionRepository(TaggedRepository):
         if up_to:
             filters.append(idx.date <= up_to)
         return self.list(filters=filters, order_by=[idx.date.asc(), idx.id.asc()])
-
-    def by_ids(self, ids: Sequence[str],
-               *, include_deleted: bool = False) -> list[Transaction]:
-        """按 id 批量取流水（一次查询，供批量操作的期间校验 / 批量恢复复用）。
-
-        ``include_deleted`` 必须显式打开才能拿到回收站里的行 —— 默认的
-        ``scope()`` 会把它们藏起来，而「恢复」恰恰要找这些行。
-        """
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(
-            filters=[Transaction.id.in_(clean)],
-            include_deleted=include_deleted,
-        )
 
     def by_installment(self, installment_id: str,
                        *, include_deleted: bool = False) -> list[Transaction]:
@@ -1493,17 +1468,6 @@ class WardrobeTypeRepository(BaseRepository):
     model = WardrobeType
     default_order = "sort"
 
-    def by_ids(self, ids: Sequence[str]) -> list[WardrobeType]:
-        """按 id 批量取类型，**自动收敛到当前作用域**（经 `list()` → `scope()`）。
-
-        给 ``WardrobeItemRepository._resolve_type`` 用：挂类型必须挡掉
-        不属于当前用户 / 账本的类型 id。
-        """
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(filters=[WardrobeType.id.in_(clean)])
-
     def name_exists(self, name: str, slot: str, exclude_id: str | None = None) -> bool:
         """同用户、同槽位内重名检查（不同槽位可以有同名的「类型」）。"""
         filters = [WardrobeType.name == name, WardrobeType.slot == slot]
@@ -1512,7 +1476,7 @@ class WardrobeTypeRepository(BaseRepository):
         return self.count(filters=filters) > 0
 
 
-class WardrobeItemRepository(BaseRepository):
+class WardrobeItemRepository(SoftDeleteRepository):
     """衣物（相册卡片）仓储。
 
     软删除：``deleted_at IS NULL`` 默认过滤（与 ``TransactionRepository`` /
@@ -1532,32 +1496,6 @@ class WardrobeItemRepository(BaseRepository):
         #: 「类型怎么按用户 / 账本隔离」只有 `WardrobeTypeRepository.scope()` 一份判据。
         self._types = WardrobeTypeRepository(session, database, user_id, ledger_id)
 
-    def scope(self, *, include_deleted: bool = False) -> list[Any]:
-        conditions = super().scope(include_deleted=include_deleted)
-        if not include_deleted:
-            conditions.append(WardrobeItem.deleted_at.is_(None))
-        return conditions
-
-    def get(self, pk: Any) -> WardrobeItem | None:
-        """按 id 取**当前作用域内、且未被软删除**的衣物。
-
-        🚨 必须覆写（与旧版同一条纪律）：``BaseRepository.get()`` 走
-        ``session.get()``（主键直查），**不叠加 ``scope()``**，于是
-        ① 软删除失效（已删的衣物照样 200）、② 越权读取（绕过 user_id / ledger_id）。
-        ``get_or_404()`` / ``update()`` / ``delete()`` 全都建立在 ``get()`` 上 ——
-        覆写这一处，三个下游一起被纠正。
-        """
-        obj = self.session.get(WardrobeItem, pk)
-        if obj is None or obj.deleted_at is not None:
-            return None
-        if self.ledger_id:
-            if obj.ledger_id and obj.ledger_id != self.ledger_id:
-                return None
-        elif self.user_id and obj.user_id and obj.user_id != self.user_id:
-            return None
-        return obj
-
-    # ---------- 季节同步（写 wardrobe_item_seasons）与类型解析 ----------
     def before_create(self, data: dict[str, Any]) -> dict[str, Any]:
         return self._extract(super().before_create(data))
 
@@ -1603,13 +1541,6 @@ class WardrobeItemRepository(BaseRepository):
                 wardrobe_item_seasons.insert().values(wardrobe_id=obj.id, season=season)
             )
         self.session.flush()
-
-    # ---------- 查询 ----------
-    def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[WardrobeItem]:
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(filters=[WardrobeItem.id.in_(clean)], include_deleted=include_deleted)
 
     def seasons_for(self, item_ids: Sequence[str]) -> dict[str, list[str]]:
         """批量读一批衣物的季节多选（避免序列化时 N+1）。
@@ -1676,7 +1607,7 @@ class WardrobeItemRepository(BaseRepository):
         return touched
 
 
-class WardrobeOutfitRepository(BaseRepository):
+class WardrobeOutfitRepository(SoftDeleteRepository):
     """搭配仓储（上衣 + 下衣 + 鞋子 三件套）。
 
     软删除与 ``get()`` 覆写：理由与 ``WardrobeItemRepository`` 逐字相同 ——
@@ -1687,30 +1618,6 @@ class WardrobeOutfitRepository(BaseRepository):
     default_order = "created_at"
     default_order_desc = True
 
-    def scope(self, *, include_deleted: bool = False) -> list[Any]:
-        conditions = super().scope(include_deleted=include_deleted)
-        if not include_deleted:
-            conditions.append(WardrobeOutfit.deleted_at.is_(None))
-        return conditions
-
-    def get(self, pk: Any) -> WardrobeOutfit | None:
-        obj = self.session.get(WardrobeOutfit, pk)
-        if obj is None or obj.deleted_at is not None:
-            return None
-        if self.ledger_id:
-            if obj.ledger_id and obj.ledger_id != self.ledger_id:
-                return None
-        elif self.user_id and obj.user_id and obj.user_id != self.user_id:
-            return None
-        return obj
-
-    def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[WardrobeOutfit]:
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(filters=[WardrobeOutfit.id.in_(clean)], include_deleted=include_deleted)
-
-    # ---------- 配饰（0~N，挂 wardrobe_outfit_accessories 关联表） ----------
     def accessory_ids(self, outfit_ids: Sequence[str]) -> dict[str, list[str]]:
         """批量读若干套搭配的配饰 id（按 ``sort`` 升序，避免序列化 N+1）。
 
@@ -1800,7 +1707,7 @@ class WardrobeOutfitRepository(BaseRepository):
 # 资产管理（assets 模块）
 # ------------------------------------------------------------------
 #: 资产的数据与账务数据**不共用任何一张表**，与衣柜同一条纪律。
-class AssetItemRepository(BaseRepository):
+class AssetItemRepository(SoftDeleteRepository):
     """资产仓储。
 
     软删除：``deleted_at IS NULL`` 默认过滤（与 ``TransactionRepository`` /
@@ -1811,40 +1718,6 @@ class AssetItemRepository(BaseRepository):
     model = AssetItem
     default_order = "created_at"
     default_order_desc = True
-
-    def scope(self, *, include_deleted: bool = False) -> list[Any]:
-        conditions = super().scope(include_deleted=include_deleted)
-        if not include_deleted:
-            conditions.append(AssetItem.deleted_at.is_(None))
-        return conditions
-
-    def get(self, pk: Any) -> AssetItem | None:
-        """按 id 取**当前作用域内、且未被软删除**的资产。
-
-        🚨 必须覆写，理由与 ``WardrobeItemRepository.get()`` 逐字相同：
-        ① **软删除失效** —— `BaseRepository.get()` 走 `session.get()`（主键直查），
-           **不叠加 `scope()`**，于是 `GET /api/assets/items/{id}` 对一件已删的资产
-           照样 200；覆写这一处，`get_or_404()` / `update()` / `delete()` 三个下游一起被纠正。
-        ② **越权读取** —— 同一条 `session.get()` 也绕过了 `user_id` / `ledger_id`，
-           拿别人的资产 id 打进来会返回**别人的数据**。
-
-        判据与 `scope()` 一致（隔离优先级 **`ledger_id` > `user_id`**）。
-        """
-        obj = self.session.get(AssetItem, pk)
-        if obj is None or obj.deleted_at is not None:
-            return None
-        if self.ledger_id:
-            if obj.ledger_id and obj.ledger_id != self.ledger_id:
-                return None
-        elif self.user_id and obj.user_id and obj.user_id != self.user_id:
-            return None
-        return obj
-
-    def by_ids(self, ids: Sequence[str], *, include_deleted: bool = False) -> list[AssetItem]:
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(filters=[AssetItem.id.in_(clean)], include_deleted=include_deleted)
 
     def category_counts(self) -> dict[str, int]:
         """每个分类下有多少件（当前作用域内、未删除的）资产。删分类前的引用校验 + 前端展示。
@@ -1938,23 +1811,6 @@ class AssetCategoryRepository(BaseRepository):
     model = AssetCategory
     default_order = "sort"
 
-    def by_ids(self, ids: Sequence[str]) -> list[AssetCategory]:
-        """按 id 批量取分类，**自动收敛到当前作用域**（经 `list()` → `scope()`）。
-
-        给 `services/items.py` 校验 `category_id` 用：必须挡掉不属于当前用户 /
-        账本的分类 id，否则传别人的分类 id 就能把资产挂到不属于自己的分类下。
-        """
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(filters=[AssetCategory.id.in_(clean)])
-
-    def name_exists(self, name: str, exclude_id: str | None = None) -> bool:
-        filters = [AssetCategory.name == name]
-        if exclude_id:
-            filters.append(AssetCategory.id != exclude_id)
-        return self.count(filters=filters) > 0
-
 
 class AssetAlbumRepository(BaseRepository):
     """资产附件分组（合同 / 发票 / 保单…）仓储。**硬删**，删前由服务层把附件回落成未分类。
@@ -1971,16 +1827,6 @@ class AssetAlbumRepository(BaseRepository):
         if not asset_id:
             return []
         return self.list(filters=[AssetAlbum.asset_id == asset_id])
-
-    def by_ids(self, ids: Sequence[str]) -> list[AssetAlbum]:
-        """按 id 批量取，**自动收敛到当前作用域**（经 ``list()`` → ``scope()``）。
-
-        给服务层校验 ``album_id`` 用：必须挡掉不属于当前用户 / 账本的分组 id。
-        """
-        clean = [i for i in dict.fromkeys(ids or []) if i]
-        if not clean:
-            return []
-        return self.list(filters=[AssetAlbum.id.in_(clean)])
 
     def name_exists(self, name: str, asset_id: str, exclude_id: str | None = None) -> bool:
         """同一资产下是否已有同名分组。**不跨资产** —— 两个资产各有「合同」是正常的。"""

@@ -10,6 +10,7 @@
 import { escapeHtml, num } from '../../core/dom.js';
 import { fmtBase, fmtBaseSigned, fmtQty } from '../../core/format.js';
 import { INVESTMENT } from '../../core/store.js';
+import { kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 export function renderInvestRealized(body) {
   const b = (INVESTMENT && INVESTMENT.realized) || { items: [], lots: [], totals: {} };
@@ -24,16 +25,12 @@ export function renderInvestRealized(body) {
       </div>
     </div>
 
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi ${total >= 0 ? 'gain' : 'loss'}"><div class="label">已实现合计</div><div class="v">${fmtBaseSigned(total)}</div><div class="sub">${items.length} 只标的</div></div>
-      <div class="kpi"><div class="label">卖出笔数</div><div class="v">${lots.length}</div><div class="sub">逐笔明细见下</div></div>
-      <div class="kpi"><div class="label">盈利标的</div>
-        <div class="v" style="color:var(--gain)">${items.filter(i => num(i.amount) > 0).length}</div>
-        <div class="sub">已落袋为安</div></div>
-      <div class="kpi"><div class="label">亏损标的</div>
-        <div class="v" style="color:var(--loss)">${items.filter(i => num(i.amount) < 0).length}</div>
-        <div class="sub">卖出后亏损</div></div>
-    </div>
+    ${kpiGrid([
+      kpiCard('已实现合计', fmtBaseSigned(total), `${items.length} 只标的`, total >= 0 ? 'gain' : 'loss'),
+      kpiCard('卖出笔数', lots.length, '逐笔明细见下'),
+      kpiCard('盈利标的', items.filter(i => num(i.amount) > 0).length, '已落袋为安', 'gain'),
+      kpiCard('亏损标的', items.filter(i => num(i.amount) < 0).length, '卖出后亏损', 'loss'),
+    ])}
 
     <div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">按标的</div>

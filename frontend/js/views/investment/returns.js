@@ -28,9 +28,10 @@
  * ============================================================ */
 import { API } from '../../core/api.js';
 import { $, $$, escapeHtml, num } from '../../core/dom.js';
-import { fmtBase, fmtBaseSigned } from '../../core/format.js';
+import { fmtBase, fmtBaseSigned, fmtRate } from '../../core/format.js';
 import { handleError } from '../../core/notify.js';
 import { INVESTMENT, RETURNS_TABLE, setRETURNS_TABLE } from '../../core/store.js';
+import { kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 /* ------------------------------------------------------------
  * 收益率明细表（逐日 / 逐月 / 逐年，分页由后端完成）
@@ -54,14 +55,6 @@ const GRAINS = [
 
 const grainLabel = v => (GRAINS.find(g => g.v === v) || GRAINS[0]).lbl;
 const grainUnit = v => (GRAINS.find(g => g.v === v) || GRAINS[0]).unit;
-
-/** 比率 → 百分比；`null` / `undefined` 显示「—」。
- *  无定义与 0% 必须分开：0% 会被读成「不赚不赔」，那是另一个意思
- *  （与后端 `rate: None` 的约定配对，见 `build_returns_table`）。 */
-function fmtRate(v) {
-  if (v === null || v === undefined) return '—';
-  return `${(num(v) * 100).toFixed(2)}%`;
-}
 
 /** 明细表的外壳（空壳，内容由 `paintReturnsTable` 填）。 */
 function returnsTableCard() {
@@ -215,18 +208,14 @@ export function renderInvestReturns(body) {
         当前口径：<b>${isXirr ? '内部收益率（IRR）' : isTwr ? '时间加权（TWR）' : '累计口径（净值法）'}</b>
       </div>
     </div>
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi"><div class="label">累计投入</div><div class="v">${fmtBase(num(r.contributed))}</div><div class="sub">${contributedSub(r)}</div></div>
-      <div class="kpi"><div class="label">累计撤出</div><div class="v">${fmtBase(num(r.withdrawn))}</div><div class="sub">转出到范围外</div></div>
-      <div class="kpi"><div class="label">期末资产</div><div class="v">${fmtBase(num(r.vEnd))}</div><div class="sub">现金 + 持仓市值</div></div>
-      <div class="kpi ${num(r.profit) >= 0 ? 'gain' : 'loss'}">
-        <div class="label">累计收益</div>
-        <div class="v">${fmtBaseSigned(num(r.profit))}</div>
-        <div class="sub">${rate === null || rate === undefined
-          ? '尚未投入 · 收益率无定义'
-          : `${rateLabel} ${(num(rate) * 100).toFixed(2)}${rateSuffix}`}</div>
-      </div>
-    </div>
+    ${kpiGrid([
+      kpiCard('累计投入', fmtBase(num(r.contributed)), contributedSub(r)),
+      kpiCard('累计撤出', fmtBase(num(r.withdrawn)), '转出到范围外'),
+      kpiCard('期末资产', fmtBase(num(r.vEnd)), '现金 + 持仓市值'),
+      kpiCard('累计收益', fmtBaseSigned(num(r.profit)), rate === null || rate === undefined
+        ? '尚未投入 · 收益率无定义'
+        : `${rateLabel} ${(num(rate) * 100).toFixed(2)}${rateSuffix}`, num(r.profit) >= 0 ? 'gain' : 'loss'),
+    ])}
 
     <div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">净值走势</div>

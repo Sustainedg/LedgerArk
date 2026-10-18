@@ -20,6 +20,7 @@ import zipfile
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
+from .ledger import _clamp, _to_date as _ledger_to_date
 
 BACKUP_VERSION = 3
 BACKUP_FORMAT = "ledger-zip"
@@ -52,13 +53,7 @@ def _jsonl_bytes(rows) -> bytes:
 
 
 def _fx_rate_out(row) -> dict:
-    from ..domain.money import from_micro
-    return {
-        "id": row.id,
-        "currency": row.currency,
-        "date": row.date.isoformat() if row.date else None,
-        "rate": float(from_micro(row.rate_micro)),
-    }
+    return S.fx_rate_out(row)
 
 
 def _journal_entry_out(entry) -> dict:
@@ -638,28 +633,9 @@ def _load_journal_snapshot(repos: Repositories, journal_rows: list[dict]) -> Non
     repos.session.flush()
 
 
-def _clamp(value, low: int, high: int, default: int) -> int:
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        return default
-    return max(low, min(high, number))
-
-
 def _to_date(value, *, strict: bool = False) -> dt.date | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, dt.datetime):
-        return value.date()
-    if isinstance(value, dt.date):
-        return value
-    raw = str(value)
-    try:
-        return dt.date.fromisoformat(raw if strict else raw[:10])
-    except ValueError:
-        if strict:
-            raise
-        return None
+    """导入用宽松日期解析（``strict=False`` 默认）—— 委托给 ``ledger._to_date``。"""
+    return _ledger_to_date(value, strict=strict)
 
 
 def _to_time(value) -> dt.time | None:

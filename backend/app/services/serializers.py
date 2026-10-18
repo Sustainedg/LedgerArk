@@ -84,6 +84,20 @@ def currency_out(row: Currency) -> dict:
     }
 
 
+def fx_rate_out(row) -> dict:
+    """汇率中间价的一行（``id`` / ``currency`` / ``date`` / ``rate``）。
+
+    被 ``routers/fx_rates.py`` 与 ``services/backup.py`` 共用 ——
+    原先两边各自手写一份，字段与 ``from_micro`` 调用完全一致。
+    """
+    return {
+        "id": row.id,
+        "currency": row.currency,
+        "date": row.date.isoformat() if row.date else None,
+        "rate": float(from_micro(row.rate_micro)),
+    }
+
+
 def instrument_kind_out(row) -> dict:
     """「标的类型」目录的一行（``code`` / ``name`` / ``unit`` / ``sort``）。
 

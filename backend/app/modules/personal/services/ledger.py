@@ -20,28 +20,13 @@ from ....repositories.repos import Repositories
 from ....services import serializers as S
 from ....services import closing as closing_service
 from ....services import fx as fx_service
-from ....services.ledger import default_category
+from ....services.ledger import default_category, _require, _symbol, _balance_of
 from ..domain import reconciliation as recon_domain
 from ....domain.catalog import scoped_id
 
 #: 「对账调整」标签的基础 id（实际库里是 ``t_adj__<scope>``，账本化之前是 ``t_adj__u_<uid>``）。
 #: 建/查都必须经 ``scoped_id`` —— 裸 id 在这个库里根本不存在。
 ADJ_TAG = "t_adj"
-
-
-def _require(value, msg: str):
-    if value is None or value == "":
-        raise RepositoryError(msg, 400)
-
-
-def _balance_of(repos: Repositories, account_id: str, *, up_to: dt.date | None = None) -> int:
-    from ....services import balances as balances_service
-    return balances_service.balance_of(repos, account_id, up_to=up_to)
-
-
-def _symbol(repos: Repositories, currency: str) -> str:
-    cur = repos.currencies.get(currency)
-    return cur.symbol if cur else ""
 
 
 def _rebuild_journal(repos: Repositories):

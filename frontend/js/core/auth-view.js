@@ -98,10 +98,9 @@ function paint(app, html) {
 /* ============================================================
  * 账本选择（登录后 / 注册后）
  * ============================================================ */
-async function showLedgerPicker() {
-  const app = document.getElementById('app');
-  if (!app) return;
-
+/** 拉取可访问的非归档账本，构建选择卡片 HTML。
+ *  返回 ``null`` 表示没有可用账本（已触发 ``location.reload()`` 兜底）。 */
+async function fetchLedgerCards() {
   let ledgers = [];
   try {
     const data = await API.ledgers();
@@ -110,10 +109,10 @@ async function showLedgerPicker() {
 
   if (ledgers.length === 0) {
     location.reload();
-    return;
+    return null;
   }
 
-  const cards = ledgers.map(l => {
+  return ledgers.map(l => {
     const kindLabel = l.kind === 'personal' ? '个人' : (l.kind === 'team' ? '团队' : '企业');
     const roleLabel = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' }[l.role] || l.role || '';
     return `<div class="ledger-pick-card" data-id="${l.id}">
@@ -129,6 +128,29 @@ async function showLedgerPicker() {
       </div>
     </div>`;
   }).join('');
+}
+
+/** 给已渲染的账本选择卡片挂点击：switchLedger → reload。 */
+function wireLedgerCards(container) {
+  container.querySelectorAll('.ledger-pick-card').forEach(card => {
+    card.addEventListener('click', async () => {
+      const id = card.dataset.id;
+      try {
+        /* 走统一入口：顺带把 defaultLedgerId 回写进缓存，
+           否则登录后整个会话的「当前账本」都停留在登录那一刻的快照 */
+        await switchLedger(id);
+      } catch { /* 设置默认失败也允许进入 */ }
+      location.reload();
+    });
+  });
+}
+
+async function showLedgerPicker() {
+  const app = document.getElementById('app');
+  if (!app) return;
+
+  const cards = await fetchLedgerCards();
+  if (cards === null) return;
 
   paint(app, `
     <div class="auth-page">
@@ -142,17 +164,7 @@ async function showLedgerPicker() {
       </div>
     </div>`);
 
-  app.querySelectorAll('.ledger-pick-card').forEach(card => {
-    card.addEventListener('click', async () => {
-      const id = card.dataset.id;
-      try {
-        /* 走统一入口：顺带把 defaultLedgerId 回写进缓存，
-           否则登录后整个会话的「当前账本」都停留在登录那一刻的快照 */
-        await switchLedger(id);
-      } catch { /* 设置默认失败也允许进入 */ }
-      location.reload();
-    });
-  });
+  wireLedgerCards(app);
 }
 
 export function showLogin() {
@@ -380,33 +392,8 @@ async function renderSetupDatabase(app) {
 async function renderSetupPickLedger(app) {
   /* 拉用户可访问的账本列表。注册时后端已自动建了一本演示账本，
      所以这里通常至少有一本；万一接口失败或为空，兜底直接进应用。 */
-  let ledgers = [];
-  try {
-    const data = await API.ledgers();
-    ledgers = (data.ledgers || []).filter(l => !l.isArchived);
-  } catch { /* 后端不可用，兜底直接 reload 进应用 */ }
-
-  if (ledgers.length === 0) {
-    location.reload();
-    return;
-  }
-
-  const cards = ledgers.map(l => {
-    const kindLabel = l.kind === 'personal' ? '个人' : (l.kind === 'team' ? '团队' : '企业');
-    const roleLabel = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' }[l.role] || l.role || '';
-    return `<div class="ledger-pick-card" data-id="${l.id}">
-      <div class="ledger-pick-icon">📓</div>
-      <div class="ledger-pick-info">
-        <div class="ledger-pick-name">${escapeHtml(l.name)}</div>
-        <div class="ledger-pick-meta">
-          <span class="badge">${kindLabel}</span>
-          <span class="badge">${roleLabel}</span>
-          ${l.baseCurrency ? `<span class="muted small">${escapeHtml(l.baseCurrency)}</span>` : ''}
-        </div>
-        ${l.description ? `<div class="muted small">${escapeHtml(l.description)}</div>` : ''}
-      </div>
-    </div>`;
-  }).join('');
+  const cards = await fetchLedgerCards();
+  if (cards === null) return;
 
   paint(app, `
     <div class="auth-page">
@@ -428,15 +415,7 @@ async function renderSetupPickLedger(app) {
     </div>`);
 
   /* 选择已有账本：走 switchLedger 统一入口（回写 defaultLedgerId），再 reload */
-  app.querySelectorAll('.ledger-pick-card').forEach(card => {
-    card.addEventListener('click', async () => {
-      const id = card.dataset.id;
-      try {
-        await switchLedger(id);
-      } catch { /* 设置默认失败也允许进入 */ }
-      location.reload();
-    });
-  });
+  wireLedgerCards(app);
 
   /* 新建账本：内联一个简易表单，选个人 / 企业，建完即选它进入 */
   app.querySelector('#setup-new-ledger-btn').addEventListener('click', () => {

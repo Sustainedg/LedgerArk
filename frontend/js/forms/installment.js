@@ -4,9 +4,9 @@
 import { API } from '../core/api.js';
 import { $, debounce, escapeHtml, num } from '../core/dom.js';
 import { todayStr } from '../core/format.js';
-import { closeModal, openModal } from '../core/modal.js';
-import { handleError, toast } from '../core/notify.js';
-import { reload } from '../core/session.js';
+import { openModal } from '../core/modal.js';
+import { toast } from '../core/notify.js';
+import { formFooter, handleSave } from './modal-form.js';
 import { DB, INSTS, accById, isFundingAcc } from '../core/store.js';
 import {
     firstCategory,
@@ -72,7 +72,7 @@ export function openInstForm(id) {
         <div class="field" style="grid-column:1/-1"><label>还款试算</label><div class="muted small" id="in-preview">—</div></div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="in-save">保存</button>`,
+    footer: formFooter('in-save'),
     onMount() {
       $('#in-acc').addEventListener('change', () => {
         const a = accById($('#in-acc').value); if (a) $('#in-cur').value = a.currency;
@@ -162,7 +162,7 @@ export function openInstForm(id) {
       syncMethod();
       refreshPreview();
 
-      $('#in-save').addEventListener('click', async () => {
+      $('#in-save').addEventListener('click', () => {
         const v = {
           name: $('#in-name').value.trim(),
           partyId: $('#in-party').value || null,
@@ -192,13 +192,7 @@ export function openInstForm(id) {
         if (v.repayMethod !== 'flat' && v.feeRate > 1) {
           return toast('年利率超过 100%，请确认填的是百分数（如年利率 1% 填 1）', 'error');
         }
-        try {
-          if (inst) await API.updateInstallment(inst.id, v);
-          else await API.createInstallment(v);
-          closeModal();
-          await reload();
-          toast(inst ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: inst, create: v => API.createInstallment(v), update: (id, v) => API.updateInstallment(id, v), payload: v });
       });
     },
   });

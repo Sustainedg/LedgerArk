@@ -7,6 +7,7 @@ import { closeModal, openModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
 import { refreshMeta, reload } from '../core/session.js';
 import { DB, META } from '../core/store.js';
+import { formFooter, handleSave } from './modal-form.js';
 
 export function openInstrumentForm(preset = {}, onSaved = null) {
   /* 类型下拉来自后端（现金 + `instrument_kinds` 目录），**不在前端硬编码**：
@@ -33,9 +34,9 @@ export function openInstrumentForm(preset = {}, onSaved = null) {
         <div class="field"><label>汇率/单价 (→${DB.settings.baseCurrency})</label><input class="input num" type="number" step="0.0001" id="ins-rate" value="1" placeholder="1.00"></div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ins-save">保存</button>`,
+    footer: formFooter('ins-save'),
     onMount(modal) {
-      $('#ins-save').addEventListener('click', async () => {
+      $('#ins-save').addEventListener('click', () => {
         const v = {
           kind: $('#ins-kind').value,
           code: $('#ins-code').value.trim().toUpperCase(),
@@ -45,13 +46,12 @@ export function openInstrumentForm(preset = {}, onSaved = null) {
         };
         if (!v.code) return toast('请填写代码', 'error');
         if (!v.name) return toast('请填写名称', 'error');
-        try {
-          await API.createCurrency(v);
-          closeModal();
-          await reload();   // 先刷新：DB.currencies 有了它，标的下拉才选得中
-          toast('已添加', 'success');
-          if (onSaved) onSaved(v.code);
-        } catch (err) { handleError(err); }
+        handleSave({
+          create: v => API.createCurrency(v),
+          payload: v,
+          successMsg: '已添加',
+          onSaved: () => { if (onSaved) onSaved(v.code); },
+        });
       });
     },
   });
@@ -85,7 +85,7 @@ export function openInstrumentKindForm(code) {
         单位只影响措辞（凭证摘要「买入 1000 股 贵州茅台」），留空就不提单位。
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="ik-save">保存</button>`,
+    footer: formFooter('ik-save'),
     onMount() {
       $('#ik-save').addEventListener('click', async () => {
         const name = $('#ik-name').value.trim();

@@ -23,14 +23,9 @@
  * 所以本页每一行的「年末资产 / 累计收益」与那张表逐字相同。
  * ============================================================ */
 import { escapeHtml, num } from '../../core/dom.js';
-import { fmtBase, fmtBaseSigned } from '../../core/format.js';
+import { fmtBase, fmtBaseSigned, fmtRate } from '../../core/format.js';
 import { INVESTMENT } from '../../core/store.js';
-
-/** 比率 → 百分比；无定义显示「—」（0% 是「不赚不赔」，另一个意思）。 */
-function fmtRate(v) {
-  if (v === null || v === undefined) return '—';
-  return `${(num(v) * 100).toFixed(2)}%`;
-}
+import { kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 /** 柱顶 / 轴标的紧凑金额（万元 / 亿元）。 */
 function fmtCompact(v) {
@@ -69,33 +64,16 @@ export function renderInvestAnnual(body) {
       </div>
     </div>
 
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi">
-        <div class="label">统计年数</div>
-        <div class="v">${t.yearCount} 年</div>
-        <div class="sub">${escapeHtml(span)}${t.partial ? ' · 本年未走完' : ''}</div>
-      </div>
-      <div class="kpi ${t.bestYear && num(t.bestYear.profit) >= 0 ? 'gain' : 'loss'}">
-        <div class="label">最佳年份</div>
-        <div class="v">${t.bestYear ? `${t.bestYear.year} 年` : '—'}</div>
-        <div class="sub">${t.bestYear
-          ? `${fmtBaseSigned(num(t.bestYear.profit))} · ${fmtRate(t.bestYear.rate)}`
-          : '暂无数据'}</div>
-      </div>
-      <div class="kpi ${t.worstYear && num(t.worstYear.profit) < 0 ? 'loss' : ''}">
-        <div class="label">最差年份</div>
-        <div class="v">${t.worstYear ? `${t.worstYear.year} 年` : '—'}</div>
-        <div class="sub">${t.worstYear
-          ? `${fmtBaseSigned(num(t.worstYear.profit))} · ${fmtRate(t.worstYear.rate)}`
-          : '暂无数据'}</div>
-      </div>
-      <div class="kpi ${num(t.totalProfit) >= 0 ? 'gain' : 'loss'}">
-        <div class="label">年均收益</div>
-        <div class="v">${fmtBaseSigned(num(t.avgYearProfit))}</div>
-        <div class="sub">累计 ${fmtBaseSigned(num(t.totalProfit))} ÷ ${t.yearCount} 年
-          （算术平均，不是年化）</div>
-      </div>
-    </div>
+    ${kpiGrid([
+      kpiCard('统计年数', `${t.yearCount} 年`, `${escapeHtml(span)}${t.partial ? ' · 本年未走完' : ''}`),
+      kpiCard('最佳年份', t.bestYear ? `${t.bestYear.year} 年` : '—', t.bestYear
+        ? `${fmtBaseSigned(num(t.bestYear.profit))} · ${fmtRate(t.bestYear.rate)}`
+        : '暂无数据', t.bestYear && num(t.bestYear.profit) >= 0 ? 'gain' : 'loss'),
+      kpiCard('最差年份', t.worstYear ? `${t.worstYear.year} 年` : '—', t.worstYear
+        ? `${fmtBaseSigned(num(t.worstYear.profit))} · ${fmtRate(t.worstYear.rate)}`
+        : '暂无数据', t.worstYear && num(t.worstYear.profit) < 0 ? 'loss' : ''),
+      kpiCard('年均收益', fmtBaseSigned(num(t.avgYearProfit)), `累计 ${fmtBaseSigned(num(t.totalProfit))} ÷ ${t.yearCount} 年（算术平均，不是年化）`, num(t.totalProfit) >= 0 ? 'gain' : 'loss'),
+    ])}
 
     <div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">逐年收益</div>

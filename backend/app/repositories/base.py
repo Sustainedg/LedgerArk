@@ -150,6 +150,26 @@ class BaseRepository(Generic[ModelT]):
         rows = self.list(filters=filters, limit=1)
         return rows[0] if rows else None
 
+    def by_ids(self, ids: Iterable[Any], *, include_deleted: bool = False) -> list[ModelT]:
+        """按主键批量取（一次查询，去重 + 过滤空值）。
+
+        ``include_deleted`` 必须显式打开才能拿到软删的行 —— 默认的
+        ``scope()`` 会把它们藏起来，而「恢复」恰恰要找这些行。
+        """
+        clean = [i for i in dict.fromkeys(ids or []) if i]
+        if not clean:
+            return []
+        pk_col = getattr(self.model, self.pk_field)
+        return self.list(filters=[pk_col.in_(clean)], include_deleted=include_deleted)
+
+    def name_exists(self, name: str, *, extra_filters: Sequence[Any] | None = None,
+                    exclude_id: Any = None) -> bool:
+        """同名查重（目录类仓储通用：标签 / 类型 / 分类 / 相册）。"""
+        filters: list[Any] = [self.model.name == name, *(extra_filters or [])]
+        if exclude_id:
+            filters.append(getattr(self.model, self.pk_field) != exclude_id)
+        return self.count(filters=filters) > 0
+
     # ------------------------------------------------------------------
     # 写入
     # ------------------------------------------------------------------
@@ -218,3 +238,33 @@ class BaseRepository(Generic[ModelT]):
 
     def after_write(self, obj: ModelT) -> None:
         """写入后的副作用（如维护关联表）。"""
+
+
+class SoftDeleteRepository(BaseRepository[ModelT]):
+    """软删除仓储基类。
+
+    在 ``scope()`` 里自动加 ``deleted_at IS NULL``，并提供作用域感知的
+    ``get()`` —— ``BaseRepository.get()`` 走 ``session.get()``（主键直查），
+    **不叠加 ``scope()``**，于是软删除失效 + 越权读取两个问题一起出现。
+    ``get_or_404()`` / ``update()`` / ``delete()`` 全都建立在 ``get()`` 上 ——
+    覆写这一处，三个下游一起被纠正。
+    """
+
+    def scope(self, *, include_deleted: bool = False) -> list[Any]:
+        conditions = super().scope(include_deleted=include_deleted)
+        if not include_deleted:
+            conditions.append(self.model.deleted_at.is_(None))
+        return conditions
+
+    def get(self, pk: Any) -> ModelT | None:
+        if pk is None:
+            return None
+        obj = self.session.get(self.model, pk)
+        if obj is None or getattr(obj, "deleted_at", None) is not None:
+            return None
+        if self.ledger_id:
+            if getattr(obj, "ledger_id", None) and obj.ledger_id != self.ledger_id:
+                return None
+        elif self.user_id and getattr(obj, "user_id", None) and obj.user_id != self.user_id:
+            return None
+        return obj

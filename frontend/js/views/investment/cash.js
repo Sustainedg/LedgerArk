@@ -12,6 +12,7 @@
 import { escapeHtml, num } from '../../core/dom.js';
 import { fmtAmount, fmtBase } from '../../core/format.js';
 import { INVESTMENT } from '../../core/store.js';
+import { kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 export function renderInvestCash(body) {
   const c = (INVESTMENT && INVESTMENT.cash) || { rows: [], byCurrency: [], totals: {} };
@@ -27,16 +28,12 @@ export function renderInvestCash(body) {
       </div>
     </div>
 
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi"><div class="label">现金合计（折本位）</div><div class="v">${fmtBase(num(totals.base))}</div><div class="sub">${rows.length} 个账户</div></div>
-      <div class="kpi"><div class="label">币种数</div><div class="v">${num(totals.currencyCount)}</div><div class="sub">${byCur.length ? '见下方按币种表' : '暂无'}</div></div>
-      <div class="kpi"><div class="label">钱包 / 单账户</div>
-        <div class="v">${rows.filter(r => r.isWallet).length} / ${rows.filter(r => !r.isWallet).length}</div>
-        <div class="sub">钱包按整户归并</div></div>
-      <div class="kpi"><div class="label">最大币种</div>
-        <div class="v">${byCur.length ? escapeHtml(byCur[0].name || byCur[0].currency) : '—'}</div>
-        <div class="sub">${byCur.length ? fmtBase(num(byCur[0].base)) : '暂无'}</div></div>
-    </div>
+    ${kpiGrid([
+      kpiCard('现金合计（折本位）', fmtBase(num(totals.base)), `${rows.length} 个账户`),
+      kpiCard('币种数', num(totals.currencyCount), byCur.length ? '见下方按币种表' : '暂无'),
+      kpiCard('钱包 / 单账户', `${rows.filter(r => r.isWallet).length} / ${rows.filter(r => !r.isWallet).length}`, '钱包按整户归并'),
+      kpiCard('最大币种', byCur.length ? escapeHtml(byCur[0].name || byCur[0].currency) : '—', byCur.length ? fmtBase(num(byCur[0].base)) : '暂无'),
+    ])}
 
     ${byCur.length ? `<div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">按币种</div>

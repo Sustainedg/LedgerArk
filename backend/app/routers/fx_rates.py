@@ -12,20 +12,12 @@ from fastapi import APIRouter, Depends, Query
 
 from ..core.deps import get_repos
 from ..db.models import FxRate
-from ..domain.money import from_micro, to_micro
+from ..domain.money import to_micro
 from ..repositories.repos import Repositories
 from ..schemas import FxRateIn, FxRatePatch
+from ..services.serializers import fx_rate_out
 
 router = APIRouter(prefix="/api/fx-rates", tags=["fx-rates"])
-
-
-def _fx_rate_out(row: FxRate) -> dict:
-    return {
-        "id": row.id,
-        "currency": row.currency,
-        "date": row.date.isoformat() if row.date else None,
-        "rate": float(from_micro(row.rate_micro)),
-    }
 
 
 @router.get("", summary="查询汇率中间价（可按币种 / 日期范围筛选）")
@@ -46,7 +38,7 @@ def list_fx_rates(
     if date_to:
         filters.append(FxRate.date <= date_to)
     rows = repos.fx_rates.list(filters=filters or None)
-    return [_fx_rate_out(r) for r in rows]
+    return [fx_rate_out(r) for r in rows]
 
 
 @router.put("/{currency}/{date}", summary="写入 / 更新单日中间价")
@@ -59,7 +51,7 @@ def upsert_fx_rate(
     code = currency.strip().upper()
     rate_micro = to_micro(payload.rate)
     row = repos.fx_rates.upsert_rate(code, date, rate_micro)
-    return _fx_rate_out(row)
+    return fx_rate_out(row)
 
 
 @router.post("", status_code=201, summary="批量写入中间价")

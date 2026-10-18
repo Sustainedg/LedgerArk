@@ -3,9 +3,9 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
-import { bindColorRow, closeModal, colorRow, openModal } from '../core/modal.js';
-import { handleError, toast } from '../core/notify.js';
-import { reload } from '../core/session.js';
+import { bindColorRow, colorRow, openModal } from '../core/modal.js';
+import { toast } from '../core/notify.js';
+import { formFooter, delBtn, handleSave, handleDelete } from './modal-form.js';
 import {
     DB,
     META,
@@ -26,32 +26,20 @@ export function openGroupForm(id) {
         <div class="field" style="grid-column:1/-1"><label>颜色</label>${colorRow('gp-color', data.color)}</div>
       </div>
     `,
-    footer: `${g ? '<button class="btn danger" id="gp-del">删除分组</button>' : ''}<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="gp-save">保存</button>`,
+    footer: formFooter('gp-save', g ? delBtn('gp-del', '删除分组') : ''),
     onMount(modal) {
       const getColor = bindColorRow(modal, 'gp-color', data.color);
-      $('#gp-save').addEventListener('click', async () => {
+      $('#gp-save').addEventListener('click', () => {
         const v = { name: $('#gp-name').value.trim(), sort: num($('#gp-sort').value) || 1, color: getColor() };
         if (!v.name) return toast('请填写名称', 'error');
-        try {
-          if (g) await API.updateGroup(g.id, v);
-          else await API.createGroup(v);
-          closeModal();
-          await reload();
-          toast(g ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: g, create: v => API.createGroup(v), update: (id, v) => API.updateGroup(id, v), payload: v });
       });
       /* 删除入口从分组行上的独立图标收进编辑弹窗：移动端一行只留一个按钮，
          避免和编辑按钮并排挤在一起。只有编辑既有分组时才出现。 */
       if (g) {
-        $('#gp-del')?.addEventListener('click', async () => {
-          if (!confirm('确定删除该分组？组内账户将变为未分组。')) return;
-          try {
-            await API.deleteGroup(g.id);
-            closeModal();
-            await reload();
-            toast('已删除', 'success');
-          } catch (err) { handleError(err); }
-        });
+        $('#gp-del')?.addEventListener('click', () =>
+          handleDelete({ doDelete: () => API.deleteGroup(g.id), confirmMsg: '确定删除该分组？组内账户将变为未分组。', successMsg: '已删除' })
+        );
       }
     },
   });
@@ -68,19 +56,13 @@ export function openTagForm(id) {
         <div class="field" style="grid-column:1/-1"><label>颜色</label>${colorRow('tg-color', data.color)}</div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="tg-save">保存</button>`,
+    footer: formFooter('tg-save'),
     onMount(modal) {
       const getColor = bindColorRow(modal, 'tg-color', data.color);
-      $('#tg-save').addEventListener('click', async () => {
+      $('#tg-save').addEventListener('click', () => {
         const v = { name: $('#tg-name').value.trim(), color: getColor() };
         if (!v.name) return toast('请填写标签名', 'error');
-        try {
-          if (t) await API.updateTag(t.id, v);
-          else await API.createTag(v);
-          closeModal();
-          await reload();
-          toast(t ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: t, create: v => API.createTag(v), update: (id, v) => API.updateTag(id, v), payload: v });
       });
     },
   });
@@ -110,21 +92,15 @@ export function openPartyForm(id) {
         </div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="pt-save">保存</button>`,
+    footer: formFooter('pt-save'),
     onMount() {
-      $('#pt-save').addEventListener('click', async () => {
+      $('#pt-save').addEventListener('click', () => {
         const v = {
           name: $('#pt-name').value.trim(),
           kind: $('#pt-kind').value,
         };
         if (!v.name) return toast('请填写名称', 'error');
-        try {
-          if (p) await API.updateParty(p.id, v);
-          else await API.createParty(v);
-          closeModal();
-          await reload();
-          toast(p ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: p, create: v => API.createParty(v), update: (id, v) => API.updateParty(id, v), payload: v });
       });
     },
   });

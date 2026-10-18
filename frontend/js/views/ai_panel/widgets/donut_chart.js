@@ -1,11 +1,13 @@
 /* 环形图 Widget — 使用 Chart.js */
+import { chartContainerHTML, EMPTY_CHART_HTML, resolveCanvas } from './chart-helpers.js';
+
 export function renderDonutChart(item) {
   const data = item.data || [];
   if (!Array.isArray(data) || data.length === 0) {
-    return '<div class="empty">暂无数据</div>';
+    return EMPTY_CHART_HTML;
   }
 
-  return `<div class="chart-container"><canvas id="chart-${item.id || ''}"></canvas></div>`;
+  return chartContainerHTML(item);
 }
 
 const DONUT_COLORS = [
@@ -15,12 +17,10 @@ const DONUT_COLORS = [
 ];
 
 export function initDonutChart(container, item) {
+  const canvas = resolveCanvas(container, item);
+  if (!canvas) return null;
+
   const data = item.data || [];
-  if (!Array.isArray(data) || data.length === 0) return null;
-
-  const canvas = container.querySelector(`#chart-${item.id || ''}`);
-  if (!canvas || typeof Chart === 'undefined') return null;
-
   const settings = item.settings || {};
   const showPercent = settings.showPercent ?? true;
   const showLegend = settings.showLegend ?? true;

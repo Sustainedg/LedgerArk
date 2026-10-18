@@ -8,9 +8,9 @@
  * ============================================================ */
 import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
-import { closeModal, openModal } from '../core/modal.js';
-import { handleError, toast } from '../core/notify.js';
-import { reload } from '../core/session.js';
+import { openModal } from '../core/modal.js';
+import { toast } from '../core/notify.js';
+import { formFooter, handleSave } from './modal-form.js';
 import { DB, TODO_RULES } from '../core/store.js';
 import { optAccounts, optNatureTree } from '../ui/form-controls.js';
 
@@ -192,7 +192,7 @@ export function openTodoRuleForm(id) {
       </div>
       <div id="cond-form">${conditionFormHTML(curType, data.params)}</div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="rule-save">保存</button>`,
+    footer: formFooter('rule-save'),
     onMount() {
       const typeSel = $('#rule-type');
       const condWrap = $('#cond-form');
@@ -220,7 +220,7 @@ export function openTodoRuleForm(id) {
       // 事件委托在容器上，换类型重建 innerHTML 不必重绑。
       condWrap.addEventListener('change', fillAutoTitle);
 
-      $('#rule-save').addEventListener('click', async () => {
+      $('#rule-save').addEventListener('click', () => {
         const name = $('#rule-name').value.trim();
         if (!name) return toast('请填写规则名称', 'error');
         const titleTpl = $('#rule-title-tpl').value.trim();
@@ -240,13 +240,7 @@ export function openTodoRuleForm(id) {
             priority: Number($('#rule-pri').value),
           },
         };
-        try {
-          if (rule) await API.updateTodoRule(rule.id, body);
-          else await API.createTodoRule(body);
-          closeModal();
-          await reload();
-          toast(rule ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: rule, create: v => API.createTodoRule(v), update: (id, v) => API.updateTodoRule(id, v), payload: body });
       });
     },
   });

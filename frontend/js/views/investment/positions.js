@@ -10,7 +10,7 @@
 import { $$, escapeHtml, num } from '../../core/dom.js';
 import { fmtBase, fmtBaseSigned, fmtPrice, fmtQty } from '../../core/format.js';
 import { INVESTMENT, INVEST_KIND_FILTER } from '../../core/store.js';
-import { securityKindLabel } from '../../ui/form-controls.js';
+import { securityKindLabel, kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 export function renderInvestPositions(body) {
   const p = (INVESTMENT && INVESTMENT.positions) || { items: [], totals: {} };
@@ -34,12 +34,12 @@ export function renderInvestPositions(body) {
       </div>
     </div>
 
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi"><div class="label">持仓成本</div><div class="v">${fmtBase(num(totals.cost))}</div><div class="sub">${items.length} 只标的</div></div>
-      <div class="kpi"><div class="label">当前市值</div><div class="v">${fmtBase(num(totals.marketValue))}</div><div class="sub">数量 × 最新单价</div></div>
-      <div class="kpi ${num(totals.unrealized) >= 0 ? 'gain' : 'loss'}"><div class="label">未实现损益</div><div class="v">${fmtBaseSigned(num(totals.unrealized))}</div><div class="sub">市值 − 持仓成本</div></div>
-      <div class="kpi ${num(totals.realized) >= 0 ? 'gain' : 'loss'}"><div class="label">已实现损益</div><div class="v">${fmtBaseSigned(num(totals.realized))}</div><div class="sub">已卖出部分累计</div></div>
-    </div>
+    ${kpiGrid([
+      kpiCard('持仓成本', fmtBase(num(totals.cost)), `${items.length} 只标的`),
+      kpiCard('当前市值', fmtBase(num(totals.marketValue)), '数量 × 最新单价'),
+      kpiCard('未实现损益', fmtBaseSigned(num(totals.unrealized)), '市值 − 持仓成本', num(totals.unrealized) >= 0 ? 'gain' : 'loss'),
+      kpiCard('已实现损益', fmtBaseSigned(num(totals.realized)), '已卖出部分累计', num(totals.realized) >= 0 ? 'gain' : 'loss'),
+    ])}
 
     ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
       以下标的还没有行情价，市值暂按<b>持仓成本价</b>估算（未实现损益因此为 0）。

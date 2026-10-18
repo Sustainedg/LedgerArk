@@ -267,3 +267,17 @@ export function optContraAccounts(selectedId) {
   }
   return html;
 }
+
+/* ---------- KPI 卡片（投资 / 账户详情等共用） ---------- */
+/** 单张 KPI 卡片：``<div class="kpi"><div class="label">…</div><div class="v">…</div><div class="sub">…</div></div>`` */
+export const kpiCard = (label, value, sub = '', cls = '') =>
+  `<div class="kpi ${cls}"><div class="label">${label}</div><div class="v">${value}</div><div class="sub">${sub}</div></div>`;
+
+/** 四列 KPI 网格（投资分析 / 持仓 / 收益率等页顶部指标行）。 */
+export const kpiGrid = (cards, cols = 4) =>
+  `<div class="grid grid-${cols}" style="margin-bottom:14px">${cards.join('')}</div>`;
+
+/* ---------- 通用行渲染（设置页 sheet 风格） ---------- */
+/** ``<div class="sheet-row"><span class="k">K</span><span class="v cls">V</span></div>`` */
+export const sheetRow = (k, v, cls = '') =>
+  `<div class="sheet-row"><span class="k">${k}</span><span class="v ${cls}">${v}</span></div>`;

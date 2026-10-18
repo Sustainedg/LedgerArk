@@ -22,7 +22,7 @@ import logging
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from ....core.scheduler import add_job
+from ....core.scheduler import add_job, run_module_job
 
 log = logging.getLogger("ledger.todo.scheduler")
 
@@ -42,19 +42,10 @@ def register_jobs() -> None:
 
 def _scan_rules() -> None:
     """扫描所有 enabled 规则，派生任务 + 通知。"""
-    from ....db.engine import db
-    from ....repositories.repos import Repositories
-    from ....core.config import settings
     from .rules import scan_rules
 
-    if not settings.module_enabled("todo"):
-        log.debug("todo 模块未启用，跳过规则扫描")
-        return
-
     today = dt.date.today()
-    with db.transaction() as session:
-        repos = Repositories(session)
-        created = scan_rules(repos, today)
+    created = run_module_job("todo", lambda repos, session: scan_rules(repos, today), logger=log)
     if created:
         log.info("规则扫描完成 | 新建任务=%d", created)
 
@@ -67,40 +58,26 @@ def _check_due() -> None:
     那一行。逐任务的开关判定在 ``notify._user_setting`` 里按 ``task.user_id`` 做
     （站内信看 ``todo_notify_in_app``、Bark 看 ``notify_bark_enabled``）。
     """
-    from ....db.engine import db
-    from ....repositories.repos import Repositories
-    from ....core.config import settings
     from .notify import check_due_tasks
 
-    if not settings.module_enabled("todo"):
-        log.debug("todo 模块未启用，跳过到期检查")
-        return
-
-    with db.transaction() as session:
-        repos = Repositories(session)
-        notified = check_due_tasks(repos)
-
+    notified = run_module_job("todo", lambda repos, session: check_due_tasks(repos), logger=log)
     if notified:
         log.info("到期检查完成 | 通知=%d", notified)
 
 
 def _cleanup_notifications() -> None:
     """物理删除 90 天前的已读通知。"""
-    from ....db.engine import db
-    from ....repositories.repos import Repositories
-    from ....core.config import settings
-
-    if not settings.module_enabled("todo"):
-        return
-
     cutoff = dt.datetime.now() - dt.timedelta(days=NOTIFICATION_RETENTION_DAYS)
-    with db.transaction() as session:
-        repos = Repositories(session)
+
+    def run(repos, session):
         old = [
             n for n in repos.notifications.list()
             if n.is_read and n.read_at and n.read_at < cutoff
         ]
         for n in old:
             repos.notifications.delete(n)
-    if old:
-        log.info("通知清理完成 | 删除=%d", len(old))
+        return len(old)
+
+    count = run_module_job("todo", run)
+    if count:
+        log.info("通知清理完成 | 删除=%d", count)

@@ -4,9 +4,9 @@
 import { API } from '../core/api.js';
 import { $, escapeHtml, num } from '../core/dom.js';
 import { todayStr } from '../core/format.js';
-import { closeModal, openModal } from '../core/modal.js';
-import { handleError, toast } from '../core/notify.js';
-import { reload } from '../core/session.js';
+import { openModal } from '../core/modal.js';
+import { toast } from '../core/notify.js';
+import { formFooter, handleSave } from './modal-form.js';
 import { DB, DEPRS, META, accById, NON_FUNDING_ASSET_TYPES, isContraAcc } from '../core/store.js';
 import {
     firstCategory,
@@ -46,12 +46,12 @@ export function openDeprForm(id) {
         <div class="field" style="grid-column:1/-1"><label>备注</label><input class="input" id="in-note" value="${escapeHtml(data.note || '')}"></div>
       </div>
     `,
-    footer: `<span style="flex:1"></span><button class="btn" data-close>取消</button><button class="btn primary" id="in-save">保存</button>`,
+    footer: formFooter('in-save'),
     onMount() {
       $('#in-acc').addEventListener('change', () => {
         const a = accById($('#in-acc').value); if (a) $('#in-cur').value = a.currency;
       });
-      $('#in-save').addEventListener('click', async () => {
+      $('#in-save').addEventListener('click', () => {
         const v = {
           name: $('#in-name').value.trim(),
           accountId: $('#in-acc').value,
@@ -74,13 +74,7 @@ export function openDeprForm(id) {
         if (v.totalAmount <= 0) return toast('请输入原值金额', 'error');
         if (v.periods <= 0) return toast('请输入正确的期数', 'error');
         if (v.paidPeriods > v.periods) return toast('已计提期数不能大于总期数', 'error');
-        try {
-          if (depr) await API.updateDepreciation(depr.id, v);
-          else await API.createDepreciation(v);
-          closeModal();
-          await reload();
-          toast(depr ? '已更新' : '已新增', 'success');
-        } catch (err) { handleError(err); }
+        handleSave({ existing: depr, create: v => API.createDepreciation(v), update: (id, v) => API.updateDepreciation(id, v), payload: v });
       });
     },
   });

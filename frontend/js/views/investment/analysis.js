@@ -9,10 +9,9 @@
  * 两处口径一旦分叉，表现是「账户详情说股票占 60%、投资分析说 55%」，两边都不报错。
  * ============================================================ */
 import { escapeHtml, num } from '../../core/dom.js';
-import { fmtBase, fmtPrice, fmtQty } from '../../core/format.js';
+import { fmtBase, fmtPrice, fmtQty, fmtRate } from '../../core/format.js';
 import { INVESTMENT } from '../../core/store.js';
-
-const pct = v => `${(num(v) * 100).toFixed(1)}%`;
+import { kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 export function renderInvestAnalysis(body) {
   const a = (INVESTMENT && INVESTMENT.analysis) || {};
@@ -27,12 +26,12 @@ export function renderInvestAnalysis(body) {
         资产构成、持仓集中度与现金币种分布 —— 归组口径与账户详情页<b>同一函数</b>，不会分叉。
       </div>
     </div>
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi"><div class="label">投资总资产</div><div class="v">${fmtBase(total)}</div><div class="sub">现金 + 持仓市值</div></div>
-      <div class="kpi"><div class="label">现金</div><div class="v">${fmtBase(num(a.cashBase))}</div><div class="sub">${total ? pct(num(a.cashBase) / total) : '—'}</div></div>
-      <div class="kpi"><div class="label">持仓市值</div><div class="v">${fmtBase(num(a.holdingsBase))}</div><div class="sub">${total ? pct(num(a.holdingsBase) / total) : '—'}</div></div>
-      <div class="kpi"><div class="label">标的种类</div><div class="v">${groups.length}</div><div class="sub">${conc.length} 只持仓</div></div>
-    </div>
+    ${kpiGrid([
+      kpiCard('投资总资产', fmtBase(total), '现金 + 持仓市值'),
+      kpiCard('现金', fmtBase(num(a.cashBase)), total ? fmtRate(num(a.cashBase) / total, 1) : '—'),
+      kpiCard('持仓市值', fmtBase(num(a.holdingsBase)), total ? fmtRate(num(a.holdingsBase) / total, 1) : '—'),
+      kpiCard('标的种类', groups.length, `${conc.length} 只持仓`),
+    ])}
 
     <div class="card" style="margin-bottom:14px">
       <div style="font-weight:700;margin-bottom:10px">资产构成</div>

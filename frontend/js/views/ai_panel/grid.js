@@ -21,8 +21,8 @@ let globalTimeRange = '6m';
 let currentPanelId = null;
 const chartInstances = new Map();
 
-const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
-const TIME_RANGES = ['30d', '90d', '6m', '1y', 'all'];
+export const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
+export const TIME_RANGES = ['30d', '90d', '6m', '1y', 'all'];
 const TIME_RANGE_WIDGET_TYPES = ['bar_chart', 'trend_chart', 'donut_chart', 'data_table'];
 
 const WIDGET_SETTINGS_SCHEMA = {

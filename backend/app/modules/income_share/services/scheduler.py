@@ -18,7 +18,7 @@ import logging
 
 from apscheduler.triggers.cron import CronTrigger
 
-from ....core.scheduler import add_job
+from ....core.scheduler import add_job, run_module_job
 
 log = logging.getLogger("ledger.income_share.scheduler")
 
@@ -30,19 +30,12 @@ def register_jobs() -> None:
 
 def _execute_due_shares() -> None:
     """扫描所有已到期的分摊计划，逐个执行一期。"""
-    from ....core.config import settings
-    from ....db.engine import db
-    from ....repositories.repos import Repositories
     from .plans import execute_due
 
-    if not settings.module_enabled("income_share"):
-        log.debug("income_share 模块未启用，跳过调度执行")
+    result = run_module_job("income_share", lambda repos, session: execute_due(repos), logger=log)
+    if result is None:
         return
-
-    with db.transaction() as session:
-        repos = Repositories(session)
-        executed, failures = execute_due(repos)
-
+    executed, failures = result
     for message in failures:
         log.error("收入分摊自动摊销失败 | %s", message)
     if executed:

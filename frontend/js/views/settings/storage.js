@@ -30,7 +30,7 @@ import { handleError, toast } from '../../core/notify.js';
 import { requestRender } from '../../core/render-hook.js';
 import { reload } from '../../core/session.js';
 import { DB, DBINFO } from '../../core/store.js';
-import { sheetRow } from '../../views/settings/closing.js';
+import { sheetRow } from '../../ui/form-controls.js';
 
 export const DB_LABEL = { sqlite: 'SQLite', postgresql: 'PostgreSQL' };
 

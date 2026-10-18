@@ -12,6 +12,7 @@
 import { escapeHtml, num } from '../../core/dom.js';
 import { fmtBase, fmtBaseSigned, fmtPrice, fmtQty } from '../../core/format.js';
 import { INVESTMENT } from '../../core/store.js';
+import { kpiCard, kpiGrid } from '../../ui/form-controls.js';
 
 export function renderInvestUnrealized(body) {
   const b = (INVESTMENT && INVESTMENT.unrealized) || { items: [], totals: {}, unpricedInstruments: [] };
@@ -26,14 +27,12 @@ export function renderInvestUnrealized(body) {
       </div>
     </div>
 
-    <div class="grid grid-4" style="margin-bottom:14px">
-      <div class="kpi"><div class="label">持仓成本</div><div class="v">${fmtBase(num(t.cost))}</div><div class="sub">剩余未卖部分</div></div>
-      <div class="kpi"><div class="label">当前市值</div><div class="v">${fmtBase(num(t.marketValue))}</div><div class="sub">数量 × 最新单价</div></div>
-      <div class="kpi ${num(t.unrealized) >= 0 ? 'gain' : 'loss'}"><div class="label">待实现损益</div><div class="v">${fmtBaseSigned(num(t.unrealized))}</div><div class="sub">市值 − 成本</div></div>
-      <div class="kpi"><div class="label">浮动率</div>
-        <div class="v" style="color:${num(t.unrealized) >= 0 ? 'var(--gain)' : 'var(--loss)'}">${num(t.cost) > 0 ? (num(t.unrealized) / num(t.cost) * 100).toFixed(2) + '%' : '—'}</div>
-        <div class="sub">待实现 / 持仓成本</div></div>
-    </div>
+    ${kpiGrid([
+      kpiCard('持仓成本', fmtBase(num(t.cost)), '剩余未卖部分'),
+      kpiCard('当前市值', fmtBase(num(t.marketValue)), '数量 × 最新单价'),
+      kpiCard('待实现损益', fmtBaseSigned(num(t.unrealized)), '市值 − 成本', num(t.unrealized) >= 0 ? 'gain' : 'loss'),
+      kpiCard('浮动率', num(t.cost) > 0 ? (num(t.unrealized) / num(t.cost) * 100).toFixed(2) + '%' : '—', '待实现 / 持仓成本', num(t.unrealized) >= 0 ? 'gain' : 'loss'),
+    ])}
 
     ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
       以下标的还没有行情价，市值按<b>持仓成本价</b>估算，因此它们的待实现损益显示为 0：

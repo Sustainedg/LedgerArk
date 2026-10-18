@@ -117,7 +117,6 @@ export const API = (() => {
     deleteUser: (id) => del(`/api/users/${id}`),
 
     /* ---------- 元信息 ---------- */
-    health: () => get('/api/health'),
     meta: () => get('/api/meta'),
     /* 版本历史（设置 → 系统设置 → 系统信息 → 「版本历史」按钮那一页）。
        数据源是后端 core/changelog.py，与版本号同处一个目录 —— 前端**不存副本**，
@@ -274,7 +273,6 @@ export const API = (() => {
       }
       return data;
     },
-    importState: (payload) => post('/api/state/import', payload),
     resetDemo: () => post('/api/state/reset-demo'),
     clearAll: () => post('/api/state/clear'),
 
@@ -283,11 +281,6 @@ export const API = (() => {
        2026-10-14 整页移除，客户端方法随之删掉。后端那个**聚合接口保留**
        （AI 面板取数 / 冒烟测试都在用），只是前端不再有页面消费它。 */
     dashboard: () => get('/api/dashboard'),
-    netWorth: () => get('/api/net-worth'),
-    /* 持仓读模型：按标的聚合的 数量 / 成本 / 市值 / 未实现 / 已实现。
-       承载这些持仓的科目由后端按标的自动维护，**不出现在账户页与账户下拉里**
-       （见 `services.balances.exclude_holdings`），本接口是它们唯一的展示出口。 */
-    positions: () => get('/api/positions'),
     fxPnl: (params) => get('/api/fx-pnl', params),
     /* 投资模块读模型：范围（含被排除的持仓及原因）+ 持仓 / 现金 / 投资分析 /
        收益率 / 已实现 / 待实现，一次取齐。
@@ -316,7 +309,6 @@ export const API = (() => {
 
     /* ---------- 账户 ---------- */
     accounts: (params) => get('/api/accounts', params),
-    accountStatement: (id, on) => get(`/api/accounts/${id}/statement`, { on }),
     /* 账户对账页数据源：某账单周期的收支汇总 + 逐笔流水 + 核对状态。
        传 `on` 锚点日期看指定周期，不传就是「本期」（周期推算全在后端）。 */
     reconBoard: (id, params) => get(`/api/accounts/${id}/recon-board`, params),
@@ -389,7 +381,6 @@ export const API = (() => {
 
     /* ---------- 分期 ---------- */
     installments: (params) => get('/api/installments', params),
-    installment: (id) => get(`/api/installments/${id}`),
     createInstallment: (body) => post('/api/installments', body),
     updateInstallment: (id, body) => patch(`/api/installments/${id}`, body),
     deleteInstallment: (id) => del(`/api/installments/${id}`),
@@ -423,7 +414,6 @@ export const API = (() => {
 
     /* ---------- 折旧 ---------- */
     depreciations: (params) => get('/api/depreciations', params),
-    depreciation: (id) => get(`/api/depreciations/${id}`),
     createDepreciation: (body) => post('/api/depreciations', body),
     updateDepreciation: (id, body) => patch(`/api/depreciations/${id}`, body),
     deleteDepreciation: (id) => del(`/api/depreciations/${id}`),
@@ -432,7 +422,6 @@ export const API = (() => {
 
     /* ---------- 定期交易 ---------- */
     recurring: (params) => get('/api/recurring', params),
-    recurringPlan: (id) => get(`/api/recurring/${id}`),
     createRecurring: (body) => post('/api/recurring', body),
     updateRecurring: (id, body) => patch(`/api/recurring/${id}`, body),
     deleteRecurring: (id) => del(`/api/recurring/${id}`),
@@ -455,7 +444,6 @@ export const API = (() => {
 
     /* ---------- 待办任务 ---------- */
     todoTasks: (params) => get('/api/todo/tasks', params),
-    todoTask: (id) => get(`/api/todo/tasks/${id}`),
     createTodoTask: (body) => post('/api/todo/tasks', body),
     updateTodoTask: (id, body) => patch(`/api/todo/tasks/${id}`, body),
     completeTodoTask: (id) => post(`/api/todo/tasks/${id}/complete`),
@@ -566,8 +554,6 @@ export const API = (() => {
     reconciliations: (params) => get('/api/reconciliations', params),
     /* 完成一次「账单周期对账」：落逐笔核对标记 + 建/更新本期对账记录（幂等） */
     completeReconciliation: (body) => post('/api/reconciliations/complete', body),
-    createReconciliation: (body) => post('/api/reconciliations', body),
-    updateReconciliation: (id, body) => patch(`/api/reconciliations/${id}`, body),
     deleteReconciliation: (id) => del(`/api/reconciliations/${id}`),
     adjustReconciliation: (id) => post(`/api/reconciliations/${id}/adjust`),
 
@@ -599,7 +585,6 @@ export const API = (() => {
     /* ---------- 账本管理 ---------- */
     ledgers: () => get('/api/ledgers'),
     createLedger: (body) => post('/api/ledgers', body),
-    getLedger: (id) => get(`/api/ledgers/${id}`),
     updateLedger: (id, body) => patch(`/api/ledgers/${id}`, body),
     archiveLedger: (id) => post(`/api/ledgers/${id}/archive`),
     deleteLedger: (id) => del(`/api/ledgers/${id}`),
@@ -620,6 +605,5 @@ export const API = (() => {
     aiPanelClearLayout: (panelId) => del(`/api/ai_panel/panels/${panelId}/layout`),
     aiPanelUpdateTimeRange: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/time_range`, body),
     aiPanelRemoveFromPool: (panelId, widgetId) => del(`/api/ai_panel/panels/${panelId}/widget_pool/${widgetId}`),
-    aiPanelClearPool: (panelId) => del(`/api/ai_panel/panels/${panelId}/widget_pool`),
   };
 })();

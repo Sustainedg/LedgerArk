@@ -82,6 +82,12 @@ export const fmtQty = q => trimNum(q, 8);
 
 export const fmtPrice = v => trimNum(v, 6);
 
+/** 小数 → 百分比字符串。``v=0.1234`` → ``"12.34%"``；``null`` / ``undefined`` → ``"—"``。
+ *  ``digits`` 控制小数位（默认 2）。投资收益率视图共用，原先各文件手写一份
+ *  且位数不一致（有的 toFixed(1)、有的 toFixed(2)）。 */
+export const fmtRate = (v, digits = 2) =>
+  (v === null || v === undefined) ? '—' : `${(num(v) * 100).toFixed(digits)}%`;
+
 /**
  * 已实现汇兑损益的展示片段。后端一律「正 = 收益、负 = 损失」，前端只负责上色与措辞。
  * 金额为 0 或缺省时不输出任何内容（按中间价成交本来就没有损益）。

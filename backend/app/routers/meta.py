@@ -17,6 +17,7 @@ from ..db.engine import db
 from ..core.deps import get_repos
 from ..domain import catalog
 from ..domain.cost_basis import DEFAULT_METHOD, METHODS
+from ..domain.double_entry import SHARE_SUMMARY_VERBS
 from ..modules.investment.domain.returns import DEFAULT_RETURN_METHOD, RETURN_METHODS
 from ..domain.cycles import cycle_of
 from ..domain.hierarchy import category_presets
@@ -111,6 +112,10 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
             {"code": c.code, "name": c.name, "symbol": c.symbol, "kind": c.kind}
             for c in repos.currencies.list()
         ],
+        #: 收入分摊三型的中文名（收款挂账 / 摊销确认收入 / 提前终止退款）。
+        #: 凭证摘要（后端）与流水页徽标（前端）共用同一套措辞 ——
+        #: 原先前端硬编码一份，已经与后端漂移（"摊销确认" vs "摊销确认收入"）。
+        "shareTypeLabels": SHARE_SUMMARY_VERBS,
     }
 
 
