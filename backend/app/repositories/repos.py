@@ -1070,8 +1070,18 @@ class JournalRepository(BaseRepository):
 
         供试算平衡与「由分录反推科目余额」使用 —— 与 :meth:`lines_by_account`
         的区别是它一次取全部科目，避免按科目 N+1 查询。
+
+        🚨 必须叠加账本作用域（``ledger_id > user_id``，与 :meth:`clear_lines`
+        同一判据）：调用方 ``trial_balance`` / ``account_balances_minor`` 用
+        ``accounts.list()``（已按账本隔离）把 id 映射成科目名，漏了这层过滤
+        就会把**其他账本**的分录也取出来，那些科目 id 在当前账本找不到 ⇒
+        试算平衡表里整列显示成裸 id。
         """
         stmt = select(JournalLine.account_id, JournalLine.base_amount_minor)
+        if self.ledger_id:
+            stmt = stmt.where(JournalLine.ledger_id == self.ledger_id)
+        elif self.user_id:
+            stmt = stmt.where(JournalLine.user_id == self.user_id)
         if date_from is not None or date_to is not None:
             stmt = stmt.join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
             if date_from is not None:
@@ -1113,6 +1123,10 @@ class JournalRepository(BaseRepository):
     ) -> int:
         """筛选后的凭证总数（用于分页计算 totalPages）。"""
         stmt = select(func.count(JournalEntry.id.distinct())).select_from(JournalEntry)
+        if self.ledger_id:
+            stmt = stmt.where(JournalEntry.ledger_id == self.ledger_id)
+        elif self.user_id:
+            stmt = stmt.where(JournalEntry.user_id == self.user_id)
         if date_from is not None:
             stmt = stmt.where(JournalEntry.date >= date_from)
         if date_to is not None:
@@ -1165,6 +1179,10 @@ class JournalRepository(BaseRepository):
             .select_from(JournalEntry)
             .outerjoin(Transaction, Transaction.id == JournalEntry.source_id)
         )
+        if self.ledger_id:
+            stmt = stmt.where(JournalEntry.ledger_id == self.ledger_id)
+        elif self.user_id:
+            stmt = stmt.where(JournalEntry.user_id == self.user_id)
         if date_from is not None:
             stmt = stmt.where(JournalEntry.date >= date_from)
         if date_to is not None:

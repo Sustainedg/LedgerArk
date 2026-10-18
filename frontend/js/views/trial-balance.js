@@ -23,12 +23,12 @@ export function renderTrialBalance(view) {
       若借贷不相等，说明分录生成有缺腿 —— 不平当场可见。
     </div>
 
-    <div class="card">
+    <div class="card tb-card">
       <div class="card-h">
-        <h3>试算平衡表</h3>
+        <h3>试算平衡</h3>
         <span class="muted small">借 ${fmtBase(totals.debit)} · 贷 ${fmtBase(totals.credit)} · ${trialBalancedBadge(tb)}</span>
       </div>
-      <div class="list-card">
+      <div class="list-card tb-table">
         <div class="row2" style="color:var(--muted);font-weight:500">
           <div class="meta">科目</div>
           <div style="min-width:96px;text-align:right">借方合计</div>

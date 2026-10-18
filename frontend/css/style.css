@@ -880,6 +880,18 @@
   .list-card .row2 .amt.exp{color:var(--amt-exp)}
   .list-card .row2 .amt.inc{color:var(--amt-inc)}
 
+  /* 窄屏：试算平衡表四列横排 → 科目占首行，借/贷/余额三列等宽排第二行。
+     桌面端 .row2 是单行 flex（科目 1fr + 三列固定 min-width 96/96/112），
+     375px 屏上三列固定宽就占 304px + gap，科目名只剩 ~30px 被严重截断；
+     改成两段后科目完整可读，三个数字列等宽平分也能和表头对齐。
+     .tb-table / .tb-card 钩子只挂在试算平衡页，不影响其他复用 .row2 的列表。 */
+  @media (max-width:680px){
+    .tb-card .card-h{flex-wrap:wrap}
+    .tb-table .row2{flex-wrap:wrap;gap:6px 10px}
+    .tb-table .row2 > .meta{flex:1 1 100%}
+    .tb-table .row2 > div:not(.meta){flex:1 1 0;min-width:0 !important}
+  }
+
   /* ---- 「按月折叠」通用件（资产详情页 · 关联流水标签）----
      工具条 + 月份标题 + 组内列表卡三层。月份标题是**真实的 button** 而不是
      带 data-act 的 div：它要能被 Tab 到、能把 Enter 敲开（组数可能十几个，
@@ -1538,6 +1550,16 @@
     font-family:var(--font-num);font-size:11.5px;
     word-break:break-all;background:var(--panel-3);
     padding:1px 5px;border-radius:var(--radius-xs);color:var(--text-2);
+  }
+
+  /* 窄屏：db-opt 改纵向，按钮组独占一行左对齐。
+     账本管理 / 模块管理 / 存储管理 / 用户管理都复用这套卡片，
+     owner 身份的账本有 5 个按钮，桌面端横排在右侧没问题，
+     手机上挤成一团还把标题顶窄；改成上下两段后按钮自然换行，
+     标题与徽章也不再被按钮挤压。与 .inst-row / .depr-row 同一处理思路。 */
+  @media (max-width:680px){
+    .db-opt{flex-direction:column;gap:8px}
+    .db-opt-act{width:100%;justify-content:flex-start}
   }
 
   /* ============================================================
