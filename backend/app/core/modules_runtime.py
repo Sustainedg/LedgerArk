@@ -29,6 +29,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from fastapi import Depends
+
 #: 模块的运行期状态：每个模块的路由此刻在不在 ``app.router.routes`` 里。
 class ModuleRuntime:
     """模块路由的热挂载 / 卸载。
@@ -44,17 +46,24 @@ class ModuleRuntime:
         self._order: tuple[str, ...] = ()
         self._routes: dict[str, list[Any]] = {}
         self._enabled: dict[str, bool] = {}
+        #: 每个模块的 per-ledger 启用守卫（依赖 callable），由组装根在 bind 时注入。
+        #: 路由仍按全局配置 app 级挂载；守卫在请求期按当前账本的 override 拦 404。
+        self._guards: dict[str, Any] = {}
         #: 核心路由的条数 —— 模块路由一律插在它之后、静态托管之前。
         self._core_len: int = 0
         #: 切换要改的是「整个进程共享的那张路由表」，读请求随时可能在匹配它。
         self._lock = threading.RLock()
 
     # ---------- 装配 ----------
-    def bind(self, app: Any, routers: dict[str, Any]) -> None:
+    def bind(self, app: Any, routers: dict[str, Any], guards: dict[str, Any] | None = None) -> None:
         """登记「模块 id → router」，并记下核心路由的条数。
 
         **必须在核心路由注册完之后、静态托管之前调用** —— 见模块文档里
         「位置为什么必须插回原处」。
+
+        ``guards``：可选的「模块 id → 依赖 callable」，随 ``include_router`` 一并挂上，
+        在请求期按当前账本的 per-ledger override 拦截禁用模块（404）。由组装根
+        （``main.py``）提供，避免 core 层反向依赖 services。
         """
         with self._lock:
             self._app = app
@@ -62,6 +71,7 @@ class ModuleRuntime:
             self._order = tuple(routers)
             self._routes = {name: [] for name in routers}
             self._enabled = {name: False for name in routers}
+            self._guards = dict(guards or {})
             self._core_len = len(app.router.routes)
 
     @property
@@ -89,7 +99,8 @@ class ModuleRuntime:
                 return False
             routes = self._app.router.routes
             before = len(routes)
-            self._app.include_router(self._routers[name])
+            deps = [Depends(self._guards[name])] if name in self._guards else []
+            self._app.include_router(self._routers[name], dependencies=deps)
             added = list(routes[before:])
             # 先挂到末尾再整体搬到目标位置：include_router 只能追加，
             # 而这里追加的位置（静态托管之后）会让路由永远匹配不到。

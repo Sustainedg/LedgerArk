@@ -58,11 +58,11 @@
 
 ---
 
-## 接口总览（路径 162 条 / 操作 234 个）
+## 接口总览（路径 163 条 / 操作 236 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-17，实测 162 / 234**（160 / 232 → 162 / 234 是**财务报表模块**：
+> **最近复核：2026-10-19，实测 163 / 236**（160 / 232 → 162 / 234 → 163 / 236：**财务报表模块**
 > 新增 `routers/audit.py` 的 2 条路径 / 2 个操作 —— `GET /api/audit/logs` 与
 > `GET /api/audit/overview`，两者都是**只读**，只服务新增的「操作日志」页。
 > 这一组是全库唯一「只有读没有写」的路由：写路径（每次成功的写请求）由

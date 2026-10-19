@@ -70,7 +70,7 @@
 | 资源 | 新增 | 修改（PATCH） |
 | --- | --- | --- |
 | 认证 | `UserRegisterIn`（`username` / `password` + 可选 `displayName`；`username` 走 `^[A-Za-z0-9_-]+$`）、`UserLoginIn`（`username` / `password`） | `UserPatch`（`username` / `displayName` / `password` 均可选；改 `username` 会查重，重名 409） |
-| 用户管理（**仅管理员**，整组接口） | `UserCreateIn`（管理员建号：`username` / `password` / `displayName` / `isAdmin`） | `UserStatusPatch`（**只改 `isActive` 一个字段** —— 禁启用与改资料是两种操作，不该混在一个 PATCH 里） |
+| 用户管理（**仅管理员**，整组接口） | `UserCreateIn`（管理员建号：`username` / `password` / `displayName` / `isAdmin`） | `UserStatusPatch`（**只改 `isActive` 一个字段** —— 禁启用与改资料是两种操作，不该混在一个 PATCH 里）、`UserAdminPatch`（管理员改他人资料：`displayName` / `isAdmin` / `mode` / `isActive` / `module_permissions`，全可选 PATCH 语义；`module_permissions` 传 `null` 清空、`{}` 不限制、`{mid: bool}` 精细化授权） |
 | 账户 | `AccountIn`（含 `parentId` 科目树父指针、**可选 `nature` 五大会计要素**、**可选 `currencies` + `initialBalances`（多币种钱包，见下）**） | `AccountPatch`（同上；`nature` 缺省不动，改了会连带改挂到新性质的根科目下；`currencies` 表示**最终的币种集合**，服务端做差量） |
 | 分组 | `GroupIn` | `GroupPatch` |
 | 标签 | `TagIn` | `TagPatch` |

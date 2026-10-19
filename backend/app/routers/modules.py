@@ -89,9 +89,11 @@ def switch_module(
     """切换当前账本某个模块的开关。
 
     系统级模块拒绝禁用。非系统模块写入 ``Setting.module_overrides``。
+    ``changed`` 反映**运行态是否真的变了**（重复关停 ⇒ False 且不写盘）。
     """
-    states = set_module_override(repos, payload.name, payload.enabled)
+    before = compute_module_states(repos).get(payload.name, True)
+    after = set_module_override(repos, payload.name, payload.enabled)
     return {
-        "changed": True,
-        "modules": states,
+        "changed": before != payload.enabled,
+        "modules": after,
     }

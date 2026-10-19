@@ -14,10 +14,6 @@ export function buildTaxonomyActions({ act, id, guard }) {
   return {
     'add-group': async () => openGroupForm(),
     'edit-group': async () => openGroupForm(id),
-    'del-group': async () => {
-      if (!confirm('确定删除该分组？组内账户将变为未分组。')) return;
-      return guard(async () => { await API.deleteGroup(id); await reload(); toast('已删除', 'success'); });
-    },
     'add-tag': async () => openTagForm(),
     'edit-tag': async () => openTagForm(id),
     'del-tag': async () => {

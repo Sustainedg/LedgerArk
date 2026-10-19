@@ -332,7 +332,15 @@ def test_income_share_job(c: TestClient) -> None:
     from app.modules.income_share.services.scheduler import _execute_due_shares
 
     H, _ = _register(c, "ish")
-    ledger_id = _default_ledger_id(c, H)
+    # income_share 是 enterprise_only 模块。注册时已播种一本「演示企业账本」
+    # （模块全开、含示例科目），直接切过去用 —— 新建空企业账本只有根科目没叶子。
+    ledgers = c.get("/api/ledgers", headers=H).json().get("ledgers") or []
+    ent = next((lg for lg in ledgers if lg.get("kind") == "enterprise"), None)
+    check("§3 找到演示企业账本", ent is not None, str([lg.get("kind") for lg in ledgers]))
+    if ent is None:
+        return
+    ledger_id = ent["id"]
+    c.put(f"/api/ledgers/default/{ledger_id}", headers=H)
     accs = _accounts(c, H)
     asset, liab, income = (_leaf(accs, "asset"),
                            _leaf(accs, "liability"),
@@ -550,6 +558,9 @@ def test_two_ledgers_isolated(c: TestClient) -> None:
         return
     ledger_b = r.json()["ledger"]["id"]
     c.put(f"/api/ledgers/default/{ledger_b}", headers=H)
+    # 新账本默认非系统模块全关（ledgers.py 的设计：「保持纯净，用户按需启用」），
+    # per-ledger 守卫会拦禁用模块的路由。本节要在 B 本上建定期计划，先启用 recurring。
+    c.put("/api/modules", headers=H, json={"name": "recurring", "enabled": True})
     fund_b = _leaf(_accounts(c, H), "asset")
     check("§8 第二本账本有自己的科目骨架（不是空壳）",
           bool(fund_b) and fund_b != fund_a, f"A={fund_a} B={fund_b}")

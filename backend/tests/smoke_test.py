@@ -3111,7 +3111,7 @@ if writable:
           sw.get("restartRequired") is True, str(sw.get("restartRequired")))
     check("配置文件已被真的改写", cfg_driver() == other, str(cfg_driver()))
     check("改写保留了配置文件注释",
-          "# 优先级：环境变量 > 本文件 > 代码默认值" in Path(cfg_path).read_text(encoding="utf-8"))
+          "# 优先级：环境变量 > config.yaml > 代码默认值" in Path(cfg_path).read_text(encoding="utf-8"))
 
     _, again = call("PUT", "/api/db/driver", {"driver": other}, expect=200)
     check("重复切同一驱动 changed=False（不重复写盘）", again.get("changed") is False)
@@ -3194,17 +3194,18 @@ section("17. 模块管理（热切换：写配置 + 立刻生效）")
 # ==================================================================
 # 与 §16 的「切换数据库驱动」是刻意对照的两条路：
 #   · 驱动切换 = 写配置 + **重启**才生效（一个进程里挂两套 Engine 的代价太高）；
-#   · 模块开关 = 写配置 + **本进程立刻**生效（真的把路由从运行期路由表里摘掉）。
+#   · 模块开关 = 写 per-ledger override（Setting.module_overrides）+ **本进程立刻**生效。
 #
-# 热切换最容易退化成的样子是「关掉了、但接口还在」。所以这里既断言 404，
-# 也断言 **OpenAPI 里也没有它** —— 挂一条永远返回 404 的路由，OpenAPI 会照样
-# 把它列出来，那就是「说关了、其实还在」的半关停。
+# per-ledger 模型：路由按全局配置 app 级挂载（OpenAPI 里始终在，口径稳定），
+# per-ledger 差异在**请求期由守卫拦** —— 这样「A 账本关投资、B 账本开投资」才能共存
+# （路由是 app 级的，摘路由做不到 per-ledger）。所以这里断言 404（守卫拦），
+# 但**不断言 OpenAPI 里没有它** —— 路由仍挂着，只是对禁用账本返回 404。
 _, mods = call("GET", "/api/modules", expect=200)
 mod_list = (mods or {}).get("modules") or []
 check("模块清单可读且非空", len(mod_list) >= 1, str(mods)[:200])
-check("清单自带配置路径与计数",
-      bool((mods or {}).get("configPath")) and (mods or {}).get("count") == len(mod_list),
-      str({k: (mods or {}).get(k) for k in ("configPath", "count", "enabledCount")}))
+check("清单自带计数（count == len(modules)）",
+      (mods or {}).get("count") == len(mod_list),
+      str({k: (mods or {}).get(k) for k in ("count", "enabledCount")}))
 
 inv_mod = next((m for m in mod_list if m.get("id") == "investment"), {})
 check("投资模块在清单里", bool(inv_mod), str([m.get("id") for m in mod_list]))
@@ -3229,7 +3230,10 @@ n_acc_before = len(call("GET", "/api/accounts", expect=200)[1] or [])
 # ---------------- 关停（**不重启进程**） ----------------
 _, off = call("PUT", "/api/modules", {"name": "investment", "enabled": False}, expect=200)
 check("关停 changed=True", (off or {}).get("changed") is True)
-off_inv = next((m for m in (off or {}).get("modules", [])
+# PUT 返回 {changed, modules:{id:bool}}（扁平判据）；running/configured/pending
+# 的富信息走 GET /api/modules —— 与前端一致（toggle 后 refreshMeta，设置页读 MODULES）。
+_, off_list = call("GET", "/api/modules", expect=200)
+off_inv = next((m for m in (off_list or {}).get("modules", [])
                 if m.get("id") == "investment"), {})
 check("关停后 running=False（运行期真的变了）",
       off_inv.get("running") is False, str(off_inv))
@@ -3238,15 +3242,17 @@ check("关停后 configured=False（也写进配置了）",
 check("关停后 pending=False（热切换不需要重启）",
       off_inv.get("pending") is False, str(off_inv))
 
-check("⭐ 路由被摘掉：/api/investment 立刻 404（进程没重启）",
+check("⭐ 守卫拦住：/api/investment 立刻 404（进程没重启，路由仍挂但 per-ledger 守卫拦）",
       call("GET", "/api/investment", expect=404)[0] == 404)
 _, meta_off = call("GET", "/api/meta", expect=200)
 check("meta.modules.investment 跟着变 false（前端四道闸都读它）",
       ((meta_off or {}).get("modules") or {}).get("investment") is False,
       str((meta_off or {}).get("modules")))
 _, oa_off = call("GET", "/openapi.json", expect=200)
-check("⭐ OpenAPI 里也不再有 /api/investment（不是「挂着一条永远 404 的路由」）",
-      "/api/investment" not in ((oa_off or {}).get("paths") or {}),
+# per-ledger 模型：路由按全局配置 app 级挂载，OpenAPI 里**始终在**（口径稳定）；
+# per-ledger 差异由请求期守卫拦，不靠摘路由。所以这里断言它仍在，而不是消失。
+check("OpenAPI 里仍有 /api/investment（路由 app 级挂着，per-ledger 由守卫拦）",
+      "/api/investment" in ((oa_off or {}).get("paths") or {}),
       str([p for p in ((oa_off or {}).get("paths") or {}) if "invest" in p]))
 
 # 关停不删数据、不清配置 —— 这是「一个顺手点一下的动作不该有不可逆后果」的底线
@@ -3266,20 +3272,18 @@ if writable:
     def _cfg_text() -> str:
         return Path(cfg_path).read_text(encoding="utf-8")
 
-    check("配置文件里 investment 已被改成 false", "  investment: false" in _cfg_text(),
+    # per-ledger 模型：override 落在 Setting.module_overrides（DB），**不写 config.yaml**。
+    # 断言全局配置文件原封不动 —— 这也是「关停不污染别的账本 / 不影响下次启动默认」的落点。
+    check("per-ledger 不写 config.yaml（investment 仍是 true）", "  investment: true" in _cfg_text(),
           str([x for x in _cfg_text().splitlines() if "investment" in x][-2:]))
-    check("改写保留了 modules 段原有的注释",
-          "# 投资模块（modules/investment）" in _cfg_text(), "注释块丢了")
 else:
     check("非临时配置下不执行模块写盘（保护真实 config.yaml）", True)
 
-# ---------------- 重新启用：路由必须**插回原位** ----------------
-# 这一条专治一个只在「关掉再打开」时才复现的坑：main.py 末尾挂着
-# `app.mount("/")`，根路径的静态托管会吞掉**后注册**的路径 —— 如果实现是把路由
-# 简单 append 回末尾，这里就会拿到 404（而启动态一切正常，所以极易漏掉）。
+# ---------------- 重新启用：守卫放行 ----------------
+# per-ledger 模型下路由从未被摘（只是守卫拦着），重新启用 = 守卫放行。
 _, on = call("PUT", "/api/modules", {"name": "investment", "enabled": True}, expect=200)
 check("重新启用 changed=True", (on or {}).get("changed") is True)
-check("⭐ 重新启用后 /api/investment 立刻恢复 200（不是 404 —— 路由插回了原位）",
+check("⭐ 重新启用后 /api/investment 立刻恢复 200（守卫放行）",
       call("GET", "/api/investment", expect=200)[0] == 200)
 _, oa_on = call("GET", "/openapi.json", expect=200)
 check("OpenAPI 里也回来了", "/api/investment" in ((oa_on or {}).get("paths") or {}),
@@ -3289,7 +3293,7 @@ check("meta.modules.investment 回到 true",
       ((meta_on or {}).get("modules") or {}).get("investment") is True,
       str((meta_on or {}).get("modules")))
 if writable:
-    check("配置文件写回 true（与页面显示一致）",
+    check("per-ledger 仍不写 config.yaml（investment 还是 true）",
           "  investment: true" in _cfg_text(),
           str([x for x in _cfg_text().splitlines() if "investment" in x][-2:]))
 print("  模块热切换往返完成：investment 开 -> 关(404) -> 开(200)")
@@ -4051,7 +4055,7 @@ call("DELETE", f"/api/assets/items/{_car_id}/rules/{_arule_id}", expect=200)
 _st, _alinks5 = call("GET", f"/api/assets/items/{_car_id}/links", expect=200)
 check("删规则不会带走已关联的流水（规则只管「以后补哪些」）",
       len((_alinks5 or {}).get("items") or []) == len((_alinks4 or {}).get("items") or []),
-      f"{len((_alinks4 or {}).get("items") or [])} → {len((_alinks5 or {}).get("items") or [])}")
+      f"{len((_alinks4 or {}).get('items') or [])} → {len((_alinks5 or {}).get('items') or [])}")
 
 _st, _ = call("POST", f"/api/assets/items/{_car_id}/rules",
               {"conditions": [{"field": "tag", "op": "contains", "value": "tg_not_exist"}]}, expect=201)

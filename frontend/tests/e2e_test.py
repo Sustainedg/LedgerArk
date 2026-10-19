@@ -786,8 +786,8 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 17 项（凭证明细与试算平衡表从设置提升为一级菜单，回收站不进菜单）",
-                  first["nav"] == 17, f"实际 {first['nav']}")
+            check("主菜单渲染出 16 项（凭证明细与试算平衡表从设置提升为一级菜单；收入分摊 / 财务报表是 enterprise_only，个人账本不渲染；回收站 hidden）",
+                  first["nav"] == 16, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
                   first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
@@ -811,7 +811,7 @@ async def run(args) -> None:
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
                                     "installments", "depreciations", "recurring", "todo",
-                                    "income_share", "clouddrive", "wardrobe",
+                                    "clouddrive", "wardrobe",
                                     "assets", "audit", "journal", "trial_balance",
                                     "ai_panel_default"],
                   str(default_order))
@@ -1912,14 +1912,37 @@ async def run(args) -> None:
                                  if t.get("type") in ("expense", "income") and t.get("accountId")), None)
                 check("演示数据里有带流水的账户（下面两条靠它）", bool(live_acc), str(live_tx[:1])[:160])
                 if live_acc:
-                    await visit(cdp, base, f"#/account/{live_acc}", "账户详情")
+                    # 「本期账单」按当前周期（本月）算，演示数据流水可能在别的月份。
+                    # 详情页只对钱包账户渲染；探针流水要挂到 wallet_card 的叶子，
+                    # 这样详情页的 cycle_rows 才会含这笔流水。
+                    _detail_acc = wallet_card["id"]
+                    _all_accs = http_json("GET", base + "/api/accounts", token=token)[1] or []
+                    _wallet_leaf = next((a["id"] for a in _all_accs
+                                         if a.get("parentId") == _detail_acc), _detail_acc)
+                    today_str = __import__("datetime").date.today().isoformat()
+                    probe_st, probe_body = http_json("POST", base + "/api/transactions", token=token, body={
+                        "date": today_str, "type": "expense", "accountId": _wallet_leaf,
+                        "amount": "1", "category": exp_cat, "note": "e2e 本期账单探针",
+                    })
+                    check("本期账单探针流水建成功", probe_st == 201, f"{probe_st} {str(probe_body)[:120]}")
+                    # 用 API 确认 overview 的本期账单确实含这笔流水（前端渲染靠这份数据）
+                    _, ov = http_json("GET", base + f"/api/accounts/{_detail_acc}/overview", token=token)
+                    ov_rows = ((ov or {}).get("cycle") or {}).get("rows") or []
+                    ov_count = sum(r.get("count", 0) for r in ov_rows)
+                    check("overview 本期账单有流水（前端渲染的依据）", ov_count > 0,
+                          f"cycle={((ov or {}).get('cycle') or {}).get('label')} rows={ov_rows}")
+                    # 探针流水经 API POST，前端 store 可能缓存了旧 overview。
+                    # 重新导航触发 SPA 重新 fetch（reload 会丢 hash 路由初始化）。
+                    await visit(cdp, base, "#/accounts", "账户管理")
+                    await visit(cdp, base, f"#/account/{_detail_acc}", "账户详情")
+                    await asyncio.sleep(2.0)
                     link = json.loads(await cdp.eval("""JSON.stringify({
                         n: document.querySelectorAll('[data-act="acc-tx"]').length,
                         id: ((document.querySelector('[data-act="acc-tx"]') || {}).dataset || {}).id || '',
                         errs: (window.__feErrs||[]).slice(),
                     })"""))
                     check("有流水的账户，本期账单给出去流水页的入口",
-                          link["n"] >= 1 and link["id"] == live_acc, f"{live_acc} {link}")
+                          link["n"] >= 1 and link["id"] == _wallet_leaf, f"{_wallet_leaf} {link}")
                     await cdp.eval("""document.querySelector('[data-act="acc-tx"]').click()""")
                     await asyncio.sleep(2.0)
                     jumped = json.loads(await cdp.eval(PROBE))
@@ -2163,6 +2186,12 @@ async def run(args) -> None:
                     off_token, off_user_blob, off_auth_err = login_or_register(off_base)
                     if off_token:
                         http_json("POST", off_base + "/api/state/reset-demo", token=off_token)
+                        # per-ledger 模型：全局 config 的 modules.investment 是进程级默认，
+                        # 但演示账本的 module_overrides 优先级更高（seed 时全设 true）。
+                        # 关停要经 per-ledger API 写 override，否则演示账本的 true 会盖过全局 false。
+                        http_json("PUT", off_base + "/api/modules",
+                                  token=off_token,
+                                  body={"name": "investment", "enabled": False})
                         # 关停实例是**另一个 origin**，得把它的身份也注进 localStorage ——
                         # 否则 `visit(off_base, …)` 停在登录页，而「侧栏没有投资」
                         # 这种断言在登录页上照样通过（假绿），「路由落总览」却会红。
@@ -2275,8 +2304,10 @@ async def run(args) -> None:
             check("快照自洽：运行态=配置态=false 且没有「待重启」",
                   inv.get("running") is False and inv.get("configured") is False
                   and inv.get("pending") is False, str(inv))
-            check("⭐ 配置文件真的被改写（重启后不会自己开回来）",
-                  "  investment: false" in cfg.read_text(encoding="utf-8"),
+            # per-ledger 模型：override 落在 Setting.module_overrides（DB），不写 config.yaml。
+            # 断言全局配置文件原封不动 —— per-ledger 差异由请求期守卫拦，不靠改全局配置。
+            check("⭐ per-ledger 不写 config.yaml（investment 仍是 true）",
+                  "  investment: true" in cfg.read_text(encoding="utf-8"),
                   str([x for x in cfg.read_text(encoding="utf-8").splitlines()
                        if "investment" in x][-2:]))
 
@@ -2302,7 +2333,7 @@ async def run(args) -> None:
                   code == 200, f"实际 {code}")
             nav_back = await nav_ids(cdp)
             check("⭐ 侧栏「投资」回来了", "investment" in nav_back, str(nav_back))
-            check("配置文件写回 true（与页面一致）",
+            check("per-ledger 仍不写 config.yaml（investment 还是 true）",
                   "  investment: true" in cfg.read_text(encoding="utf-8"))
 
             # ------------------------------------------------------------------

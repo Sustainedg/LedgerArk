@@ -15,12 +15,10 @@
 | `bark_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**；所有 `requests.post` 都被替身接住，**不发任何真实推送**） | Bark 推送回归（2026-10-16）：多设备 Key / 图标 / 级别 / **端到端加密**。钉四件事：①**取值归一** —— 多 Key 三种分隔符 + 整条地址只取尾段、去重保序；级别**大小写敏感**（`timesensitive` 必须落 `None`，因为 Bark 会静默忽略它并退回默认级）。②**加密口径与 Bark 逐字一致** —— 用 Bark 官方 `docs/encryption.md` 给出的**两条已知答案向量直接比对密文**（自转自解的自洽测试证明不了口径对不对：密钥当 base64 解、漏了 PKCS7 都照样自洽）；九种「AES128/192/256 × CBC/ECB/GCM」组合再用独立实现解回原文；IV 长度 CBC16/ECB无/GCM12 且每次随机。③**请求体形状** —— 单设备走 `device_key`（`device_keys` 要求 bark-server ≥2.1.9）、多设备走数组、**加密时请求体只有 `ciphertext`/`iv`，正文 / 标题 / 分组 / 铃声 / 图标 / 级别一个字都不外泄**，且手机解出来的内容与明文路径同一份。④**设置接口往返** + **密钥长度与算法不匹配在保存那一刻就 400**（否则手机上只显示 `Decryption Failed`，Bark 不会说哪里错，事后查不出来）。另钉住一处**实测踩到的假成功**：多设备走 `device_keys` 时服务端回执是「顶层 `code` 恒 200 + 逐台结果在 `data[]` 里」，只看顶层 code 会把「三台全部 400」报成「已发送」—— 现按逐台数一遍，全失败 / 部分失败一律算失败并说清几台到了。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **67 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
-| `phase3_verify.py` | **一次性脚本**，`cd backend && python tests/phase3_verify.py` | 记忆库跑一段 Phase-3 自检（播种 → 建分录 → `clear_all` / `reset_to_demo` / `purge_ledger` / `import_state` 八项）。**不参与回归、不进 `check_doc_counts`** —— 它没有临时库与端口隔离，只作历史留存。⚠️ **2026-10-17 实测：已经跑不通**（停在 Phase-3 时期的 schema 上，播种时 `currencies.user_id` 的 `NOT NULL` 直接 `IntegrityError`）—— 这是历史存档的正常老化，**不是回归**，别照它去改代码 |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 8 个真测试都遵循这条；只有 `phase3_verify.py` 是例外，
-> 因为它不是测试）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+> 真测试必须叫 `*_test.py`（本目录 8 个真测试都遵循这条）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
 > 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `audit_test.py` /
 > `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起

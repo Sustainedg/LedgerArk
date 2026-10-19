@@ -102,6 +102,31 @@ def default_overrides_for_new_ledger() -> dict[str, bool]:
     }
 
 
+def _validate_toggle(repos: Repositories, name: str, enabled: bool) -> None:
+    """校验模块开关是否允许，不读/写数据。
+
+    未知模块名 ⇒ 400；系统级模块不可禁；个人专属模块在非个人账本不可改；企业专属同理。
+    """
+    from ..repositories.base import RepositoryError
+
+    meta = next((m for m in MODULES if m["id"] == name), None)
+    if meta is None:
+        raise RepositoryError(
+            f"未知的功能模块：{name!r}。可选：{'、'.join(m['id'] for m in MODULES) or '（无）'}"
+        )
+    label = meta["label"]
+
+    if _SYSTEM_MODULES.get(name):
+        if not enabled:
+            raise RepositoryError(f"「{label}」是系统级模块，不可禁用。")
+        return
+    kind = _ledger_kind(repos)
+    if _PERSONAL_ONLY_MODULES.get(name) and not _is_personal(kind):
+        raise RepositoryError(f"「{label}」是个人账本专属模块，不适用于企业 / 团队账本。")
+    if _ENTERPRISE_ONLY_MODULES.get(name) and not _is_enterprise(kind):
+        raise RepositoryError(f"「{label}」是企业账本专属模块，不适用于个人账本。")
+
+
 def set_module_override(repos: Repositories, name: str, enabled: bool) -> dict[str, bool]:
     """设置当前账本某个模块的开关。
 
@@ -110,24 +135,16 @@ def set_module_override(repos: Repositories, name: str, enabled: bool) -> dict[s
     企业专属模块在非企业账本里拒绝（不适用）。
     :return: 更新后的完整模块状态。
     """
-    from ..repositories.base import RepositoryError
-
-    meta = next((m for m in MODULES if m["id"] == name), None)
-    label = meta["label"] if meta else name
-
+    _validate_toggle(repos, name, enabled)
     if _SYSTEM_MODULES.get(name):
-        if not enabled:
-            raise RepositoryError(f"「{label}」是系统级模块，不可禁用。")
+        # 系统级模块始终 True，不写覆盖（写了也没意义，compute 仍会强制 True）。
         return compute_module_states(repos)
-
-    kind = _ledger_kind(repos)
-    if _PERSONAL_ONLY_MODULES.get(name) and not _is_personal(kind):
-        raise RepositoryError(f"「{label}」是个人账本专属模块，不适用于企业 / 团队账本。")
-    if _ENTERPRISE_ONLY_MODULES.get(name) and not _is_enterprise(kind):
-        raise RepositoryError(f"「{label}」是企业账本专属模块，不适用于个人账本。")
 
     setting = repos.settings.get_singleton()
     overrides = dict(getattr(setting, "module_overrides", None) or {})
+    if overrides.get(name) == enabled:
+        # 已是该值：校验已过，不重复写盘（让「重复关停 changed=False」真的不落盘）。
+        return compute_module_states(repos)
     overrides[name] = enabled
     repos.settings.update(setting, {"module_overrides": overrides})
     repos.session.flush()

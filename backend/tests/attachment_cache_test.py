@@ -376,7 +376,11 @@ with TestClient(app) as client:
         return f"比特球云盘/应用数据/LedgeArk/{new_id('att_')}_{filename}"
 
     saved_store = sp.WebDAVProvider.store
+    saved_engine = settings.raw["storage"].get("engine")
     sp.WebDAVProvider.store = _fake_store
+    # 钉成 webdav：本节替身了 WebDAVProvider.store/.stream，测的就是 webdav 上传预热落缓存。
+    # 不钉的话，config.yaml 默认 engine=local 时上传按设计不写缓存，这条断言必红。
+    settings.raw["storage"]["engine"] = "webdav"
     try:
         r = client.post(
             "/api/attachments/upload?refType=asset&refId=probe_upload",
@@ -398,8 +402,8 @@ with TestClient(app) as client:
         local_up_key = r.json()["fileKey"]
         check("local 引擎不写缓存", not _cache_path(local_up_key).is_file())
         check("local 文件落在 storage_local_dir", (_LOCAL_DIR / local_up_key).is_file())
-        settings.raw["storage"]["engine"] = "webdav"
     finally:
+        settings.raw["storage"]["engine"] = saved_engine if saved_engine is not None else "webdav"
         sp.WebDAVProvider.store = saved_store
 
     # ---- 5.5 淘汰：超限按 mtime 扫最旧的 ----

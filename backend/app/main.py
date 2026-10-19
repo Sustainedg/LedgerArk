@@ -17,13 +17,14 @@ import logging
 import mimetypes
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .core.config import module_ids, modules_enabled, settings
+from .core.deps import get_repos
 from .core.modules_runtime import module_runtime
 from .core.session_commit import SessionCommitMiddleware
 from .core.version import VERSION, version_label
@@ -33,6 +34,7 @@ from .repositories.base import RepositoryError
 from .services import attachments as attachments_service
 from .services import attachment_cache
 from .services.audit import AuditMiddleware
+from .services.module_states import compute_module_states
 from .routers import (
     accounts,
     ai_panel,
@@ -379,7 +381,21 @@ for router_module in (meta, state, accounts, transactions,
 #    所以 ``tests/check_doc_counts.py``
 #    的接口断言**固定按开启态跑**，关着模块跑它必然红 —— 那是环境问题，不是代码问题。
 #    热切换只改运行期，启动形态仍由配置决定，所以这条断言不受影响。
-module_runtime.bind(app, {
+def _module_enabled_guard(module_id: str):
+    """per-ledger 模块守卫：当前账本禁用了该模块 ⇒ 404。
+
+    路由按全局配置 app 级挂载（OpenAPI 里始终在，口径稳定）；per-ledger 差异
+    在**请求期**由这个守卫拦 —— 这样「A 账本关投资、B 账本开投资」才能共存
+    （路由是 app 级的，摘路由做不到 per-ledger）。与前端一致：toggle 后
+    ``refreshMeta`` 拿 ``meta.modules`` 判菜单可见性，接口侧由本守卫兜底。
+    """
+    def _guard(repos: Repositories = Depends(get_repos)):
+        if not compute_module_states(repos).get(module_id, True):
+            raise HTTPException(status_code=404, detail=f"功能模块「{module_id}」未启用")
+    return _guard
+
+
+_MODULE_ROUTERS = {
     "investment": investment.router,
     "installment": installment.router,
     "depreciation": depreciation.router,
@@ -390,7 +406,12 @@ module_runtime.bind(app, {
     "wardrobe": wardrobe.router,
     "assets": assets.router,
     "financial_statements": financial_statements.router,
-})
+}
+module_runtime.bind(
+    app,
+    _MODULE_ROUTERS,
+    guards={mid: _module_enabled_guard(mid) for mid in _MODULE_ROUTERS},
+)
 for _module_id in module_ids():
     if modules_enabled(_module_id):
         module_runtime.enable(_module_id)
