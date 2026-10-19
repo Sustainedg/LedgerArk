@@ -936,33 +936,33 @@ CHECKS = [
     # 同一天的两次前端改动（`902bb2c` +27 行、`8607bd3` +26 行）把 `js/app.js`
     # 334 → 387 行，四个抄写点一起改。
     # **代码行数变了就改这里的 expected + 同步文档，不许按旧值硬凑。**
-    ("核心六层合计行数", 22435, truth_core_layers_total,
+    ("核心六层合计行数", 22542, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1828, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2658, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2688, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
     ("schemas/ 行数", 1661, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 10591, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 10624, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
     ("domain/ 行数（实测基线表）", 3324, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
-    ("repositories/ 行数（实测基线表）", 2373, lambda: truth_core_layer_lines("repositories"),
+    ("repositories/ 行数（实测基线表）", 2417, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
     # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
     # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 1828, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2658, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2688, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
     ("schemas/ 行数（实测基线表）", 1661, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 10591, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 10624, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 22435, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 22542, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
@@ -972,7 +972,7 @@ CHECKS = [
     ("ledger.py 行数", 2129,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1932,
+    ("models.py 行数", 1962,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
     ("contracts.py 行数", 1442,
@@ -998,13 +998,13 @@ CHECKS = [
     ("store setter 数", 40, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter", "frontend store setter")),
 
-    ("数据表数", 35, truth_tables,
+    ("数据表数", 36, truth_tables,
      doc_single("backend/app/db/README.md", r"\*\*(\d+) 张业务表\*\*", "db 表数")),
     ("方言能力位字段数", 6, truth_capability_fields,
      doc_single("backend/app/db/README.md", r"能力位\*\*共 (\d+) 个字段\*\*", "方言能力位")),
-    ("仓储数", 31, truth_repositories,
+    ("仓储数", 32, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"\*\*(\d+) 个具体仓储", "仓储数")),
-    ("get_singleton 调用点", 48, truth_get_singleton,
+    ("get_singleton 调用点", 42, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"真实调用点是 \*\*(\d+) 处", "get_singleton")),
     ("parse_date 调用点", 16, truth_parse_date,
      doc_single("backend/app/core/README.md", r"\*\*(\d+) 处调用\*\*", "parse_date")),
@@ -1180,7 +1180,7 @@ CHECKS = [
      doc_single("docs/模块/README.md", r"共 \*\*(\d+) 个\*\*功能模块", "模块索引模块数")),
     ("可关停模块数（模块索引）", 10, truth_stoppable_modules,
      doc_single("docs/模块/README.md", r"\*\*2 个常驻\*\* \+ \*\*(\d+) 个可关停\*\*", "模块索引可关停数")),
-    ("数据表数（架构图 · 页脚）", 35, truth_tables,
+    ("数据表数（架构图 · 页脚）", 36, truth_tables,
      doc_single("docs/架构/前后端架构图.html", r"数据表 (\d+) 张", "架构图表数")),
 ]
 

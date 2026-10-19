@@ -408,9 +408,11 @@ def seed_user_data(session, user_id: str) -> None:
         seed_demo_ledger(repos)
     upgrade_accounts_to_wallets(repos)
     rebuild_journal(repos)
-    # 演示账本：所有模块开（让用户看到完整功能）
-    setting = repos.settings.get_singleton()
-    repos.settings.update(setting, {"module_overrides": demo_overrides})
+    # 演示账本：所有模块开（让用户看到完整功能）。
+    # 🚨 写**这本账自己的** ledger_settings 行 —— 演示账本的开关不再和
+    # 用户其它账本共享一行（那是 0028 修掉的 bug）。
+    from .module_states import write_ledger_overrides
+    write_ledger_overrides(repos, demo_overrides)
     session.flush()
 
     # 5. 创建企业演示账本（小企业会计准则，含示例经营数据）
@@ -447,9 +449,8 @@ def seed_user_data(session, user_id: str) -> None:
         seed_demo_enterprise_ledger(ent_repos)
     upgrade_accounts_to_wallets(ent_repos)
     rebuild_journal(ent_repos)
-    # 演示企业账本：所有模块开
-    ent_setting = ent_repos.settings.get_singleton()
-    ent_repos.settings.update(ent_setting, {"module_overrides": demo_overrides})
+    # 演示企业账本：所有模块开（同样只写这本账自己的行）
+    write_ledger_overrides(ent_repos, demo_overrides)
     session.flush()
 
 def _ledger_backfill_tables() -> list:
@@ -698,10 +699,10 @@ def ensure_enterprise_demo_for_existing_users(session) -> int:
             seed_demo_enterprise_ledger(repos)
         upgrade_accounts_to_wallets(repos)
         rebuild_journal(repos)
-        # 演示账本：所有模块开
+        # 演示账本：所有模块开（只写这本账自己的 ledger_settings 行）
         demo_overrides = {mid: True for mid in default_overrides_for_new_ledger()}
-        setting = repos.settings.get_singleton()
-        repos.settings.update(setting, {"module_overrides": demo_overrides})
+        from .module_states import write_ledger_overrides
+        write_ledger_overrides(repos, demo_overrides)
         session.flush()
         created += 1
 

@@ -932,7 +932,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测：后端 <strong>165 路径 / 239 操作</strong>（10 个可关停模块全开），前端 <strong>116 个 JS 模块</strong> / 入口 375 行 / 动作表 159 条，功能模块 12 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 35 张业务 + 7 张关联 = 42 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测：后端 <strong>165 路径 / 239 操作</strong>（10 个可关停模块全开），前端 <strong>116 个 JS 模块</strong> / 入口 375 行 / 动作表 159 条，功能模块 12 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

@@ -191,7 +191,10 @@ def create_ledger(
     from ..repositories.repos import Repositories
     from ..services.seed import seed_reference_data
     from ..services.journaling import rebuild_journal
-    from ..services.module_states import default_overrides_for_new_ledger
+    from ..services.module_states import (
+        default_overrides_for_new_ledger,
+        write_ledger_overrides,
+    )
     from ..modules.personal.services.seed import (
         seed_personal_defaults,
         seed_personal_reference_data,
@@ -213,11 +216,10 @@ def create_ledger(
         seed_personal_reference_data(repos)
     rebuild_journal(repos)
     # 新账本默认所有非系统模块 OFF，保持纯净状态。
-    # 用户按需在设置页启用。
-    setting = repos.settings.get_singleton()
-    repos.settings.update(setting, {
-        "module_overrides": default_overrides_for_new_ledger(),
-    })
+    # 用户按需在设置页启用。🚨 覆盖写**这本账自己的** ledger_settings 行 ——
+    # 曾经写到用户级 settings 单行上，建一本新账会把用户其它账本刚开的
+    # 模块全部关掉（见 0028 迁移的修复说明）。
+    write_ledger_overrides(repos, default_overrides_for_new_ledger())
     session.flush()
 
     return {"ledger": _ledger_dict(ledger, "owner")}

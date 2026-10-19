@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository` | 通用仓储基类与异常体系 |
-| `repos.py` | **31 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **32 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -54,6 +54,7 @@
 | `RecurringPlanRepository` | `recurring_plans` | 定期交易计划。本类只加了 **`due_plans(ref_date=None)`**（返回 `status == "active"` 且 `next_date <= ref_date` 的计划，供调度器 `modules/recurring/services/scheduler.py::_execute_due_plans` 取到期项）；读列表 / 取详情 / 增删改全走基类 `list()` / `get_or_404()` / `create` / `update` / `delete`。⚠️「前推 `next_date` + `executed_count` +1」**不在仓储层** —— 那是 `modules/recurring/services/plans.py::execute_recurring_period`（与只推日期、不建流水的 `skip_recurring_period`）干的，推算真身是纯函数 `domain/plans.py::calculate_next_date`。本类**没有** `active()` / `due()` / `advance()` |
 | `JournalRepository` | `journal_entries` | 会计凭证：`clear_lines()`（清空重建 —— **作用域双空时抛错**，见下文「双空 ⇒ 拒绝」，绝不删全表）；**读分录**：`lines_by_account()`（按科目，供汇兑损益；带 `exclude_source_type=` 以便排除结转凭证）、**`count_entries()`**（按条件数分录条数，`services/journal.py` 组装分录页时算总条数）、`lines_with_account()`（全账，供试算平衡 / 科目余额）、`entries_with_lines()`（凭证 + 分录行，供凭证明细；排序 = 「日期 → 单据创建时间 → 单据 id」倒序，行内「借在前贷在后」）、`ordered_heads()`（全表 `(id, date, source_type)` 同序升序，供凭证号编号 —— **必须扫全表**，否则同一张凭证在不同筛选区间会拿到两个号）。🚨 两种顺序都靠 `_SOURCE_CREATED_AT`（join 回 `transactions.created_at`）而不是凭证 id：分录是**全量重建**的，凭证 id 是那时现生成的随机串，拿它排序会让同一天几张凭证每写一次就互换号、列表重新洗牌 |
 | `VoucherLineRepository` | `voucher_lines` | 借贷记账凭证的分录行（**企业模块**，`type="voucher"` 流水的子表）：`lines_for()`（单张凭证的全部行）、`lines_for_many()`（一批流水 → `{id: [行]}`，列表页挂 `lines` 子表时一次取全防 N+1）、`replace_for()`（**整批替换** —— 凭证编辑的唯一出口，删除旧行后按行序重插，分散增删会让「编辑凭证」变成三次写、半途失败留残行）|
+| `LedgerSettingRepository` | `ledger_settings` | 账本级设置（每账本一行）：`for_current()`（get-or-create，**写路径专用**）/ `peek_current()`（只读不建行，`compute_module_states` 用 —— 纯读建行会重演 settings 的 47 行垃圾事故）|
 | `PeriodClosingRepository` | `period_closings` | 已结账期间：`periods()`（排序后的期间列表）、`is_closed()`、`by_period()`、`delete(row)`。**没有软删除** —— 反结账就是把这行删掉 |
 | `FxRateRepository` | `fx_rates` | 每日中间价：`for_currency()`、`latest()`、`upsert_rate()` |
 | `IncomeShareRepository`   | `income_shares`    | 收入分摊计划。只加了一个**`active_plans()`**（返回 `status == "active"` 的计划，供调度器取到期项）；读列表 / 取详情 / 增删改全走基类。⚠️**刻意没有** `execute_period()` / `terminate()` 这类方法 —— 它们要写流水并重建分录，属于编排，住在 `modules/income_share/services/plans.py`；仓储层一旦能写流水，「凭证永远等于流水」这条不变式就多了一条旁路。**也没有**存「已执行期数」的列（那个数从 `transactions.income_share_id` + `period_index` 反查，见 `shared.executed_indexes`） |
@@ -75,19 +76,18 @@
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
-> **本文档自身那几处字面出现**也算进去。真实调用点是 **48 处** ——
-> 只数 `.py` 并排除定义行才准：`grep -rn "get_singleton()" app/ --include="*.py" | grep -v "def get_singleton" | wc -l`。分布：
+> **本文档自身那几处字面出现**、以及**注释 / docstring 里的提及**一起算进去。
+> 真实调用点是 **42 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
+> `truth_get_singleton` 就是这个口径）。分布：
 > `app/routers/` 14（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 2 / `ledgers` 1）、
-> `app/services/` 22（`ledger` 6 / `seed` 7 / `fx` 3 / `module_states` 2 / `balances` 1 /
-> `closing` 1 / `journaling` 1 / `state` 1）、
-> `app/modules/enterprise/services/` 3（**`vouchers.py` 的凭证校验 / 建头 / 编辑各 1 ——
-> 借贷平衡要读账本本位币**）、
-> `app/modules/personal/services/` 3（`seed` 2 / **`state` 1**）、
-> `app/modules/investment/services/` 2（`state.py` 读设置里的分组范围）、
-> `app/modules/income_share/services/` 1（`shared.py::write_refund` 取本位币）、
-> `app/modules/todo/services/` 5（通知 / 规则评估取当前用户设置）、
-> `app/modules/wardrobe/services/` 2（`settings.py` 读衣柜专属设置）、
-> 另有 `repositories/repos.py` 1（`Repositories` 自身）与 `db/engine.py` 1（迁移后修默认行）。
+> `app/services/` 16（`ledger` 6 / `seed` 5 / `fx` 3 / `balances` 1 / `closing` 1 /
+> `journaling` 1 / `state` 1 —— **`module_states` 的两处已随 per-ledger 改造
+> 迁往 `ledger_settings.peek_current()`，`seed` 少两处**）、
+> `app/modules/enterprise/services/` 3（`vouchers.py` 的凭证校验 / 建头 / 编辑各 1）、
+> `app/modules/personal/services/` 3（`seed` 2 / `state` 1）、
+> `app/modules/investment/services/` 2、`app/modules/income_share/services/` 1、
+> `app/modules/todo/services/` 5、`app/modules/wardrobe/services/` 2、
+> 另有 `repositories/repos.py` 1 与 `db/engine.py` 1。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
 > 20 那一版的明细写「`services` 17 + `routers` 2 + `modules/personal/services/seed` 1」，

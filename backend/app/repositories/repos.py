@@ -36,6 +36,7 @@ from ..db.models import (
     Reconciliation,
     RecurringPlan,
     Setting,
+    LedgerSetting,
     Tag,
     Todo,
     TodoRule,
@@ -53,6 +54,7 @@ from ..db.models import (
     wardrobe_outfit_seasons,
 )
 from .base import BaseRepository, NotFound, RepositoryError, SoftDeleteRepository
+from ..db.base import new_id
 
 
 def _escape_like(s: str) -> str:
@@ -155,6 +157,47 @@ class SettingRepository(BaseRepository):
         return self.session.execute(
             select(Ledger.owner_user_id).where(Ledger.id == self.ledger_id)
         ).scalar_one_or_none()
+
+
+class LedgerSettingRepository(BaseRepository):
+    """账本级设置仓储（``ledger_settings``，每账本恰好一行）。
+
+    与 :class:`SettingRepository` 的分工见 :class:`LedgerSetting` 的模型注释 ——
+    那张是用户级单行，这张是账本级单行。``scope()`` 走基类的 ledger 优先
+    （``ledger_scoped`` 默认 True），``user_id`` 列只做审计（谁最后一次写）。
+
+    读不到账本上下文（``ledger_id`` 为空）时两个方法都返回 ``None``
+    而不是建行 —— 没有账本就没有「账本级配置」可言，建出来的行会立刻
+    变成孤儿（下次带账本的请求永远读不到它）。
+    """
+    model = LedgerSetting
+
+    def for_current(self) -> LedgerSetting | None:
+        """当前账本的设置行；没有则建（**确实要写**时才调）。
+
+        只有写路径用这个：纯读（``compute_module_states``）走
+        :meth:`peek_current`，读不到就当「无覆盖」—— 为一次读开关建一行
+        空记录，是 ``SettingRepository`` 那次 47 行垃圾事故的同款。
+        """
+        if not self.ledger_id:
+            return None
+        obj = self.find_one(ledger_id=self.ledger_id)
+        if obj is None:
+            obj = LedgerSetting(
+                id=new_id("ls_"),
+                ledger_id=self.ledger_id,
+                user_id=self.user_id,
+                module_overrides=None,
+            )
+            self.session.add(obj)
+            self.session.flush()
+        return obj
+
+    def peek_current(self) -> LedgerSetting | None:
+        """当前账本的设置行（**只读**，不建行）。"""
+        if not self.ledger_id:
+            return None
+        return self.find_one(ledger_id=self.ledger_id)
 
 
 # ------------------------------------------------------------------
@@ -1991,6 +2034,7 @@ class Repositories:
         self.user_id = user_id
         self.ledger_id = ledger_id
         self.settings = SettingRepository(session, database, user_id, ledger_id)
+        self.ledger_settings = LedgerSettingRepository(session, database, user_id, ledger_id)
         self.currencies = CurrencyRepository(session, database, user_id, ledger_id)
         self.instrument_kinds = InstrumentKindRepository(session, database, user_id, ledger_id)
         self.groups = AccountGroupRepository(session, database, user_id, ledger_id)

@@ -2285,8 +2285,11 @@ async def run(args) -> None:
               '[data-act="module-toggle"][data-module="investment"]').click()""")
             await asyncio.sleep(3.0)
 
-            code, _ = http_json("GET", base + "/api/investment")
-            check("⭐ 关停后 /api/investment **立刻** 404（进程没重启）",
+            # per-ledger 模型：404 由**请求期守卫**按当前账本拦（路由常驻，
+            # OpenAPI 口径稳定）。必须带令牌 —— 匿名请求没有账本上下文，
+            # 守卫会回退全局配置（true）放行，那是设计不是漏洞。
+            code, _ = http_json("GET", base + "/api/investment", token=token)
+            check("⭐ 关停后 /api/investment **立刻** 404（当前账本被守卫拦）",
                   code == 404, f"实际 {code}")
             nav_after = await nav_ids(cdp)
             check("⭐ 侧栏「投资」立刻消失", "investment" not in nav_after, str(nav_after))
@@ -2298,10 +2301,12 @@ async def run(args) -> None:
                   any(m["id"] == "investment" and m["text"] == "启用"
                       for m in await module_buttons()), str(await module_buttons()))
 
-            _, mod_info = http_json("GET", base + "/api/modules")
+            # 同一条理由：/api/modules 的 per-ledger 状态按「当前账本」算，
+            # 匿名直连没有账本上下文（回退全局 true）。
+            _, mod_info = http_json("GET", base + "/api/modules", token=token)
             inv = next((m for m in (mod_info or {}).get("modules", [])
                         if m["id"] == "investment"), {})
-            check("快照自洽：运行态=配置态=false 且没有「待重启」",
+            check("快照自洽：本账本 running=configured=false 且没有「待重启」",
                   inv.get("running") is False and inv.get("configured") is False
                   and inv.get("pending") is False, str(inv))
             # per-ledger 模型：override 落在 Setting.module_overrides（DB），不写 config.yaml。
@@ -2328,8 +2333,8 @@ async def run(args) -> None:
             await cdp.eval("""document.querySelector(
               '[data-act="module-toggle"][data-module="investment"]').click()""")
             await asyncio.sleep(3.0)
-            code, _ = http_json("GET", base + "/api/investment")
-            check("⭐ 重新启用后 /api/investment 立刻恢复 200（路由插回了原位，不是 404）",
+            code, _ = http_json("GET", base + "/api/investment", token=token)
+            check("⭐ 重新启用后 /api/investment 立刻恢复 200（守卫放行本账本）",
                   code == 200, f"实际 {code}")
             nav_back = await nav_ids(cdp)
             check("⭐ 侧栏「投资」回来了", "investment" in nav_back, str(nav_back))

@@ -283,10 +283,128 @@ def test_ensure_ledger_skeletons_is_idempotent() -> None:
             assert not dangling, (L.id, [a.id for a in dangling])
 
 
+def test_module_overrides_are_per_ledger() -> None:
+    """模块开关必须**每账本独立**（2026-10-19 修复的跨账本串台 bug）。
+
+    曾经的存储是 ``settings.module_overrides`` —— 那是**用户级单行表**，于是：
+
+    * 企业账本里关一个模块 ⇒ 个人账本跟着消失（用户报告的原话）；
+    * 新建一本「默认全关」的账本 ⇒ 其它账本刚开的模块被顺手关掉；
+    * 演示账本播种「全开」 ⇒ 覆盖用户在别的账本里做的任何关停。
+
+    修复后覆盖存 ``ledger_settings``（每账本一行）。这里钉死四件事：
+
+    1. 在账本 A 关掉的模块，账本 B 里原样开着（双向都验）；
+    2. 新建账本写「默认全关」不影响既有账本；
+    3. ``/api/meta`` 的 modules（前端菜单的真相源）在两本账本里各自正确；
+    4. 底层存储真的分了行：``ledger_settings`` 每账本恰好一行，且
+       ``settings`` 表里不再有 module_overrides 列（0028 已 DROP）。
+    """
+    with TestClient(app) as c:
+        # 注册 → 两本演示账本（个人 + 企业，均默认全模块开）
+        r = c.post("/api/auth/register", json={
+            "username": "iso", "password": "iso12345", "displayName": "隔离测试",
+        })
+        token = (r.json().get("token")
+                 or c.post("/api/auth/login", json={
+                     "username": "iso", "password": "iso12345"}).json()["token"])
+        H = {"Authorization": f"Bearer {token}"}
+
+        ledgers = c.get("/api/ledgers", headers=H).json()["ledgers"]
+        ent = next(l["id"] for l in ledgers if l["kind"] == "enterprise")
+        per = next(l["id"] for l in ledgers if l["kind"] == "personal")
+
+        def states_of(ledger_id: str) -> dict[str, bool]:
+            c.put(f"/api/ledgers/default/{ledger_id}", headers=H)
+            return {m["id"]: m["running"]
+                    for m in c.get("/api/modules", headers=H).json()["modules"]}
+
+        # 通用模块（两类账本都可见、非系统级）：拿它做开关载体
+        before_ent = states_of(ent)
+        before_per = states_of(per)
+        probe = next(mid for mid in before_ent
+                     if mid in before_per and before_ent[mid] and before_per[mid])
+        check("§iso 前置：两本账本里探针模块都开着", bool(before_ent[probe]) and bool(before_per[probe]))
+
+        # ---- 1. 企业账本里关掉，个人账本不受影响 ----
+        c.put(f"/api/ledgers/default/{ent}", headers=H)
+        r = c.put("/api/modules", headers=H, json={"name": probe, "enabled": False})
+        check("§iso 企业账本关模块成功", r.status_code == 200 and r.json()["changed"])
+        after_per = states_of(per)
+        check("§iso 个人账本不受企业账本关停影响（探针仍开）",
+              bool(after_per[probe]),
+              f"probe={probe} 个人账本 running={after_per[probe]}")
+
+        # ---- 反向：个人账本关另一个模块，企业账本不受影响 ----
+        probe2 = next((mid for mid in after_per
+                       if mid != probe and mid in before_ent and after_per[mid]), None)
+        if probe2:
+            c.put(f"/api/ledgers/default/{per}", headers=H)
+            c.put("/api/modules", headers=H, json={"name": probe2, "enabled": False})
+            ent_now = states_of(ent)
+            check("§iso 企业账本不受个人账本关停影响",
+                  bool(ent_now[probe2]),
+                  f"probe2={probe2} 企业账本 running={ent_now[probe2]}")
+        else:
+            check("§iso 企业账本不受个人账本关停影响（无可第二探针，跳过）", True)
+
+        # ---- 2. 新建「默认全关」的账本，不动既有账本 ----
+        c.put(f"/api/ledgers/default/{per}", headers=H)
+        c.put("/api/modules", headers=H, json={"name": probe, "enabled": True})  # 个人账本重新打开
+        r = c.post("/api/ledgers", headers=H, json={
+            "name": "第三本", "kind": "personal", "baseCurrency": "CNY"})
+        check("§iso 新建第三本账本", r.status_code == 200)
+        third = r.json()["ledger"]["id"]
+        third_states = states_of(third)
+        check("§iso 新账本默认全关（通用模块 OFF）",
+              not third_states.get(probe, True),
+              f"probe={probe} 新账本 running={third_states.get(probe)}")
+        per_again = states_of(per)
+        check("§iso 新账本的默认值没有波及个人账本（探针仍开）",
+              bool(per_again[probe]),
+              f"个人账本 running={per_again.get(probe)}")
+
+        # ---- 3. /api/meta 的 modules 与 /api/modules 同源同值 ----
+        c.put(f"/api/ledgers/default/{per}", headers=H)
+        meta_per = c.get("/api/meta", headers=H).json()["modules"]
+        c.put(f"/api/ledgers/default/{ent}", headers=H)
+        meta_ent = c.get("/api/meta", headers=H).json()["modules"]
+        check("§iso meta（个人账本）探针开", bool(meta_per.get(probe)))
+        check("§iso meta（企业账本）探针关", not meta_ent.get(probe, True))
+
+        # ---- 4. 存储层：每账本一行；settings 不再有该列 ----
+        from sqlalchemy import inspect as sa_inspect, select
+
+        from app.db.engine import db as engine
+        from app.db.models import Ledger, LedgerSetting, Setting
+
+        with engine.transaction() as s:
+            rows = list(s.execute(select(LedgerSetting)).scalars().all())
+            by_ledger: dict[str, int] = {}
+            for row in rows:
+                by_ledger[row.ledger_id] = by_ledger.get(row.ledger_id, 0) + 1
+            mine = [l.id for l in s.execute(select(Ledger)).scalars().all()]
+            check("§iso ledger_settings 每账本至多一行",
+                  all(n == 1 for n in by_ledger.values()),
+                  f"行分布={by_ledger}")
+            # 三本账本（个人演示 / 企业演示 / 第三本）都写过覆盖
+            check("§iso 至少三本账本各有自己的覆盖行",
+                  len([l for l in mine if l in by_ledger]) >= 3,
+                  f"有覆盖行的账本数={len([l for l in mine if l in by_ledger])}")
+            cols = [c_col["name"] for c_col in
+                    sa_inspect(s.get_bind()).get_columns("settings")]
+            check("§iso settings 表不再有 module_overrides 列",
+                  "module_overrides" not in cols, f"columns={cols}")
+            # 静态检查：Setting 模型也不再声明该属性（防有人加回来）
+            check("§iso Setting 模型不再声明 module_overrides",
+                  not hasattr(Setting, "module_overrides"))
+
+
 def _main() -> int:
     print("=== §多账本骨架回归 ===")
     test_multi_ledger_skeleton_and_scope()
     test_ensure_ledger_skeletons_is_idempotent()
+    test_module_overrides_are_per_ledger()
     print(f"\n通过 {len(PASS)} 项，失败 {len(FAIL)} 项")
     if FAIL:
         print("失败项：", *FAIL, sep="\n  - ")

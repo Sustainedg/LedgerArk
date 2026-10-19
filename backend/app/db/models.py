@@ -200,7 +200,7 @@ class User(TimestampMixin, Base):
     #: ``{}`` = 不限制 ⇒ 全部可访问；
     #: ``{module_id: bool}`` = 明确授权 / 拒绝某些模块，未列出的默认可访问。
     #:
-    #: 与 ``settings.module_overrides``（账本级）正交：最终可见性 = 账本级 AND 用户级。
+    #: 与 ``ledger_settings.module_overrides``（账本级）正交：最终可见性 = 账本级 AND 用户级。
     #: 由系统管理员在「用户管理 → 编辑」里配置；个人模式用户通常留 NULL（简单权限）。
     module_permissions: Mapped[dict | None] = mapped_column(
         JSON, nullable=True, default=None
@@ -423,18 +423,12 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     #: 后端只做去重与夹取，不校验视图 id 合法性（视图是前端概念，同 ``nav_order``）。
     nav_hidden: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
-    #: **per-ledger 模块开关覆盖**：``{module_id: bool}``。
-    #: 三态语义：
-    #:   ``None``           —— 从未配置（老库 ADD COLUMN 后天然 NULL）⇒ 回退全局配置；
-    #:   ``{}``             —— 明确「不覆盖任何模块」⇒ 全部用全局配置；
-    #:   ``{investment: false}`` —— 该账本里投资模块关，其余用全局配置。
-    #:
-    #: **系统级模块**（``MODULES`` 里标了 ``system: True`` 的）不受此字段影响 ——
-    #: 它们始终启用，覆盖里写了也会被忽略。
-    #:
-    #: 为什么放在 Setting 而非单独建表：Setting 已经是 per-ledger 的单行表，
-    #: 模块开关是「账本级偏好」而非需要跨账本聚合的实体，建表反而过度设计。
-    module_overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+    #: 🚨 **模块开关不在这里**（0028 迁移起）：per-ledger 模块开关存
+    #: :class:`LedgerSetting`（每账本一行）。本表曾是它错误的家 ——
+    #: Setting 是**用户级单行表**（见 ``SettingRepository`` 那条 🚨 注释），
+    #: 挂在这里的「账本级」开关会让「企业账本里关模块、个人账本跟着消失」。
+    #: 0028 迁移把老库 ``settings.module_overrides`` 回填进 ``ledger_settings``
+    #: 后 DROP 该列（downgrade 会加回来）。
 
     #: —— 分析报表（modules/ai_panel）——
     #: 模块自定义名称（默认 "分析报表"，用户可改为 "我的核心数据" / "销售大屏" 等）
@@ -582,6 +576,42 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
             "notify_bark_crypto_algo": None,
             "notify_bark_crypto_mode": None,
         }
+
+
+class LedgerSetting(TimestampMixin, UserLedgerScopeMixin, Base):
+    """账本级设置（每个账本**恰好一行**，唯一索引钉死）。
+
+    与 :class:`Setting` 的分工：那张表是**用户级单行**（主题 / 壁纸 / AI 凭据 ——
+    「这个人的界面」，不随账本切换而变）；本表存**随账本走**的配置。目前只有
+    ``module_overrides``（per-ledger 模块开关）—— 它曾经错误地住在
+    ``Setting.module_overrides`` 上，导致一个用户的全部账本共享同一份开关
+    （企业账本里关模块、个人账本跟着消失），0028 迁移起搬到这里。
+
+    为什么单独建表而不是给 ``settings`` 加行：那张表 ``ledger_scoped = False``
+    且靠 ``get_singleton()`` 读 —— 按账本塞多行会重演 2026-10-08 那次
+    「查不到 → 建行 → 47 行垃圾」的事故（见 ``SettingRepository`` 的 🚨 注释）。
+    """
+    __tablename__ = "ledger_settings"
+
+    id: Mapped[str] = StrId("ls_")
+    #: 所属账本 —— 一本账一行（unique），删账本级联删除（模块开关没有独立寿命）
+    ledger_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    #: **per-ledger 模块开关覆盖**：``{module_id: bool}``。
+    #: 三态语义：
+    #:   ``None`` —— 本账本从未配置 ⇒ 回退全局配置（``config.yaml`` 的 modules 段）；
+    #:   ``{}``   —— 明确「不覆盖任何模块」⇒ 全部用全局配置；
+    #:   ``{investment: false}`` —— 本账本里投资模块关，其余用全局配置。
+    #:
+    #: **系统级模块**（``MODULES`` 里 ``system: True``）不受此字段影响 ——
+    #: 始终启用，覆盖里写了也会被忽略。
+    module_overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+
+    __table_args__ = (
+        Index("ix_ledger_settings_ledger_unique", "ledger_id", unique=True),
+    )
 
 
 # ------------------------------------------------------------------

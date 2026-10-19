@@ -4,7 +4,7 @@
 **per-ledger 模块开关**：每个账本独立控制非系统模块的显隐。
 系统级模块（如财务报表）始终启用，不可禁用。
 
-模块开关写在 ``Setting.module_overrides``（per-ledger），不再写全局配置文件。
+模块开关写在 ``ledger_settings.module_overrides``（每账本一行），不再写全局配置文件。
 全局配置（``config.yaml`` 的 ``modules`` 段）仍作为**默认值**（老账本回退用），
 但运行期判据以 per-ledger 覆盖为准。
 
@@ -88,7 +88,8 @@ def switch_module(
 ) -> dict:
     """切换当前账本某个模块的开关。
 
-    系统级模块拒绝禁用。非系统模块写入 ``Setting.module_overrides``。
+    系统级模块拒绝禁用。非系统模块写入**当前账本**的 ``ledger_settings.module_overrides``
+    （只影响这一本账 —— 0028 之前误存用户级 ``settings`` 单行，会跨账本串台）。
     ``changed`` 反映**运行态是否真的变了**（重复关停 ⇒ False 且不写盘）。
     """
     before = compute_module_states(repos).get(payload.name, True)

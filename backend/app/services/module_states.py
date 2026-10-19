@@ -2,7 +2,7 @@
 """per-ledger 模块开关的计算逻辑。
 
 全局开关（``config.yaml`` 的 ``modules`` 段）是**进程级默认**；
-账本覆盖（``Setting.module_overrides``）是**账本级偏好**。
+账本覆盖（``ledger_settings.module_overrides``，每账本一行）是**账本级偏好**。
 
 模块按账本类型分三类：
   * **通用模块**（默认）            ⇒ 个人 / 企业账本都可开可关；
@@ -16,6 +16,11 @@
   3. 企业专属模块在非企业账本 ⇒ **始终 False**；
   4. 账本覆盖里有该模块 ⇒ 用覆盖值；
   5. 否则 ⇒ 用全局配置。
+
+🚨 **存储曾经放错位置（2026-10-19 修复）**：覆盖曾存在 ``settings.module_overrides``
+（**用户级单行表**）上，一个用户的全部账本共享同一份开关 —— 企业账本里关模块、
+个人账本跟着消失；新建账本写「默认全关」还会把别的账本刚开的模块关掉。
+0028 迁移起搬到 ``ledger_settings``（每账本恰好一行）。
 """
 from __future__ import annotations
 
@@ -58,15 +63,15 @@ def _is_enterprise(kind: str | None) -> bool:
 
 
 def compute_module_states(repos: Repositories) -> dict[str, bool]:
-    """计算当前账本的模块开关状态。
+    """计算**当前账本**的模块开关状态。
+
+    覆盖读 ``ledger_settings``（每账本一行，``peek_current`` 只读不建行）；
+    没有账本上下文 / 该账本从未配置过 ⇒ 无覆盖，全部回退全局配置。
 
     :return: ``{module_id: bool}``，键覆盖全部 ``MODULES``。
     """
-    overrides = None
-    setting = repos.settings.get_singleton()
-    if setting is not None:
-        overrides = getattr(setting, "module_overrides", None)
-    overrides = overrides or {}
+    row = repos.ledger_settings.peek_current()
+    overrides = (getattr(row, "module_overrides", None) or {}) if row else {}
 
     kind = _ledger_kind(repos)
     personal = _is_personal(kind)
@@ -128,7 +133,7 @@ def _validate_toggle(repos: Repositories, name: str, enabled: bool) -> None:
 
 
 def set_module_override(repos: Repositories, name: str, enabled: bool) -> dict[str, bool]:
-    """设置当前账本某个模块的开关。
+    """设置**当前账本**某个模块的开关（只影响这一本账本）。
 
     系统级模块拒绝（不可禁用）。
     个人专属模块在非个人账本里拒绝（不适用）。
@@ -140,15 +145,42 @@ def set_module_override(repos: Repositories, name: str, enabled: bool) -> dict[s
         # 系统级模块始终 True，不写覆盖（写了也没意义，compute 仍会强制 True）。
         return compute_module_states(repos)
 
-    setting = repos.settings.get_singleton()
-    overrides = dict(getattr(setting, "module_overrides", None) or {})
+    row = repos.ledger_settings.for_current()
+    if row is None:
+        # for_current 只在「没有账本上下文」时返回 None —— 而 _validate_toggle
+        # 已经按账本类型校验过，走到这里说明 repos 连 ledger_id 都没有，
+        # 属于「无法定位要配置哪本账」的调用方错误。
+        from ..repositories.base import RepositoryError
+        raise RepositoryError("未指定账本，无法保存模块开关", 400)
+
+    overrides = dict(getattr(row, "module_overrides", None) or {})
     if overrides.get(name) == enabled:
         # 已是该值：校验已过，不重复写盘（让「重复关停 changed=False」真的不落盘）。
         return compute_module_states(repos)
     overrides[name] = enabled
-    repos.settings.update(setting, {"module_overrides": overrides})
+    repos.ledger_settings.update(row, {
+        "module_overrides": overrides,
+        "user_id": repos.user_id,
+    })
     repos.session.flush()
     return compute_module_states(repos)
+
+
+def write_ledger_overrides(repos: Repositories, overrides: dict[str, bool]) -> None:
+    """给当前账本写一份**完整的**初始覆盖（建账 / 演示播种用）。
+
+    与 :func:`set_module_override`（改一个键）相对，这里是整份覆写 ——
+    调用方都是「这本账刚建出来、覆盖理应为空」的场景；对已有覆盖的账本
+    调它会**替换**整份配置，慎用于存量账本。
+    """
+    row = repos.ledger_settings.for_current()
+    if row is None:
+        return
+    repos.ledger_settings.update(row, {
+        "module_overrides": dict(overrides or {}),
+        "user_id": repos.user_id,
+    })
+    repos.session.flush()
 
 
 # ------------------------------------------------------------------

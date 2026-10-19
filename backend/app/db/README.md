@@ -26,7 +26,7 @@
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
 | `migrations.py` | `upgrade_to_head()`、`current_revision(engine)`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章）。`current_revision()` 读当前库记录的版本号、**没有版本表返回 `None`** —— 判「是不是老库、要不要盖章」的第一步 |
-| `models.py` | **35 张业务表** + 7 张关联表（合计 `Base.metadata` 42 张）。🚨 两把尺子都钉在 `check_doc_counts.py` 上：业务表 = `^    __tablename__` 的命中数（35，含**没有外键**的 `operation_logs`），关联表 = 模块级 `Table(...)` 的调用数（7，**它们不写 `__tablename__`** ⇒ 不会被算进业务表） | ORM 模型 |
+| `models.py` | **36 张业务表** + 7 张关联表（合计 `Base.metadata` 43 张）。🚨 两把尺子都钉在 `check_doc_counts.py` 上：业务表 = `^    __tablename__` 的命中数（36，含**没有外键**的 `operation_logs`），关联表 = 模块级 `Table(...)` 的调用数（7，**它们不写 `__tablename__`** ⇒ 不会被算进业务表） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`base36(value)`、`NAMING_CONVENTION` | 声明基类与公共列。`new_id()` 内部把毫秒时间戳编成 **base36 取末三位**当可读前缀（`_B36` = 0-9a-z），让 id 自带时间信息 —— `base36` 只服务于这一处 |
 | `__init__.py` | — | 层说明 |
 
@@ -45,6 +45,7 @@
 | `organizations` | `Organization` | 企业组织（**为多租户预留**）。第一期**没有路由读它**，personal 账本的 `org_id` 恒为 NULL |
 | `org_members` | `OrgMember` | 组织成员与组织角色（同上，预留） |
 | `settings` | `Setting` | **per-user 设置行**（按 `user_id` 定位，无则建默认行）：基准币种、结算汇率来源、**持仓成本结转方法**（`cost_method`，默认 `wavg`）、**收益率口径**（`return_method`，默认 `cumulative`）、**涨跌颜色**（`gain_color`，`green` 绿涨红跌 / `red` 红涨绿跌，默认 `green`，只管投资页盈亏）、**收入 / 支出颜色**（`income_expense_color`，`green` 绿收红支 / `red` 红收绿支，默认 `green`，只管收支金额；**与涨跌色互不派生**）、主题、强调色、壁纸 |
+| `ledger_settings` | 账本级设置（每账本恰好一行，`ledger_id` 唯一索引）：目前只有 `module_overrides`（per-ledger 模块开关）。它曾错放在用户级 `settings.module_overrides` 上 —— 一个用户全部账本共享一份开关，企业账本关模块会串到个人账本（0028 迁移修正）。与 `settings` 的分工见 `LedgerSetting` 模型注释 |
 | `currencies` | `Currency` | 标的注册表（表名仍叫 `currencies`，语义已升级）：`code`（**标的代码**，`String(24)`，允许 `SH.600519` 这类带点号 / 后缀的写法，与 `schemas.contracts.CurrencyCode` 的 24 必须一致）、`rate_micro`（基准价，货币=汇率/证券=最新单价，缩放 1e6）、`kind`（标的类别：`currency`（现金）或 **`instrument_kinds` 表里的一个代码**，不再是写死的枚举） |
 | `instrument_kinds` | `InstrumentKind` | **「标的类型」目录**（设置页可增删改）：`code` 是**人类可读主键**（`bond`/`fund`/`stock`/`future`…，不走 `StrId` —— 它要落到 `currencies.kind` 与 `transactions.kind` 上，随机串两处都读不懂）、`name`、`unit`（**数量单位**：股 / 份 / 张 / 手，只用在措辞上 —— 凭证摘要「买入 1000 股 贵州茅台」；空串 = 不提单位。**放在目录里而不是写死在代码里**：类型是用户可增删改的，写死一份映射会让新建类型永远没有单位）、`sort`。现金 `currency` **不在这张表里**（结构性常量）。改 `code` 等于让引用它的标的失去类型，故 PATCH 不收 `code` |
 | `account_groups` | `AccountGroup` | 账户分组 |
@@ -185,7 +186,7 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 | 需求 | 改哪里 |
 | --- | --- |
-| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 35 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
+| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 36 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
 | 给已有表加字段 | `models.py` 加列 → **写 Alembic 迁移**。`ADD COLUMN` 不带默认值 ⇒ 老库补出来是 `NULL`，**有语义默认值的新列必须在迁移里配回填**（先例：`instrument_kinds.unit`，由 `seed.seed_instrument_kinds` 只认 `NULL` 回填 —— 认空串会把用户手动清掉的单位又塞回去）。删列 / 改列名同样交给 Alembic（`op.drop_column` / `op.alter_column`），别再手工重建库 |
 | **放宽已有列的宽度** | `models.py` 改列宽 → 写迁移 `op.alter_column(..., type_=...)`。⚠️ **只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`，迁移脚本里按它分支。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/架构/后端架构.md` 场景 E） |
