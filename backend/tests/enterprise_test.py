@@ -136,6 +136,15 @@ def main() -> int:
     check("meta 下发 voucher 交易类型", "voucher" in tx_types, str(tx_types))
     acc_types = [t["v"] for t in meta.get("accountTypes", [])]
     check("meta 下发企业账户类型（无 loan→花呗 借款保留）", "loan" in acc_types)
+    # 转账往来类型目录（负债管理页 / 记一笔转账页签的词汇表）只给个人账本 ——
+    # 企业账本的「记一笔」是借贷凭证表单，没有这层语义。
+    check("meta 不给企业账本下发 transferTypes（负债管理仅个人）",
+          not (meta.get("transferTypes") or []), str(meta.get("transferTypes")))
+    # 负债管理接口同样按账本类型分派：企业账本访问回 404，
+    # 而不是一份「看起来像没有负债」的空列表。
+    st, body = call("GET", "/api/liabilities", token)
+    check("负债管理接口对企业账本回 404（按设计不适用，不是空列表）",
+          st == 404, f"{st} {body}")
 
     # ==============================================================
     print()

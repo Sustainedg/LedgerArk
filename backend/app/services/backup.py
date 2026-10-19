@@ -524,6 +524,12 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
             "kind": row_kind,
             "category": tx.get("category") or _default_category(repos, tx_type),
             "party_id": party_id,
+            # 往来类型：备份里没有（老版本导出的包）时按非转账一律回 internal，
+            # 与迁移 0029 给老库行落的默认值同口径 —— 导入不引入第二种取值来源。
+            "transfer_type": (
+                (tx.get("transferType") or "internal")
+                if tx_type == "transfer" else "internal"
+            ),
             "note": tx.get("note") or "",
             "installment_id": installment_id,
             "income_share_id": income_share_id,

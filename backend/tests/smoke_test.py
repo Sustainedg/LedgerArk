@@ -4290,6 +4290,235 @@ if _sub_id:
 
 
 # ==================================================================
+section("21. 往来转账（借款 / 还款 / 垫付 / 报销 / 收款 / 预付）")
+# ==================================================================
+# 「记一笔 → 转账」的**类型**维度：内转之外的六种都表示钱往来于「我」与某个
+# 交易对象之间 —— 借入 100 时把转出腿放在「应付借款」这类负债科目上，
+# 交易对象即欠出 -100 的往来余额（应付款概念）。本节只钉**数据口径**：
+# 类型 / 交易对象的落库、校验、CSV 导出、备份往返；余额的聚合展示属于
+# 后续专门的往来管理模块，不在这里预演。
+#
+# ⚠️ 放在最后一节的原因：§14 已把示例账本清掉又重置，这里的断言全部
+# 「自建自测」（自己建科目 / 对象 / 流水），不依赖任何前面章节的残留状态。
+
+_st, _meta21 = call("GET", "/api/meta", expect=200)
+check("meta 下发 transferTypes 目录（七个值，个人账本）",
+      [t["v"] for t in (_meta21.get("transferTypes") or [])]
+      == ["internal", "loan", "repay", "advance", "reimburse", "collect", "prepay"],
+      str(_meta21.get("transferTypes")))
+check("目录每项都带中文标签",
+      all(t.get("lbl") for t in (_meta21.get("transferTypes") or [])))
+
+
+def _mk_ledger_leaf(name, type_, nature):
+    """建一个单币种科目并返回其 CNY 叶子 id（钱包层不挂流水）。"""
+    _st, acc = call("POST", "/api/accounts", {
+        "name": name, "type": type_, "currencies": ["CNY"], "nature": nature,
+    }, expect=201)
+    leaf = next((ch for ch in (acc.get("children") or []) if ch.get("currency") == "CNY"), None)
+    return leaf["id"] if leaf else acc["id"]
+
+
+_bank21 = _mk_ledger_leaf("往来测试钱包", "debit", "asset")
+_payable21 = _mk_ledger_leaf("应付借款", "loan", "liability")
+_st, _party21 = call("POST", "/api/parties", {"name": "王往来", "kind": "个人"}, expect=201)
+check("建好交易对象", bool((_party21 or {}).get("id")))
+
+# ---- 借入 100：转出=应付借款，转入=银行（用户描述的原型场景） ----
+_st, _loan21 = call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _payable21, "toAccountId": _bank21,
+    "amount": 100, "currency": "CNY", "date": "2026-10-19",
+    "transferType": "loan", "partyId": _party21["id"], "note": "借入100",
+}, expect=201)
+check("借入 100 落库成功（转出=应付借款 / 转入=银行）", _st == 201, str(_loan21)[:160])
+check("出参回读 transferType=loan", (_loan21 or {}).get("transferType") == "loan")
+check("出参回读 partyId", (_loan21 or {}).get("partyId") == _party21["id"])
+
+# ---- 校验面 ----
+_st, _ = call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _payable21, "toAccountId": _bank21,
+    "amount": 10, "currency": "CNY", "transferType": "loan",
+}, expect=400)
+check("往来类型缺交易对象被拒（400）", _st == 400)
+
+_st, _ = call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _payable21, "toAccountId": _bank21,
+    "amount": 10, "currency": "CNY", "transferType": "zzz", "partyId": _party21["id"],
+}, expect=422)
+check("野值 transferType 被契约层挡下（422）", _st == 422)
+
+_st, _exp21 = call("POST", "/api/transactions", {
+    "type": "expense", "accountId": _bank21, "amount": 5, "currency": "CNY",
+    "category": "", "transferType": "loan", "partyId": _party21["id"],
+}, expect=201)
+check("非转账携 transferType 归一为 internal（不报错、不残留）",
+      (_exp21 or {}).get("transferType") == "internal", str(_exp21)[:120])
+
+# ---- 还款方向：转出=银行，转入=应付借款（欠款回落） ----
+_st, _repay21 = call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _bank21, "toAccountId": _payable21,
+    "amount": 40, "currency": "CNY", "date": "2026-10-19",
+    "transferType": "repay", "partyId": _party21["id"], "note": "还40",
+}, expect=201)
+check("还款 40 落库成功（转出=银行 / 转入=应付借款）", _st == 201)
+
+# 余额核对：借入 100（负债 +100）、还款 40（负债 -40）⇒ 应付借款余额应为 60。
+_st, _state21 = call("GET", "/api/state", expect=200)
+_payable_row = next((a for a in _state21["accounts"] if a["id"] == _payable21), None)
+check("应付借款科目余额 = 借入 100 − 还款 40 = 60（往来余额的账面基础）",
+      _payable_row is not None and abs((_payable_row.get("balance") or 0) - 60) < 0.01,
+      f"实际 {(_payable_row or {}).get('balance')}")
+
+# ---- PATCH：改金额不丢类型（切类型的归一断言放在备份往返之后，理由见下） ----
+_st, _p21 = call("PATCH", f"/api/transactions/{_loan21['id']}", {"amount": 110}, expect=200)
+check("PATCH 只改金额，transferType 保持 loan", (_p21 or {}).get("transferType") == "loan")
+
+# ---- CSV 导出带新列（call() 不带 params，查询串直接拼进路径） ----
+_csv21 = call("GET", "/api/transactions/export?format=csv", expect=200)[1]
+_csv_lines = _csv21.splitlines()
+_tt_idx = _csv_lines[0].split(",").index("transferType") if "transferType" in _csv_lines[0] else -1
+check("CSV 表头带 transferType 列（末尾追加，不破坏列序）", _tt_idx >= 0,
+      str(_csv_lines[0][:200]))
+check("CSV 往来行带 loan / repay 值",
+      _tt_idx >= 0
+      and any(ln.split(",")[_tt_idx].strip() == "loan" for ln in _csv_lines[1:])
+      and any(ln.split(",")[_tt_idx].strip() == "repay" for ln in _csv_lines[1:]))
+
+# ---- 备份往返：transferType 必须活着出去、活着回来 ----
+# ⚠️ 「切类型归一」那一步会把这笔 loan 改成支出，所以必须放在这里**之前**
+#   导出 / 导入 —— 顺序反了的话包里自然没有 loan，断言是自相矛盾的（实测红过）。
+_st21zip, _zip21 = _export_zip()
+check("导出备份成功", _st21zip == 200, f"http={_st21zip}")
+with zipfile.ZipFile(io.BytesIO(_zip21)) as _zf21:
+    _tx21 = [json.loads(ln) for ln in
+             _zf21.read("transactions.jsonl").decode("utf-8").splitlines() if ln.strip()]
+check("备份包里的往来流水带着 transferType",
+      any(t.get("transferType") == "repay" for t in _tx21)
+      and any(t.get("transferType") == "loan" for t in _tx21),
+      str(sorted({t.get("transferType") for t in _tx21})))
+_st, _imp21 = _upload("/api/state/import", _zip21, "ledger-backup.zip")
+check("导入备份成功", _st == 200 and (_imp21 or {}).get("imported") is True)
+_st, _after21 = call("GET", "/api/state", expect=200)
+check("导入后往来流水仍在且 transferType 不丢",
+      sum(1 for t in _after21["transactions"] if t.get("transferType") == "repay") == 1
+      and sum(1 for t in _after21["transactions"] if t.get("transferType") == "loan") == 1,
+      str([t.get("transferType") for t in _after21["transactions"]]))
+
+# ---- 切类型卸下往来标记（必须在备份往返之后：它会把 loan 改成支出） ----
+_st, _sw21 = call("PATCH", f"/api/transactions/{_loan21['id']}",
+                  {"type": "expense", "accountId": _bank21, "category": ""}, expect=200)
+check("页签切去支出后 transferType 归一为 internal（不锁死用户）",
+      (_sw21 or {}).get("transferType") == "internal")
+
+
+# ==================================================================
+section("22. 负债管理页（往来欠款聚合）")
+# ==================================================================
+# §21 只钉了**数据口径**（transferType 落库 / 校验 / 备份），本节钉**读模型**：
+# GET /api/liabilities 把经过负债科目的往来转账按交易对象归组成
+# 借入合计 − 已还合计 = 当前欠款。方向由账户摆位决定（转出腿=负债 ⇒ 借入），
+# 不由用户选的类型词决定 —— 「垫付」类型但摆位是借入方向的，照样计借入。
+#
+# 干扰项：内转（transferType=internal，即使带了对象）必须排除。
+# 企业账本 404 在 enterprise_test 里钉（那边现成有企业账本上下文）。
+
+_bank22 = _mk_ledger_leaf("负债页钱包", "debit", "asset")
+_payable22 = _mk_ledger_leaf("负债页应付", "loan", "liability")
+_st, _p22a = call("POST", "/api/parties", {"name": "赵欠款", "kind": "个人"}, expect=201)
+_st, _p22b = call("POST", "/api/parties", {"name": "钱还清", "kind": "个人"}, expect=201)
+
+# 赵欠款：借入 500 → 还 200 → 「垫付」类型但摆位仍是借入方向 100 ⇒ 欠 400
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _payable22, "toAccountId": _bank22,
+    "amount": 500, "currency": "CNY", "date": "2026-10-02",
+    "transferType": "loan", "partyId": _p22a["id"], "note": "借入500"}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _bank22, "toAccountId": _payable22,
+    "amount": 200, "currency": "CNY", "date": "2026-10-03",
+    "transferType": "repay", "partyId": _p22a["id"], "note": "还200"}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _payable22, "toAccountId": _bank22,
+    "amount": 100, "currency": "CNY", "date": "2026-10-04",
+    "transferType": "advance", "partyId": _p22a["id"], "note": "类型垫付·方向借入"}, expect=201)
+# 钱还清：借入 300 → 还 300 ⇒ 已还清（0 也要列出）
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _payable22, "toAccountId": _bank22,
+    "amount": 300, "currency": "CNY", "date": "2026-10-05",
+    "transferType": "loan", "partyId": _p22b["id"]}, expect=201)
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _bank22, "toAccountId": _payable22,
+    "amount": 300, "currency": "CNY", "date": "2026-10-06",
+    "transferType": "collect", "partyId": _p22b["id"]}, expect=201)
+# 干扰：普通内转（即使挂了对象）
+call("POST", "/api/transactions", {
+    "type": "transfer", "accountId": _bank22, "toAccountId": _payable22,
+    "amount": 77, "currency": "CNY", "date": "2026-10-07",
+    "transferType": "internal", "partyId": _p22a["id"]}, expect=201)
+
+_st, _liab22 = call("GET", "/api/liabilities", expect=200)
+_t22 = (_liab22 or {}).get("totals") or {}
+_rows22 = {r["partyName"]: r for r in ((_liab22 or {}).get("items") or [])}
+# ⚠️ 期望值必须把 §21 的「王往来」**当前状态**算进来，而他的两笔在 §21 末尾
+#   已被改过一笔：借入 110 那笔被「切类型归一」PATCH 成了支出（不再是转账，
+#   不进聚合），只剩还款 40 —— 于是王往来呈现 borrowed=0 / repaid=40 /
+#   outstanding=**−40**。这个负值恰好钉住一条口径：**多还**（还的比借的多，
+#   或借的那笔被改成别的类型）不静默截断为 0，负欠款原样展示 —— 用户的账
+#   记成什么样就读成什么样，替他藏数字只会让对不上账的那笔永远找不到。
+#   合并口径：borrowed 900（赵 600 + 钱 300）；repaid 540（赵 200 + 钱 300 +
+#   王 40）；outstanding = 900 − 540 = 360（其中赵 +400、钱 0、王 −40）。
+check("负债页汇总：总欠款 = 360（赵 400 − 王往来多还 40；内转 77 不计）",
+      abs((_t22.get("outstanding") or 0) - 360) < 0.01,
+      str(_t22))
+check("负债页汇总：累计借入 900 / 累计已还 540（含 §21 王往来的还款 40）",
+      abs((_t22.get("borrowed") or 0) - 900) < 0.01
+      and abs((_t22.get("repaid") or 0) - 540) < 0.01, str(_t22))
+check("负债页归组三位对象（本节两位 + §21 的王往来）",
+      (_t22.get("partyCount") or 0) == 3, str(_t22))
+_wang22 = _rows22.get("王往来") or {}
+check("§21 王往来的借入已改成支出（不进聚合）、只剩还款 40 ⇒ 多还 −40 原样展示",
+      abs((_wang22.get("outstanding") or 0) - (-40)) < 0.01
+      and (_wang22.get("txCount") or 0) == 1, str(_wang22))
+_zhao = _rows22.get("赵欠款") or {}
+check("赵欠款：借入 600（含「垫付」类型但摆位为借入的那笔）· 已还 200 · 当前 400",
+      abs((_zhao.get("borrowed") or 0) - 600) < 0.01
+      and abs((_zhao.get("repaid") or 0) - 200) < 0.01
+      and abs((_zhao.get("outstanding") or 0) - 400) < 0.01
+      and (_zhao.get("txCount") or 0) == 3, str(_zhao))
+_qian = _rows22.get("钱还清") or {}
+check("钱还清：欠款 0 也列出（「还清了」是有效信息）",
+      abs((_qian.get("outstanding") or 0)) < 0.01
+      and (_qian.get("txCount") or 0) == 2, str(_qian))
+check("排序：欠得最多的赵欠款排第一、多还的王往来排最后（欠款降序，负值不截断）",
+      ((_liab22 or {}).get("items") or [{}])[0].get("partyName") == "赵欠款"
+      and ((_liab22 or {}).get("items") or [{}])[-1].get("partyName") == "王往来",
+      str([(r.get("partyName"), r.get("outstanding")) for r in ((_liab22 or {}).get("items") or [])]))
+check("载荷带负债科目清单（口径透明，前端引导文案用）",
+      any(a.get("name") for a in ((_liab22 or {}).get("liabilityAccounts") or [])),
+      str((_liab22 or {}).get("liabilityAccounts")))
+
+# ---- 逐对象明细（懒加载口）----
+_st, _det22 = call("GET", f"/api/liabilities/{_p22a['id']}", expect=200)
+_items22 = (_det22 or {}).get("items") or []
+check("明细按日期降序且 3 笔齐全",
+      len(_items22) == 3
+      and _items22[0]["date"] >= _items22[-1]["date"], str([i["date"] for i in _items22]))
+check("明细的方向是按账户摆位算的（那笔「垫付」类型的记 borrow）",
+      [i["direction"] for i in _items22].count("borrow") == 2
+      and [i["direction"] for i in _items22].count("repay") == 1,
+      str([(i["transferType"], i["direction"]) for i in _items22]))
+check("明细行带科目名（应付 → 钱包 / 钱包 → 应付）",
+      all(i.get("accountName") and i.get("toAccountName") for i in _items22),
+      str(_items22[:1]))
+check("明细行的类型标签原样保留（用户选的词，不参与计算）",
+      {i["transferType"] for i in _items22} == {"loan", "repay", "advance"},
+      str([i["transferType"] for i in _items22]))
+# 查无此人：空列表而不是 404（点开看看的动作语义）
+_st, _none22 = call("GET", "/api/liabilities/p_nosuch", expect=200)
+check("对象不存在时明细回空列表（不 404）",
+      (_none22 or {}).get("items") == [], str(_none22))
+
+
+# ==================================================================
 print(f"\n{'=' * 62}")
 print(f"  通过 {len(PASS)} 项 / 失败 {len(FAIL)} 项")
 print("=" * 62)

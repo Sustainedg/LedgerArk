@@ -424,6 +424,12 @@ def transaction_out(row: Transaction, *, actor: dict | None = None) -> dict:
         "kind": row.kind or "currency",
         "category": row.category,
         "partyId": row.party_id,
+        #: 转账的往来类型（internal / loan / repay / advance / reimburse /
+        #: collect / prepay）。非转账流水恒为 internal（服务层归一后落库），
+        #: 兜底 ``or "internal"`` 是给「迁移刚跑完、列默认值还没回填」的
+        #: 短暂窗口与任何直接建行的旁路（备份导入 / 回放）兜的 ——
+        #: 前端只认目录里的七个值，未知值会渲染成裸代码。
+        "transferType": getattr(row, "transfer_type", None) or "internal",
         "tagIds": [t.id for t in row.tags],
         "note": row.note,
         "installmentId": row.installment_id,

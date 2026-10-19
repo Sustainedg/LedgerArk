@@ -59,11 +59,11 @@
 
 ---
 
-## 接口总览（路径 165 条 / 操作 239 个）
+## 接口总览（路径 167 条 / 操作 241 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-19，实测 165 / 239**（163 / 236 → 165 / 239：**企业记账模块**
+> **最近复核：2026-10-19，实测 167 / 241**（163 / 236 → 165 / 239：**企业记账模块**
 > 新增 `routers/vouchers.py` 的 2 条路径 / 3 个操作 —— `POST /api/vouchers`、
 > `PATCH/DELETE /api/vouchers/{tx_id}`。借贷记账凭证（企业账本「记一笔」的
 > 会计原生形态：N 借 M 贷）—— 凭证头是 `type="voucher"` 的流水，读取复用
@@ -565,6 +565,8 @@
 | GET | `/api/stats?period=year` | 统计聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出）。**原「统计」页 2026-10-14 整页下线**，接口保留给 AI 面板取数与冒烟测试 |
 | GET | `/api/net-worth?date=` | 净资产明细（外币按 `fx_rates` 中间价折算） |
 | GET | `/api/fx-pnl?period=` | 已实现汇兑损益（`{range, totals{gain,loss,net,count}, items[]}`）——汇兑明细页数据源。`totals` 与 `detail` **只统计 `exchange` 来源**的分录，买卖差额不再混进来 |
+| GET | `/api/liabilities` | **负债管理页**（个人账本专属，企业 / 团队账本 404）：按交易对象归组的欠款读模型 `{totals{outstanding,borrowed,repaid,partyCount}, items[], liabilityAccounts[]}`。口径：经过**负债科目**的往来转账（`transferType≠internal` 且带对象），方向由账户摆位决定（转出腿=负债 ⇒ 借入，转入腿=负债 ⇒ 还款），金额按落库时冻结的 `base_amount` 折算。借出 / 收回（应收方向）不统计 |
+| GET | `/api/liabilities/{party_id}` | 某个交易对象的逐笔往来明细（页面点开一张卡时懒加载）。对象不存在时回空列表而非 404（「点开看看」的动作语义）。行内 `direction`（borrow/repay）是**按账户摆位算出来的**，`transferType` 只是用户当时选的类型词、原样保留不参与计算 |
 
 ### positions · 持仓（只读）
 

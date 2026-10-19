@@ -42,6 +42,27 @@ const shareTypeLabel = type => (META.shareTypeLabels && META.shareTypeLabels[typ
 
 const isShareTx = t => typeof t.type === 'string' && t.type.startsWith('share_');
 
+/** 转账往来类型的中文名与徽标。目录唯一真相源在后端
+ *  ``modules/personal/domain/catalog.TRANSFER_TYPES``（经 ``/api/meta`` 的
+ *  ``transferTypes`` 下发）；这里只留一份首屏兜底，meta 未到时顶一下 ——
+ *  与 ``SHARE_TYPE_LABELS_FALLBACK`` 同一条纪律：兜底只求「别显示裸代码」，
+ *  不追求与后端逐字同步（真正措辞以后端目录为准）。 */
+const TRANSFER_TYPE_FALLBACK = {
+  internal: '内转', loan: '借款', repay: '还款', advance: '垫付',
+  reimburse: '报销', collect: '收款', prepay: '预付',
+};
+export { TRANSFER_TYPE_FALLBACK };
+
+/** 某笔转账是否「往来」性质（非内转）。注意老数据可能没有 transferType 字段 ——
+ *  ``undefined`` 与 'internal' 都按内转处理，与后端序列化的兜底口径一致。 */
+export const isCounterpartyTx = t => t.type === 'transfer'
+  && !!t.transferType && t.transferType !== 'internal';
+
+/** 往来类型中文名：目录（META.transferTypes）优先，本地表兜底。 */
+export const transferTypeLabel = v =>
+  ((META.transferTypes || []).find(x => x.v === v) || {}).lbl
+  || TRANSFER_TYPE_FALLBACK[v] || v;
+
 /** 账户在流水行里的显示名：**取钱包母账户名**（`招行储蓄卡`），不取币种叶子名
  *  （`招行储蓄卡 · 人民币`）。
  *
@@ -84,6 +105,14 @@ export function txTitle(t) {
      `exp_other__u_xxx`。用户看到的就是一串英文字母。
      两个账户名走 `accDisplayName`（钱包母账户名），与副信息行同一口径。 */
   if (t.type === 'transfer') {
+    /* 往来转账（借款 / 还款 / 垫付…）：标题写「类型 · 交易对象」——
+       与收入分摊三型同一句式。账户对降到副信息行去（见 txMetaText），
+       往来场景里「跟谁」比「哪个账户」重要，两句话挤在标题里会互相埋没。
+       内转维持「A 转至 B」不变（没有对象可写）。 */
+    if (isCounterpartyTx(t)) {
+      const lbl = transferTypeLabel(t.transferType);
+      return party ? `${lbl} · ${party.name}` : lbl;
+    }
     const from = accDisplayName(t.accountId);
     const toName = t.toAccountId ? accDisplayName(t.toAccountId) : '';
     return from || toName ? `${from || '—'} 转至 ${toName || '—'}` : '转账';
@@ -116,7 +145,9 @@ export function txBadges(t) {
   return `
     ${t.reconciledAt ? '<span class="badge success">已核对</span>' : ''}
     ${t.type === 'voucher' ? '<span class="badge liab">凭证</span>' : ''}
-    ${t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
+    ${t.type === 'transfer' && isCounterpartyTx(t)
+      ? `<span class="badge liab">${escapeHtml(transferTypeLabel(t.transferType))}</span>`
+      : t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
     ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
     ${t.type === 'buy' ? '<span class="badge buy">买入</span>' : ''}
     ${t.type === 'sell' ? '<span class="badge sell">卖出</span>' : ''}
@@ -199,7 +230,19 @@ export function txMetaText(t) {
   /* 转账：账户对已经进了**标题**（`A 转至 B`，见 :func:`txTitle`），这里就不再
      原样重复一遍 —— 同一笔账说两遍只会把备注挤到行尾，而列表行的信息量没增加。
      日期 + 备注足够；账户与金额分别在标题与右侧金额块里。 */
+  /* 转账：内转的账户对已经进了**标题**（`A 转至 B`，见 :func:txTitle），这里就不再
+     原样重复一遍 —— 同一笔账说两遍只会把备注挤到行尾，而列表行的信息量没增加。
+     日期 + 备注足够；账户与金额分别在标题与右侧金额块里。
+     往来转账（借款 / 还款 / …）反过来：标题让给了「类型 · 对象」，
+     账户对就在这里补出来 —— 钱从哪个科目出的（应付借款还是银行）正是
+     往来余额的方向依据，一行里必须看得见。 */
   if (t.type === 'transfer') {
+    if (isCounterpartyTx(t)) {
+      const from = accDisplayName(t.accountId);
+      const toName = t.toAccountId ? accDisplayName(t.toAccountId) : '';
+      return `${fmtDate(t.date)}${t.time ? ' ' + t.time : ''} · ${escapeHtml(from || '—')} → ${escapeHtml(toName || '—')}`
+        + (t.note ? ` · ${escapeHtml(t.note)}` : '');
+    }
     return `${fmtDate(t.date)}${t.time ? ' ' + t.time : ''}${t.note ? ' · ' + escapeHtml(t.note) : ''}`;
   }
   /* 收入分摊三型也是「两个科目之间」的钱流动，所以同样显示 `A → B`。

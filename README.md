@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 112 模块 | SQLite ⇄ PostgreSQL | 后端 1237 + 前端 347 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 112 模块 | SQLite ⇄ PostgreSQL | 后端 1296 + 前端 352 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 116 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 117 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -159,7 +159,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 165 路径 / 239 操作
+│   │   ├── routers/        HTTP 边界        → 167 路径 / 241 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -183,7 +183,7 @@ LedgerArk/
 │   ├── requirements.txt
 │   ├── setup.cfg           import-linter 依赖契约（`lint-imports` 在此目录跑）
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（1237 断言）+ 文档计数守卫
+│   └── tests/              接口级冒烟测试（1296 断言）+ 文档计数守卫
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
@@ -194,7 +194,7 @@ LedgerArk/
 │   │   ├── app.js          入口（375 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，347 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，352 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -244,10 +244,10 @@ LedgerArk/
 ```bash
 # 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-python tests/smoke_test.py                               # 预期：通过 1237 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 1296 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 347 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 352 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -260,7 +260,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 347 �
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **1237**；
+> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **1296**；
 > 附加到一个用 `LEDGER_DB_URL` 起的服务 = **1221**（`envLock` 接管时配置文件改不动，
 > §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
 > 两种都是「全绿」，数字不同是**跑法**不同，不是回归。

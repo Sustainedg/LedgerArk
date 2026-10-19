@@ -282,6 +282,11 @@ export const API = (() => {
        （AI 面板取数 / 冒烟测试都在用），只是前端不再有页面消费它。 */
     dashboard: () => get('/api/dashboard'),
     fxPnl: (params) => get('/api/fx-pnl', params),
+    /* 负债管理页（个人账本）：按交易对象归组的往来欠款读模型 + 逐对象明细。
+       两个接口都是纯读；企业 / 团队账本访问会拿到 404（按设计不适用），
+       registry 的 guard 已按账本类型拦在取数之前。 */
+    liabilities: () => get('/api/liabilities'),
+    liabilitiesDetail: partyId => get(`/api/liabilities/${partyId}`),
     /* 投资模块读模型：范围（含被排除的持仓及原因）+ 持仓 / 现金 / 投资分析 /
        收益率 / 已实现 / 待实现，一次取齐。
        ⚠️ **这个接口会被关停**：`modules.investment=false` 时后端不注册路由，

@@ -466,7 +466,8 @@ async def _wait_render(cdp: Cdp, expect_title: str = "", timeout=25,
 # ----------------------------------------------------------------------
 VIEWS = [
     ("dashboard", "总览"), ("accounts", "账户管理"), ("investment", "证券投资"),
-    ("tx", "流水明细"), ("fx", "汇兑损益"), ("installments", "分期交易"),
+    ("tx", "流水明细"), ("fx", "汇兑损益"), ("liabilities", "负债管理"),
+    ("installments", "分期交易"),
     ("wardrobe", "电子衣柜"), ("assets", "资产管理"),
     ("audit", "操作日志"),
     ("settings", "设置"),
@@ -786,8 +787,8 @@ async def run(args) -> None:
             section("1. 首屏")
             first = await wait_boot(cdp)
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
-            check("主菜单渲染出 16 项（凭证明细与试算平衡表从设置提升为一级菜单；收入分摊 / 财务报表是 enterprise_only，个人账本不渲染；回收站 hidden）",
-                  first["nav"] == 16, f"实际 {first['nav']}")
+            check("主菜单渲染出 17 项（凭证明细与试算平衡表从设置提升为一级菜单；负债管理是 personal_only 新增；收入分摊 / 财务报表是 enterprise_only，个人账本不渲染；回收站 hidden）",
+                  first["nav"] == 17, f"实际 {first['nav']}")
             check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
                   first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
                   f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
@@ -810,6 +811,7 @@ async def run(args) -> None:
             # 声明在「资产管理」之后、「设置」之前 ⇒ 它排在动态项前面。
             check("未拖过时按声明顺序渲染",
                   default_order == ["dashboard", "accounts", "investment", "tx", "fx",
+                                    "liabilities",
                                     "installments", "depreciations", "recurring", "todo",
                                     "clouddrive", "wardrobe",
                                     "assets", "audit", "journal", "trial_balance",

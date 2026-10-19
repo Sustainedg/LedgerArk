@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 116 个模块
+js/                   共 117 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（159 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -99,11 +99,11 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 116 个模块、**577** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-17 复算：同一口径下引入 `views/audit.js` 的提交是 `3334409^` → 565、`3334409` → **574**（正好 +9，与旧注记「新增 audit.js 及随行 import 后 +9」吻合），此后只有 `7c366b2`（折旧页移动端）+3 ⇒ HEAD **577**。⚠️ 原句写的 579、以及 10-17 前半段一度写上的 581，用同一口径都复算不出来 —— 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 117 个模块、**577** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-17 复算：同一口径下引入 `views/audit.js` 的提交是 `3334409^` → 565、`3334409` → **574**（正好 +9，与旧注记「新增 audit.js 及随行 import 后 +9」吻合），此后只有 `7c366b2`（折旧页移动端）+3 ⇒ HEAD **577**。⚠️ 原句写的 579、以及 10-17 前半段一度写上的 581，用同一口径都复算不出来 —— 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 
-**43 个可变全局 + 9 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**44 个可变全局 + 9 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -129,7 +129,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 43 个可变全局只有 **40 个 setter**，差额正是 `JR_FILTER` 与 `FX_FILTER`：
+实测 44 个可变全局只有 **41 个 setter**，差额正是 `JR_FILTER` / `FX_FILTER` 这类就地改写的筛选对象（`LIABPAGE` 等 3 个无 setter）：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。
@@ -225,7 +225,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 （附件图那几条**不真上传**：那会往配置的云盘写文件；改成从页面往缓存里塞一条假响应再离线取回。）
 
-预期输出结尾：**全部修好时**是 `通过 347 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：**全部修好时**是 `通过 352 项 / 失败 0 项` → `全部通过 ✅`。
 
 > ✅ **2026-10-07 实测：全绿，零失败**（具体数字见上方「预期输出」）。
 >

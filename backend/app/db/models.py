@@ -844,6 +844,19 @@ class Transaction(TimestampMixin, UserLedgerScopeMixin, Base):
     party_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
     )
+    #: 转账的**往来类型**（仅 ``type="transfer"`` 有意义，其余类型恒 ``internal``）：
+    #: internal 内转 | loan 借款 | repay 还款 | advance 垫付 |
+    #: reimburse 报销 | collect 收款 | prepay 预付。
+    #:
+    #: 内转之外的取值都表示这笔钱往来于「我」与 ``party_id`` 指向的**交易对象**
+    #: 之间 —— 方向由用户摆的账户决定（借入 = 转出腿放在应付类科目上），
+    #: 交易对象的应收 / 应付余额由后续专门的往来管理模块按「类型 + 对象 + 账户」
+    #: 聚合出来，这里只负责把口径记全。默认 ``internal``：老库升级时存量行
+    #: 一律落在「内转」上，与升级前行为完全一致（该列对非转账流水无意义，
+    #: 也归一到 ``internal``，序列化时统一下发，前端只在转账页签读它）。
+    transfer_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="internal"
+    )
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     installment_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("installments.id", ondelete="SET NULL"), nullable=True

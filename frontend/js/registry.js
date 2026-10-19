@@ -45,6 +45,7 @@ import {
     setTXPAGE,
     setJRPAGE,
     setJRTRIAL,
+    setLIABPAGE,
     setFS_BALANCE_SHEET,
     setFS_INCOME_STATEMENT,
     FS_FILTER,
@@ -105,6 +106,7 @@ const loadSettingsTabData = lazy('./views/settings/load.js');
 const loadTx = lazy('./views/tx.js');
 const loadJournal = lazy('./views/journal.js');
 const loadTrialBalance = lazy('./views/trial-balance.js');
+const loadLiabilities = lazy('./views/liabilities.js');
 const loadFinancialStatements = lazy('./views/financial-statements.js');
 const loadTrash = lazy('./views/trash.js');
 
@@ -129,11 +131,12 @@ export const visibleViews = () => {
   /* 模块按账本类型过滤（与后端 module_states 的分类约束一致）：
    *   financial_statements → 系统级，仅企业可见（个人账本不渲染）
    *   wardrobe             → 个人专属，仅个人可见（企业账本不渲染）
+   *   liabilities          → 个人专属，仅个人可见（企业账本不渲染）
    *   income_share         → 企业专属，仅企业可见（个人账本不渲染）
    * moduleEnabled() 是第二道防线（META.modules 的 per-ledger 状态），
    * 但类型过滤不依赖 META 刷新 —— 切账本后 LEDGERS 立即可用，META 异步重取，
    * 用 LEDGERS 的 kind 判断能避免「切了账本菜单还闪一下旧状态」。 */
-  const PERSONAL_ONLY = new Set(['wardrobe']);
+  const PERSONAL_ONLY = new Set(['wardrobe', 'liabilities']);
   const ENTERPRISE_ONLY = new Set(['financial_statements', 'income_share']);
 
   return VIEWS.filter(v => !v.hidden
@@ -399,6 +402,21 @@ export const VIEW_RENDERERS = {
   fx: {
     load: async () => setFXPAGE(await API.fxPnl(FX_FILTER)),
     render: async (v) => (await loadFx()).renderFx(v),
+  },
+  /* 负债管理（个人账本专属）：经过负债科目的往来转账按对象归组。
+     guard 判账本类型而不只是菜单可见性 —— 企业 / 团队账本里直接粘
+     `#/liabilities` 也要退回总览（后端接口同样回 404，拦在取数之前）。
+     判据用 LEDGERS 的 kind（切账本立即可判），与 wardrobe 的 guard 同款；
+     账本未加载时放行，让后端 404 兜底，不卡在白屏。 */
+  liabilities: {
+    guard: () => {
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      return !ledger || ledger.kind === 'personal';
+    },
+    fallback: 'dashboard',
+    load: async () => setLIABPAGE(await API.liabilities()),
+    render: async (v) => (await loadLiabilities()).renderLiabilities(v),
   },
   recon: {
     // 直接打开 #/recon（或链接里的账户已被删除）→ 退回账户页，地址栏也一并改回来

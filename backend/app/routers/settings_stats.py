@@ -120,6 +120,36 @@ def fx_pnl_list(
     })
 
 
+# ------------------------------------------------------------------
+# 负债管理页（个人账本的往来欠款读模型）
+# ------------------------------------------------------------------
+# 只读聚合，无写操作 —— 与 fx-pnl 同族。**只对个人账本有意义**：企业 / 团队
+# 账本的「记一笔」是借贷凭证表单，没有往来转账这层语义（本功能明确只做
+# 个人侧）。这里在**读路径**上按账本类型分派：企业账本访问时回 404
+# （与可关停模块「关了就不注册」同一姿态），而不是返回一份永远为空的
+# 列表 —— 空列表会把「按设计不适用」伪装成「你没有负债」。
+@analytics_router.get("/liabilities", summary="负债管理：按交易对象归组的欠款读模型")
+def liabilities_list(repos: Repositories = Depends(get_repos)) -> dict:
+    _require_personal_ledger(repos)
+    return personal_state.build_liabilities(repos)
+
+
+@analytics_router.get("/liabilities/{party_id}",
+                      summary="负债管理：某个交易对象的往来明细（懒加载）")
+def liabilities_detail(party_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+    _require_personal_ledger(repos)
+    return personal_state.build_liabilities_detail(repos, party_id)
+
+
+def _require_personal_ledger(repos: Repositories) -> None:
+    """企业 / 团队账本没有「往来转账」语义，直接 404（理由见上方注释）。"""
+    from ..repositories.base import RepositoryError
+
+    ledger = repos.ledgers.get(repos.ledger_id) if repos.ledger_id else None
+    if (getattr(ledger, "kind", None) or "personal") != "personal":
+        raise RepositoryError("负债管理仅适用于个人账本", 404)
+
+
 @analytics_router.get("/net-worth", summary="净资产明细")
 def net_worth(repos: Repositories = Depends(get_repos)) -> dict:
     accounts, balances, totals = balances_service.net_worth_detail(repos)

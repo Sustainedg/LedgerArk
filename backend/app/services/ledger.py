@@ -839,6 +839,9 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
         "instrument": tx.instrument or "",
         "category": tx.category,
         "party_id": tx.party_id,
+        # 往来类型要跟着旧值参与合并：PATCH 没提交它时（比如只改金额），
+        # 合并结果仍是原值；页签切去非转账类型时由 _prepare_transaction 归一回 internal。
+        "transfer_type": getattr(tx, "transfer_type", None) or "internal",
         "note": tx.note,
         "installment_id": tx.installment_id,
         "period_index": tx.period_index,
@@ -1276,6 +1279,28 @@ def _prepare_transaction(
     if party_id and repos.parties.get(party_id) is None:
         party_id = None
 
+    # 转账的往来类型。契约层（TransactionIn 的 Literal）已经挡了一道，
+    # 这里再挡一道是因为 /api/transactions/import 直接把**原始 dict** 送进来
+    # —— 那条路不过 Pydantic，野值只能在这里拦（与上面 tx_type 的处理同款）。
+    # 🚨 值合法但类型不是 transfer 时**归一成 internal 而不是报错**：编辑一笔
+    # 往来转账、把页签切到「支出」时，合并载荷会带着旧的 transfer_type 进来，
+    # 报错会把用户锁死在这笔流水上；归一则等价于「切了类型，往来标记自然卸下」。
+    # （TRANSFER_TYPES 的单一真相源在个人模块目录，核心层按调用期延迟导入引用，
+    #  与 _wallet_nature 引 nature_for_type 同款，见 setup.cfg 的豁免说明。）
+    from ..modules.personal.domain.catalog import TRANSFER_TYPES as _TRANSFER_TYPES
+    _transfer_type_values = frozenset(item["v"] for item in _TRANSFER_TYPES)
+    transfer_type = payload.get("transfer_type") or "internal"
+    if transfer_type not in _transfer_type_values:
+        raise RepositoryError(f"未知转账类型：{transfer_type}")
+    if tx_type != "transfer":
+        transfer_type = "internal"
+    # 往来类型的转账必须有交易对象：后续的往来模块靠「对象 + 类型 + 账户」
+    # 归集应收 / 应付，没有对象的「借款」进去就是一笔无处安放的负债。
+    if tx_type == "transfer" and transfer_type != "internal" and not party_id:
+        raise RepositoryError(
+            "往来类型的转账（借款 / 还款 / 垫付 / 报销 / 收款 / 预付）需填写交易对象", 400
+        )
+
     installment_id = payload.get("installment_id")
     if installment_id and repos.installments.get(installment_id) is None:
         installment_id = None
@@ -1392,6 +1417,8 @@ def _prepare_transaction(
         "kind": instrument_kind,
         "category": category,
         "party_id": party_id,
+        # 往来类型（internal 内转 / loan 借款 / …）。见上面归一逻辑的注释。
+        "transfer_type": transfer_type,
         "note": payload.get("note") or "",
     }
     if tag_ids is not None:

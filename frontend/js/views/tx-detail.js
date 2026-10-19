@@ -23,7 +23,7 @@ import { toast } from '../core/notify.js';
 import { DB, META, accById, partyById, tagById, toBase } from '../core/store.js';
 import { openTxForm } from '../forms/tx-form.js';
 import { openVoucherForm } from '../forms/voucher-form.js';
-import { txActorName, txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
+import { isCounterpartyTx, transferTypeLabel, txActorName, txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
 
 const TYPE_LABELS = {
   expense: '支出', income: '收入', transfer: '转账',
@@ -70,7 +70,11 @@ export function openTxDetail(txId, { onSaved } = {}) {
 
   const rows = [
     ['日期', escapeHtml(fmtDate(t.date)) + (t.time ? ` <span class="muted small">${escapeHtml(t.time)}</span>` : '')],
-    ['类型', escapeHtml(TYPE_LABELS[t.type] || t.type)],
+    ['类型', escapeHtml(TYPE_LABELS[t.type] || t.type)
+      /* 往来转账把子类型一并摊开：详情页的职责就是把字段摊全，
+         「借款 / 还款」这层语义只在转账下存在，其余类型不追加。 */
+      + (isCounterpartyTx(t)
+        ? ` <span class="badge liab">${escapeHtml(transferTypeLabel(t.transferType))}</span>` : '')],
     /* 折算口径与 `ui/tx-common.js::txAmountHTML` 一致（先信后端的 baseAmount，
        没有才按当前汇率折算），否则同一笔流水在两个地方会显示两个数。 */
     ['金额', escapeHtml(fmtMoney(t.amount, t.currency))

@@ -27,6 +27,7 @@ from ....services import fx_pnl
 from ....services import positions as positions_service
 from ....services import serializers as S
 from ..domain import analytics
+from ..domain import liabilities as liabilities_domain
 from ..domain import reconciliation as recon_domain
 from ....services.plans import due_soon, kind_of
 
@@ -682,3 +683,92 @@ def build_transaction_page(
         ),
     }
 
+
+
+# ==================================================================
+# 负债管理页（往来欠款读模型）
+# ==================================================================
+def _liability_leaf_ids(repos: Repositories) -> frozenset[str]:
+    """负债类**叶子**科目的 id 集合。
+
+    只认叶子：父科目是聚合文件夹，不挂流水（``_ensure_funding_leg`` 挡着），
+    把它算进判据只会在「应付借款有子科目」时让同一笔账匹配两次。
+    """
+    from ....domain.hierarchy import leaf_ids
+
+    accounts = repos.accounts.list()
+    leaves = leaf_ids(accounts)
+    return frozenset(
+        a.id for a in accounts
+        if is_liability_nature(a.nature) and a.id in leaves
+    )
+
+
+def _counterparty_transfers(repos: Repositories, party_id: str | None = None):
+    """往来转账候选：``transfer`` + 非内转 + 带交易对象。
+
+    软删除（回收站）的行已被 ``TransactionRepository.scope()`` 过滤。
+    ``party_id`` 给明细接口用 —— 列表接口传 ``None`` 取全量。
+    """
+    txs = repos.transactions.list()
+    rows = [
+        t for t in txs
+        if t.type == "transfer"
+        and (getattr(t, "transfer_type", None) or "internal") != "internal"
+        and t.party_id
+    ]
+    if party_id:
+        rows = [t for t in rows if t.party_id == party_id]
+    return rows
+
+
+def build_liabilities(repos: Repositories) -> dict:
+    """负债管理页的**列表载荷**：按交易对象归组的欠款读模型 + 顶部汇总。
+
+    口径见 ``domain/liabilities.py`` 的模块说明（只管我欠的：经过负债科目的
+    往来转账；方向由账户摆位决定）。明细行不在这里 —— 按对象懒加载
+    （``GET /api/liabilities/{party_id}``），列表载荷只与对象数成正比。
+    """
+    liab_ids = _liability_leaf_ids(repos)
+    parties = {p.id: p for p in repos.parties.list()}
+    rows = liabilities_domain.group_by_party(
+        _counterparty_transfers(repos),
+        liab_ids,
+        party_name_of=lambda pid: parties[pid].name if pid in parties else "",
+        party_kind_of=lambda pid: parties[pid].kind if pid in parties else "",
+    )
+    return S.decimal_payload({
+        "totals": liabilities_domain.totals(rows),
+        "items": rows,
+        # 负债科目清单一并下发：前端「记一笔」的引导文案与页面说明要用
+        # （「经过以下科目之一的往来转账才计入本页」），也便于用户自查口径。
+        "liabilityAccounts": [
+            {"id": a.id, "name": a.name}
+            for a in repos.accounts.list()
+            if a.id in liab_ids
+        ],
+    })
+
+
+def build_liabilities_detail(repos: Repositories, party_id: str) -> dict:
+    """某个交易对象的往来明细（负债管理页「点开一张卡」的懒加载载荷）。
+
+    对象不存在 / 没有往来流水时返回**空列表**而不是 404：页面把「查无此人」
+    渲染成空卡比弹错误更贴近「点开看看」的动作语义（对象可能刚被删）。
+    """
+    party = repos.parties.get(party_id)
+    liab_ids = _liability_leaf_ids(repos)
+    items = liabilities_domain.transactions_of_party(
+        _counterparty_transfers(repos, party_id=party_id), party_id, liab_ids
+    )
+    acc_map = {a.id: a.name for a in repos.accounts.list()}
+    for it in items:
+        # 科目名在这层补（领域层不查库）；找不到的（科目已删）退空串，
+        # 前端显示「—」—— 流水的账已经记了，科目名只是显示辅助。
+        it["accountName"] = acc_map.get(it.pop("accountId"), "")
+        it["toAccountName"] = acc_map.get(it.pop("toAccountId"), "")
+    return S.decimal_payload({
+        "partyId": party_id,
+        "partyName": party.name if party else "",
+        "items": items,
+    })

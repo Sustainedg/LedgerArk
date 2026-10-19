@@ -112,6 +112,9 @@ CSV_COLUMNS = [
     "userId", "actorName",
     # 末尾追加：可选时刻，留空 = 只记到日期。加在最后不破坏已有脚本的列序号。
     "time",
+    # 末尾再追加：转账往来类型（内转 / 借款 / 还款 / …）。同样只在末尾追加，
+    # 非转账行统一为 internal —— 与 JSON 出参同口径（serializers.transaction_out）。
+    "transferType",
 ]
 
 

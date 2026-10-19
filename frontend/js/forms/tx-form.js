@@ -18,6 +18,7 @@ import {
   } from '../core/store.js';
 import { openInstrumentForm } from '../forms/instrument.js';
 import { createCombo, splitTagInput } from '../ui/combo.js';
+import { transferTypeLabel, TRANSFER_TYPE_FALLBACK } from '../ui/tx-common.js';
 import {
     firstCategory,
     insCodeDatalist,
@@ -111,6 +112,9 @@ function txFormData(t, preset) {
       || firstCategory((preset.type || 'expense') === 'income' ? 'income' : 'expense'),
     partyId: preset.partyId || '',
     partyName: preset.partyName || '',
+    // 转账的往来类型：编辑时取流水自己的值（老数据没有该字段 → 内转），
+    // 切页签带回来的快照里没有 → 退回 internal（与后端序列化兜底同口径）。
+    transferType: preset.transferType || (t ? (t.transferType || 'internal') : 'internal'),
     tagIds: preset.tagIds || [], tagNames: preset.tagNames || [], note: preset.note || '',
   };
   /* 🚨 `preset.type` 必须在**编辑模式**下也生效，且必须**在派生 isTrade 之前**。
@@ -211,8 +215,7 @@ function txFormExtras(data, t, preset) {
 
 /** 字段区的 HTML：三种形态（兑币 / 买卖 / 收支转账）各一套。 */
 function txFieldsHtml(data, x) {
-  const { isTransfer, isExchange, isBuy, isTrade } = x;
-  if (isExchange) {
+  const { isTransfer, isExchange, isBuy, isTrade } = x;  if (isExchange) {
     return `
       <div class="grid grid-2">
         <div class="field"><label>转出账户</label><select class="select" id="tx-acc">${optAccounts(data.accountId)}</select></div>
@@ -263,16 +266,28 @@ function txFieldsHtml(data, x) {
      日期在最前是「先问什么时候、再问多少钱」；币种必须在账户前面且紧挨着 ——
      账户下拉按币种过滤（选了人民币就只列人民币账户，见 `optAccounts`），
      两个框挨着才看得出这层依赖。转账要求两条腿同币种（跨币种要走兑币，
-     后端 `_prepare_transaction` 会拦），所以转入账户也用同一个币种过滤。 */
+     后端 `_prepare_transaction` 会拦），所以转入账户也用同一个币种过滤。
+
+     转账页签比收支多一个「类型」（内转 / 借款 / 还款 / 垫付 / 报销 / 收款 /
+     预付）：内转就是原来的转账；其余六种是**往来**性质 —— 钱在「我」与
+     交易对象之间走，交易对象框随类型出现（内转时隐藏，保持旧表单的干净）。
+     方向由账户摆位表达（借入 = 转出腿放「应付借款」这类负债科目），
+     往来余额的聚合展示留给后续专门的往来管理模块，这里只把口径记全。 */
+  const tTypes = (META.transferTypes && META.transferTypes.length)
+    ? META.transferTypes
+    : Object.entries(TRANSFER_TYPE_FALLBACK).map(([v, lbl]) => ({ v, lbl }));
+  const counterparty = isTransfer && data.transferType !== 'internal';
   return `
       <div class="grid grid-2">
         <div class="field"><label>日期</label><div class="row" style="gap:8px"><input class="input" type="date" id="tx-date" value="${data.date}" style="flex:1.4"><input class="input" type="time" id="tx-time" value="${data.time || ''}" style="flex:1" title="可选时间，留空则只记到日期"></div></div>
         <div class="field"><label>金额</label><input class="input num" type="number" step="0.01" id="tx-amount" value="${data.amount ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>币种</label><select class="select" id="tx-cur">${optCurrencies(data.currency)}</select></div>
         <div class="field"><label>${isTransfer ? '转出账户' : '账户'}</label><select class="select" id="tx-acc">${optAccounts(data.accountId, { currency: data.currency })}</select></div>
-        ${isTransfer ? `<div class="field" style="grid-column:1/-1"><label>转入账户 / 科目</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true, currency: data.currency })}</select></div>` : ''}
+        ${isTransfer ? `<div class="field" style="grid-column:1/-1"><label>转入账户 / 科目</label><select class="select" id="tx-to"><option value="">— 选择转入账户 —</option>${optAccounts(data.toAccountId, { forTransfer: true, currency: data.currency })}</select></div>
+        <div class="field"><label>类型</label><select class="select" id="tx-ttype">${tTypes.map(o => `<option value="${o.v}" ${o.v === data.transferType ? 'selected' : ''}>${escapeHtml(o.lbl)}</option>`).join('')}</select></div>
+        ${counterparty ? `<div class="field" style="grid-column:1/-1"><label>方向解读 <span class="muted small">由转出 / 转入两个账户的摆位决定</span></label><div class="muted small" id="tx-ttype-hint" style="padding:8px 10px;border:1px dashed var(--border);border-radius:8px"></div></div>` : ''}` : ''}
         ${!isTransfer ? `<div class="field"><label>分类</label><select class="select" id="tx-cat">${optCategories(data.category, data.type === 'income' ? 'income' : 'expense')}</select></div>` : ''}
-        ${txCommonFields(data, !isTransfer)}
+        ${txCommonFields(data, !isTransfer || counterparty)}
       </div>`;
 }
 
@@ -408,6 +423,9 @@ export function openTxForm(id, preset = {}, onSaved = null) {
            标签还要把输入框里没按回车的那截一起带上 ——
            否则「敲了卡卡,西西就切页签」会静默丢掉这两个标签。 */
         partyName: $('#tx-party') ? $('#tx-party').value.trim() : (cur?.partyName || ''),
+        /* 转账的往来类型跟着快照走：切页签再切回来不该丢掉刚选的类型。
+           非转账形态没有 #tx-ttype，回落到 internal（后端对非转账也归一成它）。 */
+        transferType: $('#tx-ttype') ? $('#tx-ttype').value : (cur?.transferType || 'internal'),
         tagIds: [],
         tagNames: [
           ...Array.from(modal.querySelectorAll('#tx-tags .pill')).map(x => x.dataset.tagName),
@@ -830,7 +848,49 @@ export function openTxForm(id, preset = {}, onSaved = null) {
             const a = accById(toSel.value);
             if (a && curSel) curSel.value = a.currency;
             repaintAccounts();
+            paintTTypeHint();
           });
+
+          /* ------------------------------------------------------------
+           * 转账「类型」：内转 ⇄ 往来。往来类型一选，交易对象框要出现
+           * （内转时它压根不该在），这只能靠重建字段区 —— 与切页签同一套
+           * 机制（快照 → mount），金额 / 账户 / 标签全都跟着走，不丢字段。
+           * ------------------------------------------------------------ */
+          const ttypeSel = $('#tx-ttype', modal);
+          if (ttypeSel) ttypeSel.addEventListener('change', () => {
+            mount(snapshot(type));
+          });
+
+          /** 往来类型的方向提示：告诉用户「转出腿放在应付类科目 = 借入」。
+           *  提示按**当前两个账户的实际性质**现算（负债转出 → 「借入 · 对方余额 −」
+           *  这类读法），不预设用户建了什么科目 —— 往来科目是用户自建的，
+           *  名称千差万别，只有性质（资产 / 负债）是可靠判据。 */
+          function paintTTypeHint() {
+            const hint = $('#tx-ttype-hint', modal);
+            if (!hint) return;
+            const from = accById(accSel.value);
+            const to = toSel ? accById(toSel.value) : null;
+            const ttype = $('#tx-ttype') ? $('#tx-ttype').value : 'internal';
+            const lbl = transferTypeLabel(ttype) || ttype;
+            if (!from || !to) { hint.textContent = '选择转出 / 转入账户后，这里会解读这笔往来的方向。'; return; }
+            const fromLiab = from.nature === 'liability';
+            const toLiab = to.nature === 'liability';
+            if (fromLiab && !toLiab) {
+              hint.innerHTML = `这笔 <b>${escapeHtml(lbl)}</b> 记作：<b>钱进入我方账户</b>（转出腿挂在负债科目「${escapeHtml(from.name)}」上）⇒ 交易对象往来余额 <b>−${escapeHtml(String(num($('#tx-amount').value) || 0))}</b>（${escapeHtml(lbl)}方向：我欠对方）。`;
+            } else if (!fromLiab && toLiab) {
+              hint.innerHTML = `这笔 <b>${escapeHtml(lbl)}</b> 记作：<b>钱流出我方账户</b>（转入腿挂在负债科目「${escapeHtml(to.name)}」上）⇒ 交易对象往来余额 <b>+${escapeHtml(String(num($('#tx-amount').value) || 0))}</b>（${escapeHtml(lbl)}方向：还掉 / 抵减我欠对方的往来）。`;
+            } else if (!fromLiab && !toLiab) {
+              hint.innerHTML = `两个账户都是资产类。若这是给出去的往来（${escapeHtml(lbl)}），应把「${escapeHtml(to.name)}」换成应收类科目（如「应收借款」，建为资产），交易对象余额才会 +；目前这样记不会形成往来方向。`;
+            } else {
+              hint.innerHTML = `两个账户都是负债类 —— 这种摆位记不出方向明确的往来，建议其中一腿换成资产类账户。`;
+            }
+          }
+          if (ttypeSel) {
+            paintTTypeHint();
+            accSel.addEventListener('change', paintTTypeHint);
+            const amtElForHint = $('#tx-amount');
+            if (amtElForHint) amtElForHint.addEventListener('input', paintTTypeHint);
+          }
         }
 
         /* 附件交互：字段区每次重建都要重绑，但状态在 onMount 顶层保留 */
@@ -899,7 +959,17 @@ export function openTxForm(id, preset = {}, onSaved = null) {
            🚨 证券交易**恒按「没有交易对象」处理**，不能走 `cur.partyName` 兜底：
            那个字段是「先填了交易对象、又切到证券交易」时快照带过来的残留
            （见 `snapshot()`），照单全收会给一笔买入凭空建档一个商户。 */
+        /* 转账的往来类型（转账形态才有下拉；其他形态恒 internal）。
+           提前到这里取值：下面的 partyName 计算与 v 构造都要读它。 */
+        const v_transferType = type === 'transfer'
+          ? ($('#tx-ttype') ? $('#tx-ttype').value : (cur.transferType || 'internal'))
+          : 'internal';
         const partyName = tradeMode
+          ? ''
+          /* 内转转账也不带交易对象：往来转账切回内转时，快照里的 partyName 是
+             残留（对象框已随字段区一起消失），照旧提交会给一笔普通转账挂上
+             无意义的对象 —— 与证券交易那条同源的取舍。 */
+          : (type === 'transfer' && v_transferType === 'internal')
           ? ''
           : ($('#tx-party') ? $('#tx-party').value : (cur.partyName || '')).trim();
         /* 输入框里可能还剩没按回车的那截（`卡卡,西西`），一并算进去 */
@@ -934,12 +1004,20 @@ export function openTxForm(id, preset = {}, onSaved = null) {
         } else {
           v.currency = $('#tx-cur').value;
           v.category = $('#tx-cat') ? $('#tx-cat').value : firstCategory('expense');
+          /* 转账的往来类型：随表单提交（非转账形态由后端归一为 internal，
+             这里只在转账形态下带这个字段，避免语义混入其他类型）。 */
+          if (type === 'transfer') v.transferType = v_transferType;
         }
 
         if (!v.accountId) return toast('请选择账户', 'error');
         if (v.amount <= 0) return toast('请输入金额', 'error');
         if (type === 'transfer' && !v.toAccountId) return toast('请选择转入账户', 'error');
         if (type === 'transfer' && v.toAccountId === v.accountId) return toast('转入账户不能与转出账户相同', 'error');
+        /* 往来类型的转账必须有交易对象 —— 与后端 _prepare_transaction 的校验同一条
+           规则，前端先拦一道省一次网络往返；后端那道仍在（/import 之类的旁路靠它）。 */
+        if (type === 'transfer' && v_transferType !== 'internal' && !partyName) {
+          return toast(`往来类型（${transferTypeLabel(v_transferType)}）需填写交易对象`, 'error');
+        }
         if (exchangeMode) {
           const from = accById(accId), to = accById(toId);
           if (!v.toAccountId) return toast('请选择转入账户', 'error');

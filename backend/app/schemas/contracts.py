@@ -51,6 +51,13 @@ OptionalId = Annotated[str | None, BeforeValidator(_empty_to_none)]
 AccountNature = Literal["asset", "liability", "equity", "income", "expense"]
 
 TxType = Literal["expense", "income", "transfer", "exchange", "buy", "sell"]
+#: 转账的**往来类型**（仅 ``type="transfer"`` 时有意义）。取值必须与
+#: ``modules/personal/domain/catalog.TRANSFER_TYPES`` 对齐 —— 那是前端
+#: 「记一笔 → 转账」类型下拉的数据源，这里负责拦住没走界面的野值。
+#: ``internal`` 之外的类型都会要求携带 ``party_id``（服务层校验）。
+TransferType = Literal[
+    "internal", "loan", "repay", "advance", "reimburse", "collect", "prepay",
+]
 #: 标的类型代码（现金 ``currency`` / 债券 / 基金 / 股票 / 期货 …）。
 #: **刻意不再是 ``Literal``**：类型由 ``instrument_kinds`` 目录决定，而那张表
 #: 是用户可以在设置页增删改的 —— 写死的枚举会让「自己新建的类型」一选就 422，
@@ -288,6 +295,11 @@ class TransactionIn(CamelModel):
     #: 不走那道校验，于是**静默**写入一个指向虚空的分类。空串才让兜底轮得到。
     category: str = Field(default="", max_length=32)
     party_id: OptionalId = None
+    #: 转账的往来类型（借款 / 还款 / 垫付 / 报销 / 收款 / 预付）。
+    #: 仅 ``type="transfer"`` 时被采用，其余类型由服务层归一为 ``internal``。
+    #: ``internal`` 之外的取值要求 ``party_id`` 非空 —— 没有交易对象的
+    #: 「借款」在后续的往来模块里没法归集余额，与其进去了再清，不如挡在门口。
+    transfer_type: TransferType = "internal"
     tag_ids: list[str] = Field(default_factory=list)
     note: str = ""
     installment_id: OptionalId = None
@@ -354,6 +366,7 @@ class TransactionPatch(PatchModel):
     instrument_kind: InstrumentKindCode | None = None
     category: str | None = Field(default=None, max_length=32)
     party_id: OptionalId = None
+    transfer_type: TransferType | None = None
     tag_ids: list[str] | None = None
     note: str | None = None
     installment_id: OptionalId = None

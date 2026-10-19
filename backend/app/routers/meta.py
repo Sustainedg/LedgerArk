@@ -89,6 +89,13 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         #: 「储蓄卡 / 现金」—— 后者是第三层的业务子类型，只对资金叶子有意义。
         "natures": catalog.NATURES,
         "transactionTypes": transaction_types,
+        #: 转账往来类型目录（内转 / 借款 / 还款 / 垫付 / 报销 / 收款 / 预付）。
+        #: **只给个人账本下发**：企业 / 团队账本的「记一笔」是借贷凭证表单，
+        #: 没有转账页签，也就没有这层语义（本功能明确只做个人侧）。
+        #: 前端拿不到这个键时下拉渲染为空 —— 天然不越界，无需前端再判账本类型。
+        "transferTypes": (
+            personal_catalog.TRANSFER_TYPES if ledger_kind == "personal" else []
+        ),
         #: 任意标的类型的下拉选项（**含现金**）：给「新增标的」表单用 ——
         #: 它既能建货币标的也能建证券标的，所以必须带 currency 这一项。
         "instrumentKinds": catalog.kind_options(kinds),
