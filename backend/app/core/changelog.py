@@ -61,6 +61,36 @@ CHANGE_TYPE_LABELS: dict[str, str] = dict(CHANGE_TYPES)
 #:   ``changes`` 变更条目 ``{"type": <CHANGE_TYPES 里的键>, "text": "..."}``
 RELEASES: list[dict] = [
     {
+        "version": "0.12",
+        "date": "2026-10-19",
+        "title": "per-ledger 模块管理 + 测试套件全面修复",
+        "summary": (
+            "模块管理从「全局配置 + 摘路由」迁移到「per-ledger 覆盖 + 请求期守卫」："
+            "每个账本独立控制功能模块的开关，A 账本关投资、B 账本开投资可以共存。"
+            "关停后路由由 per-ledger 守卫拦 404（而非摘路由），OpenAPI 口径保持稳定。"
+            "同时修复了测试套件中全部预存问题，2583 项断言全绿。"
+        ),
+        "changes": [
+            # ---- per-ledger 模块管理 ----
+            {"type": "feat", "text": "per-ledger 模块守卫：每个账本独立控制功能模块开关，路由按全局配置 app 级挂载，per-ledger 差异在请求期由守卫拦 404"},
+            {"type": "improve", "text": "模块开关 PUT /api/modules 的 changed 语义改为反映运行态是否真变（重复关停不再误报 changed=True，也不重复写盘）"},
+            {"type": "improve", "text": "未知模块名被拒 400（原先返回 200，契约层漏挡）"},
+            {"type": "refactor", "text": "modules_runtime.bind 接受 guards 参数，enable 把守卫依赖随 include_router 挂上 —— core 层不反向依赖 services"},
+            # ---- 测试修复 ----
+            {"type": "fix", "text": "smoke_test.py f-string 语法错误（Python 3.11 不支持 PEP 701 嵌套同引号）—— 整个 1237 项套件此前无法运行"},
+            {"type": "fix", "text": "attachment_cache_test.py §5.4 钉 engine=webdav —— 默认 local 引擎下上传不写缓存，断言必红"},
+            {"type": "fix", "text": "check_doc_counts.py 前缀拆分漏 /api/financial_statements —— 静默报 0 路径（注释警告过的坑）"},
+            {"type": "fix", "text": "e2e_test.py 模块关停四道闸适配 per-ledger + 菜单数修正 + 账户账单入口修复"},
+            {"type": "fix", "text": "scheduler_test.py §3 改用演示企业账本（income_share=enterprise_only）+ §8 启用 recurring"},
+            {"type": "fix", "text": "删除 phase3_verify.py —— 历史老化脚本，测试内容已被 smoke_test 完全覆盖"},
+            # ---- 前端 ----
+            {"type": "refactor", "text": "删除死代码 del-group 动作（删除已收进编辑弹窗，动作表里留着但模板没引用）"},
+            # ---- 文档 ----
+            {"type": "docs", "text": "同步全库文档计数：接口 163/236、前端 115 模块、行数等 ~50 个数字 + 2 个登记缺口（UserAdminPatch / run_module_job）"},
+            {"type": "docs", "text": "新增测试修复记录文档（docs/测试修复记录.md）"},
+        ],
+    },
+    {
         "version": "0.11",
         "date": "2026-10-14",
         "title": "界面精简：统计页下线 · 设置页合并 · 分类树可拖拽",

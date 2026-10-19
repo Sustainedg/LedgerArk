@@ -20,9 +20,10 @@ from __future__ import annotations
 
 #: 系统版本号（不含前缀「V」）。对外展示时统一走 :func:`version_label`。
 #: 2026-10-14：V0.01 → V0.11（一轮面向用户的前端精简，见 ``changelog.RELEASES``）。
-VERSION = "0.11"
+#: 2026-10-19：V0.11 → V0.12（per-ledger 模块管理 + 测试套件全面修复，见 ``changelog.RELEASES``）。
+VERSION = "0.12"
 
-#: 版本号的展示前缀。刻意留空调用处的拼装空间 —— 界面里通常写「V0.11」。
+#: 版本号的展示前缀。刻意留空调用处的拼装空间 —— 界面里通常写「V0.12」。
 VERSION_PREFIX = "V"
 
 
