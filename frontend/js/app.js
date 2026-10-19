@@ -12,10 +12,11 @@ import { initPWA } from './core/pwa.js';
 import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
 import { loadState, reload, syncAuthUser, switchLedger } from './core/session.js';
-import { DB, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
+import { DB, META, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
 import { applyTheme } from './core/theme.js';
 import { fmtDateTime } from './core/format.js';
 import { openTxForm } from './forms/tx-form.js';
+import { openVoucherForm } from './forms/voucher-form.js';
 import { render, renderShell } from './registry.js';
 import { initGlobalChat } from './views/ai_panel/global-chat.js';
 /* 副作用导入：全站唯一的 click 委托挂在这里，没有别的模块引用它 */
@@ -65,7 +66,16 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { handleError(err); }
   });
 
-  bind('#btn-quick-add', 'click', () => openTxForm());
+  bind('#btn-quick-add', 'click', () => {
+    /* 「记一笔」按账本类型分派：企业 / 团队账本给借贷记账凭证表单
+     * （N 借 M 贷），个人账本维持业务化表单（支出/收入/转账/兑币/证券）。
+     * META.ledgerKind 由后端 meta 接口下发（读不到时按 personal 走，向后兼容）。 */
+    if (META && (META.ledgerKind === 'enterprise' || META.ledgerKind === 'team')) {
+      openVoucherForm();
+    } else {
+      openTxForm();
+    }
+  });
 
   /* 通知铃铛 */
   const bell = $('#btn-bell');

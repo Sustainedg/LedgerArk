@@ -11,6 +11,7 @@ import { reload } from '../core/session.js';
 import { TRASH, TRASH_SEL, TX_SEL } from '../core/store.js';
 import { syncSelUi } from '../ui/selection.js';
 import { openTxForm } from '../forms/tx-form.js';
+import { openVoucherForm } from '../forms/voucher-form.js';
 import { parseCsv } from './ctx.js';
 import { txFilterBody } from '../views/tx.js';
 
@@ -41,7 +42,14 @@ export function buildTxActions({ act, id, a, guard }) {
 
   return {
     /* ---------- 流水 ---------- */
-    'edit-tx': async () => openTxForm(id),
+    /* 编辑按类型分派：voucher 流水（借贷凭证）走凭证表单，其余走业务化表单。
+     * 不看账本类型只看这笔流水自己的 type —— 个人账本不会有 voucher，
+     * 企业账本里两类都可能在（收入/支出简化入口仍然可用）。 */
+    'edit-tx': async () => {
+      const t = DB.transactions.find(x => x.id === id);
+      if (t && t.type === 'voucher') return openVoucherForm(id);
+      return openTxForm(id);
+    },
     'del-tx': async () => {
       if (!confirm('确定删除该交易？删除后可在「回收站」中恢复。')) return;
       return guard(async () => {

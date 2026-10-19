@@ -48,6 +48,7 @@ from .double_entry import (
     FALLBACK_INCOME,
     GL_CLOSING,
     GL_FX,
+    VOUCHER,
     exchange_gain_minor,
     line,
     pnl_account_id,
@@ -118,6 +119,7 @@ def schedule(
     closed_periods: Iterable[str] = (),
     sell_costs: Mapping[str, int] | None = None,
     scope: str | None = None,
+    voucher_lines_of: Callable[[str], list] | None = None,
 ) -> list[dict]:
     """按月生成结转计划：每期的损益发生额 + 本次实际结转额。
 
@@ -229,6 +231,34 @@ def schedule(
             elif pnl < 0:
                 bucket["expense"] += -pnl
             _accumulate(bucket, invest_account, -pnl)
+
+        elif tx.type == VOUCHER:
+            # 借贷记账凭证：损益科目（收入 / 支出）的发生额从**凭证行**取 ——
+            # 一张凭证可能同时含资产负债腿与损益腿（如「借 应收账款 / 贷 主营
+            # 业务收入」），只把损益部分计入本期利润。符号约定与 INCOME /
+            # EXPENSE 分支逐字一致：**分录原始符号**（借正贷负）进
+            # ``_accumulate``（收入科目贷记 -amount、支出科目借记 +amount，
+            # 结转取反即可对冲）；``flows`` 桶记**正数发生额**（贷方收入 +
+            # 借方支出，反方向的冲销行允许为负 —— 与「红字冲销」同一语义）。
+            # 资产负债腿**不进**任何桶 —— 它们不改变本期利润。
+            if voucher_lines_of is None:
+                continue
+            for row in voucher_lines_of(tx.id) or []:
+                if not row.account_id or row.direction not in (DEBIT, CREDIT):
+                    continue
+                row_account = account_map.get(row.account_id)
+                nature = (getattr(row_account, "nature", "") or "") if row_account else ""
+                if nature not in ("income", "expense"):
+                    continue
+                row_base = int(row.base_amount_minor or 0)
+                signed = row_base if row.direction == DEBIT else -row_base
+                # 发生额 = 与科目正常方向同号的部分；冲销行（收入借记 /
+                # 支出贷记）取负，等价于红字
+                if nature == "income":
+                    bucket["income"] += -signed
+                else:
+                    bucket["expense"] += signed
+                _accumulate(bucket, row.account_id, signed)
 
     closed = set(closed_periods or ())
     # 已结账但一条流水都没有的期间也要出现在计划里（空凭证会跳过，但期间状态要可见）
@@ -397,13 +427,14 @@ def closing_entries(
     closed_periods: Iterable[str] = (),
     sell_costs: Mapping[str, int] | None = None,
     scope: str | None = None,
+    voucher_lines_of: Callable[[str], list] | None = None,
 ) -> list[dict]:
     """:func:`schedule` + :func:`entries_from_schedule` 的便捷组合。"""
     return entries_from_schedule(
         schedule(accounts, transactions,
                  base_currency=base_currency, rate_for=rate_for,
                  closed_periods=closed_periods, sell_costs=sell_costs,
-                 scope=scope),
+                 scope=scope, voucher_lines_of=voucher_lines_of),
         base_currency=base_currency,
         scope=scope,
         # 结转要挂 gl_fx / gl_closing —— 这两个是**推导** id，必须对着库里真实

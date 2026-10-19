@@ -168,12 +168,12 @@
     <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
-      <span class="chip">前端 115 个 JS 模块 · 零构建</span>
-      <span class="chip">后端 163 接口路径 · 236 操作</span>
+      <span class="chip">前端 116 个 JS 模块 · 零构建</span>
+      <span class="chip">后端 165 接口路径 · 239 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
       <span class="chip">两端都是单向分层依赖</span>
-      <span class="chip">核心层 + 11 个功能模块 · 10 个可关停</span>
+      <span class="chip">核心层 + 12 个功能模块 · 10 个可关停</span>
       <span class="chip">复式记账 + 汇兑损益</span>
     </div>
   </div>
@@ -260,14 +260,14 @@
     <p class="lead">三块拼图：浏览器消费静态前端；前端只渲染与交互；后端提供 <code>/api/**</code> 接口并独占全部业务逻辑；数据库通过方言门面可切换。</p>
     <div class="sys">
       <div class="box">
-        <span class="tag" style="background:var(--fe-views)">前端 · 115 模块</span>
+        <span class="tag" style="background:var(--fe-views)">前端 · 116 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 23 项（4 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>14 个一级菜单</strong>（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志）<strong>+ 分析报表 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 15 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 7 个标签。入口 <code>app.js</code> 仅 <span class="num">365</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 23 项（4 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>14 个一级菜单</strong>（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志）<strong>+ 分析报表 1 项</strong>（由 <code>registry.js</code> 依据 <code>aiPanelPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 15 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 7 个标签。入口 <code>app.js</code> 仅 <span class="num">375</span> 行。</p>
       </div>
       <div class="box">
-        <span class="tag" style="background:var(--routers)">后端 · 163 路径</span>
+        <span class="tag" style="background:var(--routers)">后端 · 165 路径</span>
         <h4>后端 API（FastAPI）</h4>
-        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">163</span> 个接口路径 / <span class="num">236</span> 个操作（口径：<strong>10 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">165</span> 个接口路径 / <span class="num">239</span> 个操作（口径：<strong>10 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--db)">存储 · 可切换</span>
@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 115 个模块，入口只剩 365 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 116 个模块，入口只剩 375 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -301,8 +301,8 @@
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，347 项断言）
-└── js/  ← 115 个模块
-    ├── app.js            入口：启动、顶栏交互（365 行）
+└── js/  ← 116 个模块
+    ├── app.js            入口：启动、顶栏交互（375 行）
     ├── actions.js        动作表：data-act → 处理函数（159 条）。入口只挂委托与合并，实体在下面 12 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 13 · plan 19 · recon 8 · todo 15
 │                     taxonomy 14 · storage 20 · appearance 8 · investment 3 · wardrobe 18 ·
@@ -337,7 +337,7 @@
     </div>
 
     <div class="layer fe-app">
-      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 365 行</span></div>
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 375 行</span></div>
       <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -445,7 +445,7 @@
     </div>
 
     <div class="layer routers">
-      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 163 路径 / 236 操作</span></div>
+      <div class="lname">routers/ <span style="font-weight:400;font-size:12px;opacity:.85">· HTTP 边界 · 165 路径 / 239 操作</span></div>
       <div class="lresp">「前台接待」：校验入参、组装响应，<strong>不含业务规则</strong>。字段统一 camelCase。</div>
       <div class="mods">
         <span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">positions</span><span class="mod">installment</span>
@@ -552,11 +552,11 @@
             <span class="mod" style="border-color:#ddd6fe;color:#6d28d9">investment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">installment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">depreciation</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">recurring</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">todo</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">income_share</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">wardrobe</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">assets</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">ai_panel</span>
           </div>
           <div class="mnote">↓ 只有它允许跨越这条线；线下方左右两侧互不相识 ↓<br>
-            🚨 <strong>标红的那一个（<code>ledgers</code>）是核心层、不在可关停清单里</strong> —— 账本表<strong>就是</strong>隔离边界本身，模块层那张「10 个可关停」是下面 11 个紫色模块里的。</div>
+            🚨 <strong>标红的那一个（<code>ledgers</code>）是核心层、不在可关停清单里</strong> —— 账本表<strong>就是</strong>隔离边界本身，模块层那张「10 个可关停」是下面 12 个紫色模块里的。</div>
         </div>
 
         <div class="mlayer mod-l">
-          <div class="mhead">功能模块层 <code>app/modules/</code> · 11 个模块 <span class="badge off">模块之间两两不许 import</span></div>
+          <div class="mhead">功能模块层 <code>app/modules/</code> · 12 个模块 <span class="badge off">模块之间两两不许 import</span></div>
           <div class="mdesc">「某种记账玩法特有的东西」。默认全开；其中 <strong>9 个可以整体关停</strong>（关停后前端入口消失、后端路由整段摘掉）。</div>
           <div class="mcards">
             <div class="mcard">
@@ -733,7 +733,7 @@
         <h4><span class="ic" style="background:var(--db)"></span>多币种复式记账</h4>
         <p>每笔交易派生借贷分录，账户余额由分录反推。</p>
         <ul>
-          <li>共 34 张业务表（+7 张关联表 = 41），主键统一 <code>new_id(prefix)</code></li>
+          <li>共 35 张业务表（+7 张关联表 = 41），主键统一 <code>new_id(prefix)</code></li>
           <li>系统科目<b>只剩 3 个</b>：<code>gl_fx</code> / <code>gl_equity</code> / <code>gl_closing</code>，不计入净资产（<code>gl_income</code> / <code>gl_expense</code> 已退役——收支两棵树自己就是汇总科目）</li>
           <li><code>build_journal</code>（纯函数）→ <code>rebuild_journal</code>（全量重建）挂在所有写操作之后</li>
           <li>期初入账：非零真实账户 <code>source_type="initial"</code>，对方科目是 <code>gl_equity</code></li>
@@ -832,7 +832,7 @@
       </div>
       <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted)">仅此 3 个。<code>gl_income</code> / <code>gl_expense</code> 已退役：收入/支出两棵树的根科目本身就承担汇总职责，再留这两个会把每笔收入记两遍——而且试算平衡照样平、<strong>不报错</strong>。</p>
 
-      <h4 style="margin:20px 0 12px;font-size:14px">全部 34 张业务表（+ 7 张关联表 = 41 张）</h4>
+      <h4 style="margin:20px 0 12px;font-size:14px">全部 35 张业务表（+ 7 张关联表 = 41 张）</h4>
       <table class="tbl">
         <thead><tr><th style="width:190px">表</th><th>作用</th></tr></thead>
         <tbody>
@@ -901,7 +901,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 115 个模块的前提。实测口径：后端冒烟 <strong>1237 项 / 失败 0</strong>，前端 e2e <strong>347 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 116 个模块的前提。实测口径：后端冒烟 <strong>1237 项 / 失败 0</strong>，前端 e2e <strong>347 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 
@@ -932,7 +932,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测：后端 <strong>163 路径 / 236 操作</strong>（10 个可关停模块全开），前端 <strong>115 个 JS 模块</strong> / 入口 365 行 / 动作表 159 条，功能模块 11 个（10 个可关停 + 1 系统级），数据表 34 张业务 + 7 张关联 = 41 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测：后端 <strong>165 路径 / 239 操作</strong>（10 个可关停模块全开），前端 <strong>116 个 JS 模块</strong> / 入口 375 行 / 动作表 159 条，功能模块 12 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 35 张业务 + 7 张关联 = 42 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

@@ -301,6 +301,42 @@ class TransactionIn(CamelModel):
         return value
 
 
+# ------------------------------------------------------------------
+# 借贷记账凭证（企业账本「记一笔」）
+# ------------------------------------------------------------------
+class VoucherLineIn(CamelModel):
+    """凭证的一行：借或贷一个科目。
+
+    ``amount`` 恒正 —— 方向由 ``direction`` 表达，与流水「金额非负 +
+    type 表达方向」同一约定。外币行给 ``currency`` + 可选 ``rate``
+    （缺省按当日中间价），本位币行两项都可省。
+    """
+    account_id: str = Field(min_length=1, max_length=32)
+    direction: Literal["debit", "credit"]
+    amount: Decimal = Field(gt=0)
+    currency: CurrencyCode | None = None
+    rate: Decimal | None = None
+    summary: str = Field(default="", max_length=200)
+
+
+class VoucherIn(CamelModel):
+    """借贷记账凭证：N 借 M 贷，借贷合计必须相等（服务层按本位币校验）。"""
+    date: dt.date | None = None
+    time: dt.time | None = None
+    lines: list[VoucherLineIn] = Field(min_length=2)
+    note: str = ""
+    party_id: OptionalId = None
+    tag_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("lines")
+    @classmethod
+    def _at_least_one_each_side(cls, value: list[VoucherLineIn]) -> list[VoucherLineIn]:
+        directions = {line.direction for line in value}
+        if directions != {"debit", "credit"}:
+            raise ValueError("凭证必须同时有借方行与贷方行")
+        return value
+
+
 class TransactionPatch(PatchModel):
     date: dt.date | None = None
     time: dt.time | None = None

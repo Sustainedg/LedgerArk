@@ -192,11 +192,25 @@ def create_ledger(
     from ..services.seed import seed_reference_data
     from ..services.journaling import rebuild_journal
     from ..services.module_states import default_overrides_for_new_ledger
-    from ..modules.personal.services.seed import seed_personal_reference_data
+    from ..modules.personal.services.seed import (
+        seed_personal_defaults,
+        seed_personal_reference_data,
+    )
+    from ..modules.enterprise.services.seed import seed_enterprise_reference_data
 
     repos = Repositories(session, user_id=current_user.id, ledger_id=ledger.id)
     seed_reference_data(repos)
-    seed_personal_reference_data(repos)
+    # 科目表按账本类型分派：个人账本种个人分类树；企业账本种企业科目表
+    # （按创建时选定的会计准则）。币种 / 分组 / 标签两类账本同源，
+    # 由 seed_personal_defaults 播（它是「任何账本都要」的基础目录，
+    # 不含个人分类词汇）。
+    seed_personal_defaults(repos)
+    if ledger.kind == "enterprise":
+        seed_enterprise_reference_data(
+            repos, standard=payload.accounting_standard,
+        )
+    else:
+        seed_personal_reference_data(repos)
     rebuild_journal(repos)
     # 新账本默认所有非系统模块 OFF，保持纯净状态。
     # 用户按需在设置页启用。

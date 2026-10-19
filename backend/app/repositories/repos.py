@@ -40,6 +40,7 @@ from ..db.models import (
     Todo,
     TodoRule,
     Transaction,
+    VoucherLine,
     WardrobeItem,
     WardrobeOutfit,
     WardrobeType,
@@ -727,6 +728,49 @@ class TransactionRepository(TaggedRepository):
             ],
             include_deleted=True,
         )
+
+
+class VoucherLineRepository(BaseRepository):
+    """借贷记账凭证的**分录行**仓储（``type="voucher"`` 流水的子表）。
+
+    查询按 ``ledger_id`` 走基类作用域；``replace_for`` 是凭证写操作的
+    唯一出口（整批替换，见 ``modules/enterprise/services/vouchers``）——
+    分散在各调用点逐行增删会让「编辑凭证」变成三次写、半途失败留残行。
+    """
+    model = VoucherLine
+    default_order = "line_no"
+    default_order_desc = False
+
+    def lines_for(self, transaction_id: str) -> list[VoucherLine]:
+        """某张凭证的全部行（按行序）。不筛软删 —— 凭证行没有软删。"""
+        return self.list(filters=[VoucherLine.transaction_id == transaction_id])
+
+    def lines_for_many(self, transaction_ids: list[str]) -> dict[str, list[VoucherLine]]:
+        """一批流水 → ``{流水 id: [凭证行]}``（列表页一次取全，避免 N+1）。"""
+        ids = [t for t in dict.fromkeys(transaction_ids or []) if t]
+        if not ids:
+            return {}
+        rows = self.list(filters=[VoucherLine.transaction_id.in_(ids)])
+        grouped: dict[str, list[VoucherLine]] = {}
+        for row in rows:
+            grouped.setdefault(row.transaction_id, []).append(row)
+        for lines in grouped.values():
+            lines.sort(key=lambda r: r.line_no)
+        return grouped
+
+    def replace_for(self, transaction_id: str, lines: list[dict]) -> None:
+        """整批替换某张凭证的行（删除旧行 → 按行序插入新行）。"""
+        from sqlalchemy import delete as sa_delete
+
+        self.session.execute(
+            sa_delete(VoucherLine).where(VoucherLine.transaction_id == transaction_id)
+        )
+        for no, data in enumerate(lines, start=1):
+            payload = dict(data)
+            payload["transaction_id"] = transaction_id
+            payload["line_no"] = no
+            self.session.add(VoucherLine(**payload))
+        self.session.flush()
 
 
 # ------------------------------------------------------------------
@@ -1954,6 +1998,7 @@ class Repositories:
         self.tags = TagRepository(session, database, user_id, ledger_id)
         self.parties = PartyRepository(session, database, user_id, ledger_id)
         self.transactions = TransactionRepository(session, database, user_id, ledger_id)
+        self.voucher_lines = VoucherLineRepository(session, database, user_id, ledger_id)
         self.reconciliations = ReconciliationRepository(session, database, user_id, ledger_id)
         self.installments = InstallmentRepository(session, database, user_id, ledger_id)
         self.recurring = RecurringPlanRepository(session, database, user_id, ledger_id)

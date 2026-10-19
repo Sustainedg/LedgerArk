@@ -137,11 +137,22 @@ def _attach_fx(rows: Sequence, fx_by_tx: dict,
     """
     labels = (S.user_labels(repos.session, [getattr(r, "user_id", None) for r in rows])
               if repos is not None else {})
+    # 借贷记账凭证的 N 借 M 贷腿：按批一次取全（避免逐行 N+1）。
+    # 只有 ``type="voucher"`` 的流水才有子表行，个人账本这笔查询恒空。
+    from ..domain.double_entry import VOUCHER
+    voucher_ids = [r.id for r in rows if getattr(r, "type", "") == VOUCHER]
+    voucher_rows = (
+        repos.voucher_lines.lines_for_many(voucher_ids)
+        if voucher_ids and repos is not None else {}
+    )
     items = []
     for row in rows:
         item = S.transaction_out(row, actor=S.actor_of(labels, getattr(row, "user_id", None)))
         if row.id in fx_by_tx:
             item["fxAmount"] = float(fx_by_tx[row.id])
+        if row.id in voucher_rows:
+            from ..modules.enterprise.services.vouchers import voucher_lines_out
+            item["lines"] = voucher_lines_out(voucher_rows[row.id])
         items.append(item)
     return items
 

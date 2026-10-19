@@ -61,37 +61,58 @@ CHANGE_TYPE_LABELS: dict[str, str] = dict(CHANGE_TYPES)
 #:   ``changes`` 变更条目 ``{"type": <CHANGE_TYPES 里的键>, "text": "..."}``
 RELEASES: list[dict] = [
     {
-        "version": "0.12",
+        "version": "0.03",
         "date": "2026-10-19",
-        "title": "per-ledger 模块管理 + 测试套件全面修复",
+        "title": "企业账本 · 财务报表 · 操作日志 · 移动端全面优化 · 测试全绿",
         "summary": (
-            "模块管理从「全局配置 + 摘路由」迁移到「per-ledger 覆盖 + 请求期守卫」："
-            "每个账本独立控制功能模块的开关，A 账本关投资、B 账本开投资可以共存。"
-            "关停后路由由 per-ledger 守卫拦 404（而非摘路由），OpenAPI 口径保持稳定。"
-            "同时修复了测试套件中全部预存问题，2583 项断言全绿。"
+            "本轮跨度很大：新增企业账本类型与财务报表模块、操作日志（审计）页、"
+            "流水记账人链路、Bark 端到端加密推送；移动端体验全面优化（侧栏抽屉、"
+            "各页面列表化+详情弹窗、记一笔可选时刻）；模块管理迁移到 per-ledger 模型。"
+            "测试套件修复全部预存问题，2583 项断言全绿。"
+            "\n\n版本号说明：此前误用 V0.11 跳号，现规范化为 V0.01 → V0.02 → V0.03 顺序递增。"
+            "V0.02 对应原 V0.11 的内容，V0.03 为本次发布。"
         ),
         "changes": [
-            # ---- per-ledger 模块管理 ----
-            {"type": "feat", "text": "per-ledger 模块守卫：每个账本独立控制功能模块开关，路由按全局配置 app 级挂载，per-ledger 差异在请求期由守卫拦 404"},
-            {"type": "improve", "text": "模块开关 PUT /api/modules 的 changed 语义改为反映运行态是否真变（重复关停不再误报 changed=True，也不重复写盘）"},
-            {"type": "improve", "text": "未知模块名被拒 400（原先返回 200，契约层漏挡）"},
+            # ---- 新功能（用户可见）----
+            {"type": "feat", "text": "企业账本：新增账本支持个人 / 企业类型选择，初始化向导最后一步改为选择账本类型"},
+            {"type": "feat", "text": "财务报表模块：资产负债表 + 利润表（企业账本专属，个人账本不显示）"},
+            {"type": "feat", "text": "操作日志页：记录每笔写操作的审计链（谁、何时、做了什么），筛选栏可折叠、列表精简、点击查看详情"},
+            {"type": "feat", "text": "流水记账人链路：流水逐行下发记账人姓名，成员被移出账本后仍显示真名（不再渲染裸 id）；支持按记账人筛选 + CSV 导出补记账人列"},
+            {"type": "feat", "text": "凭证明细与试算平衡表提升为左侧独立菜单页面（原先收在设置页），回收站改为隐藏视图"},
+            {"type": "feat", "text": "Bark 推送补齐：多设备 Key / 图标 / 级别 / 端到端加密（AES-128/192/256 × CBC/ECB/GCM）"},
+            {"type": "feat", "text": "「收入 / 支出颜色」设置：绿收红支 / 红收绿支可选"},
+            {"type": "feat", "text": "管理员权限编辑 + 企业级功能模块精细化授权（per-user 模块权限）"},
+            {"type": "feat", "text": "AI 对话悬浮图标可拖拽移动 + 移动端全屏独立聊天页"},
+            # ---- 移动端优化（用户可见）----
+            {"type": "improve", "text": "移动端侧栏改为抽屉式 + 账户详情页头部重排 + 顶栏窄屏自适应"},
+            {"type": "improve", "text": "记一笔移动端优化：字段重排 + 可选时刻（HH:MM）"},
+            {"type": "improve", "text": "定期交易页改为紧凑单行 + 详情弹窗；折旧页面列表化 + 详情弹窗；分期页面移动端优化"},
+            {"type": "improve", "text": "操作日志筛选栏移动端三组各占一行；日期输入框缩窄；待办页面卡片信息分层 + 分组折叠"},
+            {"type": "improve", "text": "流水筛选栏优化：去提示文字、宽屏一行排开、日期合并带 - 分隔、默认导出 CSV"},
+            {"type": "improve", "text": "PWA standalone 模式禁用双指缩放——装到桌面后更像原生 App"},
+            {"type": "improve", "text": "登录页加明暗主题切换并跟随系统深色；侧栏收窄到 200px；密码输入框增加显示/隐藏切换"},
+            {"type": "improve", "text": "财务报表科目分组展开折叠 + 移动端优化；凭证明细移动端分录表重排+抬头/筛选/分页适配"},
+            # ---- per-ledger 模块管理（用户可见 + 开发者）----
+            {"type": "feat", "text": "per-ledger 模块开关：每个账本独立控制功能模块，A 账本关投资、B 账本开投资可共存；关停后路由由请求期守卫拦 404"},
+            {"type": "improve", "text": "个人专属模块（电子衣柜）不再展示给企业/团队账本；企业专属模块（收入分摊/财务报表）不再展示给个人账本"},
+            {"type": "improve", "text": "模块开关 changed 语义修正：重复关停不再误报 changed=True，也不重复写盘；未知模块名被拒 400"},
+            # ---- 修复（用户可见）----
+            {"type": "fix", "text": "试算平衡/凭证明细科目显示裸 ID → 改为显示中文名；试算平衡改名与移动端优化"},
+            {"type": "fix", "text": "转账流水行标题不再渲染裸科目 id，改为「A 转至 B」"},
+            {"type": "fix", "text": "三个调度 job（定期/分摊/待办）投回账本作用域 + 堵住 clear_lines 双空删全表后门"},
+            {"type": "fix", "text": "折旧已计提徽章与计提按钮纵向居中对齐；还款计划期次操作按钮不再折成两行"},
+            {"type": "fix", "text": "老库作用域外键 500 修复（Bark 改动合并提交时一并修）"},
+            # ---- 开发者 / 内部 ----
             {"type": "refactor", "text": "modules_runtime.bind 接受 guards 参数，enable 把守卫依赖随 include_router 挂上 —— core 层不反向依赖 services"},
-            # ---- 测试修复 ----
-            {"type": "fix", "text": "smoke_test.py f-string 语法错误（Python 3.11 不支持 PEP 701 嵌套同引号）—— 整个 1237 项套件此前无法运行"},
-            {"type": "fix", "text": "attachment_cache_test.py §5.4 钉 engine=webdav —— 默认 local 引擎下上传不写缓存，断言必红"},
-            {"type": "fix", "text": "check_doc_counts.py 前缀拆分漏 /api/financial_statements —— 静默报 0 路径（注释警告过的坑）"},
-            {"type": "fix", "text": "e2e_test.py 模块关停四道闸适配 per-ledger + 菜单数修正 + 账户账单入口修复"},
-            {"type": "fix", "text": "scheduler_test.py §3 改用演示企业账本（income_share=enterprise_only）+ §8 启用 recurring"},
-            {"type": "fix", "text": "删除 phase3_verify.py —— 历史老化脚本，测试内容已被 smoke_test 完全覆盖"},
-            # ---- 前端 ----
-            {"type": "refactor", "text": "删除死代码 del-group 动作（删除已收进编辑弹窗，动作表里留着但模板没引用）"},
-            # ---- 文档 ----
-            {"type": "docs", "text": "同步全库文档计数：接口 163/236、前端 115 模块、行数等 ~50 个数字 + 2 个登记缺口（UserAdminPatch / run_module_job）"},
+            {"type": "refactor", "text": "消除前后端冗余代码（审计后系统性合并）；删除死代码 del-group 动作"},
+            {"type": "fix", "text": "测试套件全面修复：smoke_test 语法错误 + attachment_cache §5.4 + check_doc_counts 前缀 bug + e2e/scheduler 适配 per-ledger，2583 项断言全绿"},
+            {"type": "fix", "text": "删除历史老化脚本 phase3_verify.py（测试内容已被 smoke_test 完全覆盖）"},
+            {"type": "docs", "text": "全库文档审计与计数同步：接口 163/236、前端 115 模块、动作表 159、~50 个数字 + 登记缺口补全"},
             {"type": "docs", "text": "新增测试修复记录文档（docs/测试修复记录.md）"},
         ],
     },
     {
-        "version": "0.11",
+        "version": "0.02",
         "date": "2026-10-14",
         "title": "界面精简：统计页下线 · 设置页合并 · 分类树可拖拽",
         "summary": (

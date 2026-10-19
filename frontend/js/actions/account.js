@@ -10,7 +10,7 @@ import { $ } from '../core/dom.js';
 import { toast } from '../core/notify.js';
 import { navTo } from '../core/router.js';
 import { reload } from '../core/session.js';
-import { TX_FILTER, accById } from '../core/store.js';
+import { META, TX_FILTER, accById } from '../core/store.js';
 import { openAccountForm } from '../forms/account.js';
 import { openTxForm } from '../forms/tx-form.js';
 import { openAccountDetail } from '../views/account.js';
@@ -73,7 +73,14 @@ export function buildAccountActions({ act, id, guard }) {
       await navTo('tx');   // 连同筛选条件一起落到 #/tx?accountId=xxx，可直接分享
       return;
     },
-    'quick-tx': async () => openTxForm(null, { accountId: id }),
+    /* 账户卡上的「记一笔」：企业账本开借贷凭证表单（第一行预填「借 该账户」），
+     * 个人账本维持业务化表单并预选该账户。分派判据与顶栏 #btn-quick-add 一致。 */
+    'quick-tx': async () => {
+      if (META && (META.ledgerKind === 'enterprise' || META.ledgerKind === 'team')) {
+        return openVoucherForm(null, { accountId: id });
+      }
+      return openTxForm(null, { accountId: id });
+    },
     /* 「管理分组」原先是「跳到设置 → 分类与标签」的中转，2026-10-14 分组管理
        整体搬到账户页（新建在工具栏、编辑 / 删除在分组行上），那个中转连同
        它跳过去的那张卡片一起去掉了。 */

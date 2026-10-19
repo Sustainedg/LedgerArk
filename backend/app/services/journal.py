@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import datetime as dt
 
+from sqlalchemy import select
+
+from ..db.models import VoucherLine
 from ..domain.balances import (
     JOURNAL_ONLY_NATURES,
     is_holding_account,
@@ -77,18 +80,37 @@ def nontransaction_balances_minor(
     ``services/balances`` 用它给这些科目补上真实余额；资金类账户仍走交易法
     （两条口径结果一致，但交易法少一次全表扫描）。
 
-    哪些科目算进来，由两条**互补**的规则决定（缺一不可）：
+    哪些科目算进来，由三条**互补**的规则决定（缺一不可）：
 
     * ``is_system`` —— ``gl_fx`` / ``gl_equity`` / ``gl_closing`` 这类纯分录科目；
     * ``nature in JOURNAL_ONLY_NATURES`` —— 「分类 = 账户」改造后,
       **收入 / 支出叶子科目也是不走交易法的**（它们只在分录里当对手方，
       ``transactions.account_id`` 永远指向资金账户）。少了这条，
       账户页里所有分类科目的余额都会显示成 0。
+    * **出现在借贷凭证行里的科目**（企业账本）—— 凭证流水的
+      ``account_id`` / ``to_account_id`` 恒空，交易法永远看不到它的腿；
+      应收账款 / 库存商品这类**资产 / 负债**科目只有分录这一条余额来源。
+      少了这条，企业账本的科目余额与试算平衡会**静默漂开**（两边都不报错）。
+      判据不是「账本是不是企业」而是「有没有凭证行落到这个科目」——
+      口径跟着数据走，不跟着账本类型走。
     """
     rows = repos.accounts.list()
+    # 凭证行落到的科目（一次按表查，不逐科目扫）
+    vouchered: set[str] = set()
+    if repos.ledger_id:
+        vouchered = {
+            r[0] for r in repos.session.execute(
+                select(VoucherLine.account_id).where(
+                    VoucherLine.ledger_id == repos.ledger_id,
+                    VoucherLine.account_id.isnot(None),
+                ).distinct()
+            ).all()
+        }
     target = {
         a.id for a in rows
-        if a.is_system or (a.nature or "") in JOURNAL_ONLY_NATURES
+        if a.is_system
+        or (a.nature or "") in JOURNAL_ONLY_NATURES
+        or a.id in vouchered
     }
     return {
         account_id: value

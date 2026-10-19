@@ -28,6 +28,7 @@
 | `state.py` | `router` | `/api/state` · state |
 | `accounts.py` | `router` | `/api/accounts` · accounts |
 | `transactions.py` | `router` | `/api/transactions` · transactions |
+| `vouchers.py` | `router` | `/api/vouchers` · vouchers（**借贷记账凭证（企业模块）**：`POST` 记凭证 + `PATCH /{tx_id}` 改凭证 + `DELETE /{tx_id}` 删凭证（软删进回收站），共 **2 条路径 / 3 个操作**。凭证头 = 一条 `type="voucher"` 的流水（读取复用 `/api/transactions?type=voucher`，行在 `lines` 子表）；借贷平衡由服务层按本位币校验（跨币种行只有后端知道汇率）；**仅企业 / 团队账本可用**（个人账本 400）。服务层在 `modules/enterprise/services/vouchers`） |
 | `installment.py` | `router` | `/api/installments` · installments（**分期模块**：计划 CRUD 6 + 校准口径 2 + 单期改金额 2 + 还本付息 / 结清 / 启停 3，共 **7 条路径 / 12 个操作**。**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
 | `depreciation.py` | `router` | `/api/depreciations` · depreciations（**折旧摊销模块**，共 **4 条路径 / 7 个操作**。**可关停** —— `config.yaml` 的 `modules.depreciation`） |
 | `recurring.py` | `router` | `/api/recurring` · recurring（**定期交易模块**：CRUD 5 + 切换 / 立即执行 / 跳过 3，共 **5 条路径 / 8 个操作**。**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |
@@ -58,11 +59,16 @@
 
 ---
 
-## 接口总览（路径 163 条 / 操作 236 个）
+## 接口总览（路径 165 条 / 操作 239 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-19，实测 163 / 236**（160 / 232 → 162 / 234 → 163 / 236：**财务报表模块**
+> **最近复核：2026-10-19，实测 165 / 239**（163 / 236 → 165 / 239：**企业记账模块**
+> 新增 `routers/vouchers.py` 的 2 条路径 / 3 个操作 —— `POST /api/vouchers`、
+> `PATCH/DELETE /api/vouchers/{tx_id}`。借贷记账凭证（企业账本「记一笔」的
+> 会计原生形态：N 借 M 贷）—— 凭证头是 `type="voucher"` 的流水，读取复用
+> `/api/transactions`，所以列表不新增路径。
+> 163 / 236 ← 160 / 232 → 162 / 234：**财务报表模块**
 > 新增 `routers/audit.py` 的 2 条路径 / 2 个操作 —— `GET /api/audit/logs` 与
 > `GET /api/audit/overview`，两者都是**只读**，只服务新增的「操作日志」页。
 > 这一组是全库唯一「只有读没有写」的路由：写路径（每次成功的写请求）由

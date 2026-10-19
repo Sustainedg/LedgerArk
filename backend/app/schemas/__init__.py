@@ -66,6 +66,9 @@ from .contracts import (
     TransactionFilterIn,
     TransactionIdsIn,
     TransactionPurgeIn,
+    # 借贷记账凭证（企业账本「记一笔」）
+    VoucherIn,
+    VoucherLineIn,
     WallpaperIn,
     FxRateIn,
     FxRatePatch,
@@ -147,6 +150,8 @@ __all__ = [
     "TransactionFilterIn",
     "TransactionIdsIn",
     "TransactionPurgeIn",
+    "VoucherIn",
+    "VoucherLineIn",
     "ReconciliationIn",
     "ReconciliationPatch",
     "ReconciliationCompleteIn",

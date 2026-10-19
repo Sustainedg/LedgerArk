@@ -149,6 +149,11 @@ INITIAL = "initial"
 CLOSING = "closing"
 CLOSING_PREFIX = "closing:"
 
+#: 借贷记账凭证（企业账本「记一笔」的形态）：凭证头是一条 ``type="voucher"``
+#: 的流水，N 借 M 贷的腿在 ``voucher_lines`` 子表里，由服务层注入的
+#: ``voucher_lines_of`` 回调取回 —— 本模块因此保持零 IO。
+VOUCHER = "voucher"
+
 #: 借方余额为正的科目性质；其余（负债 / 权益 / 收入 / 汇兑损益）贷方余额为正
 DEBIT_BALANCE_NATURES = frozenset({"asset", "expense"})
 
@@ -213,6 +218,12 @@ def entry_summary(
     note = (note or "").strip()
     if note:
         return note
+
+    if tx_type == VOUCHER:
+        # 借贷记账凭证：备注优先；没填就写「记账凭证」占位。
+        # N 借 M 贷没有统一的自然措辞，行级摘要在 ``voucher_lines.summary``，
+        # 这里只保证凭证头摘要非空（会计上摘要不能空白）。
+        return "记账凭证"
 
     if tx_type in ("buy", "sell"):
         parts = [SUMMARY_VERBS[tx_type]]
@@ -406,6 +417,7 @@ def build_journal(
     sell_costs: Mapping[str, int] | None = None,
     kind_units: Mapping[str, str] | None = None,
     scope: str | None = None,
+    voucher_lines_of: Callable[[str], list] | None = None,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -427,6 +439,10 @@ def build_journal(
         取，本模块不自己推断 —— 凭证必须落在**当前账本**的 ``gl_equity`` /
         ``gl_fx`` 上，落到另一本账本的科目上会让试算平衡对不上且不报错。
         不传等于无认证场景（id 不加域）。
+    :param voucher_lines_of: ``流水 id -> 凭证行列表``（``type="voucher"`` 的
+        N 借 M 贷腿，来自 ``voucher_lines`` 子表）。由服务层注入 —— 本模块
+        保持零 IO。缺省（``None``）时遇到 voucher 流水**跳过**（不出凭证，
+        也不报错）—— 与 SHARE_TYPES 缺腿时「宁可不出凭证」同一取舍。
     :return: 每项 ``{"source_type", "source_id", "date", "description", "lines": [...]}``；
              每行 ``{"account_id", "direction", "currency", "amount_minor",
                      "base_amount_minor"(有符号), "rate_micro", "category"}``。
@@ -584,6 +600,33 @@ def build_journal(
                      _signed(base_amount, DEBIT), rate_micro, tx.category)
             add_line(tx.to_account_id, CREDIT, base_currency, base_amount,
                      _signed(base_amount, CREDIT), 1_000_000, tx.category)
+
+        elif tx_type == VOUCHER:
+            # 借贷记账凭证（企业账本「记一笔」）：N 借 M 贷的腿在
+            # ``voucher_lines`` 子表里，由服务层注入的回调取回。
+            # 借贷平衡在**写入时**由企业模块的服务层校验（422/400 挡在
+            # 落库之前）；这里信任输入直接摆腿 —— 分录行只做**转写**
+            # （direction / 恒正 base_amount_minor → 有符号 base_amount_minor），
+            # 不做金额算术。凭证行一条腿都没有（子表被清空）时跳过，
+            # 与 SHARE_TYPES 缺腿同一取舍：宁可不出凭证，不出单腿凭证。
+            rows = voucher_lines_of(tx.id) if voucher_lines_of else None
+            if not rows:
+                continue
+            for row in rows:
+                line_dir = row.direction if row.direction in (DEBIT, CREDIT) else None
+                if line_dir is None or not row.account_id:
+                    # 方向非法 / 科目缺失：跳过这一行（而不是猜一个方向）。
+                    # 凭证少一行会被试算平衡暴露，猜错方向则静默错账。
+                    continue
+                line_amount = int(row.amount_minor or 0)
+                line_base = int(row.base_amount_minor or 0)
+                add_line(
+                    row.account_id, line_dir,
+                    row.currency or base_currency, line_amount,
+                    _signed(line_base, line_dir),
+                    int(row.rate_micro or 1_000_000),
+                    None,
+                )
 
         else:
             continue

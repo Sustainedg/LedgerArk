@@ -434,7 +434,12 @@ def seed_user_data(session, user_id: str) -> None:
     session.flush()
     ent_repos = Repositories(session, user_id=user_id, ledger_id=ent_ledger.id)
     seed_reference_data(ent_repos)
-    seed_personal_reference_data(ent_repos)
+    # 企业账本只播基础目录（币种/分组/标签）+ 企业科目表，
+    # **不种个人分类树**（餐饮/交通那套词汇不属于企业账）。
+    from ..modules.personal.services.seed import seed_personal_defaults
+    from ..modules.enterprise.services.seed import seed_enterprise_reference_data
+    seed_personal_defaults(ent_repos)
+    seed_enterprise_reference_data(ent_repos, standard="small_business")
     adopt_holding_accounts(ent_repos)
     adopt_orphan_accounts(ent_repos)
     backfill_trade_instruments(ent_repos)
@@ -493,7 +498,11 @@ def ensure_ledger_skeletons(session) -> int:
     from ..db.models import Ledger
     from .journaling import rebuild_journal
 
-    from ..modules.personal.services.seed import seed_personal_reference_data
+    from ..modules.personal.services.seed import (
+        seed_personal_defaults,
+        seed_personal_reference_data,
+    )
+    from ..modules.enterprise.services.seed import seed_enterprise_reference_data
 
     ledgers = list(session.execute(select(Ledger)).scalars().all())
     filled = 0
@@ -502,7 +511,15 @@ def ensure_ledger_skeletons(session) -> int:
         if _has_root_accounts(repos):
             continue
         seed_reference_data(repos)          # 标的类型 / 系统科目 / 五个根科目
-        seed_personal_reference_data(repos)  # 分类树 / 默认币种分组标签对象
+        # 科目表按账本类型分派（与 create_ledger 同一判据）：
+        # 个人 → 个人分类树；企业 → 企业科目表（按它的会计准则）
+        seed_personal_defaults(repos)       # 币种 / 分组 / 标签（两类账本同源）
+        if ledger.kind == "enterprise":
+            seed_enterprise_reference_data(
+                repos, standard=ledger.accounting_standard,
+            )
+        else:
+            seed_personal_reference_data(repos)
         rebuild_journal(repos)
         filled += 1
     if filled:
@@ -665,7 +682,15 @@ def ensure_enterprise_demo_for_existing_users(session) -> int:
 
         repos = Repositories(session, user_id=user.id, ledger_id=ledger.id)
         seed_reference_data(repos)
-        seed_personal_reference_data(repos)
+        # 企业演示账本：只播基础目录 + 企业科目表（演示账本固定小企业准则，
+        # 见 seed_user_data 里 Ledger(accounting_standard="small_business")），
+        # 不种个人分类树 —— 餐饮/交通那套词汇不属于企业账。
+        from ..modules.personal.services.seed import seed_personal_defaults
+        from ..modules.enterprise.services.seed import (
+            seed_enterprise_reference_data,
+        )
+        seed_personal_defaults(repos)
+        seed_enterprise_reference_data(repos, standard="small_business")
         adopt_holding_accounts(repos)
         adopt_orphan_accounts(repos)
         backfill_trade_instruments(repos)

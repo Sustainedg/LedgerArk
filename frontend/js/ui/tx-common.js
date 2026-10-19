@@ -59,6 +59,16 @@ const accDisplayName = id => {
 export function txTitle(t) {
   const party = partyById(t.partyId);
   const to = accById(t.toAccountId);
+  /* 借贷记账凭证：标题写「记账凭证 + 备注或首行科目」。
+     它没有账户腿（account_id / to_account_id 恒空），也不属于
+     「支出/收入 → 分类」那套业务化封装 —— 标题取备注，
+     没备注就取第一行凭证行的科目名（lines 由列表接口逐行下发）。 */
+  if (t.type === 'voucher') {
+    if (t.note && t.note.trim()) return t.note.trim();
+    const first = (t.lines || [])[0];
+    const acc = first ? accById(first.accountId) : null;
+    return acc ? `记账凭证 · ${acc.name}` : '记账凭证';
+  }
   if (isShareTx(t)) {
     /* 收入分摊：标题写「动作 + 对方科目」。`category` 对收款 / 退款是合同负债、
        对摊销是收入科目 —— 三种都能当作「这条腿记在哪个科目上」来读，
@@ -105,6 +115,7 @@ export function txBadges(t) {
   const tags = (t.tagIds || []).map(id => tagById(id)).filter(Boolean);
   return `
     ${t.reconciledAt ? '<span class="badge success">已核对</span>' : ''}
+    ${t.type === 'voucher' ? '<span class="badge liab">凭证</span>' : ''}
     ${t.type === 'transfer' ? '<span class="badge info">转账</span>' : ''}
     ${t.type === 'exchange' ? '<span class="badge fx">兑币</span>' : ''}
     ${t.type === 'buy' ? '<span class="badge buy">买入</span>' : ''}

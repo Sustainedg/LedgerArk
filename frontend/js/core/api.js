@@ -325,6 +325,10 @@ export const API = (() => {
     createTransaction: (body) => post('/api/transactions', body),
     updateTransaction: (id, body) => patch(`/api/transactions/${id}`, body),
     deleteTransaction: (id) => del(`/api/transactions/${id}`),
+    /* 借贷记账凭证（企业账本「记一笔」）：N 借 M 贷，借贷合计由后端按本位币校验 */
+    createVoucher: (body) => post('/api/vouchers', body),
+    updateVoucher: (id, body) => patch(`/api/vouchers/${id}`, body),
+    deleteVoucher: (id) => del(`/api/vouchers/${id}`),
     /* 批量删除 = 软删除，进回收站，可恢复。传 { ids } 或 { filter }（filter 优先） */
     batchDeleteTransactions: (body) => post('/api/transactions/batch-delete', body),
     /* 回收站 */

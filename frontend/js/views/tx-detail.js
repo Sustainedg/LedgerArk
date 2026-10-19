@@ -22,6 +22,7 @@ import { openModal } from '../core/modal.js';
 import { toast } from '../core/notify.js';
 import { DB, META, accById, partyById, tagById, toBase } from '../core/store.js';
 import { openTxForm } from '../forms/tx-form.js';
+import { openVoucherForm } from '../forms/voucher-form.js';
 import { txActorName, txAmountHTML, txBadges, txMetaText, txTitle } from '../ui/tx-common.js';
 
 const TYPE_LABELS = {
@@ -132,8 +133,11 @@ export function openTxDetail(txId, { onSaved } = {}) {
       if (!btn) return;
       btn.addEventListener('click', () => {
         /* 直接开表单 = 替换掉这个弹窗（openModal 重写 #modal-root）。
-           保存成功后再回调 —— 让资产页把「这笔流水」的新金额 / 新备注取回来。 */
-        openTxForm(txId, {}, onSaved);
+           保存成功后再回调 —— 让资产页把「这笔流水」的新金额 / 新备注取回来。
+           voucher 流水（借贷凭证）走凭证表单 —— 与流水页 edit-tx 同一分派。 */
+        const t = DB.transactions.find(x => x.id === txId);
+        if (t && t.type === 'voucher') openVoucherForm(txId);
+        else openTxForm(txId, {}, onSaved);
       });
     },
   });

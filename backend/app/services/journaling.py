@@ -36,6 +36,12 @@ def rebuild_journal(repos: Repositories) -> None:
     # 同样是注入进来的 IO —— 类型是用户可增删改的，代码里不许写死一份映射。
     kind_units = {k.code: (k.unit or "") for k in repos.instrument_kinds.list()}
 
+    # 借贷记账凭证（``type="voucher"``）的 N 借 M 贷腿：同样注入，
+    # ``double_entry`` 保持零 IO。本账本没有 voucher 流水时回调返回空，
+    # 不影响既有账本（个人账本永远不会写这种流水）。
+    def voucher_lines_of(tx_id: str) -> list:
+        return repos.voucher_lines.lines_for(tx_id)
+
     entries = build_journal(
         accounts, transactions,
         base_currency=base_currency,
@@ -48,10 +54,12 @@ def rebuild_journal(repos: Repositories) -> None:
             closed_periods=repos.closings.periods(),
             sell_costs=sell_costs,
             scope=repos.scope_token,
+            voucher_lines_of=voucher_lines_of,
         ),
         sell_costs=sell_costs,
         kind_units=kind_units,
         scope=repos.scope_token,
+        voucher_lines_of=voucher_lines_of,
     )
 
     repos.journal.clear_lines()

@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 115 个模块
+js/                   共 116 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（159 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -99,7 +99,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 115 个模块、**577** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-17 复算：同一口径下引入 `views/audit.js` 的提交是 `3334409^` → 565、`3334409` → **574**（正好 +9，与旧注记「新增 audit.js 及随行 import 后 +9」吻合），此后只有 `7c366b2`（折旧页移动端）+3 ⇒ HEAD **577**。⚠️ 原句写的 579、以及 10-17 前半段一度写上的 581，用同一口径都复算不出来 —— 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 116 个模块、**577** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-17 复算：同一口径下引入 `views/audit.js` 的提交是 `3334409^` → 565、`3334409` → **574**（正好 +9，与旧注记「新增 audit.js 及随行 import 后 +9」吻合），此后只有 `7c366b2`（折旧页移动端）+3 ⇒ HEAD **577**。⚠️ 原句写的 579、以及 10-17 前半段一度写上的 581，用同一口径都复算不出来 —— 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 

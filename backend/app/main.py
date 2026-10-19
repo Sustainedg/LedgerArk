@@ -62,6 +62,7 @@ from .routers import (
     todo,
     transactions,
     users,
+    vouchers,
     wardrobe,
 )
 from .services.seed import (
@@ -359,7 +360,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 # 路由装配
 # ------------------------------------------------------------------
-for router_module in (meta, state, accounts, transactions,
+for router_module in (meta, state, accounts, transactions, vouchers,
                       reconciliations, fx_rates, journal, database, modules,
                       positions, auth, users, attachments, ledgers, audit):
     app.include_router(router_module.router)

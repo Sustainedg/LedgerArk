@@ -116,6 +116,9 @@ _RESOURCE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/api/depreciations", "depreciation"),
     ("/api/reconciliations", "reconciliation"),
     ("/api/transactions", "transaction"),
+    # 借贷记账凭证（企业模块）：凭证头就是一条 type="voucher" 的流水，
+    # 日志资源同样归 transaction（不新增资源类型）。
+    ("/api/vouchers", "transaction"),
     ("/api/installments", "installment"),
     ("/api/attachments", "attachment"),
     ("/api/currencies", "currency"),

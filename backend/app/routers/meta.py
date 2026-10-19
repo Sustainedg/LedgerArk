@@ -54,6 +54,19 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
     ``instrument_kinds`` 表（设置页可增删改），这里每次请求现读。
     """
     kinds = repos.instrument_kinds.list()
+    # 科目表 / 类型目录按**账本类型**分派：企业账本下发企业侧目录
+    # （含 voucher 借贷凭证类型、库存现金 / 银行存款账户类型），
+    # 个人账本维持原样。读不到账本（异常上下文）回退 personal —— 与
+    # ``services.module_states`` 同一回退姿态。
+    ledger = repos.ledgers.get(repos.ledger_id) if repos.ledger_id else None
+    ledger_kind = getattr(ledger, "kind", None) or "personal"
+    if ledger_kind in ("enterprise", "team"):
+        from ..modules.enterprise.domain import catalog as enterprise_catalog
+        account_types = enterprise_catalog.ACCOUNT_TYPES
+        transaction_types = enterprise_catalog.TRANSACTION_TYPES
+    else:
+        account_types = personal_catalog.ACCOUNT_TYPES
+        transaction_types = personal_catalog.TRANSACTION_TYPES
     return {
         "version": STATE_VERSION,
         #: 功能模块开关。前端据此决定：菜单里渲不渲染「投资」、
@@ -67,12 +80,15 @@ def read_meta(repos: Repositories = Depends(get_repos)) -> dict:
         #: 两者不一致时（手改了 config.yaml 没重启），设置页的「模块管理」标签
         #: 会把差值显示出来，靠的是 `/api/modules` 快照里的 `pending`。
         "modules": effective_module_states(repos),
-        "accountTypes": personal_catalog.ACCOUNT_TYPES,
+        #: 当前账本类型（personal / enterprise / team）：前端据此分派
+        #: 「记一笔」表单形态（业务化表单 vs 借贷凭证表单）。
+        "ledgerKind": ledger_kind,
+        "accountTypes": account_types,
         #: 五大会计要素（资产 / 负债 / 权益 / 收入 / 支出）：「新增科目」弹窗
         #: 第一问的性质选择器读它。科目的第一层类型是**这几个**，不是
         #: 「储蓄卡 / 现金」—— 后者是第三层的业务子类型，只对资金叶子有意义。
         "natures": catalog.NATURES,
-        "transactionTypes": personal_catalog.TRANSACTION_TYPES,
+        "transactionTypes": transaction_types,
         #: 任意标的类型的下拉选项（**含现金**）：给「新增标的」表单用 ——
         #: 它既能建货币标的也能建证券标的，所以必须带 currency 这一项。
         "instrumentKinds": catalog.kind_options(kinds),

@@ -70,6 +70,8 @@ def _schedule(repos: Repositories, closed: set[str]) -> list[dict]:
         closed_periods=closed,
         # scope 必须传：domain 层拿它给兜底科目加域（不加域 ⇒ 结账挂到空科目 ⇒ 500）
         scope=repos.scope_token,
+        # 借贷记账凭证的损益腿在子表里（个人账本恒空，不影响既有口径）
+        voucher_lines_of=lambda tx_id: repos.voucher_lines.lines_for(tx_id),
     )
 
 

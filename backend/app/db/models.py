@@ -856,6 +856,48 @@ class Transaction(TimestampMixin, UserLedgerScopeMixin, Base):
     )
 
 
+class VoucherLine(UserLedgerScopeMixin, Base):
+    """借贷记账凭证的**分录行**（``type="voucher"`` 流水的子表）。
+
+    企业账本的「记一笔」是借贷记账凭证：记账人直接指定 N 借 M 贷，
+    不经过「消费 / 收入」那种业务化封装。承载方式沿用收入分摊的先例 ——
+    **流水是唯一真相源**：凭证头 = 一条 ``type="voucher"`` 的 ``transactions``
+    行（``amount_minor`` 记借贷合计、``account_id``/``to_account_id`` 恒空），
+    各借贷腿存在本表；会计分录（``journal_*``）仍由 ``rebuild_journal``
+    全量派生，凭证行只是它的**输入**之一。
+
+    为什么不直接写 ``journal_entries``：分录是**派生物**，任何改变流水 /
+    账户 / 币种 / 结账的写操作都会全量重建它 —— 直接写会被下一次重建
+    静默抹掉。凭证行是业务数据，必须与流水同寿命。
+    """
+    __tablename__ = "voucher_lines"
+
+    id: Mapped[str] = StrId("vl_")
+    #: 所属流水（``type="voucher"``）。流水软删进回收站 ⇒ 凭证行**保留**
+    #: （账已发生），只是随流水被列表过滤掉；硬删时级联。
+    transaction_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    #: 行序（1 起，同凭证内稳定）
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    #: 会计科目
+    account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: debit | credit
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    #: 摘要（行级，会计凭证每行有自己的说明）
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: 原币金额（最小单位）与币种
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
+    #: 结算汇率（原币 → 本位币，微单位）
+    rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1_000_000)
+    #: 本位币金额（最小单位，恒正 —— 方向由 ``direction`` 表达）
+    base_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
 # ------------------------------------------------------------------
 # 对账记录
 # ------------------------------------------------------------------

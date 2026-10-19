@@ -26,7 +26,7 @@
 | `dialects.py` | `DatabaseBackend`、`SqliteBackend`、`PostgresBackend`、`DialectCapabilities`、`build_backend()`、`resolve_backend()` | 方言差异收敛点 |
 | `engine.py` | `Database`、`db`（全局单例）、`collapse_duplicate_settings()`、`_safe_url()`、`safe_url`、`sqlite_file_of()`、`probe_target()` | Engine / 会话 / 事务 / 健康检查 / **试连目标库**（建表与迁移已移交 `migrations.py`） |
 | `migrations.py` | `upgrade_to_head()`、`current_revision(engine)`、`MigrationError` | **Alembic 版本控制的唯一入口**（启动时自动升库 + 老库盖章）。`current_revision()` 读当前库记录的版本号、**没有版本表返回 `None`** —— 判「是不是老库、要不要盖章」的第一步 |
-| `models.py` | **34 张业务表** + 7 张关联表（合计 `Base.metadata` 41 张）。🚨 两把尺子都钉在 `check_doc_counts.py` 上：业务表 = `^    __tablename__` 的命中数（34，含**没有外键**的 `operation_logs`），关联表 = 模块级 `Table(...)` 的调用数（7，**它们不写 `__tablename__`** ⇒ 不会被算进业务表） | ORM 模型 |
+| `models.py` | **35 张业务表** + 7 张关联表（合计 `Base.metadata` 42 张）。🚨 两把尺子都钉在 `check_doc_counts.py` 上：业务表 = `^    __tablename__` 的命中数（35，含**没有外键**的 `operation_logs`），关联表 = 模块级 `Table(...)` 的调用数（7，**它们不写 `__tablename__`** ⇒ 不会被算进业务表） | ORM 模型 |
 | `base.py` | `Base`、`TimestampMixin`、`StrId()`、`new_id()`、`base36(value)`、`NAMING_CONVENTION` | 声明基类与公共列。`new_id()` 内部把毫秒时间戳编成 **base36 取末三位**当可读前缀（`_B36` = 0-9a-z），让 id 自带时间信息 —— `base36` 只服务于这一处 |
 | `__init__.py` | — | 层说明 |
 
@@ -57,6 +57,7 @@
 | `recurring_plans` | `RecurringPlan` | 定期交易计划（设计稿已随 2026-10-05 `docs/` 重组移除，现行说明见 [定期交易模块.md](../../../docs/模块/定期交易模块.md)）。已全量落地：仓储 `RecurringPlanRepository`、服务 `modules/recurring/services/plans.py`、路由 `routers/recurring.py`（5 路径 / 8 操作）、后台调度器 `modules/recurring/services/scheduler.py`。字段：`tx_type`（expense/income/transfer）、`amount_minor`（**每期固定金额，没有「总额」概念**，故不复用 `installments`）、`interval`（多出 `weekly` / `yearly`）、`next_date`、`periods`（**0 = 无限期**）、`executed_count`、`status`（active/paused/done） |
 | `journal_entries` | `JournalEntry` | 会计凭证头：日期、来源类型、来源 ID、描述 |
 | `journal_lines` | `JournalLine` | 凭证分录行：科目、借贷方向、原币金额、本位币金额（带符号）、汇率、分类 |
+| `voucher_lines` | 借贷记账凭证的分录行（企业模块）：`type="voucher"` 流水的子表，N 借 M 贷。凭证头是流水（`account_id`/`to_account_id` 恒空），分录仍由 `rebuild_journal` 全量派生 —— 直接写 `journal_*` 会被下一次重建静默抹掉。`user_id`/`ledger_id` 两列必须随凭证头显式写（`JournalLine` 栽过同一个坑）|
 | `fx_rates` | `FxRate` | 每日中间价：标的、日期、价格（`rate_micro`），唯一约束 `(currency, date)`。**货币存汇率、证券存单价，同表同语义**（`1 单位 → 本位币`），见 `currencies` 行的 `kind` |
 | `period_closings` | `PeriodClosing` | 已结账的会计期间（`period` = `YYYY-MM`，唯一）+ 备注。**这张表是唯一的封存真相**：写在里面就意味着该期间锁定 + 生成结转凭证；删掉即反结账（分录全量重建，结转凭证自然消失） |
 | `income_shares` | `IncomeShare` | 收入分摊计划（「一次性收款、按期摊销确认收入」，见 [收入分摊模块.md](../../../docs/模块/收入分摊模块.md)）。仓储 `IncomeShareRepository`、服务 `modules/income_share/services/`、路由 `routers/income_share.py`（4 路径 / 7 操作）、后台调度器 `modules/income_share/services/scheduler.py`。字段：三个科目各存一个 id（`account_id` 收款 / `liability_account_id` 合同负债 / `income_account_id` 收入，**都是用户既有账户，不另开科目**）、`periods`、`start_date`（**第 1 期**）、`received_at`（**收款日，与首期分摊日刻意分开**）、`receipt_tx_id`、`status`（active/done/terminated，**没有 paused**）。⚠️**不存「已执行期数」** |
@@ -184,7 +185,7 @@ SQLite 单独处理：它没有「连不上」这一说（路径不存在时首�
 
 | 需求 | 改哪里 |
 | --- | --- |
-| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 34 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
+| 加一张表 | `models.py` 定义模型 → 仓储层加 Repository → **写 Alembic 迁移**（`alembic revision --autogenerate`）。**新表不用删库**：启动时 `upgrade_to_head()` 会建缺失的表。新表还需要在 `models.py` 的 `Base.metadata` 上确认它进了 35 张表清单（`check_doc_counts.py` 会核）。先例：`instrument_kinds`（标的类型目录）；它配套的 `currencies.kind` / `transactions.kind` 是两个**列**，走「给已有表加字段」那条 |
 | 给已有表加字段 | `models.py` 加列 → **写 Alembic 迁移**。`ADD COLUMN` 不带默认值 ⇒ 老库补出来是 `NULL`，**有语义默认值的新列必须在迁移里配回填**（先例：`instrument_kinds.unit`，由 `seed.seed_instrument_kinds` 只认 `NULL` 回填 —— 认空串会把用户手动清掉的单位又塞回去）。删列 / 改列名同样交给 Alembic（`op.drop_column` / `op.alter_column`），别再手工重建库 |
 | **放宽已有列的宽度** | `models.py` 改列宽 → 写迁移 `op.alter_column(..., type_=...)`。⚠️ **只有 PostgreSQL 会真的执行**（SQLite 不支持 `ALTER COLUMN TYPE`，它也不强制 VARCHAR 长度，所以无需迁移）—— 能力位是 `DialectCapabilities.supports_alter_column_type`，迁移脚本里按它分支。不改的话，老 SQLite 库「看起来没事」，一迁到 PostgreSQL 就 `value too long for type character varying(8)` |
 | 支持新数据库 | `dialects.py` 新增 Backend 子类 + `build_backend()` 加分支 + 登记进 `resolve_backend()` 的探测元组（完整四处联动见 `docs/架构/后端架构.md` 场景 E） |
