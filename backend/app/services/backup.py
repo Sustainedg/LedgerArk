@@ -21,6 +21,7 @@ from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
 from .ledger import _clamp, _to_date as _ledger_to_date
+from ..domain.tx_types import BUY, SELL, TRANSFER
 
 BACKUP_VERSION = 3
 BACKUP_FORMAT = "ledger-zip"
@@ -84,7 +85,7 @@ def export_state_zip(repos: Repositories) -> bytes:
     🚨 **已知缺口（2026-10-05 记录，未修）**：载荷**不含**后加的 4 张 per-user 表
     —— `todos` / `todo_rules` / `notifications` / `attachments`。
     导出「整份账本」却丢待办与规则，属于数据缺口；而它与
-    `ledger.py::_wipe_ledger()` 是**一对**：那边也没清这几张表（详见该函数的说明）。
+    `ledger_maintenance.py::_wipe_ledger()` 是**一对**：那边也没清这几张表（详见该函数的说明）。
     ⚠️ 两者必须**一起修**：只让 `_wipe_ledger` 去清、而这里仍不导出，
     会让「导入备份」变成「静默删掉用户的待办且无法恢复」。
     附件元数据是否纳入需要产品判断（文件本体在外部网盘，备份了元数据也恢复不出文件）。
@@ -187,7 +188,8 @@ def export_state_zip(repos: Repositories) -> bytes:
 
 def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
     """从 zip 压缩包导入账本，整体覆盖当前账本。"""
-    from .ledger import _wipe_ledger, _ensure_system_accounts, _rebuild_journal
+    from .ledger import _ensure_system_accounts, _rebuild_journal
+    from .ledger_maintenance import _wipe_ledger
     from .seed import seed_instrument_kinds
     from ..modules.personal.services.seed import seed_personal_defaults as _seed_personal
     from ..domain.catalog import CURRENCY_KIND
@@ -482,20 +484,20 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
 
         tx_type = tx.get("type") or "expense"
         instrument = (tx.get("instrument") or "").strip().upper()
-        if tx_type in {"buy", "sell"}:
-            fund_id = account_id if tx_type == "buy" else to_account_id
+        if tx_type in {BUY, SELL}:
+            fund_id = account_id if tx_type == BUY else to_account_id
             fund_acc = repos.accounts.get(fund_id) if fund_id else None
             if fund_acc is None:
                 continue
             if not instrument:
-                sec_id = to_account_id if tx_type == "buy" else account_id
+                sec_id = to_account_id if tx_type == BUY else account_id
                 sec_acc = repos.accounts.get(sec_id) if sec_id else None
                 instrument = (sec_acc.currency if sec_acc else "") or ""
             if not instrument:
                 continue
             holding = _resolve_instrument_account(repos, instrument)
-            account_id = fund_acc.id if tx_type == "buy" else holding.id
-            to_account_id = holding.id if tx_type == "buy" else fund_acc.id
+            account_id = fund_acc.id if tx_type == BUY else holding.id
+            to_account_id = holding.id if tx_type == BUY else fund_acc.id
 
         row_kind = (tx.get("kind") or "").strip()
         if not row_kind:
@@ -524,7 +526,7 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
             # 与迁移 0029 给老库行落的默认值同口径 —— 导入不引入第二种取值来源。
             "transfer_type": (
                 (tx.get("transferType") or "internal")
-                if tx_type == "transfer" else "internal"
+                if tx_type == TRANSFER else "internal"
             ),
             "note": tx.get("note") or "",
             "installment_id": installment_id,

@@ -161,6 +161,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -789,6 +790,89 @@ def check_tree_line_counts() -> None:
 
 
 # ----------------------------------------------------------------------
+# 🚨 2026-10-20 第六类检查：`check_module_tree()` —— 「模块化架构.md 的模块树清单」
+#
+# 为什么必须单列：`check_tree_line_counts()` 只管网 `核心账务系统.md` 的
+# **核心六层**，`modules/` 一个字都不管 —— 而 2026-10-20 自检实测，正是这一层
+# 漏了两类问题（当天「全库文档与代码对齐」提交也没发现）：
+#   · **正向漂移**：§一 目录树与 §7.6 表格把 `modules/reports/domain/prompts.py`
+#     与 `modules/reports/services/llm.py` 当**现存文件**（已随当天的「去 AI 化」
+#     删除）—— 照文档去找符号的人会扑空；
+#   · **反向缺口**：`modules/personal/domain/liabilities.py` 真实存在却不在树里。
+# 病根与核心六层那次完全相同：**文档里声称的文件清单没有任何东西在守**。
+#
+# 判据（正反两向都查）：
+#   ① §一 目录树里每个 `xxx.py` 必须在磁盘上存在；反之，磁盘上每个非
+#      `__init__.py` 的模块文件也必须被树列出；
+#   ② §7 表格里「`xxx.py` | `modules/<模块>/<domain|services>/`」这种行，
+#      拼出来的路径必须存在。
+# ⚠️ 解析只取 `#` 注释**之前**的文件名 —— 说明文字里会顺带提到别的文件
+#    （如 `reports.py` 那行写着「调 services/balances.py 取数」），
+#    把注释一起算进去会造出**假漂移**（实测踩过一次）。
+# ----------------------------------------------------------------------
+_MODULE_DOC = "docs/架构/模块化架构.md"
+
+
+def check_module_tree() -> None:
+    """`模块化架构.md` 声明的模块文件清单必须与 `backend/app/modules/` 一致。"""
+    src = read(_MODULE_DOC)
+    app_root = ROOT / "backend/app"
+    disk = {str(p.relative_to(app_root)) for p in (app_root / "modules").rglob("*.py")
+            if p.name != "__init__.py"}
+
+    m = re.search(r"## 一、三层架构概览.*?```\n(.*?)```", src, re.S)
+    if not m:
+        check("模块树清单（模块化架构.md §一）", False, "找不到 §一 的 ``` 目录树（标题改了？）")
+        return
+    block = m.group(1).split("\n")
+    starts = [i for i, ln in enumerate(block) if re.match(r"^\s*modules/\s", ln)]
+    if not starts:
+        check("模块树清单（模块化架构.md §一）", False, "§一 树里找不到 modules/ 子树")
+        return
+    head = starts[0]
+    base = len(block[head]) - len(block[head].lstrip())
+    module = subdir = None
+    claimed: list[str] = []
+    for ln in block[head + 1:]:
+        if not ln.strip():
+            continue
+        ind = len(ln) - len(ln.lstrip())
+        if ind <= base:
+            break                       # 离开 modules 子树
+        dirs = re.findall(r"([a-z_]+)/", ln)
+        if ind == base + 2 and dirs:    # 模块一级目录
+            module, subdir = dirs[0], None
+            continue
+        if ind == base + 4 and dirs and dirs[0] in ("domain", "services"):
+            subdir = dirs[0]
+            continue
+        if ind == base + 6 and module and subdir:
+            for name in re.findall(r"([\w.]+\.py)", ln.split("#")[0]):
+                claimed.append(f"modules/{module}/{subdir}/{name}")
+
+    missing = [c for c in claimed if not (app_root / c).is_file()]
+    check("模块树无失效文件名（模块化架构.md §一）", not missing,
+          f"文档里有、磁盘上没有：{'、'.join(missing)}")
+    unlisted = sorted(disk - set(claimed))
+    check("模块树清单完整性（每个模块 .py 都被列出）", not unlisted,
+          f"{len(unlisted)} 个文件没列进树：{'、'.join(unlisted)}")
+
+    # §7 表格：`| `xxx.py` | `modules/<模块>/<domain|services>/` | ... |`
+    table_bad: list[str] = []
+    for line in src.split("\n"):
+        if not line.startswith("|") or "modules/" not in line:
+            continue
+        cells = [c.strip().strip("`") for c in line.strip("|").split("|")]
+        for pc in [c for c in cells if re.search(r"modules/\w+/(?:domain|services)/?$", c)]:
+            for nm in [c for c in cells if re.fullmatch(r"[\w.]+\.py", c)]:
+                rel = pc.rstrip("/") + "/" + nm
+                if not (app_root / rel).is_file():
+                    table_bad.append(rel)
+    check("模块树无失效文件名（模块化架构.md §7 表格）", not table_bad,
+          f"表格行指向的文件不存在：{'、'.join(sorted(set(table_bad)))}")
+
+
+# ----------------------------------------------------------------------
 # 🚨 2026-10-08 第五类检查：`check_action_shards()` —— 「动作分片清单」
 #
 # 为什么单列：`frontend/README.md` 把 `js/actions/` 每个分片的动作条数**逐个列了出来**，
@@ -862,6 +946,11 @@ CHECKS = [
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 (\d+)", "routers 最近复核路径数")),
     ("接口操作数（最近复核行）", 238, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 \d+ / (\d+)", "routers 最近复核操作数")),
+    # 🚨 下面两条「断言数」是 `CHECKS` 里**唯一两处没有代码侧真值**（`truth_fn=None`）：
+    # 断言数只有**跑一遍**才知道，静态数不出来。所以默认模式下它们只做「两处文档
+    # 抄写点互相一致」的比对 —— **代码少了几条断言，护栏是瞎的**（2026-10-20 实测确认）。
+    # 补法是可选的 `--suites`：真跑两个套件、从输出里抠「通过 N 项 / 失败 M 项」
+    # 与同一个 expected 对撞（见 `check_suites()`）。
     ("后端冒烟断言数", 1305, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
     # 📌 2026-10-14 V0.11：318 → **337**（统计页下线、用户标签合并、分类树折叠 + 拖拽、
@@ -955,18 +1044,18 @@ CHECKS = [
     # 校验归一与 PATCH 合并、backup.py 的备份回放、serializers.py 的 transferType 出参。
     # 文件级：models 1962 → 1975、contracts 1442 → 1455、ledger 2129 → 2156、
     # backup 679 → 685、serializers 1022 → 1028。
-    ("核心六层合计行数", 22584, truth_core_layers_total,
+    ("核心六层合计行数", 23122, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 1880, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2666, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2587, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1662, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1666, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 10635, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 11024, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
-    ("domain/ 行数（实测基线表）", 3324, lambda: truth_core_layer_lines("domain"),
+    ("domain/ 行数（实测基线表）", 3548, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
     ("repositories/ 行数（实测基线表）", 2417, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
@@ -975,26 +1064,26 @@ CHECKS = [
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 1880, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2666, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2587, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
-    ("schemas/ 行数（实测基线表）", 1662, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数（实测基线表）", 1666, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 10635, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 11024, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 22584, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 23122, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
      lambda: _one_file_lines("backend/app/services/storage_providers.py"),
      doc_single("docs/核心/核心账务系统.md",
                 r"storage_providers\.py\s+#\s+(\d+) 行", "storage_providers 行数")),
-    ("ledger.py 行数", 2143,
+    ("ledger.py 行数", 1664,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1940,
+    ("models.py 行数", 1855,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1443,
+    ("contracts.py 行数", 1447,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
@@ -1023,7 +1112,7 @@ CHECKS = [
      doc_single("backend/app/db/README.md", r"能力位\*\*共 (\d+) 个字段\*\*", "方言能力位")),
     ("仓储数", 32, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"\*\*(\d+) 个具体仓储", "仓储数")),
-    ("get_singleton 调用点", 39, truth_get_singleton,
+    ("get_singleton 调用点", 26, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"真实调用点是 \*\*(\d+) 处", "get_singleton")),
     ("parse_date 调用点", 16, truth_parse_date,
      doc_single("backend/app/core/README.md", r"\*\*(\d+) 处调用\*\*", "parse_date")),
@@ -2303,9 +2392,58 @@ def check_forbidden() -> None:
               f"命中 {len(hits)} 处：{hits[:5]}")
 
 
+def check_suites() -> None:
+    """`--suites`：**真跑**两个套件，把「断言数」的代码侧事实补上。
+
+    为什么需要（这是 `CHECKS` 里唯一一处「文档 ↔ 文档互抄」的窟窿）：
+    「后端冒烟断言数 1305」与「前端 e2e 断言数 363」的 `truth_fn` 是 `None` ——
+    这两个数**只有跑一遍才知道**，静态数不出来。于是它们此前只能做
+    「两处文档抄写点互相一致」的比对：**代码真的少了几条断言，护栏是瞎的**
+    （2026-10-20 自检实测确认：那两条的「代码事实」栏就是 `None`）。
+
+    本模式从两个套件的**实际输出**里抠出「通过 N 项 / 失败 M 项」，与同一个
+    `expected` 对撞。⚠️ 套件**没跑起来**（未找到 Chrome、临时后端起不来）时输出里
+    没有结果行 —— 那按**失败**报，绝不当作通过（e2e 文档里明写「以未找到 Chrome
+    退出（0 项断言），从外观上看和测试通过很难区分」，这里就是那道闸）。
+    """
+    print("\n" + "=" * 62)
+    print("  --suites：实跑套件（每个都会起临时实例，请勿与其它测试并行）")
+    print("=" * 62)
+    targets = (
+        ("后端冒烟断言数", 1305, ROOT / "backend/tests/smoke_test.py", ROOT / "backend"),
+        ("前端 e2e 断言数", 363, ROOT / "frontend/tests/e2e_test.py", ROOT),
+    )
+    for title, expected, script, cwd in targets:
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        if not env.get("CHROME_PATH"):
+            for cand in ("chromium", "chromium-browser", "google-chrome"):
+                found = shutil.which(cand)
+                if found:
+                    env["CHROME_PATH"] = found
+                    break
+        try:
+            proc = subprocess.run([sys.executable, str(script)], cwd=str(cwd), env=env,
+                                  capture_output=True, text=True, timeout=1800)
+        except subprocess.TimeoutExpired:
+            check(f"{title}（--suites 实跑）", False, f"{script.name} 超时（1800s）未跑完")
+            continue
+        out = (proc.stdout or "") + (proc.stderr or "")
+        m = re.search(r"通过 (\d+) 项 / 失败 (\d+) 项", out)
+        if not m:
+            check(f"{title}（--suites 实跑）", False,
+                  f"{script.name} 没有输出结果行（没跑起来？退出码 {proc.returncode}）")
+            continue
+        got, failed = int(m.group(1)), int(m.group(2))
+        check(f"{title}（--suites 实跑）", got == expected and failed == 0,
+              f"实跑 {got} 通过 / {failed} 失败，期望 {expected} / 0")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="文档计数断言")
     ap.add_argument("--no-api", action="store_true", help="跳过 OpenAPI（需要 fastapi 依赖）")
+    ap.add_argument("--suites", action="store_true",
+                    help="重度：真跑 smoke_test.py 与 frontend e2e，把「断言数」的代码侧事实补上"
+                         "（各起一个临时后端 / 无头 Chrome，合计约数分钟；不得与其它自起实例并行）")
     args = ap.parse_args()
 
     for title, expected, truth_fn, doc_fn in CHECKS:
@@ -2327,11 +2465,15 @@ def main() -> None:
     check_forbidden()
     check_completeness()
     check_tree_line_counts()
+    check_module_tree()
     check_action_shards()
     check_module_index_api()
 
     if not args.no_api:
         check_openapi()
+
+    if args.suites:
+        check_suites()
 
     print(f"\n{'=' * 62}")
     print(f"  通过 {len(PASS)} 项 / 失败 {len(FAIL)} 项")

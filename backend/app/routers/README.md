@@ -633,7 +633,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/reports` | 全部面板：`{panels[]}`。`panels` 里每个面板带自己的 `{id, name, icon, layout, widgets, mobileLayout, globalTimeRange}`，存在 `settings` 单行表的 `reports_panels` JSON 列里（**不是独立表**）—— 一个用户可以拥有**多个**面板，每个面板各有独立布局 |
+| GET | `/api/reports` | 全部面板：`{panels[]}`。`panels` 里每个面板带自己的 `{id, name, icon, layout, widgets, mobileLayout, globalTimeRange}`，存在**账本级** `ledger_settings.module_settings` 的 `reports_panels` 键里（2026-10-21 的 0031 迁移从用户级 `settings` 搬来；**仍不是独立表**）—— 一个用户可以拥有**多个**面板，每个面板各有独立布局 |
 | POST | `/api/reports/panels` | 新建面板（`{name, icon}`，`id` 由后端生成；默认图标 `dashboard`） |
 | PUT | `/api/reports/panels/{panel_id}` | 改面板名 / 图标 |
 | DELETE | `/api/reports/panels/{panel_id}` | 删除面板。⚠️ `len(panels) <= 1` 时 400「至少保留一个面板」 |

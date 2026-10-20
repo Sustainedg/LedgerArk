@@ -326,10 +326,29 @@ class OrgMember(TimestampMixin, Base):
 # ------------------------------------------------------------------
 # 设置（单行表）
 # ------------------------------------------------------------------
-class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
+class Setting(TimestampMixin, Base):
+    """用户级单行设置（「这个人的界面」：主题 / 壁纸 / 基准币 / 菜单顺序…）。
+
+    🚨 **刻意不混 ``UserLedgerScopeMixin``**（2026-10-21，0032 迁移之后）：
+    那张 mixin 会带来 ``user_id`` **加** ``ledger_id`` 两列，而本表只需要
+    ``user_id`` —— ``ledger_id`` 是 `a3e21b5` 批量加列时顺带加的**残留列**：
+
+    * 本表 ``SettingRepository.ledger_scoped = False``，那个列**从未被读写**；
+    * 但它的存在**制造了一个真实风险**：删账本时按「有 ``ledger_id`` 外键 ⇒ 是账本数据」
+      推导的级联删除会**连用户的主题 / 壁纸一起删掉**（接口 200、页面无提示），
+      于是 ``routers/ledgers.py`` 不得不维护一份 ``LEDGER_CASCADE_SKIP = {"settings"}``
+      的手写豁免名单来兜它。**去掉这个列，那道护栏就不再需要** —— 结构性消除，
+      比「记得维护名单」可靠。
+
+    需要账本级设置请用 :class:`LedgerSetting`（每账本一行）。
+    """
     __tablename__ = "settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    #: 本表的**唯一**作用域维度：设置属于「这个人」，不随账本切换而变。
+    user_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id"), nullable=True, index=True
+    )
     base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
     theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
@@ -338,32 +357,6 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     #: 持仓成本结转方法（``domain.cost_basis.METHODS`` 的键）。
     #: 默认移动加权平均；改它必须重建分录，否则历史卖出的结转成本还停在旧方法上。
     cost_method: Mapped[str] = mapped_column(String(16), nullable=False, default="wavg")
-    #: 收益率计算方法（``modules/investment/domain/returns.RETURN_METHODS`` 的键）。
-    #: 默认累计口径（净值法），可选 IRR 等。与 ``cost_method`` 同一模式。
-    return_method: Mapped[str] = mapped_column(String(16), nullable=False, default="cumulative")
-
-    #: 纳入投资模块（``modules/investment``）的**账户分组 id 列表**。三态语义：
-    #:
-    #:   ``None``  —— 从未配置过（老库 ``ADD COLUMN`` 后天然是 NULL）⇒ 前端走**引导态**；
-    #:   ``[]``    —— 明确配置为「什么都不纳入」⇒ 空范围，但**不是**引导态；
-    #:   ``[...]`` —— 正常范围。
-    #:
-    #: **None 与 [] 语义不同是刻意的**：把「未配置」当成「空范围」，存量用户升级后
-    #: 会看到一片空白且没有任何指引，只会以为模块坏了。可空正好让老库的 NULL
-    #: 自动落进引导态，**不需要回填脚本**。
-    #:
-    #: 另注：``reset_to_demo`` 的 ``preserved`` **刻意不含本列** —— 重置会清空分组，
-    #: 保留下来只会指向一批已不存在的分组（幽灵 id）。
-    investment_group_ids: Mapped[list | None] = mapped_column(
-        JSON, nullable=True, default=None
-    )
-    #: 是否把「未分组」的账户也算进投资范围。缺省 **False**：
-    #: 需求原文是「**只有分组中的账户**才会纳入」，未分组的不该自动进 ——
-    #: 否则用户一升级就发现投资页里混进了自己从没归过类的账户。
-    investment_include_ungrouped: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
-    )
-
     wallpaper_id: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     wallpaper_custom: Mapped[str | None] = mapped_column(Text, nullable=True)
     wallpaper_opacity: Mapped[float] = mapped_column(Float, nullable=False, default=0.78)
@@ -380,24 +373,12 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     income_expense_color: Mapped[str] = mapped_column(
         String(8), nullable=False, default="green"
     )
-    #: 会计准则（财务报表模块用）：``general`` = 企业会计准则（默认），
-    #: ``small_business`` = 小企业会计准则，``non_profit`` = 事业单位会计准则。
-    #: 影响资产负债表与利润表的格式、科目分类与披露口径。
-    accounting_standard: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="general"
-    )
-
-    # —— 电子衣柜 · 照片统一规格（2026-10-11） ——
-    #: 上传照片自动规格化为「边长 px 的正方形白底 JPEG」，默认 800。
-    #: 与 ``wardrobe_photo_matting`` 一起构成衣柜专属设置页的数据。
-    wardrobe_photo_size: Mapped[int] = mapped_column(Integer, nullable=False, default=800)
-    #: 上传时是否自动轻量抠图（边缘泛洪，纯色背景效果好）。关掉则只做统一尺寸。
-    wardrobe_photo_matting: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    #: 搭配陈列框的格子顺序（逗号分隔的槽位键，五键的全排列之一）。
-    #:
-    #: NULL = 从未拖过 ⇒ 前端按默认顺序渲染。格子内容仍绑定槽位（衣物不能换槽），
-    #: 这里只决定**格子摆放在哪**；编辑器拖拽互换后整体回写。
-    wardrobe_outfit_order: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 🚨 **会计准则不在这里**（0032 迁移起）：它是**账本的固有属性**，
+    #: 权威只有一处 —— :attr:`Ledger.accounting_standard`（创建时选定，不可变更）。
+    #: 本表曾有一份同名镜像列，是 a3e21b5 批量加列时顺带加的：
+    #: 它**从未被业务读取**（报表走 ledger、种子走 ledger），却会让人误以为
+    #: 「准则可以按用户切换」。0032 迁移把它的值回填给尚未设置过的账本后 DROP
+    #: （downgrade 会加回来）。
 
     #: 左侧一级菜单的**自定义顺序**（视图 id 列表，如 ``["accounts", "dashboard", …]``）。
     #:
@@ -423,76 +404,20 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     #: 后端只做去重与夹取，不校验视图 id 合法性（视图是前端概念，同 ``nav_order``）。
     nav_hidden: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
+    #: 🚨 **模块设置也不在这里**（0031 迁移起）：20 个模块键
+    #: （investment 3 / wardrobe 3 / reports 2 / todo+Bark 12）已搬到
+    #: :class:`LedgerSetting` 的 ``module_settings`` JSON —— 它们本就是**账本级**
+    #: 配置（投资范围引用本账的分组 id、报表面板看本账的数据、推送开关是本账待办的
+    #: 投递偏好），住在用户级单行表上必然串台（在 A 账本设的范围跑到 B 账本去）。
+    #: 读取走 ``services/module_settings.view(repos)``，属性名与旧列逐字相同。
+    #: 0031 迁移把老库这些列回填进 ``ledger_settings`` 后 DROP（downgrade 会加回来）。
+    #:
     #: 🚨 **模块开关不在这里**（0028 迁移起）：per-ledger 模块开关存
     #: :class:`LedgerSetting`（每账本一行）。本表曾是它错误的家 ——
     #: Setting 是**用户级单行表**（见 ``SettingRepository`` 那条 🚨 注释），
     #: 挂在这里的「账本级」开关会让「企业账本里关模块、个人账本跟着消失」。
     #: 0028 迁移把老库 ``settings.module_overrides`` 回填进 ``ledger_settings``
     #: 后 DROP 该列（downgrade 会加回来）。
-
-    #: —— 报表中心（modules/reports，2026-10-20 由 ai_panel 更名并去 AI 化）——
-    #: **默认面板名称**（首个面板的种子名；继承旧 ai_panel_name 的语义 —— 模块本身
-    #: 叫「报表中心」，但里面的默认面板叫「分析报表」，用户可改成 "我的核心数据" /
-    #: "销售大屏" 等）。（列由 0030 迁移从 ai_panel_name 改名而来。）
-    reports_name: Mapped[str] = mapped_column(String(32), nullable=False, default="分析报表")
-    #: 多面板列表（每个面板含 id/name/icon/layout/widgets/mobileLayout/globalTimeRange）。
-    #: 这是报表中心**唯一**的面板存储：0030 迁移把老的单面板字段
-    #: （ai_panel_layout / ai_panel_widgets / ai_panel_widget_pool /
-    #: ai_panel_global_time_range）折算进第一个面板后统一退役。
-    reports_panels: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
-
-    #: （历史注：AI 时代的 13 列 —— ai_panel_layout / ai_panel_widgets /
-    #:  ai_panel_llm_provider / 6 个 LLM 凭据列 / ai_panel_widget_pool /
-    #:  ai_panel_global_time_range / ai_panel_panels —— 已在 0030 迁移中
-    #:  改名为 reports_name / reports_panels 两条并删除其余 11 列。
-    #:  LLM 链路（对话 / 凭据）随「报表中心」化整体移除。）
-
-    #: 站内信通知开关（todo 模块）
-    todo_notify_in_app: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-
-    #: —— Bark 推送（iOS 系统通知，设置页「通知设置」卡片）——
-    #: 推送到手机的**总开关**。默认关闭：没配 device key 时发出去只会 404/400，
-    #: 与其让用户以为「配好了」，不如默认关着、由他在设置里显式打开。
-    notify_bark_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    #: Bark 服务地址（自建 Bark 服务器时改这里，默认走官方 ``https://api.day.app``）。
-    #: 可空 —— NULL 时由服务层兜底成官方地址。
-    notify_bark_server: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
-    #: Bark 设备 Key。可空 = 没配；开关打开但没配 key 时静默跳过。
-    #:
-    #: 🚨 这是一个**多设备**字段：一行一个 Key（内部由 ``services/bark.py``
-    #: 的 ``parse_keys`` 归一成列表，逗号 / 空格 / 分号也认）。所以列宽是
-    #: ``Text`` 而不是早先的 ``String(200)`` —— 200 字符只够 8 个左右的 Key，
-    #: 而官方公共服务器单次最多推 10 台设备，再多一位用户就会被**静默截断**
-    #: （SQLite 不校验长度，PostgreSQL 直接报错，两边行为还不一致）。
-    notify_bark_key: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
-    #: 推送分组（Bark 通知中心的 ``group``，便于把待办提醒归到一起）。
-    notify_bark_group: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    #: 推送铃声（Bark 的 ``sound`` 参数，如 alarm / birdsong），空 = 用 Bark 默认。
-    notify_bark_sound: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    #: 自定义通知图标（Bark 的 ``icon`` 参数，填**图片 URL**，iOS 15+）。
-    #: 空 = 用 Bark 默认图标。Bark 会在手机侧按 URL 缓存，同一张图只下一次。
-    notify_bark_icon: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
-    #: 推送级别（Bark 的 ``level``）：active / timeSensitive / passive / critical。
-    #: 取值是**大小写敏感**的驼峰（``timeSensitive``），所以由服务层白名单归一，
-    #: 不合法一律落 NULL = 用 Bark 默认（active）。
-    notify_bark_level: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
-
-    #: —— Bark 端到端加密（可选开关）——
-    #: 打开后推送内容（标题 / 正文 / 铃声 / 分组 / 图标 / 级别）**整体加密**，
-    #: Bark 服务器与苹果 APNs 都看不到明文。密钥必须与 Bark App
-    #: 「首页 → 推送加密 → 加密设置」里填的那一份**逐字一致**，否则手机上
-    #: 只会显示 ``Decryption Failed``。
-    notify_bark_crypto: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    #: 加密密钥（共享密钥）。长度由算法决定：AES128→16 / AES192→24 / AES256→32，
-    #: 且必须是**可打印 ASCII 字符**（Bark 直接拿字符串的 UTF-8 字节当密钥，
-    #: 见其 ``AESCryptoModel``）。校验在服务层做，这里只留够宽度。
-    notify_bark_crypto_key: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    #: 加密算法：AES128 / AES192 / AES256。空 = AES128（Bark App 的默认首项）。
-    notify_bark_crypto_algo: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
-    #: 分组模式：CBC / ECB / GCM。空 = CBC。
-    #: 填充**不单独设**：Bark App 里 GCM 只允许 noPadding、其余只允许 pkcs7，
-    #: 所以这里由模式唯一决定，少一个会配错的字段。
-    notify_bark_crypto_mode: Mapped[str | None] = mapped_column(String(8), nullable=True, default=None)
 
     @classmethod
     def defaults(cls) -> dict:
@@ -502,44 +427,12 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
             "accent": "indigo",
             "settlement_rate_source": "mid",
             "cost_method": "wavg",
-            "return_method": "cumulative",
-            # None = 从未配置过（不是「空范围」），前端据此走引导态
-            "investment_group_ids": None,
-            "investment_include_ungrouped": False,
-            "wallpaper_id": "none",
-            "wallpaper_custom": None,
-            "wallpaper_opacity": 0.78,
-            "wallpaper_blur": 16,
-            "gain_color": "green",
-            "income_expense_color": "green",
-            "accounting_standard": "general",
-            # —— 电子衣柜 · 照片统一规格 ——
-            "wardrobe_photo_size": 800,
-            "wardrobe_photo_matting": True,
-            # None = 从未拖过（不是「空顺序」），前端按默认顺序渲染陈列框
-            "wardrobe_outfit_order": None,
-            # None = 从未排过（不是「空顺序」），前端据此按 VIEWS 声明顺序渲染
             "nav_order": None,
             "sidebar_collapsed": False,
             "nav_hidden": None,
-            # —— 报表中心（reports）——
-            "reports_name": "分析报表",
-            "reports_panels": None,
-            "todo_notify_in_app": True,
-            "notify_bark_enabled": False,
-            "notify_bark_server": None,
-            "notify_bark_key": None,
-            "notify_bark_group": None,
-            "notify_bark_sound": None,
-            # None = 用 Bark 默认图标 / 默认级别（active）
-            "notify_bark_icon": None,
-            "notify_bark_level": None,
-            # 端到端加密默认**关**：打开后密钥必须与手机 App 里填的一致，
-            # 没对齐只会得到一条「Decryption Failed」。让用户自己开。
-            "notify_bark_crypto": False,
-            "notify_bark_crypto_key": None,
-            "notify_bark_crypto_algo": None,
-            "notify_bark_crypto_mode": None,
+            # ⚠️ 模块设置键（投资 / 衣柜 / 报表 / 提醒与推送）**不在本表** ——
+            #    0031 迁移起它们住在 ``LedgerSetting.module_settings``（账本级），
+            #    缺省值由各读取点的兜底表达（如 ``reports_name or "分析报表"``）。
         }
 
 
@@ -551,6 +444,10 @@ class LedgerSetting(TimestampMixin, UserLedgerScopeMixin, Base):
     ``module_overrides``（per-ledger 模块开关）—— 它曾经错误地住在
     ``Setting.module_overrides`` 上，导致一个用户的全部账本共享同一份开关
     （企业账本里关模块、个人账本跟着消失），0028 迁移起搬到这里。
+
+    同理，2026-10-21 起**模块设置**（投资范围 / 报表面板 / 衣柜照片规格 / 提醒与
+    推送配置，共 20 个键）也从 ``Setting`` 搬进本表的 :attr:`module_settings`
+    —— 它们同样是「随账本走」的配置，住在用户级表上就是上面那个错的重演。
 
     为什么单独建表而不是给 ``settings`` 加行：那张表 ``ledger_scoped = False``
     且靠 ``get_singleton()`` 读 —— 按账本塞多行会重演 2026-10-08 那次
@@ -573,6 +470,24 @@ class LedgerSetting(TimestampMixin, UserLedgerScopeMixin, Base):
     #: **系统级模块**（``MODULES`` 里 ``system: True``）不受此字段影响 ——
     #: 始终启用，覆盖里写了也会被忽略。
     module_overrides: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
+
+    #: **per-ledger 模块设置**：``{module_id: {列名: 值}}``（2026-10-21）。
+    #:
+    #: 20 个原本住在**用户级** ``settings`` 单行表上的模块配置搬到这里 ——
+    #: 理由与 :attr:`module_overrides` 完全同源（就是本类上面那段 0028 的故事）：
+    #: 模块设置是**这本账**的配置 —— 投资范围引用的是**本账**的账户分组 id、
+    #: 报表面板看的是**本账**的数据、衣柜照片规格属于**本账**的衣柜。
+    #: 住在用户级表上，一个用户的多本账共享同一份：症状是「在 A 账本设的投资
+    #: 范围跑到 B 账本去」，而且**不报错**。
+    #:
+    #: 键一律用**原列名**（``investment_group_ids`` / ``reports_panels`` /
+    #: ``notify_bark_key`` …），这样读取点把一个对象换成
+    #: ``services/module_settings.view(repos)`` 就够，一行都不用改（见该模块）。
+    #:
+    #: 三态语义沿用：**键不存在** = 从未配置（读出来是 ``None``，与
+    #: ``ALTER TABLE ADD COLUMN`` 之后的 NULL 等价）；键存在 = 用户显式设过。
+    #: ``investment_group_ids`` 尤其依赖这一点（``None`` = 引导态 / ``[]`` = 明确空范围）。
+    module_settings: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
 
     __table_args__ = (
         Index("ix_ledger_settings_ledger_unique", "ledger_id", unique=True),

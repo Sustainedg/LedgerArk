@@ -245,6 +245,37 @@ export const curByCode = c => DB.currencies.find(x => x.code === c) || { code: c
 export const accountType = a => META.accountTypes.find(x => x.v === (a && a.type));
 
 /**
+ * 交易类型目录（**由后端下发**，见 `GET /api/meta` 的 `transactionTypes`）。
+ *
+ * 🚨 存在的理由：这份目录原先在前端**硬编码了两处** ——
+ *   · `views/tx.js` 的流水页类型筛选下拉（逐条列 6 个 `<option>`）；
+ *   · `forms/tx-form.js` 的 `TX_TABS`（记账表单的 5 个页签）。
+ * 后端的个人侧 `TRANSACTION_TYPES` 与 `TxType` 契约才是权威，前端抄一份的后果是
+ * **加类型时它不会自己长出来**（`docs/架构/后端架构.md` §场景 D 把它列为第 10/11 条
+ * 必改落点）。现在改成读 `META.transactionTypes`，前端不再持有类型清单。
+ *
+ * `TX_TYPE_FALLBACK`：META 还没到（首屏竞态）或老后端没下发这个键时，用**最小可用
+ * 的一份**顶上而不是渲染空下拉 —— 空下拉会让用户以为「类型筛选坏了」。
+ * 它与后端契约同源（`schemas.TxType`），只在拿不到权威目录时才用。
+ */
+const TX_TYPE_FALLBACK = [
+  { v: 'expense', lbl: '支出' }, { v: 'income', lbl: '收入' },
+  { v: 'transfer', lbl: '转账' }, { v: 'exchange', lbl: '兑币' },
+];
+
+export const txTypeOptions = () => {
+  const list = (META && Array.isArray(META.transactionTypes) && META.transactionTypes.length)
+    ? META.transactionTypes : TX_TYPE_FALLBACK;
+  return list.map(t => ({ v: t.v, lbl: t.lbl }));
+};
+
+/** 某个交易类型的显示名（找不到时回退成原值，别渲染成 undefined）。 */
+export const txTypeLabel = v => {
+  const hit = txTypeOptions().find(t => t.v === v);
+  return hit ? hit.lbl : v;
+};
+
+/**
  * 功能模块是否开启（后端 `GET /api/meta` 下发的 `modules` 段）。
  *
  * 缺省 **`true`** 是刻意的：老后端 / 缓存的旧 META 没有这个字段时，模块照常显示。

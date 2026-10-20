@@ -42,6 +42,7 @@ from ....domain.balances import is_holding_account, net_worth_value, security_va
 from ....domain.hierarchy import leaf_ids
 from ....domain.money import from_minor, from_qty_minor
 from ....repositories.repos import Repositories
+from ....services import module_settings
 from ....services import balances as balances_service
 from ....services import fx as fx_service
 from ....services import fx_pnl
@@ -49,6 +50,7 @@ from ....services import positions as positions_service
 from ....services.asset_mix import build_asset_groups
 from ..domain.returns import classify_flows, summarize_returns, build_cashflows, normalize_return_method
 from ..domain.scope import resolve_scope
+from ....domain.tx_types import SELL
 
 ZERO = Decimal("0")
 
@@ -77,7 +79,7 @@ def build_investment(repos: Repositories) -> dict:
     """
     accounts = repos.accounts.list()
     txs = repos.transactions.list()
-    setting = repos.settings.get_singleton()
+    setting = module_settings.view(repos)
     base_currency = setting.base_currency
     leaves = leaf_ids(accounts)
 
@@ -301,7 +303,7 @@ def build_investment(repos: Repositories) -> dict:
     sell_costs = positions_service.sell_costs(repos)
     lots: list[dict] = []
     for tx in txs:
-        if tx.type != "sell" or tx.id not in sell_costs:
+        if tx.type != SELL or tx.id not in sell_costs:
             continue
         code = (tx.instrument or "").strip().upper()
         # 与持仓的 realized 聚合口径一致：都按**流水自己的 instrument** 取标的
@@ -993,7 +995,7 @@ def build_returns_table(
 
     accounts = repos.accounts.list()
     txs = repos.transactions.list()
-    setting = repos.settings.get_singleton()
+    setting = module_settings.view(repos)
     base_currency = setting.base_currency
     leaves = leaf_ids(accounts)
 

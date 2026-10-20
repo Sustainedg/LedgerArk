@@ -21,6 +21,7 @@ from ....domain.balances import (
 )
 from ....domain.cycles import month_key, month_label, shift_month
 from ....domain.money import convert, from_minor, round2
+from ....domain.tx_types import is_income_pnl
 
 ZERO = Decimal("0")
 
@@ -31,8 +32,11 @@ def _is_income(tx) -> bool:
     口径与 :func:`summarize` 一致：收入分摊的「摊销确认收入」腿（``share_release``）
     是收入，普通 ``income`` 也是。三处（区间汇总 / 月度柱状 / 分类构成）都问这个函数，
     免得某一处漏了 —— 漏掉的表现是「月柱有收入、分类环形图里却没有这笔」。
+
+    判据本身已收敛到 :func:`app.domain.tx_types.is_income_pnl`（2026-10-20），
+    这里只把「本模块的收入口径 = 损益口径的收入」这件事记下来。
     """
-    return tx.type == INCOME or tx.type == SHARE_RELEASE
+    return is_income_pnl(tx.type)
 
 #: 分类环形图的配色
 CHART_PALETTE = ["#4f6ef7", "#22a06b", "#e04a4a", "#d98520", "#a259e6", "#1b9ddb"]

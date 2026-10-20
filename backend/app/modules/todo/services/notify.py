@@ -2,8 +2,8 @@
 
 任务创建 / 到期时调用 ``create_notification`` —— 它一次负责两条通道：
 
-* **站内信** —— 写 ``notifications`` 表，受 ``Setting.todo_notify_in_app`` 控制；
-* **Bark**   —— 推到手机的系统通知，受 ``Setting.notify_bark_enabled`` 控制
+* **站内信** —— 写 ``notifications`` 表，受 ``ledger_settings.module_settings`` 的 ``todo_notify_in_app`` 控制（**账本级**，2026-10-21 的 0031 迁移从用户级 ``Setting`` 搬来）；
+* **Bark**   —— 推到手机的系统通知，受 ``notify_bark_enabled`` 控制（**账本级**）
   （发送逻辑在核心层 ``app/services/bark.py``，本模块只负责按用户的配置调它）。
 
 两通道互不阻塞：Bark 推失败不影响站内信落库，反之亦然。
@@ -16,6 +16,7 @@ import datetime as dt
 import logging
 
 from ....repositories.repos import Repositories
+from ....services import module_settings
 from ....services import bark as bark_service
 from ....services import serializers as S
 
@@ -105,8 +106,8 @@ def create_notification(
 
     两条通道各有自己的开关，**任一条开就发那一条**：
 
-    * 站内信 —— ``Setting.todo_notify_in_app``；
-    * Bark   —— ``Setting.notify_bark_enabled``（发送细节见 ``services/bark.py``）。
+    * 站内信 —— ``todo_notify_in_app``（**账本级**：本账的 ``ledger_settings.module_settings``）；
+    * Bark   —— ``notify_bark_enabled``（**账本级**；发送细节见 ``services/bark.py``）。
 
     ``user_id`` 用在**跨用户调度**路径上：不传时退回 ``get_singleton()``
     （接口路径下就是当前用户）。两条通道都关时返回 ``{"skipped": True}``。
@@ -130,15 +131,28 @@ def create_notification(
 # 到期检查（调度器与读时兜底共用）
 # ------------------------------------------------------------------
 def _user_setting(repos: Repositories, user_id: str | None):
-    """取某用户的设置行；没有该行返回 ``None``（调用方各自决定默认值）。
+    """取「**这本账 + 这个人**」的模块设置只读外观（2026-10-21 起）。
 
-    不能直接用 ``get_singleton()``：调度器是**跨用户**跑的（``Repositories``
-    没带 user_id），``get_singleton()`` 在那种情况下取的是 ``Setting.id == 1``
-    那一行，等于拿 A 用户的开关决定 B 用户收不收得到提醒。多用户下这是错的。
+    🚨 这里有两层作用域，别把它简化成 user_id 一个维度：
+
+    * **这些设置属于账本**（``ledger_settings.module_settings``）—— 站内信开关与
+      Bark 配置都是本账待办的投递偏好。原先它们住在**用户级** ``Setting`` 单行表
+      上，一个用户的多本账共享同一份：在 A 账本关掉站内信，B 账本也收不到。
+      2026-10-21 起随其余模块设置一起搬到账本级。
+    * 所以这里返回 ``module_settings.view(repos)`` —— 它按 ``repos`` 当前的作用域
+      **先定账本**，再取该账本的模块配置。
+
+    因此**传入的 ``repos`` 必须已经绑好目标账本**：``check_due_tasks`` 对每条任务
+    用 ``repos.for_ledger(task.ledger_id, user_id=task.user_id)`` 投作用域，正是为此；
+    接口路径传进来的 ``repos`` 本来就绑着当前账本。``user_id`` 参数保留是为了维持
+    调用签名与语义可读（收件人是谁），作用域由 ``repos`` 承载。
+
+    没有账本上下文时 ``view()`` 回退到该用户的默认账本那一条（见
+    ``services/module_settings._row``）；连用户都没有时各字段取到 ``None``，
+    各通道的缺省语义（**站内信默认开 / Bark 默认关**）照旧生效。
     """
-    if user_id:
-        return repos.settings.find_one(user_id=user_id)
-    return repos.settings.find_one(id=1)
+    _ = user_id  # 作用域已由 repos 承载；保留参数是为了调用方语义清晰
+    return module_settings.view(repos)
 
 
 def _push_bark(setting, *, title: str, body: str) -> bool:
@@ -152,22 +166,25 @@ def _push_bark(setting, *, title: str, body: str) -> bool:
 
 
 def _in_app_enabled(repos: Repositories, user_id: str | None) -> bool:
-    """该用户的站内信总开关是否打开（没有设置行 = 默认开）。"""
+    """本账的站内信总开关是否打开（**未配置 = 默认开**）。
+
+    站内信没有成本（写一行 ``notifications``），默认开是对的。
+    ``todo_notify_in_app`` 未配置时 ``view()`` 取到 ``None`` ⇒ 这里判为「开」。
+    """
     row = _user_setting(repos, user_id)
-    if row is None:
-        return True
     return row.todo_notify_in_app is not False
 
 
 def _bark_enabled(repos: Repositories, user_id: str | None) -> bool:
-    """该用户的 Bark 推送是否可用（开关开 **且** 服务地址 + key 都配了）。
+    """本账的 Bark 推送是否可用（开关开 **且** 服务地址 + key 都配了）。
 
-    没有设置行 = 默认**关** —— 与站内信相反：Bark 没配 device key 时发出去只会
+    未配置 = 默认**关** —— 与站内信相反：Bark 没配 device key 时发出去只会
     404/400，默认开等于一上线就报错。
+    （原先这里还有一句「``row is None`` ⇒ 关」：那是「找不到**用户的**设置行」的
+    判据。搬迁到账本级之后 ``view()`` 永远返回对象，缺省由各字段的 ``None`` 表达，
+    ``is not False`` / ``is True`` 两种比较已经把缺省语义写清楚了。）
     """
     row = _user_setting(repos, user_id)
-    if row is None:
-        return False
     return row.notify_bark_enabled is True and bark_service.is_configured(
         row.notify_bark_server, row.notify_bark_key
     )

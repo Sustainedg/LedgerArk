@@ -115,7 +115,19 @@ from .catalog import (
     resolve_scoped_id,
 )
 from .money import from_micro, from_minor, from_qty_minor, to_minor
-from .balances import SHARE_RECEIPT, SHARE_RELEASE, SHARE_REFUND, SHARE_TYPES
+from .tx_types import (  # noqa: F401  —— 类型名与语义集合的唯一真相源
+    BUY,
+    EXCHANGE,
+    EXPENSE,
+    INCOME,
+    SELL,
+    SHARE_RECEIPT,
+    SHARE_REFUND,
+    SHARE_RELEASE,
+    SHARE_TYPES,
+    TRANSFER,
+    VOUCHER,
+)
 
 DEBIT = "debit"
 CREDIT = "credit"
@@ -149,10 +161,13 @@ INITIAL = "initial"
 CLOSING = "closing"
 CLOSING_PREFIX = "closing:"
 
-#: 借贷记账凭证（企业账本「记一笔」的形态）：凭证头是一条 ``type="voucher"``
+#: 借贷记账凭证（企业账本「记一笔」的形态）：凭证头是一条 ``type=VOUCHER``
 #: 的流水，N 借 M 贷的腿在 ``voucher_lines`` 子表里，由服务层注入的
 #: ``voucher_lines_of`` 回调取回 —— 本模块因此保持零 IO。
-VOUCHER = "voucher"
+#:
+#: 常量本体在 :mod:`app.domain.tx_types`（随上面的 import 进来），
+#: 本模块只沿旧导入路径 re-export —— ``modules.enterprise.services.vouchers``
+#: 与 ``domain.closing`` 从本模块取它。
 
 #: 借方余额为正的科目性质；其余（负债 / 权益 / 收入 / 汇兑损益）贷方余额为正
 DEBIT_BALANCE_NATURES = frozenset({"asset", "expense"})
@@ -225,7 +240,7 @@ def entry_summary(
         # 这里只保证凭证头摘要非空（会计上摘要不能空白）。
         return "记账凭证"
 
-    if tx_type in ("buy", "sell"):
+    if tx_type in {BUY, SELL}:
         parts = [SUMMARY_VERBS[tx_type]]
         if qty_minor:
             parts.append(quantity_text(qty_minor))
@@ -234,7 +249,7 @@ def entry_summary(
         parts.append(instrument)
         return " ".join(p for p in parts if p)
 
-    if tx_type in ("transfer", "exchange"):
+    if tx_type in {TRANSFER, EXCHANGE}:
         verb = SUMMARY_VERBS[tx_type]
         if account and to_account:
             return f"{verb} {account} → {to_account}"
@@ -489,7 +504,7 @@ def build_journal(
             lines.append(line(account_id, direction, currency, amount_minor,
                               base_signed, rate_micro, category))
 
-        if tx_type == "income":
+        if tx_type == INCOME:
             # 借 账户（钱进），贷 **该笔的收入分类科目**（category 即 account_id）
             income_account = pnl_account_id(
                 tx, account_map, "income", fb_income
@@ -500,7 +515,7 @@ def build_journal(
             add_line(income_account, CREDIT, base_currency, base_amount,
                      _signed(base_amount, CREDIT), 1_000_000, tx.category)
 
-        elif tx_type == "expense":
+        elif tx_type == EXPENSE:
             # 借 **该笔的支出分类科目**，贷 账户（钱出）
             expense_account = pnl_account_id(
                 tx, account_map, "expense", fb_expense
@@ -511,7 +526,7 @@ def build_journal(
             add_line(tx.account_id, CREDIT, currency, amount,
                      _signed(base_amount, CREDIT), rate_micro, tx.category)
 
-        elif tx_type == "transfer":
+        elif tx_type == TRANSFER:
             # 同币种转账：贷 转出账户，借 转入账户
             add_line(tx.account_id, CREDIT, currency, amount,
                      _signed(base_amount, CREDIT), rate_micro, tx.category)
@@ -519,7 +534,7 @@ def build_journal(
                 add_line(tx.to_account_id, DEBIT, to_account.currency, amount,
                          _signed(base_amount, DEBIT), rate_micro, tx.category)
 
-        elif tx_type == "exchange":
+        elif tx_type == EXCHANGE:
             # 贷 转出账户（按本笔结算汇率结转），借 转入账户（按交易日中间价入账），
             # 差额进汇兑损益。
             from_base = base_amount or base_minor(amount, rate_micro)
@@ -542,7 +557,7 @@ def build_journal(
                 add_line(gl_fx, fx_dir, base_currency, abs(gain),
                          _signed(abs(gain), fx_dir), 1_000_000, None)
 
-        elif tx_type == "buy":
+        elif tx_type == BUY:
             # 买入：贷 资金账户（**实付**金额），借 证券账户（转入数量，qty_minor，
             # 其分录行的 amount_minor 记「数量」、rate_micro 记「成交单价」）。
             # 证券腿的本位币金额取「实付」而非「数量 × 成交价」—— 手续费与前端舍入
@@ -558,7 +573,7 @@ def build_journal(
                 add_line(tx.to_account_id, DEBIT, sec_currency, qty,
                          from_base, sec_rate, tx.category)
 
-        elif tx_type == "sell":
+        elif tx_type == SELL:
             # 卖出：贷 证券账户（转出数量，按**成本价**结转），借 资金账户（**实收**金额）。
             # 差额 = 实收 − 结转成本 = 已实现投资损益，落到 inc_invest（不再进 gl_fx）。
             qty = int(tx.qty_minor or 0)
@@ -634,9 +649,9 @@ def build_journal(
         # 摘要：**备注优先**，没填就按业务形态自动生成（见 :func:`entry_summary`）。
         # 买卖的标的名称取**持仓科目的名字** —— 它跟着标的走（见 ledger 的
         # ``_resolve_instrument_account``），所以这里不用再回查标的注册表。
-        if tx_type == "buy":
+        if tx_type == BUY:
             instrument_name = account_name(tx.to_account_id)
-        elif tx_type == "sell":
+        elif tx_type == SELL:
             instrument_name = account_name(tx.account_id)
         else:
             instrument_name = ""

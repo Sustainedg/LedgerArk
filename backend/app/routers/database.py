@@ -18,7 +18,7 @@ from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..schemas import DatabasePurgeIn, DatabaseSwitchIn
 from ..services import database as database_service
-from ..services import ledger
+from ..services import ledger_maintenance
 
 router = APIRouter(prefix="/api/db", tags=["database"])
 
@@ -45,4 +45,4 @@ def purge_ledger(payload: DatabasePurgeIn,
     # 前端已经有二次确认，但接口自己也得挡住手滑的脚本调用。
     if not payload.confirm:
         raise RepositoryError("清除账本数据不可撤销，请在请求体里带上 confirm=true 以确认")
-    return ledger.purge_ledger(repos)
+    return ledger_maintenance.purge_ledger(repos)

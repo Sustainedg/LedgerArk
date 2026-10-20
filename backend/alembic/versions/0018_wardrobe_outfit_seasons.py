@@ -2,7 +2,9 @@
 
 1. 新表 ``wardrobe_outfit_seasons`` —— 搭配 ↔ 季节 多值关联
    （与 ``wardrobe_item_seasons`` 同一形状，季节是固定四值枚举非外键）。
-2. ``settings`` 表加列 ``wardrobe_outfit_order`` —— 搭配陈列框的格子顺序
+2. ``settings`` 表加列 ``wardrobe_outfit_order`` —— 搭配陈列框的格子顺序2. ``settings`` 表加列 ``wardrobe_outfit_order`` —— 搭配陈列框的格子顺序
+   （📌 **后续去向**：该列在 **0031 迁移**（2026-10-21）搬进账本级的
+   ``ledger_settings.module_settings``，本文件描述的是当时操作）
    （逗号分隔的槽位键，NULL = 从未拖过，前端按默认顺序渲染）。
 
 Revision ID: 0018

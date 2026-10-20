@@ -68,10 +68,16 @@ def StrId(prefix: str = "", length: int = 32):
 
 
 class UserLedgerScopeMixin:
-    """``user_id`` / ``ledger_id`` 作用域列 —— 23 张业务表共有的两列。
+    """``user_id`` / ``ledger_id`` 作用域列 —— **24 个模型**共有的两列（2026-10-21 实测）。
 
     ``ledger_id`` 带 ``ondelete="CASCADE"``：删账本时连带清掉该账本下的数据。
     两列均可空（全局表如 ``Currency`` 不需要它们，不混入此 Mixin 即可）。
+
+    🚨 **``Setting`` 刻意不在此列**（0032 迁移起）：它只需要 ``user_id``，
+    那份 ``ledger_id`` 是批量加列的残留、从未被读写，却会让「有 ``ledger_id``
+    外键 ⇒ 是账本数据」的级联删除推导把用户设置误当账本数据（删一本账连主题一起删）。
+    需要**账本级**设置请用 :class:`LedgerSetting`（它用本 Mixin 是对的）。
+    ⚠️ 这个「24 个」是**实测数**，会随表增减而漂 —— 引用时请重新数一遍。
     """
 
     user_id: Mapped[str | None] = mapped_column(

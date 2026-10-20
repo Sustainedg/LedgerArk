@@ -10,7 +10,7 @@ from ..core.deps import get_current_user, get_repos
 from ..db.models import User
 from ..repositories.repos import Repositories
 from ..schemas import StateImportIn
-from ..services import backup, ledger, state
+from ..services import backup, ledger_maintenance, state
 
 router = APIRouter(prefix="/api/state", tags=["state"])
 
@@ -60,23 +60,23 @@ async def import_state(
             raise ValueError("导入失败：JSON 根必须是对象")
         if not isinstance(payload.get("accounts"), list):
             raise ValueError("导入失败：JSON 缺少 accounts 字段")
-        return ledger.import_state(repos, payload)
+        return ledger_maintenance.import_state(repos, payload)
 
 
 @router.post("/import_json", summary="导入旧版 JSON 备份（整体覆盖）")
 def import_state_json(payload: StateImportIn,
                       repos: Repositories = Depends(get_repos),
                       _user: User = Depends(get_current_user)) -> dict:
-    return ledger.import_state(repos, payload.model_dump(by_alias=False))
+    return ledger_maintenance.import_state(repos, payload.model_dump(by_alias=False))
 
 
 @router.post("/reset-demo", summary="重置为示例数据")
 def reset_demo(repos: Repositories = Depends(get_repos),
                _user: User = Depends(get_current_user)) -> dict:
-    return ledger.reset_to_demo(repos)
+    return ledger_maintenance.reset_to_demo(repos)
 
 
 @router.post("/clear", summary="清空所有业务数据")
 def clear_all(repos: Repositories = Depends(get_repos),
               _user: User = Depends(get_current_user)) -> dict:
-    return ledger.clear_all(repos)
+    return ledger_maintenance.clear_all(repos)

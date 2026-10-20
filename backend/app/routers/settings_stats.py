@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from ..core.deps import get_repos, parse_date, patch_payload
 from ..domain.cycles import resolve_period
 from ..repositories.repos import Repositories
+from ..services import module_settings
 from ..schemas import PeriodClosingIn, SettingsPatch
 from ..services import closing as closing_service
 from ..services import balances as balances_service
@@ -28,7 +29,7 @@ closing_router = APIRouter(prefix="/api/closings", tags=["closings"])
 def read_settings(repos: Repositories = Depends(get_repos)) -> dict:
     from ..services.serializers import settings_out
 
-    return settings_out(repos.settings.get_singleton())
+    return settings_out(module_settings.view(repos))
 
 
 @settings_router.patch("", summary="更新设置（部分字段）")
@@ -50,7 +51,7 @@ def test_bark_push(repos: Repositories = Depends(get_repos)) -> dict:
     """
     from ..services import bark as bark_service
 
-    setting = repos.settings.get_singleton()
+    setting = module_settings.view(repos)
     keys = bark_service.parse_keys(setting.notify_bark_key)
     if not bark_service.is_configured(setting.notify_bark_server, keys):
         return {"ok": False, "error": "请先填写 Bark 设备 Key 并保存"}

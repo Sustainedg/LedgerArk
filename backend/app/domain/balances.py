@@ -51,28 +51,25 @@ from .catalog import HOLDING_FLAG, WALLET_FLAG, CONTRA_FLAG, NON_FUNDING_ASSET_T
 from .hierarchy import leaf_ids
 from .money import convert, from_micro, from_minor, from_qty_minor
 
-#: 交易类型常量
-EXPENSE = "expense"
-INCOME = "income"
-TRANSFER = "transfer"
-EXCHANGE = "exchange"
-BUY = "buy"
-SELL = "sell"
-
-#: 收入分摊模块（``modules/income_share``）的三个**系统生成**交易类型。
+#: 交易类型常量一律**从 :mod:`app.domain.tx_types` 取**（2026-10-20 收敛）。
 #:
-#: 🚨 它们**刻意不进** ``services/ledger`` 的用户可建类型白名单，也**刻意不进**
-#: ``schemas.TxType``：那一组是「用户在流水表单里能选的」，而这三型必须由分摊
-#: 引擎按固定方向成对生成（借方腿恒为 ``account_id``），让用户手工拼一笔只会
-#: 造出方向错乱的账。留着它们不进白名单，用户在流水页就**只能看、不能改** ——
-#: 要改就改分摊计划，账与计划才不会分叉。
-SHARE_RECEIPT = "share_receipt"
-SHARE_RELEASE = "share_release"
-SHARE_REFUND = "share_refund"
-
-#: 收入分摊三型的集合。下游凡是要「这批 share_* 流水怎么处理」的分支都问它，
-#: 不要各写各的字面量集合（漏一个的表现是某处静默不算它）。
-SHARE_TYPES = frozenset({SHARE_RECEIPT, SHARE_RELEASE, SHARE_REFUND})
+#: 这里只做 re-export：``from .balances import EXPENSE`` 这条旧路径仍有多个模块
+#: 在用（``closing`` / ``double_entry`` / ``investment.domain.returns`` /
+#: ``personal.domain.analytics`` / ``personal.domain.reconciliation`` /
+#: ``income_share``…），保留它可以避免一次性大改；但**字面量只有 tx_types 一份**，
+#: 新增类型只改那里。原先这 8 个常量在这里各写一遍，与 ``tx_types`` 是重复源。
+from .tx_types import (  # noqa: F401  —— re-export，供旧导入路径继续使用
+    BUY,
+    EXCHANGE,
+    EXPENSE,
+    INCOME,
+    SELL,
+    SHARE_RECEIPT,
+    SHARE_REFUND,
+    SHARE_RELEASE,
+    SHARE_TYPES,
+    TRANSFER,
+)
 
 #: 参与「资产 / 负债」汇总的财务元类别。**只有这两类进净资产** ——
 #: 收入 / 支出 / 权益是损益或权益科目，它们的金额已经通过资产负债表另一侧

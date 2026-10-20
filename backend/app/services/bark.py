@@ -6,8 +6,8 @@ Bark 是一个 iOS App：给它一个 device key，就能通过一个 HTTP 接�
 
 ⚠️ 与站内信的分工（两条通道互不阻塞）：
 
-* **站内信** —— 应用内的铃铛列表，永远有记录，受 ``Setting.todo_notify_in_app`` 控制；
-* **Bark**   —— 离开应用的系统级提醒，受 ``Setting.notify_bark_enabled`` 控制。
+* **站内信** —— 应用内的铃铛列表，永远有记录，受 ``todo_notify_in_app`` 控制（**账本级**：``ledger_settings.module_settings``）；
+* **Bark**   —— 离开应用的系统级提醒，受 ``notify_bark_enabled`` 控制（**账本级**）。
 
 Bark 推失败**不能**影响站内信落库，所以 :func:`send_from_settings` 把异常全部
 吞掉并记 warning：提醒是锦上添花，绝不该让业务接口因为它 500。

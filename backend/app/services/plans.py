@@ -52,6 +52,7 @@ from ..repositories.repos import Repositories
 from . import serializers as S
 from .ledger import _rebuild_journal, _require, _symbol, default_category
 from .state import json_safe
+from ..domain.tx_types import EXPENSE, TRANSFER
 
 
 # ------------------------------------------------------------------
@@ -737,13 +738,13 @@ def prepare_recurring_plan(repos: Repositories, payload: dict,
         raise RepositoryError(f"未知交易类型：{tx_type}")
 
     account_id = payload.get("account_id")
-    _require(account_id, "请选择扣款账户" if tx_type == "expense" else "请选择账户")
+    _require(account_id, "请选择扣款账户" if tx_type == EXPENSE else "请选择账户")
     account = repos.accounts.get(account_id)
     if account is None:
         raise RepositoryError(f"账户不存在：{account_id}", 404)
 
     to_account_id = payload.get("to_account_id")
-    if tx_type == "transfer":
+    if tx_type == TRANSFER:
         _require(to_account_id, "转账必须指定转入账户")
         to_account = repos.accounts.get(to_account_id)
         if to_account is None:

@@ -8,7 +8,7 @@
 配饰走 ``wardrobe_outfit_accessories`` 关联表（数量不定），每件必须是
 slot=accessory；同一件配饰可以进多套搭配。季节走 ``wardrobe_outfit_seasons``
 关联表（固定四值枚举，空 = 未设定）。前端按**网格陈列法**渲染：格子顺序是
-用户可调的偏好（``settings.wardrobe_outfit_order``），陈列框只渲染有衣物的格子。
+用户可调的偏好（账本级 ``ledger_settings.module_settings`` 的 ``wardrobe_outfit_order``），陈列框只渲染有衣物的格子。
 
 🚨 **不 import、也不读写任何账本表** —— 与本模块其余服务同一条纪律。
 """

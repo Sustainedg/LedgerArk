@@ -1,7 +1,8 @@
 """报表中心接口（`reports` 模块，2026-10-20 由 `ai_panel` 更名并去 AI 化）。
 
 支持多面板：每个面板独立存储 layout/widgets/globalTimeRange。
-面板数据存储在 Setting.reports_panels（JSON 列表）中。
+面板数据存储在**账本级**设置 ``ledger_settings.module_settings``（JSON 列表）中，
+   经 ``services/module_settings.py`` 读写。
 
 本模块现在是**纯粹的 BI 报表**：组件由「添加组件」弹窗手动创建，
 AI 对话（全局悬浮头像 + /chat 端点 + LLM 凭据）已整体移除。
@@ -25,6 +26,7 @@ from ..modules.reports.domain.widget_schema import validate_widget
 from ..modules.reports.services.intent import resolve_widget_data
 from ..modules.personal.services import state as personal_state
 from ..repositories.repos import Repositories
+from ..services import module_settings
 from ..services import asset_mix
 from ..services import balances as balances_service
 
@@ -99,8 +101,15 @@ def _get_panels(s: Setting) -> list[dict]:
     return [panel]
 
 
-def _save_panels(repos: Repositories, s: Setting, panels: list[dict]) -> None:
-    repos.settings.update(s, {"reports_panels": json.loads(json.dumps(panels))})
+def _save_panels(repos: Repositories, s, panels: list[dict]) -> None:
+    """把面板列表落库到**本账本**的模块设置（``reports_panels``）。
+
+    🚨 不能写 ``repos.settings.update(s, ...)``：``s`` 现在是
+    ``module_settings.view(repos)`` 的**只读外观**（不是 ORM 行，`update()` 会炸），
+    而且 ``reports_panels`` 已搬到账本级 ``ledger_settings.module_settings`` ——
+    写用户级表会让面板在多账本间串台（本次改造要修的就是这个）。
+    """
+    module_settings.patch(repos, {"reports_panels": json.loads(json.dumps(panels))})
 
 
 def _find_panel(panels: list[dict], panel_id: str) -> dict | None:
@@ -459,7 +468,7 @@ class _PersonalDataResolver:
 # ------------------------------------------------------------------
 @router.get("", summary="读取所有面板状态")
 def get_panels(repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
 
     # 老数据自愈（幂等）：补齐缺 id 的组件；mobileLayout 缺失的派生一份。
@@ -477,7 +486,7 @@ def get_panels(repos: Repositories = Depends(get_repos)) -> dict:
 
 @router.post("/panels", summary="创建新面板")
 def create_panel(req: CreatePanelRequest, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
 
     panel_id = f"panel_{uuid.uuid4().hex[:8]}"
@@ -498,7 +507,7 @@ def create_panel(req: CreatePanelRequest, repos: Repositories = Depends(get_repo
 
 @router.put("/panels/{panel_id}", summary="更新面板配置（名称/图标）")
 def update_panel(panel_id: str, req: UpdatePanelRequest, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
     panel = _find_panel(panels, panel_id)
     if not panel:
@@ -515,7 +524,7 @@ def update_panel(panel_id: str, req: UpdatePanelRequest, repos: Repositories = D
 
 @router.delete("/panels/{panel_id}", summary="删除面板")
 def delete_panel(panel_id: str, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
 
     if len(panels) <= 1:
@@ -534,7 +543,7 @@ def save_panel_layout(panel_id: str, req: LayoutSaveRequest, repos: Repositories
     """保存布局。``mobile=True`` 时写 ``mobileLayout``，桌面布局原样保留 ——
     这就是「移动端与桌面端互不影响」在持久层的那一半：手机上的任何拖拽 /
     缩放 / 增删都不碰桌面坐标，反之亦然。"""
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
     panel = _find_panel(panels, panel_id)
     if not panel:
@@ -556,7 +565,7 @@ def save_panel_layout(panel_id: str, req: LayoutSaveRequest, repos: Repositories
 @router.delete("/panels/{panel_id}/layout", summary="清空面板")
 def clear_panel_layout(panel_id: str, req_body: ClearLayoutRequest | None = None, repos: Repositories = Depends(get_repos)) -> dict:
     """清空布局。同样按 ``mobile`` 分盘：清手机布局不动桌面，反之亦然。"""
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
     panel = _find_panel(panels, panel_id)
     if not panel:
@@ -573,7 +582,7 @@ def clear_panel_layout(panel_id: str, req_body: ClearLayoutRequest | None = None
 
 @router.put("/panels/{panel_id}/time_range", summary="更新面板全局时间范围")
 def update_panel_time_range(panel_id: str, req: GlobalTimeRangeRequest, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
+    s = module_settings.view(repos)
     panels = _get_panels(s)
     panel = _find_panel(panels, panel_id)
     if not panel:

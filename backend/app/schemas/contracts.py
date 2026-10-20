@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
+from ..domain.tx_types import TRANSFER
 
 #: 标的代码。允许字母、数字与 ``. _ - :`` —— 真实世界的证券代码几乎都长这样：
 #: ``600519``（A 股）、``SH.600519`` / ``SH600519.SS``（带交易所前缀 / 后缀）、
@@ -632,7 +633,7 @@ class RecurringIn(CamelModel):
 
     @model_validator(mode="after")
     def _transfer_requires_to_account(self) -> "RecurringIn":
-        if self.tx_type == "transfer" and not self.to_account_id:
+        if self.tx_type == TRANSFER and not self.to_account_id:
             raise ValueError("转账类型必须指定转入账户（toAccountId）")
         return self
 
@@ -766,8 +767,11 @@ class SettingsPatch(PatchModel):
     #: ``red`` = 红收入 / 绿支出（中国 / 亚洲记账惯例）。**不影响投资页的涨跌颜色**，
     #: 那是上面 ``gain_color`` 的事。
     income_expense_color: IncomeExpenseColor | None = None
-    #: 会计准则（财务报表模块）。切换不影响账本数据，只影响报表格式与披露口径。
-    accounting_standard: AccountingStandard | None = None
+    #: 🚨 **会计准则不能经本接口修改**（0032 迁移起删掉了这个字段）：
+    #: 它是**账本的固有属性**，只能在建账本时经 ``LedgerCreateIn`` 选定，
+    #: 之后**不可变更**（权威 = ``Ledger.accounting_standard``）。
+    #: 本契约里曾有一个同名可选字段，写向 ``Setting`` 上一份从未被读取的镜像列 ——
+    #: 它让人以为「准则可以按用户随意切」，而切换其实一点效果都没有。
     #: 左侧一级菜单的自定义顺序（视图 id 列表）。**不传 = 不改**；``[]`` = 恢复默认顺序
     #: （前端把空列表当成「没排过」，回落到 ``VIEWS`` 的声明顺序）。
     #: 服务端只做去重与长度夹取，**不校验 id 合法性** —— 视图是前端的概念，
@@ -1273,8 +1277,8 @@ class WardrobeOutfitPatch(PatchModel):
 class WardrobeSettingsPatch(PatchModel):
     """衣柜专属设置（照片统一规格 + 陈列框格子顺序）—— PATCH 语义，字段都可选。
 
-    落在 ``settings`` 表的 ``wardrobe_photo_size`` / ``wardrobe_photo_matting`` /
-    ``wardrobe_outfit_order`` 三列（读改走 ``GET/PUT /api/wardrobe/settings``），
+    落在**账本级** ``ledger_settings.module_settings`` 的 ``wardrobe_photo_size`` / ``wardrobe_photo_matting`` /
+    ``wardrobe_outfit_order`` **三个键**（读改走 ``GET/PUT /api/wardrobe/settings``），
     照片规格只影响**之后上传**的照片。
     """
 

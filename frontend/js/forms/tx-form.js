@@ -61,13 +61,38 @@ export function pickFxPair(preferId, preferToId) {
  *   但页签上并成了一个「证券交易」，方向改由表单里的开关给。
  *   所以 `data-t` 用的是中性的 `trade`，落到 `data.type` 时要过一道
  *   `tabToType()` —— 少写这一步就会「切页签把买入变成支出」。 */
-const TX_TABS = [
-  ['expense', '支出', 'exp'],
-  ['income', '收入', 'inc'],
-  ['transfer', '转账', 'transfer'],
-  ['exchange', '兑币', 'exchange'],
-  ['trade', '证券交易', 'trade'],
-];
+const TX_TAB_TONES = {
+  expense: 'exp', income: 'inc', transfer: 'transfer', exchange: 'exchange', trade: 'trade',
+};
+
+/** 由后端下发的交易类型目录**派生**页签（2026-10-21）。
+ *
+ * 🚨 为什么是「派生」而不是「直接用目录」：页签 key 与 `data.type` 不是一回事 ——
+ * 买入 / 卖出在数据层是**两个**交易类型（`TxType` 里就是两个值，后端结账、损益、
+ * 统计全按它们分派），但页签上并成一个「证券交易」，方向由表单里的开关给。
+ * 直接把 `META.transactionTypes` 当页签会多出两个页签。
+ *
+ * 因此映射规则只有一条：`buy` / `sell` 都归 `trade`，其余一型一签。
+ * 加类型时后端目录一长，这里**自动**跟着长（这正是本次改造的目的：
+ * 原先前端抄了一份硬编码清单，加类型不会自己长出来）。
+ * 目录拿不到时（首屏竞态 / 老后端）退回最小可用的一份，避免渲染空页签栏。
+ */
+function txTabs() {
+  const list = (META && Array.isArray(META.transactionTypes) && META.transactionTypes.length)
+    ? META.transactionTypes
+    : [{ v: 'expense', lbl: '支出' }, { v: 'income', lbl: '收入' },
+       { v: 'transfer', lbl: '转账' }, { v: 'exchange', lbl: '兑币' },
+       { v: 'buy', lbl: '买入' }, { v: 'sell', lbl: '卖出' }];
+  const tabs = [];
+  const seen = new Set();
+  for (const t of list) {
+    const key = (t.v === 'buy' || t.v === 'sell') ? 'trade' : t.v;
+    if (seen.has(key)) continue;          // buy / sell 合成一个页签
+    seen.add(key);
+    tabs.push([key, key === 'trade' ? '证券交易' : t.lbl, TX_TAB_TONES[key] || '']);
+  }
+  return tabs;
+}
 
 /** 交易类型 → 它归属的页签 key（buy / sell 都落在 `trade`）。 */
 const typeToTab = type => (type === 'buy' || type === 'sell' ? 'trade' : type);
@@ -347,7 +372,7 @@ export function openTxForm(id, preset = {}, onSaved = null) {
     title: t ? '编辑交易' : '记一笔',
     body: `
       <div class="type-tabs" id="tx-type-tabs" style="margin-bottom:14px">
-        ${TX_TABS.map(([k, label]) => `<button data-t="${k}">${label}</button>`).join('')}
+        ${txTabs().map(([k, label]) => `<button data-t="${k}">${label}</button>`).join('')}
       </div>
       <div id="tx-fields"></div>`,
     footer: `
@@ -455,7 +480,7 @@ export function openTxForm(id, preset = {}, onSaved = null) {
         $$('button[data-t]', tabsEl).forEach(b => {
           const isCur = b.dataset.t === typeToTab(data.type);
           const tone = b.dataset.t === 'trade' ? (data.type === 'sell' ? 'sell' : 'buy') : '';
-          b.className = isCur ? `active ${tone || (TX_TABS.find(([k]) => k === b.dataset.t) || [])[2] || ''}` : '';
+          b.className = isCur ? `active ${tone || (txTabs().find(([k]) => k === b.dataset.t) || [])[2] || ''}` : '';
         });
         /* 形态不同字段数不同 ⇒ 弹窗高度会变，重建后把滚动位置还回去，
            免得用户翻到下面点一下页签又被弹回顶部。 */

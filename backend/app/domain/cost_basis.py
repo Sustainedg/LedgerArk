@@ -45,9 +45,9 @@ from typing import Any, Iterable
 
 from .double_entry import base_minor
 
-#: 交易类型（与 ``domain.balances`` 的常量同义，这里只用这两个）
-BUY = "buy"
-SELL = "sell"
+#: 交易类型常量从唯一真相源取（原先这里是一份与 ``domain.balances`` 重复的字面量，
+#: 2026-10-20 收敛到 :mod:`app.domain.tx_types`）。
+from .tx_types import BUY, SELL  # noqa: F401  —— 本模块只用这两个
 
 #: 默认结转方法：移动加权平均
 DEFAULT_METHOD = "wavg"

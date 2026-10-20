@@ -114,7 +114,21 @@ def instrument_kind_out(row) -> dict:
     }
 
 
-def settings_out(row: Setting) -> dict:
+def settings_out(row) -> dict:
+    """设置出参（**核心字段 + 账本级模块字段**合成一份）。
+
+    2026-10-21 起 ``row`` 一律是 ``services/module_settings.ModuleSettingsView``
+    （账本外观）：核心字段（主题 / 壁纸 / 基准币 / 菜单顺序…）由它透明转给用户级
+    设置行；**模块字段一律取自账本级 ``ledger_settings.module_settings``**
+    （``reports_panels`` / ``investment_group_ids`` / ``notify_bark_*`` …）——
+    别再往用户级那张表找它们。
+
+    ⇒ 因此**本函数体一字未改**：外观的属性名与原 ``Setting`` 行**逐字相同**。
+    这正是 ``module_settings.py`` 那个设计的目的 —— 搬迁不碰读取点。
+
+    ⚠️ 不要再按 ``Setting`` 直接取模块字段：那些列已从该表删除，会 AttributeError；
+    也不要以为「换个账本设置会跟着变」是 bug —— 那正是这次搬迁要的效果。
+    """
     return {
         "baseCurrency": row.base_currency,
         "theme": row.theme,
@@ -141,9 +155,10 @@ def settings_out(row: Setting) -> dict:
         # 老库 ADD COLUMN 后这一列是 NULL，兜底成默认（绿收入 / 红支出）。
         # 与 gainColor 一样**只下发、不在前端派生**：两套颜色各自读各自的字段。
         "incomeExpenseColor": row.income_expense_color or "green",
-        # 会计准则（财务报表模块）。老库 ADD COLUMN 后有 server_default 兜底，
-        # 但保险起见再兜一次。
-        "accountingStandard": row.accounting_standard or "general",
+        # 🚨 **不下发 `accountingStandard`**（0032 迁移起）：会计准则的权威是
+        # `Ledger.accounting_standard`（见 `/api/ledgers` 出参的 `accountingStandard`），
+        # 前端「财务报表」页读的也是那一份。本表曾有一份同名镜像列，已随迁移删除 ——
+        # 在这里再下发一次，只会让「同一件事两个出口」复活。
         # 左侧菜单自定义顺序。**None 与 [] 都原样下发**：None = 从未排过（前端按声明顺序），
         # [] = 用户显式清过（同样落回默认顺序）—— 两者前端行为一致，但别在后端把 None 改成 []，
         # 那会抹掉「从来没排过」这个事实，以后想区分「默认 vs 用户排过」就没有依据了。

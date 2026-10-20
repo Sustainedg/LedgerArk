@@ -2,7 +2,7 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录 12 个脚本（`ls tests/*.py`，2026-10-20 实测），职责不同：
+本目录 15 个脚本（`ls tests/*.py`，2026-10-20 实测），职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
@@ -18,10 +18,12 @@
 | `migration_0029_test.py` | **默认可直接跑**（`python tests/migration_0029_test.py`，自带 `__main__`；**造一个只升到 0028 的老库**，不起服务） | 0029 迁移的**老库升级路径**：老 transfer 流水升级后 `transfer_type` 落在 `internal`（NOT NULL DEFAULT，非 NULL 非空串）；downgrade 真删列（batch 模式建新表拷数据那条路）；再 upgrade 幂等 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
+| `tx_types_test.py` | **默认可直接跑**（纯静态 + AST，**不起服务、不碰数据库**；也可被 pytest 收集） | **交易类型单一真相源的护栏**（2026-10-20，随 `domain/tx_types.py` 落地）：①`schemas.TxType` 契约 ↔ `USER_TX_TYPES` ↔ 个人 / 企业两侧 `TRANSACTION_TYPES` 逐字互校；②`TX_SEMANTICS` 逐型事实齐备、谓词与语义集合自洽、`domain.balances` / `cost_basis` / `double_entry` 的常量是**同一对象**（不是各自又抄一份字面量）；③**AST 扫描全后端，禁止 `tx.type == "expense"` 这类字面量比较**（注释与文档字符串不算）；④前端 `forms/tx-form.js` 与 `views/tx.js` 必须覆盖全部用户可建类型；⑤**不许「加载了 tx_types 的符号却从没绑定」** —— 这条是被真实事故逼出来的：漏 `import EXPENSE` 时 **import 不报错**（名字只在函数体内用），要到 `POST /api/transactions` 才 500。共 **19 项** |
+| `module_settings_test.py` | **默认可直接跑**（读 ORM 元数据 + 扫全仓文本，**不起服务、不碰数据库**） | **模块设置 / `settings` 的边界护栏**（2026-10-20 建，2026-10-21 随搬迁升级）：20 个模块键已搬到**账本级** `ledger_settings.module_settings`（0031 迁移），断言 `settings` 上**不许**再有模块键（多账本共享配置的 bug 不许复活）、其列**恰好等于**核心 18 列、核心与模块键不相交、登记表与 0031 迁移的 `MOVED_COLUMNS` 逐字一致、键数逐模块冻结（investment 3 / wardrobe 3 / reports 2 / todo 12）。<br>🚨 **第 5 节是本仓库第一个「文档侧语义护栏」**：全库 `.md`/`.py` 里凡把模块键说成住在用户级 `settings` ⇒ 报错（原有护栏只管计数与清单完整性，**管不到「这一列住在哪张表」这类叙述性事实** —— 2026-10-21 那次手工反查在护栏全绿的前提下抓出 14 处过时文档）。豁免仅两种且**必须本行可见**：迁移目录（历史快照）、或本行含历史/强信号词（账本级 / 迁移搬走…）。**豁免刻意不放宽到相邻行**（±1 行实测会让注入的违规漏掉 ⇒ 护栏没牙齿）。共 **14 项** |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 **11** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+> 真测试必须叫 `*_test.py`（本目录 **14** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
 > 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `enterprise_test.py` /
 > `audit_test.py` / `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起
@@ -306,26 +308,45 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 | 脚本 | 风格 | 跑法 |
 | --- | --- | --- |
-| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架。⚠️ **`smoke_test.py` 没有 `if __name__ == "__main__"` 闸门**（模块级顺序执行，所以在 pytest 下会被收集并炸掉，见下）；`check_doc_counts.py` **有**闸门（文件尾 `if __name__ == "__main__": main()`），而且显式定义了 `main()` |
-| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` | 独立脚本（通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。⚠️ `attachment_cache_test.py` 与 `smoke_test.py` 一样是**模块级顺序执行**（无 `main()`、无 `__main__` 闸门），另三个有 `main()`。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录。另有三份同属这一类、但**不是** pytest 风格：`enterprise_test.py`（自起临时实例）与 `migration_0028_test.py` / `migration_0029_test.py`（自己建一个只升到 0027 / 0028 的老库），都是 `main()` + `__main__` 闸门 |
-| `multi_ledger_test.py` / `plans_schedule_test.py` / `audit_test.py` / `bark_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q`。⚠️ `bark_test.py` 的替身只拦 `requests.post`：**用 pytest 跑也不会发出真实推送** |
+| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架。⚠️ 两者**都有** `if __name__ == "__main__"` 闸门 —— `smoke_test.py` 的闸门是 **2026-10-20 补的**（此前执行体是模块级顺序执行：pytest 收集到它就绪时 `_bootstrap()` 会拿 pytest 的 argv 去 `argparse`，直接 `SystemExit(2)`，整个 `pytest tests` 报 INTERNALERROR）；`check_doc_counts.py` 一直有闸门且显式定义了 `main()` |
+| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` | 独立脚本（通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。⚠️ 四者都有 `main()` + `__main__` 闸门（`attachment_cache_test.py` 是 **2026-10-20 补的** —— 此前与 `smoke_test.py` 同款「模块级顺序执行」，pytest 收集到它会**真把整套用例跑一遍**：建临时库、注册用户、逐条断言）。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录。另有三份同属这一类、但**不是** pytest 风格：`enterprise_test.py`（自起临时实例）与 `migration_0028_test.py` / `migration_0029_test.py`（自己建一个只升到 0027 / 0028 的老库），都是 `main()` + `__main__` 闸门 |
+| `multi_ledger_test.py` / `plans_schedule_test.py` / `audit_test.py` / `bark_test.py` / `scheduler_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q`。⚠️ `bark_test.py` 的替身只拦 `requests.post`：**用 pytest 跑也不会发出真实推送**。⚠️ `bark_test.py` / `scheduler_test.py` 各有一个 `def test_*(c: TestClient)`，因此各自带一个 `c` fixture（`try: import pytest` 包住 —— **没装 pytest 时直接跑脚本照常可用**） |
 | `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
+| `financial_statements_test.py` | **pytest 风格 + 另带 `main()`**（TestClient + 临时库，**不起服务**） | 财务报表模块回归（2026-10-20 补，此前是**全仓唯一零覆盖模块**：所有测试脚本里 0 处 `/api/financial_statements`）：**①资产负债表恒等式** —— 企业账本下 `资产 = 负债 + 所有者权益`，`balanced` 为真、`diff` 为 0、两边合计逐分相等、每个小节合计 = 行之和，且 `asOf` 真的把区间外的凭证截掉（只到 10-02 时资产 = 111300）；**②利润表口径** —— `收入 − 费用 = 本期净利润`，并与 `/api/journal/trial-balance` 的**叶子科目**合计同口径（收入 10000 / 叶子费用 6000 / 利润 4000，TB 借贷各 119300）；**③准则 → 标签分派** —— `general` 出「权益合计 / 收入 / 支出」，`small_business` 出「所有者权益合计 / 营业收入 / 营业成本及费用」，换准则只改措辞不改数字；**④非企业账本的真实行为** —— 个人账本调这两个接口一律 **404** + `{"detail":"财务报表仅适用于企业 / 团队账本"}`（**不是**空表、**不是** 400），切回企业账本立刻恢复 200。⚠️ 顺带钉住一条**实测口径**：利润表只按**叶子科目**成表，记在**父科目**（如「管理费用」，下面挂着工资 / 房租 / 办公费）上的费用**不进利润表**、却照样出现在试算平衡表里（本文件把 2000 元这处口径差写成了断言）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **46 项** |
 
-> 🚨 **别用 `pytest tests/` 整目录跑。** `smoke_test.py` 在**导入时**就调 `_bootstrap()`
-> 解析命令行，pytest 的 argv 会被它当成自己的参数 ⇒ `argparse` 直接 `SystemExit(2)`，
-> pytest 报 `INTERNALERROR`（光标停在 `smoke_test.py` 的 `args = parser.parse_args()`，
-> 看着像 smoke 坏了，其实是**它不该被 pytest 收集**）。要跑就逐个点名。
+> ✅ **`pytest tests -q` 现在是绿的了**（2026-10-20 实测：**49 passed**，exit 0；
+> `--collect-only` 也 exit 0）。两步才做到 —— 两步都是「**让它不该被收集的部分别被收集**」：
+>
+> 1. **`smoke_test.py` / `attachment_cache_test.py` 补 `main()` + `__main__` 闸门**：
+>    此前 `smoke_test.py` 在**导入时**就调 `_bootstrap()` 解析命令行，pytest 的 argv 被它当成
+>    自己的参数 ⇒ `argparse` 直接 `SystemExit(2)` ⇒ `INTERNALERROR`（光标停在
+>    `args = parser.parse_args()`，看着像 smoke 坏了，其实是**它不该被 pytest 收集**）。
+>    同样地，`attachment_cache_test.py` 此前被收集时会**真把整套 70 条断言跑一遍**。
+> 2. **`scheduler_test.py` / `bark_test.py` 补 `c` fixture**：这两份里有 9 个
+>    `def test_*(c: TestClient)` 用例，原先只由 `main()` 传一个 client 逐个直调，
+>    被 pytest 收集时 `c` 会被当成 fixture 名 ⇒ `fixture 'c' not found`（整目录 9 个 ERROR）。
+>    fixture 用 `try: import pytest` 包住 —— **没装 pytest 时直接 `python tests/xxx.py` 照常可用**。
+>
+> ⚠️ 收集到的用例数**现场看那条命令的尾巴**，别照抄文档里的历史值（各模块的 `def test_*` 都在长）。
+> ⚠️ **「能整目录跑」不等于「该整目录跑一切」**：`pytest tests` 跑的是**进程内**
+> （TestClient）的那些用例，不碰任何真实端口；而 `smoke_test.py` / `enterprise_test.py` /
+> `frontend/tests/e2e_test.py` 是**自起临时实例**的独立脚本（前两者已被闸门挡在 pytest 之外），
+> 它们之间**不得并行** —— 撞在一起就是「90 秒内没起来」的假红。
+> 一次跑完整回归用：`python tests/check_doc_counts.py --suites`
+> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 363）。
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。
 
-> 🚨 **pytest 不在项目 venv 的依赖里，需要先装**：
-> `python3 -m pip install pytest`（项目里**没有** `bin/` 或 venv 目录，用你实际跑后端的那个解释器）。
-> 实测记录：**系统 `python3` 没有 pytest**
-> （`No module named pytest`），`which pytest` 也是空的 —— 而文档上一版写的
-> 「实测本机 pytest 9.0.2」已经不成立了。
+> 🚨 **pytest 不在项目依赖里，需要先装**：`requirements.txt` 里**没有** pytest，
+> 装法是 `python3 -m pip install pytest`（项目里**没有** `bin/` 或 venv 目录，
+> 用你实际跑后端的那个解释器）。
+> 📌 **本机实测（2026-10-20 复核）**：系统 `python3` **有** pytest **9.1.1**，
+> `which pytest` → `/usr/local/bin/pytest`（上一版文档写的「系统 python3 没有 pytest、
+> `which pytest` 是空的」**已被实测推翻** —— 那是另一台机器的观测，别照抄过来）。
 > **别把「跑不起来」和「静默空跑」混为一谈**：报 `No module named pytest` 是**环境缺依赖**，
-> 跑出 `2 passed in 0.95s` 才是真的跑过了；`pytest not found` 更容易被误读成「守卫已挂」。
+> 跑出 `2 passed in 0.95s` 才是真的跑过了；而**直接 `python tests/auth_guard_test.py`**
+> 会导入成功、一条都不跑（它没有 `main()`），那种「静默空跑」最容易把守卫当已挂。
 > 其余两个测试（`smoke_test` / `e2e_test`）都不需要 pytest。
 
 > 🚨 **想给云盘侧补离线单测时，抄下面这条已被验证的做法**（原

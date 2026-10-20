@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
+from ....services import module_settings
 
 #: 统一规格画布边长的合法区间（px）。下限 256：再小缩略图就糊了；
 #: 上限 2000：个人衣柜场景没必要存更大的原图副本。
@@ -29,7 +30,7 @@ _EDITABLE = {"wardrobe_photo_size", "wardrobe_photo_matting", "wardrobe_outfit_o
 
 def get_settings(repos: Repositories) -> dict:
     """读衣柜设置（camelCase 出参，与模块其余接口一致）。"""
-    row = repos.settings.get_singleton()
+    row = module_settings.view(repos)
     return {
         "photoSize": int(row.wardrobe_photo_size or 800),
         "photoMatting": bool(row.wardrobe_photo_matting),
@@ -62,5 +63,5 @@ def update_settings(repos: Repositories, data: dict) -> dict:
                 )
             # 存成规范化的逗号串（列表入参也归一）
             payload["wardrobe_outfit_order"] = ",".join(keys)
-        repos.settings.update(repos.settings.get_singleton(), payload)
+        module_settings.patch(repos, payload)
     return get_settings(repos)

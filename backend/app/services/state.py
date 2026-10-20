@@ -22,6 +22,7 @@ from ..domain.cycles import cycle_of, cycle_range_label
 from ..domain.money import from_micro
 from ..domain.plans import kind_of
 from ..repositories.repos import Repositories
+from . import module_settings
 from . import balances as balances_service
 from . import fx_pnl
 from . import serializers as S
@@ -168,7 +169,7 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
         它们是后端按标的自动维护的，用户既创建不了也选不中，混在 ``accounts``
         里只会让账户页、账户下拉、科目树平白多出几行「看不见的账户」。
         **只有导出备份时传 ``True``**：备份必须完整，否则买卖流水的数量腿
-        会丢在半路上（见 ``ledger.export_state``）。
+        会丢在半路上（见 ``ledger_maintenance.export_state``）。
 
         注意「不下发」只影响这一份展示用的列表：净资产、试算平衡、
         持仓读模型读的都是全量账户，持仓该算的钱一分不少。
@@ -213,7 +214,7 @@ def build_state(repos: Repositories, *, with_holdings: bool = False) -> dict:
 
     return {
         "version": STATE_VERSION,
-        "settings": S.settings_out(repos.settings.get_singleton()),
+        "settings": S.settings_out(module_settings.view(repos)),
         "currencies": [S.currency_out(c) for c in repos.currencies.list()],
         "groups": [S.group_out(g) for g in repos.groups.list()],
         "accounts": [

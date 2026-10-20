@@ -30,6 +30,7 @@ from ..domain import analytics
 from ..domain import liabilities as liabilities_domain
 from ..domain import reconciliation as recon_domain
 from ....services.plans import due_soon, kind_of
+from ....domain.tx_types import TRANSFER
 
 
 def _rate_map(repos: Repositories):
@@ -449,7 +450,7 @@ def build_dashboard(repos: Repositories, today: dt.date | None = None) -> dict:
     # ---- 本月支出构成 ----
     month_tx = [
         t for t in all_tx
-        if t.type != "transfer" and month_start <= t.date <= today
+        if t.type != TRANSFER and month_start <= t.date <= today
     ]
     categories = analytics.category_breakdown(month_tx, rates, kind="expense", top=6)
 
@@ -713,7 +714,7 @@ def _counterparty_transfers(repos: Repositories, party_id: str | None = None):
     txs = repos.transactions.list()
     rows = [
         t for t in txs
-        if t.type == "transfer"
+        if t.type == TRANSFER
         and (getattr(t, "transfer_type", None) or "internal") != "internal"
         and t.party_id
     ]

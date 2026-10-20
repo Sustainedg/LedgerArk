@@ -41,7 +41,7 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **39 处调用**）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **26 处调用**；2026-10-21 从 39 降下来 —— 模块读取点改走 `module_settings.view(repos)`）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
 | `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
 | `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
@@ -77,18 +77,23 @@
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
 > **本文档自身那几处字面出现**、以及**注释 / docstring 里的提及**一起算进去。
-> 真实调用点是 **39 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
+> 真实调用点是 **26 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
 > `truth_get_singleton` 就是这个口径）。分布：
-> `app/routers/` **10**（`reports` 7 / `settings_stats` 2 / `taxonomy` 1）、
 > `app/services/` **17**（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
 > `journaling` 1 / `state` 1）、
 > `app/modules/enterprise/services/` **3**（`seed` 1 / `vouchers` 2）、
 > `app/modules/personal/services/` **3**（`seed` 2 / `state` 1）、
-> `app/modules/investment/services/` **2**（`state`）、
-> `app/modules/wardrobe/services/` **2**（`settings`）、
-> `app/modules/income_share/services/` **1**（`shared`）、
-> `app/modules/todo/services/` **1**（`notify`）。
-> 逐项相加 = 10 + 17 + 3 + 3 + 2 + 2 + 1 + 1 = **39**。
+> `app/routers/` **1**（`taxonomy`；`settings_stats` 与 `state` 现改走模块设置外观）。
+> 逐项相加 = 17 + 3 + 3 + 1 + 1 + 1 = **26**。
+>
+> 📌 **2026-10-21 从 39 降到 26**，降的全是**真改进**不是漏数：模块设置
+> （投资范围 / 报表面板 / 衣柜规格 / 提醒与推送）搬到账本级后，读取点改走
+> ``services/module_settings.view(repos)`` —— 它**先按账本定行**，只在访问非模块
+> 字段时才回落 ``get_singleton()``。于是 `routers/reports`（7）、`routers/settings_stats`
+> （2）、`services/state`（1）、`modules/wardrobe/services/settings`（2）、
+> `modules/investment/services/state`（2）这些**纯模块读取点**不再调它。
+> ⚠️ 换句话说：这个数**变小是预期的**；若某天它又涨回去，先问「是不是又有人
+> 拿用户级设置行去读账本级配置了」。
 >
 > 这个数字栽过两次，而且**错法一模一样**：先挂在 16，然后挂在 20 ——
 > 20 那一版的明细写「`services` 17 + `routers` 2 + `modules/personal/services/seed` 1」，
@@ -100,7 +105,7 @@
 > 新增 `modules/todo` 那一处）。此后电子衣柜的 `services/settings.py`（+2）等
 > 新增调用点把它推到 **37**（那个值也已成旧值），再经报表中心去 AI 化
 > （`ai_panel` → `reports`）与 per-ledger 改造（`module_states` 的两处迁往
-> `ledger_settings.peek_current()`）增减，落到今天的 **39**。
+> `ledger_settings.peek_current()`）增减，落到今天的 **26**。
 > 判据不变：**总数对、明细错**是更隐蔽的一种漂移 ——
 > 只核对总数的检查照样绿，所以明细必须与总数一起改。
 

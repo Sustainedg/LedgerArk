@@ -5,7 +5,7 @@
 槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰），类型挂槽位下（用户自建，在**衣柜专属设置页**维护），
 搭配 = 上装 + 下装 + 鞋子 + 外套 固定四位置 + 可选配饰（0~N）+ 适用季节（0~N，
 挂 `wardrobe_outfit_seasons` 关联表）。陈列框格子顺序是用户偏好
-（`settings.wardrobe_outfit_order`，编辑器拖拽互换），列表只渲染有货格子。
+（账本级 `ledger_settings.module_settings` 的 `wardrobe_outfit_order`，编辑器拖拽互换），列表只渲染有货格子。
 2026-10-11 追加：「相册」更名「衣橱」；上传照片自动**轻量抠图 + 统一为正方形白底**
 （规格在 `settings` 表，迁移 0017）。
 
@@ -69,7 +69,7 @@ modules/wardrobe/                  # 10 个 py / 951 行
 | services | `items.py` | `list_items` / `get_item` / `create_item` / `update_item` / `delete_item`（含 `detach_from_outfits`）/ `stats` / `build_snapshot`；内部 `_normalize` / `_check_type` / `_decorate` |
 | services | `types.py` | `list_types`（带 `usageCount`）/ `create_type` / `update_type`（改槽位在用 400）/ `delete_type`（在用 400，**硬删**） |
 | services | `outfits.py` | `list_outfits`（四个位置与配饰都解析成卡片摘要）/ `create_outfit` / `update_outfit` / `delete_outfit`；内部 `_validate_positions`（槽位一致性）、`_validate_accessories`（配饰必须 slot=accessory；PATCH 未提交=保持 / 空列表=清空） |
-| services | `settings.py` | `get_settings` / `update_settings`（白名单只放行 `wardrobe_photo_size` / `wardrobe_photo_matting` / `wardrobe_outfit_order` 三列） |
+| services | `settings.py` | `get_settings` / `update_settings`（白名单只放行 `wardrobe_photo_size` / `wardrobe_photo_matting` / `wardrobe_outfit_order` 三个键，经 `services/module_settings.py` 读写**账本级**存储） |
 | services | `photos.py` | `normalize_attachment`：读附件流 → `images.normalize_image` → 重存「电子衣柜」目录 → 附件 `file_key` 改指向（原图不删）；非 `refType=wardrobe` ⇒ 400 |
 | services | `images.py` | `normalize_image` / `_cutout`（**纯函数**）：边缘泛洪抠图（掩膜在 256px 缩小图上算）+ `ImageOps.contain` 正方形白底 JPEG |
 

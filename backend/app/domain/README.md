@@ -33,6 +33,7 @@
 | **`cost_basis.py`** | **`METHODS`**（方法注册表：**`wavg`** 移动加权平均 / **`fifo`** 先进先出）、`DEFAULT_METHOD`、`normalize_method`（非法值静默回退默认）、**`sell_costs`**（交易 id → 该笔卖出的结转成本）、**`positions`**（账户 → `{qtyMinor, costMinor, oversoldMinor}`）、**`avg_cost_price_micro`**（剩余成本 ÷ 数量 → 与 `rate_micro` 同量纲的**成本均价**，供「没有行情时按成本价估值」用） | **持仓成本结转**：决定卖出按什么成本价出账，进而决定已实现投资损益。**减法反推**（剩余成本 = 累计成本 − 累计已结转）保证清仓后归零，不会因浮点累积留下尾差 |
 | `cycles.py` | `Cycle`、`cycle_of`、`previous_cycle`、`next_cycle`、`cycle_range_label`、`make_date`、`days_in_month`、`clamp_day`、**`resolve_period`** | 账单周期 + **月份算术的唯一出口**（`make_date`）；`resolve_period` 从个人模块下沉到核心层 |
 | `catalog.py` | **`CURRENCY_KIND`**（`"currency"`，现金这个**保留类型**）、`CURRENCY_KIND_LABEL`（「现金」）、**`DEFAULT_INSTRUMENT_KINDS`**（标的类型目录的**种子默认值**：`bond`/`fund`/`stock`/`future`，含各自的**数量单位** `unit`（张 / 份 / 股 / 手）—— 只影响新建库，老库由 `seed.seed_instrument_kinds` 按 NULL 回填）、**`kind_options(instrument_kinds)`** / **`security_kind_options(instrument_kinds)`**（把目录压成前端下拉要的 `{v,lbl,unit}`，后者去掉现金，给「记一笔 · 买入」的类型下拉用）、**`HOLDING_FLAG`**（`"holding"`，持仓科目的标识）、**`ROOT_ASSET`**（持仓科目挂靠的资产根）、**`root_id_for(nature)`**（**「性质 → 根科目」的唯一映射**，数据源是 `ROOT_ACCOUNTS`；新建科目挂哪棵树、游离账户挂回哪里都问它，未知性质返回 `None`）、`ROOT_ACCOUNTS`、`DEFAULT_*`、`SYSTEM_ACCOUNTS`、**`INVEST_PNL_ACCOUNT`**（`inc_invest`「理财收益」，已实现投资损益的落点）、**`WALLET_FLAG`**（钱包母账户标记）、**`CONTRA_FLAG`**（备抵科目标记，累计折旧 / 累计摊销）、**`NON_FUNDING_ASSET_TYPES`**（不算资金账户的资产类型） | 核心层静态目录常量：标的类型、持仓 / 钱包 / 备抵标记、根科目、系统科目。业务类型枚举（账户类型、交易类型、分类树、`LIABILITY_TYPES` / `nature_for_type` 等）已迁至 `modules/personal/domain/catalog.py` |
+| **`tx_types.py`** | **`TX_TYPES`**（全部已知类型，= 用户可建 + 引擎生成 + 企业专属）、**`USER_TX_TYPES`**（用户可建六型，与 `schemas.TxType` 契约**逐字互校**）、`ENGINE_TX_TYPES`、`ENTERPRISE_TX_TYPES`、逐型常量 `EXPENSE` / `INCOME` / `TRANSFER` / `EXCHANGE` / `BUY` / `SELL` / `SHARE_RECEIPT` / `SHARE_RELEASE` / `SHARE_REFUND` / `VOUCHER`、**`TX_SEMANTICS`**（逐型事实表，`TxSemantics`：`pnl` / `cash` / `security` / `engine_only` / `user_facing`）、语义集合 `SHARE_TYPES` / `ENGINE_ONLY_TYPES` / `SECURITY_TYPES` / `PNL_INCOME_TYPES` / `PNL_EXPENSE_TYPES` / `PNL_TYPES` / `CASH_INCOME_TYPES` / `CASH_EXPENSE_TYPES` / `FUND_MOVING_TYPES`、谓词 **`is_known`** / **`is_user_facing`** / **`is_engine_only`** / **`is_share`** / **`is_security_trade`** / **`is_income_pnl`** / **`is_expense_pnl`** / **`is_cash_income`** / **`is_fund_moving`** | **交易类型名与语义的唯一真相源**（见下文「交易类型（`tx_types.py`）」）。任何地方都不得再写 `tx.type == "expense"` 这类字面量比较 —— `backend/tests/tx_types_test.py` 用 AST 扫描冻结这一点 |
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`SUMMARY_VERBS`、`base_minor`、`balance_direction`、`quantity_text`、`entry_summary`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 与 `kind_units` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入。**凭证摘要的唯一出口** `entry_summary`：备注优先，没填就按业务形态生成（`买入 1000 股 贵州茅台` / `转账 A → B` / 收支退回分类名）—— 摘要为空在会计上不合格，而买卖自带全部信息 |
 | `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 |
@@ -48,6 +49,31 @@
 ---
 
 ## 几个关键规则
+
+### 交易类型（`tx_types.py`）—— 唯一真相源
+
+「交易类型」（`Transaction.type`）的**名字**与**语义**只有一份：`tx_types.py`。
+2026-10-20 收敛前实测，全后端有 **47 处**把类型名当字符串字面量比较
+（`tx.type == "expense"`），其中两处是**不报错的静默错误** —— 结账后试算平衡表
+挂消不掉的残额、导出再导入静默丢字段。
+
+| 谁来问 | 问什么 | 不要做什么 |
+| --- | --- | --- |
+| `balances.py` / `closing.py` / `double_entry.py` | `EXPENSE` / `INCOME` / `SHARE_TYPES` 等常量 | 不要重新定义（三个文件现在都只是 re-export，测试会校验**同一对象**） |
+| `modules/personal/domain/analytics.py` | `is_income_pnl(type)`（**损益口径**：`share_release` 算收入） | 不要写成「收入集合」一把抓 |
+| `modules/personal/domain/reconciliation.py` | 逐型常量（**现金口径**：只认 `income`） | 不要把 `analytics` 的口径搬过来 |
+| 任何新代码 | 常量 + 谓词 | **不得**再写 `type == "字面量"`（护栏会红） |
+
+⚠️ **同一类型在不同口径下可以不同，这是事实差异不是分叉。** 典型是
+`share_release`（摊销确认收入）：损益口径里它是收入（钱在 `share_receipt`
+那天到账，那天净资产不变），现金口径里它不是现金流入。所以本文件给的是
+**事实**（`TX_SEMANTICS` 的 `pnl` / `cash` / `security` 字段），由各处按需挑用；
+把两个口径合并成一个集合是错的。
+
+护栏：`backend/tests/tx_types_test.py`（18 项，不起服务）钉住四件事 ——
+契约 `TxType` ↔ `USER_TX_TYPES` ↔ 两侧模块目录逐字一致、逐型语义齐备、
+**全后端不得再有字面量比较**（AST 判定）、前端 `forms/tx-form.js` 与
+`views/tx.js` 必须覆盖全部用户可建类型。
 
 ### 账户口径的四个唯一出口
 

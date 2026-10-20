@@ -23,6 +23,7 @@ from ....services.plans import (
     rebuild_journal,
     system_tag_ids,
 )
+from ....domain.tx_types import EXPENSE, INCOME, TRANSFER
 
 
 def execute_recurring_period(repos: Repositories, plan_id: str) -> dict:
@@ -59,17 +60,17 @@ def execute_recurring_period(repos: Repositories, plan_id: str) -> dict:
         "period_index": plan.executed_count + 1,
     }
 
-    if plan.tx_type == "expense":
+    if plan.tx_type == EXPENSE:
         tx_data["type"] = "expense"
         tx_data["account_id"] = plan.account_id
         tx_data["to_account_id"] = None
         tx_data["party_id"] = plan.party_id
-    elif plan.tx_type == "income":
+    elif plan.tx_type == INCOME:
         tx_data["type"] = "income"
         tx_data["account_id"] = plan.account_id
         tx_data["to_account_id"] = None
         tx_data["party_id"] = plan.party_id
-    elif plan.tx_type == "transfer":
+    elif plan.tx_type == TRANSFER:
         tx_data["type"] = "transfer"
         tx_data["account_id"] = plan.account_id
         tx_data["to_account_id"] = plan.to_account_id

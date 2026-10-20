@@ -21,6 +21,7 @@ from ..domain.catalog import (
 )
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
 from ..repositories.repos import Repositories
+from ..domain.tx_types import BUY, SELL
 
 
 def _security_kinds(repos: Repositories) -> frozenset[str]:
@@ -301,9 +302,9 @@ def backfill_trade_instruments(repos: Repositories) -> int:
     info = {a.id: a for a in repos.accounts.list()}
     touched = 0
     for tx in repos.transactions.list(include_deleted=True):
-        if tx.type not in {"buy", "sell"} or (tx.instrument or ""):
+        if tx.type not in {BUY, SELL} or (tx.instrument or ""):
             continue
-        sec = info.get(tx.to_account_id if tx.type == "buy" else tx.account_id)
+        sec = info.get(tx.to_account_id if tx.type == BUY else tx.account_id)
         code = (sec.currency if sec else "") or ""
         if not code:
             continue

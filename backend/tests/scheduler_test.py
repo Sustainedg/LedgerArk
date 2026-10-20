@@ -114,6 +114,29 @@ from app.main import app                   # noqa: E402
 from app.repositories.base import RepositoryError  # noqa: E402
 from app.repositories.repos import Repositories    # noqa: E402
 
+# ------------------------------------------------------------------
+# pytest 是**可选**的（它不在 requirements.txt 里，本脚本的正门是直接
+# `python tests/scheduler_test.py`）——所以下面这个 fixture 必须**装不装都能跑**。
+#
+# 为什么需要它：本文件的 8 个 `test_*(c: TestClient)` 用例原先只由 `main()`
+# 建一个 client 逐个直调；`pytest tests` 收集到它们时会把 `c` 当成 fixture 名，
+# 报 `fixture 'c' not found` —— 整目录跑一次就有 8 个 ERROR（2026-10-20 实测）。
+# 补上它之后两种跑法都成立，与 audit / multi_ledger 那几份「deftest_* 另有 main()」
+# 的写法对齐。
+# ------------------------------------------------------------------
+try:
+    import pytest  # noqa: E402
+except ImportError:  # pragma: no cover —— 没装 pytest 时本脚本照常直接跑
+    pytest = None
+
+if pytest is not None:
+
+    @pytest.fixture
+    def c():
+        """给 pytest 用的临时客户端（函数级：每个用例一份 lifespan）。"""
+        with TestClient(app) as client:
+            yield client
+
 PASS, FAIL = [], []
 TODAY = dt.date.today()
 

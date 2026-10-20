@@ -7,7 +7,7 @@
   ① 登录令牌 / 用户快照（`js/core/auth.js`、`index.html` `<head>` 的启动态内联脚本：
      它要在**任何模块加载之前**判断是否已登录，才能不闪错页）；
   ② 登录页明暗主题（`js/core/auth-view.js` 的 `ledger_auth_theme`）；
-  ③ 衣柜陈列框格子顺序（`js/core/wardrobe.js` —— **服务端 `settings.wardrobe_outfit_order` 才是权威值**，本地只是同步快照）；
+  ③ 衣柜陈列框格子顺序（`js/core/wardrobe.js` —— **服务端账本级 `ledger_settings.module_settings` 的 `wardrobe_outfit_order` 才是权威值**，本地只是同步快照）；
   ④ （历史注：AI 悬浮头像已随 2026-10-20 去 AI 化删除）（`js/views/reports/global-chat.js`）。
   真正的数据出入口只有 `js/core/api.js`（后端数据库是唯一持久化）
 - 不做字段映射（后端字段名与前端一致，camelCase）

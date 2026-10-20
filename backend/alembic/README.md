@@ -80,12 +80,12 @@ Alembic 会自动把这些操作翻译成「建新表 → 拷数据 → 换名�
 * **baseline 固定叫 `0001`**（`alembic/versions/0001_baseline.py`）。
   它是人工基线、不是「某次模型差异的产物」，用可读的编号比哈希哈希更清楚。
   🚨 一旦有别的迁移引用了它，就**不能再改**（改了等于改历史）。
-* 后续迁移沿用**四位顺序号**（`0002` / `0003` … 现在到 `0030_reports_rename.py`），
+* 后续迁移沿用**四位顺序号**（`0002` / `0003` … 现在到 `0032_drop_settings_accounting_standard.py`），
   文件名形如 `<rev>_<slug>.py`（`alembic.ini` 里用的是默认 `file_template`）。
   ⚠️ **不是** Alembic 默认的 12 位十六进制 id —— 本项目从 baseline 起一直手写顺序号，
   新增迁移请接着最后一个号往下排，别让两种风格混在 `versions/` 里。
 * **当前共 30 个迁移**（2026-10-20 实测：`ls backend/alembic/versions/*.py | wc -l` = 30，
-  最新一个就是 `0030_reports_rename.py`）。
+  最新一个就是 `0032_drop_settings_accounting_standard.py`）。
 
 ### 迁移清单
 
@@ -110,13 +110,15 @@ Alembic 会自动把这些操作翻译成「建新表 → 拷数据 → 换名�
 | 迁移 | 主题 |
 | --- | --- |
 | `0023_accounting_standard.py` | `settings` 加 `accounting_standard`（会计准则：general / small_business / non_profit） |
-| `0024_ledger_accounting_standard.py` | `ledgers` 加 `accounting_standard`（创建时选定、不可变更）；同时移除上一轮加在 `settings` 上的同名列 |
+| `0024_ledger_accounting_standard.py` | `ledgers` 加 `accounting_standard`（创建时选定、不可变更）。🚨 **本文件 docstring 声称「同时移除上一轮加在 `settings` 上的同名列」，但 `upgrade()` 里没有这一步** —— 那条声明挂了 28 天，`settings.accounting_standard` 一直存在到 **0032** 才真正删掉。这是「文档声明了、代码没做」的典型：迁移的 docstring 也要当断言看 |
 | `0025_module_overrides.py` | `settings` 加 `module_overrides`（JSON，per-ledger 模块开关的**第一版**，存错了表，见 0028） |
 | `0026_user_module_permissions.py` | `users` 加 `module_permissions`（JSON，管理员对每个用户的功能模块授权） |
 | `0027_voucher_lines.py` | 新增 `voucher_lines` 表（企业账本借贷记账凭证的 N 借 M 贷行） |
 | `0028_ledger_module_overrides.py` | 新增 `ledger_settings` 表，把 per-ledger 模块开关从用户级 `settings` 搬过来（修跨账本串台），再 DROP 旧列 |
 | `0029_transaction_transfer_type.py` | `transactions` 加 `transfer_type`（internal / loan / repay / advance / reimburse / collect / prepay，NOT NULL 默认 `internal`） |
 | `0030_reports_rename.py` | 报表中心化：`ai_panel` → `reports` 改名 + 去 AI 化，`settings` 上 AI 时代的 13 列收敛到 2 列（`reports_name` / `reports_panels`） |
+| `0031_ledger_module_settings.py` | **模块设置搬到账本级**：`ledger_settings` 加 `module_settings`（JSON，20 个键），把 20 列从**用户级** `settings` 回填进**每个用户拥有的每一本账本**后 DROP。与 0028 同源 —— 一个用户的多本账共享同一份模块配置必然串台（「在 A 账本设的投资范围跑到 B 账本去」，且不报错） |
+| `0032_drop_settings_accounting_standard.py` | **清理 `settings` 的两个残留列**：`accounting_standard`（准则镜像，`upgrade()` 把**非缺省**值回填给还是 `general` 的账本）与 `ledger_id`（`a3e21b5` 批量加列的残留，从未被读写）。删 `ledger_id` 让 `routers/ledgers.py` 的 `LEDGER_CASCADE_SKIP` 豁免名单得以清空 —— 不再是「记得维护名单」，而是名单不需要存在 |
 
 > 📌 `0028` / `0029` 这两条**老库升级路径**有专项测试：`backend/tests/migration_0028_test.py`
 > 与 `migration_0029_test.py`（smoke / multi_ledger / enterprise 全是**全新库**，

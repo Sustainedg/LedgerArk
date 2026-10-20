@@ -84,24 +84,24 @@ def _require_role(session: Session, ledger_id: str, user_id: str, min_role: str)
 
 #: 有 ``ledger_id`` 列、但**不是账本数据**的表 —— 删账本时**不能**连带清掉。
 #:
-#: 目前只有 ``settings``：它是**用户级单行表**（`SettingRepository.ledger_scoped = False`），
-#: 主题 / 壁纸 / 菜单顺序 / 投资分组 / AI 凭据都是「这个人的界面偏好」，
-#: 与账本无关。它之所以会出现在下面的推导结果里，只是因为 a3e21b5 批量加列时
-#: `settings` 也跟着拿到了一个 `ledger_id` 列 + 外键，**而这个列从未被使用**。
+#: 2026-10-21（0032 迁移）起这份名单**空了**，而且是**结构性地**空了：
+#: 唯一在册的 ``settings`` 之所以会出现在下面的推导结果里，只因为 `a3e21b5`
+#: 批量加列时它跟着拿到了一个 ``ledger_id`` 列 + 外键，而那个列**从未被读写**
+#: （本表 ``ledger_scoped = False``）。0032 迁移把它 DROP 掉了
+#: ⇒ 「用户级表单行被误当账本数据、删账本时连主题一起删掉」这件事
+#: **不再可能存在**，这份手写豁免也就不必再维护 ——
+#: 让名单不需要存在，比记得维护名单可靠。
 #:
-#: 不排除的后果很隐蔽：删掉任意一个账本（哪怕是个空账本），用户的主题 / 壁纸 /
-#: AI 凭据 / 菜单顺序会一起消失 —— 接口返回 200、页面上没有任何提示，
-#: 用户只会觉得「换个账本一切都被重置了」。
-#:
-#: ⚠️ 这份名单必须与仓储层的 ``ledger_scoped = False`` 保持一致（同一件事的两个出口）。
-LEDGER_CASCADE_SKIP = frozenset({"settings"})
+#: ⚠️ 若将来又给某张用户级表加了 ``ledger_id``，**先问它该不该加**；
+#: 真需要豁免时再加回这里，并在 ``Setting`` 的类注释里记下原因。
+LEDGER_CASCADE_SKIP = frozenset()
 
 
 def _ledger_scoped_tables() -> tuple:
     """所有带 ``ledger_id`` 外键指向 ``ledgers.id`` 的表，按先子后父排序。
 
-    用户级表（`LEDGER_CASCADE_SKIP`）不在其中 —— 它们的 `ledger_id` 列是历史残留，
-    不代表「这是账本数据」。
+    用户级表（`LEDGER_CASCADE_SKIP`，当前为空）不在其中 —— 用户级表**不该有**
+    ``ledger_id`` 列；历史上 ``settings`` 有一份残留列，0032 迁移已删除。
     """
     tables = [
         t for t in Base.metadata.sorted_tables

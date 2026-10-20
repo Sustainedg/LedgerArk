@@ -14,6 +14,7 @@ import {
     TX_FILTER,
     TX_SEL,
     setTXPAGE,
+    txTypeOptions,
   } from '../core/store.js';
 import { catOptHTML, optAccounts, optParties } from '../ui/form-controls.js';
 import { selBarHTML, syncSelUi } from '../ui/selection.js';
@@ -116,12 +117,7 @@ export function renderTx(view) {
         <label>类型</label>
         <select class="select" id="flt-type">
           <option value="">全部</option>
-          <option value="expense">支出</option>
-          <option value="income">收入</option>
-          <option value="transfer">转账</option>
-          <option value="exchange">兑币</option>
-          <option value="buy">买入</option>
-          <option value="sell">卖出</option>
+          ${txTypeOptions().map(t => `<option value="${escapeHtml(t.v)}">${escapeHtml(t.lbl)}</option>`).join('')}
         </select>
       </div>
       <div class="field compact">
