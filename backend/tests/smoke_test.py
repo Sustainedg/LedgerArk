@@ -3532,6 +3532,43 @@ check("未知 widgetType ⇒ 200 + ok=false + errors[]（不是 500）",
       _st == 200 and isinstance(_unk_w, dict) and _unk_w.get("ok") is False,
       f"http={_st} {str(_unk_w)[:100]}")
 
+# ---------------- 双布局（2026-10-20）：mobile 分盘，桌面坐标不被手机写碰 ----------------
+# 为什么钉死：移动端优化最容易出的事故是「手机上拖一下，桌面布局没了」。
+# 曾经的形态就是 GridStack 响应式降列触发 change 事件 ⇒ 单列坐标存回 layout。
+# 这里把「PUT mobile=true 只写 mobileLayout、layout 原样」做成恒等式锁住。
+_st, _panels0 = call("GET", "/api/ai_panel", expect=200)
+_p0 = (_panels0 or {}).get("panels") or [{}]
+check("面板数据带 mobileLayout 字段（老面板读取时自动派生）",
+      isinstance(_p0[0].get("mobileLayout"), list), str(_p0[0].keys())[:200])
+_desk0 = _p0[0].get("layout") or []
+_mobi0 = _p0[0].get("mobileLayout") or []
+
+_MOBILE_POS = [{"id": "w_probe", "x": 0, "y": 0, "w": 1, "h": 4, "widgetType": "kpi_card",
+                "title": "手机探针", "metric": "net_worth"}]
+call("PUT", f"/api/ai_panel/panels/{_p0[0]['id']}/layout",
+     {"layout": _MOBILE_POS, "widgets": [{"id": "w_probe", "widgetType": "kpi_card",
+                                          "title": "手机探针", "metric": "net_worth"}],
+      "mobile": True}, expect=200)
+_st, _panels1 = call("GET", "/api/ai_panel", expect=200)
+_p1 = ((_panels1 or {}).get("panels") or [{}])[0]
+check("手机保存(mobile=true)写入 mobileLayout（探针坐标出现在手机布局里）",
+      _p1.get("mobileLayout") == _MOBILE_POS, str(_p1.get("mobileLayout")))
+check("手机保存不碰桌面布局（layout 逐字节原样）",
+      _p1.get("layout") == _desk0,
+      f"桌面布局变了：{_desk0[:2]} → {(_p1.get('layout') or [])[:2]}")
+if _mobi0 and _desk0:
+    _want_ids = [n["id"] for n in sorted(_desk0, key=lambda n: ((n.get("y") or 0), (n.get("x") or 0)))]
+    check("派生规则：初始 mobileLayout 是桌面组件的单列重排（按 y→x 排序）",
+          [n.get("id") for n in _mobi0] == _want_ids,
+          f"派生={[n.get('id') for n in _mobi0]} / 期望={_want_ids}")
+# 分盘清空：DELETE 带 {mobile:true} 只清手机布局
+call("DELETE", f"/api/ai_panel/panels/{_p1['id']}/layout", {"mobile": True}, expect=200)
+_st, _panels2 = call("GET", "/api/ai_panel", expect=200)
+_p2 = ((_panels2 or {}).get("panels") or [{}])[0]
+check("手机清空(mobile=true)只清 mobileLayout，桌面布局仍在",
+      _p2.get("mobileLayout") == [] and _p2.get("layout") == _desk0,
+      f"mobile={_p2.get('mobileLayout')} desktop_unchanged={_p2.get('layout') == _desk0}")
+
 
 # ==================================================================
 section("19b. 电子衣柜（相册模型：槽位 / 类型 / 季节 / 搭配，与账本完全脱钩）")

@@ -49,6 +49,9 @@ class WidgetDataRequest(BaseModel):
 class LayoutSaveRequest(BaseModel):
     layout: list[dict] = Field(default_factory=list)
     widgets: list[dict] = Field(default_factory=list)
+    #: 2026-10-20 移动端双布局：为空表示「这次保存的是桌面布局」（老客户端 /
+    #: 老调用方一律走这条默认路径，不传 mobile 字段不受影响）。
+    mobile: bool = Field(default=False, description="True ⇒ 写 mobileLayout 而不是 layout")
 
 
 class CreatePanelRequest(BaseModel):
@@ -59,6 +62,11 @@ class CreatePanelRequest(BaseModel):
 class UpdatePanelRequest(BaseModel):
     name: str | None = None
     icon: str | None = None
+
+
+class ClearLayoutRequest(BaseModel):
+    """清空布局的请求体（DELETE 也带 body：mobile=True 只清手机布局）。"""
+    mobile: bool = Field(default=False)
 
 
 class GlobalTimeRangeRequest(BaseModel):
@@ -83,6 +91,9 @@ def _get_panels(s: Setting) -> list[dict]:
         "widgets": s.ai_panel_widgets or [],
         "widgetPool": s.ai_panel_widget_pool or [],
         "globalTimeRange": s.ai_panel_global_time_range or "6m",
+        # 手机布局：老面板没有 ⇒ 派生一份（桌面组件按原顺序单列排），
+        # 前端首次在手机上打开就能直接用，也保证「桌面坐标不被手机读写碰」。
+        "mobileLayout": _derive_mobile_layout(s.ai_panel_layout or []),
     }
     return [panel]
 
@@ -96,6 +107,24 @@ def _find_panel(panels: list[dict], panel_id: str) -> dict | None:
         if p.get("id") == panel_id:
             return p
     return None
+
+
+def _derive_mobile_layout(desktop_layout: list[dict]) -> list[dict]:
+    """从桌面布局派生一份手机布局：按 y 再按 x 排序，全部压成单列（w=1）。
+
+    只在「面板还没有 mobileLayout」时用一次（迁移 / 新建面板的兜底）。
+    排序后逐个给 ``y = index``：桌面上的行序就是手机上的纵向阅读序，
+    这是「没有手机布局」时最不坏的默认 —— 用户之后可随时改。
+    保留原 x（GridStack 单列模式下会被忽略，但存进库里信息不丢）。
+    """
+    ordered = sorted(desktop_layout, key=lambda n: (n.get("y") or 0, n.get("x") or 0))
+    out: list[dict] = []
+    for idx, node in enumerate(ordered):
+        item = dict(node)
+        item["w"] = 1
+        item["y"] = idx
+        out.append(item)
+    return out
 
 
 def _ensure_widget_ids(panels: list[dict]) -> bool:
@@ -469,6 +498,12 @@ def get_panels(repos: Repositories = Depends(get_repos)) -> dict:
     # ⚠️ 两个条件必须都判到：写成 `if not s.ai_panel_panels or _ensure_widget_ids(panels)`
     # 会因为短路，在「首次迁移」那一次跳过补 id。
     patched = _ensure_widget_ids(panels)
+    # 2026-10-20 双布局：老面板没有 mobileLayout 的，顺手派生一份（幂等 ——
+    # 有了就跳过）。不落库也没关系：前端拿到当次渲染就用，下次进来再派生。
+    for p in panels:
+        if "mobileLayout" not in p:
+            p["mobileLayout"] = _derive_mobile_layout(p.get("layout") or [])
+            patched = True
     if not s.ai_panel_panels or patched:
         _save_panels(repos, s, panels)
 
@@ -489,6 +524,7 @@ def create_panel(req: CreatePanelRequest, repos: Repositories = Depends(get_repo
         "name": req.name,
         "icon": req.icon,
         "layout": [],
+        "mobileLayout": [],
         "widgets": [],
         "widgetPool": [],
         "globalTimeRange": "6m",
@@ -534,28 +570,42 @@ def delete_panel(panel_id: str, repos: Repositories = Depends(get_repos)) -> dic
 # ------------------------------------------------------------------
 @router.put("/panels/{panel_id}/layout", summary="保存面板布局")
 def save_panel_layout(panel_id: str, req: LayoutSaveRequest, repos: Repositories = Depends(get_repos)) -> dict:
+    """保存布局。``mobile=True`` 时写 ``mobileLayout``，桌面布局原样保留 ——
+    这就是「移动端与桌面端互不影响」在持久层的那一半：手机上的任何拖拽 /
+    缩放 / 增删都不碰桌面坐标，反之亦然。"""
     s = repos.settings.get_singleton()
     panels = _get_panels(s)
     panel = _find_panel(panels, panel_id)
     if not panel:
         raise HTTPException(status_code=404, detail="面板不存在")
 
-    panel["layout"] = req.layout
-    panel["widgets"] = req.widgets
+    if req.mobile:
+        panel["mobileLayout"] = req.layout
+        # widgets 是「组件清单」（类型 / 标题 / 数据源），两套布局共享同一份 ——
+        # 只在桌面保存时更新，免得手机上一次保存把桌面刚改的标题冲回去。
+        if req.widgets:
+            panel["widgets"] = req.widgets
+    else:
+        panel["layout"] = req.layout
+        panel["widgets"] = req.widgets
     _save_panels(repos, s, panels)
     return {"ok": True}
 
 
 @router.delete("/panels/{panel_id}/layout", summary="清空面板")
-def clear_panel_layout(panel_id: str, repos: Repositories = Depends(get_repos)) -> dict:
+def clear_panel_layout(panel_id: str, req_body: ClearLayoutRequest | None = None, repos: Repositories = Depends(get_repos)) -> dict:
+    """清空布局。同样按 ``mobile`` 分盘：清手机布局不动桌面，反之亦然。"""
     s = repos.settings.get_singleton()
     panels = _get_panels(s)
     panel = _find_panel(panels, panel_id)
     if not panel:
         raise HTTPException(status_code=404, detail="面板不存在")
 
-    panel["layout"] = []
-    panel["widgets"] = []
+    if req_body and req_body.mobile:
+        panel["mobileLayout"] = []
+    else:
+        panel["layout"] = []
+        panel["widgets"] = []
     _save_panels(repos, s, panels)
     return {"ok": True}
 

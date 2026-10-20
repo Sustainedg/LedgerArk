@@ -9,9 +9,9 @@ import { $ } from '../../core/dom.js';
 import { API } from '../../core/api.js';
 import { handleError } from '../../core/notify.js';
 import {
-  initGrid, renderWidgets, clearGrid,
+  initGrid, renderWidgets, clearGrid, rebuildGrid,
   setEditMode, isEditMode, getGlobalTimeRange, setGlobalTimeRange,
-  refreshAllWidgets, addWidget,
+  refreshAllWidgets, addWidget, setPanelMode, isMobileMode,
   TIME_RANGES, TIME_RANGE_LABELS,
 } from './grid.js';
 import { setPanelState } from './global-chat.js';
@@ -67,9 +67,14 @@ export async function renderAiPanel(view, panelId) {
         <button class="btn" data-act="add-widget">添加组件</button>
         <button class="btn" data-act="panel-settings" id="ai-panel-settings-btn">面板设置</button>
         <button class="btn" data-act="toggle-edit" id="ai-panel-edit-btn">编辑模式</button>
+        <!-- 手机预览：只在桌面视口显示（真手机上没意义，CSS 控制）。
+             点开 = 以手机宽度渲染 mobileLayout 并可编辑，保存只写手机布局。 -->
+        <button class="btn ai-preview-toggle" data-act="toggle-mobile-preview" id="ai-preview-btn" title="以手机尺寸预览并编辑移动端布局">手机预览</button>
         <button class="btn" data-act="clear-panel">清空面板</button>
       </div>
     </div>
+    <!-- 预览态提示：普通 display:none，开预览后由 .view.mobile-preview-on 显示 -->
+    <div class="ai-preview-hint">正在编辑 <b>手机端布局</b>（单列）—— 此处拖拽缩放只影响手机，桌面布局不变。</div>
     <div id="ai-panel-grid" class="ai-panel-grid"></div>
   `;
 
@@ -93,7 +98,8 @@ export async function renderAiPanel(view, panelId) {
   setCurrentPanelId(currentPanelId);
   setGlobalTimeRange(currentPanel.globalTimeRange || '6m');
 
-  initGrid(currentPanel.layout, currentPanel.widgets, currentPanel.globalTimeRange, currentPanelId);
+  initGrid(currentPanel.layout, currentPanel.widgets, currentPanel.globalTimeRange, currentPanelId,
+    currentPanel.mobileLayout);
   renderWidgets(currentPanel.widgets);
 
   setPanelState({
@@ -272,21 +278,57 @@ function bindToolbarEvents(view) {
   const clearBtn = view.querySelector('[data-act="clear-panel"]');
   if (clearBtn) {
     clearBtn.addEventListener('click', async () => {
-      if (!confirm('确定清空面板上所有组件？')) return;
+      const mobile = isMobileMode();
+      if (!confirm(mobile ? '确定清空手机端布局？桌面布局不受影响。' : '确定清空面板上所有组件？')) return;
       try {
-        await API.aiPanelClearLayout(currentPanelId);
-        currentPanel = { ...currentPanel, layout: [], widgets: [] };
+        await API.aiPanelClearLayout(currentPanelId, mobile ? { mobile: true } : undefined);
+        currentPanel = {
+          ...currentPanel,
+          ...(mobile ? { mobileLayout: [] } : { layout: [], widgets: [] }),
+        };
         clearGrid();
         setPanelState({
-          layout: [],
-          widgets: [],
+          layout: mobile ? currentPanel.layout : [],
+          widgets: mobile ? currentPanel.widgets : [],
           widgetPool: currentPanel.widgetPool,
           name: currentPanel.name,
           panelId: currentPanelId,
         });
+        /* 清空手机布局 ≠ 手机上没东西看：立刻从桌面布局派生一份新的单列默认 */
+        if (mobile) rebuildGrid();
       } catch (err) {
         handleError(err);
       }
     });
+  }
+
+  /* ---- 手机预览（桌面端调手机布局的唯一入口） ----
+   * 切的是同一份面板数据的另一套坐标：开 = 渲染 mobileLayout、保存写手机字段；
+   * 关 = 回到桌面 12 列。视口本身没变 —— 「桌面端可以对移动端布局进行调整」
+   * 说的就是这个：预览框只是容器宽度，data-mode 才是读写分流的开关。 */
+  const previewBtn = view.querySelector('[data-act="toggle-mobile-preview"]');
+  if (previewBtn) {
+    previewBtn.addEventListener('click', () => {
+      const toMobile = !isMobileMode();
+      setPanelMode(toMobile ? 'mobile' : 'desktop');
+      const gridEl = $('#ai-panel-grid');
+      if (gridEl) gridEl.classList.toggle('mobile-preview', toMobile);
+      view.classList.toggle('mobile-preview-on', toMobile);
+      previewBtn.textContent = toMobile ? '退出预览' : '手机预览';
+      previewBtn.classList.toggle('active', toMobile);
+    });
+  }
+
+  /* 视口跨过 680px 边界时同步模式（桌面拉窄到手机、手机横屏转桌面）。
+   * 预览模式是显式开关，视口事件不该替用户把它关掉 —— 只在「当前模式与
+   * 视口一致」的自然态下跟随；预览开着时不动作，退出预览后自然对齐。 */
+  const mq = window.matchMedia('(max-width: 680px)');
+  const onViewportChange = (e) => {
+    if (view.classList.contains('mobile-preview-on')) return;
+    const want = e.matches ? 'mobile' : 'desktop';
+    if (want !== isMobileMode()) setPanelMode(want);
+  };
+  if (mq.addEventListener) {
+    mq.addEventListener('change', onViewportChange);
   }
 }

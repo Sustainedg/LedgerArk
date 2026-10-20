@@ -1310,6 +1310,88 @@ async def run(args) -> None:
                   ann["empty"] or ann["valueCell"] == vend,
                   f"{ann['valueCell']} vs {vend}")
 
+            # ------------------------------------------------------------------
+            # 3e. 分析报表 · 双布局（2026-10-20 移动端优化）
+            # 钉三件事：
+            #   ① 桌面访问面板：预览按钮在、「手机预览」点击后网格进预览容器
+            #      （读 mobileLayout、写 mobile —— 桌面布局不动）；
+            #   ② 退出预览回到 12 列（layout 恢复原样，一套数据没被污染）；
+            #   ③ 手机视口（CDP Emulation 375px）下：预览按钮藏起、网格单列渲染。
+            # 这里不真拖拽（GridStack 依赖真实指针事件序列，合成不可靠），
+            # 交互链路的另一半由 backend/tests/smoke_test.py §19 的分盘恒等式锁。
+            # ------------------------------------------------------------------
+            section("3e. 分析报表 · 双布局（手机预览 / 视口切换）")
+            await visit(cdp, base, "#/ai_panel_default", "分析报表")
+            pv = json.loads(await cdp.eval("""JSON.stringify({
+              hasPreviewBtn: !!document.querySelector('[data-act="toggle-mobile-preview"]'),
+              hasGrid: !!document.querySelector('#ai-panel-grid'),
+            })"""))
+            check("桌面视口：面板工具栏带「手机预览」按钮", pv.get("hasPreviewBtn"), str(pv))
+            check("桌面视口：网格已挂载（面板渲染正常）", pv.get("hasGrid"), str(pv))
+
+            # 先抓一份桌面布局基线（退出预览后要比对它没变）
+            desk_before = json.loads(await cdp.eval("""JSON.stringify(
+              [...document.querySelectorAll('#ai-panel-grid .grid-stack-item')]
+                .map(el => ({w: el.gridstackNode?.w, h: el.gridstackNode?.h}))
+                .sort((a,b) => (a.w||0)-(b.w||0) || (a.h||0)-(b.h||0)))"""))
+
+            await cdp.eval(
+                "document.querySelector('[data-act=\"toggle-mobile-preview\"]').click(); 1")
+            await asyncio.sleep(1.0)
+            mob = json.loads(await cdp.eval("""JSON.stringify({
+              previewOn: !!document.querySelector('#ai-panel-grid.mobile-preview'),
+              hint: (document.querySelector('.ai-preview-hint') || {}).textContent || '',
+              cols: (document.querySelector('#ai-panel-grid') || {}).gridstack
+                    ? document.querySelector('#ai-panel-grid').gridstack.getColumn() : 0,
+              btnText: (document.querySelector('[data-act="toggle-mobile-preview"]') || {}).textContent || '',
+            })"""))
+            check("点「手机预览」：网格容器进入预览态（.mobile-preview 挂上）",
+                  mob.get("previewOn"), str(mob))
+            check("预览态是单列网格（GridStack column=1，读的是 mobileLayout）",
+                  mob.get("cols") == 1, str(mob))
+            check("预览态出现提示文案（告知只影响手机布局）",
+                  "手机" in (mob.get("hint") or ""), str(mob))
+            check("按钮翻成「退出预览」", "退出" in (mob.get("btnText") or ""), str(mob))
+
+            # 退出预览：回到桌面 12 列，布局与进入前逐项一致
+            await cdp.eval(
+                "document.querySelector('[data-act=\"toggle-mobile-preview\"]').click(); 1")
+            await asyncio.sleep(1.0)
+            back = json.loads(await cdp.eval("""JSON.stringify({
+              previewOn: !!document.querySelector('#ai-panel-grid.mobile-preview'),
+              cols: (document.querySelector('#ai-panel-grid') || {}).gridstack
+                    ? document.querySelector('#ai-panel-grid').gridstack.getColumn() : 0,
+              layout: [...document.querySelectorAll('#ai-panel-grid .grid-stack-item')]
+                .map(el => ({w: el.gridstackNode?.w, h: el.gridstackNode?.h}))
+                .sort((a,b) => (a.w||0)-(b.w||0) || (a.h||0)-(b.h||0)),
+            })"""))
+            check("退出预览：容器脱离预览态、回到 12 列",
+                  not back.get("previewOn") and back.get("cols") == 12,
+                  str({k: back.get(k) for k in ("previewOn", "cols")}))
+            check("退出预览：桌面布局与进入前逐项一致（一套数据没被手机模式污染）",
+                  back.get("layout") == desk_before,
+                  f"{desk_before[:3]}… vs {str(back.get('layout'))[:60]}…")
+
+            # 手机视口：Emulation 375px 后重进面板 —— 真机形态
+            await cdp.cmd("Emulation.setDeviceMetricsOverride",
+                          {"width": 375, "height": 812, "deviceScaleFactor": 2, "mobile": True})
+            await visit(cdp, base, "#/ai_panel_default", "分析报表")
+            await asyncio.sleep(0.8)
+            mview = json.loads(await cdp.eval("""JSON.stringify({
+              previewBtnHidden: !document.querySelector('[data-act="toggle-mobile-preview"]')
+                || getComputedStyle(document.querySelector('[data-act="toggle-mobile-preview"]')).display === 'none',
+              cols: (document.querySelector('#ai-panel-grid') || {}).gridstack
+                    ? document.querySelector('#ai-panel-grid').gridstack.getColumn() : 0,
+              overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+            })"""))
+            check("手机视口（375px）：网格自动单列（matchMedia 走 mobile 模式）",
+                  mview.get("cols") == 1, str(mview))
+            check("手机视口：预览按钮已隐藏（真机上没有意义）",
+                  mview.get("previewBtnHidden"), str(mview))
+            check("手机视口：页面无横向溢出", mview.get("overflow"), str(mview))
+            # 还原视口，免得给后面的用例留下非默认的模拟环境
+            await cdp.cmd("Emulation.clearDeviceMetricsOverride", {})
+
             section("4. 深链（刷新可复现）")
             deep = [
                 (f"#/tx?type=expense&page=1", "流水"),

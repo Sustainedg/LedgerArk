@@ -15,11 +15,43 @@ import { renderWidgetContent, initWidgetChart, metricIcon } from './widgets/inde
 
 let grid = null;
 let layoutData = [];
+let mobileLayoutData = [];
+/* 桌面布局在手机模式期间由这个变量持有（layoutData 会被手机坐标占用） */
+let desktopLayoutBackup = [];
 let widgetData = [];
 let editMode = false;
 let globalTimeRange = '6m';
 let currentPanelId = null;
 const chartInstances = new Map();
+
+/* ---- 双布局模式（2026-10-20 移动端优化） --------------------------------
+ * panelMode 只有两个值：
+ *   'desktop' —— 12 列网格，读写 layout（桌面布局）
+ *   'mobile'  —— 1 列网格，读写 mobileLayout（手机布局）
+ * 手机上有两种进入方式：真机窄屏（matchMedia）自动进；桌面上开「手机预览」
+ * 手动进（编辑模式里那个按钮）。两套布局各存各的，互不覆盖 —— saveLayoutData
+ * 发请求时带 mobile 标志，后端按它决定写哪个字段。 */
+let panelMode = 'desktop';
+
+const MOBILE_QUERY = '(max-width: 680px)';
+
+export function isMobileMode() {
+  return panelMode === 'mobile';
+}
+
+function resolveMobileLayout(panel) {
+  /* 手机布局缺失时派生一份（与后端 _derive_mobile_layout 同一套规则：
+   * 桌面组件按 y→x 排序压成单列）。两端各写一份是因为前端可能在后端
+   * 落库失败时也要能渲染，而迁移只发生在后端读面板那一次。 */
+  if (Array.isArray(panel?.mobileLayout) && panel.mobileLayout.length) {
+    return panel.mobileLayout;
+  }
+  const desktop = panel?.layout || [];
+  return desktop
+    .slice()
+    .sort((a, b) => ((a.y || 0) - (b.y || 0)) || ((a.x || 0) - (b.x || 0)))
+    .map((node, idx) => ({ ...node, w: 1, y: idx }));
+}
 
 export const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
 export const TIME_RANGES = ['30d', '90d', '6m', '1y', 'all'];
@@ -52,8 +84,10 @@ const WIDGET_SETTINGS_SCHEMA = {
   text_summary: [],
 };
 
-export function initGrid(layout, widgets, timeRange, panelId) {
-  layoutData = layout || [];
+export function initGrid(layout, widgets, timeRange, panelId, mobileLayout) {
+  /* 参数 mobileLayout 与 widgets 一样是「面板数据的平行视图」：桌面 / 手机
+   * 两套坐标都在手上，模式切换（预览开关 / 视口变化）时不用重新拉接口。 */
+  mobileLayoutData = Array.isArray(mobileLayout) ? mobileLayout : [];
   widgetData = widgets || [];
   globalTimeRange = timeRange || '6m';
   currentPanelId = panelId || null;
@@ -66,12 +100,20 @@ export function initGrid(layout, widgets, timeRange, panelId) {
     return;
   }
 
+  /* 真机窄屏自动进手机模式；桌面预览则由 setPanelMode() 显式切。
+   * initGrid 每次渲染面板都会跑，这里以当前视口为准（预览开关在视图层管）。 */
+  panelMode = window.matchMedia(MOBILE_QUERY).matches ? 'mobile' : 'desktop';
+  desktopLayoutBackup = layout || [];
+  layoutData = panelMode === 'mobile' ? resolveMobileLayout({ layout, mobileLayout: mobileLayoutData }) : (layout || []);
+
   GridStack.renderCB = (el, w) => {
     if (el && w?.content) el.innerHTML = w.content;
   };
 
   grid = GridStack.init({
-    column: 12,
+    /* 手机模式 1 列：卡宽由列数决定，w>1 的桌面坐标被压回单列；
+     * 桌面维持 12 列原样。 */
+    column: panelMode === 'mobile' ? 1 : 12,
     cellHeight: 80,
     margin: 8,
     draggable: { handle: '.widget-header' },
@@ -107,6 +149,83 @@ export function setEditMode(enabled) {
         el.classList.remove('editable-title');
       }
     });
+  }
+}
+
+/* ---- 模式切换：桌面 ⇄ 手机（真机视口或预览开关触发） ----
+ * GridStack 的 column 数只能在 init 时定，运行期 grid.column(n) 会把新坐标
+ * 直接写进当前 nodes —— 那正是「切个列数把桌面布局毁了」的事故路径。
+ * 所以这里不复用实例，而是拆掉重建，且拆之前先把当前布局收进对应的
+ * layoutData / mobileLayoutData 槽位。 */
+export function setPanelMode(mode) {
+  if (mode !== 'desktop' && mode !== 'mobile') return;
+  if (mode === panelMode) return;
+
+  /* 拆网格前收走当前坐标（若还在编辑态，用户未保存的拖拽也一并收进对应槽） */
+  collectCurrentLayout();
+
+  panelMode = mode;
+
+  const container = $('#ai-panel-grid');
+  if (!container) return;
+
+  /* 图表实例挂在 canvas 上，重建 DOM 前必须 destroy，否则 Chart.js 泄漏 + resize 报错 */
+  chartInstances.forEach(chart => chart.destroy());
+  chartInstances.clear();
+
+  if (grid) {
+    grid.destroy(false);   // false：只拆实例，保留容器 DOM 由下面重建
+    grid = null;
+  }
+
+  layoutData = panelMode === 'mobile'
+    ? resolveMobileLayout({ layout: desktopLayoutBackup, mobileLayout: mobileLayoutData })
+    : (desktopLayoutBackup || []);
+
+  grid = GridStack.init({
+    column: panelMode === 'mobile' ? 1 : 12,
+    cellHeight: 80,
+    margin: 8,
+    draggable: { handle: '.widget-header' },
+    resizable: { handles: 'e,se,s,sw,w' },
+    animate: true,
+    staticGrid: true,
+  }, container);
+
+  for (const item of layoutData) {
+    addWidgetToGrid(item);
+  }
+
+  grid.on('change', () => saveLayout());
+  grid.on('dragstop', () => saveLayout());
+  grid.on('resizestop', () => saveLayout());
+
+  /* 编辑态跨模式保留（预览时通常正开着编辑模式） */
+  if (editMode) setEditMode(true);
+}
+
+/* 当前网格坐标收进「当前模式对应的那个槽」。桌面模式写 layoutData、
+ * 手机模式写 mobileLayoutData —— 之后无论怎么切，两份数据互不污染。 */
+function collectCurrentLayout() {
+  if (!grid) return;
+  const items = grid.save();
+  const collected = items.map(item => {
+    const existing = layoutData.find(l => l.id === item.id)
+      || mobileLayoutData.find(l => l.id === item.id);
+    return {
+      ...existing,
+      id: item.id,
+      x: item.x,
+      y: item.y,
+      w: item.w,
+      h: item.h,
+    };
+  });
+  if (panelMode === 'mobile') {
+    mobileLayoutData = collected;
+  } else {
+    desktopLayoutBackup = collected;
+    layoutData = collected;
   }
 }
 
@@ -235,7 +354,20 @@ function updateWidgetTitle(wid, newTitle) {
   if (dataIdx >= 0) {
     widgetData[dataIdx].title = newTitle;
   }
+  /* 标题是共享字段：另一套布局里同名组件也要改，否则切模式后旧标题复活 */
+  const other = (panelMode === 'mobile' ? desktopLayoutBackup : mobileLayoutData)
+    .find(l => l.id === wid);
+  if (other) other.title = newTitle;
   saveLayoutData();
+}
+
+/* 把 wid 的非坐标字段（title/settings/time_range/data…）同步进两套布局。
+ * 坐标（x/y/w/h）不动 —— 那是两套布局各自的地盘。 */
+function syncSharedFields(wid, patch) {
+  for (const arr of [layoutData, desktopLayoutBackup, mobileLayoutData]) {
+    const idx = arr.findIndex(l => l.id === wid);
+    if (idx >= 0) Object.assign(arr[idx], patch);
+  }
 }
 
 function openWidgetSettings(wid) {
@@ -324,11 +456,8 @@ function applyWidgetSettings(wid, settings) {
   if (dataIdx < 0) return;
 
   widgetData[dataIdx].settings = settings;
-
-  const layoutIdx = layoutData.findIndex(l => l.id === wid);
-  if (layoutIdx >= 0) {
-    layoutData[layoutIdx].settings = settings;
-  }
+  /* settings 两套布局共享：另一套里的同名组件同步改（坐标不动） */
+  syncSharedFields(wid, { settings });
 
   const gridItems = grid.getGridItems();
   for (const gridEl of gridItems) {
@@ -365,11 +494,9 @@ async function refreshWidgetData(wid, timeRange) {
     newWidget.time_range = timeRange;
     widgetData[idx] = newWidget;
 
-    const layoutIdx = layoutData.findIndex(l => l.id === wid);
-    if (layoutIdx >= 0) {
-      layoutData[layoutIdx].time_range = timeRange;
-      layoutData[layoutIdx].data = newWidget.data;
-    }
+    /* time_range / data 也是共享字段：两套布局同步（切模式后图表不至于
+     * 还是旧时间范围的缓存数据） */
+    syncSharedFields(wid, { time_range: timeRange, data: newWidget.data });
 
     const gridItems = grid.getGridItems();
     for (const gridEl of gridItems) {
@@ -394,7 +521,7 @@ export function addWidget(widget) {
     id,
     x: widget.layout?.x ?? 0,
     y: widget.layout?.y ?? 0,
-    w: widget.layout?.w ?? widget.w ?? 4,
+    w: widget.layout?.w ?? widget.w ?? (panelMode === 'mobile' ? 1 : 4),
     h: widget.layout?.h ?? widget.h ?? 2,
     widgetType: widget.widgetType,
     title: widget.title,
@@ -405,6 +532,14 @@ export function addWidget(widget) {
   };
 
   layoutData.push(item);
+  /* 新组件两套布局都要登记（id 配对 / 数据共享，坐标各自合适）：
+   * 手机那套压成单列追加；桌面那套（当前若是手机模式）按模板默认宽度登记，
+   * 用户切回桌面时它就在网格末尾等着，不用重新「添加」。 */
+  mobileLayoutData.push({ ...item, w: 1, y: mobileLayoutData.length });
+  if (panelMode === 'mobile') {
+    desktopLayoutBackup.push({ ...item, w: widget.layout?.w ?? widget.w ?? 4,
+      x: widget.layout?.x ?? undefined, y: widget.layout?.y ?? undefined });
+  }
   widgetData.push({ ...widget, id, time_range: item.time_range });
 
   if (grid) {
@@ -428,7 +563,11 @@ export function removeWidget(wid) {
     }
   }
 
+  /* 删除是全局语义：三处（当前布局 / 桌面备份 / 手机布局）都要清，
+   * 否则切个模式被删的组件又复活 */
   layoutData = layoutData.filter(l => l.id !== wid);
+  desktopLayoutBackup = desktopLayoutBackup.filter(l => l.id !== wid);
+  mobileLayoutData = mobileLayoutData.filter(l => l.id !== wid);
   widgetData = widgetData.filter(w => w.id !== wid);
   saveLayout();
 }
@@ -438,7 +577,25 @@ export function clearGrid() {
   chartInstances.clear();
   if (grid) grid.removeAll();
   layoutData = [];
+  mobileLayoutData = [];
   widgetData = [];
+}
+
+/* 按当前模式与内存数据原地重建网格（清空手机布局后派生新默认时用）。
+ * 与 setPanelMode 的区别：不切换模式，只把「当前模式应显示的布局」重新挂上。 */
+export function rebuildGrid() {
+  if (!grid) return;
+  chartInstances.forEach(chart => chart.destroy());
+  chartInstances.clear();
+  grid.removeAll();
+
+  layoutData = panelMode === 'mobile'
+    ? resolveMobileLayout({ layout: desktopLayoutBackup, mobileLayout: mobileLayoutData })
+    : (desktopLayoutBackup || []);
+
+  for (const item of layoutData) {
+    addWidgetToGrid(item);
+  }
 }
 
 export function renderWidgets(widgets) {
@@ -449,8 +606,9 @@ async function saveLayout() {
   if (!grid) return;
 
   const items = grid.save();
-  layoutData = items.map(item => {
-    const existing = layoutData.find(l => l.id === item.id);
+  const target = items.map(item => {
+    const existing = layoutData.find(l => l.id === item.id)
+      || mobileLayoutData.find(l => l.id === item.id);
     return {
       ...existing,
       id: item.id,
@@ -461,6 +619,19 @@ async function saveLayout() {
     };
   });
 
+  /* 🚨 mode 守卫 —— 双布局互不影响的最后一道闸：
+   * 手机模式下网格坐标写进 mobileLayoutData（发请求时 mobile: true），
+   * 桌面坐标原样躺在 desktopLayoutBackup 里一个字节都不动；反之亦然。
+   * GridStack 列数切换 / 碰撞重排都会触发 'change' —— 那正是当年
+   * 「响应式降列把桌面布局写坏」的事故形态，这里按当前模式分流后，
+   * 任何一端都不可能覆盖另一端。 */
+  if (panelMode === 'mobile') {
+    mobileLayoutData = target;
+  } else {
+    layoutData = target;
+    desktopLayoutBackup = target;
+  }
+
   await saveLayoutData();
 }
 
@@ -468,8 +639,9 @@ async function saveLayoutData() {
   if (!currentPanelId) return;
   try {
     await API.aiPanelSaveLayout(currentPanelId, {
-      layout: layoutData,
+      layout: panelMode === 'mobile' ? mobileLayoutData : layoutData,
       widgets: widgetData,
+      mobile: panelMode === 'mobile',
     });
   } catch (err) {
     handleError(err);

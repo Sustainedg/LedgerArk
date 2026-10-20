@@ -2827,6 +2827,118 @@ html.boot-auth #boot{
 .widget-config-add-btn {
   margin-top: 8px;
 }
+
+/* ============================================================
+ * 分析报表 · 移动端适配（≤680px）+ 手机预览容器
+ * ------------------------------------------------------------
+ * 2026-10-20 双布局改造的样式侧。两件事：
+ *   ① 真机窄屏：工具栏重排（时间范围横滚、按钮换行）、弹窗收窄贴边；
+ *   ② 桌面「手机预览」：网格容器收成手机宽度（390px 居中），但容器宽度
+ *      只影响观感 —— 读写分流靠 grid.js 的 panelMode，不靠这里的宽度。
+ * 所有规则都挂在 @media (max-width:680px) 或 .mobile-preview 类下，
+ * 桌面端（无预览态）一条都不会命中 —— 这就是「互不影响」的样式侧保证。
+ * ============================================================ */
+
+/* ---- 手机预览：容器宽度模拟手机，桌面端手动开的调试形态 ---- */
+#ai-panel-grid.mobile-preview {
+  /* 390px ≈ 主流手机逻辑像素；居中摆放 + 边框圈出来，一眼看出「这是手机那套」 */
+  max-width: 390px;
+  margin: 0 auto;
+  padding: 12px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+/* 预览态提示：默认藏起，开预览后由 .view.mobile-preview-on 显示（JS 挂类） */
+.view .ai-preview-hint { display: none; }
+.view.mobile-preview-on .ai-preview-hint {
+  display: block;
+  margin: -6px 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---- 触屏：无 hover，设置按钮常驻（同 .acc-tools / .grp-acts 思路） ---- */
+@media (hover:none) {
+  .ai-panel-grid:not(.edit-mode) .widget-settings-btn {
+    display: flex;   /* 覆盖桌面端的 display:none —— 否则触屏上永远点不到设置 */
+  }
+}
+
+/* ---- 真机窄屏（≤680px） ---- */
+@media (max-width:680px) {
+  /* 工具栏：整体改纵向堆叠，左侧时间范围组不再与右侧按钮抢一行 */
+  .ai-panel-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .ai-panel-toolbar-left {
+    width: 100%;
+    min-width: 0;
+  }
+  /* 时间范围按钮组：横向滚动而不是折行 —— 六个按钮折成两三行会把
+     「自定义」挤到看不见；横滚一行放不下时手势滑过去即可 */
+  .ai-panel-global-range {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+  .ai-panel-global-range::-webkit-scrollbar { display: none; }
+  .ai-range-btn {
+    flex: 0 0 auto;
+    padding: 5px 10px;
+  }
+  /* 自定义日期行：三个控件一行放不下，改两行（日期各一行里的 flex-wrap 兜底） */
+  .ai-panel-custom-range {
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+  .ai-panel-custom-range input[type="date"] {
+    flex: 1;
+    min-width: 0;
+  }
+  .ai-panel-toolbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ai-panel-toolbar-right .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  /* 真手机上「手机预览」按钮没有意义（已经是手机了），藏掉免得误解 */
+  .ai-preview-toggle { display: none; }
+
+  /* 网格：手机模式由 JS 切 1 列；这里只收外距，行高不变（cellHeight 由 JS 管） */
+  .ai-panel-grid { min-height: 300px; }
+
+  /* 弹窗一律贴边收窄：520px / 360px 固定宽在 375px 屏上直接溢出 */
+  .widget-picker-modal {
+    width: min(520px, calc(100vw - 28px));
+    max-height: 86vh;
+  }
+  .widget-settings-modal {
+    width: min(360px, calc(100vw - 28px));
+  }
+  .widget-picker-body { padding: 12px 14px; }
+  /* 模板网格从 140px 最小卡宽收到 110px：一屏能放两列而不是一列半 */
+  .widget-template-list { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+
+  /* 表格组件：字号收紧，横滚兜底（列多时总得能滑） */
+  .widget-table { font-size: 12px; }
+  .widget-table th, .widget-table td { padding: 6px 8px; }
+  .data-table-content { overflow-x: auto; }
+
+  /* 编辑模式下拖拽把手：触屏上把手太细会拖不动，适当放大命中区 */
+  .ai-panel-grid.edit-mode .widget-header { padding: 12px 12px 8px; }
+}
+
 /* ============================================================
  * 分析报表管理（设置页）
  * ============================================================ */

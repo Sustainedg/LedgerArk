@@ -77,7 +77,9 @@ export const API = (() => {
   const post = (path, body) => request('POST', path, body ?? {});
   const put = (path, body) => request('PUT', path, body ?? {});
   const patch = (path, body) => request('PATCH', path, body ?? {});
-  const del = (path) => request('DELETE', path);
+  /* body 可选（2026-10-20 双布局）：DELETE /panels/{id}/layout 带 {mobile:true}
+   * 分盘清空手机布局。绝大多数 DELETE 不传 body，行为与原先完全一致。 */
+  const del = (path, body) => request('DELETE', path, body ?? undefined);
 
   return {
     ApiError,
@@ -611,7 +613,7 @@ export const API = (() => {
     aiPanelUpdatePanel: (panelId, body) => put(`/api/ai_panel/panels/${panelId}`, body),
     aiPanelDeletePanel: (panelId) => del(`/api/ai_panel/panels/${panelId}`),
     aiPanelSaveLayout: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/layout`, body),
-    aiPanelClearLayout: (panelId) => del(`/api/ai_panel/panels/${panelId}/layout`),
+    aiPanelClearLayout: (panelId, body) => del(`/api/ai_panel/panels/${panelId}/layout`, body),
     aiPanelUpdateTimeRange: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/time_range`, body),
     aiPanelRemoveFromPool: (panelId, widgetId) => del(`/api/ai_panel/panels/${panelId}/widget_pool/${widgetId}`),
   };

@@ -240,6 +240,16 @@ export function renderShell() {
         };
       }
     }
+  } else if (!VIEW_RENDERERS['ai_panel_default']) {
+    // 兜底（2026-10-20 顺手修的存量 bug）：全新账号 ai_panel_panels 还是
+    // NULL，侧栏会走 orderedMainViews() 的兜底分支显示 ai_panel_default 菜单项，
+    // 但渲染器没注册 ⇒ 点进去是「未实现」。这里把兜底视图的渲染器也补上，
+    // 走 ai_panel 静态路由同一个分支（它自己会重定向到第一个面板）。
+    VIEW_RENDERERS['ai_panel_default'] = {
+      guard: () => moduleEnabled('ai_panel'),
+      fallback: 'dashboard',
+      render: async (view) => (await loadAiPanel()).renderAiPanel(view, 'default'),
+    };
   }
 
   $('#nav').innerHTML = orderedMainViews().map(navItem).join('');
