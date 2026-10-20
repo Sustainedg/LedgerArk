@@ -40,7 +40,7 @@
 | 表 | 模型 | 说明 |
 | --- | --- | --- |
 | `users` | `User` | 多用户账号：`username`（唯一）、`password_hash`、`display_name`、`is_admin`。**多用户隔离的根** —— per-user 表都挂 `user_id` 外键指向它 |
-| `ledgers` | `Ledger` | **账本 = 数据隔离的边界单位**，一套独立的科目树 / 流水 / 凭证 / 设置。`kind`（**`personal` / `team` / `enterprise`**，语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL，`team`/`enterprise` ⇒ `org_id` 必填）、`owner_user_id`、`org_id`、`base_currency`、`icon`、`is_archived`。⚠️ **主键 `id` 前缀 `led_`**。它与其他所有表是**反的关系** —— 别表按 `ledger_id` 挂它，是它定义了隔离边界。设计见 [多账本与企业级用户体系设计.md](../../../docs/核心/多账本与企业级用户体系设计.md) |
+| `ledgers` | `Ledger` | **账本 = 数据隔离的边界单位**，一套独立的科目树 / 流水 / 凭证 / 设置。`kind`（**`personal` / `team` / `enterprise`**）、`owner_user_id`、`org_id`、`base_currency`、`icon`、`is_archived`。⚠️ **`org_id` 的现状**：`routers/ledgers.py::create_ledger` 只放行 `personal` / `enterprise`，`team` 因组织创建入口未落地而**直接 400**；`enterprise` 也暂以个人身份持有（**`org_id = NULL`**）。**全库没有任何 `org_id` 校验**——`models.py` 里「team / enterprise ⇒ org_id 必填」是组织管理落地后的设计意图，不是现行为。⚠️ **主键 `id` 前缀 `led_`**。它与其他所有表是**反的关系** —— 别表按 `ledger_id` 挂它，是它定义了隔离边界。设计见 [多账本与企业级用户体系设计.md](../../../docs/核心/多账本与企业级用户体系设计.md) |
 | `ledger_members` | `LedgerMember` | 账本成员授权行（把账本分享给别人）：`ledger_id` + `user_id` + `role`（**`owner` / `admin` / `write` / `read`** 从高到低）。⚠️ **跨边界的表** —— 按 `ledger_id` 或 `user_id` 单独过滤都会漏掉「别人分享给我的」那半条数据，故两个仓储都不自动 scope |
 | `organizations` | `Organization` | 企业组织（**为多租户预留**）。第一期**没有路由读它**，personal 账本的 `org_id` 恒为 NULL |
 | `org_members` | `OrgMember` | 组织成员与组织角色（同上，预留） |

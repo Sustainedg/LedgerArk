@@ -1,14 +1,14 @@
 # 待办与提醒模块 · modules/todo
 
 > 📌 **模块总文档在 [`docs/模块/待办提醒模块.md`](../../../../docs/模块/待办提醒模块.md)** ——
-> 目录结构 / 三张表 / 三类规则 / 去重口径 / 调度器 / 关停五道闸 / **10 条实测出的已知问题**。
+> 目录结构 / 三张表 / 三类规则 / 去重口径 / 调度器 / 关停五道闸 / **11 条实测出的已知问题**（② ③ ⑥ 已修复）。
 > 本文件是**层内视角**（只讲这个目录里的代码），比总文档短。
 
 把「待办任务 + 站内信通知 + 规则自动派生」从个人记账里拆出来的**可关停模块**：
 任务 CRUD、通知收件箱、三类规则的评估引擎，以及把它们串起来的后台调度器。
 
 它是 `modules/personal` / `modules/investment` / `modules/installment` /
-`modules/depreciation` / `modules/recurring` / `modules/ai_panel` 的**兄弟**，不是谁的子包 ——
+`modules/depreciation` / `modules/recurring` / `modules/reports` 的**兄弟**，不是谁的子包 ——
 功能模块之间**不许互相 `import`**（`setup.cfg` 的 `modules-no-cross` 契约，
 见 [模块化架构.md](../../../../docs/架构/模块化架构.md) §6.2）。
 

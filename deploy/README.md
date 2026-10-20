@@ -9,7 +9,7 @@
 | 事项 | 只跑 uvicorn 会怎样|
 |---|---|
 | **HTTPS** | Service Worker **完全不注册**（非安全上下文），离线外壳功能消失。`frontend/js/core/pwa.js` 里`if (!('serviceWorker' in navigator)) return;` |
-| **HTTP/2** | 首屏 76 个 ES 模块（口径：从 `js/app.js` 出发的 **`import` 闭包，含 `import()` 动态引入的视图** —— 只算静态 import 是 27 个，2026-10-17 复算；同一脚本在本配置落笔那次提交是 64）受 HTTP/1.1 的 6 连接上限约束，依赖图 5 层（口径：分层依赖栈 `app → registry/actions → views → forms → ui → core` 共 6 级 = 5 次跳转；**不是** import 链长度 —— 按文件算最长 7 跳，含 `import()` 是 10 跳），只能分批并发 |
+| **HTTP/2** | 首屏要拉 **76 个 ES 模块**（口径：从 `js/app.js` 出发、沿**静态** `import` / `export … from` 相对路径可达的 `.js` 文件数，**不含 `app.js` 自身** —— 2026-10-20 复算 76，含 `app.js` 是 77；`registry.js` 里按变量路径懒加载的视图**不在首屏内**，只有点开对应菜单才拉，全量拉满才到 116 个。📌 旧注写的「含 `import()` 动态引入的视图……只算静态 import 是 27 个」与本次复算对不上，**那个 27 待复核**，故此处只保留可复现的 76）受 HTTP/1.1 的 6 连接上限约束，依赖图 5 层（口径：分层依赖栈 `app → registry/actions → views → forms → ui → core` 共 6 级 = 5 次跳转；**不是** import 链长度 —— 按文件算最长 7 跳，含 `import()` 是 10 跳），只能分批并发 |
 | **gzip** | 后端已有 `GZipMiddleware`，直连也有效；但静态资源在 nginx 压更省后端 CPU |
 | **上传** | 无nginx 时用应用自己的上传端点，没有 1m 限制（该限制只来自 nginx） |
 
@@ -100,10 +100,13 @@ WantedBy=multi-user.target
 ```
 
 systemd 同样建议清掉代理环境变量（桌面/沙箱常把 `HTTP_PROXY` 设成回环短命代理，
-而 `httpx` 默认会把环境代理应用到**包括回环 / 内网**在内的所有请求上）。
-📌 代码侧另有一层防护 —— `modules/reports/services/llm.py::trust_env_for()`
-对本机与内网端点一律直连（要强制采信环境代理时置 `LEDGER_LLM_TRUST_ENV=1`）；
-本地启动脚本 `run_server.sh` 里的 `unset` 是第二层，两者互补。
+而 `httpx` 默认会把环境代理应用到**包括回环 / 内网**在内的所有请求上 ——
+WebDAV 指向内网地址时尤其容易踩）。
+📌 **历史注：代码侧那层防护已随 2026-10-20「去 AI 化」一并移除。**
+原先是 `modules/reports/services/llm.py::trust_env_for()`（对本机与内网端点一律直连，
+要强制采信环境代理时置 `LEDGER_LLM_TRUST_ENV=1`）—— **该文件与那个环境变量都已删除**，
+所以「清掉代理环境变量」现在没有代码兜底，只能在外层做
+（本地启动脚本 `run_server.sh` 里的 `unset`）。
 **该脚本不在仓库里**，所以理由在这里写全，不必去翻它的注释。
 
 ## 验证清单

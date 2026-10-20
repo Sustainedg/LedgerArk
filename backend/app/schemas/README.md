@@ -55,10 +55,10 @@
 | `InstrumentKindCode` | 1–16 字符；**刻意不是 `Literal`** —— 合法值由 `instrument_kinds` 目录（用户可在设置页增删改）决定，写死枚举会让「自己新建的类型」一选就 422。真正的校验在 `ledger._assert_known_kind()` |
 | `CostMethod`（`wavg` / `fifo`） | 持仓成本结转方法；合法值由 `domain/cost_basis.METHODS` 定义，加方法时两处一起改 |
 | `PeriodCode` | 会计期间 `YYYY-MM`（`^\d{4}-(0[1-9]\|1[0-2])$`，拒绝 `2026-13` 这类非法月份） |
-| 待办规则的三套参数 | **`params` 收 `dict[str, Any]`、不直接用这三个类** —— 它们是**服务层**按 `conditionType` 分派后做校验的（分派表 `_RULE_PARAMS_SCHEMAS`）。`ThresholdParamsSchema`（`accountId` + `operator`（`lt`/`gt`/`lte`/`gte`）+ `thresholdMinor` + `currency`）、`FrequencyParamsSchema`（`category` / `txType` 可选 + `window`（`week`/`month`/`quarter`/`year`）+ `metric`（`count`/`amount`）+ `operator`（**只有 `gt`/`gte`**）+ `threshold`）、`ScheduleParamsSchema`（`sourceType`（`installment`/`recurring`/`closing`）+ `leadDays` + `overdueOnly`）。⚠️ 判别符是 **`conditionType` 而不是 `type`** —— 契约层用 `Literal` 钉死三选一，服务层再按它选校验器 |
+| 待办规则的三套参数 | **`params` 收 `dict[str, Any]`、不直接用这三个类** —— 它们由**契约层**按 `conditionType` 分派后强校验（`TodoRuleCreate._validate_params_by_type` / `TodoRulePatch._validate_params_if_present` + 分派表 `_RULE_PARAMS_SCHEMAS`，脏 `params` **直接 422**，不必等服务层）。`ThresholdParamsSchema`（`accountId` + `operator`（`lt`/`gt`/`lte`/`gte`）+ `thresholdMinor` + `currency`）、`FrequencyParamsSchema`（`category` / `txType` 可选 + `window`（`week`/`month`/`quarter`/`year`）+ `metric`（`count`/`amount`）+ `operator`（**只有 `gt`/`gte`**）+ `threshold`）、`ScheduleParamsSchema`（`sourceType`（`installment`/`recurring`/`closing`）+ `leadDays` + `overdueOnly`）。⚠️ 判别符是 **`conditionType` 而不是 `type`** —— 契约层用 `Literal` 钉死三选一，服务层再按它选校验器 |
 | `TodoPriority` | `Literal[1, 2, 3]`（1 紧急 / 2 普通 / 3 低）—— 与 `db.models.Todo.priority` 同一套值 |
 | `TodoRefType` | `account` / `category` / `installment` / `recurring` / `closing` / **`none`**。跳转目标的类型判别符，**多态关联不建外键** |
-| `LedgerKind` | `personal` / `team` / `enterprise`。语义约束在服务层校验：`personal` ⇒ `org_id` 为 NULL；`team` / `enterprise` ⇒ `org_id` 必填 |
+| `LedgerKind` | `personal` / `team` / `enterprise`。⚠️ **当前实现**：`routers/ledgers.py::create_ledger` 只放行 `personal` / `enterprise`，`team` 因组织创建入口未落地而**直接 400**；`enterprise` 也暂以个人身份持有（`org_id = NULL`），**全库没有任何 `org_id` 校验** —— 契约层只管这三个字面量合法 |
 | `LedgerMemberRole` | `owner` / `admin` / `write` / `read`（**从高到低**，成员权限判据） |
 | `WardrobeSlot` | `top` 上装 / `bottom` 下装 / `coat` 外套 / `shoes` 鞋子 / `accessory` 配饰（**服装拆成上装 + 下装 + 外套三个槽位**）。⚠️ **这里刻意保留 `Literal`**（与 `InstrumentKindCode` 的松绑取舍相反）：五个槽位是**模块定义的固定枚举**，不是用户可增删的目录项 —— 用户自建的是槽位下的**类型**（`WardrobeTypeIn`） | 
 | `WardrobeSeason` | `spring` / `summer` / `autumn` / `winter`（季节多选的合法值，同样是固定枚举） |
@@ -76,7 +76,7 @@
 | 标签 | `TagIn` | `TagPatch` |
 | 交易对象 | `PartyIn` | `PartyPatch` |
 | 币种 / 标的 | `CurrencyIn`（含 `kind`，缺省 `currency`） | `CurrencyPatch`（含 `kind`） |
-| 标的类型目录 | `InstrumentKindIn`（`code` 是主键 + `name` + `sort`） | `InstrumentKindPatch`（**不收 `code`**，只改 `name` / `sort`） |
+| 标的类型目录 | `InstrumentKindIn`（`code` 是主键 + `name` + `unit`（数量单位，留空 = 不提单位）+ `sort`） | `InstrumentKindPatch`（**不收 `code`**，只改 `name` / `unit` / `sort`；改 `unit` 会重建分录 —— 它被写进凭证摘要） |
 | 流水 | `TransactionIn`（含 `rate`、`toAmount`、`instrument`、`instrumentKind`、`instrumentName`） | `TransactionPatch` |
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | `VoucherLineIn` | 凭证的一行（企业模块）：`accountId` / `direction`(debit\|credit) / `amount`(>0，方向由借贷表达) / `currency`+`rate`(外币行可选，缺省当日中间价) / `summary` |

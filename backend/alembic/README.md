@@ -80,10 +80,47 @@ Alembic 会自动把这些操作翻译成「建新表 → 拷数据 → 换名�
 * **baseline 固定叫 `0001`**（`alembic/versions/0001_baseline.py`）。
   它是人工基线、不是「某次模型差异的产物」，用可读的编号比哈希哈希更清楚。
   🚨 一旦有别的迁移引用了它，就**不能再改**（改了等于改历史）。
-* 后续迁移沿用**四位顺序号**（`0002` / `0003` … 现在到 `0022_transaction_time.py`），
+* 后续迁移沿用**四位顺序号**（`0002` / `0003` … 现在到 `0030_reports_rename.py`），
   文件名形如 `<rev>_<slug>.py`（`alembic.ini` 里用的是默认 `file_template`）。
   ⚠️ **不是** Alembic 默认的 12 位十六进制 id —— 本项目从 baseline 起一直手写顺序号，
   新增迁移请接着最后一个号往下排，别让两种风格混在 `versions/` 里。
+* **当前共 30 个迁移**（2026-10-20 实测：`ls backend/alembic/versions/*.py | wc -l` = 30，
+  最新一个就是 `0030_reports_rename.py`）。
+
+### 迁移清单
+
+`0001` – `0022`（文件名即主题，按顺序排列）：
+
+```
+0001_baseline.py                    0012_installment_calibration.py
+0002_asset_albums.py                0013_income_share.py
+0003_asset_custom_fields.py         0014_wardrobe_album.py
+0004_asset_tx_links.py              0015_wardrobe_outfit_accessories.py
+0005_asset_link_rules.py            0016_wardrobe_outfit_coat.py
+0006_rule_conditions.py             0017_wardrobe_photo_settings.py
+0007_asset_cover.py                 0018_wardrobe_outfit_seasons.py
+0008_todo_due_time_and_bark.py      0019_operation_logs.py
+0009_attachment_sha256.py           0020_bark_notify_options.py
+0010_installment_repay_method.py    0021_income_expense_color.py
+0011_installment_day_count_basis.py 0022_transaction_time.py
+```
+
+`0023` 起（这一段的主题取自各迁移自己的文档字符串）：
+
+| 迁移 | 主题 |
+| --- | --- |
+| `0023_accounting_standard.py` | `settings` 加 `accounting_standard`（会计准则：general / small_business / non_profit） |
+| `0024_ledger_accounting_standard.py` | `ledgers` 加 `accounting_standard`（创建时选定、不可变更）；同时移除上一轮加在 `settings` 上的同名列 |
+| `0025_module_overrides.py` | `settings` 加 `module_overrides`（JSON，per-ledger 模块开关的**第一版**，存错了表，见 0028） |
+| `0026_user_module_permissions.py` | `users` 加 `module_permissions`（JSON，管理员对每个用户的功能模块授权） |
+| `0027_voucher_lines.py` | 新增 `voucher_lines` 表（企业账本借贷记账凭证的 N 借 M 贷行） |
+| `0028_ledger_module_overrides.py` | 新增 `ledger_settings` 表，把 per-ledger 模块开关从用户级 `settings` 搬过来（修跨账本串台），再 DROP 旧列 |
+| `0029_transaction_transfer_type.py` | `transactions` 加 `transfer_type`（internal / loan / repay / advance / reimburse / collect / prepay，NOT NULL 默认 `internal`） |
+| `0030_reports_rename.py` | 报表中心化：`ai_panel` → `reports` 改名 + 去 AI 化，`settings` 上 AI 时代的 13 列收敛到 2 列（`reports_name` / `reports_panels`） |
+
+> 📌 `0028` / `0029` 这两条**老库升级路径**有专项测试：`backend/tests/migration_0028_test.py`
+> 与 `migration_0029_test.py`（smoke / multi_ledger / enterprise 全是**全新库**，
+> 迁移链从头跑到 head，这两条的回填 / ADD COLUMN 分支天然空转，只有专项测试走得到）。
 
 ---
 

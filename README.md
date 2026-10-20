@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 112 模块 | SQLite ⇄ PostgreSQL | 后端 1296 + 前端 352 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 116 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 363 断言 |
 
 <br>
 
@@ -119,6 +119,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | :---: | --- | --- |
 | 💱 | **多币种记账** | 分录按交易日汇率冻结，净资产按当前价重估，汇兑损益自动计算 |
 | 📒 | **复式记账** | 每笔交易派生借贷分录，余额由分录反推；试算平衡随时可查 |
+| 🧑💼 | **企业记账（借贷凭证）** | 企业 / 团队账本的「记一笔」：手工借贷凭证（借必等于贷，按本位币校验），凭证头 = 一条 `type=voucher` 流水、行在 `lines` 子表；个人账本记凭证返回 400 |
 | 📈 | **统一标的与持仓** | 股票 / 基金 / 债券 / 期货统一管理；成本结转支持加权平均与 FIFO |
 | 🧾 | **分期付款** | 分期计划自动生成，按期入账 |
 | 📉 | **折旧** | 资产成本分摊：按期计提，净值 = 原值 − 累计折旧 |
@@ -126,6 +127,9 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 📊 | **统计分析** | 收支趋势、分类占比、净资产曲线由总览 / 投资页承接；后端 `/api/stats` 聚合接口保留（**独立的「统计」页 2026-10-14 整页下线**，老地址 `#/stats` 落到总览） |
 | 🔒 | **月末结账** | 封存账期防止回溯修改，损益自动结转 |
 | 📊 | **报表中心** | 多面板 BI 报表（2026-10-20 由「分析报表」ai_panel 更名并去 AI 化）：手动创建图表 / 指标 / 表格组件，拖拽缩放排版，Chart.js 渲染，可关停模块 |
+| 🧮 | **财务报表** | 资产负债表（资产 = 负债 + 权益）与利润表（收入 − 支出 = 净利润）：只读不写，余额与估值一律回后端取；资产按市值、备抵科目作减项、未实现损益单列。**系统级模块**（不可禁用），**仅企业 / 团队账本可见** |
+| 💳 | **负债管理** | 「我欠谁多少钱」：把经过负债科目的往来转账（借款 / 还款 / 垫付 / 报销 / 收款 / 预付）按交易对象归组为 `借入合计 − 已还合计 = 当前欠款`；**仅个人账本渲染**，读核心流水、不是可关停模块 |
+| 📑 | **凭证明细 / 试算平衡** | 两个独立只读页面（2026-10-17 从设置页标签提升为左侧一级菜单）：逐张凭证 / 分录明细 + 全账借贷合计与余额试算；回收站从凭证明细页进入（`hidden`，不进菜单） |
 | 🔁 | **定期交易** | 按周期自动生成流水（房租 / 通勤 / 工资）：排期引擎 + APScheduler 调度，可关停模块 |
 | 💰 | **收入分摊** | 一次性收款按期摊销确认收入：收款挂「合同负债」、每期自动生成摊销凭证（借合同负债 / 贷收入），支持提前终止 + 可选退款，可关停模块 |
 | ✅ | **待办与提醒** | 手动任务 + 三类规则自动派生（余额阈值 / 频次越线 / 到期实体）+ 站内信，可关停模块 |
@@ -138,16 +142,22 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态与收支颜色（绿收红支 / 红收绿支），可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
 
-侧栏 **14 个一级菜单**（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 分期交易 /
-**资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理** / 操作日志）
+侧栏 **18 个固定一级菜单**（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / **负债管理** /
+分期交易 / **资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理** /
+操作日志 / **凭证明细 / 试算平衡 / 财务报表**）
++ **报表中心**（侧栏入口由 `registry.js` 按面板**动态生成**，不在固定菜单里）
 + 底部独立一组「设置」
-（菜单名逐字取自 `frontend/js/core/catalog.js` 的 `VIEWS`；拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **9 个标签**。
+（菜单名逐字取自 `frontend/js/core/catalog.js` 的 `VIEWS`：`VIEWS` 共 **24 项** = 18 项固定菜单
++ 1 项底部「设置」+ 5 项 `hidden`；固定菜单还会**按账本类型过滤** —— 负债管理 / 电子衣柜仅个人账本，
+收入分摊 / 财务报表仅企业账本，所以个人账本实际渲染 **16 个固定项 + 报表中心 1 项 = 17 项**。
+拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **7 个标签**。
 > 「证券投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
 > 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
-> 「证券投资」「分期交易」「资产折旧」「定期交易」「收入分摊」「报表中心」「待办提醒」「电子衣柜」「资产管理」九个都是**可关停模块**（设置页「模块管理」热切换，
+> **可关停模块共 9 个**：「证券投资」「分期交易」「资产折旧」「定期交易」「收入分摊」「报表中心」「待办提醒」「电子衣柜」「资产管理」都是**可关停模块**（设置页「模块管理」热切换，
 > 或改 `config.yaml` 的 `modules:` 段），关停时四道闸同时落。
+> 「财务报表」是**系统级模块**（`config.py` 里标 `system: true`）—— **不可禁用**、始终启用，且仅企业 / 团队账本可见。
 > **「统计」页已于 2026-10-14 整页下线**（内容与总览 / 投资页重合），老地址 `#/stats` 由 `VIEW_ALIASES` 落到总览。
-> **报表中心**的侧栏入口是**动态生成**的（支持多面板），不在固定菜单里。
+> 「凭证明细」「试算平衡」2026-10-17 从设置页标签提升为**左侧一级菜单**（老地址 `#/settings/journal` / `#/settings/trash` 会重定向）。
 > 投资设置支持**涨跌颜色**切换（红涨/绿涨，适配中外市场惯例）。
 
 ---
@@ -166,8 +176,9 @@ LedgerArk/
 │   │   ├── db/             引擎 · 方言 · ORM 模型（建表与迁移已移交 `migrations.py`）
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/        功能模块层（personal 常驻 + 九个可关停模块，见 docs/模块/）
+│   │   └── modules/        功能模块层（12 个模块 = 2 常驻 + 9 可关停 + 1 系统级，见 docs/模块/）
 │   │       ├── personal/   个人记账（对账 / 统计 / 分类树）—— **常驻**
+│   │       ├── enterprise/ 企业记账（借贷记账凭证 / 企业科目表播种）—— **常驻**（仅企业账本）
 │   │       ├── investment/ 投资（可关停）
 │   │       ├── installment/  分期（可关停；专属写操作）
 │   │       ├── depreciation/ 折旧（可关停；同上）
@@ -176,31 +187,33 @@ LedgerArk/
 │   │       ├── reports/   报表中心（可关停）
 │   │       ├── todo/       待办与提醒（可关停；任务状态机 + 规则引擎 + 站内信）
 │   │       ├── wardrobe/   电子衣柜（可关停；衣物 + 季节标签，**与账本脱钩**）
-│   │       └── assets/     资产管理（可关停；家当登记 + 可自定义分类，**与账本脱钩**）
+│   │       ├── assets/     资产管理（可关停；家当登记 + 可自定义分类，**与账本脱钩**）
+│   │       └── financial_statements/ 财务报表（**系统级**：资产负债 + 利润表，只读，仅企业账本，不可禁用）
 │   ├── alembic.ini         Alembic 配置（`script_location` 指向 alembic/）
 │   ├── alembic/            数据库版本控制：env.py · versions/ · README.md（**必须随代码一起发布**）
 │   ├── alembic_baseline.py  基线快照（老库盖章用，见 alembic/README.md）
 │   ├── requirements.txt
 │   ├── setup.cfg           import-linter 依赖契约（`lint-imports` 在此目录跑）
 │   ├── run.py              启动脚本
-│   └── tests/              接口级冒烟测试（1296 断言）+ 文档计数守卫
+│   └── tests/              接口级冒烟测试（1305 断言）+ 文档计数守卫
 ├── frontend/               前端（零构建，原生 ESM）
 │   ├── index.html
 │   ├── manifest.webmanifest  PWA 清单（装到桌面的声明）
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 112 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 116 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（373 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，352 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，363 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
-├── data/                   数据文件（SQLite 账本 + 附件 + 头像，不入库）
+├── data/                   数据文件（SQLite 账本 + 附件 + 头像 + 附件读缓存，不入库）
 │   ├── ledger.db
 │   ├── attachments/        本地存储引擎的附件落盘目录
+│   ├── attachments-cache/  后端附件读缓存（P1 落盘的运行期目录；纯派生数据，可整个删掉）
 │   └── avatars/
 ├── deploy/                 部署样例（nginx 反代配置 + 上线手册，见 deploy/README.md）
 │   ├── nginx.conf
@@ -231,7 +244,7 @@ LedgerArk/
 | 校验 | Pydantic 2.x | `to_camel` 统一字段命名 |
 | 数据库 | SQLite / PostgreSQL | 方言门面屏蔽差异，切换只改配置 |
 | 前端 | 原生 ES Module | **没有** webpack / Vite，浏览器直接跑 |
-| 运行环境 | Python 3.13（开发验证版本） | 依赖见 `backend/requirements.txt` |
+| 运行环境 | Python 3.11+（本仓当前实测 3.11.2；3.13 亦可运行） | 依赖见 `backend/requirements.txt` |
 
 前端不引入构建工具是刻意的选择：改完刷新即生效，没有编译等待。唯一副作用是**不能**用 `file://` 直接打开 `index.html`（ESM 会触发 CORS），必须经 HTTP 访问。
 
@@ -244,10 +257,10 @@ LedgerArk/
 ```bash
 # 后端：自起临时实例（临时库 + 随机端口），跑完自动删掉，碰不到 data/ledger.db
 cd backend
-python tests/smoke_test.py                               # 预期：通过 1296 项 / 失败 0 项
+python tests/smoke_test.py                               # 预期：通过 1305 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 352 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 363 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -260,9 +273,10 @@ python frontend/tests/e2e_test.py                        # 预期：通过 352 �
 > 实际连的是真实账本，而脚本末尾会真的清库。现在这些都由脚本自己做。
 > 完整机制见 [backend/tests/README.md](backend/tests/README.md)。
 
-> **冒烟总数随「起服务的方式」变**（差 16 条）：默认自起 = **1296**；
-> 附加到一个用 `LEDGER_DB_URL` 起的服务 = **1221**（`envLock` 接管时配置文件改不动，
-> §16「切换驱动真写盘」与 §17 的两条「配置文件真被改写」会跳过）。
+> **冒烟总数随「起服务的方式」变**：默认自起 = **1305**（2026-10-20 实测）；
+> 附加到一个用 `LEDGER_DB_URL` 起的服务时会少 §16「切换驱动真写盘」整段与 §17 的两条
+> （`envLock` 接管时配置文件改不动，必须跳过）—— 历史对照是 **1237 / 1221**（差 16），
+> **本轮未复核附加模式**，请以自己实际跑出来的数字为准。
 > 两种都是「全绿」，数字不同是**跑法**不同，不是回归。
 
 > 🪟 **Windows**：临时目录由脚本自己 `tempfile.mkdtemp()` 创建，**不需要手工指定路径**。
@@ -278,7 +292,11 @@ python frontend/tests/e2e_test.py                        # 预期：通过 352 �
 **报表中心取数已覆盖**：§19 逐个跑过 7 个 `metric` 与 12 个 `data_source`，并用两条
 「与 KPI 对齐」的恒等式把口径锁死 —— 净资产趋势取的是**存量**（不是月净收支流量）、
 资产构成之和等于 KPI 总资产（负债不混入），再加两条「非法入参走 200 + `ok=false`
-而不是 500」。⚠️ `/chat`、`/layout` 与面板 CRUD 仍是零覆盖。
+而不是 500」。同一节还覆盖了 `PUT|DELETE /api/reports/panels/{id}/layout` 的双布局分盘
+（手机保存 / 清空都**不碰桌面布局**）。⚠️ 仍未覆盖的只剩**面板 CRUD** ——
+`POST /api/reports/panels`、`PUT|DELETE /api/reports/panels/{id}`、
+`PUT /api/reports/panels/{id}/time_range`；`/chat` 端点已随 2026-10-20 去 AI 化
+**删除**，不再是待覆盖项。
 
 ---
 
@@ -292,6 +310,8 @@ python frontend/tests/e2e_test.py                        # 预期：通过 352 �
 | `LEDGER_DB_DRIVER` | 仅切换驱动（`sqlite` / `postgresql`） |
 | `LEDGER_HOST` / `LEDGER_PORT` | 监听地址与端口 |
 | `LEDGER_CONFIG_PATH` | 指定另一个配置文件（多套部署各用各的） |
+| `LEDGER_DB_ECHO` | 打开 SQLAlchemy 的 SQL 回显（等价于配置文件里的 `database.echo`，排查用） |
+| `LEDGER_MODULES_<NAME>` | **逐个模块**覆盖 `config.yaml` 的 `modules:` 段（`<NAME>` 取 `config.py::MODULES` 的 id 大写，如 `LEDGER_MODULES_INVESTMENT=false`）；旧别名 `LEDGER_MODULES_AI_PANEL` 兼容 —— 没写 `LEDGER_MODULES_REPORTS` 时按它取值 |
 
 ---
 
@@ -320,7 +340,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 352 �
 | `docs/评估/图片缓存与本地同步方案评估.md` | 附件图片三层缓存 + 本地同步（**已分 P0–P2 落地**，本份是当时的设计评估） |
 | `docs/评估/AI能力分层重构方案评估.md` | 把 AI 能力下沉到核心层（**方案评估，未实施**） |
 | `docs/评估/AI能力下沉核心层可行性分析.md` | 上一条的前置可行性分析（**未实施**） |
-| `docs/模块/README.md` | 十个模块清单（1 常驻 + 9 可关停）、关系图、两条 import 契约、关停四道闸、接口口径对照 |
+| `docs/模块/README.md` | 模块层总览：12 个模块清单（2 常驻 + 9 可关停 + 1 系统级）、关系图、三条硬约束、关停四道闸、接口口径对照 |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/分期模块.md` | 分期模块：三个专属写操作、排期算法与尾期兜底 |
@@ -331,13 +351,16 @@ python frontend/tests/e2e_test.py                        # 预期：通过 352 �
 | `docs/模块/电子衣柜模块.md` | **电子衣柜模块**（`wardrobe`）：槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰）+ 自建类型目录 + 四季标签 + 搭配、存储「电子衣柜」目录、**与账本数据三重脱钩** |
 | `docs/模块/资产管理模块.md` | **资产管理模块**（`assets`）：家当登记 + 可自定义分类目录、存储「资产管理」目录、**与账本完全脱钩**（只记购入价、不做估值折旧） |
 | `docs/模块/收入分摊模块.md` | **收入分摊模块**（`income_share`）：一次性收款按期摊销确认收入 —— 收款挂合同负债、每期自动生成摊销凭证、提前终止 + 可选退款 |
+| `docs/模块/财务报表模块.md` | **财务报表模块**（`financial_statements`）：资产负债表 + 利润表，只读不写、余额回核心层取；**系统级模块**（不可禁用）、仅企业 / 团队账本可见 |
+| `docs/模块/企业记账模块.md` | **企业记账模块**（`enterprise`，常驻）：企业账本的科目表种子与借贷记账凭证（`/api/vouchers`）—— 企业的「记一笔」 |
+| `docs/测试修复记录.md` | 测试套件预存问题修复记录（**带日期的过程留档**：smoke 语法错误 / per-ledger 模块开关缺口 / 文档计数守卫 bug 等；数字是当时的快照） |
 | `backend/README.md` | 后端运行手册：启动、配置、测试、数据安全 |
 | `backend/alembic/README.md` | **数据库版本控制**：迁移怎么写、基线怎么盖、发布要带哪些文件 |
 | `backend/tests/README.md` | 测试机制（冒烟 / e2e / 鉴权守卫 / 文档计数守卫）与临时库安全约定 |
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/README.md` | 组装根 `main.py` 的职责与启动序列 |
 | `backend/app/*/README.md` | 核心六层 + 接口层各层职责说明（`core` / `db` / `domain` / `repositories` / `services` / `schemas` / `routers`） |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `investment` / `installment` / `depreciation` / `recurring` / `income_share` / `reports` / `todo` / `wardrobe` / `assets`） |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `enterprise` / `investment` / `installment` / `depreciation` / `recurring` / `income_share` / `reports` / `todo` / `wardrobe` / `assets` / `financial_statements`）—— **12 个模块目录各有 1 份层内 README** |
 | `deploy/README.md` | 部署到云服务器：nginx（HTTPS + HTTP/2）→ uvicorn 单进程形态、证书、上传大小限制 |
 
 ---

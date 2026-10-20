@@ -1838,7 +1838,7 @@ class AssetItemRepository(SoftDeleteRepository):
             .values(deleted_at=None, updated_at=dt.datetime.now())
             .execution_options(synchronize_session=False)
         )
-        # 批量 UPDATE 绕过��� ORM，同请求内再读会拿到过期属性（静默错值）
+        # 批量 UPDATE 绕过了 ORM，同请求内再读会拿到过期属性（静默错值）
         self.session.expire_all()
         self.session.flush()
         return int(result.rowcount or 0)

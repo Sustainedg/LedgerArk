@@ -369,7 +369,7 @@ async function saveNavOrder() {
 }
 
 export function navBadge(v) {
-  /* �@ (🚨 数字**由后端下发**（`GET /api/state` 的 `counts.installmentsActive` /
+  /* 数字**由后端下发**（`GET /api/state` 的 `counts.installmentsActive` /
      `depreciationsActive`），前端只渲染。此前在这里
      `DB.installments.filter(i => i.status === 'active' && …)` 自己数 ——
      「什么算进行中」这条判据因此存在两份，而它们分列在两个文件里，

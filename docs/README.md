@@ -53,6 +53,17 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/WebDAV协议集成与附件内容去重.md](核心/WebDAV协议集成与附件内容去重.md) | **WebDAV 协议适配**（RFC 4918 全套方法、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页）+ **附件内容去重**（SHA-256 内容寻址：同内容只物理存一份、多记录引用、存量回填脚本） |
 | [核心/Cloudreve网盘API集成.md](核心/Cloudreve网盘API集成.md) | Cloudreve v4 接口契约、鉴权、出网代理踩坑 —— **历史存档**：适配器已于 2026-10-08 移除，代码里已无对应实现 |
 
+## 过程留档（`docs/` 根下）
+
+带日期的**过程记录** —— 与 `评估/` 同一性质：写的是**那一天看到的样子**，不承诺与代码一致。
+
+| 文档 | 内容 |
+| --- | --- |
+| [测试修复记录.md](测试修复记录.md) | **测试套件预存问题修复记录 · 2026-10-19**：smoke 语法错误 / per-ledger 模块开关缺口 / `check_doc_counts.py` 前缀遗漏 bug / `phase3_verify.py` 删除等。📌 **正文数字是 2026-10-19 的实测快照，不随代码更新**；现值以各 README 与 `backend/tests/check_doc_counts.py` 为准 |
+
+> 它和 `评估/` 一样**不进** `check_doc_counts.py` 的 `CHECKS`：拿今天的尺子去钉一份过程快照，
+> 只会逼着人把「当时的盘子」改成「现在的盘子」，反而丢掉过程上下文。
+
 ## 评估（`评估/`）
 
 **可行性分析与方案评估** —— 与前三层性质不同：它们回答的是「**要不要做 / 怎么做**」，
@@ -83,7 +94,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 模块 | 内容 |
 | --- | --- | --- |
-| [模块/README.md](模块/README.md) | — | 模块层总览：十个模块清单（1 常驻 + 9 可关停）、关系图、三条硬约束、关停四道闸、接口口径对照 |
+| [模块/README.md](模块/README.md) | — | 模块层总览：12 个模块清单（2 常驻 + 9 可关停 + 1 系统级）、关系图、三条硬约束、关停四道闸、接口口径对照 |
 | [模块/个人记账模块.md](模块/个人记账模块.md) | `personal`（常驻） | 分类树与目录常量、统计聚合（含**两个口径与那条恒等式**）、账单周期对账（**三条口径**）、读模型、播种防覆盖判据的演进 |
 | [模块/投资模块.md](模块/投资模块.md) | `investment` | **范围解析**、**资金流分类表**、**恒等式自校验**、三种收益率（XIRR 两个防御分支）、聚合接口与明细表子路径 |
 | [模块/分期模块.md](模块/分期模块.md) | `installment` | 三个专属写操作逐步实现、**「先下沉共用再各搬专属」的顺序**、排期算法与尾期兜底、加域标签坑 |
@@ -94,6 +105,8 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [模块/电子衣柜模块.md](模块/电子衣柜模块.md) | `wardrobe` | 槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰）+ 自建类型目录 + 四季标签 + 搭配、存储「电子衣柜」目录（附件 `refType='wardrobe'`）、**与账本数据三重脱钩**、金额口径 |
 | [模块/资产管理模块.md](模块/资产管理模块.md) | `assets` | 家当登记 + **可自定义分类目录**（`asset_categories` / `asset_items`）+ 附件分组 + **只读**关联流水与关联规则 + 回收站、存储「资产管理」目录（附件 `refType='asset'`）、**从不写账本**（只记购入价、不做估值折旧） |
 | [模块/收入分摊模块.md](模块/收入分摊模块.md) | `income_share` | 一次性收款按期摊销（**合同负债过渡**）：收款即挂账不确认收入、每期自动生成摊销凭证（借合同负债 / 贷收入）、**提前终止 + 可选退款**、期数明细含**每期凭证编号** |
+| [模块/财务报表模块.md](模块/财务报表模块.md) | `financial_statements` | **企业专属 · 系统级**（不可禁用）：资产负债表（资产 = 负债 + 权益）+ 利润表（收入 − 支出 = 净利润），只读不写、余额回核心层取、资产按市值 / 备抵科目作减项 / 未实现损益单列 |
+| [模块/企业记账模块.md](模块/企业记账模块.md) | `enterprise`（常驻） | 企业账本的科目表种子与**借贷记账凭证**（`/api/vouchers`，2 路径 / 3 操作）：凭证头 = 一条 `type="voucher"` 流水、行在 `lines` 子表；个人账本记凭证 400 |
 
 ## 功能层文档（每层一个 README）
 
@@ -107,13 +120,13 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑤ 服务层 `services/` | [backend/app/services/README.md](../backend/app/services/README.md) |
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
-| ⑧–⑰ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [income_share](../backend/app/modules/income_share/README.md) / [todo](../backend/app/modules/todo/README.md) / [reports](../backend/app/modules/reports/README.md) / [wardrobe](../backend/app/modules/wardrobe/README.md) / [assets](../backend/app/modules/assets/README.md) |
+| ⑧–⑲ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [enterprise](../backend/app/modules/enterprise/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [income_share](../backend/app/modules/income_share/README.md) / [todo](../backend/app/modules/todo/README.md) / [reports](../backend/app/modules/reports/README.md) / [wardrobe](../backend/app/modules/wardrobe/README.md) / [assets](../backend/app/modules/assets/README.md) / [financial_statements](../backend/app/modules/financial_statements/README.md) |
 | 数据库版本控制 `alembic/` | [backend/alembic/README.md](../backend/alembic/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 | 前端 | [frontend/README.md](../frontend/README.md) |
 | 部署 `deploy/` | [deploy/README.md](../deploy/README.md) |
 
-> ⑧–⑰ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
+> ⑧–⑲ 是**唯一不在核心分层序列里**的一层：功能模块层。它只承载「某个业务场景」才有语义的
 > 东西，依赖方向严格单向 `modules/** → 核心六层`，且**模块之间两两不许横穿** ——
 > 两条约束都由 `backend/setup.cfg` 的 import-linter 契约锁死，
 > 细节见 [`架构/模块化架构.md`](架构/模块化架构.md) §六。
@@ -182,15 +195,18 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**352 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**363 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
 ### 页面路由（hash 子链接）
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
-下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 19 项**
-（14 项进侧栏 + 1 项 `bottom`（设置）+ 4 项 `hidden`；报表中心另由 `registry.js` 动态生成）。
+下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 24 项**
+（18 项进侧栏 + 1 项 `bottom`（设置）+ 5 项 `hidden`；报表中心虽在 `VIEWS` 里标 `hidden`，
+它的侧栏入口由 `registry.js` 按面板**动态生成**。进侧栏的 18 项还会**按账本类型过滤** ——
+负债管理 / 电子衣柜仅个人账本，收入分摊 / 财务报表仅企业账本 —— 所以个人账本实际渲染
+**16 个固定项 + 报表中心动态项 = 17 项**）。
 
 | 子链接 | 页面 |
 | --- | --- |
@@ -199,20 +215,25 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/investment/<子标签>` | 证券投资（**取代原「持仓」页**）：按设置里选中的分组圈定范围，七个子标签 = 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益。`#/positions` 是它的旧地址，由 `VIEW_ALIASES` 归一过来；**模块可关停**，关停时退总览 |
 | `#/tx?type=&accountId=&tagIds=&partyId=&currency=&category=&q=&from=&to=&userId=&page=` | 流水明细（筛选与翻页随链接走） |
 | `#/fx?period=month\|3m\|year\|all` | 汇兑损益 |
+| `#/liabilities` | **负债管理**（**仅个人账本渲染**）：「我欠谁多少钱」—— 把经过负债科目的往来转账按交易对象归组成 `借入合计 − 已还合计 = 当前欠款`。**不是可关停模块**（它读核心流水，没有「关掉」的语义） |
+| `#/recon/<账号id>?on=<日期>` | 对账（`hidden`；对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
+| `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
+| `#/changelog` | 版本历史（`hidden`，不进侧栏；入口是设置 → 系统设置 → 「系统信息」卡片上的按钮。逐版本列出改了什么，数据源 = 后端 `core/changelog.py`） |
 | `#/installments` | 分期交易（**模块可关停**，关停时退总览） |
 | `#/depreciations` | 资产折旧（资产成本分摊；**模块可关停**，关停时退总览） |
 | `#/recurring` | 定期交易（**模块可关停**，关停时退总览） |
 | `#/todo` | 待办提醒（**模块可关停**，关停时退总览） |
-| `#/income_share` | 收入分摊（**模块可关停**，关停时退总览） |
+| `#/reports_<panelId>` | 报表中心（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览；ai_panel 时代的老前缀自动归一） |
+| `#/income_share` | 收入分摊（**模块可关停**，关停时退总览；**仅企业 / 团队账本渲染**） |
 | `#/clouddrive` | 附件存储（文件浏览器，**原名「云存储」**；菜单 `lbl` 已改，路由 id 不变） |
-| `#/wardrobe` | 电子衣柜（衣物槽位五分 + 季节标签；**模块可关停**，关停时退总览。⚠️ 标签页与筛选是内存态，暂不随链接走） |
+| `#/wardrobe` | 电子衣柜（衣物槽位五分 + 季节标签；**模块可关停**，关停时退总览；**仅个人账本渲染**。⚠️ 标签页与筛选是内存态，暂不随链接走） |
 | `#/assets`、`#/assets/<资产id>`、`#/assets/settings?tab=categories\|trash` | 资产管理（家当登记 + 自定义分类目录；**模块可关停**，关停时退总览）。子页与「分类设置 / 资产回收站」标签**随链接走**（`ASSET_CTX` / `ASSET_ADMIN_TAB` 由 `VIEW_ROUTES.assets` 编解码）；⚠️ 列表筛选与折叠态仍是内存态 |
 | `#/audit?action=&targetType=&userId=&q=&from=&to=&page=` | 操作日志（**不是**可关停模块；页面锁定当前账本，筛选与翻页随链接走） |
-| `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
-| `#/changelog` | 版本历史（`hidden`，不进侧栏；入口是设置 → 系统设置 → 「系统信息」卡片上的按钮。逐版本列出改了什么，数据源 = 后端 `core/changelog.py`） |
-| `#/recon/<账号id>?on=<日期>` | 对账（`hidden`；对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
-| `#/reports_<panelId>` | 报表中心（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览；ai_panel 时代的老前缀自动归一） |
-| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |
+| `#/journal?period=month\|3m\|year\|all` | **凭证明细**（2026-10-17 从设置页标签提升为一级菜单；老地址 `#/settings/journal?period=…` 自动重定向过来） |
+| `#/trial_balance` | **试算平衡**（同为 2026-10-17 提升的一级菜单；全账借贷合计与余额） |
+| `#/financial_statements?period=month\|3m\|year\|all` | **财务报表**（**仅企业 / 团队账本**：资产负债表 + 利润表；只读不写、**系统级模块不可禁用**，个人账本 404） |
+| `#/trash` | 回收站（`hidden`，不进侧栏；入口是凭证明细页内的回收站图标；老地址 `#/settings/trash` 自动重定向过来） |
+| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 7 个**；`journal` / `trash` 已提升为独立视图，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
 
 约定（改前端导航时务必遵守）：
 
@@ -225,8 +246,12 @@ Service Worker 自己发的请求，那样写出来的是假测试。
   渲染进侧栏底部的独立一组，不参与排序。
 - **侧栏可折叠**：品牌区右侧有折叠按钮，点击后侧栏缩为 60px 只显示图标，折叠状态存 `settings.sidebarCollapsed`。
 - **退役 / 合并掉的老地址必须留别名**：`VIEW_ALIASES` 把 `#/positions` 落到投资、`#/stats` 落到总览
-  （统计页 2026-10-14 整页下线，后端 `/api/stats` 仍保留），`TAB_ALIASES` 把 `#/settings/users`
-  落到「用户」（用户管理已并入用户资料）。少了这层映射，症状是「收藏突然跳到别的页面」且**不报错**。
+  （统计页 2026-10-14 整页下线，后端 `/api/stats` 仍保留）、`#/ai_panel` 落到报表中心（更名），
+  面板前缀 `#/ai_panel_<id>` → `#/reports_<id>`；`TAB_ALIASES` 把 `#/settings/users` 落到「用户」
+  （用户管理已并入用户资料）、`#/settings/{data,database}` 落到系统设置、
+  `#/settings/{investment,ai_panel,reports}` 落到模块管理；`VIEW_ROUTES.settings` 的 decode 另把
+  `#/settings/journal` / `#/settings/trash` 重定向到 `#/journal` / `#/trash`（2026-10-17 提升为一级菜单）。
+  少了这层映射，症状是「收藏突然跳到别的页面」且**不报错**。
 
 ---
 
@@ -272,10 +297,12 @@ LedgerArk/
    | 12–17 | [`../backend/app/README.md`](../backend/app/README.md) + `../backend/app/{core, db, repositories, routers, services}/README.md` | app/ 目录数；`parse_date` / 表数 / 仓储数 / 接口路径与操作数 / 根科目数 |
    | 18 | [`模块/README.md`](模块/README.md) | **功能模块数 / 可关停模块数 / 接口口径对照表**（2026-10-15 补：`income_share` 落地时这几个数在全库漂了几周，而脚本当时 415 项全绿 —— 尤其是那张接口表，连 `installment` 都停在 5/8、`income_share` 整行缺失，而全站 160/232 一直是对的） |
 
-   > ⚠️ **「18 个文件」不等于「全部 57 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
-   > （三档之和 = 版本库跟踪的 **57** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
-   > 2026-10-15 实测重算 —— 算法：把 `check_doc_counts.py` 里 `CHECKS` 的 `doc_single(...)`
-   > 文档参数、`FORBIDDEN` 条目的目标文件各取一个集合，再与 `git ls-files '*.md' '*.html'` 求差）：
+   > ⚠️ **「18 个文件」不等于「全部 62 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
+   > （三档之和 = 版本库跟踪的 **62** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
+   > 2026-10-20 实测重算 —— 算法：把 `check_doc_counts.py` 里 `CHECKS` 的 `doc_single(...)`
+   > 文档参数、`FORBIDDEN` 条目的目标文件各取一个集合，再与 `git ls-files '*.md' '*.html'` 求差。
+   > 📌 其中 `backend/app/modules/{enterprise, financial_statements}/README.md` 两份是本轮新补的，
+   > 入库后总数才会从 60 变成 62）：
    >
    > - **18 个进 `CHECKS`**（上表）—— 数字写错当场变红。
    > - **20 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
@@ -287,16 +314,18 @@ LedgerArk/
    >   `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
    >   `frontend/vendor/README.md`。
    >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
-   > - **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   > - **24 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
    >   `backend/alembic/README.md`、
-   >   `backend/app/modules/{personal, investment, installment, depreciation, todo, assets}/README.md`、
+   >   `backend/app/modules/{personal, investment, installment, depreciation, todo, assets, enterprise, financial_statements}/README.md`、
    >   `deploy/README.md`、
    >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计, 多账本与企业级用户体系设计, 操作日志, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重}.md`、
-   >   `docs/模块/收入分摊模块.md`、
+   >   `docs/模块/{收入分摊模块, 财务报表模块, 企业记账模块}.md`、`docs/测试修复记录.md`、
    >   `docs/评估/{AI能力下沉核心层可行性分析, AI能力分层重构方案评估, 图片缓存与本地同步方案评估}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
    >   📌 **评估层的三份零覆盖是有意为之**：它们是**带写作日期的决策备忘**，不承诺与代码一致，
    >   给它们钉计数只会逼着人把「当时的盘子」改成「现在的盘子」，反而丢掉决策上下文。
+   >   📌 `docs/测试修复记录.md` 也是**带日期的过程留档**（2026-10-19），与评估层同一性质：
+   >   正文里的断言数 / 接口数都是**那天的快照**，不随代码更新，读时先看日期。
    > - **按设计豁免的**：`docs/待开发/**`（未实施的设计稿，**目录当前不存在**）与已移除的 `docs/归档/**`。
 
    >🚨 **2026-10-08 新增第三类检查：`check_completeness()`（5 项）——「清单完整性」。**
@@ -347,7 +376,7 @@ git archive c9ae2df legacy/ | tar -x -C /tmp/lark  # 或解到临时目录对照
 
 > ⚠️ **判据 1 的 137 是 2026-09-29 那天的快照，不是当前值**，且它的口径与文档别处的
 > 「动作表 N 条」**不是一回事** —— 那是「模板里出现过的 `data-act` **去重值个数**」，
-> 而动作表数（当前 **160**）是「`js/actions/*.js` 里注册的**处理函数键数**」。
+> 而动作表数（当前 **159**）是「`js/actions/*.js` 里注册的**处理函数键数**」。
 > 两个数不相等是正常的：有些动作由模块自己处理（不进全局动作表），
 > 也有同一动作在多个视图复用（去重后只算一次）。
 > **要引用当前动作表条数请用 `frontend/README.md` 的那个数，别用这里的 137。**

@@ -97,26 +97,30 @@ backend/
 │   ├── schemas/           # ⑥ 契约层：请求体校验
 │   ├── routers/           # ⑦ 接口层：HTTP 路由
 │   └── modules/           # ⑧ 功能模块层：场景专属，依赖单向指向核心六层
-│       ├── personal/      #   个人记账（**常驻**）：对账 / 统计 / 分类树
+│       ├── personal/      #   个人记账（**常驻**）：对账 / 统计 / 分类树 / 负债
+│       ├── enterprise/    #   企业记账（**常驻**）：企业科目表 + 借贷记账凭证
 │       ├── investment/    #   投资（**可关停**）
 │       ├── installment/   #   分期（**可关停**）：专属写操作（记一期 / 结清 / 切换）
 │       ├── depreciation/  #   折旧（**可关停**）：专属写操作（计提一期 / 切换）
 │       ├── recurring/     #   定期交易（**可关停**）：专属写操作 + 后台调度器
 │       ├── income_share/  #   收入分摊（**可关停**）：一次性收款按期摊销确认收入
-│       ├── reports/      #   报表中心（**可关停**）
+│       ├── reports/       #   报表中心（**可关停**）
 │       ├── todo/          #   待办与提醒（**可关停**）：任务 / 规则 / 站内信 + 后台调度
 │       ├── wardrobe/      #   电子衣柜（**可关停**）：衣物 / 类型目录 / 搭配 + 照片统一规格，**与账本脱钩**
-│       └── assets/        #   资产管理（**可关停**）：家当登记 + 可自定义分类目录，**与账本脱钩**
+│       ├── assets/        #   资产管理（**可关停**）：家当登记 + 可自定义分类目录，**与账本脱钩**
+│       └── financial_statements/  # 财务报表（**系统级**：`MODULES` 里 `system: true`，不可禁用）
 ├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
 │                          #   功能模块之间不得互相 import）
 └── tests/
-    ├── smoke_test.py      # 接口冒烟测试（1237 项断言；默认自起临时实例）
+    ├── smoke_test.py      # 接口冒烟测试（1305 项断言；默认自起临时实例）
     ├── auth_guard_test.py # 鉴权守卫（pytest 风格，2 项）
     ├── check_doc_counts.py # 文档计数守卫（把写死的数字变成可执行断言）
     ├── audit_test.py / bark_test.py / scheduler_test.py    # 操作日志 / Bark 推送 / 后台调度 job
     ├── attachment_cache_test.py / multi_ledger_test.py     # 附件缓存 / 多账本骨架
     ├── plans_schedule_test.py                              # 排期算法（纯 domain，不碰库）
-    └── phase3_verify.py                                    # 一次性自检脚本，不参与回归
+    └── enterprise_test.py / migration_0028_test.py / migration_0029_test.py
+        # 企业账本（科目表 / 借贷凭证 / 结账）/ 迁移 0028（per-ledger 模块开关）/
+        # 迁移 0029（transactions.transfer_type）—— 三份都可直接 `python <文件>` 跑
 ```
 
 > 📌 `alembic/` 与 `alembic.ini` **必须跟着代码一起发布** ——
@@ -124,8 +128,8 @@ backend/
 > 迁移怎么写见 [`alembic/README.md`](alembic/README.md)。
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
-同样是「加东西改哪里」的入口 —— 十个模块**各自一份**：
-`app/modules/{personal,investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets}/README.md`。
+同样是「加东西改哪里」的入口 —— 12 个模块目录**各自一份**：
+`app/modules/{personal,enterprise,investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets,financial_statements}/README.md`。
 
 > 📁 **配置不在 `backend/`**：运行配置在**仓库根的 `config/`**
 > （`config.yaml` = 本机真实值且不入库，`config.example.yaml` = 模板）。
@@ -143,7 +147,7 @@ backend/
 
 ```bash
 cd backend
-python tests/smoke_test.py                # 预期：通过 1237 项 / 失败 0 项
+python tests/smoke_test.py                # 预期：通过 1305 项 / 失败 0 项
 python tests/smoke_test.py --keep         # 想留着临时目录排查时加它
 python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已在跑的服务
 ```
@@ -159,9 +163,10 @@ python tests/smoke_test.py --base http://127.0.0.1:8877   # 附加到一个已�
 > 早先那条「判据是 `"tmp" in configPath`、所以目录名要带小写 `tmp`」的说法已废弃 ——
 > 系统临时目录是 `...\Temp\...`，`temp` 里并没有 `tmp`，真临时库也会被误拒。
 
-> **总数随「起服务的方式」变**（差 16 条）：默认自起 = **1237**；附加到一个用
-> `LEDGER_DB_URL` 起的服务 = **1221**（`envLock` 接管时配置文件改不动，§16「切换驱动
-> 真写盘」与 §17 的两条「配置文件真被改写」会跳过）。两种都全绿，
+> **总数随「起服务的方式」变**：默认自起 = **1305**（2026-10-20 实测）；附加到一个用
+> `LEDGER_DB_URL` 起的服务时会少 §16「切换驱动真写盘」整段与 §17 的两条
+> （`envLock` 接管时配置文件改不动，必须跳过），**本轮未复核附加模式**，
+> 因而不给出它的总数。两种都全绿，
 > 数字不同是**跑法**不同，不是回归。
 
 详情见 [tests/README.md](tests/README.md)。

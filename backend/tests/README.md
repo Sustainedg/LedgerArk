@@ -2,26 +2,29 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录十个脚本，职责不同：
+本目录 12 个脚本（`ls tests/*.py`，2026-10-20 实测），职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
-| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | 1296 项接口断言 |
-| `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存回归（**P0 + P1**）。§1–§4（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。§5（P1 · 2026-10-13）：磁盘读缓存 —— 首访回源落盘、二访命中不再回源、`.part` 半成品原子换名与清理、去重共享 `file_key` 的删除传播（**无存活引用才扫副本**）、上传预热、`local` 引擎不参与。共 **70 项**。⚠️ **2026-10-17 实测：69 通过 / 1 失败**，失败的是 §5.4「上传后缓存已有副本（零成本预热）」—— 该断言取决于 `settings.storage_engine`（上传按引擎分派），而测试只替身了 `WebDAVProvider.store`、**没有把引擎钉成 `webdav`**；当 `config/config.yaml` 是默认的 `storage.engine: local` 时，上传路径**按设计不写缓存**，这条必红。想让它在任何机器上都能跑，要么把引擎改成 `webdav`，要么让这条断言在 `local` 下跳过 |
-| `multi_ledger_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 多账本骨架回归（2026-10-14）：`POST /api/ledgers` 建出来的**第二本**账本必须**立刻**自带五个根科目 + 系统科目 + 分类树（不是等重启后由骨架回填补上）；两本账本科目 id 不相交、作用域后缀互不出现；新增收支分类可见且父指针落在**本账本**的根；不传 `parentId` 也不落到别的账本；拿别的账本的科目当 `parentId` ⇒ 400；骨架回填补丁幂等。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **21 项** |
+| `smoke_test.py` | **默认可直接跑**（自起临时实例，见下） | **1305** 项接口断言（2026-10-20 实测） |
+| `attachment_cache_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 附件缓存回归（**P0 + P1**）。§1–§4（P0 · 2026-10-12）：webdav 流式代理与 local 302 两条预览路径的 `Cache-Control` / `ETag` / `If-None-Match → 304`，无 sha256 的存量行不误 304，404 / 鉴权 / 路径穿越不回归。§5（P1 · 2026-10-13）：磁盘读缓存 —— 首访回源落盘、二访命中不再回源、`.part` 半成品原子换名与清理、去重共享 `file_key` 的删除传播（**无存活引用才扫副本**）、上传预热、`local` 引擎不参与。共 **70 项**。**2026-10-20 实测：70 通过 / 0 失败** —— 此前那条 §5.4「上传后缓存已有副本（零成本预热）」的机器相关红已按当时的建议修掉：测试自己把 `settings.storage_engine` **钉成 `webdav`**（原本只替身了 `WebDAVProvider.store`、引擎却沿用 `config.yaml` 的 `local`，而 `local` 下上传路径**按设计不写缓存**，于是必红） |
+| `multi_ledger_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 多账本骨架回归（2026-10-14）：`POST /api/ledgers` 建出来的**第二本**账本必须**立刻**自带五个根科目 + 系统科目 + 分类树（不是等重启后由骨架回填补上）；两本账本科目 id 不相交、作用域后缀互不出现；新增收支分类可见且父指针落在**本账本**的根；不传 `parentId` 也不落到别的账本；拿别的账本的科目当 `parentId` ⇒ 400；骨架回填补丁幂等。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **34 项** |
 | `plans_schedule_test.py` | **pytest 风格**，也可 `python tests/plans_schedule_test.py` 直接跑（自带 `__main__`） | 排期算法回归：等额本息「月供取整偏差」与四种还款方式的不变量。纯 `domain/` 计算，**不碰库、不起服务** |
 | `audit_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 操作日志（审计）回归（2026-10-15）：**三道闸**（读请求 / `/api/auth/login` / `/api/audit` 自己都不记）、**动作判据优先看路径**（`batch-purge` 记 `purge` 而非 `create`、`reset-demo` 记 `clear`）、**只记 `status < 400`**（回滚掉的写请求不落库 —— 记它等于假证据）、`action`/`target_type`/`target_id`/`method`/`path`/`status` 逐字正确且中文名由后端给、**三种范围互不串味**（非管理员的 `all` 静默降级成 `ledger`，不是 403）、两个「刻意不」（不建外键 / 不吃 `TimestampMixin`）；另钉住「记账人」链路两节：**§4**（`transaction_out()` 下发 `userId`，且 `/api/state.members` 能把它翻成名字）、**§4b 姓名必须由后端给**（共享账本 A/B 两人各记一笔 ⇒ 各带本人 `actor.displayName`；**把 B 移出账本后那笔流水仍显示真名** —— 只给 `userId` 时界面会渲染成裸 id `u_xxx`，实测复现过；`/api/state` / 详情 / 回收站 / JSON 导出四条读路径同口径；**写接口恒不下发名字**：写的人就是请求者本人，成员表里翻得到）；**§4c 按记账人筛选 + 导出列**（下拉取值域由后端下发且**含已被移出账本的人** —— 拿成员表当取值域就会「看得见他的账、却筛不出他」；按 A / 按 B 各筛只剩各自那笔；`__system__` 哨兵是**真筛选**而非「不筛选」；取值域用**去掉记账人条件**的那份 filters 统计 —— 否则一选人就少一半选项；CSV 表头新增 `userId` / `actorName` 且导出跟着筛选走；出参 `recurringId` 与 `installmentId` / `incomeShareId` 对齐）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **159 项** |
-| `scheduler_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 后台调度 job 回归（2026-10-15）：**真调 job 函数本体**（`_execute_due_plans` / `_execute_due_shares` / `_check_due` / `_scan_rules`）—— 修复前六个真测试里**零覆盖**。钉死「定时生成的数据必须落在实体自己所属的账本里」：流水 / 摊销 / 站内信 / 派生任务的 `ledger_id` 非空且可在列表里看见、`user_id` 为空（前端显示「系统」）；凭证重建后科目 `id` 全部真实存在（不再有裸 `gl_equity`）；**单点失败不拖垮整批、也不留残账**（保存点）；两本账本一起跑互不串味；无作用域调 `rebuild_journal` **必须抛错**（原先那条分支会删**整张** journal 表）；系统路径取设置回退到**账本 owner**；**§2 另钉住「按记账人筛选」**（列表行带 `recurringId == plan_id`、取值域里有「系统」那一桶、按「没有记账人」筛正好筛出 job 那笔、而按**请求人自己**筛**筛不出**它 —— job 记的是系统身份）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **59 项** |
+| `scheduler_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**） | 后台调度 job 回归（2026-10-15）：**真调 job 函数本体**（`_execute_due_plans` / `_execute_due_shares` / `_check_due` / `_scan_rules`）—— 修复前六个真测试里**零覆盖**。钉死「定时生成的数据必须落在实体自己所属的账本里」：流水 / 摊销 / 站内信 / 派生任务的 `ledger_id` 非空且可在列表里看见、`user_id` 为空（前端显示「系统」）；凭证重建后科目 `id` 全部真实存在（不再有裸 `gl_equity`）；**单点失败不拖垮整批、也不留残账**（保存点）；两本账本一起跑互不串味；无作用域调 `rebuild_journal` **必须抛错**（原先那条分支会删**整张** journal 表）；系统路径取设置回退到**账本 owner**；**§2 另钉住「按记账人筛选」**（列表行带 `recurringId == plan_id`、取值域里有「系统」那一桶、按「没有记账人」筛正好筛出 job 那笔、而按**请求人自己**筛**筛不出**它 —— job 记的是系统身份）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **60 项** |
 | `bark_test.py` | **默认可直接跑**（TestClient + 临时库，**不起服务**；所有 `requests.post` 都被替身接住，**不发任何真实推送**） | Bark 推送回归（2026-10-16）：多设备 Key / 图标 / 级别 / **端到端加密**。钉四件事：①**取值归一** —— 多 Key 三种分隔符 + 整条地址只取尾段、去重保序；级别**大小写敏感**（`timesensitive` 必须落 `None`，因为 Bark 会静默忽略它并退回默认级）。②**加密口径与 Bark 逐字一致** —— 用 Bark 官方 `docs/encryption.md` 给出的**两条已知答案向量直接比对密文**（自转自解的自洽测试证明不了口径对不对：密钥当 base64 解、漏了 PKCS7 都照样自洽）；九种「AES128/192/256 × CBC/ECB/GCM」组合再用独立实现解回原文；IV 长度 CBC16/ECB无/GCM12 且每次随机。③**请求体形状** —— 单设备走 `device_key`（`device_keys` 要求 bark-server ≥2.1.9）、多设备走数组、**加密时请求体只有 `ciphertext`/`iv`，正文 / 标题 / 分组 / 铃声 / 图标 / 级别一个字都不外泄**，且手机解出来的内容与明文路径同一份。④**设置接口往返** + **密钥长度与算法不匹配在保存那一刻就 400**（否则手机上只显示 `Decryption Failed`，Bark 不会说哪里错，事后查不出来）。另钉住一处**实测踩到的假成功**：多设备走 `device_keys` 时服务端回执是「顶层 `code` 恒 200 + 逐台结果在 `data[]` 里」，只看顶层 code 会把「三台全部 400」报成「已发送」—— 现按逐台数一遍，全失败 / 部分失败一律算失败并说清几台到了。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **67 项** |
+| `enterprise_test.py` | **默认可直接跑**（`python tests/enterprise_test.py`，自带 `__main__`，自起临时实例） | 企业账本端到端（2026-10-19）：建企业账本 → 科目表按会计准则播种（`e1_*` 骨架 + 五个根 + 系统科目）、记 N 借 M 贷借贷凭证（流水 / `voucher_lines` / 分录三层自洽）、借贷不平被拒（422 / 400 挡在落库之前）、试算平衡、科目余额从分录反推、结账分派损益科目。共 **51 项** |
+| `migration_0028_test.py` | **默认可直接跑**（`python tests/migration_0028_test.py`，自带 `__main__`；**造一个只升到 0027 的老库**，不起服务） | 0028 迁移的**老库升级路径**：老 `settings.module_overrides` JSON → 两本账本各一行 `ledger_settings` 且内容逐字一致；旧列被 DROP。smoke / multi_ledger / enterprise 全是全新库（迁移链从头跑到 head），0028 的回填分支天然空转，只有本测试走得到 |
+| `migration_0029_test.py` | **默认可直接跑**（`python tests/migration_0029_test.py`，自带 `__main__`；**造一个只升到 0028 的老库**，不起服务） | 0029 迁移的**老库升级路径**：老 transfer 流水升级后 `transfer_type` 落在 `internal`（NOT NULL DEFAULT，非 NULL 非空串）；downgrade 真删列（batch 模式建新表拷数据那条路）；再 upgrade 幂等 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 8 个真测试都遵循这条）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+> 真测试必须叫 `*_test.py`（本目录 **11** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
-> 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `audit_test.py` /
-> `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起
+> 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `enterprise_test.py` /
+> `audit_test.py` / `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起
 > 一个临时实例，撞在一起会偶发「90 秒内没起来」的**假红**。串行跑即可。
 >
 > 📌 **2026-10-08 删除了 `upload_chunked_test.py`**（62 条断言）—— 它整份都在钉
@@ -44,8 +47,9 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 160/232、冒烟 1296、前端 352、模块 112、
-动作表 160、表 34、仓储 30、`get_singleton()` 39 处、`parse_date` 13 处……）。
+各层 README 里有一批「写死的数字」（接口 **164/238**、冒烟 **1305**、前端 e2e **363**、
+js 模块 **116**、动作表 **159**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
+`get_singleton()` **39** 处、`parse_date` **16** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -54,7 +58,7 @@
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 160/232，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 164/238，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -62,7 +66,7 @@ python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应�
 
 ### 🚨 接口面除总数外，还必须**按前缀**钉一层
 
-`PREFIX_EXPECT` 把 12 个前缀（9 个可关停模块 + `ledgers` / `attachments` / `audit` 等核心前缀）的「N 条路径 / M 个操作」逐个钉住，
+`PREFIX_EXPECT` 把 **14 个前缀**（9 个可关停模块 + `financial_statements` + `vouchers` + `ledgers` / `attachments` / `audit` 等核心前缀）的「N 条路径 / M 个操作」逐个钉住，
 **而且对着两个方向钉**：代码实测值（`app.openapi()`）与文档声明值（正则抠 `routers/README.md`）。
 
 为什么不能只看总数：2026-10-13 审计时本脚本 **341 项全绿**，而 `routers/README.md` 的
@@ -156,16 +160,17 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `temp` 里**没有** `tmp`，真临时库也会被误拒；而它打印的建议命令用 `C:/Temp/smoke.db`，
 > 按它自己的判据同样被拒 —— 自相矛盾。
 
-预期输出结尾：`通过 1296 项 / 失败 0 项` → `全部通过 ✅`
+预期输出结尾：`通过 1305 项 / 失败 0 项` → `全部通过 ✅`
 
-### 两个数字，别混（2026-09-29 实测）
+### 两个数字，别混
 
 | 启动方式 | 断言数 | 为什么 |
 | --- | --- | --- |
-| 默认：自起临时实例（临时**配置文件**） | **1296** | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
-| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **1221** | 环境变量接管（`envLock`）时配置文件改不动，那 16 条**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
+| 默认：自起临时实例（临时**配置文件**） | **1305**（2026-10-20 实测） | §16「切换驱动真写盘」整段 + §17 的两条「配置文件真被改写」都会真跑 |
+| 附加到一个用 `LEDGER_DB_URL` 起的服务 | **本轮未复核** | 环境变量接管（`envLock`）时配置文件改不动，那一段**必须**跳过 —— 否则会去改真实 `config.yaml`，下次启动直接起不来 |
 
-差 16 不是巧合：跳的是同一段。**以自己实际跑出来的数字为准。**
+跳的是同一段，所以附加模式的总数**恒比自起少一截**（历史对照：自起 1237 时附加是 1221，差 16）。
+⚠️ **别拿旧差值去推算今天的数** —— 附加模式本轮没复核，就以自己实际跑出来的那个数字为准。
 
 > 🚨 **断言总数只能实测，不要从别处推算。** 本仓库长期挂着过一组错值
 > （`288` / `276` / `470` / `501` —— 全是「按旧值加个增量」推出来的，没有一个真的跑过）。
@@ -208,7 +213,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 ## 覆盖范围
 
 下表与脚本里的 `section()` 标题**一一对应**（`section()` 的编号就是失败时屏幕上打印的编号，
-照着查最快）：
+照着查最快）。⚠️ 这句话此前是**假的** —— 脚本里早有 §20 / §21 / §22 三节，而表停在 §19c；
+本轮把三节补进来了。**此后新增一个 `section()`，记得回头补这张表**：
 
 | # | 分组 | 验证点 |
 | --- | --- | --- |
@@ -243,9 +249,12 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | 15 | 静态前端托管 | `GET /` 能取到前端页面 |
 | **16** | **数据库设定（系统设置）** | **`/api/db/info` 新旧字段并存（老字段不能被砍掉，系统设置标签在用）/ `running` vs `configured` / `options[]` 恰一个 active / 探测当前库 `inUse` / 探测另一个库失败也回 200 / 非法驱动 422 / 清库缺 `confirm` 被拒 400 / 切换往返真的改写配置文件且保留注释 / 切换不写盘（幂等）/ 清库后只剩系统科目 + 默认目录** |
 | **17** | **模块管理（热切换）** | **`GET /api/modules` 列出可关停模块且带 `enabled` / `PUT` 关掉 `investment` 后 `/api/investment` 立刻 **404**（不是等重启）/ `config.yaml` 的 `modules.investment` 真被改写且注释保留 / `pending` 为假（落盘与运行期一致，不提示重启）/ 再打开立刻恢复 200；未知模块名 400** |
-| **19** | **分析报表数据源（`/api/ai_panel/widget_data`）** | **7 个 `metric` 全部返回数值（不是 `—` 占位符）/ 12 个 `data_source` 逐个 200 且**非空**（空 = resolver 静默吞异常或漏分支）/ **口径恒等式 A**：净资产趋势末格 == KPI 净资产（**存量**，曾经拿 `income − expense` 的月净收支流量冒充）/ **口径恒等式 B**：资产构成各项之和 == KPI 总资产（**负债没被混进来**，曾经把负债折成正数顶进「现金」）/ 资产构成与账户余额不再是同一份数据 / 非法 `data_source`、未知 `widgetType` ⇒ 200 + `ok=false` + `errors[]`（不是 500）。**分析报表唯一有覆盖的路径**——`/chat`、`/layout` 与面板 CRUD 仍是零覆盖** |
+| **19** | **报表中心数据源（`/api/reports/widget_data`）** | **7 个 `metric` 全部返回数值（不是 `—` 占位符）/ 12 个 `data_source` 逐个 200 且**非空**（空 = resolver 静默吞异常或漏分支）/ **口径恒等式 A**：净资产趋势末格 == KPI 净资产（**存量**，曾经拿 `income − expense` 的月净收支流量冒充）/ **口径恒等式 B**：资产构成各项之和 == KPI 总资产（**负债没被混进来**，曾经把负债折成正数顶进「现金」）/ 资产构成与账户余额不再是同一份数据 / 非法 `data_source`、未知 `widgetType` ⇒ 200 + `ok=false` + `errors[]`（不是 500）。**报表中心有覆盖的路径**：`GET /api/reports`、`PUT` / `DELETE /panels/{id}/layout`（含 `mobile=true` 只碰手机布局）与 `POST /widget_data`；`/chat` 已随去 AI 化删除，**面板 CRUD（`POST /panels`、`PUT` / `DELETE /panels/{id}`）与 `PUT /panels/{id}/time_range` 仍是零覆盖**** |
 | **19b** | **电子衣柜（相册模型：槽位 / 类型 / 季节 / 搭配，与账本完全脱钩）** | **快照枚举字典（槽位五分含外套 / 季节 / 状态）、类型目录 CRUD（同槽位重名 400、在用删 400）、衣物 CRUD（类型 / 材质 / 季节多选 / 存储位置回显；类型与槽位不一致 400）、五路筛选、搭配四位置（上装/下装/鞋子/外套）+ 可选配饰 0~N（槽位一致性 400、半套可建、配饰挂/清空/未提交保持三语义、删衣物把配饰关联行一并摘掉）、软删除后 404、概览统计；以及「与账本完全脱钩」的断言——写一轮衣柜后 `/api/transactions` 与 `/api/accounts` 的计数一字不变** |
 | **19c** | **资产管理（资产 / 自定义分类，与账本完全脱钩）** | **分类 CRUD（可自定义目录）、资产 CRUD、金额口径、筛选、契约 422、分类重名 400、**删仍被引用的分类 400**（资产必须属于且仅属于一个分类）、软删除后 404、概览统计；以及两条「与账本完全脱钩」断言——写一轮资产/分类后 `/api/transactions` 与 `/api/accounts` 的计数一字不变** |
+| **20** | **用户管理：删除用户时的级联清理** | **`DELETE /api/users/{id}` 此前零覆盖，而它曾有一份手写的 12 张表级联清单** —— 后加的 `todos` / `todo_rules` / `notifications` / `recurring_plans` / `attachments`（5 张带 `user_id`，外键都**没有** `ondelete="CASCADE"`）没被补进清单 ⇒ 建过待办的用户删号直接 **500**，且**只对建过那些数据的用户发作**。本节刻意**先造出那些数据再删**（只测「空用户能删」等于没测），并钉住「不能删自己」（400）、不存在 404、以及删完子用户的 per-user 数据真的清干净** |
+| **21** | **往来转账（借款 / 还款 / 垫付 / 报销 / 收款 / 预付）** | **「记一笔 → 转账」的 `transferType` 维度**：`meta` 下发七个值 + 中文标签；内转之外的类型要求填交易对象（缺 ⇒ 400）；类型与交易对象落库、CSV 导出、备份往返一致。**只钉数据口径** —— 余额的聚合展示归 §22。全部自建自测，不依赖前面章节的残留状态** |
+| **22** | **负债管理页（往来欠款聚合）** | **`GET /api/liabilities` 读模型**：经过负债科目的往来转账按交易对象归组，`借入合计 − 已还合计 = 当前欠款`，**方向由账户摆位决定**（转出腿=负债 ⇒ 借入）而不是由用户选的类型词决定；**内转（`transferType=internal`，即使带了对象）必须排除**。企业账本 404 在 `enterprise_test.py` 里钉** |
 
 
 > 脚本会调用 `POST /api/state/reset-demo` 与 `/api/state/clear`，**必须对着临时库跑**。
@@ -286,7 +295,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > 「净资产趋势」曾取 `dashboard.monthlyTrend[].net`（每月 `income − expense`，**流量**）
 > 冒充净资产（**存量**）；「资产构成」曾与「账户余额」取同一份 `groupStructure`
 > （**用户分组名**），既不等于资产类型、还把负债折成正数混进资产合计。
-> ⚠️ 动 `routers/ai_panel.py::_PersonalDataResolver` 时这两条最容易被悄悄改回去，
+> ⚠️ 动 `routers/reports.py` 的 `_PersonalDataResolver`（2026-10-20 起在 `routers/reports.py:151`，原 `routers/ai_panel.py`）时这两条最容易被悄悄改回去，
 > 而其余测试**照样全绿** —— 所以它们必须留在冒烟里。
 
 ---
@@ -297,8 +306,8 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 
 | 脚本 | 风格 | 跑法 |
 | --- | --- | --- |
-| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架。⚠️ **两者都没有 `if __name__ == "__main__"` 闸门**：`check_doc_counts.py` 显式定义 `main()` 并在文件尾调用，而 `smoke_test.py` 是**模块级顺序执行**（所以在 pytest 下会被收集并炸掉，见下） |
-| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` | 独立脚本（通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。⚠️ `attachment_cache_test.py` 与 `smoke_test.py` 一样是**模块级顺序执行**（无 `main()`、无 `__main__` 闸门），另三个有 `main()`。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录 |
+| `smoke_test.py` / `check_doc_counts.py` | 独立脚本（自带通过/失败计数） | `python tests/xxx.py` 直接跑，不需要测试框架。⚠️ **`smoke_test.py` 没有 `if __name__ == "__main__"` 闸门**（模块级顺序执行，所以在 pytest 下会被收集并炸掉，见下）；`check_doc_counts.py` **有**闸门（文件尾 `if __name__ == "__main__": main()`），而且显式定义了 `main()` |
+| `attachment_cache_test.py` / `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` | 独立脚本（通过/失败计数，**不起服务**） | `python tests/xxx.py` 直接跑。⚠️ `attachment_cache_test.py` 与 `smoke_test.py` 一样是**模块级顺序执行**（无 `main()`、无 `__main__` 闸门），另三个有 `main()`。临时库经 `LEDGER_CONFIG_PATH` 注入（import `app.main` **之前**设置）。⚠️ `multi_ledger_test.py` / `audit_test.py` / `bark_test.py` 都用 `setdefault` 注入：同进程里已经有别的测试模块配过临时库就沿用它 —— `settings` 是 import 时载入的快照，第二个模块**改不动**已经建好的引擎，两边会各自以为在用「自己的」临时库。`attachment_cache_test.py` 的 P1 段还会临时改写 `settings.raw` 的 `storage.cache_dir` 指到临时目录。另有三份同属这一类、但**不是** pytest 风格：`enterprise_test.py`（自起临时实例）与 `migration_0028_test.py` / `migration_0029_test.py`（自己建一个只升到 0027 / 0028 的老库），都是 `main()` + `__main__` 闸门 |
 | `multi_ledger_test.py` / `plans_schedule_test.py` / `audit_test.py` / `bark_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q`。⚠️ `bark_test.py` 的替身只拦 `requests.post`：**用 pytest 跑也不会发出真实推送** |
 | `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
 

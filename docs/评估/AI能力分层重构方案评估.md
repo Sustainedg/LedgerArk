@@ -70,7 +70,7 @@ views/ai_panel/global-chat.js                  views/ai_panel/*（同一模块�
 
 `ai_panel` 是可关停模块（`core/config.py::MODULES` 中的一项），关停 = 五道闸同时生效：
 后端不注册路由 / 侧栏不渲染 / 路由 `guard` 回退 / 设置入口消失 / **全局 FAB 早退**
-（第五道是本模块独有，见 `modules/ai_panel/README.md`「关停」节）。
+（第五道是本模块独有，见 `modules/reports/README.md`「关停」节 —— 写本文时那个目录还叫 `modules/ai_panel/`）。
 
 ### 2.4 改名 / 拆模块要触碰的耦合面（实测）
 
@@ -98,7 +98,7 @@ views/ai_panel/global-chat.js                  views/ai_panel/*（同一模块�
 | --- | --- | --- |
 | ① AI 能力上移核心层 | 只搬**传输层** | `services/llm.py` → `app/services/llm.py`（=既有文档 P1，半天级、契约零改动） |
 | ② 新增“只管开关”的独立模块 | **不做** | 加一个设置位 `settings.ai_chat_enabled` + `global-chat.js` 开头一处早退（约 2~3 个文件） |
-| ③ 改名「分析面板」 | 只改**显示名** | 改 `setting.ai_panel_name` 默认值即可（本来就用户可改）；**不要动模块 id** |
+| ③ 改名「分析面板」 | 只改**显示名** | 改 `setting.reports_name` 默认值即可（本来就用户可改；写本文时该列叫 `ai_panel_name`，0030 迁移改名）；**不要动模块 id** |
 
 三个表面目标全部达成，而：**零契约改动、零模块数变化、零别名债、文档同步面最小。**
 
@@ -173,7 +173,7 @@ views/ai_panel/global-chat.js                  views/ai_panel/*（同一模块�
 
 | 情形 | 成本 | 评价 |
 | --- | --- | --- |
-| **只改显示名** | 几乎为零 | 系统**本来就支持**：`settings.ai_panel_name` 用户可改（默认「分析报表」），`registry.js` 渲染前就地替换 `lbl`。改个默认值即可 |
+| **只改显示名** | 几乎为零 | 系统**本来就支持**：`settings.reports_name` 用户可改（默认「分析报表」；写本文时该列叫 `settings.ai_panel_name`，0030 迁移改名），`registry.js` 渲染前就地替换 `lbl`。改个默认值即可 |
 | **改模块 id** | 极高（见 §2.4） | 低价值、高摩擦：横跨 DB 列 / API / 路由前缀 / 视图 id / 别名 / 配置 / 契约 / 计数 / 文档，**还欠一笔向后兼容别名债** |
 
 **额外论点：③ 与 ① 重复。** 若 ① 已把 AI 能力移走，「面板不再由本模块驱动 AI」这个目标
@@ -289,7 +289,7 @@ global-chat.js::sendChat
 | 对话入口能独立开关 | `settings.ai_chat_enabled` + 一处早退 | ✅ 但要付 §8.3 全价 |
 | AI 能力让各模块可用 | `services/llm.py` 下沉（=既有文档 P1） | ❌ 无关 |
 | AI 能读各模块数据 | 核心能力注册表（=既有文档 P2） | ❌ 无关 |
-| 面板改名不再叫 AI | 改 `setting.ai_panel_name` 默认值 | ❌ 无关 |
+| 面板改名不再叫 AI | 改 `setting.reports_name` 默认值（写本文时叫 `ai_panel_name`，0030 迁移改名） | ❌ 无关 |
 
 ### 8.5 结论
 
@@ -353,7 +353,7 @@ global-chat.js::sendChat
 | 1 | **丢的是招牌能力** | 「自然语言 ⇒ 生成组件」是面板的差异化点。剔 AI 后它是一个**手动仪表盘**（widget-picker 上半区的模板手建）。这是**产品决策，不是重构** |
 | 2 | **AI 的归宿必须先定** | 「剔除」有两种读法：<br>**(a) 产品里彻底不要 AI** ⇒ FAB 消失、`llm.py` 删除、6 个凭据列变死<br>**(b) AI 挪走** ⇒ `llm.py` 下沉核心、FAB 另立门户（= §八的对话半边）<br>⚠️ **只从本模块删掉、既不删也不搬 = 留下无消费者的死代码**（`llm.py` / `prompts.py` 没人 import） |
 | 3 | **死数据列** | `ai_panel_llm_provider` + 6 个凭据列 + `ai_panel_widget_pool`（池只由 `/chat` 填）全部作废。<br>**建议先软退役（留列不删）** —— 删列要走 `sync_schema` 的 `LIGHT_COLUMNS` 机制且**不可逆** |
-| 4 | **文档是全项目最重的一处** | `modules/ai_panel/README.md`（288 行，**开篇第一段就是「AI 不生成代码…这是整个模块能安全存在的前提」—— 整段要重写**）；`docs/模块/分析报表模块.md`（472 行，通篇以该模块为主语；显示名已于 2026-10-14 统一为「分析报表」）；`模块化架构.md §7.6`；`前后端架构图.html`；`check_doc_counts` 断言 |
+| 4 | **文档是全项目最重的一处** | `modules/ai_panel/README.md`（288 行，**开篇第一段就是「AI 不生成代码…这是整个模块能安全存在的前提」—— 整段要重写**；该文件现为 `modules/reports/README.md`）；`docs/模块/分析报表模块.md`（472 行，通篇以该模块为主语；显示名已于 2026-10-14 统一为「分析报表」；**现名 `docs/模块/报表中心模块.md`**）；`模块化架构.md §7.6`；`前后端架构图.html`；`check_doc_counts` 断言 |
 | 5 | **改名改 id 还是显示名** | 同 §4.3：显示名几乎零成本；改 id 要同步 13 个 DB 列 / 11 个端点 / 11 个前端 API / 视图 id 前缀 / 别名 / 契约 / 计数 / 架构图，并欠别名债 |
 | 6 | **命名建议** | 「**分析报表**」暗示静态 / 可导出；而这东西实际是**拖拽式看板**。叫「分析看板 / 分析面板」比「报表」更贴合用户预期 |
 

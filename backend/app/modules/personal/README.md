@@ -59,9 +59,9 @@ modules/personal/services/  →  core/{services,repositories,domain,db,core}
 **禁止**：
 
 - ❌ 核心层 import `modules`（`core / db / domain / repositories / services / schemas` 六层全被
-  [setup.cfg](../../../setup.cfg) 锁死；核心层对个人模块只有 **3 个文件、共 8 处**函数体内的
-  延迟导入（`services/ledger.py` 5 处 + `services/seed.py` 2 处 + `services/backup.py` 1 处），由 4 条 `ignore_imports`
-  显式豁免，逐条见 [模块化架构.md §6.3](../../../../docs/架构/模块化架构.md)）
+  [setup.cfg](../../../setup.cfg) 锁死；核心层对**个人模块**只有 **3 个文件、共 12 处**函数体内的
+  延迟导入（`services/ledger.py` 6 处 + `services/seed.py` 5 处 + `services/backup.py` 1 处），由 4 条 `ignore_imports`
+  显式豁免；另有企业模块 2 条豁免，`core-no-modules` 合计 **6 条**，逐条见 [模块化架构.md §6.3](../../../../docs/架构/模块化架构.md)）
 - ❌ `modules` import `routers`（和核心层一样，路由是边界，不属于任何业务层）
 - ❌ 在本模块里直接 `session.execute()` 写 SQL（走仓储层）
 

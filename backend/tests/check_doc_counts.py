@@ -29,15 +29,16 @@
       `backend/app/{core, db, repositories, routers, services}/README.md`。
     - 只受 `FORBIDDEN` 保护（**20 个**，旧值会被拦、新数字无人校对）：`backend/README.md`、
       `backend/app/{domain, schemas}/README.md`、
-      `backend/app/modules/{ai_panel, income_share, recurring, wardrobe}/README.md`、
+      `backend/app/modules/{reports, income_share, recurring, wardrobe}/README.md`、
       `docs/核心/README.md`、
       `docs/模块/{投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 报表中心模块, 电子衣柜模块, 资产管理模块}.md`、
       `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
       `frontend/vendor/README.md`。
-    - 另有 **19 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
+    - 另有 **24 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
       逐份清单见 `docs/README.md` 的「文档纪律」一节。
-      📌 2026-10-15 实测重算（本轮之前长期写 17 / 12 / 20）：三档由
-      18 + 20 + 19 = **57** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`），
+      📌 2026-10-20 实测重算（本轮之前长期写 17 / 12 / 20）：三档由
+      18 + 20 + 24 = **62** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`；
+      其中 `backend/app/modules/{enterprise, financial_statements}/README.md` 是本轮新补的两份），
       算法 = `CHECKS` 的 `doc_single` 文档参数 ∪ `FORBIDDEN` 目标文件，再与
       `git ls-files '*.md' '*.html'` 求差（改动脚本后**必须重算并同步两处**：
       本 docstring 与 `docs/README.md` 的同一段 —— 它们是同一事实的两处抄写点）。
@@ -500,9 +501,10 @@ def truth_app_dirs() -> int:
 def truth_modules() -> int:
     """`backend/app/modules/` 下的**功能模块**数（`__pycache__` 不计）。
 
-    真值 = 12：`personal` + `enterprise`（常驻）+ 10 个可关停（investment /
-    installment / depreciation / recurring / todo / income_share / wardrobe /
-    assets / ai_panel / financial_statements 系统级）。
+    真值 = 12：`personal` + `enterprise`（**2 个常驻**）+ 9 个可关停
+    （investment / installment / depreciation / recurring / income_share /
+    reports / todo / wardrobe / assets）+ 1 个系统级（`financial_statements`，
+    `MODULES` 里标 `system: True`，始终启用、不可禁用）。
 
     📌 2026-10-19 `enterprise`（企业记账）落地 ⇒ 11→12。
     本函数只数目录、不认「可关停」，所以它**自己不会漂**；漂的永远是文档里
@@ -513,22 +515,33 @@ def truth_modules() -> int:
 
 
 def truth_stoppable_modules() -> int:
-    """`core/config.py::MODULES` 的条目数 —— 「可关停模块」的**唯一真相源**。
+    """`core/config.py::MODULES` 里**用户真的能关停**的条目数 —— 「可关停模块」的真相源。
 
-    真值 = 9（2026-10-15）。它与 `truth_modules()` 的关系是 `-1`：那个数的是
-    `backend/app/modules/` 目录（含**常驻**的 `personal`），这个数的是用户能在
-    设置页「模块管理」里点开关的卡片数。
+    真值 = 9。`MODULES` 共 10 个条目，其中 `financial_statements` 标了
+    ``"system": True``（**系统级：始终启用、不可禁用**，见 `routers/modules.py`
+    的 `locked` / `lockHint`）⇒ 可关停 = 10 − 1 = **9**。
+
+    与目录数的关系：`truth_modules()` 数 `backend/app/modules/` 的目录 = **12**
+    （personal + enterprise 两个常驻 + `MODULES` 的 10 个条目，其中 1 个系统级）。
+    所以 **12 = 2 常驻 + 9 可关停 + 1 系统级**。
 
     📌 **为什么补这个函数**：2026-10-15 审计发现 `income_share`（2026-10-11 落地）
     造成**全库级静默漂移** —— 12 份文档同时停在「9 个模块 / 8 个可关停」，而本脚本
     **415 项全绿**：它当时压根不管「可关停数」这条事实（架构图那两条 `doc_single`
     只是把 `· 8 个可关停` 当**正则字面量**写死，数字变了只是「匹配不上」，
     而这一条当时恰好有别的抄写点撑着）。现在它是**真值函数**，不再靠字面量。
+
+    🚨 **2026-10-20 修正口径**：`financial_statements` 落地时曾被算进「可关停」，
+    文档一度写「10 个可关停」—— 与同一页表格里的「系统级 🔒 始终开」以及
+    `/api/modules` 返回的 `locked: true` 直接打架。现在**排除 `system` 条目**：
+    `MODULES` 10 条 = 9 可关停 + 1 系统级。
     """
     src = read("backend/app/core/config.py")
     block = src.split("MODULES: tuple[dict[str, str], ...] = (", 1)[1]
     block = block.split("\n)", 1)[0]
-    return len(re.findall(r'"id": "', block))
+    # 每个条目以 `"id": "` 开头；`"system": True` 落在它自己那一段里，故逐段判断。
+    chunks = block.split('"id": "')[1:]
+    return len([c for c in chunks if '"system": True' not in c])
 
 
 def truth_view_files() -> int:
@@ -849,7 +862,7 @@ CHECKS = [
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 (\d+)", "routers 最近复核路径数")),
     ("接口操作数（最近复核行）", 238, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 \d+ / (\d+)", "routers 最近复核操作数")),
-    ("后端冒烟断言数", 1296, None,
+    ("后端冒烟断言数", 1305, None,
      doc_single("backend/tests/README.md", r"通过 (\d+) 项 / 失败 0 项", "smoke 断言数")),
     # 📌 2026-10-14 V0.11：318 → **337**（统计页下线、用户标签合并、分类树折叠 + 拖拽、
     # 记一笔字段过滤各自补了断言的**净增**）。下面 5 处「同一个数抄在不同文件」
@@ -870,7 +883,7 @@ CHECKS = [
     # 源码级断言钉住（同 `audit_test.py` §4c 是后端侧的对应物）。
     # ⚠️ 这个数**是实测的**（`env -u PYTHONPATH python frontend/tests/e2e_test.py`
     # 在本机跑出 347/0），不是按增量推算的。
-    ("前端 e2e 断言数", 352, None,
+    ("前端 e2e 断言数", 363, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
     # 📌 2026-10-08 **删掉**了「分片上传单测断言数」这一项：它钉的是
     # `upload_chunked_test.py` 的 62 条断言，而那个文件整份都在测 Cloudreve
@@ -880,14 +893,14 @@ CHECKS = [
     # 只有 e2e 间接覆盖）记在 `backend/tests/README.md` 的「常见改动」表里。
     # 同一批测试数在「核心账务系统 · 实测基线」表里又抄了一遍 ——
     # 半同步状态比全错更坏（后来人看到有的地方是对的，就不会再核对剩下的）。
-    ("e2e 断言数（核心账务系统实测表）", 352, None,
+    ("e2e 断言数（核心账务系统实测表）", 363, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*(\d+)\*\*", "e2e（实测表）")),
     # 📌 2026-10-08 同上，「分片单测（实测表）」那一项也一并删除 ——
     # 同一个被测文件在**两处**各抄了一遍断言数（README 一处、实测表一处），
     # 删的时候**两处都要删**：只删一处的话，剩下一处会每次跑都红，
     # 而那条红信息指向的是一个已经不存在的文件，看起来像「文档漂移」，
     # 实际上是被测对象没了。**这就是「半同步状态比全错更坏」的实例。**
-    ("冒烟断言数（核心账务系统实测表）", 1296, None,
+    ("冒烟断言数（核心账务系统实测表）", 1305, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 后端冒烟断言 \| \*\*(\d+)\*\*", "冒烟（实测表）")),
 
     # ------------------------------------------------------------------
@@ -1081,9 +1094,9 @@ CHECKS = [
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有两个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 352, None,
+    ("前端 e2e 断言数（docs 索引）", 363, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 352, None,
+    ("前端 e2e 断言数（前端架构）", 363, None,
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
@@ -1119,8 +1132,8 @@ CHECKS = [
     ("接口操作数（架构图 · 顶栏）", 238, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数 1")),
     ("功能模块数（架构图 · 顶栏）", 12, truth_modules,
-     doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · 10 个可关停", "架构图模块数 2")),
-    ("可关停模块数（架构图 · 顶栏）", 10, truth_stoppable_modules,
+     doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · \d+ 个可关停", "架构图模块数 2")),
+    ("可关停模块数（架构图 · 顶栏）", 9, truth_stoppable_modules,
      doc_single("docs/架构/前后端架构图.html", r"核心层 \+ \d+ 个功能模块 · (\d+) 个可关停", "架构图可关停数 1")),
 
     # ---- ② 后端层段（用 <span class="num"> 写法）----
@@ -1130,7 +1143,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
-    ("前端 e2e 断言数（架构图 · 目录树）", 352, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 363, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 373, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
@@ -1181,10 +1194,10 @@ CHECKS = [
     ("动作表条数（架构图 · 页脚）", 159, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
     ("功能模块数（架构图 · 页脚）", 12, truth_modules,
-     doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（10 个可关停 \+ 1 系统级 \+ personal/enterprise 两个常驻）", "架构图模块数 4")),
+     doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（9 个可关停 \+ 1 系统级 \+ personal/enterprise 两个常驻）", "架构图模块数 4")),
     ("功能模块数（模块索引）", 12, truth_modules,
      doc_single("docs/模块/README.md", r"共 \*\*(\d+) 个\*\*功能模块", "模块索引模块数")),
-    ("可关停模块数（模块索引）", 10, truth_stoppable_modules,
+    ("可关停模块数（模块索引）", 9, truth_stoppable_modules,
      doc_single("docs/模块/README.md", r"\*\*2 个常驻\*\* \+ \*\*(\d+) 个可关停\*\*", "模块索引可关停数")),
     ("数据表数（架构图 · 页脚）", 36, truth_tables,
      doc_single("docs/架构/前后端架构图.html", r"数据表 (\d+) 张", "架构图表数")),
@@ -1818,7 +1831,7 @@ FORBIDDEN = [
      "配饰重构前旧代码量"),
     ("backend/tests/README.md",
      r"通过 1216 项|通过 1232 项",
-     "旧冒烟自起总数（现为 1296）"),
+     "旧冒烟自起总数（现为 1305）"),
     ("docs/核心/核心账务系统.md",
      r"合计 19117 行|db/\s+#\s+2426 行|models\.py\s+#\s+1701 行|"
      r"repos\.py\s+#\s+1821 行|contracts\.py\s+#\s+1314 行|"
@@ -1837,7 +1850,7 @@ FORBIDDEN = [
      # 📌 2026-10-19 晚「负债管理页」上线（smoke 新增 §22、e2e 菜单 +1 与视图循环 +4）：
      #   e2e 348 → 352、smoke 1270 → 1296。
      r"|后端 1270 \+ 前端 348|（1270 断言）|通过 1270 项|默认自起 = \*\*1270\*\*",
-     "旧冒烟自起总数 / 旧附加模式数（根 README；现为 1296 / 1221）"),
+     "旧冒烟自起总数 / 旧附加模式数（根 README；现为 1305）"),
     ("docs/模块/README.md",
      r"7 py / 595 行|合计 68 个 py / 9049 行",
      "配饰重构前旧 wardrobe 代码量 / 旧合计"),

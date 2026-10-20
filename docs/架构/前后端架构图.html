@@ -173,7 +173,7 @@
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
       <span class="chip">两端都是单向分层依赖</span>
-      <span class="chip">核心层 + 12 个功能模块 · 10 个可关停</span>
+      <span class="chip">核心层 + 12 个功能模块 · 9 个可关停</span>
       <span class="chip">复式记账 + 汇兑损益</span>
     </div>
   </div>
@@ -260,14 +260,14 @@
     <p class="lead">三块拼图：浏览器消费静态前端；前端只渲染与交互；后端提供 <code>/api/**</code> 接口并独占全部业务逻辑；数据库通过方言门面可切换。</p>
     <div class="sys">
       <div class="box">
-        <span class="tag" style="background:var(--fe-views)">前端 · 117 模块</span>
+        <span class="tag" style="background:var(--fe-views)">前端 · 116 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 24 项（4 项 <code>hidden</code>、1 项 <code>bottom</code>），侧栏实际渲染 <strong>14 个一级菜单</strong>（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志）<strong>+ 报表中心 1 项</strong>（由 <code>registry.js</code> 依据 <code>reportsPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）⇒ 共 15 项；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 7 个标签。入口 <code>app.js</code> 仅 <span class="num">373</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 24 项（18 项进侧栏、1 项 <code>bottom</code>「设置」、5 项 <code>hidden</code>），侧栏实际渲染 <strong>18 个固定一级菜单</strong>（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 负债管理 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志 / 凭证明细 / 试算平衡 / 财务报表）<strong>+ 报表中心 1 项</strong>（由 <code>registry.js</code> 依据 <code>reportsPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）。固定菜单还会按账本类型过滤（负债管理 / 电子衣柜仅个人账本，收入分摊 / 财务报表仅企业账本）⇒ <strong>个人账本实际 16 固定项 + 1 动态项 = 17 项</strong>；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 7 个标签。入口 <code>app.js</code> 仅 <span class="num">373</span> 行。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--routers)">后端 · 164 路径</span>
         <h4>后端 API（FastAPI）</h4>
-        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">164</span> 个接口路径 / <span class="num">238</span> 个操作（口径：<strong>10 个可关停模块全开</strong>）。CORS 放开，统一错误处理。</p>
+        <p><code>backend/app/</code> 五层单向依赖，业务逻辑全在这。<span class="num">164</span> 个接口路径 / <span class="num">238</span> 个操作（口径：<code>MODULES</code> 10 个模块全开 —— 9 个可关停 + 1 个系统级）。CORS 放开，统一错误处理。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--db)">存储 · 可切换</span>
@@ -288,7 +288,7 @@
       <table class="tbl">
         <tbody>
           <tr><td class="k">不写业务逻辑</td><td>金额计算、余额、周期、统计——全在后端算好，前端只管显示。</td></tr>
-          <tr><td class="k">不存数据</td><td>账目数据不落浏览器：<code>localStorage</code> 里只有<strong>登录令牌与本机 UI 偏好</strong>（令牌 <code>core/auth.js</code>、主题 <code>auth-view.js</code>、衣柜格子顺序 <code>core/wardrobe.js</code>、报表中心悬浮头像位置 <code>global-chat.js</code>）。数据的<strong>唯一</strong>出入口是 <code>js/core/api.js</code>。</td></tr>
+          <tr><td class="k">不存数据</td><td>账目数据不落浏览器：<code>localStorage</code> 里只有<strong>登录令牌与本机 UI 偏好</strong>（令牌 <code>core/auth.js</code>、主题 <code>auth-view.js</code>、衣柜格子顺序 <code>core/wardrobe.js</code>）。数据的<strong>唯一</strong>出入口是 <code>js/core/api.js</code>。</td></tr>
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
@@ -300,12 +300,12 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，352 项断言）
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，363 项断言）
 └── js/  ← 116 个模块
     ├── app.js            入口：启动、顶栏交互（373 行）
     ├── actions.js        动作表：data-act → 处理函数（159 条）。入口只挂委托与合并，实体在下面 12 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 13 · plan 19 · recon 8 · todo 15
-│                     taxonomy 14 · storage 20 · appearance 8 · investment 3 · wardrobe 18 ·
+│                     taxonomy 13 · storage 20 · appearance 8 · investment 3 · wardrobe 18 ·
 │                     assets 22 · income_share 8 · ctx 公共（分片共享的纯函数）
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，17 个）
@@ -320,10 +320,10 @@
     │   ├── wardrobe.js   衣柜共享数据层（自 views 下沉，解逆分层）
     │   └── dom / format / image / markdown / notify / modal / theme
     ├── ui/               跨视图复用的展示片段（6 个）
-    ├── views/            一个视图一个文件（58 个 = 顶层 21 个 .js
-    │                     + investment/ 9 + reports/ 3 + reports/widgets/ 7
-    │                     + settings/ 12 + income_share/ 3）
-    └── forms/            弹窗表单（17 个）</pre>
+    ├── views/            一个视图一个文件（58 个 = 顶层 24 个 .js
+    │                     + investment/ 9 + reports/ 3 + reports/widgets/ 8
+    │                     + settings/ 11 + income_share/ 3）
+    └── forms/            弹窗表单（19 个）</pre>
     </div>
 
     <h3>分层与依赖方向</h3>
@@ -351,7 +351,7 @@
 
     <div class="layer fe-views">
       <div class="lname">views/ <span style="font-weight:400;font-size:12px;opacity:.85">· 一个页面一个文件</span></div>
-      <div class="lresp">总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志 / 凭证明细 / 试算平衡表（另有隐藏的 recon / account / changelog / trash 只参与标题与面包屑；报表中心的菜单项由 <code>registry.js</code> 动态生成），设置页再拆 10 个文件（6 个标签渲染器 + <code>index.js</code> / <code>load.js</code> 两个装配文件 + <code>reports.js</code> / <code>closing.js</code> 两个旧标签残留）。</div>
+      <div class="lresp">总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / <b>负债管理</b> / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志 / 凭证明细 / 试算平衡表 / <b>财务报表</b>（另有 5 个隐藏视图 <code>recon</code> / <code>account</code> / <code>changelog</code> / <code>reports</code> / <code>trash</code> 只参与标题与面包屑；报表中心的菜单项由 <code>registry.js</code> 动态生成。可见的 18 项还会按账本类型过滤 —— 负债管理 / 电子衣柜仅个人，收入分摊 / 财务报表仅企业），设置页共 7 个标签 / <b>11 个 .js</b>（7 个标签渲染器 + <code>users.js</code> 子块 + <code>index.js</code> / <code>load.js</code> 两个装配文件 + <code>reports.js</code> 模块设置弹窗；<code>closing.js</code> 已于 2026-10-18 整体删除）。</div>
       <div class="mods"><span class="mod">dashboard</span><span class="mod">accounts</span><span class="mod">investment/</span><span class="mod">tx</span><span class="mod">fx</span><span class="mod">installments</span><span class="mod">depreciations</span><span class="mod">recurring</span><span class="mod">todo</span><span class="mod">income_share/</span><span class="mod">clouddrive</span><span class="mod">wardrobe</span><span class="mod">assets</span><span class="mod">assets-admin</span><span class="mod">asset-detail</span><span class="mod">tx-detail</span><span class="mod">tx-picker</span><span class="mod">audit</span><span class="mod">reports/</span><span class="mod">trash</span><span class="mod">journal</span><span class="mod">recon</span><span class="mod">account</span><span class="mod">settings/</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -385,7 +385,7 @@
         <thead><tr><th style="width:150px">注册表</th><th>它解决什么问题</th></tr></thead>
         <tbody>
           <tr><td class="k">动作表<br><code>actions.js</code></td><td>页面上所有按钮都写成 <code>data-act="xxx"</code>，由一张 159 条的表决定点它执行什么。最早是<strong>约 350 行的 if 判断链</strong>，后来是 723 行的单张大对象字面量 —— 改一个存储动作要翻 700 行、还得担心撞上别人的键。现在按域拆进 <code>actions/</code> 的 12 个分片：<strong>去对应域加一行</strong>，重名会由 <code>assertNoDup</code> 在启动时直接报出来。</td></tr>
-          <tr><td class="k">视图目录<br><code>VIEWS</code></td><td>侧栏菜单的<strong>纯数据声明</strong>，23 项。三个字段决定一个视图的命运：<code>hidden: true</code> 只参与页面标题/面包屑、不进菜单（对账、账户详情、版本历史、报表中心）；<code>bottom: true</code> 沉到侧栏底部独立一组（设置）；<code>module: '&lt;id&gt;'</code> 绑到可关停模块，关停后菜单不渲染。<strong>报表中心这一项例外</strong>——它的菜单项由 <code>registry.js</code> 读 <code>reportsPanels</code> <strong>动态生成</strong>（几个面板就几项），所以它在 <code>VIEWS</code> 里是 <code>hidden</code> 的。</td></tr>
+          <tr><td class="k">视图目录<br><code>VIEWS</code></td><td>侧栏菜单的<strong>纯数据声明</strong>，24 项（18 项进侧栏 + 1 项 <code>bottom</code>「设置」+ 5 项 <code>hidden</code>）。三个字段决定一个视图的命运：<code>hidden: true</code> 只参与页面标题/面包屑、不进菜单（对账、账户详情、版本历史、报表中心、回收站）；<code>bottom: true</code> 沉到侧栏底部独立一组（设置）；<code>module: '&lt;id&gt;'</code> 绑到可关停模块，关停后菜单不渲染。<strong>报表中心这一项例外</strong>——它的菜单项由 <code>registry.js</code> 读 <code>reportsPanels</code> <strong>动态生成</strong>（几个面板就几项），所以它在 <code>VIEWS</code> 里是 <code>hidden</code> 的。</td></tr>
           <tr><td class="k">视图路由表<br><code>VIEW_ROUTES</code></td><td>网址的<strong>编码和解码写在同一个对象里</strong>。以前它们分处两条独立的 if 链，是手写的对称逻辑——漏掉一侧的表现是「刷新后筛选条件静默丢失」：不报错、不白屏，就是悄悄不对，极难排查。现在物理上无法只改一边。</td></tr>
         </tbody>
       </table>
@@ -425,7 +425,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：15 个菜单项、7 个设置标签、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">348</span> 项断言。菜单计数与默认顺序断言已对齐当前 15 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> + <code>audit</code> 已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 159 个动作光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：<b>17 个菜单项</b>（个人账本口径：16 个固定项 + 报表中心动态 1 项）、7 个设置标签中的 6 个、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">363</span> 项断言。菜单计数与默认顺序断言已对齐当前 17 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> + <code>audit</code> + 凭证明细 / 试算平衡 / 负债管理已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 159 个动作光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -486,7 +486,7 @@
 
     <div class="layer repos">
       <div class="lname">repositories/ <span style="font-weight:400;font-size:12px;opacity:.85">· 数据访问</span></div>
-      <div class="lresp"><code>BaseRepository.scope()</code> 统一 <code>ledger_id</code> 隔离 + 软删除过滤（<code>ledger_scoped</code> 标记区分账本隔离表与全局共享表）；具体仓库在 <code>repos.py</code>（30 个 + <code>TaggedRepository</code> 中间基类）。</div>
+      <div class="lresp"><code>BaseRepository.scope()</code> 统一 <code>ledger_id</code> 隔离 + 软删除过滤（<code>ledger_scoped</code> 标记区分账本隔离表与全局共享表）；具体仓库在 <code>repos.py</code>（32 个 + <code>TaggedRepository</code> 中间基类）。</div>
       <div class="mods"><span class="mod">base · scope()</span><span class="mod">repos</span></div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -523,7 +523,7 @@
           <tr><td class="k" style="color:var(--routers)">路由</td><td><code>routers/</code></td><td>accounts 账户 · transactions 流水 · <b>positions 持仓读模型</b> · <b>investment 投资模块（可关停）</b> · installment 分期（可关停） · <b>depreciation 折旧（可关停）</b> · <b>recurring 定期交易（可关停）</b> · <b>todo 待办提醒（可关停）</b> · <b>wardrobe 电子衣柜（可关停）</b> · <b>assets 资产管理（可关停）</b> · <b>income_share 收入分摊（可关停）</b> · reconciliations 对账 · fx_rates 汇率 · journal 分录 · <b>attachments 附件（云盘上传）</b> · database 数据库设置 · modules <b>模块管理（热切换）</b> · meta 元信息 · state 状态 · auth 认证 · users 用户管理 · <b>reports 报表中心（可关停）</b> · taxonomy（分组/标签/对象/币种/标的类型 5 个子路由） · settings_stats（设置/分析/结账 3 个）</td></tr>
           <tr><td class="k" style="color:var(--services)">业务</td><td><code>services/</code></td><td>ledger 核心记账 · balances <b>余额唯一出口</b> · state 核心读操作（全量快照） · <b>positions 持仓聚合</b> · <b>asset_mix 资产构成归组（账户详情与投资分析共用出口）</b> · journaling 全量重建分录 · fx <b>汇率真相源</b> · closing 月末结账 · fx_pnl 汇兑损益 · plans 排期服务（分期/折旧共用） · <b>attachments 附件读写</b>·<b>attachment_cache 预览缓存</b> · <b>backup 备份/导出</b> · <b>storage_providers 存储驱动（local / WebDAV）</b> · <b>audit 操作日志中间件</b> · <b>bark iOS 推送</b> · serializers 金额转浮点 · seed 播种 · database 驱动管理 · modules 模块开关快照/落盘</td></tr>
           <tr><td class="k" style="color:var(--domain)">纯函数</td><td><code>domain/</code></td><td>double_entry 构建分录 · <b>cost_basis 成本结转（wavg/fifo）</b> · money 金额精度 · cycles 账期 · catalog <b>核心常量</b> · <b>plans 期间排期内核（分期/折旧共用）</b> · hierarchy 科目层级 · closing 结账 · balances 余额计算</td></tr>
-          <tr><td class="k" style="color:var(--repos)">数据</td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库（<b>30 个</b> + <code>TaggedRepository</code> 中间基类）</td></tr>
+          <tr><td class="k" style="color:var(--repos)">数据</td><td><code>repositories/</code></td><td>base 通用仓储 + <code>scope()</code> 软删过滤 · repos 具体仓库（<b>32 个</b> + <code>TaggedRepository</code> 中间基类）</td></tr>
           <tr><td class="k" style="color:var(--db)">存储</td><td><code>db/</code></td><td>engine <code>Database</code> 门面/探测 · migrations <code>upgrade_to_head</code>（Alembic 升库） · dialects 方言后端 · base <code>Base</code>+<code>StrId</code> · models ORM</td></tr>
           <tr><td class="k" style="color:var(--core)">核心</td><td><code>core/</code></td><td>config <b>配置唯一入口 + 可关停模块唯一清单 MODULES</b> · deps <b>依赖注入 / 日期解析唯一出口</b> · modules_runtime <b>模块热切换</b> · security 密码哈希 + JWT · session_commit 提交时机 · scheduler <b>后台定时任务（提醒/定期交易触发）</b> · version <b>版本号唯一真相源</b> · changelog 版本历史数据源</td></tr>
           <tr><td class="k" style="color:var(--schemas)">契约</td><td><code>schemas/</code></td><td>contracts camelCase 字段别名 / <code>DbDriver</code> 等枚举</td></tr>
@@ -545,14 +545,14 @@
       <p style="margin:0 0 14px;font-size:13px;color:var(--muted)">注意最上面那层的例外身份：<strong>只有 <code>routers/</code> 允许同时认识「核心层」和「功能模块」</strong>。模块之间谁都不认识谁，模块也不认识自己以外的模块——那它们怎么协同？答案是<strong>全部在路由层碰头</strong>。</p>
       <div class="mstack">
         <div class="mlayer router-l">
-          <div class="mhead">接口层 <code>app/routers/</code> · 26 个路由模块 <span class="badge half">唯一的例外层</span></div>
+          <div class="mhead">接口层 <code>app/routers/</code> · 28 个路由模块 <span class="badge half">唯一的例外层</span></div>
           <div class="mdesc">它可以 import 任何一侧：既可以调核心层的服务，也可以调功能模块的领域/服务（<code>routers/reports.py</code> 就是这样同时拿到 <code>modules/personal</code> 的统计能力和核心层的余额出口的）。另外 <code>main.py</code> 是<strong>组装根</strong>，同样不受层级约束——它本来就该同时知道所有层。</div>
           <div class="mods">
             <span class="mod">meta</span><span class="mod">state</span><span class="mod">accounts</span><span class="mod">transactions</span><span class="mod">taxonomy</span><span class="mod">journal</span><span class="mod">positions</span><span class="mod">fx_rates</span><span class="mod">reconciliations</span><span class="mod">database</span><span class="mod">modules</span><span class="mod">settings_stats</span><span class="mod">auth</span><span class="mod">users</span><span class="mod">attachments</span><span class="mod">audit</span><span class="mod" style="border-color:#fca5a5;color:#b91c1c">ledgers</span>
-            <span class="mod" style="border-color:#ddd6fe;color:#6d28d9">investment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">installment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">depreciation</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">recurring</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">todo</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">income_share</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">wardrobe</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">assets</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">reports</span>
+            <span class="mod" style="border-color:#ddd6fe;color:#6d28d9">investment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">installment</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">depreciation</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">recurring</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">todo</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">income_share</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">wardrobe</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">assets</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">reports</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">financial_statements</span><span class="mod" style="border-color:#ddd6fe;color:#6d28d9">vouchers</span>
           </div>
           <div class="mnote">↓ 只有它允许跨越这条线；线下方左右两侧互不相识 ↓<br>
-            🚨 <strong>标红的那一个（<code>ledgers</code>）是核心层、不在可关停清单里</strong> —— 账本表<strong>就是</strong>隔离边界本身，模块层那张「10 个可关停」是下面 12 个紫色模块里的。</div>
+            🚨 <strong>标红的那一个（<code>ledgers</code>）是核心层、不在可关停清单里</strong> —— 账本表<strong>就是</strong>隔离边界本身，模块层那张「9 个可关停」是下面 12 个紫色模块里的。</div>
         </div>
 
         <div class="mlayer mod-l">
@@ -607,7 +607,17 @@
             <div class="mcard">
               <div class="mt">reports 报表中心 <span class="badge half">可关停 · 包独立</span></div>
               <div class="mp">modules/reports/{domain,services}</div>
-              <div class="md">提示词、Widget 协议、意图解析、LLM 调用。包内零外部依赖，但<strong>取数实现写在路由层</strong> —— 12 个数据源里 <b>7 个真必须问 personal</b>（消费统计 + 分组余额）、<b>2 个走核心</b>（净资产趋势 / 资产构成，2026-09-30 已修口径）、<b>3 个直接查仓</b>。</div>
+              <div class="md">Widget 协议与意图解析（2026-10-20 去 AI 化后：提示词 / LLM 调用 / 凭据配置已全部移除）。包内零外部依赖，但<strong>取数实现写在路由层</strong> —— 12 个数据源里 <b>7 个真必须问 personal</b>（消费统计 + 分组余额）、<b>2 个走核心</b>（净资产趋势 / 资产构成，2026-09-30 已修口径）、<b>3 个直接查仓</b>。</div>
+            </div>
+            <div class="mcard">
+              <div class="mt">financial_statements 财务报表 <span class="badge keep">系统级 · 不可关停</span></div>
+              <div class="mp">modules/financial_statements/{domain,services}</div>
+              <div class="md">资产负债表（资产 = 负债 + 权益）+ 利润表（收入 − 支出 = 净利润）。<strong>只读不写</strong>，余额与估值一律回核心 <code>services/balances.py</code> 取；资产按市值、备抵科目作减项、未实现损益单列。会计准则取 <code>Ledger.accounting_standard</code>。<strong>仅企业 / 团队账本可见</strong>（个人账本 404）。</div>
+            </div>
+            <div class="mcard">
+              <div class="mt">enterprise 企业记账 <span class="badge keep">常驻</span></div>
+              <div class="mp">modules/enterprise/{domain,services}</div>
+              <div class="md">企业账本的科目表种子 + 借贷记账凭证（<code>routers/vouchers.py</code>，2 路径 / 3 操作）。凭证头 = 一条 <code>type="voucher"</code> 的流水、分录行在 <code>lines</code> 子表，借贷平衡按本位币校验。<strong>不在 <code>MODULES</code> 里</strong>（没有开关卡片），由服务层在请求期按账本类型把关 —— 个人账本记凭证返回 <b>400</b>。</div>
             </div>
           </div>
         </div>
@@ -631,8 +641,8 @@
         <thead><tr><th style="width:44px">#</th><th style="width:290px">铁律</th><th>谁在拦 · 违规的表现</th></tr></thead>
         <tbody>
           <tr><td class="k">✅</td><td>功能模块 → 核心六层：<strong>允许</strong>，单向</td><td>模块可以调核心的任何出口（余额、汇率、金额换算…）。反向不行。</td></tr>
-          <tr><td class="k">⛔</td><td>核心六层 <strong>不许</strong> import <code>app.modules</code></td><td><code>setup.cfg</code> 的 <code>core-no-modules</code>（<code>forbidden</code> 型）。<strong>唯一豁免是 4 条 <code>ignore_imports</code></strong>（落在 3 个文件、共 7 处函数体内的延迟导入）：<code>services/ledger.py</code> → personal 的 <code>catalog</code> / <code>seed</code>、<code>services/seed.py</code> → personal 的 <code>seed</code>、<code>services/backup.py</code> → personal 的 <code>seed</code>。导入发生在调用期而非导入期，属于有意的编排（核心写操作完成后顺带修补个人侧数据）。</td></tr>
-          <tr><td class="k">⛔</td><td>功能模块之间 <strong>两两不许</strong> import —— <strong>连间接路径一起拦</strong></td><td><code>setup.cfg</code> 的 <code>modules-no-cross</code>（<code>independence</code> 型，一条覆盖双向，不必写两条）。用 <code>forbidden</code> 反而只能拦单向，漏写反向那条就是「只拦一半」。现已列全 10 个模块名（含 <code>app.modules.todo</code> / <code>app.modules.wardrobe</code> / <code>app.modules.assets</code>），并补了 <code>ignore_imports</code> 豁免核心层 → personal 的间接跳——契约对全部模块生效。</td></tr>
+          <tr><td class="k">⛔</td><td>核心六层 <strong>不许</strong> import <code>app.modules</code></td><td><code>setup.cfg</code> 的 <code>core-no-modules</code>（<code>forbidden</code> 型）。<strong>唯一豁免是 6 条 <code>ignore_imports</code></strong>（落在 4 个文件：<code>services/ledger.py</code> / <code>services/seed.py</code> / <code>services/backup.py</code> / <code>services/state.py</code>，导入全部写在函数体内、发生在调用期）：<code>ledger</code> → personal 的 <code>catalog</code> / <code>seed</code>、<code>seed</code> → personal 与 <b>enterprise</b> 的 <code>seed</code>、<code>backup</code> → personal 的 <code>seed</code>、<code>state</code> → enterprise 的 <code>vouchers</code>。属于有意的编排（核心写操作完成后顺带修补个人 / 企业侧数据），不构成本层级依赖。逐条清单见 <code>docs/架构/模块化架构.md</code> §6.3。</td></tr>
+          <tr><td class="k">⛔</td><td>功能模块之间 <strong>两两不许</strong> import —— <strong>连间接路径一起拦</strong></td><td><code>setup.cfg</code> 的 <code>modules-no-cross</code>（<code>independence</code> 型，一条覆盖双向，不必写两条）。用 <code>forbidden</code> 反而只能拦单向，漏写反向那条就是「只拦一半」。现已列全 <b>12 个模块名</b>（含 <code>app.modules.todo</code> / <code>app.modules.wardrobe</code> / <code>app.modules.assets</code> / <code>app.modules.enterprise</code> / <code>app.modules.financial_statements</code>），并补了 <code>ignore_imports</code> 豁免核心层 → personal / enterprise 的间接跳——契约对全部模块生效。</td></tr>
           <tr><td class="k">ℹ️</td><td><code>routers/</code> 与 <code>main.py</code> 不受上面约束</td><td>它们<strong>不在契约的 <code>source_modules</code> 里</strong>，是刻意留的组装点。所以「报表中心的取数实现放在路由层」不是漏写，是唯一合法的位置。</td></tr>
         </tbody>
       </table>
@@ -650,12 +660,12 @@
         <div class="g"><div><b>报表中心（原 reports）</b><span>2026-10-20 去 AI 化后与其它模块一样是标准四道闸（全局悬浮聊天入口已删除）。</span></div></div>
       </div>
       <div class="plain tip"><b class="lab">热切换</b>点开关<strong>不必重启</strong>：一边写进配置文件（重启后仍记得），一边由 <code>module_runtime</code> 在运行期立即挂/卸路由。所以「关掉再打开」能原地复原——实现上有个坑：重挂只能追加路由，而 <code>main.py</code> 末尾把静态前端挂在根路径上会吞掉后注册的路径，直接 append 会让模块<strong>开回来之后 404</strong>，所以必须按声明顺序插回原位。</div>
-      <div class="plain"><b class="lab">关停不删数据</b>账本流水、投资分组、分期计划、面板布局、LLM 凭据<strong>全部原样保留</strong>，只是不再渲染。已发生的账（比如折旧计提过的支出）仍然是普通流水，会继续出现在流水页与统计里——因为那是已经发生的事，不会因为模块关掉而消失。</div>
+      <div class="plain"><b class="lab">关停不删数据</b>账本流水、投资分组、分期计划、面板布局<strong>全部原样保留</strong>，只是不再渲染。已发生的账（比如折旧计提过的支出）仍然是普通流水，会继续出现在流水页与统计里——因为那是已经发生的事，不会因为模块关掉而消失。</div>
     </div>
 
     <div class="card">
-      <h3>现状：十个模块的「独立程度」并不一样</h3>
-      <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">这是本图<strong>最有用的部分</strong>——光看目录树会以为十个模块一样独立，实际不然。</p>
+      <h3>现状：十二个模块的「独立程度」并不一样</h3>
+      <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">这是本图<strong>最有用的部分</strong>——光看目录树会以为十二个模块一样独立，实际不然。</p>
       <table class="tbl">
         <thead><tr><th style="width:110px">模块</th><th style="width:96px">可关停</th><th>实现落在哪 · 取数通道</th></tr></thead>
         <tbody>
@@ -664,12 +674,12 @@
           <tr><td class="k">installment</td><td>✅</td><td><b>真独立</b>：<code>routers/installment.py</code> → <code>modules.installment.services.plans</code>（记一期 / 提前结清 / 启停）+ 核心 <code>services.plans</code>（共用的创建/改/删/排期整形）。该模块唯一的实现文件 <code>services/plans.py</code> 的 import <strong>全是核心层</strong>（<code>domain.double_entry·money·plans</code> / <code>services.ledger·closing·fx·serializers·plans</code> / <code>repositories</code>），<strong>0 处指向任何其他模块</strong>。它读的 <code>installments</code> / <code>transactions</code> 是<b>核心表</b>，排期内核 <code>domain/plans.py</code> 也在核心层。<b>2026-09-30 拆完</b>。</td></tr>
           <tr><td class="k">depreciation</td><td>✅</td><td><b>真独立</b>：同 installment 的形态（<code>modules.depreciation.services.plans</code> + 核心共用），另用核心 <code>services.plans.kind_of()</code> 从分期计划里筛出折旧计划（两种计划共用一张表）。⚠️ <b>它和 installment 共用同一批核心函数</b>（<code>create_installment</code> / <code>installment_with_summary</code>…）—— 所以当初不能各自对搬：<b>正解是「先把共用那批下沉核心层 <code>services/plans.py</code>，再各搬专属」</b>。现在两个模块是对称的、彼此零 import。</td></tr>
           <tr><td class="k">recurring</td><td>✅</td><td><b>真独立</b>：<code>routers/recurring.py</code> → <code>modules.recurring.services</code>。只依赖核心层（<code>core.config</code> / <code>db.engine</code> / <code>repositories</code>），<strong>0 处指向其他模块</strong>。定时触发走核心 <code>core/scheduler.py</code> 的全局单例注册 job——<strong>调度器是核心层的、job 是模块的</strong>，关停时 job 内部自检 <code>module_enabled()</code> 决定是否跳过执行（所以「关停」不需要去卸 job）。</td></tr>
-          <tr><td class="k">todo</td><td>✅</td><td><b>真独立</b>：<code>routers/todo.py</code> → <code>modules.todo.{domain,services}</code>。同样只依赖核心层（多一个 <code>schemas.contracts</code> 与 <code>services.serializers</code>）。包名已列入 <code>setup.cfg</code> 的 <code>modules-no-cross</code>（10 个模块全在），契约对它生效。</td></tr>
-          <tr><td class="k">income_share</td><td>✅</td><td><b>真独立</b>：<code>routers/income_share.py</code> → <code>modules.income_share.{domain,services}</code>。只依赖核心层（<code>domain</code> / <code>repositories</code> / <code>services</code>），<strong>0 处指向其他模块</strong>。它是<strong>写账</strong>模块里第一个「写复合分录」的（收款挂合同负债 / 按期摊销 / 提前退款三条腿）——写法与只读的投资模块恰好相反：一切状态从流水反查，凭证只由 <code>transactions</code> 派生（绝不直接插 <code>journal_*</code>）。<b>2026-10-11 落地</b>，是第 10 个功能模块 / 第 9 个可关停。</td></tr>
+          <tr><td class="k">todo</td><td>✅</td><td><b>真独立</b>：<code>routers/todo.py</code> → <code>modules.todo.{domain,services}</code>。同样只依赖核心层（多一个 <code>schemas.contracts</code> 与 <code>services.serializers</code>）。包名已列入 <code>setup.cfg</code> 的 <code>modules-no-cross</code>（12 个模块全在），契约对它生效。</td></tr>
+          <tr><td class="k">income_share</td><td>✅</td><td><b>真独立</b>：<code>routers/income_share.py</code> → <code>modules.income_share.{domain,services}</code>。只依赖核心层（<code>domain</code> / <code>repositories</code> / <code>services</code>），<strong>0 处指向其他模块</strong>。它是<strong>写账</strong>模块里第一个「写复合分录」的（收款挂合同负债 / 按期摊销 / 提前退款三条腿）——写法与只读的投资模块恰好相反：一切状态从流水反查，凭证只由 <code>transactions</code> 派生（绝不直接插 <code>journal_*</code>）。<b>2026-10-11 落地</b>，<b>落地时</b>是第 10 个功能模块 / 第 9 个可关停。</td></tr>
           <tr><td class="k">wardrobe</td><td>✅</td><td><b>真独立</b>：<code>routers/wardrobe.py</code> → <code>modules.wardrobe.{domain,services}</code>。只依赖核心层（<code>repositories</code> / <code>schemas.contracts</code> / <code>services.attachments</code> 的附件出口），<strong>0 处指向其他模块</strong>。照片复用核心附件能力（<code>ref_type='wardrobe'</code>），它读写的 <code>wardrobe_items</code> / <code>wardrobe_types</code> 是与流水完全无关的两张表 —— <b>与账本零耦合</b>（<code>wardrobe_tags</code> 已随 2026-10-10 相册化重构由 alembic 0014 删除，季节改为多值关联表 <code>wardrobe_item_seasons</code>）。</td></tr>
           <tr><td class="k">assets</td><td>✅</td><td><b>真独立</b>：<code>routers/assets.py</code> → <code>modules.assets.{domain,services}</code>。只依赖核心层（<code>repositories</code> / <code>schemas.contracts</code> / <code>services.attachments</code> 的附件出口），<strong>0 处指向其他模块</strong>。附件复用核心附件能力（<code>ref_type='asset'</code>），它读写的 <code>asset_items</code> / <code>asset_categories</code> 是与流水完全无关的两张表 —— <b>与账本零耦合</b>（写法与 wardrobe 同型，是「脱钩模块」的第二个先例）。</td></tr>
           <tr><td class="k">financial_<br>statements</td><td>✅</td><td><b>真独立</b>：<code>routers/financial_statements.py</code> → <code>modules.financial_statements.{domain,services}</code>。只依赖核心层（<:code>services.balances</code> 唯一出口取余额与估值），<strong>0 处指向其他模块</strong>。<b>系统级模块</b>（不可关停），仅企业 / 团队账本可用（个人账本 404）。资产按市值、备抵科目作减项、未实现损益单列。会计准则从 <code>Ledger.accounting_standard</code> 读取（创建时选定，不可变更）。</td></tr>
-          <tr><td class="k">reports</td><td>✅</td><td><b>包独立、取数取自路由层</b>：自己的 <code>domain/</code>（提示词 / Widget 协议）+ <code>services/</code>（意图 / LLM）很干净，取数实现 <code>_PersonalDataResolver</code> 写在路由层。12 个数据源实测分三档：<b>7 个真必须 personal</b>（消费统计口径 + 分组余额 —— 后者是仪表盘「账户结构」的同一份数据）、<b>2 个走核心</b>（净资产趋势 / 资产构成，2026-09-30 顺带修掉两个口径 bug）、<b>3 个直接查仓</b>（近期流水 / 账户列表 / 分期计划，连 personal 都没走）。</td></tr>
+          <tr><td class="k">reports</td><td>✅</td><td><b>包独立、取数取自路由层</b>：自己的 <code>domain/</code>（Widget 协议）+ <code>services/</code>（意图解析）很干净，取数实现 <code>_PersonalDataResolver</code> 写在路由层。12 个数据源实测分三档：<b>7 个真必须 personal</b>（消费统计口径 + 分组余额 —— 后者是仪表盘「账户结构」的同一份数据）、<b>2 个走核心</b>（净资产趋势 / 资产构成，2026-09-30 顺带修掉两个口径 bug）、<b>3 个直接查仓</b>（近期流水 / 账户列表 / 分期计划，连 personal 都没走）。</td></tr>
         </tbody>
       </table>
       <div class="plain tip"><b class="lab">怎么判断该走哪条路</b>判据是<strong>「它要的能力住在哪一层」</strong>，不是「它读的是不是同一批数据」：<b>①</b> 能力本来就是自己的 ⇒ <b>搬进自己的</b> <code>modules/&lt;id&gt;/</code>（investment / installment / depreciation 都已是这个形态）；<b>②</b> 能力是两个模块共用的 ⇒ <b>下沉到核心层</b>，两边留同名转发（四个先例：<code>services/asset_mix.py</code> 资产归组、<code>domain/plans.py</code> 排期内核、<code>services/plans.py</code> 计划 CRUD、<code>core/scheduler.py</code> 调度器单例 —— 理由都写在文件头：<em>「留在 personal 里就等于逼另一家抄一份，而抄完两边必然分叉」</em>）；<b>③</b> 能力本就是另一个模块的核心职能、搬走不成立 ⇒ <b>只能由路由层注入</b>（reports 的那 7 个数据源：6 个消费统计类 + 分组余额 <code>account_balance</code>）。</div>
@@ -733,7 +743,7 @@
         <h4><span class="ic" style="background:var(--db)"></span>多币种复式记账</h4>
         <p>每笔交易派生借贷分录，账户余额由分录反推。</p>
         <ul>
-          <li>共 35 张业务表（+7 张关联表 = 41），主键统一 <code>new_id(prefix)</code></li>
+          <li>共 36 张业务表（+7 张关联表 = 43），主键统一 <code>new_id(prefix)</code></li>
           <li>系统科目<b>只剩 3 个</b>：<code>gl_fx</code> / <code>gl_equity</code> / <code>gl_closing</code>，不计入净资产（<code>gl_income</code> / <code>gl_expense</code> 已退役——收支两棵树自己就是汇总科目）</li>
           <li><code>build_journal</code>（纯函数）→ <code>rebuild_journal</code>（全量重建）挂在所有写操作之后</li>
           <li>期初入账：非零真实账户 <code>source_type="initial"</code>，对方科目是 <code>gl_equity</code></li>
@@ -832,7 +842,7 @@
       </div>
       <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted)">仅此 3 个。<code>gl_income</code> / <code>gl_expense</code> 已退役：收入/支出两棵树的根科目本身就承担汇总职责，再留这两个会把每笔收入记两遍——而且试算平衡照样平、<strong>不报错</strong>。</p>
 
-      <h4 style="margin:20px 0 12px;font-size:14px">全部 35 张业务表（+ 7 张关联表 = 41 张）</h4>
+      <h4 style="margin:20px 0 12px;font-size:14px">全部 36 张业务表（+ 7 张关联表 = 43 张）</h4>
       <table class="tbl">
         <thead><tr><th style="width:190px">表</th><th>作用</th></tr></thead>
         <tbody>
@@ -901,7 +911,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 116 个模块的前提。实测口径：后端冒烟 <strong>1270 项 / 失败 0</strong>，前端 e2e <strong>352 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式差 16 项，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 116 个模块的前提。实测口径：后端冒烟 <strong>1305 项 / 失败 0</strong>，前端 e2e <strong>363 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式变：附加模式会少 §16/§17 那批断言，历史对照 1237 / 1221，本轮未复核，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 
@@ -923,7 +933,7 @@
     <div class="guard"><b>列表接口</b>：裸查询参数必须 <code>Query(alias="xxxYyy")</code>；写成 <code>account_id</code> 会被 FastAPI 静默忽略，返回全量且不报错。</div>
     <div class="guard"><b>模块边界</b>：功能模块之间<strong>两两不许 import</strong>（含间接路径）；核心六层<strong>不许 import <code>app.modules</code></strong>。两个模块共用一段逻辑 ⇒ <strong>下沉到核心层</strong>（先例：分期与折旧共用排期内核 → <code>domain/plans.py</code>），不要让它俩互相引用。新增模块必须同步加进 <code>setup.cfg</code> 的 <code>modules-no-cross</code> ——<strong>漏加 = 将来可以偷偷横穿而不报错</strong>。违规用 <code>lint-imports</code> 当场就能查出来——<strong>它当前是绿的（2 kept, 0 broken），见⑤节开头</strong>。</div>
     <div class="guard"><b>模块取数</b>：模块要读别家的数据，<strong>只能走核心层出口</strong>（余额 / 汇率 / 资产构成 / 持仓），或由路由层注入。直接 import 另一个模块的服务是<strong>关停时炸裂的根源</strong>（「关了 A 把 B 也带崩」）。<code>routers/</code> 是唯一合法的碰头处。</div>
-    <div class="guard"><b>模块契约要「逐个列全」</b>：<code>setup.cfg</code> 的 <code>modules-no-cross</code> 里<strong>漏掉一个模块名 = 这个模块将来可以偷偷 import 别的模块而不报错</strong>（契约只对列进去的名字生效）。现已列全 10 个模块名（含 <code>app.modules.todo</code> / <code>app.modules.wardrobe</code> / <code>app.modules.assets</code>）。加模块时「改 <code>MODULES</code> 清单」和「改 <code>setup.cfg</code>」必须<strong>成对</strong>做——这正是本图前面讲的「改一处漏一处」换个地方复发。</div>
+    <div class="guard"><b>模块契约要「逐个列全」</b>：<code>setup.cfg</code> 的 <code>modules-no-cross</code> 里<strong>漏掉一个模块名 = 这个模块将来可以偷偷 import 别的模块而不报错</strong>（契约只对列进去的名字生效）。现已列全 12 个模块名（含 <code>app.modules.todo</code> / <code>app.modules.wardrobe</code> / <code>app.modules.assets</code> / <code>app.modules.enterprise</code> / <code>app.modules.financial_statements</code>）。加模块时「改 <code>MODULES</code> 清单」和「改 <code>setup.cfg</code>」必须<strong>成对</strong>做——这正是本图前面讲的「改一处漏一处」换个地方复发。</div>
     <div class="guard"><b>鉴权在路由层</b>：写接口的身份判据是路由上有没有叠 <code>Depends(get_current_user)</code>，<strong>不在仓储层</strong>——<code>before_create()</code> 会自动注入 <code>user_id</code>，所以漏判的表现<strong>不是报错，而是静默用某个身份写进库</strong>。前端只把 <strong>401</strong> 当「令牌失效 → 重登」，500 会被显示成「连不上后端」。</div>
     <div class="guard"><b>视图不许依赖「只在别的页面被填充」的全局态</b>：判据是 <code>(G &amp;&amp; G.x) || {}</code> / <code>|| []</code> / <code>|| '默认值'</code> 这类「空值也有默认值」的读法——它们会把「<strong>连不上后端</strong>」静默降级成「<strong>没配置</strong>」。正确做法是视图自己在 <code>load</code> 里先 <code>ensureXxx()</code> 取数，<strong>取不到就让它抛</strong>（显示「加载失败」），别 catch 成「未配置」。</div>
     <div class="guard"><b>原生控件配色只认 <code>data-theme</code></b>：<code>html{color-scheme:light}</code>，深色由 <code>[data-theme="dark"]</code> 覆盖（特异性更高）——不要写 <code>light dark</code> 让它跟<strong>宿主系统偏好</strong>走。新增输入框<strong>必须带 <code>class="input"</code></strong>：裸 input 不继承面板配色，宿主系统开暗色偏好时会渲染成「黑底 + 深色字」。</div>
@@ -932,7 +942,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-20 报表中心化后复核：后端 <strong>164 路径 / 238 操作</strong>（10 个可关停模块全开），前端 <strong>116 个 JS 模块</strong> / 入口 373 行 / 动作表 159 条，功能模块 12 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-20 报表中心化后复核：后端 <strong>164 路径 / 238 操作</strong>（<code>MODULES</code> 10 个模块全开 —— 9 个可关停 + 1 个系统级），前端 <strong>116 个 JS 模块</strong> / 入口 373 行 / 动作表 159 条，功能模块 12 个（9 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

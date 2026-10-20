@@ -42,7 +42,7 @@
 | `database.py` | `router` | `/api/db` · database（**设置 · 系统设置**：切换驱动 / 试连 / 清除账本数据） |
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
-| `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型，共 **2 条路径 / 2 个操作**：`GET /api/investment` 聚合（范围 / 持仓 / 现金 / 分析 / 收益率 / 已实现 / 待实现）+ `GET /api/investment/returns/series` 收益率明细（**必须按页取数**，明细逐日展开上千行，每行都要独立回放一次组合估值）；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
+| `investment.py` | `router` | `/api/investment` · investment（**投资模块**读模型，共 **2 条路径 / 2 个操作**：`GET /api/investment` 聚合（**8 块**：范围 / 持仓 / 现金 / 分析 / 收益率 / 年度分析 / 已实现 / 待实现）+ `GET /api/investment/returns/series` 收益率明细（**必须按页取数**，明细逐日展开上千行，每行都要独立回放一次组合估值）；**可关停** —— `config.yaml` 的 `modules.investment=false` 时本路由**不注册**） |
 | `reports.py` | `router` | `/api/reports` · reports（**报表中心**：读面板状态 / 面板增删改 / `PUT` + `DELETE /panels/{id}/layout` 存布局 / `PUT /panels/{id}/time_range` 设时间范围 / `POST /widget_data` 刷新单组件，共 **6 条路径 / 8 个操作**；**可关停** —— `modules.reports` 为假时不注册。⚠️ 它是**唯一在路由层实现 `DataResolver`** 的地方 —— 模块层不许 import 别的功能模块，取数靠注入，见 [modules/reports/README.md](../modules/reports/README.md)。2026-10-20 由 `ai_panel.py` 更名并去 AI 化（/chat 与组件池端点已删）） |
 | `auth.py` | `router` | `/api/auth` · auth（**认证**：`setup-status` / `register` / `login` / `me`（GET + PUT）/ `avatar`。**与 `users.py` 一样直接 `session.execute()` 查 `User`** —— 账号本身不走仓储层的 `user_id` scope） |
 | `users.py` | `router` | `/api/users` · users（**用户管理**：列表 / 建用户 / 禁启用 / 删除。**整组 `Depends(require_admin)`**，非管理员 403；删除是**级联硬删**该用户的全部 per-user 数据） |
@@ -50,7 +50,7 @@
 | `todo.py` | `router` | `/api/todo` · todo（**待办与提醒模块**：任务 8 + 通知 4 + 规则 7，共 **14 条路径 / 19 个操作**。**可关停** —— `config.yaml` 的 `modules.todo`，经 `module_runtime` 注册。服务层在 `modules/todo/services/`） |
 | `wardrobe.py` | `router` | `/api/wardrobe` · wardrobe（**电子衣柜模块**（衣橱模型）：衣物 5 条 + 类型 4 条 + 搭配 5 条 + 设置 2 条 + 照片规格化 1 条，共 **9 条路径 / 18 个操作**。**可关停** —— `config.yaml` 的 `modules.wardrobe`。🚨 **与账本完全脱钩**：不进 `/api/tags`，删账本不删它；**不是资产** —— 不参与余额 / 净资产 / 试算平衡。服务层在 `modules/wardrobe/services/`） |
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 6 + 分类 4 + 附件分组 4 + 换组 1 + 流水关联 3 + 关联规则 5 + 回收站 3，共 **15 条路径 / 26 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）；附件分组归本模块、附件本体走核心接口。服务层在 `modules/assets/services/`） |
-| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条，共 **6 条路径 / 11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
+| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条（4 个操作），共 **6 条路径 / 11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 | `audit.py` | `router` | `/api/audit` · audit（**操作日志（审计）**，共 **2 条路径 / 2 个操作**：`GET /api/audit/logs` 列表 + `GET /api/audit/overview` 概览。🚨 **全库唯一一组「只有读、没有写」的路由** —— 日志由 `services/audit.py::AuditMiddleware` 在每次成功的写请求之后自动落库，应用层**不提供**写入端点（那等于允许伪造审计记录）。**没有任何「账本 id」查询参数**：账本一律取自令牌的 `default_ledger_id`，跨账本读取只经 `scope=all` 且由服务层用 `is_admin` 把关（**日志页不发 `scope`**，只走缺省的「当前账本」；另两档留给 `?scope=` 直连排查）。**核心常驻、不可关停** —— 审计是基础设施，关掉投资模块操作照样要被记下来） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
@@ -63,14 +63,21 @@
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-20，实测 164 / 238**（上一轮 2026-10-19 的 167 / 241；差额 -3 / -3 来自报表中心化：/chat 与两条 widget_pool 端点随去 AI 化删除。**企业记账模块**
-> 新增 `routers/vouchers.py` 的 2 条路径 / 3 个操作 —— `POST /api/vouchers`、
-> `PATCH/DELETE /api/vouchers/{tx_id}`。借贷记账凭证（企业账本「记一笔」的
-> 会计原生形态：N 借 M 贷）—— 凭证头是 `type="voucher"` 的流水，读取复用
-> `/api/transactions`，所以列表不新增路径。
-> 163 / 236 ← 160 / 232 → 162 / 234：**财务报表模块**
-> 新增 `routers/audit.py` 的 2 条路径 / 2 个操作 —— `GET /api/audit/logs` 与
-> `GET /api/audit/overview`，两者都是**只读**，只服务新增的「操作日志」页。
+> **最近复核：2026-10-20，实测 164 / 238**。这一段的**逐轮账**（每一行是当轮写进文档、
+> 登记进 `check_doc_counts.py` 的那个数；其中 163 / 236 那一行是**修正**，见该行说明）：
+>
+> | 轮次 | 全站接口面 | 变量 |
+> | --- | --- | --- |
+> | 2026-10-17 基准 | 160 / 232 | —— |
+> | 2026-10-18 | 162 / 234 | **财务报表模块**：新增 `routers/financial_statements.py` 的 2 条路径 / 2 个操作（`GET /balance-sheet`、`GET /income-statement`；**系统级模块**，不可关停）。该轮登记的期望值就是 162 / 234 |
+> | 2026-10-19 | 163 / 236 | **计数口径修正**：该轮提交（`530f407 fix(tests)`）把期望值从 162 / 234 改成 163 / 236，而 `routers/modules.py` 只改 `changed` 语义、**没有新增端点** —— 即真实接口面一直是 163 / 236，上一行那个 162 / 234 登记小了 1 条路径 / 2 个操作 |
+> | 2026-10-19 | 165 / 239 | **企业记账模块**：新增 `routers/vouchers.py` 的 2 条路径 / 3 个操作 —— `POST /api/vouchers`、`PATCH` / `DELETE /api/vouchers/{tx_id}`。凭证头是 `type="voucher"` 的流水，读取复用 `/api/transactions`，所以列表不新增路径 |
+> | 2026-10-19 | 167 / 241 | **往来转账 + 负债管理页**：+2 条路径 / +2 个操作 |
+> | 2026-10-20 | 164 / 238 | **报表中心化**：`ai_panel.py` → `reports.py` 去 AI 化，删 `/chat` 与两条组件池端点（−3 / −3） |
+>
+> ⚠️ **操作日志那 2 条路径 / 2 个操作不属于上面任何一轮增量** —— `routers/audit.py` 的
+> `GET /api/audit/logs` 与 `GET /api/audit/overview` 在 2026-10-15 就已计入 **160 / 232 这个基准**
+> （当时它把 158 / 230 推到 160 / 232）。本节此前把审计挂在「财务报表模块」名下，是错的。
 > 这一组是全库唯一「只有读没有写」的路由：写路径（每次成功的写请求）由
 > `services/audit.py::AuditMiddleware` 自动落库，**不经 HTTP 边界** ——
 > 所以日志页的任何筛选都不会在日志里留下自己的痕迹（否则翻一页就多一条记录）。
@@ -155,6 +162,9 @@
 > ⚠️ 同批第一阶段（WebDAV 附件存储后端）把前端引擎切换从 toggle 按钮改为
 > `<select>` + 保存，删掉了 `storage-toggle` 动作 ⇒ 前端动作表 **109 → 108**
 > （与上一段的 106 → 109 是同一张表、方向相反的一次调整）。
+> 📌 到了 `frontend/js/views/settings/storage.js` 现在这一版，引擎切换**又**从 `<select>`
+> 改成了**两张可点卡片 + `input[type=radio][name=storage-engine]`**（2026-10-08 `786820d`）——
+> 上面那句只描述那一轮的状态，别照它去找 `<select>`。
 > ⚠️ 这两次提交同样漏同步本节数字与前端动作表 —— 再次由 `check_doc_counts.py`
 > 的 OpenAPI 断言与动作表断言抓出。**改存储引擎的行为，务必连带重跑这两个计数。**
 > ⚠️ 上一段记的是「当时的 Cloudreve 文件浏览器」落地、这一段是同一批功能的**后半程**（附件本体），
@@ -166,34 +176,39 @@
 > 变的只是它们**只对 `engine=webdav` 有意义**，`local` 下前端根本不渲染本页。
 > ⚠️ 这一节的路径名 2026-09-30 逐条对过更名前的 `routers/ai_panel.py`（现 `reports.py`）—— 旧版这里写的
 > `PATCH .../panels/{id}`、`PUT/DELETE /api/ai_panel/widgets`、`PUT /api/ai_panel/time-range`
-> **都不存在**（实际是 `PUT`、`.../widget_pool`、`.../time_range`）。
+> **都不存在**（实际是 `PUT`、`.../time_range`；另两条 `.../widget_pool` 端点**也已在
+> 2026-10-20 去 AI 化时删除**）。
 > **错值标着「实测」，比没写复核注更危险**。改标题里的数请连带重跑一次本节命令）。
 >
 > ⚠️ **这两个数是「全模块开启态」**：**九个**可关停模块（投资 / 分期 / 折旧 / 定期 /
-> 收入分摊 / 分析报表 / 待办提醒 / 电子衣柜 / 资产管理）任一关停都会让对应路径从运行期路由表里整段摘掉。
-> 逐组合实测（**2026-10-17 复核**，临时库 + 独立实例，**不碰 `config.yaml`** ——
-> 用 `LEDGER_MODULES_<ID>=false` 环境变量起实例，见 `core/config.py::Settings.load`）：
+> 收入分摊 / 报表中心 / 待办提醒 / 电子衣柜 / 资产管理）任一关停都会让对应路径从运行期路由表里整段摘掉。
+> 关停姿势用 `LEDGER_MODULES_<ID>=false` 环境变量起实例（见 `core/config.py::Settings.load`），
+> 不必也不该改 `config.yaml`：
 >
-> | 关停 | 实测得到 |
+> | 关停 | 推算得到（口径见下） |
 > | --- | --- |
-> | 投资（2 条路径 / 2 个操作） | 158 / 230 |
-> | 分期（7 条 / 12 个） | 153 / 220 |
-> | 折旧（4 条 / 7 个） | 156 / 225 |
-> | 定期（5 条 / 8 个） | 155 / 224 |
-> | 收入分摊（4 条 / 7 个） | 156 / 225 |
-> | 分析报表（9 条 / 11 个） | 151 / 221 |
-> | 待办提醒（14 条 / 19 个） | 146 / 213 |
-> | 电子衣柜（9 条 / 18 个） | 151 / 214 |
-> | 资产管理（15 条 / 26 个） | 145 / 206 |
-> | **九个全关** | 91 / 122 |
+> | 投资（2 条路径 / 2 个操作） | 162 / 236 |
+> | 分期（7 条 / 12 个） | 157 / 226 |
+> | 折旧（4 条 / 7 个） | 160 / 231 |
+> | 定期（5 条 / 8 个） | 159 / 230 |
+> | 收入分摊（4 条 / 7 个） | 160 / 231 |
+> | 报表中心（6 条 / 8 个） | 158 / 230 |
+> | 待办提醒（14 条 / 19 个） | 150 / 219 |
+> | 电子衣柜（9 条 / 18 个） | 155 / 220 |
+> | 资产管理（15 条 / 26 个） | 149 / 212 |
+> | **九个全关** | 98 / 131 |
 >
-> 📌 2026-10-08 首测时这张表的基准是 134 / 191（当时还没落地 `income_share`，`audit` 也还没加）
-> —— 表里每一行都是「当时的全开态 − 该模块」，**模块路由条数一变，整列都要重测**；
-> 上面的 2026-10-17 一列是以 160 / 232 为基准重新实测的。
+> 📌 **口径**：上表 = 2026-10-20 的全开态 **164 / 238** 减去该模块的自述计数
+> （模块计数见文件清单，九个可关停模块合计 66 条路径 / 107 个操作）。
+> ⚠️ 它是**推算值，不是逐组合重测值** —— 本轮没有逐组合起实例；上一次逐组合实测
+> 是 **2026-10-17**，那一列以 160 / 232 为基准，已随报表中心化整列失效。
+> **模块路由条数一变，这一列必须重新逐组合实测。**
+> 历史基准：2026-10-08 首测的基准是 134 / 191（当时还没有 `income_share`，`audit` 也还没加）。
 >
 > 断言与文档一律按**开启态**钉（关停是可选姿态，不是默认姿态）。
-> 🚨 `72 / 103` 这个数**曾经就是全开态的真值**（分析报表落地之前），现在它只在
-> 「关掉分析报表 + 定期」时出现 —— 在**总览位置**看到它就是漂移，别拿这张表把它解释过去。
+> 🚨 `72 / 103` 是**更早年代**的全开态真值（报表中心大重构之前）——
+> 今天任何关停组合都到不了它（九个全关也只到 98 / 131）：在**总览位置**看到它就是漂移，
+> 别拿这张表把它解释过去。
 > 关停既可以是启动期的配置，也可以是设置页上点一下（热切换，见
 > `app/core/modules_runtime.py`）—— 两种姿态下**路由表都真的没有它**。
 >
@@ -230,7 +245,7 @@
 > 只是给下一个用户制造幽灵行。前端必须在确认弹窗里说清「该用户的账本会一起消失」。
 >
 > ⚠️ 级联清单**不再手写**：`users.py::_user_scoped_tables()` 从 `Base.metadata` 现推
-> 「所有带 `user_id` 外键指向 `users.id` 的表」（当前 **28 张**），按 `sorted_tables`
+> 「所有带 `user_id` 外键指向 `users.id` 的表」（当前 **30 张**），按 `sorted_tables`
 > 反序删（先子后父）。**加一张带 `user_id` 的新表不必再回来补一行。**
 >
 > 🚨 它曾经是手写的 12 张表，漏了后加的 5 张（`todos` / `todo_rules` / `notifications` /
@@ -334,6 +349,25 @@
 > 渲染层不该去猜哪条腿是钱），用 **`instrument`** 表达标的。
 > 编辑一笔卖出时后端会先把资金腿还原再交给 `_prepare_transaction` ——
 > 否则会被「请选择资金账户」挡下（400）。
+
+### vouchers · 借贷记账凭证（企业模块）
+
+> 企业账本的「记一笔」是**会计原生形态**：记账人直接指定 N 借 M 贷，
+> 不经「消费 / 收入」那种业务化封装。**仅企业 / 团队账本可用**（个人账本 400）。
+> 凭证头就是一条 `type="voucher"` 的流水（`account_id` / `to_account_id` 恒空），
+> N 借 M 贷的腿在 `voucher_lines` 子表；列表读取复用 `/api/transactions?type=voucher`
+> （所以本组不提供列表端点），行由 `services/serializers` 的 `lines` 子表带出。
+> 借贷合计按**本位币**相等在服务层校验（跨币种行要逐行折算后比对，
+> 本位币只有后端知道）—— 契约层只管「行数 ≥ 2、借贷两侧都有、行金额 > 0」。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/vouchers` | 记一张借贷凭证（`VoucherIn`，201）：`lines` + `date` / `time` + `note` + `partyId` + `tagIds` |
+| PATCH | `/api/vouchers/{tx_id}` | 改凭证（日期 / 备注 / **凭证行整批替换**） |
+| DELETE | `/api/vouchers/{tx_id}` | 删凭证（**软删除**进回收站，与流水同一条路径） |
+
+> ⚠️ 分录（`journal_*`）仍由 `rebuild_journal` **全量派生**，本组不直接写它 ——
+> 直接写 journal 会被下一次重建静默抹掉。
 
 ### installments · 分期
 
@@ -500,9 +534,11 @@
 > ② `requests` 与 `httpx` 一样**默认采信 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量**，
 > 而本机（桌面端 / 沙箱）把它设成「回环端口上的短命代理」，后端进程继承后
 > 连局域网内的 WebDAV（`192.168.x.x` / `127.0.0.1`）也一起报 `ConnectionError`，
-> 而 `nc` 一下是通的。⚠️ **`services/ai_panel/services/llm.py`（去 AI 化时已删除；「按目标 host 收口代理」的踩坑记录见 `docs/模块/报表中心模块.md` §九）
-> （`trust_env_for()`：回环 / 私网 / 链路本地 ⇒ 直连），云存储这条还没有** ——
-> 两边判据分叉了，属已知的待收口项。现象与修法见
+> 而 `nc` 一下是通的。⚠️ **这层「按目标 host 收口代理」的判据（回环 / 私网 /
+> 链路本地 ⇒ 直连）当前全站都没有** —— 早先 AI 面板侧那份实现
+> （`services/ai_panel/services/llm.py`）已随 2026-10-20 去 AI 化整体删除，
+> 存储这条从来没补过，属已知的待收口项。现象与修法见
+> `docs/模块/报表中心模块.md` §九。
 >
 > ⚠️ 本组**不可关停**，也不随存储引擎切换而消失 —— 引擎是 `local` 时只有前 7 条附件端点可用，
 > drive 那 7 条仍会注册，但 `LocalProvider` 没有 `list_files`，真被调到会抛
@@ -561,7 +597,7 @@
 | GET / PATCH | `/api/settings` | 读取 / 更新全局设置（主题、强调色、壁纸、基准币种、结算汇率来源、**通知设置**：站内信开关 + Bark 推送配置） |
 | POST | `/api/settings/bark/test` | 按**已保存**的 Bark 配置发一条测试推送（前端固定「先保存、再测试」） |
 | GET | `/api/dashboard` | 总览页聚合 |
-| GET | `/api/stats?period=year` | 统计聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出）。**原「统计」页 2026-10-14 整页下线**，接口保留给 AI 面板取数与冒烟测试 |
+| GET | `/api/stats?period=year` | 统计聚合（含 `fx` 块：`gain`/`loss`/`net`/`count`/`items`，损益已并入收入/支出）。**原「统计」页 2026-10-14 整页下线**，接口保留给报表中心取数与冒烟测试 |
 | GET | `/api/net-worth?date=` | 净资产明细（外币按 `fx_rates` 中间价折算） |
 | GET | `/api/fx-pnl?period=` | 已实现汇兑损益（`{range, totals{gain,loss,net,count}, items[]}`）——汇兑明细页数据源。`totals` 与 `detail` **只统计 `exchange` 来源**的分录，买卖差额不再混进来 |
 | GET | `/api/liabilities` | **负债管理页**（个人账本专属，企业 / 团队账本 404）：按交易对象归组的欠款读模型 `{totals{outstanding,borrowed,repaid,partyCount}, items[], liabilityAccounts[]}`。口径：经过**负债科目**的往来转账（`transferType≠internal` 且带对象），方向由账户摆位决定（转出腿=负债 ⇒ 借入，转入腿=负债 ⇒ 还款），金额按落库时冻结的 `base_amount` 折算。借出 / 收回（应收方向）不统计 |
@@ -582,7 +618,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/investment` | 一次取齐 7 块：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 关停是把这条路由从**运行期路由表**里真摘掉（启动期配置与设置页热切换走同一套，见 `core/modules_runtime.py`），所以 OpenAPI 里也不会出现它 |
+| GET | `/api/investment` | 一次取齐 **8 块**：**范围**（`scope` —— 命中的账户 / 分组 / **被排除的持仓及原因**）· **持仓**（`positions`）· **现金**（`cash`）· **投资分析**（`analysis`，按资产类型归组）· **收益率**（`returns`）· **年度分析**（`annual`，逐年一行；本年未走完则截至今天）· **已实现**（`realized`）· **待实现**（`unrealized`）。<br>**未配置分组 ⇒ `configured=false` + 空数组**（前端渲染引导态，不是 404 也不是空页面）。<br>**持仓归属靠流水派生**：持仓科目没有 `group_id`（后端按标的自动建、用户无增删改入口），所以「某只票算不算投资」由**买入流水的资金腿**（`fundAccountId`）落在哪个账户决定。同标的在范围外补仓 ⇒ 整仓仍纳入，但在 `outOfScopeBuyCount` / `outOfScopeBuyBase` 里显式披露。<br>**范围只是视图**：改分组不会动账本，净资产一分钱不变（冒烟有断言）。<br>⚠️ **关停时本路径 404（不是 500）** —— 关停是把这条路由从**运行期路由表**里真摘掉（启动期配置与设置页热切换走同一套，见 `core/modules_runtime.py`），所以 OpenAPI 里也不会出现它 |
 | GET | `/api/investment/returns/series` | **收益率明细表**：`grain=day\|month\|year` × `page` × `size`（默认 50，上限 200），返回 `{grain, page, size, pages, total, start, end, items[]}`。<br>**为什么单独一条路径**：这张表逐日展开有上千行，而**每一行都要独立回放一次组合估值**（`_portfolio_value_at` 按 `up_to` 重算余额 + 取当日汇率），全量算完再切片等于让分页只省渲染、不省数据库。这里**每页只回放 `size + 1` 个日期**，翻页耗时与账本长度无关。<br>`items` 按日期**倒序**（最新在前，与流水页一致）；每一行是 `{date, value, contributed, withdrawn, profit, rate, periodProfit, periodRate}`。<br>`periodProfit = ΔV + ΔW − ΔC` —— **剔掉期间出入金后剩下的本期投资损益**，逐日粒度下就是当日盈亏（不是「两个累计值相减」的同义反复）。<br>`grain` / `page` 越界**夹取**不报错（从「逐日第 30 页」切到「逐年」只剩 1 页时，用户要的是回落而不是白屏）；`size` 超上限才是 422（不封顶等于留一个「一次要回全部明细」的后门）。<br>口径与聚合接口的 `returns` **同源**（共用 `_scope_returns_inputs` / `_portfolio_value_at`），所以表里最新一行的「期末资产 / 累计收益」与页面顶部 KPI 卡片对得上 —— 冒烟与 e2e 都钉了这条。<br>⚠️ **关停时本路径也 404**（随 `modules.investment` 一起从路由表里摘掉） |
 
 ### reports · 报表中心（可关停）
@@ -604,7 +640,6 @@
 | PUT | `/api/reports/panels/{panel_id}/layout` | 保存布局：`{layout[], widgets[], mobile}`；`mobile: true` 只写手机布局 |
 | DELETE | `/api/reports/panels/{panel_id}/layout` | 清空面板（布局与组件一起清，**不影响**任何账本数据；`{mobile: true}` 只清手机布局） |
 | PUT | `/api/reports/panels/{panel_id}/time_range` | 面板级全局时间范围：`{time_range}` ∈ `30d` / `90d` / `6m` / `1y` / `all` |
-| DELETE | `/api/ai_panel/panels/{panel_id}/widget_pool/{widget_id}` | 从组件池里移除单个组件 |
 | POST | `/api/reports/widget_data` | 刷新单个组件的数据：`{widget}` ⇒ `{ok, widget}`；`validate_widget` 不过则 `{ok: false, errors[]}`（不 500）。⚠️ 六个 Widget 类型 / 7 个 metric / 12 个 data_source 全是**有限枚举**，12 个 `data_source` 在 `_PersonalDataResolver` 里**都有分支**（2026-09-30 复核）。按取数通道分三档：**2 个走核心层**（`net_worth_trend`、`asset_structure`）· **3 个直接查仓**（`recent_transactions` / `account_list` / `installment_schedule`）· **7 个真必须问 personal**（消费统计口径 + 分组余额 `account_balance`，它与仪表盘「账户结构」是同一份数据，留在 personal 是**故意的**）。投资 / 分期 / 折旧**仍没有任何通路**，见模块 README 的「已知缺口与边界」 |
 
 > ⚠️ **关停时上面每一条路径都 404**（随 `modules.reports` 一起从运行期路由表里摘掉）。
@@ -664,6 +699,21 @@
 > 与 `settings_stats` 的分工：那边是**业务口径**（收支统计、汇兑损益），
 > 这里是**账务口径**（借贷是否配平、科目余额）。两者数据同源（都读分录），
 > 但回答的问题不同 —— 这里回答的是「账有没有记错」。
+
+### financial_statements · 财务报表（系统级，不可关停）
+
+> **只读不写、只调不算**：余额与估值一律回 `services/balances.py`（唯一出口），
+> 本组只把科目余额交给 `modules/financial_statements/domain/statements.py` 分组。
+> 仅企业 / 团队账本可用（个人账本 404）。**系统级模块**（`MODULES` 里 `system: true`），
+> 与其余模块不同 —— 它不可被设置页关停，但路由仍经 `module_runtime` 注册。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/financial_statements/balance-sheet` | 资产负债表：`asOf` 截至日（含）；资产按市值、备抵科目作减项、未实现损益单列 |
+| GET | `/api/financial_statements/income-statement` | 利润表：`period`（`month` / `3m` / `year` / `custom` / `all`，缺省 `all`）+ `from` / `to` |
+
+> ⚠️ 资产负债表的「资产按市值」与试算平衡表的「按成本」是**唯一差别**；
+> 两处口径都从 `services/balances.py` 取，别各算一份。
 
 ### database · 数据库设定
 
@@ -811,6 +861,23 @@
 >
 > 🚨 同样**与账本完全脱钩、不产生流水**：家当的增删改不影响余额 / 净资产。
 > 「把一件东西记成一笔支出」是流水页的事，两件事刻意不联动（同电子衣柜）。
+
+### audit · 操作日志（只读，核心常驻，不可关停）
+
+> 🚨 **全库唯一一组「只有读、没有写」的路由**：日志由
+> `services/audit.py::AuditMiddleware` 在每次**成功的写请求**之后自动落库，
+> 应用层**不提供**写入端点（那等于允许伪造审计记录）。
+> 它没有「账本 id」查询参数 —— 账本一律取自令牌的 `default_ledger_id`；
+> 三种观察范围里**日志页只走缺省的 `ledger`**，`mine` / `all` 留给 `?scope=` 直连排查
+> （非管理员传 `all` 会被**静默降级**成 `ledger`，不是 403）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/audit/logs` | 列表（筛选 + 分页）：`scope` / `userId` / `action` / `targetType` / `targetId` / `dateFrom` / `dateTo` / `q` / `page` / `size` |
+| GET | `/api/audit/overview` | 概览：操作人清单 + 计数（下拉选项与 `/logs` 同一范围统计） |
+
+> ⚠️ `/api/audit` 整个前缀在 `domain/audit.py::_SKIP_PREFIXES` 里 ——
+> 否则翻一页日志就多一条日志。
 
 ### ledgers · 多账本（核心常驻，不可关停）
 

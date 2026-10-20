@@ -28,7 +28,7 @@
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
 | `security.py` | `hash_password`、`verify_password`、`create_access_token`、`decode_token` | 认证安全：**pbkdf2_sha256** 口令哈希（bcrypt 仅用于校验历史哈希）+ JWT 签发 / 校验（注册 / 登录 / `/api/auth/me` 用） |
 | `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(job_id, func, trigger)`、`remove_job(job_id)`、`run_module_job(module_id, func)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` / `income_share` 等模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例**。`run_module_job` 是模块 job 的统一执行壳：先查 `settings.module_enabled` 开关、再在事务里跑 func，单点失败不拖垮整批 |
-| `version.py` | `VERSION`、`VERSION_PREFIX`、`version_label()`、`version_info()` | **系统版本号的唯一真相源**（当前 `V0.11`）。`main.py` 的 `FastAPI(version=)` 与设置页「系统信息」卡片都从这里读 —— 版本号过去硬编码在 `main.py` 两处，改一处漏一处**不报错**，只是界面与接口各说各话 |
+| `version.py` | `VERSION`、`VERSION_PREFIX`、`version_label()`、`version_info()` | **系统版本号的唯一真相源**（当前 `V0.03`）。`main.py` 的 `FastAPI(version=)` 与设置页「系统信息」卡片都从这里读 —— 版本号过去硬编码在 `main.py` 两处，改一处漏一处**不报错**，只是界面与接口各说各话 |
 | `changelog.py` | `CHANGE_TYPES`、`RELEASES`、`release_list()`、`changelog()` | **版本历史的唯一真相源**（设置页「系统信息 → 版本历史」那一页）。刻意与 `version.py` 同目录：版本号与「逐条挂在版本号下的记录」分开两处必然各自漂移。`changelog()` 顺手核对「最新一条 == 当前版本」并以 `currentReleased` 回报 —— 发版时忘了补记录，页面会**显式提示**，不是静默地少一版 |
 | `__init__.py` | — | 层说明 |
 
@@ -110,7 +110,7 @@
 
 | 成员 | 说明 |
 | --- | --- |
-| `ModuleRuntime.bind(app, routers)` | 装配期登记「模块 id → router」。**必须在核心路由注册完之后、静态托管之前调** —— 早一步会数错「核心路由条数」，晚一步模块路由就排到 `app.mount("/")` 后面去了 |
+| `ModuleRuntime.bind(app, routers, guards=None)` | 装配期登记「模块 id → router」，并记下核心路由条数。`guards` 是可选的「模块 id → 依赖 callable」，随 `include_router` 挂上，在请求期按当前账本的 override 拦 404。**必须在核心路由注册完之后、静态托管之前调** —— 早一步会数错「核心路由条数」，晚一步模块路由就排到 `app.mount("/")` 后面去了 |
 | `enable(name)` / `disable(name)` | `include_router` / 从 `app.router.routes` 里摘掉；都会顺带清 `openapi_schema`（不清的话 `/docs` 一直展示关停前的接口列表） |
 | `snapshot()` | `{模块 id: 挂没挂}` —— **`GET /api/meta` 的 `modules` 段取的就是它** |
 | `module_runtime` | 全进程唯一实例。`main.py` 装配期 `bind`，`services/modules.py` 在设置页点开关时调它 |
@@ -137,14 +137,15 @@
 
 > ⚠️ `parse_date` 之前在 `routers/transactions.py`、`routers/journal.py`、
 > `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**16 处调用**：
-> `transactions` 4 / `journal` 3 / `settings_stats` 4 / **`audit` 2**（`dateFrom` / `dateTo`
+> `transactions` 4 / `journal` 3 / `settings_stats` 4 / **`financial_statements` 3**
+> （资产负债表 `as_of` + 利润表的 `date_from` / `date_to`）/ **`audit` 2**（`dateFrom` / `dateTo`
 > 两个筛选参数的解析））。
 > 复核走 `tests/check_doc_counts.py`（它显式排除 `def` 与 import 行，且按
 > `line.count("parse_date(")` 数同一行里的多次调用）；
-> **裸 `grep -rc "parse_date(" app/ --include="*.py"` 合计会数到 12** —— 它数的是**行**而非调用点：
-> 这 12 行里有 1 行是 `deps.py` 的**定义行**（`def parse_date(value…` 自己带括号），
-> 而 `journal.py` / `settings_stats.py` 又各有 1 行写了两次调用 ⇒ 12 行 ≠ 13 个调用点
-> （两个方向的偏差各一次），别被它带走。
+> **裸 `grep -rn "parse_date(" app/ --include="*.py"` 合计会数到 14 行** —— 它数的是**行**而非调用点：
+> 这 14 行里有 1 行是 `deps.py` 的**定义行**（`def parse_date(value…` 自己带括号），
+> 而 `journal.py` / `settings_stats.py` / `financial_statements.py` 又各有 1 行写了两次调用
+> ⇒ 14 行 ≠ **16 个调用点**（14 − 1 行定义 + 3 处同行的第二次调用 = 16），别被它带走。
 > **例外**：`services/ledger.py::_to_date(value, strict=False)` 只服务
 > `import_state` 的脏日期（宽松解析），不要拿它做接口入参校验。
 
@@ -193,6 +194,7 @@ config/config.yaml
 | `LEDGER_DB_URL` | 整体连接串（优先级最高，直接跳过拼接，同样冻结切换） |
 | `LEDGER_DB_ECHO` | `database.echo` |
 | `LEDGER_HOST` / `LEDGER_PORT` | `server.host` / `server.port` |
+| `LEDGER_MODULES_<NAME>` | `modules.<name>`（如 `LEDGER_MODULES_INVESTMENT=false` 起一个关停态实例；`<NAME>` 取 `MODULES` 里的 id 大写，作用等价于设置页「模块管理」；设了它就**冻结**该模块的界面切换 —— 见 `module_env_lock`） |
 | `LEDGER_CONFIG_PATH` | 配置文件位置本身（默认 `config/config.yaml`），**不冻结切换** |
 
 ---

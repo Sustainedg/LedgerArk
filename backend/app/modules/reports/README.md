@@ -97,7 +97,7 @@
 | `views/reports/index.js` | 面板视图装配：网格容器 + 工具条。`add-widget` / `toggle-edit` / `clear-panel` 三个按钮在这里**单独 `querySelector` 绑定**（没进 `actions.js` 的动作表 —— e2e 的静态校验把这类选择器识别为「已豁免」） |
 | `views/reports/grid.js` | Gridstack 网格：`initGrid` / `renderWidgets` / `addWidget` / `clearGrid`，桌面 / 手机双布局分盘存储，布局变更后 `API.reportsSaveLayout` ⇒ **`PUT /api/reports/panels/{panel_id}/layout`** |
 | `views/reports/widget-picker.js` | 「添加组件」弹窗：按分类列 `WIDGET_TEMPLATES`，选模板 → 配数据源 / 指标 → `POST /widget_data` 填数 → 进面板。（AI 生成区块与组件池已移除） |
-| `views/reports/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS`。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
+| `views/reports/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS` + `chart-helpers.js`（Chart.js 封装）。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
 | `views/settings/reports.js` | 「报表中心设置」弹窗的内容：面板增删改名 + 图标选择。**挂载点是「模块管理」里报表中心卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
 | Chart.js（`vendor/` 内置） | 图表渲染引擎：`frontend/index.html` 以 `<script defer>` 引入 `frontend/vendor/chart.umd.min.js`，`widgets/` 里的柱状 / 环形 / 趋势图渲染器都依赖它（两阶段「render + init」架构）。它是**同源静态资源**，随首屏每次请求 ⇒ 首次在线访问后就进了 Service Worker 的静态缓存，**离线可用** |
 

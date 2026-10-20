@@ -1,5 +1,13 @@
 # AI 能力下沉核心层 · 可行性分析
 
+> 📌 **状态注（2026-10-20）：本文已被后续决策取代，方案无实施对象。**
+> AI 能力已随 `ai_panel` → `reports`（报表中心）的**去 AI 化**改造**整体移除**：
+> `/chat` 端点、LLM 凭据与 `services/llm.py`（含 `trust_env_for()`）全部删除，
+> 模块收敛为纯粹的 BI 报表。因此本文评估的「LLM 传输层下沉核心层」「AI 搬进核心层」
+> 「AI 跨模块读写数据」**都没有了实施对象**，仅作决策留档。
+> 决策落点见 `docs/模块/报表中心模块.md`；姊妹篇的状态更新见
+> [AI能力分层重构方案评估.md](AI能力分层重构方案评估.md)。以下原文保留作历史记录。
+
 > 问题：AI 功能目前是独立模块（`modules/ai_panel`）。如果把 AI 移入核心层、
 > 提供接口给每个独立模块调用、并允许 AI 读写各模块的数据，值不值得做、怎么做？
 >
@@ -97,8 +105,9 @@
   （services 本来就在 core 侧，且它不 import modules）。
 
 **要同步的文档**（项目纪律：改行为必须同步文档）：
-`ai_panel/README.md`、`docs/架构/模块化架构.md`（services 清单 + ai_panel 条目）、
-`docs/模块/分析报表模块.md`、`backend/app/services/README.md`。
+`modules/reports/README.md`（写本文时叫 `ai_panel/README.md`）、
+`docs/架构/模块化架构.md`（services 清单 + ai_panel 条目）、
+`docs/模块/报表中心模块.md`（写本文时叫 `分析报表模块.md`）、`backend/app/services/README.md`。
 
 **成本估计**：半天以内，含文档。风险接近零。
 
@@ -248,7 +257,7 @@ B 是唯一同时满足全部约束的形态。
 | 3 | 写动作幻觉金额/账户 | schema 强校验 + 资金路径强制两段式 + `ai_authored` 来源标记 |
 | 4 | 「加一个数据源改多处」的旧病复发（现在是协议表+resolver 两处，注册表后是枚举+校验+实现+prompt 四处） | 用冒烟测试钉住「枚举声明 ⇔ 注册实现 ⇔ 实际取数」三方一致（现有 §19 冒烟的 12 数据源断言就是现成模式，扩到注册表即可） |
 | 5 | LLM 出网是外部依赖，核心层沾上 httpx | 仅 `services/llm.py` 一个文件依赖 httpx；httpx 已是既有依赖（storage_providers 也在用），不引入新包 |
-| 6 | 文档腐化（本项目历史最大坑） | 每期落地时按「改行为必须同步文档」清单走：模块化架构.md、两层 README、分析报表模块.md、check_doc_counts 若涉及行数断言需重跑 |
+| 6 | 文档腐化（本项目历史最大坑） | 每期落地时按「改行为必须同步文档」清单走：模块化架构.md、两层 README、`docs/模块/报表中心模块.md`（写本文时叫「分析报表模块.md」）、check_doc_counts 若涉及行数断言需重跑 |
 
 ---
 

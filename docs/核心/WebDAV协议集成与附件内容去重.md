@@ -289,9 +289,10 @@ WebDAVProvider 走流式代理，`get_preview_url()` 恒返回 `None`。
 
 存储卡片（代码里标题就是「存储」）：
 
-- **引擎选择**：`<select>` 下拉（local / webdav）
+- **引擎选择**：**两张可点卡片**（local / webdav），底层是 `input[type=radio][name=storage-engine]`，
+  选中态由 CSS `:has(input:checked)` 推导（`views/settings/storage.js:146-168`；2026-10-08 `786820d` 由 `<select>` 下拉改）
 - **配置表单**：WebDAV 一组配置用 `<details>` 折叠，当前引擎是 webdav 时默认展开
-- **按钮**：测试连接 / 保存配置（去掉切换按钮，改用 select + 保存）
+- **按钮**：测试连接 / 保存配置（去掉切换按钮，改用引擎卡片 + 保存）
 
 ### 4.2 actions.js
 
@@ -299,7 +300,7 @@ WebDAVProvider 走流式代理，`get_preview_url()` 恒返回 `None`。
   一并发过去，由**后端**判据决定怎么测（`local` 直接回「无需测试」）——
   别在前端按引擎分支，两边各写一套判据必然漂移
 - `storage-save`：保存引擎 + WebDAV 配置，密码脱敏回显
-- `storage-toggle`：已删除（改用 select）
+- `storage-toggle`：已删除（改用两张引擎卡片 + `input[type=radio][name=storage-engine]`）
 
 ## 5. 云盘管理页（PROPFIND / MOVE / MKCOL / DELETE）
 
