@@ -43,7 +43,7 @@ app/
     │   ├── domain/    # task（状态机纯函数）、rules（三类条件的评估纯函数）
     │   └── services/  # tasks（任务 CRUD）、rules（规则 CRUD + 扫描落库）、
     │                  # notify（站内信）、scheduler（三个后台 job）
-    ├── ai_panel/      # 分析报表（**可关停**：`modules.ai_panel`）
+    ├── reports/      # 报表中心（**可关停**：`modules.reports`）
     │   ├── README.md  # Widget 协议 / 一次对话的链路 / 注入式取数 / 已知缺口
     │   ├── domain/    # prompts（提示词模板）、widget_schema（协议 + JSON 容错）
     │   └── services/  # intent（意图解析，靠注入取数）、llm（openai / local 两种 provider）
@@ -59,7 +59,7 @@ app/
 
 > **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
 > **九个**可关停功能模块的路由文件分别是
-> `routers/{investment,installment,depreciation,recurring,income_share,ai_panel,todo,wardrobe,assets}.py`，
+> `routers/{investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets}.py`，
 > 但它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），**不在核心路由元组里**。
 > `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完：**专属**写操作
 > 各自住自己的 `services/plans.py`，两家**共用**的计划 CRUD（`prepare_plan` /
@@ -75,14 +75,14 @@ app/
 > [modules/recurring/README.md](modules/recurring/README.md)、
 > [modules/income_share/README.md](modules/income_share/README.md)、
 > [modules/todo/README.md](modules/todo/README.md)、
-> [modules/ai_panel/README.md](modules/ai_panel/README.md)、
+> [modules/reports/README.md](modules/reports/README.md)、
 > [modules/wardrobe/README.md](modules/wardrobe/README.md) 与
 > [modules/assets/README.md](modules/assets/README.md)。
 >
 > ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
 > 见 [模块化架构.md](../../docs/架构/模块化架构.md) §6.2）。
-> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块与分析报表照常工作，反之亦然。
-> 分析报表「要读个人模块的统计数据」这个需求就是**靠注入解决**的，不是靠加一条 import 边。
+> 它们是**兄弟**：个人模块换了、甚至关掉了，投资模块与报表中心照常工作，反之亦然。
+> 报表中心「要读个人模块的统计数据」这个需求就是**靠注入解决**的，不是靠加一条 import 边。
 
 分层模型与依赖方向见 [../../docs/架构/后端架构.md](../../docs/架构/后端架构.md)。
 
@@ -118,7 +118,7 @@ module_runtime.bind(app, {
     "depreciation": depreciation.router,
     "recurring": recurring.router,
     "income_share": income_share.router,
-    "ai_panel": ai_panel.router,
+    "reports": reports.router,
     "todo": todo.router,
     "wardrobe": wardrobe.router,
     "assets": assets.router,

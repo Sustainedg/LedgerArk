@@ -2063,15 +2063,15 @@ html.boot-auth #boot{
    * ============================================================ */
 
 /* 网格容器 */
-.ai-panel-grid {
+.reports-grid {
   min-height: 400px;
 }
 
 /* Gridstack item 本身就是一张卡片：与总览页 .kpi / .card 用同一套玻璃卡片底。
-   注意选择器要写到 `.ai-panel-grid.grid-stack > .grid-stack-item > .grid-stack-item-content`
+   注意选择器要写到 `.reports-grid.grid-stack > .grid-stack-item > .grid-stack-item-content`
    这个特异性（0,4,0）：index.html 里 vendor/gridstack.min.css 排在 css/style.css **之后**，
    同特异性下后加载的会赢，而 gridstack 对 .grid-stack-item-content 设了 overflow —— 必须压过它。 */
-.ai-panel-grid.grid-stack > .grid-stack-item > .grid-stack-item-content {
+.reports-grid.grid-stack > .grid-stack-item > .grid-stack-item-content {
   display: flex;
   flex-direction: column;
   overflow: hidden;                       /* 圆角裁切 + 挡住右上角那圈光晕 */
@@ -2083,20 +2083,20 @@ html.boot-auth #boot{
   transition: var(--t1);
 }
 /* 右上角强调色光晕，与 .kpi::after 同一支 */
-.ai-panel-grid.grid-stack > .grid-stack-item > .grid-stack-item-content::after {
+.reports-grid.grid-stack > .grid-stack-item > .grid-stack-item-content::after {
   content: "";position: absolute;right: -30px;top: -30px;
   width: 120px;height: 120px;border-radius: 50%;
   background: radial-gradient(circle, var(--accent-soft), transparent 70%);
   opacity: .6;pointer-events: none;
 }
 /* 悬停轻微抬起（编辑模式要拖拽，抬起会干扰落点，故排除） */
-.ai-panel-grid:not(.edit-mode) > .grid-stack-item > .grid-stack-item-content:hover {
+.reports-grid:not(.edit-mode) > .grid-stack-item > .grid-stack-item-content:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow);
 }
 
 /* Widget 卡片 */
-.ai-widget {
+.reports-widget {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -2108,7 +2108,7 @@ html.boot-auth #boot{
   container-name: widget;
 }
 /* 标题区对齐总览页 .card-h（无下边框、14.5px/700） */
-.ai-widget .widget-header {
+.reports-widget .widget-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2120,31 +2120,31 @@ html.boot-auth #boot{
   letter-spacing: .1px;
   color: var(--text);
 }
-.ai-widget .widget-title {
+.reports-widget .widget-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ai-widget .widget-title.editable-title {
+.reports-widget .widget-title.editable-title {
   cursor: text;
   background: var(--accent-soft);
   border-radius: 6px;
   padding: 2px 6px;
   outline: none;
 }
-.ai-widget .widget-title.editable-title:focus {
+.reports-widget .widget-title.editable-title:focus {
   background: var(--accent-soft);
   box-shadow: 0 0 0 2px var(--accent);
 }
-.ai-widget .widget-controls {
+.reports-widget .widget-controls {
   display: flex;
   align-items: center;
   gap: 4px;
   margin: 0;
 }
-.ai-widget .widget-settings-btn {
+.reports-widget .widget-settings-btn {
   border: none;
   background: none;
   cursor: pointer;
@@ -2154,18 +2154,18 @@ html.boot-auth #boot{
   align-items: center;
   border-radius: 4px;
 }
-.ai-widget .widget-settings-btn:hover {
+.reports-widget .widget-settings-btn:hover {
   color: var(--accent, #6366f1);
   background: var(--accent-soft);
 }
-.ai-panel-grid:not(.edit-mode) .widget-settings-btn {
+.reports-grid:not(.edit-mode) .widget-settings-btn {
   display: none;
 }
-.ai-widget .widget-range-group {
+.reports-widget .widget-range-group {
   display: flex;
   gap: 2px;
 }
-.ai-widget .widget-range-btn {
+.reports-widget .widget-range-btn {
   border: 1px solid var(--border, #e5e7eb);
   background: none;
   cursor: pointer;
@@ -2175,16 +2175,16 @@ html.boot-auth #boot{
   color: var(--muted, #999);
   line-height: 1.4;
 }
-.ai-widget .widget-range-btn:hover {
+.reports-widget .widget-range-btn:hover {
   color: var(--text, #333);
   border-color: var(--accent, #6366f1);
 }
-.ai-widget .widget-range-btn.active {
+.reports-widget .widget-range-btn.active {
   color: var(--accent, #6366f1);
   border-color: var(--accent, #6366f1);
   background: var(--accent-soft);
 }
-.ai-widget .widget-remove {
+.reports-widget .widget-remove {
   border: none;
   background: none;
   cursor: pointer;
@@ -2193,10 +2193,10 @@ html.boot-auth #boot{
   padding: 0 4px;
   line-height: 1;
 }
-.ai-widget .widget-remove:hover {
+.reports-widget .widget-remove:hover {
   color: var(--exp, #ef4444);
 }
-.ai-widget .widget-body {
+.reports-widget .widget-body {
   flex: 1;
   min-height: 0;
   padding: 0 16px 16px;
@@ -2207,11 +2207,11 @@ html.boot-auth #boot{
    KPI 卡片组件
    ------------------------------------------------------------
    排版**逐项对齐总览页的 `.kpi` 卡片**（不是 `.card`）：小字柔和标签（带图标）
-   → 大号等宽数字 → 次要说明一行。标题区的降级放在 `.ai-widget-kpi_card`
+   → 大号等宽数字 → 次要说明一行。标题区的降级放在 `.reports-widget-kpi_card`
    下：图表 / 表格卡片的标题是小节标题（14.5px/700），而 KPI 的标题是**指标名**，
    在总览页它本来就长成 `.kpi .label` 那样的小字 —— 两类卡分开两套排版是设计系统本意。
    ============================================================ */
-.ai-widget-kpi_card .widget-header {
+.reports-widget-kpi_card .widget-header {
   gap: 6px;
   padding: 16px 16px 0;
   font-size: 12px;
@@ -2219,17 +2219,17 @@ html.boot-auth #boot{
   letter-spacing: 0;
   color: var(--muted);
 }
-.ai-widget-kpi_card .widget-icon {
+.reports-widget-kpi_card .widget-icon {
   display: flex;
   flex: none;
 }
-.ai-widget-kpi_card .widget-icon svg {
+.reports-widget-kpi_card .widget-icon svg {
   width: 14px;
   height: 14px;
   display: block;
 }
 /* 标题区已经自带 16px 上边距，正文只需 6px */
-.ai-widget-kpi_card .widget-body {
+.reports-widget-kpi_card .widget-body {
   padding: 6px 16px 16px;
 }
 
@@ -2311,11 +2311,11 @@ html.boot-auth #boot{
 
 /* 小尺寸退化：LLM 会把 KPI 排成 1~2 列宽 / 1 行高（协议里就这么建议的），
    此时逐级收窄 —— 先减内边距与单位字号，再丢说明行，最后连图标与单位一起藏掉。
-   查询的是 `.ai-widget` 这个容器（见上面 container-name: widget）。
+   查询的是 `.reports-widget` 这个容器（见上面 container-name: widget）。
    ⚠️ 窄 ≠ 矮：1 列宽 2 行高（实测卡体 76×142）说明行放得下，只有**矮卡**才该丢说明。 */
 @container widget (max-width: 190px) {
-  .ai-widget-kpi_card .widget-header { padding: 12px 12px 0; font-size: 11px; }
-  .ai-widget-kpi_card .widget-body { padding: 4px 12px 12px; }
+  .reports-widget-kpi_card .widget-header { padding: 12px 12px 0; font-size: 11px; }
+  .reports-widget-kpi_card .widget-body { padding: 4px 12px 12px; }
   .kpi-card-content { gap: 4px; }
   .kpi-unit { font-size: 12px; margin-left: 4px; }
 }
@@ -2327,8 +2327,8 @@ html.boot-auth #boot{
 }
 @container widget (max-width: 128px) {
   /* 1 列宽（实测 94px 的卡片 ⇒ 卡体 76px）连 7 位数字都放不下，再收一次内边距 */
-  .ai-widget-kpi_card .widget-body { padding: 4px 10px 10px; }
-  .ai-widget-kpi_card .widget-icon { display: none; }
+  .reports-widget-kpi_card .widget-body { padding: 4px 10px 10px; }
+  .reports-widget-kpi_card .widget-icon { display: none; }
   .kpi-unit { display: none; }
 }
 
@@ -2384,125 +2384,12 @@ html.boot-auth #boot{
   color: var(--text-2);
 }
 
-/* AI 对话悬浮头像 —— 可拖拽移动，位置记忆在 localStorage */
-.ai-chat-fab {
-  position: fixed;
-  bottom: 24px;
-  right: 24px;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--accent-grad, linear-gradient(135deg, #4f6ef7, #7e51e8));
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(79, 110, 247, 0.4);
-  z-index: 1000;
-  transition: transform 0.2s, box-shadow 0.2s;
-  touch-action: none;             /* 拖拽时不触发页面滚动 / 双击缩放 */
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.ai-chat-fab:hover {
-  transform: scale(1.08);
-}
-.ai-chat-fab.dragging {
-  cursor: grabbing;
-  transform: scale(1.12);
-  box-shadow: 0 8px 24px rgba(79, 110, 247, 0.55);
-  transition: none;               /* 拖拽中禁用过渡，跟手不延迟 */
-}
-
-/* AI 对话面板 */
-.ai-chat-panel {
-  position: fixed;
-  bottom: 24px;
-  right: 24px;
-  width: 380px;
-  height: 520px;
-  max-width: calc(100vw - 48px);  /* 窄屏不溢出 */
-  max-height: calc(100vh - 48px);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-  flex-direction: column;
-  z-index: 1001;
-  border: 1px solid var(--border, #e5e7eb);
-}
-.ai-chat-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border, #e5e7eb);
-  font-weight: 600;
-  font-size: 15px;
-  flex-shrink: 0;
-}
-.ai-chat-close {
-  border: none;
-  background: none;
-  font-size: 20px;
-  cursor: pointer;
-  color: var(--muted, #999);
-  padding: 0;
-  line-height: 1;
-}
-.ai-chat-messages {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.ai-chat-msg {
-  max-width: 85%;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 14px;
-  line-height: 1.5;
-  word-wrap: break-word;
-}
-.ai-chat-msg-user {
-  align-self: flex-end;
-  background: var(--accent, #4f6ef7);
-  color: #fff;
-}
-.ai-chat-msg-ai {
-  align-self: flex-start;
-  background: var(--panel-3);
-  color: var(--text, #333);
-}
-.ai-chat-input-row {
-  display: flex;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border, #e5e7eb);
-  flex-shrink: 0;
-}
-.ai-chat-input-row input {
-  flex: 1;
-  border: 1px solid var(--border, #e5e7eb);
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 14px;
-  outline: none;
-}
-.ai-chat-input-row input:focus {
-  border-color: var(--accent, #4f6ef7);
-}
 /* ============================================================
  * 分析报表 - 工具栏与编辑模式
  * ============================================================ */
 
 /* 顶部工具栏 */
-.ai-panel-toolbar {
+.reports-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2510,26 +2397,26 @@ html.boot-auth #boot{
   gap: 12px;
   flex-wrap: wrap;
 }
-.ai-panel-toolbar-left {
+.reports-toolbar-left {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.ai-panel-toolbar-right {
+.reports-toolbar-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 /* 全局时间范围按钮组 */
-.ai-panel-global-range {
+.reports-global-range {
   display: flex;
   gap: 2px;
   background: var(--panel-3);
   border-radius: 8px;
   padding: 3px;
 }
-.ai-range-btn {
+.reports-range-btn {
   border: none;
   background: none;
   cursor: pointer;
@@ -2539,10 +2426,10 @@ html.boot-auth #boot{
   color: var(--muted, #999);
   transition: all 0.15s;
 }
-.ai-range-btn:hover {
+.reports-range-btn:hover {
   color: var(--text, #333);
 }
-.ai-range-btn.active {
+.reports-range-btn.active {
   color: var(--accent, #6366f1);
   background: var(--panel);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
@@ -2550,12 +2437,12 @@ html.boot-auth #boot{
 }
 
 /* 自定义日期范围输入 */
-.ai-panel-custom-range {
+.reports-custom-range {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.ai-panel-custom-range input[type="date"] {
+.reports-custom-range input[type="date"] {
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 6px;
   padding: 4px 8px;
@@ -2564,44 +2451,44 @@ html.boot-auth #boot{
   background: var(--panel);
   color: var(--text, #333);
 }
-.ai-panel-custom-range input[type="date"]:focus {
+.reports-custom-range input[type="date"]:focus {
   border-color: var(--accent, #6366f1);
 }
-.ai-panel-custom-range span {
+.reports-custom-range span {
   font-size: 12px;
   color: var(--muted, #999);
 }
-.ai-panel-custom-range .btn {
+.reports-custom-range .btn {
   font-size: 12px;
   padding: 4px 10px;
 }
 
 /* 编辑模式按钮 */
-#ai-panel-edit-btn.active {
+#reports-edit-btn.active {
   background: var(--accent, #6366f1);
   color: #fff;
   border-color: var(--accent, #6366f1);
 }
 
 /* 编辑模式下网格视觉提示 */
-.ai-panel-grid.edit-mode > .grid-stack-item {
+.reports-grid.edit-mode > .grid-stack-item {
   outline: 2px dashed var(--accent, #6366f1);
   outline-offset: -2px;
   border-radius: var(--radius);   /* 让虚线框跟着卡片圆角走 */
 }
 /* 拖拽落点占位块：跟着主题走，别用 gridstack 默认的 rgba(0,0,0,.1) 黑块 */
-.ai-panel-grid .grid-stack-placeholder > .placeholder-content {
+.reports-grid .grid-stack-placeholder > .placeholder-content {
   background: var(--accent-soft);
   border: 1px dashed var(--accent);
   border-radius: var(--radius);
 }
-.ai-panel-grid.edit-mode .widget-header {
+.reports-grid.edit-mode .widget-header {
   cursor: move;
 }
-.ai-panel-grid:not(.edit-mode) .widget-header {
+.reports-grid:not(.edit-mode) .widget-header {
   cursor: default;
 }
-.ai-panel-grid:not(.edit-mode) .widget-remove {
+.reports-grid:not(.edit-mode) .widget-remove {
   display: none;
 }
 
@@ -2840,7 +2727,7 @@ html.boot-auth #boot{
  * ============================================================ */
 
 /* ---- 手机预览：容器宽度模拟手机，桌面端手动开的调试形态 ---- */
-#ai-panel-grid.mobile-preview {
+#reports-grid.mobile-preview {
   /* 390px ≈ 主流手机逻辑像素；居中摆放 + 边框圈出来，一眼看出「这是手机那套」 */
   max-width: 390px;
   margin: 0 auto;
@@ -2850,8 +2737,8 @@ html.boot-auth #boot{
   background: var(--panel-2);
 }
 /* 预览态提示：默认藏起，开预览后由 .view.mobile-preview-on 显示（JS 挂类） */
-.view .ai-preview-hint { display: none; }
-.view.mobile-preview-on .ai-preview-hint {
+.view .reports-preview-hint { display: none; }
+.view.mobile-preview-on .reports-preview-hint {
   display: block;
   margin: -6px 0 10px;
   font-size: 12px;
@@ -2860,7 +2747,7 @@ html.boot-auth #boot{
 
 /* ---- 触屏：无 hover，设置按钮常驻（同 .acc-tools / .grp-acts 思路） ---- */
 @media (hover:none) {
-  .ai-panel-grid:not(.edit-mode) .widget-settings-btn {
+  .reports-grid:not(.edit-mode) .widget-settings-btn {
     display: flex;   /* 覆盖桌面端的 display:none —— 否则触屏上永远点不到设置 */
   }
 }
@@ -2868,44 +2755,44 @@ html.boot-auth #boot{
 /* ---- 真机窄屏（≤680px） ---- */
 @media (max-width:680px) {
   /* 工具栏：整体改纵向堆叠，左侧时间范围组不再与右侧按钮抢一行 */
-  .ai-panel-toolbar {
+  .reports-toolbar {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
     margin-bottom: 10px;
   }
-  .ai-panel-toolbar-left {
+  .reports-toolbar-left {
     width: 100%;
     min-width: 0;
   }
   /* 时间范围按钮组：横向滚动而不是折行 —— 六个按钮折成两三行会把
      「自定义」挤到看不见；横滚一行放不下时手势滑过去即可 */
-  .ai-panel-global-range {
+  .reports-global-range {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     max-width: 100%;
   }
-  .ai-panel-global-range::-webkit-scrollbar { display: none; }
-  .ai-range-btn {
+  .reports-global-range::-webkit-scrollbar { display: none; }
+  .reports-range-btn {
     flex: 0 0 auto;
     padding: 5px 10px;
   }
   /* 自定义日期行：三个控件一行放不下，改两行（日期各一行里的 flex-wrap 兜底） */
-  .ai-panel-custom-range {
+  .reports-custom-range {
     flex-wrap: wrap;
     margin-top: 6px;
   }
-  .ai-panel-custom-range input[type="date"] {
+  .reports-custom-range input[type="date"] {
     flex: 1;
     min-width: 0;
   }
-  .ai-panel-toolbar-right {
+  .reports-toolbar-right {
     width: 100%;
     flex-wrap: wrap;
     gap: 6px;
   }
-  .ai-panel-toolbar-right .btn {
+  .reports-toolbar-right .btn {
     flex: 1 1 auto;
     justify-content: center;
     padding: 8px 10px;
@@ -2913,10 +2800,10 @@ html.boot-auth #boot{
     white-space: nowrap;
   }
   /* 真手机上「手机预览」按钮没有意义（已经是手机了），藏掉免得误解 */
-  .ai-preview-toggle { display: none; }
+  .reports-preview-toggle { display: none; }
 
   /* 网格：手机模式由 JS 切 1 列；这里只收外距，行高不变（cellHeight 由 JS 管） */
-  .ai-panel-grid { min-height: 300px; }
+  .reports-grid { min-height: 300px; }
 
   /* 弹窗一律贴边收窄：520px / 360px 固定宽在 375px 屏上直接溢出 */
   .widget-picker-modal {
@@ -2936,18 +2823,18 @@ html.boot-auth #boot{
   .data-table-content { overflow-x: auto; }
 
   /* 编辑模式下拖拽把手：触屏上把手太细会拖不动，适当放大命中区 */
-  .ai-panel-grid.edit-mode .widget-header { padding: 12px 12px 8px; }
+  .reports-grid.edit-mode .widget-header { padding: 12px 12px 8px; }
 }
 
 /* ============================================================
  * 分析报表管理（设置页）
  * ============================================================ */
-.ai-panel-list {
+.reports-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.ai-panel-row {
+.reports-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2956,7 +2843,7 @@ html.boot-auth #boot{
   border-radius: 8px;
   background: var(--panel-2);
 }
-.ai-panel-row-icon {
+.reports-row-icon {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2967,17 +2854,17 @@ html.boot-auth #boot{
   color: var(--accent, #6366f1);
   flex-shrink: 0;
 }
-.ai-panel-row-fields {
+.reports-row-fields {
   flex: 1;
   display: flex;
   gap: 8px;
   align-items: center;
 }
-.ai-panel-name-field {
+.reports-name-field {
   flex: 1;
   min-width: 100px;
 }
-.ai-panel-icon-field {
+.reports-icon-field {
   width: 100px;
   flex-shrink: 0;
 }
@@ -3026,16 +2913,16 @@ html.boot-auth #boot{
 .panel-icon-custom input {
   max-width: 120px;
 }
-.ai-panel-row-info {
+.reports-row-info {
   flex-shrink: 0;
   white-space: nowrap;
 }
-.ai-panel-row-actions {
+.reports-row-actions {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
 }
-.ai-panel-row-actions .btn {
+.reports-row-actions .btn {
   font-size: 12px;
   padding: 4px 10px;
 }
@@ -3935,47 +3822,7 @@ html.boot-auth #boot{
   /* 通知面板原本 360px 固定宽，窄屏撑出屏外；改成左右贴边 */
   .notif-panel{left:14px;right:14px;width:auto;top:52px;max-height:70vh}
 
-  /* ---- AI 聊天：移动端全屏独立页面 ----
-     桌面端是右下角 380×520 浮窗，窄屏改为铺满整个视口，
-     头部 / 消息 / 输入完整可见，不再被裁切。
-     · 用 top:0 + bottom:0 隐式撑满视口，**不叠 height:100dvh** ——
-       同时设 height 和 bottom 会让 height 取胜，键盘收放时 dvh 变化
-       导致面板高度与视口脱节，用户得手动缩小才看得到全页。
-     · overflow:hidden 防止内容溢出引发页面缩放 / 横滚。
-     · safe-area-inset 适配刘海屏 / 底部 home indicator
-     · FAB 缩小到 48px 并降低 bottom/right 边距，少挡内容 */
-  .ai-chat-fab{
-    width:48px;height:48px;bottom:16px;right:16px;
-  }
-  .ai-chat-panel{
-    top:0;left:0;right:0;bottom:0;
-    width:100%;max-width:100%;
-    height:auto;max-height:none;     /* 覆盖桌面端 520px / calc(100vh-48px) */
-    border-radius:0;border:none;
-    overflow:hidden;
-  }
-  .ai-chat-header{
-    flex-shrink:0;
-    padding-top:max(12px,env(safe-area-inset-top));
-    padding-left:max(16px,env(safe-area-inset-left));
-    padding-right:max(16px,env(safe-area-inset-right));
-  }
-  .ai-chat-close{
-    width:36px;height:36px;font-size:24px;
-    display:flex;align-items:center;justify-content:center;
-  }
-  .ai-chat-messages{
-    padding-left:max(16px,env(safe-area-inset-left));
-    padding-right:max(16px,env(safe-area-inset-right));
-    overflow-x:hidden;
-  }
-  .ai-chat-input-row{
-    flex-shrink:0;
-    padding-bottom:max(12px,env(safe-area-inset-bottom));
-    padding-left:max(16px,env(safe-area-inset-left));
-    padding-right:max(16px,env(safe-area-inset-right));
-  }
-}
+  
 
 /* ============================================================
  * 财务报表（financial_statements 模块）

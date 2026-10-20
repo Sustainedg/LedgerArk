@@ -1,9 +1,9 @@
 /* ============================================================
- * 视图：分析报表（多面板支持）
+ * 视图：报表中心（多面板支持，2026-10-20 由「分析报表」ai_panel 更名）
  * ------------------------------------------------------------
  * 顶部工具栏：全局日期选择 | 编辑模式 | 添加组件 | 清空面板
  * 面板区域（Gridstack.js 网格）
- * AI 悬浮头像与对话框已提取到 global-chat.js，由 app.js 全局挂载
+ * 组件全部由「添加组件」弹窗手动创建（AI 对话链路已移除）
  * ============================================================ */
 import { $ } from '../../core/dom.js';
 import { API } from '../../core/api.js';
@@ -14,8 +14,7 @@ import {
   refreshAllWidgets, addWidget, setPanelMode, isMobileMode,
   TIME_RANGES, TIME_RANGE_LABELS,
 } from './grid.js';
-import { setPanelState } from './global-chat.js';
-import { openWidgetPicker, closeWidgetPicker, setWidgetPool, setCurrentPanelId } from './widget-picker.js';
+import { openWidgetPicker, closeWidgetPicker, setCurrentPanelId } from './widget-picker.js';
 
 let currentPanelId = null;
 let currentPanel = null;
@@ -37,49 +36,49 @@ function formatCustomRangeLabel(range) {
   return `${dates.start} ~ ${dates.end}`;
 }
 
-export async function renderAiPanel(view, panelId) {
+export async function renderReportsPanel(view, panelId) {
   currentPanelId = panelId || 'default';
 
   const globalRange = currentPanel?.globalTimeRange || '6m';
   const isCustom = isCustomRange(globalRange);
 
   view.innerHTML = `
-    <div class="ai-panel-toolbar">
-      <div class="ai-panel-toolbar-left">
-        <div class="ai-panel-global-range" id="ai-panel-global-range">
+    <div class="reports-toolbar">
+      <div class="reports-toolbar-left">
+        <div class="reports-global-range" id="reports-global-range">
           ${TIME_RANGES.map(r => `
-            <button class="ai-range-btn ${r === globalRange ? 'active' : ''}" data-range="${r}">
+            <button class="reports-range-btn ${r === globalRange ? 'active' : ''}" data-range="${r}">
               ${TIME_RANGE_LABELS[r]}
             </button>
           `).join('')}
-          <button class="ai-range-btn ${isCustom ? 'active' : ''}" data-range="custom" id="ai-range-custom-btn">
+          <button class="reports-range-btn ${isCustom ? 'active' : ''}" data-range="custom" id="reports-range-custom-btn">
             ${isCustom ? formatCustomRangeLabel(globalRange) : '自定义'}
           </button>
         </div>
-        <div class="ai-panel-custom-range" id="ai-panel-custom-range" style="display:none;">
+        <div class="reports-custom-range" id="reports-custom-range" style="display:none;">
           <input type="date" id="ai-custom-start" />
           <span>~</span>
           <input type="date" id="ai-custom-end" />
           <button class="btn primary" id="ai-custom-apply">应用</button>
         </div>
       </div>
-      <div class="ai-panel-toolbar-right">
+      <div class="reports-toolbar-right">
         <button class="btn" data-act="add-widget">添加组件</button>
-        <button class="btn" data-act="panel-settings" id="ai-panel-settings-btn">面板设置</button>
-        <button class="btn" data-act="toggle-edit" id="ai-panel-edit-btn">编辑模式</button>
+        <button class="btn" data-act="panel-settings" id="reports-settings-btn">面板设置</button>
+        <button class="btn" data-act="toggle-edit" id="reports-edit-btn">编辑模式</button>
         <!-- 手机预览：只在桌面视口显示（真手机上没意义，CSS 控制）。
              点开 = 以手机宽度渲染 mobileLayout 并可编辑，保存只写手机布局。 -->
-        <button class="btn ai-preview-toggle" data-act="toggle-mobile-preview" id="ai-preview-btn" title="以手机尺寸预览并编辑移动端布局">手机预览</button>
+        <button class="btn reports-preview-toggle" data-act="toggle-mobile-preview" id="reports-preview-btn" title="以手机尺寸预览并编辑移动端布局">手机预览</button>
         <button class="btn" data-act="clear-panel">清空面板</button>
       </div>
     </div>
     <!-- 预览态提示：普通 display:none，开预览后由 .view.mobile-preview-on 显示 -->
-    <div class="ai-preview-hint">正在编辑 <b>手机端布局</b>（单列）—— 此处拖拽缩放只影响手机，桌面布局不变。</div>
-    <div id="ai-panel-grid" class="ai-panel-grid"></div>
+    <div class="reports-preview-hint">正在编辑 <b>手机端布局</b>（单列）—— 此处拖拽缩放只影响手机，桌面布局不变。</div>
+    <div id="reports-grid" class="reports-grid"></div>
   `;
 
   try {
-    const resp = await API.aiPanel();
+    const resp = await API.reports();
     const panels = resp.panels || [];
     currentPanel = panels.find(p => p.id === currentPanelId) || panels[0] || null;
     if (currentPanel) {
@@ -94,21 +93,12 @@ export async function renderAiPanel(view, panelId) {
     return;
   }
 
-  setWidgetPool(currentPanel.widgetPool || []);
   setCurrentPanelId(currentPanelId);
   setGlobalTimeRange(currentPanel.globalTimeRange || '6m');
 
   initGrid(currentPanel.layout, currentPanel.widgets, currentPanel.globalTimeRange, currentPanelId,
     currentPanel.mobileLayout);
   renderWidgets(currentPanel.widgets);
-
-  setPanelState({
-    layout: currentPanel.layout,
-    widgets: currentPanel.widgets,
-    widgetPool: currentPanel.widgetPool,
-    name: currentPanel.name,
-    panelId: currentPanelId,
-  });
 
   bindToolbarEvents(view);
 }
@@ -170,7 +160,7 @@ function openPanelSettings() {
     }
 
     try {
-      await API.aiPanelUpdateTimeRange(currentPanelId, { time_range: range });
+      await API.reportsUpdateTimeRange(currentPanelId, { time_range: range });
       setGlobalTimeRange(range);
       if (currentPanel) currentPanel.globalTimeRange = range;
       refreshAllWidgets();
@@ -182,15 +172,15 @@ function openPanelSettings() {
 }
 
 function bindToolbarEvents(view) {
-  const rangeContainer = view.querySelector('#ai-panel-global-range');
+  const rangeContainer = view.querySelector('#reports-global-range');
   if (rangeContainer) {
     rangeContainer.addEventListener('click', async (e) => {
-      const btn = e.target.closest('.ai-range-btn');
+      const btn = e.target.closest('.reports-range-btn');
       if (!btn) return;
       const range = btn.dataset.range;
 
       if (range === 'custom') {
-        const customRangeEl = view.querySelector('#ai-panel-custom-range');
+        const customRangeEl = view.querySelector('#reports-custom-range');
         const isVisible = customRangeEl?.style.display !== 'none';
         if (customRangeEl) {
           customRangeEl.style.display = isVisible ? 'none' : 'flex';
@@ -207,11 +197,11 @@ function bindToolbarEvents(view) {
         return;
       }
 
-      view.querySelectorAll('.ai-range-btn').forEach(b => b.classList.toggle('active', b === btn));
+      view.querySelectorAll('.reports-range-btn').forEach(b => b.classList.toggle('active', b === btn));
       setGlobalTimeRange(range);
 
       try {
-        await API.aiPanelUpdateTimeRange(currentPanelId, { time_range: range });
+        await API.reportsUpdateTimeRange(currentPanelId, { time_range: range });
       } catch (err) {
         handleError(err);
       }
@@ -228,21 +218,21 @@ function bindToolbarEvents(view) {
       if (!startInput?.value || !endInput?.value) return;
 
       const range = `custom:${startInput.value}~${endInput.value}`;
-      view.querySelectorAll('.ai-range-btn').forEach(b => b.classList.toggle('active', b.dataset.range === 'custom'));
-      const customBtn = view.querySelector('#ai-range-custom-btn');
+      view.querySelectorAll('.reports-range-btn').forEach(b => b.classList.toggle('active', b.dataset.range === 'custom'));
+      const customBtn = view.querySelector('#reports-range-custom-btn');
       if (customBtn) customBtn.textContent = formatCustomRangeLabel(range);
 
       setGlobalTimeRange(range);
 
       try {
-        await API.aiPanelUpdateTimeRange(currentPanelId, { time_range: range });
+        await API.reportsUpdateTimeRange(currentPanelId, { time_range: range });
       } catch (err) {
         handleError(err);
       }
 
       refreshAllWidgets();
 
-      const customRangeEl = view.querySelector('#ai-panel-custom-range');
+      const customRangeEl = view.querySelector('#reports-custom-range');
       if (customRangeEl) customRangeEl.style.display = 'none';
     });
   }
@@ -254,7 +244,7 @@ function bindToolbarEvents(view) {
       setEditMode(newMode);
       editBtn.textContent = newMode ? '退出编辑' : '编辑模式';
       editBtn.classList.toggle('active', newMode);
-      const gridEl = $('#ai-panel-grid');
+      const gridEl = $('#reports-grid');
       if (gridEl) gridEl.classList.toggle('edit-mode', newMode);
     });
   }
@@ -281,19 +271,12 @@ function bindToolbarEvents(view) {
       const mobile = isMobileMode();
       if (!confirm(mobile ? '确定清空手机端布局？桌面布局不受影响。' : '确定清空面板上所有组件？')) return;
       try {
-        await API.aiPanelClearLayout(currentPanelId, mobile ? { mobile: true } : undefined);
+        await API.reportsClearLayout(currentPanelId, mobile ? { mobile: true } : undefined);
         currentPanel = {
           ...currentPanel,
           ...(mobile ? { mobileLayout: [] } : { layout: [], widgets: [] }),
         };
         clearGrid();
-        setPanelState({
-          layout: mobile ? currentPanel.layout : [],
-          widgets: mobile ? currentPanel.widgets : [],
-          widgetPool: currentPanel.widgetPool,
-          name: currentPanel.name,
-          panelId: currentPanelId,
-        });
         /* 清空手机布局 ≠ 手机上没东西看：立刻从桌面布局派生一份新的单列默认 */
         if (mobile) rebuildGrid();
       } catch (err) {
@@ -311,7 +294,7 @@ function bindToolbarEvents(view) {
     previewBtn.addEventListener('click', () => {
       const toMobile = !isMobileMode();
       setPanelMode(toMobile ? 'mobile' : 'desktop');
-      const gridEl = $('#ai-panel-grid');
+      const gridEl = $('#reports-grid');
       if (gridEl) gridEl.classList.toggle('mobile-preview', toMobile);
       view.classList.toggle('mobile-preview-on', toMobile);
       previewBtn.textContent = toMobile ? '退出预览' : '手机预览';

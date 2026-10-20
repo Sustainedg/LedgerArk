@@ -16,20 +16,20 @@ export function mountSetAppearance(body) {
   const ieColor = DB.settings.incomeExpenseColor === 'red' ? 'red' : 'green';
   const presets = META.wallpaperPresets;
 
-  /* 左侧菜单可管理项 = 静态主菜单项 + 分析报表动态项。
+  /* 左侧菜单可管理项 = 静态主菜单项 + 报表中心动态项。
      底部项（设置）与子页面（hidden）不在此列 —— 前者始终保留以免锁死，
      后者本就不进菜单。已关停模块的入口也不展示（连模块都没有，隐藏入口无意义）。 */
   const navItems = VIEWS
     .filter(v => !v.hidden && !v.bottom && (!v.module || moduleEnabled(v.module)))
     .map(v => ({ v: v.v, lbl: v.lbl, svg: v.svg }));
-  if (moduleEnabled('ai_panel')) {
-    const panels = DB?.settings?.aiPanelPanels;
+  if (moduleEnabled('reports')) {
+    const panels = DB?.settings?.reportsPanels;
     if (panels && panels.length) {
       for (const p of panels) {
-        navItems.push({ v: `ai_panel_${p.id}`, lbl: p.name || '分析报表', svg: panelIconSvg(p.icon || 'layers') });
+        navItems.push({ v: `reports_${p.id}`, lbl: p.name || '报表中心', svg: panelIconSvg(p.icon || 'dashboard') });
       }
     } else {
-      navItems.push({ v: 'ai_panel_default', lbl: DB?.settings?.aiPanelName || '分析报表', svg: panelIconSvg('layers') });
+      navItems.push({ v: 'reports_default', lbl: DB?.settings?.reportsName || '报表中心', svg: panelIconSvg('dashboard') });
     }
   }
   const navHidden = DB.settings.navHidden || [];

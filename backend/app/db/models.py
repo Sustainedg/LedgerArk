@@ -430,44 +430,21 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     #: 0028 迁移把老库 ``settings.module_overrides`` 回填进 ``ledger_settings``
     #: 后 DROP 该列（downgrade 会加回来）。
 
-    #: —— 分析报表（modules/ai_panel）——
-    #: 模块自定义名称（默认 "分析报表"，用户可改为 "我的核心数据" / "销售大屏" 等）
-    ai_panel_name: Mapped[str] = mapped_column(String(32), nullable=False, default="分析报表")
-    #: 面板布局（Gridstack.js 格式的 widget 位置列表）。三态语义同 nav_order：
-    #: None = 从未配置（空白面板）；[] = 明确清空；[...] = 有布局
-    ai_panel_layout: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
-    #: 面板 Widget 配置（每个 widget 的类型、标题、数据源等描述信息）
-    ai_panel_widgets: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
-    #: LLM 服务商（openai / local / 其他），默认 openai
-    ai_panel_llm_provider: Mapped[str] = mapped_column(String(16), nullable=False, default="openai")
+    #: —— 报表中心（modules/reports，2026-10-20 由 ai_panel 更名并去 AI 化）——
+    #: 模块自定义名称（默认 "报表中心"，用户可改为 "我的核心数据" / "销售大屏" 等）。
+    #: （列由 0030 迁移从 ai_panel_name 改名而来。）
+    reports_name: Mapped[str] = mapped_column(String(32), nullable=False, default="报表中心")
+    #: 多面板列表（每个面板含 id/name/icon/layout/widgets/mobileLayout/globalTimeRange）。
+    #: 这是报表中心**唯一**的面板存储：0030 迁移把老的单面板字段
+    #: （ai_panel_layout / ai_panel_widgets / ai_panel_widget_pool /
+    #: ai_panel_global_time_range）折算进第一个面板后统一退役。
+    reports_panels: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
-    #: —— LLM 凭据（设置页「分析报表」标签可写，`modules/ai_panel/services/llm.py` 读）——
-    #:
-    #: **按 provider 分列，不共用一组**：两家的 base_url / 模型名 / 要不要 key 都不一样。
-    #: 共用字段的话，从 OpenAI 切到本地模型时会把 `api.openai.com/v1` 一起带过去 ——
-    #: 现象是「切了 provider 就连不上」，而两边字段单看都对，最难查。
-    #:
-    #: 一律**可空**：`NULL` = 没在设置页配过 ⇒ 回落到 `OPENAI_*` / `LOCAL_LLM_*` 环境变量。
-    #: 空串在服务层被归一成 `NULL`（见 `ledger.update_settings`），所以「清空输入框保存」
-    #: 的语义是「删掉这条设置、重新走环境变量」，而不是「配了一个空值」。
-    ai_panel_openai_api_key: Mapped[str | None] = mapped_column(
-        String(200), nullable=True, default=None)
-    ai_panel_openai_model: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, default=None)
-    ai_panel_openai_base_url: Mapped[str | None] = mapped_column(
-        String(200), nullable=True, default=None)
-    ai_panel_local_api_key: Mapped[str | None] = mapped_column(
-        String(200), nullable=True, default=None)
-    ai_panel_local_model: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, default=None)
-    ai_panel_local_base_url: Mapped[str | None] = mapped_column(
-        String(200), nullable=True, default=None)
-    #: AI 生成但尚未添加到面板的组件池（用户从"添加组件"弹窗中挑选加入）
-    ai_panel_widget_pool: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
-    #: 全局时间范围（替代每个 widget 独立的时间选择）
-    ai_panel_global_time_range: Mapped[str] = mapped_column(String(8), nullable=False, default="6m")
-    #: 多面板列表（每个面板含 id/name/icon/layout/widgets/widgetPool/globalTimeRange）
-    ai_panel_panels: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
+    #: （历史注：AI 时代的 13 列 —— ai_panel_layout / ai_panel_widgets /
+    #:  ai_panel_llm_provider / 6 个 LLM 凭据列 / ai_panel_widget_pool /
+    #:  ai_panel_global_time_range / ai_panel_panels —— 已在 0030 迁移中
+    #:  改名为 reports_name / reports_panels 两条并删除其余 11 列。
+    #:  LLM 链路（对话 / 凭据）随「报表中心」化整体移除。）
 
     #: 站内信通知开关（todo 模块）
     todo_notify_in_app: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -544,22 +521,9 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
             "nav_order": None,
             "sidebar_collapsed": False,
             "nav_hidden": None,
-            # —— 分析报表 ——
-            "ai_panel_name": "分析报表",
-            "ai_panel_layout": None,
-            "ai_panel_widgets": None,
-            "ai_panel_llm_provider": "openai",
-            # None = 没在设置页配过 ⇒ 走环境变量。**不要**在这里填内置默认值：
-            # 填了就把「用户配过」和「没配过」抹平，以后改默认模型时老库不会跟着变。
-            "ai_panel_openai_api_key": None,
-            "ai_panel_openai_model": None,
-            "ai_panel_openai_base_url": None,
-            "ai_panel_local_api_key": None,
-            "ai_panel_local_model": None,
-            "ai_panel_local_base_url": None,
-            "ai_panel_widget_pool": None,
-            "ai_panel_global_time_range": "6m",
-            "ai_panel_panels": None,
+            # —— 报表中心（reports）——
+            "reports_name": "报表中心",
+            "reports_panels": None,
             "todo_notify_in_app": True,
             "notify_bark_enabled": False,
             "notify_bark_server": None,

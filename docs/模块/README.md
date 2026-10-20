@@ -41,7 +41,7 @@
 | `depreciation` | 资产折旧 | 通用 | 4 py / 106 行 | [折旧模块.md](折旧模块.md) |
 | `recurring` | 定期交易 | 通用 | 5 py / 210 行 | [定期交易模块.md](定期交易模块.md) |
 | `income_share` | 收入分摊 | **企业专属** | 8 py / 1119 行 | [收入分摊模块.md](收入分摊模块.md) |
-| `ai_panel` | 分析报表 | 通用 | 7 py / 582 行 | [分析报表模块.md](分析报表模块.md) |
+| `reports` | 报表中心 | 通用 | 5 py / 219 行（去 AI 化后） | [报表中心模块.md](报表中心模块.md) |
 | `todo` | 待办提醒 | 通用 | 9 py / 1185 行 | [待办提醒模块.md](待办提醒模块.md) |
 | `wardrobe` | 电子衣柜 | **个人专属** | 10 py / 951 行 | [电子衣柜模块.md](电子衣柜模块.md) |
 | `assets` | 资产管理 | 通用 | 9 py / 1268 行 | [资产管理模块.md](资产管理模块.md) |
@@ -84,7 +84,7 @@
    ┌──────────┬───────────┬─────────┴───┬───────────┬──────────────┬──────────┬──────────┐
    │          │           │             │           │              │          │          │
 ┌────────┐ ┌──────────┐ ┌────────┐ ┌──────────┐ ┌──────────┐ ┌────────┐ ┌──────────┐ ┌──────────┐
-│personal│ │investment│ │install.│ │ deprec.  │ │recurring │ │  todo  │ │ ai_panel │ │ wardrobe │
+│personal│ │investment│ │install.│ │ deprec.  │ │recurring │ │  todo  │ │ reports │ │ wardrobe │
 │ (常驻) │ │          │ │        │ │          │ │          │ │        │ │          │ │ (脱钩)   │
 └────────┘ └──────────┘ └───┬────┘ └────┬─────┘ └──────────┘ └────────┘ └──────────┘ └──────────┘
                             └────┬─────┘
@@ -134,13 +134,13 @@
 | depreciation | 4 | 7 | `/api/depreciations` |
 | recurring | 5 | 8 | `/api/recurring` |
 | income_share | 4 | 7 | `/api/income-share` |
-| ai_panel | 9 | 11 | `/api/ai_panel` |
+| reports | 6 | 8 | `/api/reports` |
 | todo | 14 | 19 | `/api/todo` |
 | wardrobe | 9 | 18 | `/api/wardrobe` |
 | assets | 15 | 26 | `/api/assets` |
 | financial_statements | 2 | 2 | `/api/financial_statements` |
 | enterprise（vouchers） | 2 | 3 | `/api/vouchers` |
-| **十一模块合计** | **73** | **115** | — |
+| **十一模块合计** | **70** | **112** | — |
 
 **全站 165 路径 / 239 操作**（2026-10-19 实测）。
 

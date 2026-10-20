@@ -20,19 +20,18 @@
  * 的 `visibleTabs` 里那条 `module` 过滤是留给**将来的**模块设置标签的，
  * `SETTINGS_TABS` 现在一条都不带 `module`，所以它无数据可命中。）
  *
- * ⚠️ ai_panel 还多一道：它的 AI 聊天入口是**全局悬浮头像**（任何页面可见，
- *    `views/ai_panel/global-chat.js`），不归 registry 管，得靠它自己开头的
- *    `moduleEnabled('ai_panel')` 早退 —— 漏了就是「侧栏没了、头像还在」的半关停。
+ * ⚠️ 历史注：ai_panel 时代它还多一道「全局悬浮头像」闸（global-chat.js
+ *    自己 moduleEnabled 早退），2026-10-20 去 AI 化删掉该入口后不复存在。
  * ============================================================ */
 import { $, escapeHtml } from '../../core/dom.js';
 import { openModal } from '../../core/modal.js';
 import { MODULES } from '../../core/store.js';
 import { mountSetInvestment } from '../../views/investment/settings.js';
-import { mountSetAiPanel } from '../../views/settings/ai_panel.js';
+import { mountSetReports } from '../../views/settings/reports.js';
 
 const MODULE_SETTINGS = {
   investment: { label: '投资设置', mount: mountSetInvestment },
-  ai_panel: { label: '分析报表设置', mount: mountSetAiPanel },
+  reports: { label: '报表中心设置', mount: mountSetReports },
 };
 
 /**

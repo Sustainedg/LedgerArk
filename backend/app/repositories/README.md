@@ -77,7 +77,7 @@
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
 > **本文档自身那几处字面出现**、以及**注释 / docstring 里的提及**一起算进去。
-> 真实调用点是 **42 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
+> 真实调用点是 **39 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
 > `truth_get_singleton` 就是这个口径）。分布：
 > `app/routers/` 14（`ai_panel` 10 / `taxonomy` 1 / `settings_stats` 2 / `ledgers` 1）、
 > `app/services/` 16（`ledger` 6 / `seed` 5 / `fx` 3 / `balances` 1 / `closing` 1 /

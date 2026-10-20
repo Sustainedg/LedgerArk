@@ -38,13 +38,8 @@ APScheduler>=3.10,<4
 # ---- HTTP 客户端 ----
 # requests：WebDAV 网盘适配器（storage_providers.py）与 Bark 推送（bark.py）。
 requests>=2.28
-# httpx：分析报表调用 LLM（ai_panel/services/llm.py）。
-# 🚨 这条曾长期漏登记，但它是**硬依赖**：main.py 无条件 import ai_panel 路由
-#    → 路由顶层 import llm → llm 顶层 import httpx。缺包时 app 连导入都失败，
-#    表现为 `uvicorn app.main:app` 起不来，且报错发生在加载阶段、看不出根因。
-# llm.py 只用 trust_env / AsyncClient / TransportError，未用 0.28 移除的
-# proxies= 参数，故 >=0.27 与 0.28+ 均兼容。
-httpx>=0.27
+# （历史注：httpx 曾是分析报表调用 LLM 的硬依赖 —— ai_panel/services/llm.py
+#  顶层 import 它，2026-10-20「报表中心」化改造删除该文件后一并移除。）
 
 # ---- 图像处理（电子衣柜：上传照片自动抠图 + 统一尺寸）----
 Pillow>=10.0

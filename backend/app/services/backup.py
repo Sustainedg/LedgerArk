@@ -26,14 +26,10 @@ BACKUP_VERSION = 3
 BACKUP_FORMAT = "ledger-zip"
 JOURNAL_SNAPSHOT_THRESHOLD = 500
 
-LLM_CREDENTIAL_KEYS = (
-    "aiPanelOpenaiApiKey",
-    "aiPanelOpenaiModel",
-    "aiPanelOpenaiBaseUrl",
-    "aiPanelLocalApiKey",
-    "aiPanelLocalModel",
-    "aiPanelLocalBaseUrl",
-)
+#: 导出时剔除的凭据类键（不离开本机）。AI 时代的 6 个 LLM 凭据键
+#: （aiPanelOpenai* / aiPanelLocal*）已随 2026-10-20「报表中心」化改造删除。
+#: 这层「备份不带凭据」的机制保留着，将来再有凭据类字段时在这里登记。
+LLM_CREDENTIAL_KEYS: tuple[str, ...] = ()
 
 
 def _sha256(data: bytes) -> str:

@@ -780,26 +780,14 @@ class SettingsPatch(PatchModel):
     #:（视图是前端概念，同 ``nav_order``）。
     nav_hidden: list[str] | None = Field(default=None, max_length=32)
 
-    #: —— 分析报表 ——
-    #: 模块自定义名称
-    ai_panel_name: str | None = None
-    #: 面板布局（Gridstack.js 格式）。三态：不传=不改；None=清空；[...]=有布局
-    ai_panel_layout: list | None = None
-    #: 面板 Widget 配置列表
-    ai_panel_widgets: list | None = None
-    ai_panel_panels: list | None = None
-    #: LLM 服务商
-    ai_panel_llm_provider: str | None = None
-    #: —— LLM 凭据（设置页可写）——
-    #: 每个字段都是**不传 = 不改**；传 ``""`` = 清掉这条设置、回落到环境变量
-    #: （服务层把空串归一成 ``None``，别在这里兜底成默认值 —— 那会让「清空保存」
-    #: 变成「写死一个默认值」，用户再也回不到用 ``OPENAI_API_KEY`` 的路径）。
-    ai_panel_openai_api_key: str | None = Field(default=None, max_length=200)
-    ai_panel_openai_model: str | None = Field(default=None, max_length=64)
-    ai_panel_openai_base_url: str | None = Field(default=None, max_length=200)
-    ai_panel_local_api_key: str | None = Field(default=None, max_length=200)
-    ai_panel_local_model: str | None = Field(default=None, max_length=64)
-    ai_panel_local_base_url: str | None = Field(default=None, max_length=200)
+    #: —— 报表中心（reports，2026-10-20 由 ai_panel 更名并去 AI 化）——
+    #: 模块自定义名称。不传 = 不改。
+    reports_name: str | None = Field(default=None, max_length=32)
+    #: 多面板列表（每个面板含 id/name/icon/layout/widgets/mobileLayout/globalTimeRange）。
+    #: 三态：不传=不改；None=清空；[...]=有面板。
+    reports_panels: list | None = None
+    #: （历史注：AI 时代的 ai_panel_llm_provider / 6 个 LLM 凭据 /
+    #:  ai_panel_layout / ai_panel_widgets 等字段已随 0030 迁移整体退役。）
 
     #: —— 通知设置（设置页「系统设置 → 通知设置」卡片）——
     #: 站内信开关（todo 模块）。不传 = 不改。

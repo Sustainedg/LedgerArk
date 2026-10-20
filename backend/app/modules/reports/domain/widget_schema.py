@@ -1,16 +1,14 @@
-"""Widget Schema 协议定义与 JSON 容错解析。
+"""Widget Schema 协议定义。
 
-AI 与前端之间的「合同」：AI 输出必须符合此协议，前端按协议渲染。
+widget 描述与前端之间的「合同」：手工创建 / 存量面板的 widget 必须符合此协议，
+前端按协议渲染。
 
-JSON 容错策略
---------------
-LLM 在返回结构化 JSON 时，偶尔会在外面包一层 ```json ... ``` 的 Markdown 标记，
-或者在 JSON 前后附带解释性文字。``strip_json_fences`` 负责剥离这些非 JSON 字符，
-确保前端反序列化不会因 Markdown 围栏而失败。
+（历史注：AI 对话生成组件的链路已于 2026-10-20 随「报表中心」化改造移除，
+本协议现在只服务**手动创建**的组件；``strip_json_fences`` / ``parse_llm_json``
+两个 LLM 容错解析函数一并删除 —— 它们唯一的调用方就是已删除的 /chat 端点。）
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 
@@ -68,7 +66,7 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
         ],
     },
     "text_summary": {
-        "description": "AI 生成的文字分析摘要",
+        "description": "手工输入的文字分析摘要",
         "required": ["title", "content"],
         "optional": [],
     },
@@ -102,68 +100,3 @@ def validate_widget(widget: dict[str, Any]) -> list[str]:
             errors.append(f"{wtype}: data_source={widget['data_source']} 不在允许列表中")
 
     return errors
-
-
-# ------------------------------------------------------------------
-# JSON 容错解析
-# ------------------------------------------------------------------
-_JSON_FENCE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?```", re.DOTALL)
-
-
-def strip_json_fences(raw: str) -> str:
-    """剥离 LLM 输出中可能包裹的 Markdown 围栏与非 JSON 文字。
-
-    LLM 偶尔会返回：
-        ```json
-        { "reply": "...", "widgets": [...] }
-        ```
-    或者：
-        这是分析结果：
-        ```json
-        { ... }
-        ```
-        希望对你有帮助。
-
-    本函数提取第一个 JSON 对象（从首个 ``{`` 到最后一个 ``}``），
-    确保后续 ``json.loads`` 不会因围栏或附加文字而失败。
-    """
-    # 先尝试提取 ```json ... ``` 围栏内容
-    m = _JSON_FENCE.search(raw)
-    if m:
-        return m.group(1).strip()
-
-    # 没有围栏时，提取首个 { 到最后一个 } 之间的内容
-    start = raw.find("{")
-    end = raw.rfind("}")
-    if start != -1 and end != -1 and end > start:
-        return raw[start : end + 1]
-
-    return raw.strip()
-
-
-def parse_llm_json(raw: str) -> dict[str, Any] | None:
-    """解析 LLM 返回的 JSON，带容错预处理。
-
-    返回 None 表示无法解析为有效 JSON。
-    """
-    cleaned = strip_json_fences(raw)
-    import json
-
-    try:
-        result = json.loads(cleaned)
-        if isinstance(result, dict):
-            return result
-    except json.JSONDecodeError:
-        pass
-
-    # 二次尝试：有时 LLM 会输出单引号或尾随逗号，尝试宽松解析
-    try:
-        import ast
-
-        result = ast.literal_eval(cleaned)
-        if isinstance(result, dict):
-            return result
-    except (ValueError, SyntaxError):
-        pass
-
-    return None

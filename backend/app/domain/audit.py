@@ -61,7 +61,7 @@ ACTION_LABELS: dict[str, str] = {
 TARGET_TYPES: tuple[str, ...] = (
     "transaction", "account", "group", "tag", "party", "currency", "instrument_kind",
     "installment", "recurring", "income_share", "depreciation", "investment", "position",
-    "todo", "wardrobe", "asset", "ai_panel", "journal", "reconciliation", "closing",
+    "todo", "wardrobe", "asset", "reports", "journal", "reconciliation", "closing",
     "ledger", "user", "settings", "attachment", "fx_rate", "module", "state",
     "database", "auth", "audit", "stats", "dashboard", "meta", "health", "other",
 )
@@ -83,7 +83,7 @@ TARGET_LABELS: dict[str, str] = {
     "todo": "待办",
     "wardrobe": "衣柜",
     "asset": "资产",
-    "ai_panel": "分析报表",
+    "reports": "报表中心",
     "journal": "凭证",
     "reconciliation": "对账记录",
     "closing": "期间结账",
@@ -124,7 +124,7 @@ _RESOURCE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/api/currencies", "currency"),
     ("/api/investment", "investment"),
     ("/api/recurring", "recurring"),
-    ("/api/ai_panel", "ai_panel"),
+    ("/api/reports", "reports"),
     ("/api/positions", "position"),
     ("/api/wardrobe", "wardrobe"),
     ("/api/closings", "closing"),

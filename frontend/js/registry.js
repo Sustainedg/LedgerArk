@@ -95,7 +95,7 @@ const loadWardrobe = lazy('./views/wardrobe.js');
 const loadAssetDetail = lazy('./views/asset-detail.js');
 const loadAssets = lazy('./views/assets.js');
 const loadAssetAdmin = lazy('./views/assets-admin.js');
-const loadAiPanel = lazy('./views/ai_panel/index.js');
+const loadReports = lazy('./views/reports/index.js');
 const loadChangelog = lazy('./views/changelog.js');
 const loadInvestment = lazy('./views/investment/index.js');
 const loadRecon = lazy('./views/recon.js');
@@ -171,29 +171,33 @@ export const bottomViews = () => visibleViews().filter(v => v.bottom);
 export function orderedMainViews() {
   const list = mainViews();
 
-  // 动态添加分析报表视图项（每个面板一个导航入口），跳过用户已隐藏的面板
+  // 动态添加报表中心视图项（每个面板一个导航入口），跳过用户已隐藏的面板。
+  // ⚠️ navHidden / navOrder 里存的可能是**老前缀** ai_panel_<panelId>（更名前
+  //    保存的），这里同一面板的两个 id 都要查 —— 否则升级后「用户隐藏过的面板
+  //    突然又出现」/「拖过的顺序悄悄丢一段」。
   const navHidden = DB?.settings?.navHidden || [];
-  if (moduleEnabled('ai_panel')) {
-    const panels = DB?.settings?.aiPanelPanels;
+  const legacyHidden = vid => navHidden.includes(vid) || navHidden.includes(`ai_panel_${vid.slice('reports_'.length)}`);
+  if (moduleEnabled('reports')) {
+    const panels = DB?.settings?.reportsPanels;
     if (panels && panels.length) {
       for (const panel of panels) {
-        const vid = `ai_panel_${panel.id}`;
-        if (navHidden.includes(vid)) continue;
+        const vid = `reports_${panel.id}`;
+        if (legacyHidden(vid)) continue;
         list.push({
           v: vid,
-          lbl: panel.name || '分析报表',
-          module: 'ai_panel',
-          svg: panelIconSvg(panel.icon || 'layers'),
+          lbl: panel.name || '报表中心',
+          module: 'reports',
+          svg: panelIconSvg(panel.icon || 'dashboard'),
           panelId: panel.id,
         });
       }
-    } else if (!navHidden.includes('ai_panel_default')) {
-      // 兜底：aiPanelPanels 还没从后端加载时，显示默认面板
+    } else if (!legacyHidden('reports_default')) {
+      // 兜底：reportsPanels 还没从后端加载时，显示默认面板
       list.push({
-        v: 'ai_panel_default',
-        lbl: DB?.settings?.aiPanelName || '分析报表',
-        module: 'ai_panel',
-        svg: panelIconSvg('layers'),
+        v: 'reports_default',
+        lbl: DB?.settings?.reportsName || '报表中心',
+        module: 'reports',
+        svg: panelIconSvg('dashboard'),
         panelId: 'default',
       });
     }
@@ -201,9 +205,13 @@ export function orderedMainViews() {
 
   const saved = DB && DB.settings ? DB.settings.navOrder : null;
   if (!Array.isArray(saved) || !saved.length) return list;
+  // 老前缀归一：navOrder 里存的 ai_panel_<panelId> 按 reports_<panelId> 参与排序
+  const canon = v => (typeof v === 'string' && v.startsWith('ai_panel_'))
+    ? `reports_${v.slice('ai_panel_'.length)}` : v;
   const seen = new Set();
   const head = [];
-  for (const v of saved) {
+  for (const raw of saved) {
+    const v = canon(raw);
     if (seen.has(v)) continue;
     seen.add(v);
     const hit = list.find(x => x.v === v);
@@ -228,27 +236,27 @@ function navItem(v) {
 }
 
 export function renderShell() {
-  // 动态注册分析报表视图渲染器（每个面板一个视图 ID）
-  if (DB?.settings?.aiPanelPanels) {
-    for (const panel of DB.settings.aiPanelPanels) {
-      const viewId = `ai_panel_${panel.id}`;
+  // 动态注册报表中心视图渲染器（每个面板一个视图 ID）
+  if (DB?.settings?.reportsPanels) {
+    for (const panel of DB.settings.reportsPanels) {
+      const viewId = `reports_${panel.id}`;
       if (!VIEW_RENDERERS[viewId]) {
         VIEW_RENDERERS[viewId] = {
-          guard: () => moduleEnabled('ai_panel'),
+          guard: () => moduleEnabled('reports'),
           fallback: 'dashboard',
-          render: async (view) => (await loadAiPanel()).renderAiPanel(view, panel.id),
+          render: async (view) => (await loadReports()).renderReportsPanel(view, panel.id),
         };
       }
     }
-  } else if (!VIEW_RENDERERS['ai_panel_default']) {
-    // 兜底（2026-10-20 顺手修的存量 bug）：全新账号 ai_panel_panels 还是
-    // NULL，侧栏会走 orderedMainViews() 的兜底分支显示 ai_panel_default 菜单项，
+  } else if (!VIEW_RENDERERS['reports_default']) {
+    // 兜底（2026-10-20 顺手修的存量 bug）：全新账号 reports_panels 还是
+    // NULL，侧栏会走 orderedMainViews() 的兜底分支显示 reports_default 菜单项，
     // 但渲染器没注册 ⇒ 点进去是「未实现」。这里把兜底视图的渲染器也补上，
-    // 走 ai_panel 静态路由同一个分支（它自己会重定向到第一个面板）。
-    VIEW_RENDERERS['ai_panel_default'] = {
-      guard: () => moduleEnabled('ai_panel'),
+    // 走 reports 静态路由同一个分支（它自己会重定向到第一个面板）。
+    VIEW_RENDERERS['reports_default'] = {
+      guard: () => moduleEnabled('reports'),
       fallback: 'dashboard',
-      render: async (view) => (await loadAiPanel()).renderAiPanel(view, 'default'),
+      render: async (view) => (await loadReports()).renderReportsPanel(view, 'default'),
     };
   }
 
@@ -262,9 +270,9 @@ export function renderShell() {
   // 页面标题：静态视图从 VIEWS 查表，动态面板视图从面板数据查
   let lbl = VIEWS.find(v => v.v === currentView)?.lbl || '';
   if (!lbl && isPanelView(currentView)) {
-    const panelId = currentView.replace('ai_panel_', '');
-    const panel = DB?.settings?.aiPanelPanels?.find(p => p.id === panelId);
-    lbl = panel?.name || '分析报表';
+    const panelId = currentView.replace('reports_', '');
+    const panel = DB?.settings?.reportsPanels?.find(p => p.id === panelId);
+    lbl = panel?.name || '报表中心';
   }
   $('#page-title').textContent = lbl;
   $('#crumb').textContent = '工作台 / ' + lbl + (currentView === 'settings' ? ' / ' + settingsTabLabel(SET_TAB) : '');
@@ -620,14 +628,14 @@ export const VIEW_RENDERERS = {
             : (await loadAssets()).renderAssets(v);
         },
       },
-      ai_panel: {
-        guard: () => moduleEnabled('ai_panel'),
+      reports: {
+        guard: () => moduleEnabled('reports'),
         fallback: 'dashboard',
         render: async (view) => {
-          // 兼容旧路由 #/ai_panel：重定向到第一个面板
-          const panels = DB?.settings?.aiPanelPanels || [];
+          // 模块首页：重定向到第一个面板（老路由 #/ai_panel 由 VIEW_ALIASES 归一到这里）
+          const panels = DB?.settings?.reportsPanels || [];
           const firstPanelId = panels[0]?.id || 'default';
-          (await loadAiPanel()).renderAiPanel(view, firstPanelId);
+          (await loadReports()).renderReportsPanel(view, firstPanelId);
         },
       },
       clouddrive: {

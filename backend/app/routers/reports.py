@@ -1,8 +1,10 @@
-"""分析报表接口（`ai_panel` 模块）。
+"""报表中心接口（`reports` 模块，2026-10-20 由 `ai_panel` 更名并去 AI 化）。
 
-支持多面板：每个面板独立存储 layout/widgets/widgetPool/globalTimeRange。
-面板数据存储在 Setting.ai_panel_panels（JSON 列表）中。
-旧字段（ai_panel_layout 等）保留用于首次迁移。
+支持多面板：每个面板独立存储 layout/widgets/globalTimeRange。
+面板数据存储在 Setting.reports_panels（JSON 列表）中。
+
+本模块现在是**纯粹的 BI 报表**：组件由「添加组件」弹窗手动创建，
+AI 对话（全局悬浮头像 + /chat 端点 + LLM 凭据）已整体移除。
 """
 from __future__ import annotations
 
@@ -19,29 +21,21 @@ from ..core.deps import get_repos
 from ..db.base import new_id
 from ..db.models import Setting
 from ..domain.balances import is_holding_account, net_worth_value, worth_leaves
-from ..modules.ai_panel.domain.prompts import build_chat_prompt
-from ..modules.ai_panel.domain.widget_schema import parse_llm_json, validate_widget
-from ..modules.ai_panel.services.intent import resolve_widget_data
-from ..modules.ai_panel.services.llm import LLMError, call_llm
+from ..modules.reports.domain.widget_schema import validate_widget
+from ..modules.reports.services.intent import resolve_widget_data
 from ..modules.personal.services import state as personal_state
 from ..repositories.repos import Repositories
 from ..services import asset_mix
 from ..services import balances as balances_service
 
-log = logging.getLogger("ledger.ai_panel")
+log = logging.getLogger("ledger.reports")
 
-router = APIRouter(prefix="/api/ai_panel", tags=["ai_panel"])
+router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
 # ------------------------------------------------------------------
 # 请求 / 响应模型
 # ------------------------------------------------------------------
-class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=2000)
-    context: dict | None = None
-    panel_id: str | None = None
-
-
 class WidgetDataRequest(BaseModel):
     widget: dict = Field(..., description="Widget 描述（含 widgetType, data_source/metric, time_range 等）")
 
@@ -56,7 +50,8 @@ class LayoutSaveRequest(BaseModel):
 
 class CreatePanelRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=32)
-    icon: str = Field(default="layers")
+    #: 默认图标：仪表盘（2026-10-20 起，原 layers 图层）
+    icon: str = Field(default="dashboard")
 
 
 class UpdatePanelRequest(BaseModel):
@@ -77,29 +72,33 @@ class GlobalTimeRangeRequest(BaseModel):
 # 面板数据读写辅助
 # ------------------------------------------------------------------
 def _get_panels(s: Setting) -> list[dict]:
-    """读取面板列表，首次访问时自动从旧字段迁移。"""
-    panels = s.ai_panel_panels
+    """读取面板列表。
+
+    历史迁移链（0030 迁移把 ai_panel_* 列改名为 reports_*，并把 AI 时代的
+    widgetPool / LLM 字段清理干净）：
+      - 老库的单面板字段（ai_panel_layout / ai_panel_widgets 等）在 0030 里
+        统一折算进 reports_panels，这里不再做「首次迁移」兜底；
+      - 老面板的 ``icon: "layers"`` 在 0030 里归一为 ``dashboard``。
+    """
+    panels = s.reports_panels
     if panels:
         return json.loads(json.dumps(panels))
 
-    # 迁移：将旧字段数据转为第一个面板
+    # 全新账号 / 被清空的库：给一个默认面板。
     panel = {
         "id": "default",
-        "name": s.ai_panel_name or "分析报表",
-        "icon": "layers",
-        "layout": s.ai_panel_layout or [],
-        "widgets": s.ai_panel_widgets or [],
-        "widgetPool": s.ai_panel_widget_pool or [],
-        "globalTimeRange": s.ai_panel_global_time_range or "6m",
-        # 手机布局：老面板没有 ⇒ 派生一份（桌面组件按原顺序单列排），
-        # 前端首次在手机上打开就能直接用，也保证「桌面坐标不被手机读写碰」。
-        "mobileLayout": _derive_mobile_layout(s.ai_panel_layout or []),
+        "name": s.reports_name or "报表中心",
+        "icon": "dashboard",
+        "layout": [],
+        "widgets": [],
+        "mobileLayout": [],
+        "globalTimeRange": "6m",
     }
     return [panel]
 
 
 def _save_panels(repos: Repositories, s: Setting, panels: list[dict]) -> None:
-    repos.settings.update(s, {"ai_panel_panels": json.loads(json.dumps(panels))})
+    repos.settings.update(s, {"reports_panels": json.loads(json.dumps(panels))})
 
 
 def _find_panel(panels: list[dict], panel_id: str) -> dict | None:
@@ -128,30 +127,19 @@ def _derive_mobile_layout(desktop_layout: list[dict]) -> list[dict]:
 
 
 def _ensure_widget_ids(panels: list[dict]) -> bool:
-    """给组件池里缺 ``id`` 的组件补一个，返回「是否改动过」。
+    """给存量数据里缺 ``id`` 的组件补一个，返回「是否改动过」。
 
-    🚨 组件池是**唯一**「靠 id 寻址、却没人保证 id 存在」的地方。``/chat`` 早先把
-    ``resolve_widget_data()`` 的返回值原样存进池，而那个函数**不生成 id**（它只填数据），
-    于是池里的组件 ``id`` 全是 ``None``。两类症状同源：
-
-    1. 前端 ``widget-picker.js`` 用 ``widgetPool.find(w => w.id === wid)`` 取组件，
-       而 DOM 上的 ``data-wid`` 是空串 —— ``undefined === ''`` 永假 ⇒ 点「添加」
-       **静默无反应**（不报错、不白屏、控制台一个字都不说）；
-    2. ``DELETE /panels/{panel_id}/widget_pool/{widget_id}`` **根本调用不了** ——
-       前端手里没有 id 可传，「从池里移除」这条接口等于死的。
-
-    这里一次性补齐，且**幂等**：老数据下次读面板就自愈，不用写数据迁移。
-
-    ⚠️ 只补 ``widgetPool``，不碰 ``layout`` / ``widgets`` —— 那两组是**按 id 配对**的
-    平行数组（前端 ``layoutData.find(l => l.id === wid)``），分别补 id 会把配对拆散。
-    它们的 id 由前端 ``addWidget()`` 生成，一直有。
+    （历史注：AI /chat 端点曾经把无 id 的组件灌进 widgetPool —— 那条链路
+    已随去 AI 化移除，widgetPool 字段也一并退役。这个函数保留，用于兜住
+    0030 迁移前存量 ``layout`` / ``widgets`` / ``mobileLayout`` 里缺 id 的老组件。）
     """
     changed = False
     for panel in panels:
-        for w in panel.get("widgetPool") or []:
-            if isinstance(w, dict) and not w.get("id"):
-                w["id"] = new_id("wg_")
-                changed = True
+        for group in ("layout", "widgets", "mobileLayout"):
+            for w in panel.get(group) or []:
+                if isinstance(w, dict) and not w.get("id"):
+                    w["id"] = new_id("wg_")
+                    changed = True
     return changed
 
 
@@ -355,7 +343,7 @@ class _PersonalDataResolver:
         而且都是**用户分组名**（日常消费 / 储蓄理财 / 信用负债），
         不是资产类型。归组判定现在走核心 ``services/asset_mix``，
         与账户详情页、投资分析**同一个函数**（否则会出现「账户详情说股票占 60%、
-        分析报表说 55%」而两边都不报错）。
+        报表中心说 55%」而两边都不报错）。
 
         ⚠️ 取数集合用 ``worth_leaves(include_holdings=True)``：股票/基金**是**用户的资产，
         必须算进来。这与「账户结构」（按分组看，必须剔掉持仓科目）是两回事 ——
@@ -366,7 +354,6 @@ class _PersonalDataResolver:
         codes = balances_service.security_codes(self._repos)
         kind_by_code = {c.code: (c.kind or "") for c in self._repos.currencies.list()}
         kind_label = {k.code: k.name for k in self._repos.instrument_kinds.list()}
-
         buckets: dict[str, dict] = {}
         for acc in worth_leaves(accounts, include_holdings=True):
             #: 「资产结构」只画资产。``worth_leaves`` 的集合是**资产 + 负债**两类
@@ -466,27 +453,6 @@ class _PersonalDataResolver:
 
 
 # ------------------------------------------------------------------
-# LLM 凭据
-# ------------------------------------------------------------------
-LLM_FIELDS: dict[str, tuple[str, str, str]] = {
-    "openai": ("ai_panel_openai_api_key", "ai_panel_openai_model", "ai_panel_openai_base_url"),
-    "local": ("ai_panel_local_api_key", "ai_panel_local_model", "ai_panel_local_base_url"),
-}
-
-
-def llm_options(setting: Setting, provider: str) -> dict[str, Any]:
-    fields = LLM_FIELDS.get(provider)
-    if not fields:
-        return {}
-    key_field, model_field, base_field = fields
-    return {
-        "api_key": getattr(setting, key_field, None),
-        "model": getattr(setting, model_field, None),
-        "base_url": getattr(setting, base_field, None),
-    }
-
-
-# ------------------------------------------------------------------
 # 面板管理接口
 # ------------------------------------------------------------------
 @router.get("", summary="读取所有面板状态")
@@ -494,23 +460,17 @@ def get_panels(repos: Repositories = Depends(get_repos)) -> dict:
     s = repos.settings.get_singleton()
     panels = _get_panels(s)
 
-    # 首次迁移：写入 ai_panel_panels 字段；顺带补齐池里缺 id 的组件（老数据自愈）。
-    # ⚠️ 两个条件必须都判到：写成 `if not s.ai_panel_panels or _ensure_widget_ids(panels)`
-    # 会因为短路，在「首次迁移」那一次跳过补 id。
+    # 老数据自愈（幂等）：补齐缺 id 的组件；mobileLayout 缺失的派生一份。
+    # 不落库也没关系：前端拿到当次渲染就用，下次进来再派生。
     patched = _ensure_widget_ids(panels)
-    # 2026-10-20 双布局：老面板没有 mobileLayout 的，顺手派生一份（幂等 ——
-    # 有了就跳过）。不落库也没关系：前端拿到当次渲染就用，下次进来再派生。
     for p in panels:
         if "mobileLayout" not in p:
             p["mobileLayout"] = _derive_mobile_layout(p.get("layout") or [])
             patched = True
-    if not s.ai_panel_panels or patched:
+    if patched and s.reports_panels:
         _save_panels(repos, s, panels)
 
-    return {
-        "panels": panels,
-        "llmProvider": s.ai_panel_llm_provider or "openai",
-    }
+    return {"panels": panels}
 
 
 @router.post("/panels", summary="创建新面板")
@@ -526,7 +486,6 @@ def create_panel(req: CreatePanelRequest, repos: Repositories = Depends(get_repo
         "layout": [],
         "mobileLayout": [],
         "widgets": [],
-        "widgetPool": [],
         "globalTimeRange": "6m",
     }
     panels.append(panel)
@@ -566,7 +525,7 @@ def delete_panel(panel_id: str, repos: Repositories = Depends(get_repos)) -> dic
 
 
 # ------------------------------------------------------------------
-# 面板数据接口（布局/清空/时间范围/组件池）
+# 面板数据接口（布局/清空/时间范围）
 # ------------------------------------------------------------------
 @router.put("/panels/{panel_id}/layout", summary="保存面板布局")
 def save_panel_layout(panel_id: str, req: LayoutSaveRequest, repos: Repositories = Depends(get_repos)) -> dict:
@@ -623,109 +582,9 @@ def update_panel_time_range(panel_id: str, req: GlobalTimeRangeRequest, repos: R
     return {"ok": True}
 
 
-@router.delete("/panels/{panel_id}/widget_pool/{widget_id}", summary="从面板组件池中移除单个组件")
-def remove_from_panel_pool(panel_id: str, widget_id: str, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
-    panels = _get_panels(s)
-    panel = _find_panel(panels, panel_id)
-    if not panel:
-        raise HTTPException(status_code=404, detail="面板不存在")
-
-    pool = panel.get("widgetPool", [])
-    pool = [w for w in pool if w.get("id") != widget_id]
-    panel["widgetPool"] = pool
-    _save_panels(repos, s, panels)
-    return {"ok": True}
-
-
-@router.delete("/panels/{panel_id}/widget_pool", summary="清空面板组件池")
-def clear_panel_pool(panel_id: str, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
-    panels = _get_panels(s)
-    panel = _find_panel(panels, panel_id)
-    if not panel:
-        raise HTTPException(status_code=404, detail="面板不存在")
-
-    panel["widgetPool"] = []
-    _save_panels(repos, s, panels)
-    return {"ok": True}
-
-
 # ------------------------------------------------------------------
-# AI 对话与 Widget 数据
+# Widget 数据刷新
 # ------------------------------------------------------------------
-@router.post("/chat", summary="AI 对话")
-async def chat(req: ChatRequest, repos: Repositories = Depends(get_repos)) -> dict:
-    s = repos.settings.get_singleton()
-    provider = s.ai_panel_llm_provider or "openai"
-
-    panels = _get_panels(s)
-    panel_id = req.panel_id or (panels[0]["id"] if panels else "default")
-    panel = _find_panel(panels, panel_id)
-    if not panel:
-        raise HTTPException(status_code=404, detail="面板不存在")
-
-    panel_name = panel.get("name", "分析报表")
-
-    context = req.context or {}
-    current_widgets = context.get("current_widgets", panel.get("widgets", []))
-
-    messages = build_chat_prompt(req.message, current_widgets, panel_name)
-
-    try:
-        raw = await call_llm(messages, provider=provider,
-                             **llm_options(s, provider))
-    except LLMError as e:
-        log.warning("LLM 调用失败: %s", e)
-        return {
-            "reply": f"AI 服务暂时不可用：{e}",
-            "widgets": [],
-        }
-    except Exception as e:
-        log.warning("LLM 调用异常: %s: %s", type(e).__name__, e)
-        return {
-            "reply": f"AI 服务连接失败：{type(e).__name__}",
-            "widgets": [],
-        }
-
-    parsed = parse_llm_json(raw)
-    if not parsed:
-        log.warning("LLM 输出无法解析为 JSON，作为纯文本回复处理: %s", raw[:200])
-        return {
-            "reply": raw.strip() or "AI 返回格式异常，请重试。",
-            "widgets": [],
-        }
-
-    reply = parsed.get("reply", "")
-    widgets = parsed.get("widgets", [])
-
-    resolver = _PersonalDataResolver(repos)
-    valid_widgets = []
-    for w in widgets:
-        errors = validate_widget(w)
-        if errors:
-            log.warning("Widget 校验失败: %s -> %s", w, errors)
-            continue
-        filled = resolve_widget_data(resolver, w)
-        valid_widgets.append(filled)
-
-    # 将生成的组件存入对应面板的池。**id 由这里发**，不采信 LLM 给的：
-    # 池要靠 id 寻址（前端「添加」按钮、`DELETE .../widget_pool/{widget_id}`），
-    # 而模型可能重复给、也可能压根不给 —— 详见 `_ensure_widget_ids`。
-    if valid_widgets:
-        for w in valid_widgets:
-            w["id"] = new_id("wg_")
-        pool = panel.get("widgetPool", [])
-        pool = pool + valid_widgets
-        panel["widgetPool"] = pool
-        _save_panels(repos, s, panels)
-
-    return {
-        "reply": reply,
-        "widgets": valid_widgets,
-    }
-
-
 @router.post("/widget_data", summary="刷新单个 Widget 数据")
 def refresh_widget_data(req: WidgetDataRequest, repos: Repositories = Depends(get_repos)) -> dict:
     widget = req.widget

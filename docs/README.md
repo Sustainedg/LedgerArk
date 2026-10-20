@@ -63,7 +63,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [评估/前端引入Vue可行性分析.md](评估/前端引入Vue可行性分析.md) | 要不要从原生 ESM 换成 Vue。⚠️ §一「现状盘点」是**落笔那天**的快照（视图 / 模块 / 行数 / e2e 断言数），**会随代码变旧**，引用前先回代码核对 |
 | [评估/后端引入全局缓存机制可行性分析.md](评估/后端引入全局缓存机制可行性分析.md) | 后端要不要引入全局缓存层 |
 | [评估/图片缓存与本地同步方案评估.md](评估/图片缓存与本地同步方案评估.md) | 附件图片的三层缓存（HTTP / 后端磁盘 / SW）与本地同步 —— **已分 P0–P2 落地**，落地结果见 [`核心/PWA 与离线策略.md`](核心/PWA 与离线策略.md) 与 [`backend/app/services/README.md`](../backend/app/services/README.md) 的 `attachment_cache.py` 行 |
-| [评估/AI能力分层重构方案评估.md](评估/AI能力分层重构方案评估.md) | 把 AI 能力从 `ai_panel` 模块下沉到核心层（**方案评估，未实施**） |
+| [评估/AI能力分层重构方案评估.md](评估/AI能力分层重构方案评估.md) | 把 AI 能力从 `reports` 模块下沉到核心层（**方案评估，未实施**） |
 | [评估/AI能力下沉核心层可行性分析.md](评估/AI能力下沉核心层可行性分析.md) | 上一条的前置可行性分析（**未实施**） |
 
 > ⚠️ **这一层不承诺与代码一致**：它是决策过程的留档，写的是「当时看到的样子 + 当时的结论」。
@@ -90,7 +90,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [模块/折旧模块.md](模块/折旧模块.md) | `depreciation` | 与分期的**唯一差别在记账腿**（备抵科目）、计提一期七步、备抵科目骨架 |
 | [模块/定期交易模块.md](模块/定期交易模块.md) | `recurring` | 排期引擎抽象（`ScheduleContext` 协议）、APScheduler 调度、三类计划、状态机与执行语义 |
 | [模块/待办提醒模块.md](模块/待办提醒模块.md) | `todo` | 任务状态机、**三类规则评估**、`dedup_key` 去重口径、站内信 + Bark 推送、调度器三 job、**11 条实测出的已知问题**（② ③ ⑥ 已修复） |
-| [模块/分析报表模块.md](模块/分析报表模块.md) | `ai_panel` | 五步数据流、**协议+注入**、Widget 有限枚举与 JSON 容错、**出网代理策略踩坑记录** |
+| [模块/报表中心模块.md](模块/报表中心模块.md) | `reports` | 纯 BI 报表（2026-10-20 由 ai_panel 更名并去 AI 化）、**协议+注入**、Widget 有限枚举、双布局分盘 |
 | [模块/电子衣柜模块.md](模块/电子衣柜模块.md) | `wardrobe` | 槽位五分（上装 / 下装 / 外套 / 鞋子 / 配饰）+ 自建类型目录 + 四季标签 + 搭配、存储「电子衣柜」目录（附件 `refType='wardrobe'`）、**与账本数据三重脱钩**、金额口径 |
 | [模块/资产管理模块.md](模块/资产管理模块.md) | `assets` | 家当登记 + **可自定义分类目录**（`asset_categories` / `asset_items`）+ 附件分组 + **只读**关联流水与关联规则 + 回收站、存储「资产管理」目录（附件 `refType='asset'`）、**从不写账本**（只记购入价、不做估值折旧） |
 | [模块/收入分摊模块.md](模块/收入分摊模块.md) | `income_share` | 一次性收款按期摊销（**合同负债过渡**）：收款即挂账不确认收入、每期自动生成摊销凭证（借合同负债 / 贷收入）、**提前终止 + 可选退款**、期数明细含**每期凭证编号** |
@@ -107,7 +107,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | ⑤ 服务层 `services/` | [backend/app/services/README.md](../backend/app/services/README.md) |
 | ⑥ 契约层 `schemas/` | [backend/app/schemas/README.md](../backend/app/schemas/README.md) |
 | ⑦ 接口层 `routers/` | [backend/app/routers/README.md](../backend/app/routers/README.md) |
-| ⑧–⑰ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [income_share](../backend/app/modules/income_share/README.md) / [todo](../backend/app/modules/todo/README.md) / [ai_panel](../backend/app/modules/ai_panel/README.md) / [wardrobe](../backend/app/modules/wardrobe/README.md) / [assets](../backend/app/modules/assets/README.md) |
+| ⑧–⑰ 功能模块层 `modules/*/` | [personal](../backend/app/modules/personal/README.md) / [investment](../backend/app/modules/investment/README.md) / [installment](../backend/app/modules/installment/README.md) / [depreciation](../backend/app/modules/depreciation/README.md) / [recurring](../backend/app/modules/recurring/README.md) / [income_share](../backend/app/modules/income_share/README.md) / [todo](../backend/app/modules/todo/README.md) / [reports](../backend/app/modules/reports/README.md) / [wardrobe](../backend/app/modules/wardrobe/README.md) / [assets](../backend/app/modules/assets/README.md) |
 | 数据库版本控制 `alembic/` | [backend/alembic/README.md](../backend/alembic/README.md) |
 | 测试 `tests/` | [backend/tests/README.md](../backend/tests/README.md) |
 | 前端 | [frontend/README.md](../frontend/README.md) |
@@ -134,7 +134,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 > - `todo模块设计.md` —— 2026-10-05 判据被违反（后端目录 / 路由 / 三张表 / `MODULES` 条目
 >   **全部到位**），随落地移除；现行约定看 [`模块/待办提醒模块.md`](模块/待办提醒模块.md)；
 > - `AI动态分析面板设计.md` —— 设计稿随功能一起落地，现行约定看
->   [`模块/分析报表模块.md`](模块/分析报表模块.md)；
+>   [`模块/报表中心模块.md`](模块/报表中心模块.md)；
 > - `定期交易模块设计.md` —— 2026-10-02 随 Phase 1–6 全部落地，现行约定看
 >   [`模块/定期交易模块.md`](模块/定期交易模块.md)；
 > - `分期与折旧重构设计.md` / `备份恢复压缩包重构设计.md` —— 2026-10-05 随目录重组移除，
@@ -174,7 +174,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（117 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（116 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -190,7 +190,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
 下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 19 项**
-（14 项进侧栏 + 1 项 `bottom`（设置）+ 4 项 `hidden`；分析报表另由 `registry.js` 动态生成）。
+（14 项进侧栏 + 1 项 `bottom`（设置）+ 4 项 `hidden`；报表中心另由 `registry.js` 动态生成）。
 
 | 子链接 | 页面 |
 | --- | --- |
@@ -211,7 +211,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/account/<账号id>` | 账户详情（`hidden`，不进侧栏，入口是账户卡片本身） |
 | `#/changelog` | 版本历史（`hidden`，不进侧栏；入口是设置 → 系统设置 → 「系统信息」卡片上的按钮。逐版本列出改了什么，数据源 = 后端 `core/changelog.py`） |
 | `#/recon/<账号id>?on=<日期>` | 对账（`hidden`；对账属于某个账户，故账号 id 走子路径；`on` 为空=本期） |
-| `#/ai_panel_<panelId>` | 分析报表（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览） |
+| `#/reports_<panelId>` | 报表中心（`hidden`；**多面板**：面板 id 由动态导航项给出；**模块可关停**，关停时退总览；ai_panel 时代的老前缀自动归一） |
 | `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（`journal` 另带 `?period=`） |
 
 约定（改前端导航时务必遵守）：
@@ -281,9 +281,9 @@ LedgerArk/
    > - **20 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
    >   但没有任何人校对它的新数字」：`backend/README.md`、
    >   `backend/app/{domain, schemas}/README.md`、
-   >   `backend/app/modules/{ai_panel, income_share, recurring, wardrobe}/README.md`、
+   >   `backend/app/modules/{reports, income_share, recurring, wardrobe}/README.md`、
    >   `docs/核心/README.md`、
-   >   `docs/模块/{投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 分析报表模块, 电子衣柜模块, 资产管理模块}.md`、
+   >   `docs/模块/{投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 报表中心模块, 电子衣柜模块, 资产管理模块}.md`、
    >   `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
    >   `frontend/vendor/README.md`。
    >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
@@ -342,7 +342,7 @@ git archive c9ae2df legacy/ | tar -x -C /tmp/lark  # 或解到临时目录对照
 | 判据 | 实测 |
 | --- | --- |
 | 1. `frontend/` 已覆盖 `legacy/app.js` 的每个视图与动作 | ✅ frontend 侧 `data-act` **137 处** ≫ legacy 的 **43 项** |
-| 2. 连续两次功能性改动都没再打开它做对照 | ✅ 09-16 之后 13 天里 **6+ 次**前端改动（凭证 / 分期折旧 / 分析报表），文件 mtime 始终停在 09-16 |
+| 2. 连续两次功能性改动都没再打开它做对照 | ✅ 09-16 之后 13 天里 **6+ 次**前端改动（凭证 / 分期折旧 / 报表中心），文件 mtime 始终停在 09-16 |
 | 3. `docs/**/*.md` 里不再有指向 `legacy/` 的说明 | ✅ **本节即那条判据的收尾** |
 
 > ⚠️ **判据 1 的 137 是 2026-09-29 那天的快照，不是当前值**，且它的口径与文档别处的

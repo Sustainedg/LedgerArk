@@ -1,9 +1,9 @@
-"""意图解析：LLM 输出 → 数据查询 → 填充真实数据。
+"""数据意图解析：widget 描述 → 数据查询 → 填充真实数据。
 
-LLM 只输出「数据查询意图」（如 metric: "month_expense"），
+widget 携带「数据查询意图」（如 metric: "month_expense"），
 由本模块解析后调用现有数据查询函数获取真实数据，填充到 widget 描述中。
 
-**架构约束**：ai_panel 作为功能模块，不能直接 import 其他功能模块
+**架构约束**：reports（报表中心）作为功能模块，不能直接 import 其他功能模块
 （import-linter 的 modules-no-cross 契约）。因此本模块只定义「需要什么数据」
 的意图描述，实际的数据查询由 router 层（可自由 import 任何模块）完成，
 通过 ``DataResolver`` 注入的方式避免跨模块依赖。

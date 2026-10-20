@@ -152,23 +152,10 @@ def settings_out(row: Setting) -> dict:
         # 左侧菜单用户主动隐藏的视图 id 列表。None = 从未配置（全部可见），
         # [] = 明确什么都不隐藏，[...] = 列表中的视图不渲染。前端兜底成 []。
         "navHidden": row.nav_hidden or [],
-        # —— 分析报表 ——
-        "aiPanelName": row.ai_panel_name or "分析报表",
-        "aiPanelLayout": row.ai_panel_layout,
-        "aiPanelWidgets": row.ai_panel_widgets,
-        "aiPanelPanels": row.ai_panel_panels,
-        "aiPanelLlmProvider": row.ai_panel_llm_provider or "openai",
-        # LLM 凭据（设置页回填用）。**原样下发，不做掩码** —— 掩码就得让前端
-        # 「留空 = 不改」猜用户到底是想保留还是想清空，猜错一次就是静默把 key 抹掉。
-        # 代价是 key 会随每次页面快照出现在 /api/state 里，可以接受：它只回给
-        # 拥有者本人（settings 是按 user_id 隔离的单行表），而且 `export_state`
-        # 导出备份时会主动剔掉这几个键（备份文件会离开本机，不该带上凭据）。
-        "aiPanelOpenaiApiKey": row.ai_panel_openai_api_key,
-        "aiPanelOpenaiModel": row.ai_panel_openai_model,
-        "aiPanelOpenaiBaseUrl": row.ai_panel_openai_base_url,
-        "aiPanelLocalApiKey": row.ai_panel_local_api_key,
-        "aiPanelLocalModel": row.ai_panel_local_model,
-        "aiPanelLocalBaseUrl": row.ai_panel_local_base_url,
+        # —— 报表中心（reports，2026-10-20 由 ai_panel 更名；LLM 凭据已随
+        #     去 AI 化删除，面板数据全部收在 reportsPanels 一条里）——
+        "reportsName": row.reports_name or "报表中心",
+        "reportsPanels": row.reports_panels,
         "todoNotifyInApp": row.todo_notify_in_app is not False,
         # —— Bark 推送（设置页「通知设置」卡片）——
         # server / key 原样下发：设置页要回填，方便用户核对自己填的是不是那一串。

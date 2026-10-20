@@ -103,7 +103,7 @@ backend/
 │       ├── depreciation/  #   折旧（**可关停**）：专属写操作（计提一期 / 切换）
 │       ├── recurring/     #   定期交易（**可关停**）：专属写操作 + 后台调度器
 │       ├── income_share/  #   收入分摊（**可关停**）：一次性收款按期摊销确认收入
-│       ├── ai_panel/      #   分析报表（**可关停**）
+│       ├── reports/      #   报表中心（**可关停**）
 │       ├── todo/          #   待办与提醒（**可关停**）：任务 / 规则 / 站内信 + 后台调度
 │       ├── wardrobe/      #   电子衣柜（**可关停**）：衣物 / 类型目录 / 搭配 + 照片统一规格，**与账本脱钩**
 │       └── assets/        #   资产管理（**可关停**）：家当登记 + 可自定义分类目录，**与账本脱钩**
@@ -125,7 +125,7 @@ backend/
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
 同样是「加东西改哪里」的入口 —— 十个模块**各自一份**：
-`app/modules/{personal,investment,installment,depreciation,recurring,income_share,ai_panel,todo,wardrobe,assets}/README.md`。
+`app/modules/{personal,investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets}/README.md`。
 
 > 📁 **配置不在 `backend/`**：运行配置在**仓库根的 `config/`**
 > （`config.yaml` = 本机真实值且不入库，`config.example.yaml` = 模板）。

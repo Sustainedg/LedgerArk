@@ -117,11 +117,12 @@ modules:
   # 合同负债与收入的金额依旧参与试算平衡；计划数据保留；
   # 后台调度器停止自动摊销。
   income_share: true
-  # 分析报表（modules/ai_panel）：AI 对话生成数据分析组件、拖拽缩放排版。
+  # 报表中心（modules/reports，2026-10-20 由 ai_panel 更名并去 AI 化）：
+  # 多面板 BI 报表，组件从「添加组件」弹窗手动创建，拖拽缩放自定义排版。
   # 关掉之后：侧栏入口消失，设置页「模块管理」里它的卡片转为「已停用」
-  # （右侧的「分析报表设置」齿轮随之下线），`#/ai_panel/**` 回退总览；
-  # 全局悬浮的 AI 聊天头像也一并消失；已保存的面板布局与 Widget 配置全部保留。
-  ai_panel: true
+  # （右侧的「报表中心设置」齿轮随之下线），`#/reports/**`（老地址 `#/ai_panel/**`）
+  # 回退总览；已保存的面板布局与 Widget 配置全部保留。
+  reports: true
   # 待办提醒（modules/todo）：手动任务 + 规则派生（阈值/频次/时间三类）+ 站内信 / Bark 推送。
   # 路由在 routers/todo.py，domain + services 在 modules/todo/。
   # 关掉之后：侧栏「待办提醒」入口消失（设置页「模块管理」里的卡片仍在），
@@ -141,10 +142,10 @@ modules:
 # 这份清单必须与 `app/core/config.py::MODULES` 的 9 张卡片一一对应
 # （少了哪一项，设置页「模块管理」里就看不见那个开关）。
 # 本节列出的顺序与 MODULES 的声明顺序一致：investment / installment /
-# depreciation / recurring / income_share / ai_panel / todo / wardrobe / assets。
+# depreciation / recurring / income_share / reports / todo / wardrobe / assets。
 #
 # ⚠️ 当前**没有任何设置标签与模块绑定**：模块自己的设置都收在「模块管理」里
-# 卡片的齿轮弹窗中（只有 investment 与 ai_panel 有齿轮）。
+# 卡片的齿轮弹窗中（只有 investment 与 reports 有齿轮）。
 
 # ============================================================
 # 认证配置

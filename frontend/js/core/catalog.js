@@ -41,9 +41,12 @@ export const VIEWS = [
   { v: 'depreciations', lbl: '资产折旧', module: 'depreciation', svg: '<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>' },
   { v: 'recurring', lbl: '定期交易', module: 'recurring', svg: '<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/>' },
   { v: 'todo', lbl: '待办提醒', module: 'todo', svg: '<path d="M19 3h-14c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>' },
-  /* 分析报表：可关停模块。支持多面板，每个面板在 registry.js 中动态生成导航项。
-     此条目标记 hidden，实际菜单项由 registry.js 根据 DB.settings.aiPanelPanels 动态生成。 */
-  { v: 'ai_panel', lbl: '分析报表', module: 'ai_panel', hidden: true, svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
+  /* 报表中心：可关停模块（2026-10-20 由「分析报表」ai_panel 更名）。支持多面板，
+     每个面板在 registry.js 中动态生成导航项。此条目标记 hidden，实际菜单项由
+     registry.js 根据 DB.settings.reportsPanels 动态生成。
+     图标用「仪表盘」（本次更名同步换掉原来的图层图标）。
+     老路由 #/ai_panel* 由 VIEW_ALIASES 归一（面板视图 id 前缀映射见 registry.js）。 */
+  { v: 'reports', lbl: '报表中心', module: 'reports', hidden: true, svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   /* 收入分摊：**可关停模块**。「一次性收取年费、按月分摊确认为收入」——
      建计划即生成收款挂账凭证（借 银行存款 / 贷 合同负债），到期自动生成摊销凭证
      （借 合同负债 / 贷 主营业务收入），支持提前终止并按需退款。
@@ -152,6 +155,9 @@ export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).
  */
 export const TAB_ALIASES = {
   data: 'storage', database: 'storage', investment: 'modules', ai_panel: 'modules',
+  /* 「报表中心」2026-10-20 由「分析报表」更名 ⇒ 老链接 `#/settings/ai_panel`
+     归一到模块管理（它的设置齿轮还在那里）。 */
+  reports: 'modules',
   /* 「用户管理」2026-10-14 并入「用户资料」（现名「用户」）⇒ 老链接
      `#/settings/users` 必须归一过来，否则收藏夹点开会落到第一个标签（外观），
      表现为「收藏突然跳到了别的页面」而代码里没有任何报错。 */
@@ -237,8 +243,8 @@ export const AUDIT_PAGE_SIZE = 50;
 
 export const isView = v => VIEWS.some(x => x.v === v);
 
-/** 判断是否为分析报表动态视图（格式：ai_panel_{panelId}） */
-export const isPanelView = v => typeof v === 'string' && v.startsWith('ai_panel_') && v !== 'ai_panel';
+/** 判断是否为报表中心动态视图（格式：reports_{panelId}） */
+export const isPanelView = v => typeof v === 'string' && v.startsWith('reports_') && v !== 'reports';
 
 /**
  * 改名后留下的老路由别名 —— **收藏夹 / 聊天记录里的旧链接全靠它**。
@@ -252,25 +258,37 @@ export const VIEW_ALIASES = {
      落到总览。少了这一条它其实也会落到总览（未知视图的兜底），但那是「碰巧对」；
      写在这里等于把这层意图留在代码里，将来总览改名时不会悄悄改掉它的去处。 */
   stats: 'dashboard',
+  /* 「报表中心」2026-10-20 由「分析报表」（ai_panel）更名 ⇒ 老收藏 `#/ai_panel`
+     落到模块首页（它自己会重定向到第一个面板）。面板子路由 `#/ai_panel_<panelId>`
+     的前缀映射在 canonicalView 里单独处理（见 isPanelView 之后那段）。 */
+  ai_panel: 'reports',
 };
 
 /** 把可能是旧名字的视图名归一成现在的名字（不是别名就原样返回，空串表示「都不是」）。 */
 export const canonicalView = v => {
   if (isView(v)) return v;
   if (isPanelView(v)) return v;
+  /* 老面板视图 id 前缀映射：`ai_panel_<panelId>` → `reports_<panelId>`
+     （2026-10-20 模块更名）。面板 id 本身不变 —— 它是后端生成的 uuid，
+     与前缀无关。老收藏 `#/ai_panel_default` / `#/ai_panel_xxx` 照常打开对应面板。 */
+  if (typeof v === 'string' && v.startsWith('ai_panel_')) {
+    return `reports_${v.slice('ai_panel_'.length)}`;
+  }
   return VIEW_ALIASES[v] || '';
 };
 
 /* ------------------------------------------------------------
- * 分析报表预设图标
+ * 报表中心预设图标
  * ------------------------------------------------------------
  * 每个面板可选用一个图标，在设置页的图标选择器中展示。
  * svg 是 SVG path 字符串，与 VIEWS 条目的 svg 格式一致。
+ * 默认图标是 dashboard（仪表盘）；layers（图层）仍留在可选列表里 ——
+ * 偏好它的用户可以自己选回去。
  * ------------------------------------------------------------ */
 export const PANEL_ICONS = {
+  dashboard: { label: '仪表盘', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   layers: { label: '图层', svg: '<path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>' },
   chart: { label: '图表', svg: '<path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/>' },
-  dashboard: { label: '仪表盘', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   pie: { label: '饼图', svg: '<path d="M11 2v9h9c0-4.97-4.03-9-9-9zm0 11v9c4.97 0 9-4.03 9-9h-9zM2 11c0 4.97 4.03 9 9 9v-9H2z"/>' },
   trending: { label: '趋势', svg: '<path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/>' },
   wallet: { label: '钱包', svg: '<path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>' },
@@ -294,7 +312,7 @@ export function panelIconSvg(iconKey) {
   if (iconKey && iconKey.length <= 4) {
     return `<text x="12" y="16" text-anchor="middle" font-size="14" fill="currentColor">${iconKey}</text>`;
   }
-  return PANEL_ICONS.layers.svg;
+  return PANEL_ICONS.dashboard.svg;
 }
 
 /** 流水页的「无筛选」基线。裸链接（#/tx）与「重置筛选」共用，避免两处漂移。 */

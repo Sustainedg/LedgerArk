@@ -605,16 +605,14 @@ export const API = (() => {
     updateLedgerMember: (ledgerId, userId, body) => patch(`/api/ledgers/${ledgerId}/members/${userId}`, body),
     removeLedgerMember: (ledgerId, userId) => del(`/api/ledgers/${ledgerId}/members/${userId}`),
 
-    /* ---------- 分析报表（多面板） ---------- */
-    aiPanel: () => get('/api/ai_panel'),
-    aiPanelChat: (body) => post('/api/ai_panel/chat', body),
-    aiPanelWidgetData: (body) => post('/api/ai_panel/widget_data', body),
-    aiPanelCreatePanel: (body) => post('/api/ai_panel/panels', body),
-    aiPanelUpdatePanel: (panelId, body) => put(`/api/ai_panel/panels/${panelId}`, body),
-    aiPanelDeletePanel: (panelId) => del(`/api/ai_panel/panels/${panelId}`),
-    aiPanelSaveLayout: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/layout`, body),
-    aiPanelClearLayout: (panelId, body) => del(`/api/ai_panel/panels/${panelId}/layout`, body),
-    aiPanelUpdateTimeRange: (panelId, body) => put(`/api/ai_panel/panels/${panelId}/time_range`, body),
-    aiPanelRemoveFromPool: (panelId, widgetId) => del(`/api/ai_panel/panels/${panelId}/widget_pool/${widgetId}`),
+    /* ---------- 报表中心（reports，多面板；2026-10-20 由 ai_panel 更名并去 AI 化） ---------- */
+    reports: () => get('/api/reports'),
+    reportsWidgetData: (body) => post('/api/reports/widget_data', body),
+    reportsCreatePanel: (body) => post('/api/reports/panels', body),
+    reportsUpdatePanel: (panelId, body) => put(`/api/reports/panels/${panelId}`, body),
+    reportsDeletePanel: (panelId) => del(`/api/reports/panels/${panelId}`),
+    reportsSaveLayout: (panelId, body) => put(`/api/reports/panels/${panelId}/layout`, body),
+    reportsClearLayout: (panelId, body) => del(`/api/reports/panels/${panelId}/layout`, body),
+    reportsUpdateTimeRange: (panelId, body) => put(`/api/reports/panels/${panelId}/time_range`, body),
   };
 })();

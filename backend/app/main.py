@@ -37,7 +37,6 @@ from .services.audit import AuditMiddleware
 from .services.module_states import compute_module_states
 from .routers import (
     accounts,
-    ai_panel,
     assets,
     attachments,
     audit,
@@ -56,6 +55,7 @@ from .routers import (
     positions,
     reconciliations,
     recurring,
+    reports,
     settings_stats,
     state,
     taxonomy,
@@ -402,7 +402,7 @@ _MODULE_ROUTERS = {
     "depreciation": depreciation.router,
     "recurring": recurring.router,
     "income_share": income_share.router,
-    "ai_panel": ai_panel.router,
+    "reports": reports.router,
     "todo": todo.router,
     "wardrobe": wardrobe.router,
     "assets": assets.router,

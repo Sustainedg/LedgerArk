@@ -101,7 +101,7 @@ WantedBy=multi-user.target
 
 systemd 同样建议清掉代理环境变量（桌面/沙箱常把 `HTTP_PROXY` 设成回环短命代理，
 而 `httpx` 默认会把环境代理应用到**包括回环 / 内网**在内的所有请求上）。
-📌 代码侧另有一层防护 —— `modules/ai_panel/services/llm.py::trust_env_for()`
+📌 代码侧另有一层防护 —— `modules/reports/services/llm.py::trust_env_for()`
 对本机与内网端点一律直连（要强制采信环境代理时置 `LEDGER_LLM_TRUST_ENV=1`）；
 本地启动脚本 `run_server.sh` 里的 `unset` 是第二层，两者互补。
 **该脚本不在仓库里**，所以理由在这里写全，不必去翻它的注释。

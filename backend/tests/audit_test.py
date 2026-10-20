@@ -197,7 +197,7 @@ def test_domain_vocabulary() -> None:
         ("/api/instrument-kinds/ik_abcd123", "instrument_kind"),
         ("/api/transactions", "transaction"),
         ("/api/transactions/t_abcd123", "transaction"),
-        ("/api/ai_panel/chat", "ai_panel"),
+        ("/api/reports/chat", "reports"),
         ("/api/income-share/plans", "income_share"),
         ("/api/fx-rates", "fx_rate"),
         ("/api/audit/logs", "audit"),

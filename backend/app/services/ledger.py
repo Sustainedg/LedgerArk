@@ -1500,21 +1500,8 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
                 cleaned_hidden.append(vid)
         data["nav_hidden"] = cleaned_hidden[:32]
 
-    # 分析报表的 LLM 凭据：**空串归一成 None**，并顺手夹取长度。
-    # 空串在这里确实有语义 —— 它表示「按环境变量来」。归一成 NULL 而不是存一个空串，
-    # 是为了让「没配过」在库里只有一个表示法（NULL），设置页回填 / 回落环境变量
-    # 两条路径都只看这一个值；存空串的话，以后想改内置默认模型时，
-    # 那些「被清空过」的老记录会跟「从没配过」的走不同分支，多一处会漂的判据。
-    # 长度再夹一次（Pydantic 已限过一次）：这是兜住绕过 API 直接调本函数的调用方，
-    # SQLite 不强制 VARCHAR 长度，PostgreSQL 会 —— 属于「上线才炸」的那类。
-    _llm_credits = {
-        "ai_panel_openai_api_key": 200, "ai_panel_openai_model": 64,
-        "ai_panel_openai_base_url": 200, "ai_panel_local_api_key": 200,
-        "ai_panel_local_model": 64, "ai_panel_local_base_url": 200,
-    }
-    for _field, _limit in _llm_credits.items():
-        if _field in data:
-            data[_field] = str(data[_field] or "").strip()[:_limit] or None
+    # （历史注：AI 时代的 LLM 凭据归一 / 长度夹取（ai_panel_openai_* 等 6 个字段）
+    #  已随 2026-10-20「报表中心」化改造删除 —— 那几列不再存在。）
 
     # Bark 推送配置：空串同样归一成 None（「清空 = 用默认 / 不推送」只有一个表示法）。
     # server 是例外 —— 它的 NULL 语义是「用官方地址」，由序列化层兜底成

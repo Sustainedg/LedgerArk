@@ -124,12 +124,12 @@ MODULES: tuple[dict[str, str], ...] = (
         "enterprise_only": True,
     },
     {
-        "id": "ai_panel",
-        "label": "分析报表",
-        "summary": "分析报表：自然语言对话生成数据分析组件，拖拽缩放自定义排版。",
-        "entry": "#/ai_panel",
-        "impact": "侧栏「分析报表」入口与设置页「分析报表」标签一并消失，"
-                  "老链接 #/ai_panel/** 会回退到总览；"
+        "id": "reports",
+        "label": "报表中心",
+        "summary": "报表中心：多面板 BI 报表，手动创建图表 / 指标 / 表格组件，拖拽缩放自定义排版。",
+        "entry": "#/reports",
+        "impact": "侧栏「报表中心」入口与设置页「报表中心」标签一并消失，"
+                  "老链接 #/reports/** 与 #/ai_panel/** 会回退到总览；"
                   "已保存的面板布局与 Widget 配置全部保留，重新启用后原样恢复。",
     },
     {
@@ -326,6 +326,13 @@ class Settings:
 
         merged = _deep_merge(_DEFAULTS, file_cfg)
 
+        # 模块键改名别名（2026-10-20）：ai_panel → reports。老配置文件里写的
+        # ``modules.ai_panel`` 在这里就地翻译成 ``modules.reports`` —— 老部署
+        # 升级后模块开关语义保持不变（原来是关的，升级后还是关的）。
+        _modules_cfg = merged.get("modules")
+        if isinstance(_modules_cfg, dict) and "ai_panel" in _modules_cfg and "reports" not in _modules_cfg:
+            _modules_cfg["reports"] = _modules_cfg.pop("ai_panel")
+
         # 环境变量覆盖
         driver = os.getenv("LEDGER_DB_DRIVER")
         if driver:
@@ -341,9 +348,13 @@ class Settings:
         # 功能模块开关：``LEDGER_MODULES_INVESTMENT=false``。
         # 存在的意义是「起一个关停态实例」不需要新的机制 —— 临时实例 / e2e 直接用
         # 环境变量就能验证「模块关干净了没有」，不必去改配置文件。
+        # （改名别名：LEDGER_MODULES_AI_PANEL 是 ai_panel 时代的名字，
+        #  没写 LEDGER_MODULES_REPORTS 时按它取值 —— 老脚本 / 老部署不惊扰。）
         modules_cfg = merged.setdefault("modules", {})
         for name in {*_DEFAULTS["modules"], *modules_cfg}:
             flag = _env_bool(f"LEDGER_MODULES_{name.upper()}")
+            if flag is None and name == "reports":
+                flag = _env_bool("LEDGER_MODULES_AI_PANEL")
             if flag is not None:
                 modules_cfg[name] = flag
 
@@ -492,6 +503,9 @@ class Settings:
         """
         raw = (self.file_raw or {}).get("modules")
         if not isinstance(raw, dict) or name not in raw:
+            # 改名别名：老文件里的 modules.ai_panel 等价于 modules.reports
+            if name == "reports" and isinstance(raw, dict) and "ai_panel" in raw:
+                return bool(raw["ai_panel"])
             return bool(_DEFAULTS["modules"].get(name, True))
         return bool(raw[name])
 
@@ -502,7 +516,14 @@ class Settings:
         并说明原因（与数据库驱动的 ``env_lock`` 同一套判据）。
         """
         env = f"LEDGER_MODULES_{name.upper()}"
-        return env if _env_bool(env) is not None else None
+        if _env_bool(env) is not None:
+            return env
+        # 改名别名：ai_panel 时代的环境变量也接管（与 Settings.load 同一套规则）
+        if name == "reports":
+            legacy = "LEDGER_MODULES_AI_PANEL"
+            if _env_bool(legacy) is not None:
+                return legacy
+        return None
 
     # ---------- 认证 ----------
     @property
@@ -749,8 +770,39 @@ def _yaml_bool(flag: bool) -> str:
     return "true" if flag else "false"
 
 
+def _rename_module_key(text: str, old: str, new: str) -> str:
+    """把 modules 段里的 ``old:`` 键行改名为 ``new:``（值与注释原样保留）。
+
+    只在 ``new`` 键**不存在**时动手 —— 新键已在就说明文件升级过了，
+    再改老键反而会造出重复行。段外同名的键不受影响（只扫 modules 块内）。
+    """
+    lines = text.splitlines(keepends=True)
+    mod_index, _ = _find_block(lines, "modules")
+    if mod_index < 0:
+        return text
+    end = _block_end(lines, mod_index)
+    if any(_module_line(new).match(l.rstrip("\r\n")) for l in lines[mod_index + 1:end]):
+        return text
+    pattern = _module_line(old)
+    for index in range(mod_index + 1, end):
+        match = pattern.match(lines[index].rstrip("\n").rstrip("\r"))
+        if match:
+            tail = ("  " + match.group("comment")) if match.group("comment") else ""
+            newline = "\n" if lines[index].endswith("\n") else ""
+            lines[index] = f"{match.group('indent')}{new}: {match.group('value')}{tail}{newline}"
+            break
+    return "".join(lines)
+
+
 def _rewrite_module(text: str, name: str, enabled: bool) -> str:
-    """把 ``modules.<name>`` 写成指定值，其余内容逐字节保留。"""
+    """把 ``modules.<name>`` 写成指定值，其余内容逐字节保留。
+
+    改名别名：写 ``reports`` 时若文件里还是老键 ``ai_panel``，就地改名那一行
+    （而不是再插一个新键 —— 两个键并存会让「文件里的值」与别名翻译规则打架）。
+    """
+    # ai_panel → reports（2026-10-20）：老键先改名成新键，再走正常改写
+    if name == "reports":
+        text = _rename_module_key(text, "ai_panel", "reports")
     lines = text.splitlines(keepends=True)
     mod_index, child_indent = _find_block(lines, "modules")
     value = _yaml_bool(enabled)

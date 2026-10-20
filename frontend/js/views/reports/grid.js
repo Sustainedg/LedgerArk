@@ -92,7 +92,7 @@ export function initGrid(layout, widgets, timeRange, panelId, mobileLayout) {
   globalTimeRange = timeRange || '6m';
   currentPanelId = panelId || null;
 
-  const container = $('#ai-panel-grid');
+  const container = $('#reports-grid');
   if (!container) return;
 
   if (typeof GridStack === 'undefined') {
@@ -138,7 +138,7 @@ export function setEditMode(enabled) {
   if (!grid) return;
   grid.setStatic(!enabled);
 
-  const gridEl = $('#ai-panel-grid');
+  const gridEl = $('#reports-grid');
   if (gridEl) {
     gridEl.querySelectorAll('.widget-title').forEach(el => {
       if (enabled) {
@@ -166,7 +166,7 @@ export function setPanelMode(mode) {
 
   panelMode = mode;
 
-  const container = $('#ai-panel-grid');
+  const container = $('#reports-grid');
   if (!container) return;
 
   /* 图表实例挂在 canvas 上，重建 DOM 前必须 destroy，否则 Chart.js 泄漏 + resize 报错 */
@@ -258,7 +258,7 @@ function addWidgetToGrid(item) {
   const el = document.createElement('div');
   /* 带上类型类名：卡片样式按类型分化（KPI 的标题要降级成 `.kpi .label` 那样的小字标签，
      图表 / 表格的标题仍是小节标题），所以样式需要一个挂点。 */
-  el.className = item.widgetType ? `ai-widget ai-widget-${item.widgetType}` : 'ai-widget';
+  el.className = item.widgetType ? `reports-widget reports-widget-${item.widgetType}` : 'reports-widget';
   /* 图标放标题**外面** —— 标题在编辑模式下是 contenteditable，
      放进去会在改写文本时被一起抹掉。 */
   const iconHtml = item.widgetType === 'kpi_card' ? metricIcon(item.metric) : '';
@@ -486,7 +486,7 @@ async function refreshWidgetData(wid, timeRange) {
   delete widgetReq.layout;
 
   try {
-    const resp = await API.aiPanelWidgetData({ widget: widgetReq });
+    const resp = await API.reportsWidgetData({ widget: widgetReq });
     if (!resp.ok) return;
 
     const newWidget = resp.widget;
@@ -638,7 +638,7 @@ async function saveLayout() {
 async function saveLayoutData() {
   if (!currentPanelId) return;
   try {
-    await API.aiPanelSaveLayout(currentPanelId, {
+    await API.reportsSaveLayout(currentPanelId, {
       layout: panelMode === 'mobile' ? mobileLayoutData : layoutData,
       widgets: widgetData,
       mobile: panelMode === 'mobile',

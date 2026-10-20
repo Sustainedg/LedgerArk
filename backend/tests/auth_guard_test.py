@@ -68,7 +68,7 @@ PREFIX_NO_AUTH = (
     "/api/instrument-kinds",
     "/api/installments",
     "/api/depreciations",
-    "/api/ai_panel",
+    "/api/reports",
     "/api/db",
     "/api/settings",
     "/api/modules",

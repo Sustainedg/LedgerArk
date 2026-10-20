@@ -578,33 +578,35 @@ def static_checks() -> None:
     check("后端查询参数里没有「裸下划线名」（否则会静默吞掉前端的 camelCase 参数）",
           not naked, "缺 alias：" + "；".join(naked))
 
-    # ---- AI 组件池：靠 id 寻址，就必须保证 id 一定存在 ----
-    # `widget-picker.js` 早先用 `widgetPool.find(w => w.id === wid)` 取池中组件，
-    # 而池里的 `id` 是**后端**入库时补的 —— AI 生成的那批当时根本没 id，于是
-    # `undefined === ''` 恒假，点击被 `if (!widget) return;` **静默吞掉**：
-    # 网格不动、弹窗不关、控制台一个字都不报（用户只会说「点了没反应」）。
-    # 与上面「筛选点了没反应」同一类，所以同样上静态断言：文档靠人记，断言靠机器拦。
-    #
-    # ⚠️ 必须先**剥掉注释**再扫：这几条是防退化用的，而修复说明的注释里正好引用了
-    # 那句旧写法 —— 不剥注释，第一次跑就是红的（本条断言自己踩过这个坑）。
+    # ---- 报表中心（reports）：去 AI 化后的形态守卫 ----
+    # 2026-10-20 ai_panel → reports 更名并去 AI 化。这条静态断言锁住两件事：
+    #   ① 前端不再引用 AI 时代的 global-chat.js / widgetPool / aiPanelChat
+    #     （漏一处 = 悬浮头像入口还在或点「添加」报 404，都是静默坏）；
+    #   ② 后端路由文件仍在发 widget id（手动创建链路的 _ensure_widget_ids 自愈）。
+    # （历史注：AI 组件池「按下标定位」的防退化断言随池本身一起退役 ——
+    #  池没了，就没有「池里没 id」这个坑了。）
     def _strip_js_comments(src: str) -> str:
         src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
         return re.sub(r"//[^\n]*", "", src)
 
     picker_src = _strip_js_comments(
-        (js / "views" / "ai_panel" / "widget-picker.js").read_text(encoding="utf-8"))
-    ai_router_src = (routers / "ai_panel.py").read_text(encoding="utf-8")
-    pool_reasons: list[str] = []
-    if "widgetPool.find(" in picker_src:
-        pool_reasons.append("widget-picker.js 又改成按 id 找池中组件了（id 为空 ⇒ 静默无反应）")
-    if "data-pool-idx" not in picker_src:
-        pool_reasons.append("池项没有 data-pool-idx（不再按下标定位）")
-    if "_ensure_widget_ids" not in ai_router_src:
-        pool_reasons.append("ai_panel.py 缺 _ensure_widget_ids（老数据的空 id 不再自愈）")
-    if "new_id(" not in ai_router_src:
-        pool_reasons.append("ai_panel.py 不再给新入池的组件发 id")
-    check("AI 组件池：后端发 id + 前端按下标定位（少任一条，「添加」都会静默无反应）",
-          not pool_reasons, "；".join(pool_reasons))
+        (js / "views" / "reports" / "widget-picker.js").read_text(encoding="utf-8"))
+    reports_router_src = (routers / "reports.py").read_text(encoding="utf-8")
+    reports_reasons: list[str] = []
+    if "widgetPool" in picker_src:
+        reports_reasons.append("widget-picker.js 还在引用已退役的组件池（widgetPool）")
+    # ⚠️ 先剥注释：reports.py 的 docstring 里写着「/chat 端点已移除」这类**历史注**，
+    # 直接搜字符串会自证。只看真实代码里的端点装饰器 / LLM 调用。
+    reports_code = _strip_js_comments(reports_router_src)
+    reports_code = __import__("re").sub(r'""".*?"""', '', reports_code, flags=__import__("re").S)
+    if '"/chat"' in reports_code or "call_llm" in reports_code or "aiPanelChat" in reports_code:
+        reports_reasons.append("reports.py 还残留 AI 对话端点（/chat / call_llm）")
+    if "_ensure_widget_ids" not in reports_router_src:
+        reports_reasons.append("reports.py 缺 _ensure_widget_ids（老数据的空 id 不再自愈）")
+    if "new_id(" not in reports_router_src:
+        reports_reasons.append("reports.py 不再给缺 id 的存量组件发 id")
+    check("报表中心去 AI 化：组件池与 /chat 已移除、存量组件 id 自愈仍在",
+          not reports_reasons, "；".join(reports_reasons))
 
     # ---- Service Worker 的附件图豁免（P2）：两条「错了就静默失效」的硬约束 ----
     # 为什么上静态断言：这两条写错都**不报任何错**，只是缓存永远不生效 ——
@@ -802,11 +804,11 @@ async def run(args) -> None:
 
             section("1b. 主菜单拖动自定义排序")
             default_order = navs[:]
-            # 分析报表的菜单项**不在 VIEWS 里声明** —— VIEWS 里那条 `ai_panel` 标了
-            # `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
-            # `DB.settings.aiPanelPanels` 动态生成、**追加在最后**（每个面板一个）。
-            # 多面板重构后默认面板的视图 id 也从 `ai_panel` 变成了 `ai_panel_default`。
-            # 所以声明顺序的尾巴是 `… recurring, todo, income_share, clouddrive, …, ai_panel_default`。
+            # 报表中心（原分析报表）的菜单项**不在 VIEWS 里声明** —— VIEWS 里那条
+            # `reports` 标了 `hidden`，真正的入口由 `registry.js::orderedMainViews()` 按
+            # `DB.settings.reportsPanels` 动态生成、**追加在最后**（每个面板一个）。
+            # 默认面板的视图 id 是 `reports_default`（ai_panel 时代的老 id 由别名归一）。
+            # 所以声明顺序的尾巴是 `… recurring, todo, income_share, clouddrive, …, reports_default`。
             # 「操作日志」是**核心视图**（不是可关停模块，`VIEWS` 里没有 `module:`），
             # 声明在「资产管理」之后、「设置」之前 ⇒ 它排在动态项前面。
             check("未拖过时按声明顺序渲染",
@@ -815,7 +817,7 @@ async def run(args) -> None:
                                     "installments", "depreciations", "recurring", "todo",
                                     "clouddrive", "wardrobe",
                                     "assets", "audit", "journal", "trial_balance",
-                                    "ai_panel_default"],
+                                    "reports_default"],
                   str(default_order))
             dragged = await cdp.eval(DRAG_JS % ("clouddrive", "dashboard"))
             check("合成拖动成功（dragstart → dragover → dragend）", dragged == "ok", str(dragged))
@@ -1311,7 +1313,7 @@ async def run(args) -> None:
                   f"{ann['valueCell']} vs {vend}")
 
             # ------------------------------------------------------------------
-            # 3e. 分析报表 · 双布局（2026-10-20 移动端优化）
+            # 3e. 报表中心 · 双布局（2026-10-20 移动端优化）
             # 钉三件事：
             #   ① 桌面访问面板：预览按钮在、「手机预览」点击后网格进预览容器
             #      （读 mobileLayout、写 mobile —— 桌面布局不动）；
@@ -1320,18 +1322,18 @@ async def run(args) -> None:
             # 这里不真拖拽（GridStack 依赖真实指针事件序列，合成不可靠），
             # 交互链路的另一半由 backend/tests/smoke_test.py §19 的分盘恒等式锁。
             # ------------------------------------------------------------------
-            section("3e. 分析报表 · 双布局（手机预览 / 视口切换）")
-            await visit(cdp, base, "#/ai_panel_default", "分析报表")
+            section("3e. 报表中心 · 双布局（手机预览 / 视口切换）")
+            await visit(cdp, base, "#/reports_default", "报表中心")
             pv = json.loads(await cdp.eval("""JSON.stringify({
               hasPreviewBtn: !!document.querySelector('[data-act="toggle-mobile-preview"]'),
-              hasGrid: !!document.querySelector('#ai-panel-grid'),
+              hasGrid: !!document.querySelector('#reports-grid'),
             })"""))
             check("桌面视口：面板工具栏带「手机预览」按钮", pv.get("hasPreviewBtn"), str(pv))
             check("桌面视口：网格已挂载（面板渲染正常）", pv.get("hasGrid"), str(pv))
 
             # 先抓一份桌面布局基线（退出预览后要比对它没变）
             desk_before = json.loads(await cdp.eval("""JSON.stringify(
-              [...document.querySelectorAll('#ai-panel-grid .grid-stack-item')]
+              [...document.querySelectorAll('#reports-grid .grid-stack-item')]
                 .map(el => ({w: el.gridstackNode?.w, h: el.gridstackNode?.h}))
                 .sort((a,b) => (a.w||0)-(b.w||0) || (a.h||0)-(b.h||0)))"""))
 
@@ -1339,10 +1341,10 @@ async def run(args) -> None:
                 "document.querySelector('[data-act=\"toggle-mobile-preview\"]').click(); 1")
             await asyncio.sleep(1.0)
             mob = json.loads(await cdp.eval("""JSON.stringify({
-              previewOn: !!document.querySelector('#ai-panel-grid.mobile-preview'),
-              hint: (document.querySelector('.ai-preview-hint') || {}).textContent || '',
-              cols: (document.querySelector('#ai-panel-grid') || {}).gridstack
-                    ? document.querySelector('#ai-panel-grid').gridstack.getColumn() : 0,
+              previewOn: !!document.querySelector('#reports-grid.mobile-preview'),
+              hint: (document.querySelector('.reports-preview-hint') || {}).textContent || '',
+              cols: (document.querySelector('#reports-grid') || {}).gridstack
+                    ? document.querySelector('#reports-grid').gridstack.getColumn() : 0,
               btnText: (document.querySelector('[data-act="toggle-mobile-preview"]') || {}).textContent || '',
             })"""))
             check("点「手机预览」：网格容器进入预览态（.mobile-preview 挂上）",
@@ -1358,10 +1360,10 @@ async def run(args) -> None:
                 "document.querySelector('[data-act=\"toggle-mobile-preview\"]').click(); 1")
             await asyncio.sleep(1.0)
             back = json.loads(await cdp.eval("""JSON.stringify({
-              previewOn: !!document.querySelector('#ai-panel-grid.mobile-preview'),
-              cols: (document.querySelector('#ai-panel-grid') || {}).gridstack
-                    ? document.querySelector('#ai-panel-grid').gridstack.getColumn() : 0,
-              layout: [...document.querySelectorAll('#ai-panel-grid .grid-stack-item')]
+              previewOn: !!document.querySelector('#reports-grid.mobile-preview'),
+              cols: (document.querySelector('#reports-grid') || {}).gridstack
+                    ? document.querySelector('#reports-grid').gridstack.getColumn() : 0,
+              layout: [...document.querySelectorAll('#reports-grid .grid-stack-item')]
                 .map(el => ({w: el.gridstackNode?.w, h: el.gridstackNode?.h}))
                 .sort((a,b) => (a.w||0)-(b.w||0) || (a.h||0)-(b.h||0)),
             })"""))
@@ -1375,13 +1377,13 @@ async def run(args) -> None:
             # 手机视口：Emulation 375px 后重进面板 —— 真机形态
             await cdp.cmd("Emulation.setDeviceMetricsOverride",
                           {"width": 375, "height": 812, "deviceScaleFactor": 2, "mobile": True})
-            await visit(cdp, base, "#/ai_panel_default", "分析报表")
+            await visit(cdp, base, "#/reports_default", "报表中心")
             await asyncio.sleep(0.8)
             mview = json.loads(await cdp.eval("""JSON.stringify({
               previewBtnHidden: !document.querySelector('[data-act="toggle-mobile-preview"]')
                 || getComputedStyle(document.querySelector('[data-act="toggle-mobile-preview"]')).display === 'none',
-              cols: (document.querySelector('#ai-panel-grid') || {}).gridstack
-                    ? document.querySelector('#ai-panel-grid').gridstack.getColumn() : 0,
+              cols: (document.querySelector('#reports-grid') || {}).gridstack
+                    ? document.querySelector('#reports-grid').gridstack.getColumn() : 0,
               overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
             })"""))
             check("手机视口（375px）：网格自动单列（matchMedia 走 mobile 模式）",

@@ -18,7 +18,7 @@
  *      只调 `reload()` 是不够的：接口成功了、投资页也更新了，但**弹窗自己还停在
  *      「打开那一刻」的快照**（勾选状态、说明文字、按钮可用性全都不动），
  *      用户会以为没保存上。统一走 `afterWrite()` —— 它 `reload()` 之后自己把弹窗
- *      重挂一遍。（同一坑在 `views/settings/ai_panel.js` 已踩过并修掉。）
+ *      重挂一遍。（同一坑在 `views/settings/reports.js` 已踩过并修掉。）
  * ============================================================ */
 import { API } from '../../core/api.js';
 import { $, $$, escapeHtml } from '../../core/dom.js';

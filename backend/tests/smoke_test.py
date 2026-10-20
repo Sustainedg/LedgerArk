@@ -3437,9 +3437,9 @@ check("收尾：流水数回到本节开始时（删→恢复→彻底删，账�
       str(len(call("GET", "/api/state", expect=200)[1]["transactions"])))
 
 # ==================================================================
-section("19. 分析报表数据源（widget_data）")
+section("19. 报表中心数据源（widget_data）")
 # ==================================================================
-# 为什么补这一节：分析报表此前**零测试覆盖**，而它的取数口径刚动过
+# 为什么补这一节：报表中心（原分析报表）此前**零测试覆盖**，而它的取数口径刚动过
 # （net_worth_trend / asset_structure 从 personal 的 dashboard 改走核心层）。
 # 那两处原先都有**不报错**的口径 bug —— 一个拿「月净收支流量」冒充「净资产存量」，
 # 一个拿「用户分组名」冒充「资产类型」、且与 account_balance 画出来一模一样。
@@ -3453,7 +3453,7 @@ def _widget(desc: dict):
     ⚠️ 传 ``expect=None``：状态码由下面聚合进 check，不逐条占一个断言位
     （12 个数据源逐条计的话，这一节会凭空多出十几项）。
     """
-    st, resp = call("POST", "/api/ai_panel/widget_data", {"widget": desc})
+    st, resp = call("POST", "/api/reports/widget_data", {"widget": desc})
     w = (resp or {}).get("widget") if isinstance(resp, dict) else None
     return st, (w or {})
 
@@ -3470,7 +3470,7 @@ for _m in _METRICS:
         _kpi[_m] = float(_v)
     else:
         _bad_metric.append(f"{_m}={_v!r}(http {_st})")
-check("分析报表 7 个 metric 全部返回数值（不是 '—' 占位符）",
+check("报表中心 7 个 metric 全部返回数值（不是 '—' 占位符）",
       not _bad_metric, str(_bad_metric))
 
 # ---------------- 12 个 data_source ----------------
@@ -3520,13 +3520,13 @@ check("资产构成与账户余额不再是同一份数据（曾经两者画出�
       f"余额={[x.get('label') for x in (_data.get('account_balance') or [])]}")
 
 # ---------------- 校验失败路径：一律不 500 ----------------
-_st, _bad_w = call("POST", "/api/ai_panel/widget_data",
+_st, _bad_w = call("POST", "/api/reports/widget_data",
                    {"widget": {"widgetType": "trend_chart", "title": "x",
                                "data_source": "not_a_source"}})
 check("非法 data_source ⇒ 200 + ok=false + errors[]（不是 500）",
       _st == 200 and isinstance(_bad_w, dict) and _bad_w.get("ok") is False
       and bool(_bad_w.get("errors")), f"http={_st} {str(_bad_w)[:100]}")
-_st, _unk_w = call("POST", "/api/ai_panel/widget_data",
+_st, _unk_w = call("POST", "/api/reports/widget_data",
                    {"widget": {"widgetType": "nope", "title": "x"}})
 check("未知 widgetType ⇒ 200 + ok=false + errors[]（不是 500）",
       _st == 200 and isinstance(_unk_w, dict) and _unk_w.get("ok") is False,
@@ -3536,7 +3536,7 @@ check("未知 widgetType ⇒ 200 + ok=false + errors[]（不是 500）",
 # 为什么钉死：移动端优化最容易出的事故是「手机上拖一下，桌面布局没了」。
 # 曾经的形态就是 GridStack 响应式降列触发 change 事件 ⇒ 单列坐标存回 layout。
 # 这里把「PUT mobile=true 只写 mobileLayout、layout 原样」做成恒等式锁住。
-_st, _panels0 = call("GET", "/api/ai_panel", expect=200)
+_st, _panels0 = call("GET", "/api/reports", expect=200)
 _p0 = (_panels0 or {}).get("panels") or [{}]
 check("面板数据带 mobileLayout 字段（老面板读取时自动派生）",
       isinstance(_p0[0].get("mobileLayout"), list), str(_p0[0].keys())[:200])
@@ -3545,11 +3545,11 @@ _mobi0 = _p0[0].get("mobileLayout") or []
 
 _MOBILE_POS = [{"id": "w_probe", "x": 0, "y": 0, "w": 1, "h": 4, "widgetType": "kpi_card",
                 "title": "手机探针", "metric": "net_worth"}]
-call("PUT", f"/api/ai_panel/panels/{_p0[0]['id']}/layout",
+call("PUT", f"/api/reports/panels/{_p0[0]['id']}/layout",
      {"layout": _MOBILE_POS, "widgets": [{"id": "w_probe", "widgetType": "kpi_card",
                                           "title": "手机探针", "metric": "net_worth"}],
       "mobile": True}, expect=200)
-_st, _panels1 = call("GET", "/api/ai_panel", expect=200)
+_st, _panels1 = call("GET", "/api/reports", expect=200)
 _p1 = ((_panels1 or {}).get("panels") or [{}])[0]
 check("手机保存(mobile=true)写入 mobileLayout（探针坐标出现在手机布局里）",
       _p1.get("mobileLayout") == _MOBILE_POS, str(_p1.get("mobileLayout")))
@@ -3562,8 +3562,8 @@ if _mobi0 and _desk0:
           [n.get("id") for n in _mobi0] == _want_ids,
           f"派生={[n.get('id') for n in _mobi0]} / 期望={_want_ids}")
 # 分盘清空：DELETE 带 {mobile:true} 只清手机布局
-call("DELETE", f"/api/ai_panel/panels/{_p1['id']}/layout", {"mobile": True}, expect=200)
-_st, _panels2 = call("GET", "/api/ai_panel", expect=200)
+call("DELETE", f"/api/reports/panels/{_p1['id']}/layout", {"mobile": True}, expect=200)
+_st, _panels2 = call("GET", "/api/reports", expect=200)
 _p2 = ((_panels2 or {}).get("panels") or [{}])[0]
 check("手机清空(mobile=true)只清 mobileLayout，桌面布局仍在",
       _p2.get("mobileLayout") == [] and _p2.get("layout") == _desk0,
