@@ -167,6 +167,9 @@ def settings_out(row) -> dict:
         # 左侧菜单用户主动隐藏的视图 id 列表。None = 从未配置（全部可见），
         # [] = 明确什么都不隐藏，[...] = 列表中的视图不渲染。前端兜底成 []。
         "navHidden": row.nav_hidden or [],
+        # 左侧菜单分组定义。None = 从未配置（无分组）；[] = 显式清空；
+        # [...] = 有分组。前端兜底成 []。结构见 models.py 的 nav_groups 注释。
+        "navGroups": row.nav_groups or [],
         # —— 报表中心（reports，2026-10-20 由 ai_panel 更名；LLM 凭据已随
         #     去 AI 化删除，面板数据全部收在 reportsPanels 一条里）——
         # reportsName = 默认面板名称（模块叫「报表中心」，默认面板叫「分析报表」），

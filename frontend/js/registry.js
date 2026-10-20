@@ -220,15 +220,70 @@ export function orderedMainViews() {
   return [...head, ...list.filter(x => !seen.has(x.v))];
 }
 
-/** 菜单项 HTML。主菜单额外带 `draggable`（底部那组不进排序，见 catalog.js 的说明）。 */
-function navItem(v) {
+/**
+ * 把 ``orderedMainViews()`` 的扁平列表按 ``navGroups`` 拆成「分组段 + 平铺段」。
+ *
+ * 返回值是一个数组，元素有两种：
+ *   ``{ type: 'group', id, name, collapsed, items: [view, ...] }``
+ *   ``{ type: 'flat', items: [view, ...] }``
+ *
+ * 规则：
+ *   · 出现在某个分组 ``items`` 里的视图 → 进该分组，按分组内声明顺序；
+ *   · 没出现在任何分组里的视图 → 进平铺段，按 ``orderedMainViews`` 的顺序；
+ *   · 分组里声明了但当前不可见的视图 id（被隐藏 / 模块关停）→ 自然落空，不渲染；
+ *   · 分组本身按 ``navGroups`` 数组顺序渲染。
+ *
+ * 分组数据里存的是视图 id；这里用 ``orderedMainViews()`` 的结果做 id → view 查表，
+ * 因此「分组里有一个已经不存在的视图 id」不会画坏界面，只是那一项不出现。
+ */
+export function groupedNav() {
+  const flat = orderedMainViews();
+  const byId = new Map(flat.map(v => [v.v, v]));
+  const groups = DB?.settings?.navGroups || [];
+  const claimed = new Set();
+
+  const segments = [];
+  for (const g of groups) {
+    if (!g || !g.id) continue;
+    const items = (g.items || []).map(id => byId.get(id)).filter(Boolean);
+    if (!items.length) continue;          // 空分组不渲染（免得留一个光秃秃的折叠头）
+    for (const v of items) claimed.add(v.v);
+    segments.push({ type: 'group', id: g.id, name: g.name || '分组', collapsed: !!g.collapsed, items });
+  }
+
+  const leftover = flat.filter(v => !claimed.has(v.v));
+  if (leftover.length) segments.push({ type: 'flat', items: leftover });
+  return segments;
+}
+
+/** 渲染 #nav 的 innerHTML：分组段包在可折叠的 .nav-group 里，平铺段照旧。 */
+function renderNavHTML() {
+  return groupedNav().map(seg => {
+    if (seg.type === 'flat') {
+      return seg.items.map(v => navItem(v)).join('');
+    }
+    const itemsHtml = seg.items.map(v => navItem(v, { inGroup: true })).join('');
+    const collapsedCls = seg.collapsed ? ' collapsed' : '';
+    return `<div class="nav-group${collapsedCls}" data-group="${seg.id}">
+      <button type="button" class="nav-group-head" data-group-toggle="${seg.id}">
+        <svg class="nav-group-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        <span class="nav-group-name">${escapeHtml(seg.name)}</span>
+      </button>
+      <div class="nav-group-items">${itemsHtml}</div>
+    </div>`;
+  }).join('');
+}
+
+ /** 菜单项 HTML。主菜单额外带 `draggable`（底部那组不进排序，见 catalog.js 的说明）。 */
+function navItem(v, { inGroup = false } = {}) {
   const badge = navBadge(v.v);
   /* 菜单项是真链接（`<a href="#/xxx">`）：可中键开新标签、右键复制子链接。
      拖动**不接管点击** —— 原生 DnD 里「按下后移动」才算拖动，
      纯点击依旧走事件委托里的正常导航，不必自己做「位移阈值」。 */
   const drag = v.bottom ? '' : 'draggable="true" title="按住拖动可调整菜单顺序"';
+  const cls = [v.v === currentView ? 'active' : '', inGroup ? 'in-group' : ''].filter(Boolean).join(' ');
   return `<a href="${viewHref(v.v)}" data-nav="${v.v}" ${drag}
-    class="${v.v === currentView ? 'active' : ''}">
+    class="${cls}">
     <svg viewBox="0 0 24 24" fill="currentColor">${v.svg}</svg>
     <span>${v.lbl}</span>
     ${badge ? `<span class="badge">${badge}</span>` : ''}
@@ -260,7 +315,7 @@ export function renderShell() {
     };
   }
 
-  $('#nav').innerHTML = orderedMainViews().map(navItem).join('');
+  $('#nav').innerHTML = renderNavHTML();
   const user = getUser();
   $('#nav-bottom').innerHTML = bottomViews().map(navItem).join('') + (user ? `<a class="nav-item" href="javascript:void(0)" id="btn-logout" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>${escapeHtml(user.displayName || user.username)}</span></a>` : '');
   bindNavDrag();
@@ -299,7 +354,7 @@ export function renderShell() {
 }
 
 /* ------------------------------------------------------------
- * 主菜单拖动排序
+ * 主菜单拖动排序 + 分组折叠
  * ------------------------------------------------------------
  * 用原生 HTML5 拖放而不是 pointer 事件：菜单项是 `<a href>`，
  * 原生 `draggable` 与链接默认行为（中键新标签 / 右键复制）不冲突，
@@ -307,13 +362,53 @@ export function renderShell() {
  *
  * 拖动过程中**直接改写 DOM 顺序**（实时预览插入结果），松手时才把最终顺序写回后端。
  * 插入位置的视觉反馈就是「那一项真的挪过去了」，因此不需要额外的占位线。
+ *
+ * 分组引入两种额外交互：
+ *   · 点分组头 → 折叠 / 展开（存 navGroups[*].collapsed）；
+ *   · 把菜单项拖到分组头上 / 分组项之间 → 跨分组移动（松手时重建 navGroups + navOrder）。
  * ------------------------------------------------------------ */
 
-/** 给当前渲染出来的主菜单挂上拖动处理。**每次重绘后都要重新挂**（innerHTML 会丢掉监听器）。 */
+/** 给当前渲染出来的主菜单挂上拖动 + 分组折叠处理。**每次重绘后都要重新挂**（innerHTML 会丢掉监听器）。 */
 function bindNavDrag() {
   const nav = $('#nav');
   if (!nav) return;
   let dragging = null;
+
+  /* 分组头：点击折叠 / 展开；同时作为拖放目标（拖到头上 = 放进该分组最前面）。 */
+  nav.querySelectorAll('.nav-group-head').forEach(head => {
+    head.addEventListener('click', () => {
+      const grp = head.closest('.nav-group');
+      if (!grp) return;
+      grp.classList.toggle('collapsed');
+      saveNavGroups();
+    });
+
+    head.addEventListener('dragover', e => {
+      if (!dragging) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const items = grp_items(head);
+      if (!items.length) return;
+      /* 拖到分组头 = 放在该分组最前面：把 dragging 挪到第一个子项之前。 */
+      if (dragging !== items[0]) items.insertBefore(dragging, items[0]);
+    });
+    head.addEventListener('drop', e => e.preventDefault());
+  });
+
+  /* 分组项容器也是 drop target：拖到空白处 = 追加到末尾。 */
+  nav.querySelectorAll('.nav-group-items').forEach(container => {
+    container.addEventListener('dragover', e => {
+      if (!dragging) return;
+      /* 只在拖到容器本身（而非某个 <a> 子项）时生效 —— 子项有自己的 dragover。 */
+      if (e.target !== container) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dragging.parentNode !== container || container.lastChild !== dragging) {
+        container.appendChild(dragging);
+      }
+    });
+    container.addEventListener('drop', e => e.preventDefault());
+  });
 
   const items = nav.querySelectorAll('a[data-nav]');
   items.forEach(a => {
@@ -340,29 +435,81 @@ function bindNavDrag() {
     a.addEventListener('dragend', () => {
       a.classList.remove('dragging');
       dragging = null;
-      saveNavOrder();
+      saveNavLayout();
     });
   });
 }
 
+/** 取分组头对应的 .nav-group-items 元素。 */
+function grp_items(head) {
+  const grp = head.closest('.nav-group');
+  return grp ? grp.querySelector('.nav-group-items') : null;
+}
+
 /**
- * 把**当前 DOM 顺序**（= 用户眼睛看到的顺序）存回后端。
+ * 把**当前 DOM 结构**（= 用户眼睛看到的顺序与分组归属）存回后端。
  *
- * 先就地改 `DB.settings.navOrder` 再发请求：本地立即一致，之后任何一次重绘
- * 都是新顺序，不必等接口返回（否则重绘会把菜单弹回旧顺序，看着像没拖动成功）。
- * 请求失败**不回滚**：把刚拖好的菜单当着脸弹回去比「这次没存上」更让人困惑，
- * 所以只弹一条错误提示，用户在下次刷新时看到的是服务端那份（没存上）的顺序。
+ * 同时重建 ``navOrder``（全部可见视图 id 的扁平顺序）与 ``navGroups``（分组定义）。
+ * 先就地改 DB.settings 再发请求：本地立即一致，之后任何一次重绘都是新布局，
+ * 不必等接口返回。请求失败**不回滚**（与原 saveNavOrder 同口径）。
  */
-async function saveNavOrder() {
+async function saveNavLayout() {
   const nav = $('#nav');
   if (!nav || !DB || !DB.settings) return;
-  const ids = [...nav.querySelectorAll('a[data-nav]')].map(a => a.dataset.nav);
-  const cur = DB.settings.navOrder;
-  // 顺序没变就不打网络：拖动后原地放回是最常见的一次「空拖动」
-  if (Array.isArray(cur) && cur.length === ids.length && cur.every((v, i) => v === ids[i])) return;
-  DB.settings.navOrder = ids;
+
+  const navOrder = [];
+  const navGroups = [];
+
+  for (const child of nav.children) {
+    if (child.classList.contains('nav-group')) {
+      const gid = child.dataset.group;
+      const name = child.querySelector('.nav-group-name')?.textContent || '分组';
+      const collapsed = child.classList.contains('collapsed');
+      const itemEls = [...child.querySelectorAll('.nav-group-items > a[data-nav]')];
+      const ids = itemEls.map(a => a.dataset.nav);
+      navOrder.push(...ids);
+      if (ids.length) navGroups.push({ id: gid, name, items: ids, collapsed });
+    } else if (child.tagName === 'A' && child.dataset.nav) {
+      navOrder.push(child.dataset.nav);
+    }
+  }
+
+  const curOrder = DB.settings.navOrder;
+  const curGroups = DB.settings.navGroups;
+  const orderChanged = !(Array.isArray(curOrder) && curOrder.length === navOrder.length && curOrder.every((v, i) => v === navOrder[i]));
+  const groupsChanged = JSON.stringify(curGroups || []) !== JSON.stringify(navGroups);
+
+  if (!orderChanged && !groupsChanged) return;
+
+  DB.settings.navOrder = navOrder;
+  DB.settings.navGroups = navGroups;
+  const patch = {};
+  if (orderChanged) patch.navOrder = navOrder;
+  if (groupsChanged) patch.navGroups = navGroups;
   try {
-    await API.updateSettings({ navOrder: ids });
+    await API.updateSettings(patch);
+  } catch (err) {
+    handleError(err);
+  }
+}
+
+/** 只存分组折叠状态（点分组头时用，顺序没变）。 */
+async function saveNavGroups() {
+  const nav = $('#nav');
+  if (!nav || !DB || !DB.settings) return;
+  const navGroups = [];
+  for (const child of nav.children) {
+    if (!child.classList.contains('nav-group')) continue;
+    const gid = child.dataset.group;
+    const name = child.querySelector('.nav-group-name')?.textContent || '分组';
+    const collapsed = child.classList.contains('collapsed');
+    const ids = [...child.querySelectorAll('.nav-group-items > a[data-nav]')].map(a => a.dataset.nav);
+    if (ids.length) navGroups.push({ id: gid, name, items: ids, collapsed });
+  }
+  if (JSON.stringify(DB.settings.navGroups || []) === JSON.stringify(navGroups)) return;
+  DB.settings.navGroups = navGroups;
+  try {
+    await API.updateSettings({ navGroups });
   } catch (err) {
     handleError(err);
   }

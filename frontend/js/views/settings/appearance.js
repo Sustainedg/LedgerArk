@@ -33,6 +33,33 @@ export function mountSetAppearance(body) {
     }
   }
   const navHidden = DB.settings.navHidden || [];
+  const navGroups = DB.settings.navGroups || [];
+  /* 视图 id → 所属分组 id 的查表。 */
+  const vidToGroup = new Map();
+  for (const g of navGroups) {
+    for (const vid of (g.items || [])) vidToGroup.set(vid, g.id);
+  }
+  /* 按 navOrder 排序菜单项（与侧栏渲染顺序一致）。 */
+  const navOrder = DB.settings.navOrder || [];
+  const orderedItems = [...navItems].sort((a, b) => {
+    const ia = navOrder.indexOf(a.v), ib = navOrder.indexOf(b.v);
+    if (ia === -1 && ib === -1) return 0;
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+  const hiddenSet = new Set(navHidden);
+  const itemRow = (it) => {
+    const hidden = hiddenSet.has(it.v);
+    return `<div class="nav-mgr-item" data-v="${it.v}" draggable="true">
+      <label class="nav-mgr-check" title="显示/隐藏">
+        <input type="checkbox" data-act="nav-toggle" data-v="${it.v}" ${hidden ? '' : 'checked'}>
+      </label>
+      <svg viewBox="0 0 24 24" fill="currentColor" class="nav-mgr-icon">${it.svg}</svg>
+      <span class="nav-mgr-label${hidden ? ' is-hidden' : ''}">${it.lbl}</span>
+      <span class="nav-mgr-grip" title="拖动排序或移入分组">⠿</span>
+    </div>`;
+  };
 
   body.innerHTML = `
     <div class="card" style="max-width:820px">
@@ -126,18 +153,36 @@ export function mountSetAppearance(body) {
     </div>
 
     <div class="card" style="max-width:820px;margin-top:14px">
-      <div class="card-h"><h3>左侧菜单</h3><span class="muted small">勾选要显示的入口</span></div>
-      <div class="muted small" style="margin-bottom:10px">
-        取消勾选即可隐藏对应菜单入口，隐藏后仍可通过地址栏直接访问。底部「设置」始终保留，以免无法回到本页。
+      <div class="card-h">
+        <h3>左侧菜单</h3>
+        <span class="muted small">显隐 · 分组 · 排序</span>
+        <button class="btn sm" data-act="nav-group-create" style="margin-left:auto">+ 新建分组</button>
       </div>
-      <div class="col" style="gap:4px" id="nav-manage-list">
-        ${navItems.map(it => `
-          <label class="row" style="gap:10px;align-items:center;cursor:pointer;padding:6px 8px;border-radius:8px">
-            <input type="checkbox" data-act="nav-toggle" data-v="${it.v}" ${navHidden.includes(it.v) ? '' : 'checked'}>
-            <svg viewBox="0 0 24 24" fill="currentColor" style="width:18px;height:18px;color:var(--muted)">${it.svg}</svg>
-            <span>${it.lbl}</span>
-          </label>
-        `).join('')}
+      <div class="muted small" style="margin-bottom:10px">
+        勾选控制显隐；拖动 ⠿ 调整顺序或移入/移出分组；点分组名可重命名。隐藏后仍可通过地址栏访问，底部「设置」始终保留。
+      </div>
+      <div id="nav-mgr" class="nav-mgr">
+        ${navGroups.map(g => {
+          const items = (g.items || []).map(v => orderedItems.find(it => it.v === v)).filter(Boolean);
+          return `<div class="nav-mgr-group" data-gid="${g.id}">
+            <div class="nav-mgr-group-head">
+              <svg viewBox="0 0 24 24" fill="currentColor" class="nav-mgr-group-icon"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+              <input type="text" data-act="nav-group-rename" data-gid="${g.id}" value="${g.name || '分组'}" class="nav-mgr-group-name" maxlength="16">
+              <span class="muted small">${items.length} 项</span>
+              <button class="btn sm danger" data-act="nav-group-delete" data-gid="${g.id}" title="删除分组">删除</button>
+            </div>
+            <div class="nav-mgr-group-items" data-gid="${g.id}">
+              ${items.map(itemRow).join('')}
+              ${items.length === 0 ? '<div class="nav-mgr-empty muted small">拖动菜单项到此处归入分组</div>' : ''}
+            </div>
+          </div>`;
+        }).join('')}
+        <div class="nav-mgr-ungrouped">
+          ${navGroups.length ? '<div class="nav-mgr-ungrouped-label muted small">未分组</div>' : ''}
+          <div class="nav-mgr-ungrouped-items" data-gid="">
+            ${orderedItems.filter(it => !vidToGroup.has(it.v)).map(itemRow).join('')}
+          </div>
+        </div>
       </div>
     </div>
   `;
@@ -176,6 +221,170 @@ export function mountSetAppearance(body) {
       } catch (err) { handleError(err); }
     });
   });
+
+  /* —— 分组管理 ——
+     分组数据存在 DB.settings.navGroups，结构 [{id, name, items, collapsed}]。
+     所有改动都先改本地 DB 再发请求，最后派发 ledger:nav-changed 让 app.js 重画侧栏。 */
+
+  const saveNavGroups = async (next) => {
+    DB.settings.navGroups = next;
+    try {
+      await API.updateSettings({ navGroups: next });
+      window.dispatchEvent(new CustomEvent('ledger:nav-changed'));
+    } catch (err) { handleError(err); }
+  };
+
+  /* 从 DOM 重建 navGroups + navOrder（拖拽后统一保存）。 */
+  const readLayout = () => {
+    const mgr = body.querySelector('#nav-mgr');
+    if (!mgr) return { groups: [], order: [] };
+    const groups = [];
+    const order = [];
+    mgr.querySelectorAll('.nav-mgr-group').forEach(gEl => {
+      const gid = gEl.dataset.gid;
+      const name = gEl.querySelector('.nav-mgr-group-name')?.value?.trim() || '分组';
+      const items = [...gEl.querySelectorAll('.nav-mgr-group-items > .nav-mgr-item')].map(el => el.dataset.v);
+      order.push(...items);
+      if (items.length) groups.push({ id: gid, name, items, collapsed: false });
+    });
+    const ungrouped = mgr.querySelector('.nav-mgr-ungrouped-items');
+    if (ungrouped) {
+      for (const el of ungrouped.querySelectorAll('.nav-mgr-item')) order.push(el.dataset.v);
+    }
+    return { groups, order };
+  };
+
+  const saveLayout = async () => {
+    const { groups, order } = readLayout();
+    const groupsChanged = JSON.stringify(DB.settings.navGroups || []) !== JSON.stringify(groups);
+    const orderChanged = JSON.stringify(DB.settings.navOrder || []) !== JSON.stringify(order);
+    if (!groupsChanged && !orderChanged) return;
+    DB.settings.navGroups = groups;
+    DB.settings.navOrder = order;
+    const patch = {};
+    if (groupsChanged) patch.navGroups = groups;
+    if (orderChanged) patch.navOrder = order;
+    try {
+      await API.updateSettings(patch);
+      window.dispatchEvent(new CustomEvent('ledger:nav-changed'));
+    } catch (err) { handleError(err); }
+  };
+
+  /* 新建分组：先更新本地 DB 并立即重画（分组瞬间出现），API 异步保存。 */
+  const createBtn = body.querySelector('[data-act="nav-group-create"]');
+  if (createBtn) {
+    createBtn.addEventListener('click', () => {
+      const cur = DB.settings.navGroups || [];
+      const gid = 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      DB.settings.navGroups = [...cur, { id: gid, name: `分组 ${cur.length + 1}`, items: [], collapsed: false }];
+      mountSetAppearance(body);
+      saveNavGroups(DB.settings.navGroups);
+    });
+  }
+
+  /* 重命名分组：失焦或按 Enter 时保存，不重画整个面板（只更新侧栏）。 */
+  body.querySelectorAll('[data-act="nav-group-rename"]').forEach(inp => {
+    const commit = async () => {
+      const gid = inp.dataset.gid;
+      const name = inp.value.trim() || '分组';
+      if (name === inp.defaultValue) return;  // 没改就不发请求
+      inp.value = name;
+      inp.defaultValue = name;
+      const cur = DB.settings.navGroups || [];
+      DB.settings.navGroups = cur.map(g => g.id === gid ? { ...g, name } : g);
+      try {
+        await API.updateSettings({ navGroups: DB.settings.navGroups });
+        window.dispatchEvent(new CustomEvent('ledger:nav-changed'));
+      } catch (err) { handleError(err); }
+    };
+    inp.addEventListener('blur', commit);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+  });
+
+  /* 删除分组。 */
+  body.querySelectorAll('[data-act="nav-group-delete"]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const gid = btn.dataset.gid;
+      const cur = DB.settings.navGroups || [];
+      const grp = cur.find(g => g.id === gid);
+      if (grp && grp.items?.length && !confirm(`将删除分组「${grp.name}」，其中 ${grp.items.length} 个菜单项回到未分组。确定？`)) return;
+      await saveNavGroups(cur.filter(g => g.id !== gid));
+      mountSetAppearance(body);
+    });
+  });
+
+  /* —— 拖拽：菜单项可在未分组与各分组之间拖动 —— */
+  {
+    const mgr = body.querySelector('#nav-mgr');
+    if (mgr) {
+      let dragging = null;
+
+      /* 拖放后刷新空分组提示：有菜单项就移除提示，没有就加上。 */
+      const refreshEmptyHints = () => {
+        mgr.querySelectorAll('.nav-mgr-group-items').forEach(container => {
+          const hasItems = container.querySelector('.nav-mgr-item');
+          const hint = container.querySelector('.nav-mgr-empty');
+          if (hasItems && hint) hint.remove();
+          if (!hasItems && !hint) {
+            const el = document.createElement('div');
+            el.className = 'nav-mgr-empty muted small';
+            el.textContent = '拖动菜单项到此处归入分组';
+            container.appendChild(el);
+          }
+        });
+      };
+
+      mgr.querySelectorAll('.nav-mgr-item').forEach(item => {
+        item.addEventListener('dragstart', e => {
+          dragging = item;
+          item.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', item.dataset.v);
+        });
+        item.addEventListener('dragover', e => {
+          e.preventDefault();
+          if (!dragging || dragging === item) return;
+          const r = item.getBoundingClientRect();
+          const after = e.clientY > r.top + r.height / 2;
+          item.parentNode.insertBefore(dragging, after ? item.nextSibling : item);
+          refreshEmptyHints();
+        });
+        item.addEventListener('drop', e => e.preventDefault());
+        item.addEventListener('dragend', () => {
+          item.classList.remove('dragging');
+          dragging = null;
+          refreshEmptyHints();
+          saveLayout();
+        });
+      });
+      /* 分组项容器作为 drop target：拖到空白处追加到末尾。 */
+      mgr.querySelectorAll('.nav-mgr-group-items, .nav-mgr-ungrouped-items').forEach(container => {
+        container.addEventListener('dragover', e => {
+          if (!dragging || e.target !== container) return;
+          e.preventDefault();
+          if (dragging.parentNode !== container || container.lastChild !== dragging) {
+            container.appendChild(dragging);
+            refreshEmptyHints();
+          }
+        });
+        container.addEventListener('drop', e => e.preventDefault());
+      });
+      /* 分组头作为 drop target：拖到头上 = 放进该分组最前面。 */
+      mgr.querySelectorAll('.nav-mgr-group-head').forEach(head => {
+        head.addEventListener('dragover', e => {
+          if (!dragging) return;
+          e.preventDefault();
+          const items = head.nextElementSibling;
+          if (!items || !items.classList.contains('nav-mgr-group-items')) return;
+          const first = items.querySelector('.nav-mgr-item');
+          if (!first) items.appendChild(dragging);
+          else if (dragging !== first) items.insertBefore(dragging, first);
+          refreshEmptyHints();
+        });
+        head.addEventListener('drop', e => e.preventDefault());
+      });
+    }
+  }
 }
 
 /* ------------------------------------------------------------

@@ -70,6 +70,13 @@ MODULE_SETTINGS_OWNERS: Mapping[str, tuple[str, ...]] = {
         "notify_bark_crypto_algo",
         "notify_bark_crypto_mode",
     ),
+    # 左侧菜单的顺序 / 隐藏 / 分组都是**账本级**配置 —— 每本账有自己的菜单布局，
+    # 切账本时分组与顺序跟着切，不会在 A 账本拖好的菜单跑到 B 账本去。
+    "nav": (
+        "nav_order",
+        "nav_hidden",
+        "nav_groups",
+    ),
 }
 
 #: 全部「模块键」（扁平，共 20）。
@@ -93,8 +100,8 @@ CORE_SETTINGS_COLUMNS: frozenset[str] = frozenset({
     # 外观 / 界面
     "theme", "accent", "wallpaper_id", "wallpaper_custom", "wallpaper_opacity",
     "wallpaper_blur", "gain_color", "income_expense_color",
-    # 侧栏
-    "nav_order", "sidebar_collapsed", "nav_hidden",
+    # 侧栏折叠是「这个人的界面偏好」（切账本不变），留在用户级。
+    "sidebar_collapsed",
 })
 
 #: 键 → 归属（模块 id / ``"core"``）；未登记 ⇒ ``None``。

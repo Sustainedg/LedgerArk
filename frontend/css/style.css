@@ -287,11 +287,69 @@
   .nav a[draggable="true"]:active{cursor:grabbing}
   .nav a.dragging{opacity:.35}
 
+  /* 菜单分组：可折叠的命名容器，把若干菜单项收在一起。 */
+  .nav-group{display:flex;flex-direction:column;gap:1px;margin-top:4px}
+  .nav-group-head{
+    display:flex;align-items:center;gap:6px;
+    padding:6px 10px;border:0;border-radius:8px;background:transparent;
+    color:var(--muted);cursor:pointer;font-size:11.5px;font-weight:600;
+    text-transform:uppercase;letter-spacing:.4px;
+    transition:var(--t1);user-select:none;
+  }
+  .nav-group-head:hover{background:var(--panel-2);color:var(--text)}
+  .nav-group-arrow{width:14px;height:14px;flex:0 0 14px;transition:transform .15s ease}
+  /* 展开时箭头朝下（默认）；折叠时旋转 -90° 变成右箭头。 */
+  .nav-group.collapsed .nav-group-arrow{transform:rotate(-90deg)}
+  .nav-group-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nav-group-items{display:flex;flex-direction:column;gap:3px}
+  .nav-group.collapsed .nav-group-items{display:none}
+  /* 分组内的菜单项微微缩进，与平铺项区分开。 */
+  .nav .nav-group-items a{padding-left:20px}
+
   .sidebar-collapsed .nav :is(button,a) span:not(.badge){display:none}
   .sidebar-collapsed .nav :is(button,a){justify-content:center;padding:10px 8px}
   .sidebar-collapsed .nav :is(button,a) svg{flex:0 0 20px;width:20px;height:20px}
   .sidebar-collapsed .nav .badge{display:none}
   .sidebar-collapsed .nav-bottom{padding-top:8px}
+  /* 侧栏折叠态：分组头只留箭头、居中；分组项也去掉缩进。 */
+  .sidebar-collapsed .nav-group-head{justify-content:center;padding:6px 8px}
+  .sidebar-collapsed .nav-group-name{display:none}
+  .sidebar-collapsed .nav .nav-group-items a{padding-left:8px}
+
+  /* ============================================================
+     设置页 · 左侧菜单管理（nav-mgr）
+     ============================================================ */
+  .nav-mgr{display:flex;flex-direction:column;gap:10px}
+  /* 分组 */
+  .nav-mgr-group{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+  .nav-mgr-group-head{
+    display:flex;align-items:center;gap:8px;padding:8px 10px;
+    background:var(--panel-2);cursor:default;
+  }
+  .nav-mgr-group-icon{width:16px;height:16px;color:var(--muted);flex:0 0 16px}
+  .nav-mgr-group-name{
+    flex:1;min-width:0;border:0;background:transparent;font-size:13px;font-weight:600;
+    color:var(--text);outline:0;padding:2px 4px;border-radius:4px;
+  }
+  .nav-mgr-group-name:focus{background:var(--panel-3)}
+  .nav-mgr-group-items{padding:4px;min-height:36px}
+  .nav-mgr-empty{padding:8px 12px;text-align:center}
+  /* 未分组 */
+  .nav-mgr-ungrouped-label{padding:4px 2px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;font-size:11px}
+  .nav-mgr-ungrouped-items{display:flex;flex-direction:column;gap:2px;min-height:36px}
+  /* 菜单项行 */
+  .nav-mgr-item{
+    display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;
+    background:transparent;transition:var(--t1);cursor:grab;
+  }
+  .nav-mgr-item:hover{background:var(--panel-2)}
+  .nav-mgr-item.dragging{opacity:.35;cursor:grabbing}
+  .nav-mgr-check{flex:0 0 auto;cursor:pointer;display:flex;align-items:center}
+  .nav-mgr-icon{width:18px;height:18px;color:var(--muted);flex:0 0 18px}
+  .nav-mgr-label{flex:1;min-width:0;font-size:13px}
+  .nav-mgr-label.is-hidden{opacity:.4;text-decoration:line-through}
+  .nav-mgr-grip{flex:0 0 auto;color:var(--muted);cursor:grab;font-size:14px;line-height:1;opacity:.5}
+  .nav-mgr-item:hover .nav-mgr-grip{opacity:1}
 
   .main{display:flex;flex-direction:column;min-width:0}
   .topbar{
@@ -3789,6 +3847,10 @@ html.boot-auth #boot{
   .sidebar-collapsed .nav :is(button,a) span:not(.badge){display:inline}
   .sidebar-collapsed .nav :is(button,a) svg{flex:0 0 18px;width:18px;height:18px}
   .sidebar-collapsed .nav .badge{display:inline-flex}
+  /* 窄屏抽屉里分组也展开显示（与菜单项同口径：抽屉不折叠）。 */
+  .sidebar-collapsed .nav-group-head{justify-content:flex-start;padding:6px 10px}
+  .sidebar-collapsed .nav-group-name{display:inline}
+  .sidebar-collapsed .nav .nav-group-items a{padding-left:20px}
   /* 折叠按钮在抽屉里没意义（抽屉用汉堡 + 遮罩开关），藏掉免得误触 */
   .sidebar-toggle{display:none}
 

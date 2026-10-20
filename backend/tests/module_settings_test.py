@@ -99,19 +99,22 @@ def main() -> int:
     # 20 → 18：0032 迁移删掉了两个**从未被读写的残留列** ——
     #   · accounting_standard（准则镜像，权威在 Ledger.accounting_standard）；
     #   · ledger_id（批量加列残留；删它让 ledgers.py 的 LEDGER_CASCADE_SKIP 豁免名单清空）。
+    # 18 → 19：0033 迁移加了 nav_groups（左侧菜单分组定义，用户级界面偏好）。
+    # 19 → 16：0034 迁移把 nav_order / nav_hidden / nav_groups 从用户级搬到账本级
+    #   （每本账有自己的菜单分组与顺序），核心列减 3；模块键加 3。
     # 这个数**变小是预期的**（是清理，不是丢功能）：若它再涨回去，先问
     # 「是不是又把某个模块/账本级的配置塞进用户级单行表了」。
-    check("核心列 = 18（用户级 settings 只剩「这个人的界面」）",
-          len(M.CORE_SETTINGS_COLUMNS) == 18, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
-    check("模块键 = 20（3 + 3 + 2 + 12）", len(M.MODULE_SETTINGS_COLUMNS) == 20,
+    check("核心列 = 16（用户级 settings 只剩「这个人的界面」）",
+          len(M.CORE_SETTINGS_COLUMNS) == 16, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
+    check("模块键 = 23（3 + 3 + 2 + 12 + 3）", len(M.MODULE_SETTINGS_COLUMNS) == 23,
           f"实测 {len(M.MODULE_SETTINGS_COLUMNS)}："
           + ", ".join(f"{m}={len(k)}" for m, k in M.MODULE_SETTINGS_OWNERS.items()))
     check("逐模块键数冻结",
           {m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}
-          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12},
+          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3},
           str({m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}))
-    check("占了模块设置的模块 = 4 个", M.MODULE_SETTINGS_MODULES
-          == ("investment", "wardrobe", "reports", "todo"),
+    check("占了模块设置的模块 = 5 个", M.MODULE_SETTINGS_MODULES
+          == ("investment", "wardrobe", "reports", "todo", "nav"),
           str(M.MODULE_SETTINGS_MODULES))
 
     section("4. 账本级语义：外观按账本取模块键")

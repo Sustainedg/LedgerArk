@@ -380,29 +380,13 @@ class Setting(TimestampMixin, Base):
     #: 「准则可以按用户切换」。0032 迁移把它的值回填给尚未设置过的账本后 DROP
     #: （downgrade 会加回来）。
 
-    #: 左侧一级菜单的**自定义顺序**（视图 id 列表，如 ``["accounts", "dashboard", …]``）。
-    #:
-    #: 可空是刻意的，与 ``investment_group_ids`` 同一个模式：
-    #:
-    #:   ``None`` —— 从未排过（老库 ``ADD COLUMN`` 后天然是 NULL，也**不需要回填**）
-    #:               ⇒ 前端按 ``VIEWS`` 的声明顺序渲染，新视图自动出现在原位；
-    #:   ``[...]`` —— 用户拖过的顺序。
-    #:
-    #: 存的是**前端视图 id**，后端不认识它们（也不该认识）—— 因此这里只做去重与夹取，
-    #: 不做合法性校验；真正的归一是渲染时做的（未知项丢弃、缺失项补到末尾），
-    #: 这样以后加 / 删视图不必同时改后端。
-    nav_order: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
-
     #: 左侧菜单栏是否折叠（true = 只显示图标，false = 展开）。可空：老库 ADD COLUMN 后为 NULL，
     #: 读取与序列化两处都用 ``bool(...)`` 兜底成 False。
+    #:
+    #: 🚨 **nav_order / nav_hidden / nav_groups 不在这里**（0034 迁移起）：它们是
+    #: **账本级**配置（每本账有自己的菜单分组与顺序），住在 ``LedgerSetting.module_settings``。
+    #: ``sidebar_collapsed`` 留在用户级 —— 它是「这个人的界面偏好」，切账本不变。
     sidebar_collapsed: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
-
-    #: 左侧一级菜单中**用户主动隐藏**的视图 id 列表。三态语义同 ``nav_order``：
-    #: ``None`` —— 从未配置过（老库 ADD COLUMN 后天然是 NULL）⇒ 全部可见；
-    #: ``[]``    —— 明确「什么都不隐藏」；
-    #: ``[...]`` —— 列表中的视图不渲染菜单入口。
-    #: 后端只做去重与夹取，不校验视图 id 合法性（视图是前端概念，同 ``nav_order``）。
-    nav_hidden: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
 
     #: 🚨 **模块设置也不在这里**（0031 迁移起）：20 个模块键
     #: （investment 3 / wardrobe 3 / reports 2 / todo+Bark 12）已搬到
@@ -427,9 +411,7 @@ class Setting(TimestampMixin, Base):
             "accent": "indigo",
             "settlement_rate_source": "mid",
             "cost_method": "wavg",
-            "nav_order": None,
             "sidebar_collapsed": False,
-            "nav_hidden": None,
             # ⚠️ 模块设置键（投资 / 衣柜 / 报表 / 提醒与推送）**不在本表** ——
             #    0031 迁移起它们住在 ``LedgerSetting.module_settings``（账本级），
             #    缺省值由各读取点的兜底表达（如 ``reports_name or "分析报表"``）。

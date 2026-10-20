@@ -1502,6 +1502,35 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
                 cleaned_hidden.append(vid)
         data["nav_hidden"] = cleaned_hidden[:32]
 
+    if data.get("nav_groups") is not None:
+        # 左侧菜单分组：结构夹取 + 去重，不校验视图 id 合法性（同 nav_order）。
+        # 期望元素形如 {"id": str, "name": str, "items": [str,...], "collapsed": bool}。
+        # 一个视图 id 最多出现在一个分组里 —— 出现多次时只保留第一次所属的分组。
+        cleaned_groups: list[dict] = []
+        claimed: set[str] = set()
+        for grp in data["nav_groups"]:
+            if not isinstance(grp, dict):
+                continue
+            gid = str(grp.get("id") or "").strip()[:24]
+            if not gid:
+                continue
+            gname = str(grp.get("name") or "").strip()[:32]
+            raw_items = grp.get("items")
+            items: list[str] = []
+            if isinstance(raw_items, list):
+                for vid in raw_items:
+                    vid = str(vid or "").strip()[:24]
+                    if vid and vid not in claimed and vid not in items:
+                        claimed.add(vid)
+                        items.append(vid)
+            cleaned_groups.append({
+                "id": gid,
+                "name": gname,
+                "items": items[:32],
+                "collapsed": bool(grp.get("collapsed")),
+            })
+        data["nav_groups"] = cleaned_groups[:16]
+
     # （历史注：AI 时代的 LLM 凭据归一 / 长度夹取（ai_panel_openai_* 等 6 个字段）
     #  已随 2026-10-20「报表中心」化改造删除 —— 那几列不再存在。）
 

@@ -570,6 +570,8 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
             patch["accent"] = raw_settings["accent"]
         if isinstance(raw_settings.get("navOrder"), list):
             patch["nav_order"] = raw_settings["navOrder"]
+        if isinstance(raw_settings.get("navGroups"), list):
+            patch["nav_groups"] = raw_settings["navGroups"]
         wp = raw_settings.get("wallpaper")
         if isinstance(wp, dict):
             patch["wallpaper"] = {

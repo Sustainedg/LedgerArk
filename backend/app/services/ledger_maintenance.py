@@ -76,6 +76,10 @@ def reset_to_demo(repos: Repositories) -> dict:
     )
 
     setting = repos.settings.get_singleton()
+    # 菜单顺序 / 隐藏项 / 分组是账本级配置（0034 迁移起住在 ledger_settings.module_settings），
+    # 重置账本数据时一并保留 —— 从 module_settings.view 读，属性名与旧列逐字相同。
+    from . import module_settings as _ms
+    _view = _ms.view(repos)
     preserved = {
         "base_currency": setting.base_currency,
         "theme": setting.theme,
@@ -90,6 +94,9 @@ def reset_to_demo(repos: Repositories) -> dict:
         "gain_color": setting.gain_color,
         "income_expense_color": setting.income_expense_color,
         "sidebar_collapsed": setting.sidebar_collapsed,
+        "nav_order": _view.nav_order,
+        "nav_hidden": _view.nav_hidden,
+        "nav_groups": _view.nav_groups,
     }
     _wipe_ledger(repos)
     repos.settings.update(repos.settings.get_singleton(), preserved)
@@ -545,6 +552,9 @@ def import_state(repos: Repositories, payload: dict) -> dict:
         # 一项用户在导出前刚拖过的设置。
         if isinstance(raw_settings.get("navOrder"), list):
             patch["nav_order"] = raw_settings["navOrder"]
+        # 菜单分组同 nav_order：导出会下发、不读回来就是静默丢弃用户刚配的分组。
+        if isinstance(raw_settings.get("navGroups"), list):
+            patch["nav_groups"] = raw_settings["navGroups"]
         wp = raw_settings.get("wallpaper")
         if isinstance(wp, dict):
             patch["wallpaper"] = {

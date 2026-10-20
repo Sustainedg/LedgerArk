@@ -783,6 +783,10 @@ class SettingsPatch(PatchModel):
     #: ``[...]`` = 列表中的视图不渲染菜单入口。服务端只去重 + 夹取，不校验 id 合法性
     #:（视图是前端概念，同 ``nav_order``）。
     nav_hidden: list[str] | None = Field(default=None, max_length=32)
+    #: 左侧菜单分组定义。不传 = 不改；None = 清空（回到无分组平铺）；[...] = 有分组。
+    #: 每个元素形如 ``{"id": str, "name": str, "items": [str, ...], "collapsed": bool}``。
+    #: 服务端只做结构夹取与去重，不校验视图 id 合法性（视图是前端概念，同 ``nav_order``）。
+    nav_groups: list | None = None
 
     #: —— 报表中心（reports，2026-10-20 由 ai_panel 更名并去 AI 化）——
     #: 模块自定义名称。不传 = 不改。
