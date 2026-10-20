@@ -85,9 +85,11 @@ def _get_panels(s: Setting) -> list[dict]:
         return json.loads(json.dumps(panels))
 
     # 全新账号 / 被清空的库：给一个默认面板。
+    # 面板名沿用 reports_name（默认「分析报表」—— 模块叫「报表中心」，里面的
+    # 默认面板叫「分析报表」；用户的自定义名会带过去）。
     panel = {
         "id": "default",
-        "name": s.reports_name or "报表中心",
+        "name": s.reports_name or "分析报表",
         "icon": "dashboard",
         "layout": [],
         "widgets": [],

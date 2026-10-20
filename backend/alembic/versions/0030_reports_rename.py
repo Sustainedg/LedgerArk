@@ -24,7 +24,8 @@
       直接进布局，不再有「待添加」这层中间态；
     · ``icon: "layers"`` 归一为 ``"dashboard"`` —— 默认图标从「图层」换成
       「仪表盘」，存量面板跟着换（用户自选过的其他图标不动）；
-    · ``name`` 为默认值「分析报表」的换成「报表中心」（用户改过名的不动）。
+    · 面板**名字不动** —— 模块叫「报表中心」，里面的默认面板仍叫
+      「分析报表」（``reports_name`` 列默认值保持「分析报表」）。
 
 **图标键值约定**：前端 ``PANEL_ICONS`` 的键集合不变（layers 仍在可选列表里），
 只把**默认值**从 layers 换成 dashboard。
@@ -91,7 +92,11 @@ def _derive_mobile_layout(desktop_layout: list) -> list:
 
 
 def _clean_panels(panels: list) -> list:
-    """就地清洗面板列表：去 widgetPool、换默认图标、换默认名。"""
+    """就地清洗面板列表：去 widgetPool、换默认图标。
+
+    面板**名字不动**：模块叫「报表中心」，但里面的面板（含默认面板）仍叫
+    「分析报表」—— 那是面板自己的名字，不随模块更名改写。
+    """
     out: list = []
     for p in panels:
         if not isinstance(p, dict):
@@ -99,8 +104,6 @@ def _clean_panels(panels: list) -> list:
         p.pop("widgetPool", None)
         if p.get("icon") == "layers":
             p["icon"] = "dashboard"
-        if p.get("name") == "分析报表":
-            p["name"] = "报表中心"
         if "mobileLayout" not in p:
             p["mobileLayout"] = _derive_mobile_layout(p.get("layout") or [])
         out.append(p)

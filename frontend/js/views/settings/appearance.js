@@ -26,10 +26,10 @@ export function mountSetAppearance(body) {
     const panels = DB?.settings?.reportsPanels;
     if (panels && panels.length) {
       for (const p of panels) {
-        navItems.push({ v: `reports_${p.id}`, lbl: p.name || '报表中心', svg: panelIconSvg(p.icon || 'dashboard') });
+        navItems.push({ v: `reports_${p.id}`, lbl: p.name || '分析报表', svg: panelIconSvg(p.icon || 'dashboard') });
       }
     } else {
-      navItems.push({ v: 'reports_default', lbl: DB?.settings?.reportsName || '报表中心', svg: panelIconSvg('dashboard') });
+      navItems.push({ v: 'reports_default', lbl: DB?.settings?.reportsName || '分析报表', svg: panelIconSvg('dashboard') });
     }
   }
   const navHidden = DB.settings.navHidden || [];

@@ -154,7 +154,9 @@ def settings_out(row: Setting) -> dict:
         "navHidden": row.nav_hidden or [],
         # —— 报表中心（reports，2026-10-20 由 ai_panel 更名；LLM 凭据已随
         #     去 AI 化删除，面板数据全部收在 reportsPanels 一条里）——
-        "reportsName": row.reports_name or "报表中心",
+        # reportsName = 默认面板名称（模块叫「报表中心」，默认面板叫「分析报表」），
+        # 前端在面板数据未加载时用它做侧栏兜底标签。
+        "reportsName": row.reports_name or "分析报表",
         "reportsPanels": row.reports_panels,
         "todoNotifyInApp": row.todo_notify_in_app is not False,
         # —— Bark 推送（设置页「通知设置」卡片）——

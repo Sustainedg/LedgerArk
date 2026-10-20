@@ -431,9 +431,10 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
     #: 后 DROP 该列（downgrade 会加回来）。
 
     #: —— 报表中心（modules/reports，2026-10-20 由 ai_panel 更名并去 AI 化）——
-    #: 模块自定义名称（默认 "报表中心"，用户可改为 "我的核心数据" / "销售大屏" 等）。
-    #: （列由 0030 迁移从 ai_panel_name 改名而来。）
-    reports_name: Mapped[str] = mapped_column(String(32), nullable=False, default="报表中心")
+    #: **默认面板名称**（首个面板的种子名；继承旧 ai_panel_name 的语义 —— 模块本身
+    #: 叫「报表中心」，但里面的默认面板叫「分析报表」，用户可改成 "我的核心数据" /
+    #: "销售大屏" 等）。（列由 0030 迁移从 ai_panel_name 改名而来。）
+    reports_name: Mapped[str] = mapped_column(String(32), nullable=False, default="分析报表")
     #: 多面板列表（每个面板含 id/name/icon/layout/widgets/mobileLayout/globalTimeRange）。
     #: 这是报表中心**唯一**的面板存储：0030 迁移把老的单面板字段
     #: （ai_panel_layout / ai_panel_widgets / ai_panel_widget_pool /
@@ -522,7 +523,7 @@ class Setting(TimestampMixin, UserLedgerScopeMixin, Base):
             "sidebar_collapsed": False,
             "nav_hidden": None,
             # —— 报表中心（reports）——
-            "reports_name": "报表中心",
+            "reports_name": "分析报表",
             "reports_panels": None,
             "todo_notify_in_app": True,
             "notify_bark_enabled": False,

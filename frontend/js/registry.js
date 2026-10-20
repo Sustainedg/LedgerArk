@@ -185,7 +185,7 @@ export function orderedMainViews() {
         if (legacyHidden(vid)) continue;
         list.push({
           v: vid,
-          lbl: panel.name || '报表中心',
+          lbl: panel.name || '分析报表',
           module: 'reports',
           svg: panelIconSvg(panel.icon || 'dashboard'),
           panelId: panel.id,
@@ -195,7 +195,7 @@ export function orderedMainViews() {
       // 兜底：reportsPanels 还没从后端加载时，显示默认面板
       list.push({
         v: 'reports_default',
-        lbl: DB?.settings?.reportsName || '报表中心',
+        lbl: DB?.settings?.reportsName || '分析报表',
         module: 'reports',
         svg: panelIconSvg('dashboard'),
         panelId: 'default',
@@ -272,7 +272,7 @@ export function renderShell() {
   if (!lbl && isPanelView(currentView)) {
     const panelId = currentView.replace('reports_', '');
     const panel = DB?.settings?.reportsPanels?.find(p => p.id === panelId);
-    lbl = panel?.name || '报表中心';
+    lbl = panel?.name || '分析报表';
   }
   $('#page-title').textContent = lbl;
   $('#crumb').textContent = '工作台 / ' + lbl + (currentView === 'settings' ? ' / ' + settingsTabLabel(SET_TAB) : '');

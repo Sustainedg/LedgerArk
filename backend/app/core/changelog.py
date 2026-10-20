@@ -68,12 +68,13 @@ RELEASES: list[dict] = [
             "「分析报表」（ai_panel）整体更名为「报表中心」（reports），"
             "定位收敛为**纯粹的 BI 报表**：AI 对话入口（右下角悬浮头像）、/chat 端点、"
             "LLM 服务配置与凭据、AI 组件池全部移除，组件只从「添加组件」弹窗手动创建。"
-            "默认图标从「图层」换为「仪表盘」（存量面板一并迁移）。"
+            "默认图标从「图层」换为「仪表盘」（存量面板一并迁移）；"
+            "默认面板仍叫「分析报表」—— 模块是「报表中心」，面板是面板自己的名字。"
             "面板数据（布局 / 组件 / 多面板配置）完整保留；老链接 #/ai_panel/** 自动跳转新地址，"
             "老配置键 modules.ai_panel 自动按新键 reports 识别。"
         ),
         "changes": [
-            {"type": "refactor", "text": "模块更名：ai_panel → reports（报表中心）。前端路由 #/reports_*、后端包 modules/reports、接口前缀 /api/reports、模块开关键 reports 全链路统一；老链接 #/ai_panel_* 与老配置键自动兼容"},
+            {"type": "refactor", "text": "模块更名：ai_panel → reports（报表中心）。前端路由 #/reports_*、后端包 modules/reports、接口前缀 /api/reports、模块开关键 reports 全链路统一；老链接 #/ai_panel_* 与老配置键自动兼容；默认面板名保持「分析报表」"},
             {"type": "refactor", "text": "移除 AI 对话：右下角悬浮头像、AI 聊天记录、/api/reports/chat 端点、LLM 服务商与 API Key 配置整体下线；组件改为从「添加组件」弹窗手动创建（数据源 / 指标下拉选择）"},
             {"type": "improve", "text": "默认图标换为仪表盘；新建面板与存量面板（原先用默认图层图标的）一律迁移"},
             {"type": "improve", "text": "「添加组件」弹窗去掉「AI 生成」区块，只保留手动创建模板；数据库列同步瘦身（ai_panel 13 列收敛为 reports 2 列，0030 迁移自动完成，面板布局与组件数据无损保留）"},

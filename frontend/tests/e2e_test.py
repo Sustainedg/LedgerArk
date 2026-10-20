@@ -1323,7 +1323,7 @@ async def run(args) -> None:
             # 交互链路的另一半由 backend/tests/smoke_test.py §19 的分盘恒等式锁。
             # ------------------------------------------------------------------
             section("3e. 报表中心 · 双布局（手机预览 / 视口切换）")
-            await visit(cdp, base, "#/reports_default", "报表中心")
+            await visit(cdp, base, "#/reports_default", "分析报表")
             pv = json.loads(await cdp.eval("""JSON.stringify({
               hasPreviewBtn: !!document.querySelector('[data-act="toggle-mobile-preview"]'),
               hasGrid: !!document.querySelector('#reports-grid'),
@@ -1377,7 +1377,7 @@ async def run(args) -> None:
             # 手机视口：Emulation 375px 后重进面板 —— 真机形态
             await cdp.cmd("Emulation.setDeviceMetricsOverride",
                           {"width": 375, "height": 812, "deviceScaleFactor": 2, "mobile": True})
-            await visit(cdp, base, "#/reports_default", "报表中心")
+            await visit(cdp, base, "#/reports_default", "分析报表")
             await asyncio.sleep(0.8)
             mview = json.loads(await cdp.eval("""JSON.stringify({
               previewBtnHidden: !document.querySelector('[data-act="toggle-mobile-preview"]')
