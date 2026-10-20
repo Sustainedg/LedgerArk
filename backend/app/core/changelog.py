@@ -61,6 +61,39 @@ CHANGE_TYPE_LABELS: dict[str, str] = dict(CHANGE_TYPES)
 #:   ``changes`` 变更条目 ``{"type": <CHANGE_TYPES 里的键>, "text": "..."}``
 RELEASES: list[dict] = [
     {
+        "version": "0.04",
+        "date": "2026-10-20",
+        "title": "负债管理 · 报表中心化 · 菜单分组 · 模块设置搬账本级 · 交易类型统一",
+        "summary": (
+            "本轮新增负债管理页与转账往来类型，把「分析报表」整体更名为「报表中心」并去除 AI 对话，"
+            "让分析面板在手机上真正可用（双布局分盘存储 + 桌面端手机预览编辑），"
+            "左侧菜单支持按分组折叠且每本账独立。底层根治了模块开关与模块设置住用户级表导致的"
+            "跨账本串台问题，交易类型字面量收敛为唯一真相源。全库文档与代码对齐，测试全绿。"
+        ),
+        "changes": [
+            # ---- 新功能（用户可见）----
+            {"type": "feat", "text": "负债管理页（个人账本）：按交易对象归组展示欠款聚合（借入−已还=当前欠款），KPI 汇总 + 对象卡 + 展开逐笔明细可就地编辑；企业账本访问回 404"},
+            {"type": "feat", "text": "转账往来类型：记一笔→转账补上往来语义（借款/还款/垫付/报销/收款/预付），方向由账户摆位表达，全链路（出参/CSV/备份导入）携带"},
+            {"type": "feat", "text": "左侧菜单分组：设置→外观可新建命名分组，将菜单项拖入/拖出分组，侧栏按分组折叠展示；分组/顺序/隐藏配置改为账本级独立，切账本互不影响"},
+            {"type": "feat", "text": "分析面板移动端双布局：手机端自动进单列模式，移动端改动只写 mobileLayout、桌面布局逐字节原样不污染；桌面端新增「手机预览」入口可专门调移动端排版"},
+            # ---- 报表中心化（用户可见）----
+            {"type": "refactor", "text": "模块更名 ai_panel → reports（报表中心）：前端路由 #/reports_*、后端包 modules/reports、接口前缀 /api/reports、模块开关键 reports 全链路统一；老链接 #/ai_panel_* 与老配置键自动兼容；默认面板名保持「分析报表」"},
+            {"type": "refactor", "text": "移除 AI 对话：右下角悬浮头像、AI 聊天记录、/api/reports/chat 端点、LLM 服务商与 API Key 配置整体下线；组件改为从「添加组件」弹窗手动创建"},
+            {"type": "improve", "text": "报表中心默认图标换为仪表盘（新建与存量面板一律迁移）；数据库列同步瘦身（ai_panel 13 列收敛为 reports 2 列，面板布局与组件数据无损保留）"},
+            # ---- 模块设置搬账本级（根治跨账本串台）----
+            {"type": "fix", "text": "per-ledger 模块开关搬迁 ledger_settings：根治「A 账本关模块影响 B 账本」的跨账本串台（根因：module_overrides 原住用户级单行 settings 表，一个用户的全部账本共享同一份开关）"},
+            {"type": "fix", "text": "20 个模块设置键（投资范围/报表面板/衣柜照片规格/提醒推送等）从用户级 settings 迁入账本级 ledger_settings.module_settings，settings 40 列瘦身到 18 列"},
+            # ---- 交易类型唯一真相源 ----
+            {"type": "refactor", "text": "交易类型收敛为唯一真相源 domain/tx_types.py（常量 + TX_SEMANTICS 事实表 + 谓词），40 处散落字面量比较清零；前端筛选下拉与页签改为读 META.transactionTypes 不再硬编码"},
+            # ---- 模块边界与可维护性 ----
+            {"type": "refactor", "text": "services/ledger.py 拆分（2144→1664 行）：账本级维护操作独立为 ledger_maintenance.py，方向单向；删 modules/enterprise/__init__.py 死副本"},
+            # ---- 文档对齐 ----
+            {"type": "docs", "text": "全库文档与代码对齐：修正 55 个文件的数字漂移/内容遗漏/损坏字符（含 12 个 U+FFFD 归零），补全 12 个模块各一份 README，测试断言数与接口/表/视图计数全部以代码实测复核"},
+            # ---- 测试护栏 ----
+            {"type": "fix", "text": "新增测试护栏：tx_types_test（21 项，契约↔常量互校 + AST 禁字面量比较）、module_settings_test（14 项，模块键不许回用户级 + 列数冻结）、financial_statements_test（46 项，资产负债表恒等式 + 利润表口径）；测试基建修复使 pytest 整目录 49 passed"},
+        ],
+    },
+    {
         "version": "0.03",
         "date": "2026-10-19",
         "title": "企业账本 · 财务报表 · 操作日志 · 移动端全面优化 · 测试全绿",
