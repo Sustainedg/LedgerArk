@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 120 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 385 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 120 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 443 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 120 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 121 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -148,13 +148,13 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 操作日志 / **凭证明细 / 试算平衡 / 财务报表**）
 + **报表中心**（侧栏入口由 `registry.js` 按面板**动态生成**，不在固定菜单里）
 + 底部独立一组「设置」
-（菜单名逐字取自 `frontend/js/core/catalog.js` 的 `VIEWS`：`VIEWS` 共 **24 项** = 18 项固定菜单
-+ 1 项底部「设置」+ 5 项 `hidden`；固定菜单还会**按账本类型过滤** —— 负债管理 / 电子衣柜仅个人账本，
+（菜单名逐字取自 `frontend/js/core/catalog.js` 的 `VIEWS`：`VIEWS` 共 **27 项** = 18 项固定菜单
++ 3 项底部（API 测试 / MCP 配置 / 设置）+ 6 项 `hidden`（对账 / 账户详情 / 版本历史 / 报表中心 / 回收站 / AI 全屏聊天页）；固定菜单还会**按账本类型过滤** —— 负债管理 / 电子衣柜仅个人账本，
 收入分摊 / 财务报表仅企业账本，所以个人账本实际渲染 **16 个固定项 + 报表中心 1 项 = 17 项**。
-拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **7 个标签**。
+拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **8 个标签**。
 > 「证券投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
 > 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
-> **可关停模块共 9 个**：「证券投资」「分期交易」「资产折旧」「定期交易」「收入分摊」「报表中心」「待办提醒」「电子衣柜」「资产管理」都是**可关停模块**（设置页「模块管理」热切换，
+> **可关停模块共 10 个**：「证券投资」「分期交易」「资产折旧」「定期交易」「收入分摊」「报表中心」「待办提醒」「电子衣柜」「资产管理」「AI 助手」都是**可关停模块**（设置页「模块管理」热切换，
 > 或改 `config.yaml` 的 `modules:` 段），关停时四道闸同时落。
 > 「财务报表」是**系统级模块**（`config.py` 里标 `system: true`）—— **不可禁用**、始终启用，且仅企业 / 团队账本可见。
 > **「统计」页已于 2026-10-14 整页下线**（内容与总览 / 投资页重合），老地址 `#/stats` 由 `VIEW_ALIASES` 落到总览。
@@ -170,14 +170,14 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 164 路径 / 238 操作
+│   │   ├── routers/        HTTP 边界        → 170 路径 / 248 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
 │   │   ├── db/             引擎 · 方言 · ORM 模型（建表与迁移已移交 `migrations.py`）
 │   │   ├── core/           配置与依赖注入
 │   │   ├── schemas/        接口契约（统一 camelCase）
-│   │   └── modules/        功能模块层（12 个模块 = 2 常驻 + 9 可关停 + 1 系统级，见 docs/模块/）
+│   │   └── modules/        功能模块层（13 个模块 = 2 常驻 + 10 可关停 + 1 系统级，见 docs/模块/）
 │   │       ├── personal/   个人记账（对账 / 统计 / 分类树）—— **常驻**
 │   │       ├── enterprise/ 企业记账（借贷记账凭证 / 企业科目表播种）—— **常驻**（仅企业账本）
 │   │       ├── investment/ 投资（可关停）
@@ -203,11 +203,11 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 116 个模块（core / ui / views / forms / actions），按层依赖
-│   │   ├── app.js          入口（373 行）
+│   ├── js/                 121 个模块（core / ui / views / forms / actions），按层依赖
+│   │   ├── app.js          入口（383 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，385 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，443 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -261,7 +261,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1305 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 385 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 443 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -342,7 +342,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 385 �
 | `docs/评估/图片缓存与本地同步方案评估.md` | 附件图片三层缓存 + 本地同步（**已分 P0–P2 落地**，本份是当时的设计评估） |
 | `docs/评估/AI能力分层重构方案评估.md` | 把 AI 能力下沉到核心层（**方案评估，未实施**） |
 | `docs/评估/AI能力下沉核心层可行性分析.md` | 上一条的前置可行性分析（**未实施**） |
-| `docs/模块/README.md` | 模块层总览：12 个模块清单（2 常驻 + 9 可关停 + 1 系统级）、关系图、三条硬约束、关停四道闸、接口口径对照 |
+| `docs/模块/README.md` | 模块层总览：13 个模块清单（2 常驻 + 10 可关停 + 1 系统级）、关系图、三条硬约束、关停四道闸、接口口径对照 |
 | `docs/模块/个人记账模块.md` | 个人记账（常驻）：分类树、统计聚合、账单周期对账、读模型 |
 | `docs/模块/投资模块.md` | 投资模块：范围解析、资金流分类表、**三种收益率的算法**（三法公式 / xirr 两个防御分支 / TWR）、读模型与前端 |
 | `docs/模块/分期模块.md` | 分期模块：三个专属写操作、排期算法与尾期兜底 |
@@ -362,7 +362,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 385 �
 | `frontend/README.md` | 前端分层约定、加功能改哪里 |
 | `backend/app/README.md` | 组装根 `main.py` 的职责与启动序列 |
 | `backend/app/*/README.md` | 核心六层 + 接口层各层职责说明（`core` / `db` / `domain` / `repositories` / `services` / `schemas` / `routers`） |
-| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `enterprise` / `investment` / `installment` / `depreciation` / `recurring` / `income_share` / `reports` / `todo` / `wardrobe` / `assets` / `financial_statements`）—— **12 个模块目录各有 1 份层内 README** |
+| `backend/app/modules/*/README.md` | 功能模块层（`personal` / `enterprise` / `investment` / `installment` / `depreciation` / `recurring` / `income_share` / `reports` / `todo` / `wardrobe` / `assets` / `financial_statements` / `ai_assistant`）—— **13 个模块目录各有 1 份层内 README** |
 | `deploy/README.md` | 部署到云服务器：nginx（HTTPS + HTTP/2）→ uvicorn 单进程形态、证书、上传大小限制 |
 
 ---

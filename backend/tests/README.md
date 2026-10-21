@@ -49,9 +49,9 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 **164/238**、冒烟 **1305**、前端 e2e **363**、
-js 模块 **116**、动作表 **159**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
-`get_singleton()` **39** 处、`parse_date` **16** 处……）。
+各层 README 里有一批「写死的数字」（接口 **170/248**、冒烟 **1305**、前端 e2e **443**、
+js 模块 **121**、动作表 **159**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
+`get_singleton()` **39** 处、`parse_date` **22** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -60,7 +60,7 @@ js 模块 **116**、动作表 **159**、业务表 **36**（+7 张关联表 = 43�
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 164/238，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 170/248，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 
@@ -68,7 +68,7 @@ python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应�
 
 ### 🚨 接口面除总数外，还必须**按前缀**钉一层
 
-`PREFIX_EXPECT` 把 **14 个前缀**（9 个可关停模块 + `financial_statements` + `vouchers` + `ledgers` / `attachments` / `audit` 等核心前缀）的「N 条路径 / M 个操作」逐个钉住，
+`PREFIX_EXPECT` 把 **15 个前缀**（10 个可关停模块含 `ai_assistant` + `financial_statements` + `vouchers` + `ledgers` / `attachments` / `audit` 等核心前缀）的「N 条路径 / M 个操作」逐个钉住，
 **而且对着两个方向钉**：代码实测值（`app.openapi()`）与文档声明值（正则抠 `routers/README.md`）。
 
 为什么不能只看总数：2026-10-13 审计时本脚本 **341 项全绿**，而 `routers/README.md` 的
@@ -333,7 +333,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `frontend/tests/e2e_test.py` 是**自起临时实例**的独立脚本（前两者已被闸门挡在 pytest 之外），
 > 它们之间**不得并行** —— 撞在一起就是「90 秒内没起来」的假红。
 > 一次跑完整回归用：`python tests/check_doc_counts.py --suites`
-> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 363）。
+> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 443）。
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。

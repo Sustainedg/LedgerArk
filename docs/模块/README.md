@@ -22,7 +22,7 @@
 
 ## 模块清单
 
-共 **12 个**功能模块：**2 个常驻** + **9 个可关停** + **1 个系统级**（`financial_statements`，标 `system: true`，始终启用、不可禁用）。
+共 **13 个**功能模块：**2 个常驻** + **10 个可关停** + **1 个系统级**（`financial_statements`，标 `system: true`，始终启用、不可禁用）。
 
 模块按账本类型分三类（由 `core/config.py::MODULES` 的标记决定）：
 
@@ -47,6 +47,7 @@
 | `assets` | 资产管理 | 通用 | 9 py / 1268 行 | [资产管理模块.md](资产管理模块.md) |
 | `financial_statements` | 财务报表 | **系统级 + 企业专属** | 5 py / 420 行 | [财务报表模块.md](财务报表模块.md) |
 | `enterprise` | 企业记账 | **常驻**（企业账本语境） | 6 py / 640 行 | [企业记账模块.md](企业记账模块.md) |
+| `ai_assistant` | AI 助手 | 通用 | 13 py / 2825 行 | [../modules/ai_assistant/README.md](../modules/ai_assistant/README.md) |
 
 > 📌 `enterprise` 与 `personal` 同为常驻但**不是同一层意义的常驻**：它不在
 > `core/config.py::MODULES` 的可关停清单里（没有开关卡片），路由常驻注册、
@@ -132,7 +133,7 @@
 
 ## 接口口径对照
 
-⚠️ 计数一律按「**`MODULES` 里 10 个模块全开**」的默认态（即 9 个可关停 + 1 个系统级；`check_doc_counts.py` 的断言就是这样）：
+⚠️ 计数一律按「**`MODULES` 里 11 个模块全开**」的默认态（即 10 个可关停 + 1 个系统级；`check_doc_counts.py` 的断言就是这样）：
 
 | 模块 | 路径 | 操作 | 前缀 |
 | --- | --- | --- | --- |
@@ -147,9 +148,10 @@
 | assets | 15 | 26 | `/api/assets` |
 | financial_statements | 2 | 2 | `/api/financial_statements` |
 | enterprise（vouchers） | 2 | 3 | `/api/vouchers` |
-| **十一模块合计** | **70** | **112** | — |
+| ai_assistant | 5 | 7 | `/api/ai-assistant` |
+| **十二模块合计** | **75** | **119** | — |
 
-**全站 164 路径 / 238 操作**（2026-10-20 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
+**全站 170 路径 / 248 操作**（2026-10-21 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
 
 `personal` **不在这个表里** —— 它的接口**分散在多个核心路由**（`settings_stats` /
 `transactions` / `accounts` / `reconciliations`），不是一个独立前缀，

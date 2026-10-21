@@ -96,7 +96,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 
 | 文档 | 模块 | 内容 |
 | --- | --- | --- |
-| [模块/README.md](模块/README.md) | — | 模块层总览：12 个模块清单（2 常驻 + 9 可关停 + 1 系统级）、关系图、三条硬约束、关停四道闸、接口口径对照 |
+| [模块/README.md](模块/README.md) | — | 模块层总览：13 个模块清单（2 常驻 + 10 可关停 + 1 系统级）、关系图、三条硬约束、关停四道闸、接口口径对照 |
 | [模块/个人记账模块.md](模块/个人记账模块.md) | `personal`（常驻） | 分类树与目录常量、统计聚合（含**两个口径与那条恒等式**）、账单周期对账（**三条口径**）、读模型、播种防覆盖判据的演进 |
 | [模块/投资模块.md](模块/投资模块.md) | `investment` | **范围解析**、**资金流分类表**、**恒等式自校验**、三种收益率（XIRR 两个防御分支）、聚合接口与明细表子路径 |
 | [模块/分期模块.md](模块/分期模块.md) | `installment` | 三个专属写操作逐步实现、**「先下沉共用再各搬专属」的顺序**、排期算法与尾期兜底、加域标签坑 |
@@ -189,7 +189,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（120 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（121 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -197,15 +197,15 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**385 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**443 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
 ### 页面路由（hash 子链接）
 
 每个视图都有自己的地址，刷新 / 收藏 / 粘贴链接都会停在同一页（含视图内状态）：
-下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 24 项**
-（18 项进侧栏 + 1 项 `bottom`（设置）+ 5 项 `hidden`；报表中心虽在 `VIEWS` 里标 `hidden`，
+下表按 `frontend/js/core/catalog.js` 的 `VIEWS` 声明顺序列出**全部 27 项**
+（18 项进侧栏 + 3 项 `bottom`（API 测试 / MCP 配置 / 设置）+ 6 项 `hidden`（含 AI 全屏聊天页 `ai_chat`）；报表中心虽在 `VIEWS` 里标 `hidden`，
 它的侧栏入口由 `registry.js` 按面板**动态生成**。进侧栏的 18 项还会**按账本类型过滤** ——
 负债管理 / 电子衣柜仅个人账本，收入分摊 / 财务报表仅企业账本 —— 所以个人账本实际渲染
 **16 个固定项 + 报表中心动态项 = 17 项**）。
@@ -235,7 +235,8 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/trial_balance` | **试算平衡**（同为 2026-10-17 提升的一级菜单；全账借贷合计与余额） |
 | `#/financial_statements?period=month\|3m\|year\|all` | **财务报表**（**仅企业 / 团队账本**：资产负债表 + 利润表；只读不写、**系统级模块不可禁用**，个人账本 404） |
 | `#/trash` | 回收站（`hidden`，不进侧栏；入口是凭证明细页内的回收站图标；老地址 `#/settings/trash` 自动重定向过来） |
-| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 7 个**；`journal` / `trash` 已提升为独立视图，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
+| `#/ai_chat` | **AI 助手全屏聊天页**（`hidden`，不进侧栏；入口是 AI 弹窗头部的「全屏」按钮，`#ai-fullscreen`）：左栏历史会话列表（切换 / 删除 / 清空）+ 右栏消息与输入，与弹窗共用 `core/ai-assistant.js` 的**模块级单例控制器**。**模块可关停**，关停时退总览 |
+| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 8 个**；`journal` / `trash` 已提升为独立视图，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
 
 约定（改前端导航时务必遵守）：
 

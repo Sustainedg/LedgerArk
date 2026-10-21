@@ -136,7 +136,7 @@
 | `parse_date` | — | **查询参数日期解析的唯一出口**：空值 → `None`，`YYYY-MM-DD` → `date`，非法一律抛 400 |
 
 > ⚠️ `parse_date` 之前在 `routers/transactions.py`、`routers/journal.py`、
-> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**16 处调用**：
+> `routers/settings_stats.py` 各被抄了一份，现已收口到这里（**22 处调用**：
 > `transactions` 4 / `journal` 3 / `settings_stats` 4 / **`financial_statements` 3**
 > （资产负债表 `as_of` + 利润表的 `date_from` / `date_to`）/ **`audit` 2**（`dateFrom` / `dateTo`
 > 两个筛选参数的解析））。
