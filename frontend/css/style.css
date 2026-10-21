@@ -4043,3 +4043,18 @@ html.boot-auth #boot{
   .liab-dsub{grid-area:sub;white-space:normal;line-height:1.5;margin-top:0}
   .liab-dedit{justify-self:end}
 }
+
+/* ============================================================
+ * API 测试页
+ * ============================================================ */
+.api-resp{
+  margin:0;padding:14px 16px;border-radius:8px;
+  background:var(--bg-2);border:1px solid var(--border);
+  font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  font-size:13px;line-height:1.6;
+  white-space:pre-wrap;word-break:break-word;
+  max-height:60vh;overflow:auto;
+}
+.api-resp.error{border-color:var(--exp-soft);background:var(--exp-soft)}
+.badge.success{background:var(--inc-soft);color:var(--inc);border-color:transparent}
+.badge.error{background:var(--exp-soft);color:var(--exp);border-color:transparent}

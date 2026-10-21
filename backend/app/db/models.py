@@ -205,6 +205,15 @@ class User(TimestampMixin, Base):
     module_permissions: Mapped[dict | None] = mapped_column(
         JSON, nullable=True, default=None
     )
+    #: 个人 API Token 的 SHA-256 哈希（不可逆）。``None`` = 未设置。
+    #: 明文形如 ``lat_<32位随机>``，只在生成 / 重置时返回给用户一次。
+    api_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    #: 明文 token 的前 8 位，用于在 UI 上识别「这是哪个 token」而不暴露完整值。
+    api_token_prefix: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: API Token 最后一次生成 / 重置的时间。
+    api_token_updated_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, default=None
+    )
 
 
 # ------------------------------------------------------------------

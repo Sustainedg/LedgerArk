@@ -109,6 +109,7 @@ const loadTrialBalance = lazy('./views/trial-balance.js');
 const loadLiabilities = lazy('./views/liabilities.js');
 const loadFinancialStatements = lazy('./views/financial-statements.js');
 const loadTrash = lazy('./views/trash.js');
+const loadApiTest = lazy('./views/api-test.js');
 
 /**
  * 一级菜单里**可见**的视图。
@@ -788,6 +789,9 @@ export const VIEW_RENDERERS = {
       clouddrive: {
         load: async () => (await loadClouddrive()).loadClouddrive(),
         render: async (v) => (await loadClouddrive()).renderClouddrive(v),
+      },
+      api_test: {
+        render: async (v) => (await loadApiTest()).renderApiTest(v),
       },
       settings: {
         load: async () => (await loadSettingsTabData()).loadSettingsTabData(),

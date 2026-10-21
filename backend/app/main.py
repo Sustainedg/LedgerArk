@@ -37,6 +37,7 @@ from .services.audit import AuditMiddleware
 from .services.module_states import compute_module_states
 from .routers import (
     accounts,
+    api_tokens,
     assets,
     attachments,
     audit,
@@ -362,7 +363,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 for router_module in (meta, state, accounts, transactions, vouchers,
                       reconciliations, fx_rates, journal, database, modules,
-                      positions, auth, users, attachments, ledgers, audit):
+                      positions, auth, api_tokens, users, attachments, ledgers, audit):
     app.include_router(router_module.router)
 
 # 功能模块（**可关停**）。开关落在 ``config.yaml`` 的 ``modules`` 段，

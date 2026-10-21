@@ -110,6 +110,11 @@ export const API = (() => {
       });
     },
 
+    /* ---------- 个人 API Token ---------- */
+    apiTokenStatus: () => get('/api/auth/api-token'),
+    apiTokenCreate: () => post('/api/auth/api-token'),
+    apiTokenRevoke: () => del('/api/auth/api-token'),
+
     /* ---------- 用户管理 ---------- */
     users: () => get('/api/users'),
     userModules: () => get('/api/users/modules'),

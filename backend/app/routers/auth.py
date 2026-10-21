@@ -81,7 +81,7 @@ def login(payload: UserLoginIn, session: Session = Depends(get_session)) -> dict
 
 @router.get("/me", summary="获取当前用户信息")
 def me(request: Request, session: Session = Depends(get_session)) -> dict:
-    user = _current_user(request, session)
+    user = _current_user_any(request, session)
     return _user_dict(user)
 
 
@@ -152,6 +152,12 @@ def upload_avatar(
 
 
 def _current_user(request: Request, session: Session) -> User:
+    """从 JWT 解析当前用户（不接受 API Token）。
+
+    被 ``api_tokens.py`` 的生成 / 查询 / 撤销复用 —— **刻意不接受 API Token**：
+    用 API Token 管理 API Token 会让泄露的 token 能自我撤销 / 重置，
+    从而把真正的用户锁在外面。token 管理只走登录态 JWT。
+    """
     token = _bearer(request)
     try:
         claims = decode_token(token)
@@ -160,6 +166,24 @@ def _current_user(request: Request, session: Session) -> User:
     user_id = claims.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="令牌缺少用户标识")
+    user = session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=401, detail="用户不存在")
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="账户已被禁用")
+    return user
+
+
+def _current_user_any(request: Request, session: Session) -> User:
+    """从请求令牌解析当前用户，**同时接受 JWT 与个人 API Token**。
+
+    供 ``GET /api/auth/me`` 等「读」端点使用 —— API Token 调用方需要能查
+    自己的信息。**不**用于 token 管理（生成 / 撤销只走 ``_current_user``）。
+    """
+    from ..core.deps import _resolve_user_id
+    user_id = _resolve_user_id(request, session)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="令牌无效或已过期")
     user = session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=401, detail="用户不存在")
