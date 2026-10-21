@@ -32,28 +32,39 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import os
-import shutil
 from typing import Any, Callable
 
 #: 默认框架（老配置里没有 ``ai_framework`` 时用它 —— 与既有行为完全一致）
 DEFAULT_FRAMEWORK = "openai"
 
-#: ``dsh`` 的默认可执行文件名
-DEFAULT_DSH_COMMAND = "dsh"
+
+def _acp_url(cfg: dict[str, Any] | None) -> str:
+    """生效的 ACP WebSocket 端点：配置优先，其次环境变量，最后空（= 没配）。
+
+    环境变量兜底的意义与旧实现里的 ``LEDGER_AI_DSH_COMMAND`` 相同：容器化部署
+    可以直接把端点写进 compose，不必先登进界面点一遍。
+    """
+    if cfg and (cfg.get("acp_url") or "").strip():
+        return str(cfg["acp_url"]).strip()
+    return (os.getenv("LEDGER_AI_ACP_URL") or "").strip()
 
 
-def _dsh_command(cfg: dict[str, Any] | None) -> str:
-    """生效的 dsh 命令：配置优先，其次环境变量，最后默认。"""
-    if cfg and (cfg.get("dsh_command") or "").strip():
-        return str(cfg["dsh_command"]).strip()
-    return (os.getenv("LEDGER_AI_DSH_COMMAND") or DEFAULT_DSH_COMMAND).strip()
+def _acp_available(cfg: dict[str, Any] | None) -> bool:
+    """DeepSeek Harness 框架是否**配好了**。
 
-
-def _dsh_available(cfg: dict[str, Any] | None) -> bool:
-    """``dsh`` 是否可用（PATH 上能找到，或给的是存在的绝对路径）。"""
-    cmd = _dsh_command(cfg)
-    return bool(shutil.which(cmd) or (os.path.isabs(cmd) and os.path.exists(cmd)))
+    判据两条，都不做网络探测：
+      · 填了 WebSocket 端点（``configured`` 会被「框架清单」接口逐框架调用，
+        在里面做网络探测等于让设置页变慢，而且「暂时连不上」也不该让框架从
+        界面上消失 —— 那是「测试连接」按钮的活）；
+      · 本进程真的有 ``websockets`` 依赖。「本地 import 存在不存在」不是网络
+        探测，而缺了它这个框架**一定**跑不起来：现在不说，用户就得靠一次
+        「测试连接」失败才发现。
+    """
+    if not _acp_url(cfg):
+        return False
+    return importlib.util.find_spec("websockets") is not None
 
 
 #: 框架清单。``fields[].key`` 一律是 ``module_settings`` 里的**原键名**。
@@ -87,30 +98,54 @@ FRAMEWORKS: tuple[dict[str, Any], ...] = (
     },
     {
         "id": "deepseek_harness",
-        "label": "DeepSeek Harness（dsh）",
-        "kind": "subprocess",
+        "label": "DeepSeek Harness（ACP）",
+        "kind": "acp_ws",
         "tools": False,
-        "summary": "把本机的 DeepSeek Harness 当**完整 Agent** 跑：每次对话调用"
-                   "`dsh --profile headless --json`，它自带模型、工具与安全策略。"
-                   "账本上下文会注入任务开头；续接会话靠 --session-id。",
+        "summary": "把远端的 DeepSeek Harness 当**完整 Agent** 跑：通过 ACP（Agent Client "
+                   "Protocol）over WebSocket 接入 `dsh --profile acp`，它自带模型、工具与"
+                   "安全策略。账本上下文会注入任务开头；会话按 ACP 的 sessionId 续接；"
+                   "凭据走 Authorization 头，模型路由按 provider/model 参数逐轮钉住。",
         "fields": [
-            {"key": "ai_dsh_command", "label": "dsh 可执行文件", "type": "text",
-             "placeholder": "dsh", "hint": "留空 = 直接用 PATH 上的 dsh"},
-            {"key": "ai_dsh_profile", "label": "profile", "type": "text",
-             "placeholder": "headless",
-             "hint": "留空 = headless（dsh 的一次性任务模式）"},
-            {"key": "ai_dsh_cwd", "label": "工作目录", "type": "text",
-             "placeholder": "（留空 = LedgerArk 仓库根）",
-             "hint": "dsh 会把它当作工作目录 —— 它可能读写该目录下的文件，"
-                     "请只指向你愿意交给它的目录"},
-            {"key": "ai_dsh_timeout", "label": "单次超时（秒）", "type": "number",
+            {"key": "ai_acp_url", "label": "ACP WebSocket 端点", "type": "text",
+             "placeholder": "ws://dsh-host:3079/acp?token=YOUR_TOKEN", "required": True,
+             "hint": "DSH 的 ACP 桥地址（形如 ws://主机:端口/acp?token=…）。"
+                     "也认 http(s):// 写法，会自动换成 ws(s)://"},
+            {"key": "ai_acp_token", "label": "访问令牌", "type": "password",
+             "placeholder": "YOUR_TOKEN",
+             "hint": "桥插件配了 authToken 时必填。本模块走 **Authorization: Bearer "
+                     "请求头**（凭证不进 URL / 代理日志）；若你在端点里也粘了 "
+                     "`?token=`，则以端点里的为准（那种传法只给老桥用）。"
+                     "留空 = 不改动已保存的令牌"},
+            {"key": "ai_acp_cwd", "label": "工作目录", "type": "text",
+             "placeholder": "（留空 = LedgerArk 仓库根，仅同机部署时可用）",
+             "hint": "必须是**绝对路径**，而且它是 **dsh-host 那一端** 的目录"
+                     "（不是 LedgerArk 本机的路径）。DSH 会把它当作工作目录、"
+                     "可能读写其中的文件，请只指向你愿意交给它的目录"},
+            {"key": "ai_acp_provider", "label": "模型提供方（可选）", "type": "text",
+             "placeholder": "agent2api",
+             "hint": "留空 = 用 dsh-host 上 DSH 当前的模型路由。这里填的值会**覆盖**"
+                     "端点里粘的同名参数（桥对重复参数取首个值，混着用会得到谁也"
+                     "不想要的混合路由）。对端桥配了 allowedModels 白名单时，名单外的"
+                     "路由会被拒（HTTP 403）—— 注意**留空**时用的部署默认路由同样"
+                     "要过白名单"},
+            {"key": "ai_acp_model", "label": "模型（可选）", "type": "text",
+             "placeholder": "deepseek-v4.1-flash",
+             "hint": "与「模型提供方」成对使用。ACP 的模型路由**不随会话持久化** —— "
+                     "本模块每一轮连接都会重发，并在恢复出的会话上校对生效模型；"
+                     "留空 = 对端默认模型"},
+            {"key": "ai_acp_timeout", "label": "单次超时（秒）", "type": "number",
              "placeholder": "600", "hint": "Agent 任务比单次 LLM 调用慢，给宽裕一点"},
+            {"key": "ai_acp_approval", "label": "工具授权应答", "type": "text",
+             "placeholder": "allow",
+             "hint": "DSH 在执行需要授权的操作时会发起权限申请。allow = 自动允许，"
+                     "reject = 自动拒绝（Agent 会拿不到结果）。留空 = allow"},
         ],
-        "runner": ("dsh", "stream"),
-        "tester": ("dsh", "test"),
+        "runner": ("acp", "stream"),
+        "tester": ("acp", "test"),
         "assistant_persistence": "runner",
-        "configured": _dsh_available,
-        "reason": "没找到 dsh 可执行文件（请安装 DeepSeek Harness，或在设置里填绝对路径）。",
+        "configured": _acp_available,
+        "reason": "还没填 ACP WebSocket 端点（设置 → AI 助手 → ACP WebSocket 端点），"
+                  "例如 ws://dsh-host:3079/acp?token=YOUR_TOKEN。",
     },
     {
         "id": "echo",
@@ -210,13 +245,18 @@ def is_configured(fid: str | None, cfg: dict[str, Any] | None = None) -> bool:
 def reason_for(fid: str | None, cfg: dict[str, Any] | None = None) -> str:
     """没配好时给用户看的原因。
 
-    默认用框架自己声明的 ``reason``；dsh 例外 —— 它的原因要**带上具体命令**
-    （用户可能填了个不存在的绝对路径，只说「未安装」会误导）。
+    默认用框架自己声明的 ``reason``。ACP 例外 —— 它的原因要**带上生效端点**
+    （用户可能填了个连不上的地址，只说「没配置」会误导；而「没填」时这里
+    显示的是环境变量兜底的值，能一眼看出「是不是 compose 里配错了」）。
     """
     f = framework_by_id(normalize_framework(fid))
     if f["id"] == "deepseek_harness":
-        return (f"没找到 dsh 可执行文件「{_dsh_command(cfg)}」："
-                f"请安装 DeepSeek Harness，或在设置里填它的绝对路径。")
+        if importlib.util.find_spec("websockets") is None:
+            return ("缺少 Python 依赖 websockets（pip install -r backend/requirements.txt）："
+                    "DeepSeek Harness 框架走 ACP over WebSocket，没有它跑不起来。")
+        url = _acp_url(cfg)
+        return (f"还没配置 ACP WebSocket 端点（当前值：{url or '（空）'}）："
+                f"请在设置 → AI 助手里填写，例如 ws://dsh-host:3079/acp?token=YOUR_TOKEN。")
     return f.get("reason") or "该框架当前不可用。"
 
 

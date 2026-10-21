@@ -1438,17 +1438,20 @@ def _prepare_transaction(
 # 设置
 # ==================================================================
 #: AI 设置里**长度上限**的表（不在表里的走 _AI_DEFAULT_LIMIT）。
-#: 键名一律用原列名；加一个较长的键（如系统提示词）时才需要在这里写一行。
+#: 键名一律用原列名；新增键只有在**上限不等于默认 256** 时才需要在这里写一行。
+#: （ai_acp_url / ai_acp_token 的上限恰好就是默认 256，故**不**列在这里；
+#:  它们照旧走下面的默认夹取，与 SettingsPatch 的 max_length 天然一致。）
 _AI_LIMITS: dict[str, int] = {
     "ai_framework": 32, "ai_provider": 32, "ai_model": 64,
-    "ai_dsh_profile": 64, "ai_base_url": 256, "ai_api_key": 256,
-    "ai_dsh_command": 256, "ai_dsh_cwd": 512, "ai_system_prompt": 4000,
+    "ai_base_url": 256, "ai_api_key": 256, "ai_acp_cwd": 512,
+    "ai_acp_approval": 16, "ai_acp_provider": 32, "ai_acp_model": 64,
+    "ai_system_prompt": 4000,
 }
 #: 不在上表里的 AI 字符串键的默认长度（端点 / token / 模型名这类够用）
 _AI_DEFAULT_LIMIT = 256
 #: AI 设置里**不是普通字符串**的键（各自有下面的专门归一）
 _AI_NON_STRING: frozenset[str] = frozenset({
-    "ai_temperature", "ai_dsh_timeout", "ai_conversations",
+    "ai_temperature", "ai_acp_timeout", "ai_conversations",
 })
 
 
@@ -1630,11 +1633,13 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
             data["ai_temperature"] = max(0.0, min(2.0, float(data["ai_temperature"])))
         except (TypeError, ValueError):
             data["ai_temperature"] = None
-    if "ai_dsh_timeout" in data and data["ai_dsh_timeout"] is not None:
+    if "ai_acp_timeout" in data and data["ai_acp_timeout"] is not None:
+        # 与 SettingsPatch 的 ge=10 / le=7200 同一区间：直接调服务层（不经 Pydantic）
+        # 时也把超时夹住 —— 一个 0 会变成「连上就断」，一个 10**9 则等于「永不超时」。
         try:
-            data["ai_dsh_timeout"] = max(10, min(7200, int(data["ai_dsh_timeout"])))
+            data["ai_acp_timeout"] = max(10, min(7200, int(data["ai_acp_timeout"])))
         except (TypeError, ValueError):
-            data["ai_dsh_timeout"] = None
+            data["ai_acp_timeout"] = None
 
     # —— 按归属拆分载荷（2026-10-21）——
     # 在这之前，`data` 里混着 20 个模块键，会被 `repos.settings.update(row, data)`

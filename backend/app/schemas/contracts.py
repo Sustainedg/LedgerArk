@@ -814,14 +814,25 @@ class SettingsPatch(PatchModel):
     #: 自定义系统提示词（覆盖默认）。空串 = 用默认提示词。
     ai_system_prompt: str | None = Field(default=None, max_length=4000)
     #: —— DeepSeek Harness 框架（ai_framework=deepseek_harness 时生效）——
-    #: dsh 可执行文件（空串 = 用 PATH 上的 dsh）。
-    ai_dsh_command: str | None = Field(default=None, max_length=256)
-    #: dsh profile（空串 = headless）。
-    ai_dsh_profile: str | None = Field(default=None, max_length=64)
-    #: dsh 工作目录（空串 = LedgerArk 仓库根）。
-    ai_dsh_cwd: str | None = Field(default=None, max_length=512)
+    #: 2026-10-21 起该框架由「子进程 dsh --profile headless --json」改为
+    #: **ACP over WebSocket**：旧的 ai_dsh_command / ai_dsh_profile 随驱动方式一起
+    #: 退役 —— 没有子进程可起，也就没有可执行文件与 profile 可配。
+    #: ACP 端点（``ws://`` / ``wss://``）。空串 = 未配置（框架报「未配置」）。
+    ai_acp_url: str | None = Field(default=None, max_length=256)
+    #: ACP 接入凭据（连接时提交）。**空串 = 清空**（服务层归一成 ``None``）。
+    #: 与 ai_api_key 同一口径：**只掩码下发**，接口里不回明文 —— 见 serializers。
+    ai_acp_token: str | None = Field(default=None, max_length=256)
+    #: ACP 会话的工作目录（Agent 读写文件的根）。空串 = LedgerArk 仓库根。
+    ai_acp_cwd: str | None = Field(default=None, max_length=512)
+    #: —— 连接级模型路由（桥 2026-10-21 起支持 ``?provider=&model=``）——
+    #: 留空 = 用 dsh-host 上 DSH 当前的模型路由；只填一半时另一半沿用对端默认。
+    #: 桥配了 ``allowedModels`` 白名单时，名单外的路由会被拒（HTTP 403）。
+    ai_acp_provider: str | None = Field(default=None, max_length=32)
+    ai_acp_model: str | None = Field(default=None, max_length=64)
     #: 单次任务超时秒数（Agent 任务慢，给宽裕）。
-    ai_dsh_timeout: int | None = Field(default=None, ge=10, le=7200)
+    ai_acp_timeout: int | None = Field(default=None, ge=10, le=7200)
+    #: 审批策略（服务端对 ACP 的「请求确认」怎么答复）。空串 = 用默认。
+    ai_acp_approval: str | None = Field(default=None, max_length=16)
     #: 会话历史列表。不传 = 不改；None = 清空所有会话；[...] = 有会话。
     ai_conversations: list | None = None
 

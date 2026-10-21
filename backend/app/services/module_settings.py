@@ -88,11 +88,20 @@ MODULE_SETTINGS_OWNERS: Mapping[str, tuple[str, ...]] = {
         "ai_base_url",
         "ai_temperature",
         "ai_system_prompt",
-        # DeepSeek Harness 框架的驱动参数（命令 / profile / 工作目录 / 超时）。
-        "ai_dsh_command",
-        "ai_dsh_profile",
-        "ai_dsh_cwd",
-        "ai_dsh_timeout",
+        # DeepSeek Harness 框架的驱动参数。2026-10-21 起驱动方式由
+        # 「子进程 dsh --profile headless --json」改为 **ACP over WebSocket**：
+        # 命令与 profile 这两个「起进程」才有的旋钮随之退役（没有子进程可起，
+        # 也就没有可执行文件与 profile 可配），换成**连端点**需要的
+        # 端点 / 凭据，外加工作目录 / 超时 / 审批策略。
+        # ⇒ 键面不是「顺手多加了几个」，而是**驱动方式变了，配置面跟着变**。
+        "ai_acp_url",
+        "ai_acp_token",
+        # 连接级模型路由（桥 2026-10-21 起支持 ?provider=&model=；留空 = 对端默认）。
+        "ai_acp_provider",
+        "ai_acp_model",
+        "ai_acp_cwd",
+        "ai_acp_timeout",
+        "ai_acp_approval",
         # 会话历史 —— 账本级：每本账的 AI 对话独立，切账本不串。
         "ai_conversations",
     ),

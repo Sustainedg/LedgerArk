@@ -44,6 +44,15 @@ httpx>=0.27
 #  顶层 import 它，2026-10-20「报表中心」化改造删除该文件后一并移除。
 #  2026-10-21 AI 助手模块重新引入，用途是 async + streaming。）
 
+# ---- WebSocket 客户端 ----
+# websockets：AI 助手的 DeepSeek Harness 框架走 ACP（Agent Client Protocol）
+# over WebSocket 接远端 dsh（modules/ai_assistant/services/acp.py 顶层 import）。
+# 它是**异步**实现，与 httpx 那套 async/await 一致；不要换成同步的
+# websocket-client —— 那会把事件循环堵住，SSE 流整段卡死。
+# ⚠️ 下限 13.0 是硬约束：`websockets.asyncio.client.connect`（本模块用的现代
+#    入口）从 13.0 起才有；更早版本只有已废弃的 legacy 实现。
+websockets>=13.0
+
 # ---- 图像处理（电子衣柜：上传照片自动抠图 + 统一尺寸）----
 Pillow>=10.0
 

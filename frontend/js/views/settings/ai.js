@@ -22,6 +22,16 @@ const FIELD_ID = (key) => 'ai-f-' + key;
  *  （`aiBaseUrl`）。两处都要转 —— 少转一次就是「显示空白 / 保存不生效」而不报错。 */
 const toCamel = k => String(k).replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
+/** 框架的「驱动方式」徽标：`kind` 由后端注册表下发。
+ *  加一个新 kind 时在这里补一行 —— 补漏了**不会报错**，只是显示成 HTTP（误导），
+ *  所以宁可显式列全，也别写成一个 if/else 猜。 */
+const KIND_TAGS = {
+  http_chat: 'HTTP',
+  subprocess: '子进程',
+  acp_ws: 'ACP · WebSocket',
+  builtin: '内置',
+};
+
 /** 把后端下发的字段定义渲染成一个输入控件。 */
 function renderField(f, value) {
   const id = FIELD_ID(f.key);
@@ -98,7 +108,7 @@ export async function mountSetAi(body) {
     const sel = f.id === current ? ' selected' : '';
     const un = f.available ? '' : ' un';
     const badge = f.available
-      ? (f.kind === 'subprocess' ? '<span class="ai-fw-tag">子进程</span>' : '<span class="ai-fw-tag">HTTP</span>')
+      ? `<span class="ai-fw-tag">${KIND_TAGS[f.kind] || 'HTTP'}</span>`
       : '<span class="ai-fw-tag warn">不可用</span>';
     const toolsTag = f.tools ? '<span class="ai-fw-tag ok">自带账本工具</span>' : '';
     return `<button type="button" class="ai-fw-card${sel}${un}" data-fw="${escapeHtml(f.id)}">

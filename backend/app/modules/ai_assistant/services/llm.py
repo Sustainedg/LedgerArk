@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Any, AsyncIterator
 
 import httpx
@@ -51,11 +52,18 @@ def get_ai_config(repos: Repositories) -> dict[str, Any]:
         "model": blob.get("ai_model") or g.get("default_model", "gpt-4o-mini"),
         "api_key": blob.get("ai_api_key"),
         "base_url": (blob.get("ai_base_url") or "").strip() or DEFAULT_BASE_URL,
-        # —— DeepSeek Harness 框架 ——
-        "dsh_command": (blob.get("ai_dsh_command") or "").strip() or "dsh",
-        "dsh_profile": (blob.get("ai_dsh_profile") or "").strip() or "headless",
-        "dsh_cwd": (blob.get("ai_dsh_cwd") or "").strip(),
-        "dsh_timeout": blob.get("ai_dsh_timeout") or 600,
+        # —— DeepSeek Harness 框架（ACP over WebSocket）——
+        # 端点优先取账本级配置，其次环境变量（容器化部署可免登录界面直接配）。
+        "acp_url": ((blob.get("ai_acp_url") or "").strip()
+                    or (os.getenv("LEDGER_AI_ACP_URL") or "").strip()),
+        "acp_token": (blob.get("ai_acp_token") or "").strip(),
+        "acp_cwd": (blob.get("ai_acp_cwd") or "").strip(),
+        # 连接级模型路由（桥 2026-10-21 起支持 ?provider=&model=）。
+        # 留空 = 用 dsh-host 上 DSH 当前的模型路由。只填一半时另一半沿用对端默认。
+        "acp_provider": (blob.get("ai_acp_provider") or "").strip(),
+        "acp_model": (blob.get("ai_acp_model") or "").strip(),
+        "acp_timeout": blob.get("ai_acp_timeout") or 600,
+        "acp_approval": (blob.get("ai_acp_approval") or "").strip() or "allow",
         # —— 通用 ——
         "temperature": blob.get("ai_temperature"),
         "system_prompt": (blob.get("ai_system_prompt") or "").strip() or DEFAULT_SYSTEM_PROMPT,
@@ -65,13 +73,17 @@ def get_ai_config(repos: Repositories) -> dict[str, Any]:
 
 
 def is_configured(repos: Repositories) -> bool:
-    """当前所选框架是否**配好了**（能不能真的跑起来）。按框架各判各的。"""
+    """当前所选框架是否**配好了**（能不能真的跑起来）。按框架各判各的。
+
+    🚨 判据要拿**当前生效的配置**去问框架（``cfg``），不能像早先那样空手调
+    ``fw.availability("deepseek_harness")`` —— 那个写法只在「判据恰好是全局的
+    PATH 上有没有某个可执行文件」时才对；ACP 框架的判据是**每本账自己的端点**，
+    空手问必然一直返回「没配置」。
+    """
     from . import frameworks as fw
 
     cfg = get_ai_config(repos)
-    if cfg["framework"] == "deepseek_harness":
-        return fw.availability("deepseek_harness")[0]
-    return bool(cfg.get("api_key"))
+    return fw.is_configured(cfg["framework"], cfg)
 
 
 async def chat_stream(

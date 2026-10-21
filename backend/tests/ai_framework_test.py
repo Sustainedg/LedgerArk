@@ -216,8 +216,8 @@ def test_非字符串键必须显式声明() -> None:
         f"_AI_NON_STRING 里有不属于 ai_assistant 的键："
         f"{sorted(set(L._AI_NON_STRING) - set(M.columns_of('ai_assistant')))}")
     # 已知的非字符串键（新增非字符串键时必须连着改这里 —— 显式决定）
-    assert {"ai_temperature", "ai_dsh_timeout", "ai_conversations"} <= set(L._AI_NON_STRING), (
-        "ai_temperature / ai_dsh_timeout / ai_conversations 必须在 _AI_NON_STRING 里，"
+    assert {"ai_temperature", "ai_acp_timeout", "ai_conversations"} <= set(L._AI_NON_STRING), (
+        "ai_temperature / ai_acp_timeout / ai_conversations 必须在 _AI_NON_STRING 里，"
         "否则会被字符串归一改写类型")
 
 

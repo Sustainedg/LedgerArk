@@ -209,12 +209,16 @@ def settings_out(row) -> dict:
         "notifyBarkCryptoAlgo": row.notify_bark_crypto_algo,
         "notifyBarkCryptoMode": row.notify_bark_crypto_mode,
         # —— AI 助手（modules/ai_assistant，账本级配置）——
-        # 只有**需要特殊处理**的两个键在这里手写；其余全部由
+        # 只有**需要特殊处理**的键在这里手写；其余全部由
         # _emit_ai_keys() 按归属登记表**通用下发**（见那边的说明）。
         # · API Key 掩码下发：只回填是否已配置 + 前后各几位，不回填完整 key，
         #   避免在浏览器 DevTools / 网络面板里暴露凭据。
         "aiApiKey": _mask_secret(row.ai_api_key),
         "aiApiKeyConfigured": bool(row.ai_api_key),
+        # · ACP 接入凭据（ai_acp_token）按**同一口径**掩码下发：它是连 ACP
+        #   服务端的凭据，明文出现在浏览器网络面板里就等于把连接权限交出去。
+        #   （正因如此它也在 _AI_SPECIAL 里被排除出通用下发，否则会明文回填。）
+        "aiAcpToken": _mask_secret(row.ai_acp_token),
     }
     _emit_ai_keys(out, row)
     return out
@@ -223,7 +227,9 @@ def settings_out(row) -> dict:
 #: AI 设置里**不下发**给前端的键（会话历史体积大，页面用不到）。
 _AI_NOT_SENT: frozenset[str] = frozenset({"ai_conversations"})
 #: AI 设置里**需要特殊处理**、不走通用下发的键（掩码 / 派生标志）。
-_AI_SPECIAL: frozenset[str] = frozenset({"ai_api_key"})
+#: ⚠️ 新增凭据键时必须同时在这里登记、并在 settings_out 手工掩码下发 ——
+#: 通用下发是原样 ``getattr``，漏登记的后果是凭据**明文**进接口，且不报错。
+_AI_SPECIAL: frozenset[str] = frozenset({"ai_api_key", "ai_acp_token"})
 
 
 def _emit_ai_keys(out: dict, row) -> None:

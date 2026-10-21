@@ -104,21 +104,29 @@ def main() -> int:
     #   （每本账有自己的菜单分组与顺序），核心列减 3；模块键加 3。
     # 这个数**变小是预期的**（是清理，不是丢功能）：若它再涨回去，先问
     # 「是不是又把某个模块/账本级的配置塞进用户级单行表了」。
+    # —— 模块键侧另有一笔账（35 → 36 → 38）：AI 助手的 DeepSeek Harness 由
+    #    「子进程 dsh」改为 **ACP over WebSocket** —— 配置面从 4 键
+    #    （command / profile / cwd / timeout）换成 5 键
+    #    （url / token / cwd / timeout / approval）：驱动方式变了，可配的东西
+    #    跟着变。这是一次**等量替换 + 1**，不是「顺手给模块塞了新功能」。
+    #    36 → 38（2026-10-21，桥插件升级）：ACP 桥新增**连接级模型路由**
+    #    ``?provider=&model=``，于是多出 provider / model 两键 —— 同样是「对端
+    #    能力变了，配置面跟着变」，不是模块自己长功能。
     check("核心列 = 16（用户级 settings 只剩「这个人的界面」）",
           len(M.CORE_SETTINGS_COLUMNS) == 16, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
-    check("模块键 = 35（3 + 3 + 2 + 12 + 3 + 12）", len(M.MODULE_SETTINGS_COLUMNS) == 35,
+    check("模块键 = 38（3 + 3 + 2 + 12 + 3 + 15）", len(M.MODULE_SETTINGS_COLUMNS) == 38,
           f"实测 {len(M.MODULE_SETTINGS_COLUMNS)}："
           + ", ".join(f"{m}={len(k)}" for m, k in M.MODULE_SETTINGS_OWNERS.items()))
     check("逐模块键数冻结",
           {m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}
-          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3, "ai_assistant": 12},
+          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3, "ai_assistant": 15},
           str({m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}))
     check("占了模块设置的模块 = 6 个", M.MODULE_SETTINGS_MODULES
           == ("investment", "wardrobe", "reports", "todo", "nav", "ai_assistant"),
           str(M.MODULE_SETTINGS_MODULES))
 
     section("4. 账本级语义：外观按账本取模块键")
-    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ AI 助手 7 键（新增）
+    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ AI 助手 15 键（含 ACP 7 键）
     MOVED_KEYS = frozenset({
         "return_method", "investment_group_ids", "investment_include_ungrouped",
         "wardrobe_photo_size", "wardrobe_photo_matting", "wardrobe_outfit_order",
@@ -128,11 +136,16 @@ def main() -> int:
         "notify_bark_level", "notify_bark_crypto", "notify_bark_crypto_key",
         "notify_bark_crypto_algo", "notify_bark_crypto_mode"})
     NAV_KEYS = frozenset({"nav_order", "nav_hidden", "nav_groups"})
+    #: AI 助手 15 键：LLM 7 键 + 会话 1 键 + ACP 驱动 7 键
+    #: （2026-10-21 起驱动方式是 ACP over WebSocket，旧的 dsh 4 键已退役；
+    #:  同日桥插件升级后又多了 connection 级路由 2 键）
     AI_KEYS = frozenset({
         "ai_framework", "ai_provider", "ai_model", "ai_api_key", "ai_base_url",
-        "ai_dsh_command", "ai_dsh_profile", "ai_dsh_cwd", "ai_dsh_timeout",
+        "ai_acp_url", "ai_acp_token", "ai_acp_provider", "ai_acp_model",
+        "ai_acp_cwd", "ai_acp_timeout",
+        "ai_acp_approval",
         "ai_temperature", "ai_system_prompt", "ai_conversations"})
-    check("登记表 = 迁移 20 + nav 3 + AI 12（共 35，键名 = 原列名）",
+    check("登记表 = 迁移 20 + nav 3 + AI 15（共 38，键名 = 原列名）",
           M.MODULE_SETTINGS_COLUMNS == (MOVED_KEYS | NAV_KEYS | AI_KEYS),
           "键名必须与原列名逐字一致 —— 读取点靠这个「一字不改」")
     # 迁移文件里那 20 个键必须与登记表一致（防两处各写一份）

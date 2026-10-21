@@ -12,7 +12,7 @@
              └─ services/orchestrator.py             ← 会话生命周期（各框架共用）
                   └─ runner(repos, message, cfg, conv_id) → 事件流
                        ├─ openai_runner   HTTP /chat/completions + Function Calling
-                       ├─ dsh            子进程 dsh --profile headless --json
+                       ├─ acp            ACP over WebSocket（远端 dsh --profile acp）
                        └─ echo           内置自检（零外部依赖）
 ```
 
@@ -23,7 +23,7 @@
 | `services/frameworks.py` | **注册表**：每个框架声明驱动方式、配置字段、可用性判据。路由的唯一入口 |
 | `services/orchestrator.py` | 会话编排：建/取会话、记用户消息、**异常转 error 事件**、落库、发 `done` |
 | `services/openai_runner.py` | OpenAI 兼容框架的事件生成器 + 连接测试 |
-| `services/dsh.py` | DeepSeek Harness 框架（子进程驱动，NDJSON → 本模块事件） |
+| `services/acp.py` | DeepSeek Harness 框架（**ACP over WebSocket**：initialize → session/new（或 resume）→ session/prompt，session/update → 本模块事件；凭据走 `Authorization: Bearer` 头，模型路由按 `provider/model` 逐轮钉住） |
 | `services/echo_runner.py` | 自检框架（不调外部服务，用于验证链路与界面） |
 | `services/llm.py` | OpenAI 兼容框架的 HTTP/SSE 客户端 + 配置读取 |
 | `services/executor.py` | LedgerArk 工具派发（查账 / 记账 / 改设置 / 报表） |
@@ -106,11 +106,34 @@ cd backend && python3 tests/ai_framework_test.py    # 漏哪一步它会直接�
   没有子 agent、没有 agent 间委派、没有编排器调度多个 agent。
 * **DSH 框架下 AI 没有 LedgerArk 的账本工具** —— 它自带工具集。账本上下文会注入
   任务开头供参考；要让 DSH 真正调账本工具，得把 `domain/tools.py` 做成 MCP server
-  供 dsh 挂载（**未实现**）。
-* **DSH 是带文件 / 终端工具的编码 Agent**，其「工作目录」指向哪里它就可能读写哪里。
+  供 dsh 挂载（**未实现**；ACP 侧已经预留 `mcpServers` 参数，只是本模块传空数组）。
+* **DSH 框架是带文件 / 终端工具的编码 Agent**，其「工作目录」指向哪里它就可能读写哪里。
   设置页字段提示里写明了这一点。
+* **DSH 框架需要对方跑着 ACP 桥**：DSH 侧的 `@local/acp-bridge` 插件把
+  `dsh --profile acp` 的 stdio 桥成 `ws://<dsh-host>:<port>/acp`，
+  每一连接拉起一个独立子进程、连接关闭即终止。端点 / 令牌填在设置 → AI 助手。
+  两条**照抄示例会踩**的协议事实记在 `services/acp.py` 的模块注释里
+  （protocolVersion 必须是整数 1；agent 反向发来的 `session/request_permission`
+  不回答就会整轮挂死）。
+* **桥插件 2026-10-21 升级后，客户端契约多了三件事**（本模块已同步，均实测过）：
+
+  | 新能力 | 本模块怎么用 | 不这么做的后果 |
+  | --- | --- | --- |
+  | 凭证可走 `Authorization: Bearer` 头（头优先于 `?token=`） | 令牌**只进请求头**，绝不拼进 URL | 凭据留在代理 / 访问日志里 |
+  | `?provider=&model=` 钉住**该连接**的模型路由 | 每轮连接都带上；留空即用对端默认 | 路由**不随会话持久化** —— 只在第一轮带 ⇒ 第二轮起**静默**跑在默认模型上 |
+  | 拒绝升级时按原因分状态码（401 / 403 / 503） | `_handshake_error` 按码分诊，并带上对端响应体说明 | 403（模型不在 `allowedModels` 白名单）会被误报成「token 不对」 |
+
+  另外 `session/set_config_option`（`configId: "model"`，`value` 是
+  `'["provider","model"]'` 这样的 **JSON 字符串**）是**会话级**开关：本模块用它
+  在恢复出的会话上校对生效模型（`sync_model_route`），对端忽略 URL 参数时也能纠偏。
+  既有的老桥（只认 `?token=`、忽略路由参数）仍能用 —— 令牌可以自己粘进端点字段。
+* **「工作目录」是 dsh-host 那一端的目录**，不是 LedgerArk 本机的 —— 所以本模块
+  只校验「绝对路径」，**不**在本地查目录存不存在（跨主机部署时本地根本没有那个
+  目录；实测对端自己也不校验存在性）。同机部署才会退化成「LedgerArk 里那个目录」。
+* **连接测试建的会话用完即关**（`session/close`），不在 dsh-host 上留孤儿；
+  真正对话用的会话**不关** —— 下一轮要靠 `session/resume` 接回去。
 * 框架的**凭据存在账本级** `ledger_settings.module_settings`（每本账一份），
-  API Key 对前端**掩码下发**（`serializers._emit_ai_keys` + `_mask_secret`）。
+  API Key / ACP 令牌对前端**掩码下发**（`serializers._emit_ai_keys` + `_mask_secret`）。
 
 ## 加一个框架要动什么（一览）
 
@@ -123,5 +146,7 @@ cd backend && python3 tests/ai_framework_test.py    # 漏哪一步它会直接�
 | 序列化下发 | ❌ 零改动（按登记表通用） |
 | 仅当需要新配置键 | ⚠️ 上表第 3 步那几处机械登记（护栏会盯着） |
 
-护栏：`tests/ai_framework_test.py`（13 项）；驱动契约完整性、字段三处对齐、
-例外表不许漂移。**漏登记会在测试里指名道姓报出来，而不是等用户「填了却不生效」。**
+护栏：`tests/ai_framework_test.py`（13 项）—— 驱动契约完整性、字段三处对齐、
+例外表不许漂移；`tests/ai_acp_runner_test.py`（离网单测，回放真实 ACP 帧）——
+协议映射、权限应答、会话续接、路由纠偏与令牌不外泄。
+**漏登记会在测试里指名道姓报出来，而不是等用户「填了却不生效」。**
