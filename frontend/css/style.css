@@ -4301,3 +4301,188 @@ html.boot-auth #boot{
 .ai-fw-tag.warn{border-color:var(--exp,#e5484d);color:var(--exp,#e5484d)}
 .ai-fw-sum{font-size:12.5px;line-height:1.6;color:var(--text-2)}
 .ai-fw-warn{margin-top:6px;font-size:12px;color:var(--exp,#e5484d)}
+/* ============================================================
+ * AI 助手：全屏独立聊天页（视图 ai_chat）
+ * ------------------------------------------------------------
+ * 作用域用 .ai-chat-full（页面根，渲染进 #view），**不碰 #view** ——
+ * #view 是所有视图共用的容器，改它会波及其它页面。
+ *
+ * 本段只覆盖全屏页的**布局**；消息气泡 / 输入框等仍复用上面的
+ * .ai-msg* / .ai-input-area 段，这里不改它们。
+ *
+ * 布局口径（呼应验收里的「桌面端不出现双层滚动条」）：
+ *   · 页面根固定定位（position:fixed），撑满「顶栏以下、侧栏右侧」的一块矩形；
+ *   · 全页只有两处允许滚动：会话列表 .ai-chat-conv-list 与消息区 .ai-messages；
+ *     页面根自己 overflow:hidden，只裁不滚 ⇒ 不可能与文档滚动条形成双层。
+ *
+ * ⚠️ 为什么必须是 position:fixed，而不是「留在文档流里自己滚」：
+ *    页面在 #view 内（registry 走 view.innerHTML 挂载，见 registry.js），
+ *    而 #view 是全部视图共用的容器。若让它留在流里，就会连带 .view 的底内边距
+ *    （padding-bottom:64px）一起被算进高度：视口被撑出滚动条后，滚动内容与
+ *    固定输入区之间会**空出一段几 px~几十 px 的空白**（输入区贴着视口底、内容却
+ *    只滚到内边距上方）。而定位于视口后，父容器的 padding 根本不参与，
+ *    整段 CSS 也就不必去改 #view / .view 的任何既有规则。
+ *
+ * ⚠️ top 与 left 只能写实测数值，不能用变量替代 —— 本文件没有对应变量：
+ *    · left:220px 是 #app 桌面端网格第一列的宽（grid-template-columns:220px 1fr，
+ *      见 App Layout）。≤680px 侧栏变抽屉、#app 退化成单列，故媒体查询里改回 0。
+ *    · top:79px 是 .topbar 的实际高度（实时量得：>680px 为 79px，≤680px 因 padding
+ *      收紧为 63px），窄屏同样在媒体查询里改成 63px。顶栏是 .main 里 position:sticky
+ *      的一行，高度取决于内部控件；同文件 .notif-panel 的 top:56px 也是同一做法。
+ * ============================================================ */
+.ai-chat-full{
+  position:fixed;top:79px;left:220px;right:0;bottom:0;
+  display:flex;overflow:hidden;z-index:2;
+  background:var(--bg);
+}
+
+/* 左栏：会话列表。固定 280px；自己**不滚**，滚动交给内部的 .ai-chat-conv-list */
+.ai-chat-side{
+  flex:0 0 280px;width:280px;
+  display:flex;flex-direction:column;min-height:0;overflow:hidden;
+  background:var(--panel);border-right:1px solid var(--border);
+}
+.ai-chat-side-head{
+  display:flex;align-items:center;gap:8px;flex:0 0 auto;
+  padding:14px 14px 10px;border-bottom:1px solid var(--border);
+}
+.ai-chat-side-head .ai-chat-new{flex:1 1 auto;justify-content:center}
+/* 收起抽屉的按钮只在窄屏出现（与下面的 .ai-chat-menu 对称：
+   那个桌面隐藏、窄屏显示；这个反过来）。 */
+.ai-chat-side-close{display:none}
+
+/* 会话列表：左栏里**唯一**的滚动容器 */
+.ai-chat-conv-list{
+  flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:8px;display:flex;flex-direction:column;gap:4px;
+}
+.ai-chat-conv{
+  position:relative;display:flex;flex-direction:column;gap:3px;
+  padding:9px 34px 9px 12px;border-radius:var(--radius-sm);cursor:pointer;
+  border:1px solid transparent;transition:var(--t1);
+}
+.ai-chat-conv:hover{background:var(--bg-2)}
+.ai-chat-conv.is-active{border-color:var(--accent);background:var(--accent-soft)}
+.ai-chat-conv-title{
+  font-size:13px;font-weight:600;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.ai-chat-conv-meta{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 每条会话右侧的删除键：默认淡出（列表干净），悬停/聚焦/当前项时显形 */
+.ai-chat-conv-del{
+  position:absolute;top:50%;right:8px;transform:translateY(-50%);
+  width:24px;height:24px;border:0;border-radius:var(--radius-xs);
+  background:transparent;color:var(--muted);cursor:pointer;
+  display:grid;place-items:center;opacity:0;transition:var(--t1);
+}
+.ai-chat-conv-del:hover{background:var(--exp-soft);color:var(--exp)}
+.ai-chat-conv:hover .ai-chat-conv-del,
+.ai-chat-conv:focus-within .ai-chat-conv-del,
+.ai-chat-conv.is-active .ai-chat-conv-del{opacity:1}
+/* 触屏没有 hover：窄屏常显，否则删除键永远点不到（手机上 :focus-within
+   也要先点到别处才可能触发，不能指望）。 */
+@media (hover:none){
+  .ai-chat-conv-del{opacity:1}
+}
+/* 键盘可达性：删除键是绝对定位的小热区，聚焦时给个内收的环好辨认
+   （.ai-icon-btn 这类图标键由文件顶部的 :focus-visible 统一兜底，不必重复） */
+.ai-chat-conv-del:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+.ai-chat-side-foot{
+  flex:0 0 auto;padding:10px 14px calc(14px + env(safe-area-inset-bottom,0px));
+  border-top:1px solid var(--border);
+}
+.ai-chat-clear{width:100%;justify-content:center}
+
+/* 抽屉遮罩：默认不存在，根节点 .side-open 时才由媒体查询显出来 */
+.ai-chat-backdrop{display:none}
+
+/* 右栏：消息主区 */
+.ai-chat-main{
+  flex:1 1 auto;min-width:0;min-height:0;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.ai-chat-main-head{
+  display:flex;align-items:center;gap:10px;flex:0 0 auto;min-height:56px;
+  padding:0 18px;
+  background:var(--glass-bg);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border-bottom:1px solid var(--border);
+}
+.ai-chat-title{
+  flex:1 1 auto;min-width:0;text-align:left;
+  font-weight:600;font-size:15px;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.ai-chat-head-actions{display:flex;align-items:center;gap:4px;margin-left:auto;flex:0 0 auto}
+/* 头部这几个图标键按**断点分工**，保证每一屏上只有一个「回到弹窗模式」的入口 ——
+   两个按钮调的是同一个 backToPanel()，同屏放两个等于一件事两个入口（w2 已确认）：
+     · 桌面：.ai-chat-mini（收起为悬浮弹窗）显；.ai-chat-back（移动端返回键语义）藏。
+     · 窄屏：反过来（见下面的媒体查询）。
+   桌面这里藏的是两个「窄屏才成立」的键：.ai-chat-menu（开抽屉）与 .ai-chat-back。
+   .ai-chat-mini 沿用 .ai-icon-btn 默认的 display:flex，不必显式声明。 */
+.ai-chat-menu,
+.ai-chat-back{display:none}
+
+/*
+ * 全屏页里的消息区与输入区：复用弹窗同名类，只补「在 .ai-chat-full 里」才用的
+ * 尺寸/内边距。放在最外层是为了比文件里已有的
+ *   @media (max-width:680px){ .ai-panel{...} }
+ * 之后生效 —— 该媒体查询只改 .ai-panel 自身、不含后代，理论上不冲突，
+ * 但不能假设 DOM 里一定**不存在** .ai-chat-full .ai-panel，所以全屏页自己带的这两条
+ * 一律放在最后。
+ * 输入区必须 flex:0 0 auto：它是 .ai-chat-main 的 flex 子项，默认 flex-shrink:1
+ * 在消息很长时会被压扁。
+ */
+.ai-chat-full .ai-messages{padding:18px 18px 22px}
+.ai-chat-full .ai-input-area{flex:0 0 auto;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+
+/* ============================================================
+ * 全屏聊天页：≤680px（会话列表转抽屉）
+ * ------------------------------------------------------------
+ * 与文件里既有的侧栏抽屉同口径（见「移动端侧栏抽屉」一节）：
+ * 平移到屏外 + transform 过渡、遮罩盖住内容、点遮罩合上。
+ * ============================================================ */
+@media (max-width:680px){
+  /* 页面根改从视口左上角起算；顶栏窄屏只有 63px 高（见上一段的实测说明） */
+  .ai-chat-full{top:63px;left:0}
+
+  /* 抽屉本体：脱离右栏浮动在左，默认屏外 */
+  .ai-chat-side{
+    position:absolute;top:0;left:0;bottom:0;
+    width:280px;max-width:86vw;
+    transform:translateX(-100%);
+    transition:transform .25s ease,box-shadow .25s ease;
+    box-shadow:0 0 0 transparent;
+    z-index:3;
+  }
+  .ai-chat-full.side-open .ai-chat-side{
+    transform:translateX(0);
+    box-shadow:8px 0 32px -12px rgba(0,0,0,.35);
+  }
+
+  /* 遮罩：z-index 要低于抽屉（3）、高于右栏，否则点不到「点一下合上」 */
+  .ai-chat-full.side-open .ai-chat-backdrop{
+    display:block;position:absolute;inset:0;
+    background:rgba(0,0,0,.42);
+    z-index:2;
+    animation:aiChatFade .2s ease;
+  }
+  @keyframes aiChatFade{from{opacity:0}to{opacity:1}}
+
+  /* 窄屏：开抽屉键、关抽屉键、返回键显出来；桌面专用的「收起为弹窗」键收起来。
+     与桌面段严格互补：任一屏上都只有一个「回到弹窗模式」按钮。 */
+  .ai-chat-menu{display:grid}
+  .ai-chat-side-close{display:grid}
+  .ai-chat-back{display:grid}
+  .ai-chat-mini{display:none}
+  .ai-chat-main-head{padding:0 12px;gap:6px;min-height:52px}
+  .ai-chat-title{font-size:14px}
+  .ai-chat-full .ai-messages{padding:14px 14px 18px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .ai-chat-side{transition:none}
+  .ai-chat-full.side-open .ai-chat-backdrop{animation:none}
+}
+

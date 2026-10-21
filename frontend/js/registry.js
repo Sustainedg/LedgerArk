@@ -110,6 +110,8 @@ const loadLiabilities = lazy('./views/liabilities.js');
 const loadFinancialStatements = lazy('./views/financial-statements.js');
 const loadTrash = lazy('./views/trash.js');
 const loadApiTest = lazy('./views/api-test.js');
+/* AI 全屏聊天页：懒加载器同时承担两件事 —— 进 #/ai_chat 时渲染，离开时解绑（见 render）。 */
+const loadAiChat = lazy('./views/ai-chat.js');
 const loadMcp = lazy('./views/mcp.js');
 
 /**
@@ -663,6 +665,19 @@ export const VIEW_RENDERERS = {
     load: async () => setTRASH(await API.trash({})),
     render: async (v) => (await loadTrash()).renderTrash(v),
   },
+  /* AI 助手「全屏聊天页」（hidden 视图，声明见 catalog.js 的 ai_chat）：
+     这一页**不在这里取数** —— 会话列表与消息历史全部由 core/ai-assistant.js 抽出的
+     共享聊天控制器负责（它是会话的唯一来源，全屏页只是它的第二个挂载点）。
+     所以没有 `load`；取数发生在视图内部 attach 之后（见 views/ai-chat.js 抬头）。 */
+  ai_chat: {
+    /* 关停闸第三道：**路由进不来**。ai_assistant 关停时后端不注册 /api/ai-assistant
+       （404 而非 500），用户从收藏夹 / 聊天记录里点开 #/ai_chat 就会看到
+       「加载失败：404」—— 那是把「按设计关停」渲染成了「服务出故障」。
+       fallback 回总览，与 investment / wardrobe / financial_statements 同款。 */
+    guard: () => moduleEnabled('ai_assistant'),
+    fallback: 'dashboard',
+    render: async (v) => (await loadAiChat()).renderAiChat(v),
+  },
   installments: {
     guard: () => moduleEnabled('installment'),
     fallback: 'dashboard',
@@ -809,6 +824,10 @@ export const VIEW_RENDERERS = {
 
 /** 按当前视图向后端取数，再交给对应渲染函数。 */
 
+/* 上一次渲染过的视图 id。这里**只有一个用途**：从 AI 全屏聊天页离开时，
+   解绑它对共享聊天控制器的挂载点（见 render 里的说明）。 */
+let lastRenderedView = '';
+
 export async function render() {
   renderShell();
   const view = $('#view');
@@ -821,6 +840,17 @@ export async function render() {
       renderShell();
       v = VIEW_RENDERERS[v.fallback];
     }
+    /* 离开 AI 全屏聊天页 → 解绑它对共享聊天控制器的挂载。
+       为什么必须显式做：控制器是**模块级单例**，弹窗与全屏页是它的两个挂载点；
+       上一行的 innerHTML 已经把全屏页那棵 DOM 清掉了，若不解绑，控制器之后每次
+       状态变化仍会回调到那棵离线的树上（视图自己也用 isConnected 兜过底，
+       这里是主动的一手，保证「离开就干净」而不是「下次状态变化才干净」）。
+       ⚠️ 位置在 guard 之后：模块被关停时当前视图会被改成 fallback（dashboard），
+       这一句照样成立，不会把「关停回退」变成「留在页面上」。 */
+    if (lastRenderedView === 'ai_chat' && currentView !== 'ai_chat') {
+      try { (await loadAiChat()).teardownAiChat(); } catch { /* 拆卸失败不该挡导航 */ }
+    }
+    lastRenderedView = currentView;
     if (!v) {
       view.innerHTML = '<div class="empty">未实现</div>';
       return;

@@ -21,7 +21,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `services/frameworks.py` | **注册表**：每个框架声明驱动方式、配置字段、可用性判据。路由的唯一入口 |
-| `services/orchestrator.py` | 会话编排：建/取会话、记用户消息、**异常转 error 事件**、落库、发 `done` |
+| `services/orchestrator.py` | 会话编排：建/取会话、记用户消息、**异常转 error 事件**、落库（**边流边写 + `finally` 收尾**，见下节）、发 `done` |
 | `services/openai_runner.py` | OpenAI 兼容框架的事件生成器 + 连接测试 |
 | `services/acp.py` | DeepSeek Harness 框架（**ACP over WebSocket**：initialize → session/new（或 resume）→ session/prompt，session/update → 本模块事件；凭据走 `Authorization: Bearer` 头，模型路由按 `provider/model` 逐轮钉住） |
 | `services/echo_runner.py` | 自检框架（不调外部服务，用于验证链路与界面） |
@@ -41,6 +41,51 @@
 | `content_delta` | 正文增量 |
 | `tool_start` / `tool_result` | 工具调用开始 / 结果 |
 | `error` / `done` | 出错 / 结束（`done` 由编排层发） |
+
+## 落库时机（2026-10-21 修「刷新时正在进行的对话就没了」）
+
+整条 SSE 是**一次请求**，所有写都挂在请求级会话上，正常由 `SessionCommitMiddleware`
+在响应体发完之前统一提交。问题出在客户端**中途刷新**：
+
+* 浏览器丢掉这条 fetch ⇒ Starlette 取消流任务、生成器被丢弃；
+* 中间件永远等不到「正常收尾」那一刻 ⇒ 这一轮的写**全部回滚**；
+* 表现就是「回复明明在屏幕上滚过，刷新后库里一个字都没有」，而且不报任何错。
+
+所以落库不再全押在请求末尾（`orchestrator.orchestrate`）：
+
+| 时机 | 做了什么 | 为什么 |
+| --- | --- | --- |
+| 用户消息写入后 | **立刻提交** | 用户自己刚打出去的那句最不该丢；它是「我说过」的唯一凭据 |
+| 流式正文（`content_delta`） | 按 `_STREAM_FLUSH_INTERVAL`（0.25s）节流，**原地更新同一条** assistant 消息 + 提交 | 增量事件是高频的（一条长回答几百帧），每帧提交会把 SQLite 的写放大成灾；而丢数据的窗口只要小于「人眼能察觉的一次刷新」就够了。**不是每帧一条** —— 那会把会话刷成碎片 |
+| 收尾（`finally`） | 补齐正文再交一笔 | 正常跑完 / 异常 / **生成器被丢弃**（`GeneratorExit`）都会走到 `finally`，循环之后的代码则不会。这一节刻意写成**无 `await` 的同步段**：取消投递不进来，这笔提交一定做得完 |
+| `persist_mode="runner"` | 按「本轮新增消息里已存的 assistant 正文」算**差额**补写，并**无条件提交** | 框架侧同样是「跑完才写」，流被切断时连写都没跑到；而**正常路径**判据命中 ⇒ 什么都不做（不重复落库） |
+
+提交失败**不静默**：`_checkpoint()` 返回 `False` 时编排层发一条 `error` 事件
+（否则用户看到的是「屏幕一切正常、刷新后什么都没了」）。
+
+前端的另一半（同一个需求的前端侧）：刷新后要把用户**送回**那个会话 ——
+当前会话 id 按账本记在 `localStorage`（`ai_active_conv:<ledgerId>`，切账本不串），
+启动时恢复并自动打开弹窗；**恢复失败不静默**（面板里常驻错误条 + 一次性 toast，
+且锁住「自动载入最近一个会话」，否则错误提示会被它抹掉、用户看到的是**另一个**
+会话却以为是历史丢了）。这两件事都收在 `frontend/js/core/ai-assistant.js`。
+
+## 全屏聊天页（前端，`#/ai_chat`）
+
+弹窗只有 400×600，塞不下「历史会话列表」。所以另有一个**全屏独立页**
+`frontend/js/views/ai-chat.js`（`VIEWS` 里 `hidden: true` ⇒ 不进侧栏，
+入口是弹窗头部的 `#ai-fullscreen` 放大按钮）：
+
+* 左栏历史会话列表（切换 / 删除 / 清空）+ 右栏消息与输入；
+* **不复制一份聊天实现** —— 它只挂到 `core/ai-assistant.js` 抽出的**模块级单例
+  控制器**上（`getChatController().attach({messagesEl, inputEl, sendBtnEl, ...})`），
+  弹窗与全屏页是两个挂载点、同一份状态。两份实现必然漂移（弹窗显示得出、全屏页
+  显示不出，或反过来）；
+* id 与弹窗**另起**（`#ai-chat-messages` vs `#ai-messages`）：两者会同时存在于
+  DOM 里，沿用同一套 id 就是重复 id（非法 HTML），且 `$('#ai-input')` 会抓到弹窗
+  那一个 ⇒ 「在全屏页打字，字进了弹窗」。class 沿用弹窗的，样式直接复用；
+* 模块关停时 `VIEW_RENDERERS.ai_chat` 的 `guard` 退回总览（后端不注册路由时是
+  **404 而非 500**，硬渲染会变成「加载失败：404」—— 把「按设计关停」渲染成
+  「服务出故障」）。
 
 ## 怎么新增一个 Agent 框架
 

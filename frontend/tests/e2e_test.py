@@ -272,6 +272,10 @@ def make_config(tmp: pathlib.Path, port: int, modules_off: tuple = ()) -> pathli
             out.append(f"  port: {port}")
         elif line.startswith("  investment: true") and "investment" in modules_off:
             out.append("  investment: false")
+        # AI 助手（§9 的关停态）：同一套「启动期开关」语义 —— 关掉之后没有悬浮球、
+        # 没有 #/ai_chat，后端那组路由也不注册（404）。
+        elif line.startswith("  ai_assistant: true") and "ai_assistant" in modules_off:
+            out.append("  ai_assistant: false")
         else:
             out.append(line)
     cfg = tmp / "config.yaml"
@@ -3045,6 +3049,455 @@ async def run(args) -> None:
             http_json("DELETE", f"{base}/api/assets/items/{_aitem['id']}", token=token)
             http_json("DELETE", f"{base}/api/assets/categories/{_acat['id']}", token=token)
 
+            # ------------------------------------------------------------------
+            # 8. AI 助手弹窗 · 刷新恢复（2026-10-21）
+            #
+            # 用户原话是「刷新时正在进行的对话历史就没了」。这条用例钉子：
+            #   ① 刷新前**已经收到回复**的那一轮，整页刷新后消息与回复都还在，
+            #      而且仍是同一个会话 id；
+            #   ② 刷新后面板**自动打开**并自动画历史（不用用户再点一次悬浮球）；
+            #   ③ 流式**进行中**刷新：这一轮的用户消息必须已经落库（不然用户看到
+            #      自己说过的话消失），刷新后能恢复回来。
+            #
+            # ⚠️ 刷新一律用 hard_reload()（Page.reload），**不能**用 visit()：
+            #    目标 hash 与当前相同时 Chromium 做的是**同文档导航**，页面不重载、
+            #    内存里的 messages 不会重建 —— 拿它验「刷新后还在」是自证，必然假绿。
+            #
+            # ⚠️ 跑之前把框架切成 **echo**（零配置自检回声）：默认框架是 openai，
+            #    本机没有 API Key 时 /chat 只会回一条「尚未配置 API Key」的 error，
+            #    「回复还在」这类断言就无从谈起。echo 不碰任何外部服务。
+            # ------------------------------------------------------------------
+            section("8. AI 助手弹窗 · 刷新恢复")
+
+            _, set_now = http_json("GET", base + "/api/settings", token=token)
+            _fw_old = (set_now or {}).get("aiFramework")
+            st_fw, _r_fw = http_json("PATCH", base + "/api/settings",
+                                     {"aiFramework": "echo"}, token=token)
+            check("AI 框架能切到自检回声（echo）—— 后续断言不依赖任何外部模型",
+                  st_fw == 200, f"HTTP {st_fw} {str(_r_fw)[:160]}")
+            # ⚠️ 这不是「上下文取不到」：新账本从来没人选过框架，GET /api/settings 里
+            #    aiFramework 就是 None（用全局默认 openai）—— 那是**正常态**，不是失败。
+            #    早先把它写成 _fw_old is not None 是拿「字典里有没有这个键」当尺子，
+            #    实际报的是「新库没配过框架」，读起来像环境坏了，其实是测试写错了。
+            check("读到了当前账本设置（aiFramework 可以是 None = 用全局默认框架）",
+                  isinstance(set_now, dict), str(set_now)[:160])
+
+            await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+            dash = await _wait_render(cdp, "总览")
+            check("回到总览页准备测弹窗（悬浮球在）", "总览" in dash.get("title", ""),
+                  str(dash.get("title")))
+
+            fab_snap = await ai_snapshot(cdp)
+            check("AI 悬浮球已渲染（模块开启态）", fab_snap.get("fab") is True, str(fab_snap))
+
+            await ai_click_fab(cdp)
+            opened = await wait_ai_panel(cdp, need_msgs=False)
+            check("点击悬浮球弹出聊天面板", opened.get("panelVisible") is True, str(opened))
+
+            MSG_PERSIST = "冒烟-刷新持久化-午餐35元"
+            EC_PERSIST = "自检回声：" + MSG_PERSIST
+            check("能发出第一条消息（输入框与发送按钮都在）",
+                  (await ai_send(cdp, MSG_PERSIST)) == "sent", "输入框 / 发送按钮缺失")
+            check("echo 框架把这条消息回显出来（说明流式链路是通的）",
+                  await wait_ai_reply(cdp, EC_PERSIST),
+                  str((await ai_snapshot(cdp)).get("aiMsgs")))
+
+            _, list_before = ai_conversations(base, token)
+            convs_before = (list_before or {}).get("conversations") or []
+            conv_id = (convs_before[0] if convs_before else {}).get("id", "")
+            check("会话在后端落了库（界面之外的真值）", bool(conv_id), str(list_before))
+
+            # ---- 真·整页刷新（不点悬浮球，看它自己恢复不恢复） ----
+            await hard_reload(cdp, "总览")
+            restored = await wait_ai_panel(cdp, timeout=30)
+            check("⭐ 整页刷新后面板**自动打开**（不用用户再点一次悬浮球）",
+                  restored.get("panelVisible") is True, str(restored))
+            check("⭐ 刷新后那条用户消息还在",
+                  any(MSG_PERSIST in m for m in (restored.get("userMsgs") or [])),
+                  str(restored.get("userMsgs")))
+            check("⭐ 刷新后那条助手回复也还在（正文逐字一致，不是半截流）",
+                  any(EC_PERSIST in m for m in (restored.get("aiMsgs") or [])),
+                  str(restored.get("aiMsgs")))
+            _, list_after = ai_conversations(base, token)
+            convs_after = (list_after or {}).get("conversations") or []
+            check("⭐ 刷新后仍是**同一个**会话（不是悄悄新开一条）",
+                  len(convs_after) == 1 and convs_after[0].get("id") == conv_id,
+                  f"before={conv_id} after={[c.get('id') for c in convs_after]}")
+            _, detail = ai_conv_detail(base, token, conv_id)
+            check("刷新后后端里这一轮的用户消息 + 回复都在（恰好两条）",
+                  isinstance(detail, dict) and len(detail.get("messages") or []) == 2,
+                  str(detail)[:240])
+
+            # ---- 流式进行中刷新（按**承诺分档**打点，别写成永远红/永远绿） ----
+            #
+            # ① 硬承诺：**用户消息一定不丢** —— orchestrator 写入后立刻 commit，
+            #    与后续流是否被中断无关。这条无条件断言。
+            # ② 尽力承诺：**已流到屏幕上的正文**保留到最近一次节流提交
+            #    （_STREAM_FLUSH_INTERVAL = 0.25s）。换言之，刷新丢的是「最后一次
+            #    提交之后新产生的那不到 0.25s 的增量」，**不是整段回复**。
+            #
+            # ⇒ 打点绝不能写死 sleep（echo 0.4s 才发第一帧，写 0.15s 时连正文都
+            #    还没出现，等于没触发这件事）：必须等**正文已经渲染**，再等过一个
+            #    节流窗口，才刷新。
+            MSG_MID = "冒烟-流式中刷新-晚餐50元"
+            check("能发出第二条消息", (await ai_send(cdp, MSG_MID)) == "sent")
+            streamed = await wait_ai_streaming(cdp)
+            rendered_mid = ((streamed.get("aiMsgs") or [""])[-1] or "").strip()
+            check("流式正文已经渲染出来（采样基准：此刻刷新才有「在途正文」可丢）",
+                  bool(rendered_mid), str(streamed.get("aiMsgs")))
+            await asyncio.sleep(0.35)     # 越过一次节流提交窗口（0.25s）
+            await hard_reload(cdp, "总览")
+            mid = await wait_ai_panel(cdp, timeout=30)
+            check("⭐ 流式中刷新【硬承诺】：这一轮的用户消息不丢（不该看到自己说过的话消失）",
+                  any(MSG_MID in m for m in (mid.get("userMsgs") or [])),
+                  str(mid.get("userMsgs")))
+            _mid_ai = [m for m in (mid.get("aiMsgs") or []) if m]
+            restored_mid = (_mid_ai[-1] if _mid_ai else "").strip()
+            check("⭐ 流式中刷新【尽力承诺】：已流出的正文保留到最近一次节流提交"
+                  "（恢复出的必须非空，且是刷新前屏幕上正文的**前缀** —— 不能比屏幕上还多）",
+                  bool(restored_mid) and rendered_mid.startswith(restored_mid),
+                  f"刷新前屏幕上={rendered_mid[:80]!r} 恢复后={restored_mid[:80]!r}")
+            _, list_mid = ai_conversations(base, token)
+            convs_mid = (list_mid or {}).get("conversations") or []
+            check("流式中刷新后同一条会话仍是唯一的会话（没有重复建会话）",
+                  len(convs_mid) == 1, str([c.get('id') for c in convs_mid]))
+
+            await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+            await _wait_render(cdp, "总览")
+
+
+
+            # ------------------------------------------------------------------
+            # 9. 全屏聊天页 #/ai_chat（视图渲染 / 历史会话列表 / 模块关停回退）
+            # ------------------------------------------------------------------
+            section("9. 全屏聊天页 #/ai_chat")
+
+            # 进本视图前清一次错误缓冲（与 visit() 同一句）：上一节可能留下过
+            # 已被处理过的 console.error，不能算到「本页无 JS 异常」头上。
+            await cdp.eval("window.__feErrs = [];")
+            await cdp.cmd("Page.navigate", {"url": base + "/#/" + AI_CHAT_VIEW})
+            chat = await wait_ai_chat(cdp)
+            check("⭐ #/ai_chat 能渲染（地址没有被改写回别的视图）",
+                  chat.get("hash", "").startswith("#/" + AI_CHAT_VIEW), str(chat.get("hash")))
+            check("全屏聊天页无 JS 异常", not chat.get("errs"), str(chat.get("errs")))
+            check("全屏聊天页有输入区（不是一块空白）",
+                  chat.get("input") is True and chat.get("viewLen", 0) > 200,
+                  f"input={chat.get('input')} viewLen={chat.get('viewLen')}")
+            check("尽管有全屏页，悬浮球仍在（弹窗没被顶掉）",
+                  (await ai_snapshot(cdp)).get("fab") is True)
+
+            chat = await wait_conv_list(cdp)
+            check("历史会话列表渲染出了至少一条会话", chat.get("convItems", 0) >= 1,
+                  f"convItems={chat.get('convItems')} ids={chat.get('convIds')}")
+            check("列表里那条会话带着 data-conv-id（不是只有一个空壳标题）",
+                  conv_id in (chat.get("convIds") or []),
+                  f"want={conv_id} got={chat.get('convIds')}")
+            check("每条会话都有删除入口", chat.get("delBtns", 0) >= 1, str(chat.get('delBtns')))
+
+            # --- 会话切换：另建一条带独有标记的会话，切过去 ---
+            # ⚠️ 走页面内的 fetch（见 AI_CHAT_NEW_CONV_JS 注释）：Python 侧直接调这条
+            #    SSE 接口会读超时，而会话其实已经建好了 —— 断言会红在假象上。
+            MSG_OTHER = "冒烟-会话切换-旧会话标记"
+            # ⚠️ base 必须显式传（见 AI_CHAT_NEW_CONV_JS 抬头）：§9c 会把页面导到
+            #    **关停态实例**（另一个 origin），相对路径会打在那边 ⇒ 404 / 跨域，
+            #    对照组建不出来，整段「切换 / 删除」断言跟着空转（实测踩过）。
+            _new = json.loads(await cdp.eval(
+                AI_CHAT_NEW_CONV_JS % (json.dumps(MSG_OTHER), json.dumps(base))))
+            check("能在主实例另建一条会话（切换用例的对照组，从 SSE 帧里取回 conversation_id）",
+                  _new.get("status") == 200 and bool(_new.get("id")), str(_new))
+            if not (_new.get("status") == 200 and _new.get("id")):
+                # 兜底：走弹窗那条**已在本用例 §8 验证过**的路径再补一条，保证
+                # 「切换 / 删除」不会因为对照组缺失而退化成空转（空转比失败更坏）。
+                panel_ok = await ai_open_panel(cdp)
+                await ai_send(cdp, MSG_OTHER)
+                await asyncio.sleep(2.5)
+                check("对照组兜底（从弹窗发一条）也拿到了回复",
+                      bool(panel_ok), "弹窗没打开")
+            _, list_two = ai_conversations(base, token)
+            convo_ids = [c.get("id") for c in ((list_two or {}).get("conversations") or [])]
+            check("后端现在至少两条会话（否则「切换」这条断言会空转）",
+                  len(convo_ids) >= 2, str(convo_ids))
+            target_id = next((c for c in convo_ids if c != conv_id), "")
+
+            # 🚨 必须**整页重挂**再点：同一个 hash 的 Page.navigate 是同文档导航，
+            #    视图不会重跑 renderAiChat ⇒ 左栏还是**建对照组之前**那份列表，
+            #    于是 target_id 那一行根本不在 DOM 里 ⇒ AI_CHAT_SELECT_JS 返回
+            #    no-item（现象与「列表渲染失败」一模一样，实测踩过）。
+            #    hard_reload 会重挂视图并让控制器重取列表。
+            await cdp.cmd("Page.navigate", {"url": base + "/#/" + AI_CHAT_VIEW})
+            await wait_ai_chat(cdp)
+            await hard_reload(cdp)
+            await wait_conv_list(cdp)
+            _clicked_ids = (await ai_chat_snapshot(cdp)).get("convIds") or []
+            check("重挂后左栏里有对照组那条会话（否则下面必然 no-item）",
+                  target_id in _clicked_ids, f"want={target_id} got={_clicked_ids}")
+            clicked = await cdp.eval(AI_CHAT_SELECT_JS % json.dumps(target_id))
+            await asyncio.sleep(1.5)
+            pane_other = await ai_chat_pane(cdp)
+            check("⭐ 点击历史会话能把消息区切过去（那条会话的独有文本出现）",
+                  clicked == "clicked" and MSG_OTHER in pane_other,
+                  f"click={clicked} pane={pane_other[:120]}")
+
+            # --- 删除：把刚才那条对照会话删掉（落库删除，不是只抹界面） ---
+            await wait_conv_list(cdp)
+            _, list_delete = ai_conversations(base, token)
+            all_before_del = [c.get("id") for c in ((list_delete or {}).get("conversations") or [])]
+            cnt_before_del = len(all_before_del)
+            DEL_ID = next((i for i in all_before_del if i != conv_id), conv_id)
+            await cdp.eval("window.confirm = () => true;")
+            del_res = await cdp.eval(AI_CHAT_DELETE_JS % json.dumps(DEL_ID))
+            await asyncio.sleep(2.0)
+            _, list_after_del = ai_conversations(base, token)
+            remaining_ids = [c.get("id") for c in ((list_after_del or {}).get("conversations") or [])]
+            check("⭐ 删除会话真的从后端删掉了（不是只从界面上抹掉）",
+                  len(remaining_ids) < cnt_before_del and DEL_ID not in remaining_ids,
+                  f"点击={del_res} 删除前={all_before_del} 之后={remaining_ids}")
+
+            # --- 刷新后仍显示同一会话 ---
+            # 先清空错误缓冲：这一步要用「刷新后无异常 + 恢复出内容」两条一起钉住
+            # 「恢复路径确实跑通了」（只有内容断言的话，恢复逻辑静默失败也可能蒙对）。
+            await cdp.eval("window.__feErrs = [];")
+            await cdp.cmd("Page.navigate", {"url": base + "/#/" + AI_CHAT_VIEW})
+            await wait_ai_chat(cdp)
+            await hard_reload(cdp)
+            chat2 = await wait_ai_chat(cdp)
+            check("⭐ 整页刷新后全屏聊天页仍在 #/ai_chat（不是掉回总览）",
+                  chat2.get("hash", "").startswith("#/" + AI_CHAT_VIEW), str(chat2.get("hash")))
+            chat2 = await wait_conv_list(cdp)
+            check("刷新后历史会话列表仍能渲染", chat2.get("convItems", 0) >= 1,
+                  f"convItems={chat2.get('convItems')}")
+            pane2 = await ai_chat_pane(cdp)
+            check("⭐ 刷新后消息区自动恢复同一会话的内容（不是空面板）",
+                  MSG_PERSIST in pane2, pane2[:160])
+            check("整页刷新后无 JS 异常（错误缓冲自本条起才清空 —— §8b 故意制造的恢复失败不计入）",
+                  not (await ai_chat_snapshot(cdp)).get("errs"),
+                  str((await ai_chat_snapshot(cdp)).get("errs")))
+
+            # ---- 9b. 模块关停：回退总览 ----
+            await visit(cdp, base, "#/settings/modules", "设置")
+            await cdp.eval("window.confirm = () => true;")
+            _btn_label = await cdp.eval(AI_MODULE_TOGGLE_JS)
+            check("模块管理页里有「AI 助手」开关（否则下面的关停演练是空跑）",
+                  _btn_label != "no-btn", str(_btn_label))
+            await asyncio.sleep(3.0)
+
+            code_ai, _ = http_json("GET", base + "/api/ai-assistant/conversations", token=token)
+            check("⭐ 关停后 AI 接口立刻 404（当前账本被请求期守卫拦）",
+                  code_ai == 404, f"实际 {code_ai}")
+            off_chat = await ai_snapshot(cdp)
+            # 🚨 这一条是**真缺陷**（如实报红，不许放宽）：morph 后热切换关停 AI 助手时，
+            #    悬浮球**仍然留在页面上** —— 实测：关停后页面上还能看到/点到悬浮球
+            #    （#ai-fab-root 里仍有 500 字符的按钮 DOM），只是点开面板里没有内容。
+            #    · 后端闸是好的：/api/ai-assistant/* 已 404；
+            #    · 路由闸是好的：#/ai_chat 回退总览（见下一条）；
+            #    · 缺的是**前端拆 DOM**：module-toggle 只做了 refreshMeta() + reload()，
+            #      没有任何一处调用 ai-assistant.js 的 destroyAiAssistant()（全仓库 grep
+            #      只有定义处，没有调用点）—— 它自己文档里写着「模块关停时不渲染，
+            #      由 initAiAssistant 判 moduleEnabled」，但那只覆盖**启动时**。
+            #    · 与后端对用户的承诺不符：meta 里 impact 写着「悬浮 AI 图标与聊天面板消失」。
+            #    期望值就是「关停后 DOM 里不该有 #ai-fab」，这里不妥协。
+            check("⭐ 关停后悬浮球消失（DOM 里不该再有 #ai-fab）", off_chat.get("fab") is False,
+                  "关停后悬浮球仍在页面上（destroyAiAssistant 没有调用点；"
+                  "后端已 404、路由 guard 正常，缺的是前端拆 DOM）| " + str(off_chat))
+
+            await cdp.cmd("Page.navigate", {"url": base + "/#/" + AI_CHAT_VIEW})
+            fallback = await wait_ai_chat(cdp)
+            check("⭐ 模块关停时 #/ai_chat 回退总览（不白屏、不死链接）",
+                  "总览" in fallback.get("title", ""),
+                  f"title={fallback.get('title')} hash={fallback.get('hash')}")
+
+            # 开回来
+            await visit(cdp, base, "#/settings/modules", "设置")
+            await cdp.eval("window.confirm = () => true;")
+            await cdp.eval(AI_MODULE_TOGGLE_JS)
+            await asyncio.sleep(3.0)
+            code_back, _ = http_json("GET", base + "/api/ai-assistant/conversations", token=token)
+            check("⭐ 重新启用后 AI 接口恢复 200", code_back == 200, f"实际 {code_back}")
+            _, list_back = ai_conversations(base, token)
+            back_ids = [c.get("id") for c in ((list_back or {}).get("conversations") or [])]
+            check("⭐ 重新启用后会话历史还在（关停不删数据）", conv_id in back_ids, str(back_ids))
+
+            await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+            await _wait_render(cdp, "总览")
+            check("重新启用后悬浮球回到页面上",
+                  (await ai_snapshot(cdp)).get("fab") is True)
+
+            # ---- 9c. 关停态整页刷新：#/ai_chat 要么回退、要么能渲染，**不许白屏** ----
+            #
+            # 🚨 验证方法的关键点（踩过两次，别再踩）：
+            #   ① 模块的真正判据是**账本级** ledger_settings.module_overrides，
+            #      config.yaml 只是「该账本没有覆盖时」的默认值。而**注册 / 演示种子
+            #      都会给这本账写一份「所有模块全 True」的覆盖** —— 实测过：一个刚
+            #      注册、连 reset-demo 都没调过的全新账本，在 config 写着
+            #      `ai_assistant: false` 的实例上，GET /api/meta 仍报 modules=true。
+            #      也就是说「改 config.yaml → 另起进程」对**任何**账本都验不出关停，
+            #      只会得到「关停没生效」的错误结论。**必须**走运行时 PUT /api/modules
+            #      （下面那一步），本段起实例只为把「关停前的环境」摆干净。
+            #
+            #   ② 关停状态要**跨整页刷新**仍然成立，靠的就不能是「内存里那份 META」
+            #      （刷新会重取）—— 得是账本级覆盖真的落了库。这一条正好钉住这件事。
+            #
+            # ⚠️ 这里**只看「哈希有没有掉回总览」**，不拿标题当判据：关停那一路由
+            #    registry 的 guard 回退总览；刷新后若 W1/W2 的 guard 先跑、后端设置
+            #    后到，可能出现「视图还没渲染完、标题还是上一页」的中间态 —— 那是
+            #    采样时机问题，不是产品缺陷。哈希是这次导航的事实，不会骗人。
+            off_tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-ai-off-"))
+            off_port = free_port()
+            # ⚠️ modules_off 在这里**不是**判据（见上面 ①：注册就带全 True 覆盖，
+            #    config 的 false 会被盖过）—— 真正生效的是下面那句 PUT。
+            # ⚠️ modules_off 在这里**不是**判据（见上面 ①：注册就带全 True 覆盖，
+            #    config 的 false 会被盖过）—— 真正生效的是下面那句 PUT。
+            off_cfg = make_config(off_tmp, off_port, modules_off=("ai_assistant",))
+            off_log = open(off_tmp / "backend.log", "w", encoding="utf-8")  # noqa: SIM115
+            off_proc = start_backend(off_cfg, off_log)
+            try:
+                if not wait_health(f"http://127.0.0.1:{off_port}", off_proc):
+                    check("关停态（AI 助手）后端启动", False,
+                          (off_tmp / "backend.log").read_text(encoding="utf-8")[-400:])
+                else:
+                    off_base = f"http://127.0.0.1:{off_port}"
+                    off_token, off_user_blob, off_auth_err = login_or_register(off_base)
+                    if not off_token:
+                        check("关停态实例可登录", False, off_auth_err)
+                    else:
+                        # ⚠️ 刻意不灌演示种子（让这本账干净）；但**关停一律靠这句 PUT** ——
+                        #    注册本身也会写全 True 覆盖，config 的 false 从来不是判据
+                        #    （抬头①，实测确认）。
+                        http_json("PUT", off_base + "/api/modules",
+                                  {"name": "ai_assistant", "enabled": False}, token=off_token)
+                        await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", {
+                            "source": AUTH_SEED_OFF % (
+                                json.dumps(f"127.0.0.1:{off_port}"),
+                                json.dumps(off_token), off_user_blob)})
+                    off_code, _ = http_json("GET", off_base + "/api/ai-assistant/conversations",
+                                            token=off_token)
+                    check("启动期关停：GET /api/ai-assistant/conversations = 404（路由未注册）",
+                          off_code == 404, f"实际 {off_code}")
+                    await cdp.cmd("Page.navigate", {"url": off_base + "/#/dashboard"})
+                    off_dash = await _wait_render(cdp, "总览")
+                    check("启动期关停：总览照常渲染（关的是 AI，不是整个前端）",
+                          "总览" in off_dash.get("title", ""), str(off_dash.get("title")))
+                    off_snap = await ai_snapshot(cdp)
+                    check("启动期关停：悬浮球不存在（连 DOM 都不该有）",
+                          off_snap.get("fab") is False, str(off_snap))
+                    await cdp.cmd("Page.navigate", {"url": off_base + "/#/" + AI_CHAT_VIEW})
+                    await asyncio.sleep(2.5)
+                    off_hash = await cdp.eval("location.hash")
+                    check("启动期关停：#/ai_chat 被 guard 挡回总览（地址栏改写，不是白屏）",
+                          off_hash.startswith("#/dashboard"), str(off_hash))
+                    # 再整页刷新一次：关停状态必须**跨刷新**仍然成立（账本级覆盖落了库，
+                    # 而不是只活在内存的 META 里）
+                    await hard_reload(cdp, "总览")
+                    await cdp.cmd("Page.navigate", {"url": off_base + "/#/" + AI_CHAT_VIEW})
+                    await asyncio.sleep(2.5)
+                    off_hash2 = await cdp.eval("location.hash")
+                    check("启动期关停：关停状态跨整页刷新仍成立（账本级覆盖不在内存里）",
+                          off_hash2.startswith("#/dashboard"), str(off_hash2))
+            finally:
+                off_proc.terminate()
+                try:
+                    off_proc.wait(timeout=15)
+                except Exception:  # noqa: BLE001
+                    off_proc.kill()
+                off_log.close()
+                if not args.keep:
+                    shutil.rmtree(off_tmp, ignore_errors=True)
+                # 页面导回主实例 origin：端口不同就是不同 origin，留着会让后面的
+                # 断言跑在关停态那个实例上。
+                await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+                await _wait_render(cdp, "总览")
+
+            # ------------------------------------------------------------------
+            # 8b. AI 助手 · 恢复失败**不许静默**
+            # ------------------------------------------------------------------
+            # ⚠️ 这一节**故意放在 §9 之后**：它会把「当前会话」锚点改成一个不存在的
+            #    id、并新建一条会话（点「新对话」+ 发一条）。放在 §8 与 §9 之间时，
+            #    这些副作用会污染后面「刷新后仍是同一会话 / 无 JS 异常」两条断言
+            #    （实测两次假红：错误缓冲里留着「会话不存在」、pane 恢复出的是新会话）。
+            #    用例之间不能靠「上一条没留状态」这种默契 —— 放到最后就不会。
+            #
+            # 用户最容易误判的一类失败：上次的会话被删了 / 拉不到，界面却弹出一张
+            # 正常的空欢迎页 —— 看起来像「对话被清空了」，其实只是恢复没成功。
+            # 所以把**失败那一半**也钉住：
+            #   (a) 错误条可见且非空（只 flash 一个 2.6s 的 toast 不算：看完仍是「正常对话」）；
+            #   (b) 消息区为空（不许拿别的会话冒充成功）；
+            #   (c) 错误条里的 [重试] **不是死按钮**（点完要有可观察的变化）；
+            #   (d) 点「新对话」能解除抑制、输入区可用，且**仍能正常对话**。
+            #
+            # 手法：把 localStorage 里记着的「当前会话 id」改成一个不存在的 id 再真刷新。
+            # ⚠️ 键名是 ai_active_conv:<ledgerId>（W1 按账本分仓）—— 不能写死，
+            #    从页面读实际键名再改那一个。
+            # ⚠️ 弹窗**没有**历史会话列表（列表在全屏页左栏）—— 所以 (d) 不能写成
+            #    「在弹窗列表里点另一个会话」；那件事由 §9 的全屏页左栏负责验。
+            section("8b. AI 助手 · 恢复失败不许静默")
+
+            await cdp.eval("window.__feErrs = [];")
+            lk = await cdp.eval(
+                "Object.keys(localStorage).filter(k => k.indexOf('ai_active_conv:') === 0)[0] || ''")
+            check("能读到弹窗记下的「当前会话」锚点键（ai_active_conv:<ledgerId>）",
+                  bool(lk), "localStorage 里没有 ai_active_conv:* 键，恢复路径无从验起")
+            _, list_ok = ai_conversations(base, token)
+            real_ids = [c.get("id") for c in ((list_ok or {}).get("conversations") or [])]
+            check("库里至少有一条真实会话（(a) 的提示要能点出「不存在的是哪一个」）",
+                  len(real_ids) >= 1, str(real_ids))
+
+            GHOST = "conv_deleted_by_verifier"
+            await cdp.eval("localStorage.setItem(%s, %s)"
+                           % (json.dumps(lk), json.dumps(GHOST)))
+            await hard_reload(cdp, "总览")
+            err_state = await wait_ai_error(cdp, timeout=30)
+            err_text = err_state.get("errorText") or ""
+            check("⭐ 恢复失败后面板**自动打开**", err_state.get("panelVisible") is True,
+                  str(err_state))
+            check("⭐ 恢复失败的提示**持久可见且非空**（只 flash toast 不算 —— 看完仍是正常对话）",
+                  err_state.get("errorVisible") is True and bool(err_text),
+                  "errorVisible=%s text=%r" % (err_state.get("errorVisible"), err_text))
+            check("提示里点出了**打不开的是哪一个会话**（不是一句含糊的错误）",
+                  GHOST in err_text, err_text)
+            check("⭐ 恢复失败时消息区为空（不拿别的会话冒充成功）",
+                  not (err_state.get("userMsgs") or []) and not (err_state.get("aiMsgs") or []),
+                  "userMsgs=%s aiMsgs=%s" % (err_state.get("userMsgs"), err_state.get("aiMsgs")))
+
+            # (c) [重试] 死按钮检测：点完必须出现可观察的变化
+            retry_click = await cdp.eval(AI_PANEL_RETRY_JS)
+            await asyncio.sleep(2.0)
+            retry_state = await ai_snapshot(cdp)
+            retry_text = retry_state.get("errorText") or ""
+            check("⭐ 错误条里有 [重试] 入口", retry_click == "clicked", str(retry_click))
+            check("⭐ [重试] 不是死按钮：点完提示**变了**（w1 口径：改成「仍然打不开…」）",
+                  retry_state.get("errorVisible") is True and bool(retry_text)
+                  and retry_text != err_text,
+                  "before=%r after=%r" % (err_text, retry_text))
+
+            # (d) 点「新对话」解除抑制 + 仍能正常对话
+            await cdp.eval(AI_PANEL_NEW_CHAT_JS)
+            await asyncio.sleep(0.8)
+            after_new = await ai_snapshot(cdp)
+            check("点「新对话」后恢复失败提示消失（抑制解除）",
+                  after_new.get("errorVisible") is False, str(after_new.get("errorText")))
+            check("点「新对话」后输入区可用（能继续对话）",
+                  after_new.get("inputReady") is True, str(after_new))
+            MSG_8B = "冒烟-恢复失败后新对话"
+            check("恢复失败之后仍能发出消息（不是卡死状态）",
+                  (await ai_send(cdp, MSG_8B)) == "sent")
+            check("恢复失败之后的新对话照样收到回复（链路没被错误态污染）",
+                  await wait_ai_reply(cdp, "自检回声：" + MSG_8B),
+                  str((await ai_snapshot(cdp)).get("aiMsgs")))
+
+            # 收尾：把锚点指回一条真实会话，并清掉这一节故意制造的 console.error ——
+            # 后面若还有「无 JS 异常」类断言，不该被本节的历史带红。
+            if real_ids:
+                await cdp.eval("localStorage.setItem(%s, %s)"
+                               % (json.dumps(lk), json.dumps(real_ids[0])))
+            await cdp.eval("window.__feErrs = [];")
+
+            # 还原框架，别把 echo 留给后续分节或下一轮
+            if _fw_old:
+                st_restore, _ = http_json("PATCH", base + "/api/settings",
+                                          {"aiFramework": _fw_old}, token=token)
+                check("跑完把 aiFramework 还原（环境不留痕）", st_restore == 200,
+                      f"HTTP {st_restore}")
+
             section("7. PWA（清单 / Service Worker / 离线自举）")
 
             st, hdrs, body = http_get(base + "/manifest.webmanifest")
@@ -3131,6 +3584,18 @@ async def run(args) -> None:
             check("只保留当前版本一个外壳缓存（旧版本装一次删一次）",
                   len(pwa.get("shells") or []) == 1, str(pwa.get("shells")))
 
+            # 🚨 先做一次**普通** reload 再读 controller，别直接读：
+            #    hard_reload() 用的是 `Page.reload {ignoreCache: True}`，而旁路 HTTP 缓存
+            #    会把 **Service Worker 的控制权一起旁路掉** —— 于是重载后
+            #    `navigator.serviceWorker.controller` 变成 null（实测对照：
+            #    普通 reload → True；ignoreCache reload → False；再来一次普通 reload → True）。
+            #    本套件的 §8/§9/§8b 会用好几次 hard_reload，所以进 §7 时页面很可能
+            #    正处于「没有 controller」的状态，直接读必然红（且是**假红**：
+            #    产品侧的 SW 是好的 —— 单独探针在不经过 hard_reload 时全绿）。
+            #    ⚠️ 只在这一节局部补一次普通 reload，**不要**去改 hard_reload 的全局语义：
+            #    它带 ignoreCache 是为了「同 hash 也真重载」，与 SW 控制权是两件事。
+            await cdp.cmd("Page.reload", {})
+            await asyncio.sleep(0.6)
             controller = False
             for _ in range(20):
                 controller = bool(await cdp.eval("!!navigator.serviceWorker.controller"))
@@ -3154,12 +3619,20 @@ async def run(args) -> None:
 
                 offline_api = {}
                 try:
-                    offline_api = json.loads(await asyncio.wait_for(cdp.eval("""(async () => {
+                    _raw = await asyncio.wait_for(cdp.eval("""(async () => {
                       const r = await fetch('/api/meta');
                       return JSON.stringify({status: r.status, body: (await r.text()).slice(0, 160)});
-                    })()"""), timeout=20))
+                    })()"""), timeout=20)
+                    # ⚠️ eval 在页面正在换文档（SW 导航接管的那一瞬）时，可能返回的不是
+                    #    JSON 字符串。原来直接 json.loads 会在这种情况下**抛 TypeError
+                    #    把整个套件打断**（0 项结果，看起来像「全挂」），这里改成：
+                    #    非字符串/解析失败就落到下面那条断言去报红 —— 报告失败，而不是崩溃。
+                    offline_api = json.loads(_raw) if isinstance(_raw, (str, bytes, bytearray)) \
+                        else (_raw if isinstance(_raw, dict) else {})
                 except asyncio.TimeoutError:
                     pass                                  # 落到下面那条断言去报错
+                except (ValueError, TypeError):
+                    pass
                 check("离线时 /api 由 Service Worker 兜住：503 + 一句人话（而不是网络异常）",
                       offline_api.get("status") == 503 and "离线" in offline_api.get("body", ""),
                       str(offline_api) or "20s 内 fetch('/api/meta') 没有结果")
@@ -3365,6 +3838,222 @@ CAT_DRAG_ROOT_JS = """
 """
 
 
+# ----------------------------------------------------------------------
+# §8 / §9：AI 助手（弹窗持久化 + 全屏页 / 历史会话）—— 2026-10-21
+# ----------------------------------------------------------------------
+# ⚠️ 这两个分节必须挂在 §6e 之后、§7 PWA 之前（见插入点）：
+#    §7b 在自起模式下会 kill 掉后端进程（离线自举要真断网），放在它后面
+#    就只能在一座死掉的服务上「验证」AI，断言会全部假红。
+AI_CHAT_VIEW = "ai_chat"
+
+#: 弹窗探针。「面板是否打开」同时接受**内联 display** 与 **open 类**：
+#: 改版后可能不再写 style.display，只认内联样式会把「面板其实开着」判成关着。
+#: 文本一律 textContent.trim()，**不做空白折叠** —— 这个仓库的 Python 字符串
+#: 不是 raw，JS 正则里的 \s 要过两层转义，最容易在「看着对」的地方静默写错。
+AI_PANEL_JS = """
+(() => {
+  const p = document.querySelector('.ai-panel');
+  const vis = el => {
+    if (!el) return false;
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+  };
+  const txt = el => el ? el.textContent.trim() : '';
+  return JSON.stringify({
+    fab: !!document.querySelector('#ai-fab'),
+    hasPanel: !!p,
+    panelVisible: vis(p),
+    openClass: !!p && p.classList.contains('open'),
+    userMsgs: p ? Array.from(p.querySelectorAll(
+      '#ai-messages .ai-msg-user .ai-msg-bubble')).map(txt) : [],
+    aiMsgs: p ? Array.from(p.querySelectorAll(
+      '#ai-messages .ai-msg-ai .ai-msg-bubble')).map(txt) : [],
+    /* 恢复失败的**可见**提示条（.ai-error-notice）。§8b 全靠它区分
+       「不静默」和「默默吞掉」—— 只断言 toast 不行：它 2.6s 后就没了。 */
+    errorVisible: (() => {
+      const e = p ? p.querySelector('.ai-error-notice') : null;
+      if (!e) return false;
+      const st = getComputedStyle(e);
+      const r = e.getBoundingClientRect();
+      return st.display !== 'none' && st.visibility !== 'hidden'
+        && r.height > 0 && (e.textContent || '').trim().length > 0;
+    })(),
+    errorText: txt(p ? p.querySelector('.ai-error-notice') : null),
+    /* 输入区可用：禁用态（控制器缺席 / 恢复中）不算可用 */
+    inputReady: (() => {
+      const i = p ? p.querySelector('#ai-input') : null;
+      const b = p ? p.querySelector('#ai-send') : null;
+      return !!i && !i.disabled && !!b && !b.disabled;
+    })(),
+    sessionIds: p ? Array.from(p.querySelectorAll('.ai-sessions [data-conv-id]'))
+      .map(x => x.getAttribute('data-conv-id')) : []
+  });
+})()
+"""
+
+#: 全屏聊天页探针。列表项 / 删除按钮一律用**取值域**而不是某一个写死的选择器：
+#: data-conv-id 是本仓库的约定键（会话 id 挂 data-*），其余几个是常见写法兜底。
+#: 不这么做的话，用例会变成「咬住 W2 当时的 DOM 细节」—— 改个类名就红，而功能没坏。
+AI_CHAT_JS = """
+(() => {
+  /* ⚠️ 一律在 #view 里找：全屏页的消息区 / 输入框**沿用弹窗的 class**',
+     （.ai-messages / .ai-input），而弹窗是 body 尾部的另一棵树 —— 用 document
+     级 querySelector 会按文档顺序抓到弹窗那一个，断言就成了「在验弹窗」。 */
+  const v = document.querySelector('#view');
+  const txt = el => el ? el.textContent.trim() : '';
+  const items = v ? Array.from(v.querySelectorAll(
+    '[data-conv-id], [data-conv], .ai-chat-conv, .ai-chat-item, .ai-conv-item')) : [];
+  const label = b => (b.title || '') + (b.getAttribute('aria-label') || '')
+    + (b.textContent || '');
+  /* 「每个会话行都有删除入口」：只看**行内**的按钮，别把页面别处（弹窗 / 消息区）
+     的删除按钮算进来 —— 那样列表整块渲染失败时这条断言反而更绿。 */
+  const rowDel = el => Array.from(el.querySelectorAll('button, [data-act]'))
+    .some(b => label(b).indexOf('删') >= 0);
+  return JSON.stringify({
+    hash: location.hash,
+    title: document.title,
+    crumb: txt(document.querySelector('#crumb')),
+    viewLen: v ? v.innerHTML.length : 0,
+    viewText: txt(v).slice(0, 200),
+    convItems: items.length,
+    convIds: items.map(el => el.dataset.convId || ''),
+    input: !!(v && v.querySelector('#ai-input, .ai-chat-input, .ai-input')),
+    delBtns: items.filter(rowDel).length,
+    errs: (window.__feErrs || []).slice(0, 5)
+  });
+})()
+"""
+
+#: 全屏页「消息区」文本（切换会话的判据：换了一条会话 ⇒ 这里显示的内容跟着换）。
+AI_CHAT_PANE_JS = """
+(() => {
+  const v = document.querySelector('#view');
+  if (!v) return '';
+  const el = v.querySelector('#ai-chat-messages, #ai-messages, .ai-chat-msgs, .ai-messages');
+  return el ? el.textContent.trim().slice(0, 400) : '';
+})()
+"""
+
+#: 会话列表里的删除按钮。**不写死类名**：先在会话行内部找带「删」字的按钮，
+#: 找不到再退到它的行容器（不同实现的落点不同，而这两层覆盖了绝大多数写法）。
+#: 返回字符串说明它到底做成了哪一步 —— 失败时能一眼看出是「没按钮」还是「点了没用」。
+
+#: 点历史会话列表里的某一条（按 data-conv-id 定位）。用 id 拼接而不是写死类名：
+#: 会话行在不同实现里可能是 li / div / a，但 data-conv-id 是本仓库的约定。
+AI_CHAT_SELECT_JS = """
+(() => {
+  const id = %s;
+  /* ⚠️ 限定在 #view 内：弹窗（body 尾部那棵）里也可能有同名数据键，
+     而这是一个「点全屏页左栏」的动作 —— 抓到弹窗那一份就等于在验弹窗。 */
+  const v = document.querySelector('#view') || document;
+  const it = v.querySelector('[data-conv-id="' + id + '"]')
+    || v.querySelector('[data-conv-open="' + id + '"]');
+  if (!it) return 'no-item';
+  /* 落点优先认本仓库的约定键 data-conv-open（会话行里那个「打开」按钮），
+     再退到常见的标题 / 链接元素。抓不到就如实返回 no-item，**不盲点行容器** ──
+     盲点会「点了但没反应」，报出来的现象和「列表根本没渲染」混在一起。 */
+  const clickable = it.matches('[data-conv-open]') ? it
+    : (it.querySelector('[data-conv-open], .ai-chat-conv-open, a, button,'
+      + ' .ai-chat-conv-title, .ai-chat-conv-t, .ai-conv-t') || it);
+  clickable.click();
+  return 'clicked';
+})()
+"""
+
+#: 在页面里发一条消息、**新建**一条会话，并从 SSE 帧里取回 conversation_id。
+#: 为什么走页面内的 fetch 而不是 Python 的 http_json：这条接口是 **SSE 长响应**，
+#: Python 侧读整流会撞上读超时（HTTP None），而会话其实已经建好了 —— 断言于是红在
+#: 一个假象上（「对照组没建出来」），库里却明明有两条。浏览器里读没有这个问题。
+#:
+#: 🚨 base 必须由 Python 侧传进来，**不能写相对路径**：本用例在 §9 里跑，而 §9c
+#:    会把页面导到**关停态实例**（另一个端口 = 另一个 origin）。相对路径打在
+#:    关停态 origin 上 ⇒ 请求落到那个实例（AI 被关停 ⇒ 404）、甚至因跨 origin
+#:    而失败，断言于是红成一个与产品无关的假象（实测踩过：脚本在 0.9s 内结束、
+#:    对照组永远建不出来，而库里明明有两条会话）。基址是**主实例**，必须写全。
+AI_CHAT_NEW_CONV_JS = """
+(async () => {
+  const msg = %s, base = %s;
+  const r = await fetch(base + '/api/ai-assistant/chat', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json',
+              'Authorization': 'Bearer ' + (localStorage.getItem('ledger_token') || '')},
+    body: JSON.stringify({message: msg, conversationId: null})
+  });
+  const txt = await r.text();
+  const m = txt.match(/"type":\s*"conversation_id"[^}]*"id":\s*"([^"]+)"/);
+  return JSON.stringify({status: r.status, id: m ? m[1] : '',
+                         frames: (txt.match(/data:/g) || []).length,
+                         base: base, pageOrigin: location.origin});
+})()
+"""
+
+#: 点弹窗头部的「新对话」（§8b 的恢复路径之一）。
+AI_PANEL_NEW_CHAT_JS = """
+(() => {
+  const p = document.querySelector('.ai-panel');
+  if (!p) return 'no-panel';
+  const b = p.querySelector('#ai-new-chat');
+  if (!b) return 'no-btn';
+  b.click();
+  return 'clicked';
+})()
+"""
+
+#: 错误态下点弹窗里某个**真实存在**的会话（%s = 会话 id）。
+#: 与全屏页那个同款取值域：data-conv-open 优先，退到 data-conv-id。
+AI_PANEL_CLICK_CONV_JS = """
+(() => {
+  const id = %s;
+  const p = document.querySelector('.ai-panel');
+  if (!p) return 'no-panel';
+  const it = p.querySelector('[data-conv-open="' + id + '"]')
+    || p.querySelector('[data-conv-id="' + id + '"]');
+  if (!it) return 'no-item';
+  it.click();
+  return 'clicked';
+})()
+"""
+#: 点错误提示条里的 [重试]（data-ai-retry）。W1 修的就是这个「死按钮」：
+#: 点完文案要变成「仍然打不开会话 conv_xxx…」，而不是毫无反应。
+AI_PANEL_RETRY_JS = """
+(() => {
+  const p = document.querySelector('.ai-panel');
+  if (!p) return 'no-panel';
+  const a = p.querySelector('.ai-error-notice [data-ai-retry]');
+  if (!a) return 'no-retry';
+  a.click();
+  return 'clicked';
+})()
+"""
+
+#: 点「AI 助手」模块开关，返回点击前的按钮文案（用来先断言开关真的存在）。
+AI_MODULE_TOGGLE_JS = """
+(() => {
+  const b = document.querySelector('[data-act="module-toggle"][data-module="ai_assistant"]');
+  if (!b) return 'no-btn';
+  const label = b.textContent.trim();
+  b.click();
+  return label;
+})()
+"""
+AI_CHAT_DELETE_JS = """
+(() => {
+  const id = %s;
+  const v = document.querySelector('#view') || document;   // 同 AI_CHAT_SELECT_JS：只看全屏页
+  const it = v.querySelector('[data-conv-id="' + id + '"]');
+  if (!it) return 'no-item';
+  const row = it.closest('li, .ai-chat-item, .ai-chat-conv, .ai-conv-item, .card') || it;
+  const label = b => (b.title || '') + (b.getAttribute('aria-label') || '') + (b.textContent || '');
+  const btns = Array.from(row.querySelectorAll('button, [data-act]'));
+  const b = btns.find(x => label(x).indexOf('删') >= 0);
+  if (!b) return 'no-del-btn';
+  b.click();
+  return 'clicked';
+})()
+"""
+
+
 async def nav_ids(cdp, sel: str = "#nav") -> list:
     """当前渲染出来的菜单项顺序（`data-nav`）。"""
     return json.loads(await cdp.eval(
@@ -3416,6 +4105,179 @@ async def wait_boot(cdp, timeout: float = 20.0, interval: float = 0.25) -> dict:
         await asyncio.sleep(interval)
     return snap
 
+
+# ---- §8 / §9 的驱动小工具 ------------------------------------------------
+AI_FAB_CLICK_JS = """
+(() => {
+  const fab = document.querySelector('#ai-fab');
+  if (!fab) return 'no-fab';
+  const r = fab.getBoundingClientRect();
+  const at = {bubbles: true, clientX: r.left + 5, clientY: r.top + 5};
+  fab.dispatchEvent(new MouseEvent('mousedown', at));
+  document.dispatchEvent(new MouseEvent('mouseup', at));
+  return 'clicked';
+})()
+"""
+
+AI_SEND_JS = """
+(() => {
+  const i = document.querySelector('#ai-input');
+  if (!i) return 'no-input';
+  i.value = %s;
+  i.dispatchEvent(new Event('input', {bubbles: true}));
+  const s = document.querySelector('#ai-send');
+  if (!s) return 'no-send';
+  s.click();
+  return 'sent';
+})()
+"""
+
+
+async def ai_snapshot(cdp) -> dict:
+    try:
+        return json.loads(await cdp.eval(AI_PANEL_JS))
+    except Exception:  # noqa: BLE001 —— 页面正在换文档时 evaluate 会拿到 None
+        return {}
+
+
+async def ai_click_fab(cdp) -> str:
+    return await cdp.eval(AI_FAB_CLICK_JS)
+
+
+async def ai_send(cdp, text: str) -> str:
+    return await cdp.eval(AI_SEND_JS % json.dumps(text))
+
+
+async def wait_ai_error(cdp, timeout=20.0) -> dict:
+    """等**错误条**出现（§8b：恢复失败必须可见，不许静默）。
+
+    不能复用「等面板打开」那条：面板是立刻打开的，而恢复是一次异步往返，
+    错误条比面板晚到；早了就读到「面板开着、错误条还没有」的中间态，断言假红。
+    """
+    deadline = time.time() + timeout
+    last: dict = {}
+    while time.time() < deadline:
+        last = await ai_snapshot(cdp)
+        if last.get("errorVisible"):
+            return last
+        await asyncio.sleep(0.3)
+    return last
+
+
+async def wait_ai_panel(cdp, timeout=25.0, need_msgs=True) -> dict:
+    """等 AI 弹窗就位（历史画出来）。
+
+    🚨 不能用固定 sleep：恢复是一条**网络往返**（列会话 → 取单会话 → 重绘），
+    机器忙的时候比代码里写的 sleep 长 —— 写死 1.5s 的版本在本机实测就是偶发假红。
+    判据是「面板可见 + 消息条数连续两次相同」；`need_msgs=False` 时只等面板可见
+    （给「空会话」那种场景用）。
+    """
+    deadline = time.time() + timeout
+    last: dict = {}
+    prev = -1
+    stable = 0
+    while time.time() < deadline:
+        last = await ai_snapshot(cdp)
+        n = len(last.get("userMsgs") or []) + len(last.get("aiMsgs") or [])
+        if last.get("panelVisible") and (n > 0 or not need_msgs):
+            if n == prev:
+                stable += 1
+                if stable >= 2:
+                    return last
+            else:
+                stable = 0
+        else:
+            stable = 0
+        prev = n
+        await asyncio.sleep(0.3)
+    return last
+
+
+async def wait_ai_streaming(cdp, timeout=25.0) -> dict:
+    """等消息区**已经出现正文**（content_delta 已渲染）—— 「流式中刷新」的打点基准。
+
+    为什么不能用固定 sleep：echo 有 0.4s 的模拟延迟，写死 0.15s 时可能连第一帧
+    都还没发出来，于是「刷新丢在途正文」这件事根本没被触发，断言看着绿、其实空转。
+    必须等到屏幕上真的有正文，再往外刷新，才是有效的采样点。
+    """
+    deadline = time.time() + timeout
+    last: dict = {}
+    while time.time() < deadline:
+        last = await ai_snapshot(cdp)
+        msgs = last.get("aiMsgs") or []
+        if msgs and (msgs[-1] or "").strip():
+            return last
+        await asyncio.sleep(0.15)
+    return last
+
+
+async def wait_ai_reply(cdp, needle: str, timeout=25.0) -> bool:
+    """等回复正文里出现 needle（echo 框架 0.4s 后回显，别抢跑）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        snap = await ai_snapshot(cdp)
+        if any(needle in m for m in (snap.get("aiMsgs") or [])):
+            return True
+        await asyncio.sleep(0.3)
+    return False
+
+
+def ai_conversations(base: str, token: str):
+    """列会话（后端真值 —— 界面上看不见的东西，库里可能有，反之亦然）。"""
+    return http_json("GET", base + "/api/ai-assistant/conversations", token=token)
+
+
+def ai_conv_detail(base: str, token: str, conv_id: str):
+    return http_json("GET", base + f"/api/ai-assistant/conversations/{conv_id}", token=token)
+
+
+async def ai_open_panel(cdp) -> dict:
+    """点悬浮球开面板，并等它把历史画出来。"""
+    before = await ai_snapshot(cdp)
+    if not before.get("panelVisible"):
+        await ai_click_fab(cdp)
+    return await wait_ai_panel(cdp)
+
+
+async def ai_chat_snapshot(cdp) -> dict:
+    try:
+        return json.loads(await cdp.eval(AI_CHAT_JS))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+async def wait_ai_chat(cdp, timeout=25.0) -> dict:
+    """等全屏聊天页渲染稳定（视图有内容 + 无 JS 异常）。"""
+    deadline = time.time() + timeout
+    last: dict = {}
+    while time.time() < deadline:
+        last = await ai_chat_snapshot(cdp)
+        if last.get("viewLen", 0) > 200 and not last.get("errs"):
+            break
+        await asyncio.sleep(0.3)
+    return last
+
+
+
+async def wait_conv_list(cdp, timeout=20.0) -> dict:
+    """等左栏会话列表**真的画出来**（不是停在「正在加载会话…」）。
+
+    ⚠️ 不能只等 wait_ai_chat：它看的是 #view 的 innerHTML 长度，页面骨架一写进去
+    就 > 200 了，此时列表还挂着占位文案 —— 直接断言 convItems 会偶发假红。
+    """
+    deadline = time.time() + timeout
+    last: dict = {}
+    while time.time() < deadline:
+        last = await ai_chat_snapshot(cdp)
+        if last.get("convItems", 0) >= 1:
+            return last
+        await asyncio.sleep(0.3)
+    return last
+async def ai_chat_pane(cdp) -> str:
+    try:
+        return (await cdp.eval(AI_CHAT_PANE_JS)) or ""
+    except Exception:  # noqa: BLE001
+        return ""
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="LedgerArk · 前端渲染冒烟")

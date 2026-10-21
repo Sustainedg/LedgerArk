@@ -98,6 +98,20 @@ export const VIEWS = [
   /* 「回收站」不进左侧菜单（hidden），只通过凭证明细页内的回收站图标进入。
      仍保留为注册视图以便路由 / 懒加载 / 面包屑查表正常工作（与 recon / account 同一套做法）。 */
   { v: 'trash', lbl: '回收站', hidden: true, svg: '<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>' },
+  /* AI 助手「全屏聊天页」：**不进侧栏**（hidden）—— 入口是悬浮弹窗头部那个放大按钮
+     （#ai-fullscreen，由 core/ai-assistant.js 挂在 .ai-panel-actions 里），
+     而不是让人从菜单里再找一个「AI」。同一件事有两个平级菜单项，只会让人犹豫点哪个。
+
+     `module: 'ai_assistant'` 在这里是**声明式标注**（与 investment 等同款），
+     用于说明它属于可关停模块；真正拦住路由的是 registry.js 里
+     `VIEW_RENDERERS.ai_chat` 的 `guard` —— 模块关停时后端不注册 `/api/ai-assistant`
+     （404 而非 500），少了那道闸用户会看到「加载失败：404」，那是把「按设计关停」
+     渲染成了「服务出故障」。注意 `hidden: true` 已经让它不进菜单，
+     `module` 字段因此不参与 visibleViews 的过滤（那条闸对 hidden 项本就不生效）。
+
+     svg 只为查表完整（hidden 项不画图标，但 renderShell 的标题 / 面包屑要查这个数组）；
+     与 recon / account / changelog / trash 那些 hidden 项同一套做法。 */
+  { v: 'ai_chat', lbl: 'AI 助手', module: 'ai_assistant', hidden: true, svg: '<path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>' },
   /* API 测试：交互式接口调试器。放在底部「设置」之上 ——
      它是工具页而非日常视图，但比设置更常点（调试时）。
      无 module 字段 ⇒ 不随任何模块关停；无 guard ⇒ 任何登录用户可用。 */
