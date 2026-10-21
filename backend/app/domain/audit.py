@@ -210,10 +210,22 @@ _SKIP_PREFIXES: tuple[str, ...] = ("/api/audit",)
 #:   两个「用 POST 表达的**只读**操作」：前者探一次存储连通性，后者签一个下载地址，
 #:   **都不改任何数据**。不排除它们的话，日志里会各长出一排「新增附件」——
 #:   而实际上一个附件都没新增。判据仍是「这句话在日志里说不说得通」。
+#: * ``/api/mcp`` —— MCP 服务端（``app/mcp.py``）是**一条路径承载全部工具调用**的
+#:   RPC 入口：纯读的 ``tools/list`` / 各查询工具与唯一的写工具 ``create_transaction``
+#:   全都走 ``POST /api/mcp``。而本函数的判据**只有方法 + 路径**，分不出这一条到底是
+#:   读还是写（那是请求体里的事）。不排除它的话，DSH 每同步一次工具清单就长一条
+#:   「新增数据 · other」—— 实测连发 3 条纯读 ``tools/list`` 就落了 3 行假记录，
+#:   且 ``user_id`` 还是 NULL（``services/audit.py`` 的 ``_bearer_user_id`` 只解 JWT，
+#:   而 MCP 默认用 ``lat_`` 个人 API Token）。判据同上面两条：这句话在日志里说不说得通。
+#:   代价是 MCP 那条唯一的写工具 ``create_transaction`` 也不再单独留痕。接受它，因为
+#:   ①流水行自己带 ``user_id`` —— 「谁记的这笔账」仍在数据层留痕，丢的只是这次调用本身；
+#:   ②``lat_`` 令牌下的 REST 写操作本来就没有操作人（既有缺口，见
+#:   ``docs/核心/操作日志.md`` 的已知边界），MCP 侧并不会更差。
 _SKIP_PATHS: frozenset[str] = frozenset({
     "/api/auth/login",
     "/api/attachments/storage-test",
     "/api/attachments/drive/download-url",
+    "/api/mcp",
 })
 
 

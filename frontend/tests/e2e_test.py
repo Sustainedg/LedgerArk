@@ -133,6 +133,47 @@ def http_json(method: str, url: str, body=None, timeout=20, token: str | None = 
         return None, str(exc)
 
 
+def http_post_raw(url: str, body, token: str | None = None, timeout: int = 20):
+    """POST 一段 JSON，返回**原始文本** + 状态码（不做 JSON 解析）。
+
+    专门给 `/api/mcp` 用：它的响应是 SSE（`text/event-stream`，`data: {...}` 逐帧），
+    走 `http_json` 会在 `json.loads` 上直接抛掉 —— 返回的是异常字符串而不是正文，
+    「端点的响应到底长什么样」就永远验不了。"""
+    data = json.dumps(body).encode()
+    headers = {
+        "Content-Type": "application/json",
+        # 与前端 core/api.js 发的**同一对** Accept：只写 application/json
+        # 会被要求 SSE 的实现 406，这里若写窄了，验的就不是页面走的那条路。
+        "Accept": "application/json, text/event-stream",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, data=data, method="POST", headers=headers)
+    try:
+        with _OPENER.open(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:  # noqa: F821
+        return exc.code, exc.read().decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001
+        return None, str(exc)
+
+
+def mcp_tool_names(text: str):
+    """从 MCP 端点的响应文本里取工具名 —— **两种合法形态都要认**：
+    单个 JSON 对象，或 SSE 帧（`data: {...}` 逐行）。取不到返回 None。"""
+    frames = ([text] if text.lstrip().startswith("{")
+              else [ln[5:].strip() for ln in text.splitlines() if ln.startswith("data:")])
+    for frame in frames:
+        try:
+            obj = json.loads(frame)
+        except Exception:  # noqa: BLE001
+            continue
+        tools = (obj.get("result") or {}).get("tools")
+        if isinstance(tools, list):
+            return [t.get("name", "") for t in tools]
+    return None
+
+
 #: e2e 测试账号。注册一次后复用 —— `--base` 模式下服务可能已经跑过一轮，
 #: 那时 register 会 409，改走 login。
 E2E_USER, E2E_PASS = "e2e", "e2e-pass-123"
@@ -350,6 +391,11 @@ PROBE = """
        页面报 2 项，看半天看不出是「尺子旧了」还是自己改坏了侧栏）。 */
     navBottomNav: document.querySelectorAll('#nav-bottom a[href^="#/"]').length,
     navBottomLbl: (document.querySelector('#nav-bottom a span') || {}).textContent || '',
+    /* 底部那组的**全部**标签，按渲染顺序。断言底部内容不该只看第一个 ——
+       而只看第一个的写法在加了第二项之后会红在一个**看起来无关**的地方
+       （实测：加了「API 测试」之后，报的是「底部只有设置」而不是「少了新页」）。 */
+    navBottomLbls: Array.from(document.querySelectorAll('#nav-bottom a[href^="#/"] span'))
+      .map(s => s.textContent),
     /* 侧栏底部的「数据存储 / 身份 / 账户 N / 流水 N / API · …」几行已移除。
        这里数的是那几个旧锚点：回归时一眼能看出它们是不是又冒出来了。 */
     footLeft: document.querySelectorAll('.sidebar-foot, #foot-accounts, #foot-api').length,
@@ -703,6 +749,25 @@ def static_checks() -> None:
           "paintTxActors()" in tx_view_src[tx_view_src.index("export async function refreshTxList("):],
           "refreshTxList() 里没重填 —— 下拉会停在上一批选项上")
 
+    # ---- MCP 接入：端点地址**只有一个来源** ----
+    # 说明页要把端点地址写进「复制给 dsh 的 YAML」，而 core/api.js 还要拿它发请求。
+    # 两边各写一遍字符串就是两个抄写点：改一处忘一处 ⇒ 用户复制走的配置指向 404，
+    # 而报错发生在**另一个进程**（dsh）里，这一页看起来一切正常。
+    # 所以钉住：路径常量在 api.js 里**恰好一次**，说明页只能用 `API.mcpEndpoint()`，
+    # 且页面里不许出现裸 `fetch(`（取数统一留在 core/api.js，与其他页面同一纪律）。
+    mcp_view_src = _strip_js_comments((js / "views" / "mcp.js").read_text(encoding="utf-8"))
+    api_raw = (js / "core" / "api.js").read_text(encoding="utf-8")
+    mcp_reasons: list[str] = []
+    if api_raw.count("'/api/mcp'") != 1:
+        mcp_reasons.append(f"api.js 里 '/api/mcp' 出现 {api_raw.count(chr(39) + '/api/mcp' + chr(39))} 次"
+                           "（应恰好 1 次：MCP_PATH 常量）")
+    if "API.mcpEndpoint()" not in mcp_view_src:
+        mcp_reasons.append("views/mcp.js 没走 API.mcpEndpoint()（自己抄了一份端点地址）")
+    if re.search(r"\bfetch\s*\(", mcp_view_src):
+        mcp_reasons.append("views/mcp.js 里出现了裸 fetch（取数应只在 core/api.js 一处）")
+    check("MCP 端点地址只有一个来源（api.js 的 MCP_PATH），说明页不自己抄路径 / 不自己发请求",
+          not mcp_reasons, "；".join(mcp_reasons))
+
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))
@@ -791,9 +856,10 @@ async def run(args) -> None:
             check("首屏无 JS 异常", not first["errs"], str(first["errs"][:3]))
             check("主菜单渲染出 17 项（凭证明细与试算平衡表从设置提升为一级菜单；负债管理是 personal_only 新增；收入分摊 / 财务报表是 enterprise_only，个人账本不渲染；回收站 hidden）",
                   first["nav"] == 17, f"实际 {first['nav']}")
-            check("底部独立一组里只有「设置」（不含登出按钮那个 <a>）",
-                  first["navBottomNav"] == 1 and first["navBottomLbl"] == "设置",
-                  f"{first['navBottomNav']} 个菜单项 / 「{first['navBottomLbl']}」")
+            check("底部独立一组 = 工具页两项 + 设置，按声明顺序（不含登出按钮那个 <a>）",
+                  first["navBottomNav"] == 3
+                  and first["navBottomLbls"] == ["API 测试", "MCP 配置", "设置"],
+                  f"{first['navBottomNav']} 个菜单项 / {first['navBottomLbls']}")
             check("侧栏底部信息已移除（数据存储 / 账户 N / 流水 N / API · …）",
                   first["footLeft"] == 0, f"实际还剩 {first['footLeft']} 个旧锚点")
             navs = await nav_ids(cdp)
@@ -856,6 +922,180 @@ async def run(args) -> None:
                 empty = r.get("empty", "")
                 check(f"#{route} 未落到错误态",
                       not (empty.startswith("加载失败") or empty == "未实现"), empty)
+
+            section("2b. MCP 配置页（底部工具页）")
+            # 这一页有一半内容是**给另一个进程看的**（复制进 dsh 的 YAML），所以逐条钉住：
+            # 插件名 / transport / url 指向本站 / 只留占位符。
+            # 最后一条尤其要紧：明文 token 后端只发一次、页面根本读不到，
+            # 但「顺手把登录 JWT 写进配置片段」是很容易发生的退化 ——
+            # 后果是凭证被留在用户的剪贴板 / 聊天记录里，且全程不报任何错。
+            r = await visit(cdp, base, "#/mcp", "MCP 配置")
+            check("#/mcp 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
+            check("#/mcp 标题为「MCP 配置」", "MCP 配置" in r.get("title", ""), r.get("title", ""))
+            check("#/mcp 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
+            empty = r.get("empty", "")
+            check("#/mcp 未落到错误态",
+                  not (empty.startswith("加载失败") or empty == "未实现"), empty)
+
+            mcp_yaml = await cdp.eval(
+                "((document.querySelector('#mcp-yaml') || {}).textContent || '')") or ""
+            check("#/mcp 配置片段：dsh 的 MCP 客户端插件 + streamable-http",
+                  "name: '@deepseek-ai/dsh-mcp-client'" in mcp_yaml
+                  and "transport: streamable-http" in mcp_yaml,
+                  mcp_yaml[:160])
+            check("#/mcp 配置片段的 url 就是本站的 /api/mcp",
+                  f"url: {base}/api/mcp" in mcp_yaml, mcp_yaml[:160])
+            check("#/mcp 配置片段只留占位符 —— 没有真实 token / 登录 JWT",
+                  "lat_你的token" in mcp_yaml and token not in mcp_yaml,
+                  mcp_yaml[:160])
+
+            tk = await cdp.eval(
+                "((document.querySelector('#mcp-token-status') || {}).textContent || '')") or ""
+            check("#/mcp 展示 token 状态（已生成 / 未生成），且不回显明文",
+                  ("已生成" in tk or "未生成" in tk) and token not in tk, tk[:140])
+
+            # 「工具清单不在前端手写」这一条契约的**可验证形式**：端点实际返回什么，
+            # 页面就得列出什么。只断言「页面上有个表格」是不够的 —— 哪天有人把清单
+            # 写死回页面里，那条断言照样绿（而写死的那份过一阵必然漂）。
+            # 所以先用同一个令牌直连一次端点取真值，再与页面的表格逐一对齐；
+            # 端点还没上线（本仓与后端并行开发时会出现）则退化为断言「页面给出了
+            # 可诊断的降级提示」—— 两种状态都必须可查，而不是让断言二选一地摆着。
+            mcp_tools_txt = await cdp.eval(
+                "((document.querySelector('#mcp-tools') || {}).textContent || '')") or ""
+            st_direct, raw_direct = http_post_raw(
+                base + "/api/mcp",
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}, token=token)
+            direct_tools = mcp_tool_names(raw_direct) if st_direct == 200 else None
+            page_tools = json.loads(await cdp.eval(
+                "JSON.stringify(Array.from("
+                "document.querySelectorAll('#mcp-tools tbody tr td:first-child code'))"
+                ".map(c => c.textContent))") or "[]")
+            if direct_tools:
+                check(f"#/mcp 页面列出的工具与端点 tools/list 实际返回的 {len(direct_tools)} 个逐一对齐",
+                      page_tools == direct_tools, f"页面 {page_tools} / 端点 {direct_tools}")
+            else:
+                check(f"#/mcp 端点未提供 tools/list（HTTP {st_direct}）时给出可诊断的降级提示",
+                      "取不到工具清单" in mcp_tools_txt, mcp_tools_txt[:140])
+
+            led_yaml = await cdp.eval(
+                "((document.querySelector('#mcp-yaml-ledger') || {}).textContent || '')") or ""
+            check("#/mcp 多账本：示例里给出 X-Ledger-Id 的写法（缺省用默认账本）",
+                  "X-Ledger-Id:" in led_yaml, led_yaml[:160])
+
+            # ---- 2b-2. 多客户端接入（客户端注册表由 Lead 冻结）----
+            # 只断言**可验证的结构**：每段片段都在页面上、URL 都指向本站、每段都有
+            # 复制按钮、官方来源链接都在、未确认的措辞还在。**不去断言 schema 细节** ——
+            # 那是各客户端官方文档的事，前端再抄一遍就会漂（与「工具清单不手写」同理）。
+            mc = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const fills = {};
+              for (const p of document.querySelectorAll('[data-mcp-fill]')) fills[p.dataset.mcpFill] = p.textContent;
+              return {
+                fills,
+                tabs: Array.from(document.querySelectorAll('#mcp-client-tabs [data-mcp-tab]'))
+                  .map(b => b.textContent.trim()),
+                visible: Array.from(document.querySelectorAll('#mcp-client-panels [data-mcp-panel]'))
+                  .filter(p => !p.hidden).map(p => p.dataset.mcpPanel),
+                copyKeys: [...new Set(Array.from(document.querySelectorAll('[data-mcp-copy]'))
+                  .map(b => b.dataset.mcpCopy))],
+                sources: [...new Set(Array.from(document.querySelectorAll('a[href^="http"]'))
+                  .map(a => a.getAttribute('href')))],
+                text: document.querySelector('#mcp-clients-card').textContent
+                  + document.querySelector('#mcp-more-card').textContent
+                  + document.querySelector('#mcp-sources').textContent,
+              };
+            })())"""))
+
+            # 与 views/mcp.js 的 CLIENTS 数组一一对应。写死在这里是**故意的**：
+            # 它就是「注册表里的客户端一个都没漏渲染」这条断言的期望值，
+            # 从页面自己反推出来就等于没验。
+            MAIN_KEYS = ['claude-code#0', 'claude-code#1', 'cursor#0', 'vscode-copilot#0',
+                         'codex-cli#0', 'gemini-cli#0', 'gemini-cli#1', 'dsh#0']
+            MORE_KEYS = ['claude-desktop#0', 'mcp-remote#0', 'mcp-remote#1', 'cline#0',
+                         'cline#1', 'zed#0', 'jetbrains#0', 'devin-cli#0']
+            ALL_KEYS = MAIN_KEYS + MORE_KEYS + ['dsh-ledger']
+            check("「接入各客户端」渲染出 6 个可切换客户端，默认只展开第一个",
+                  mc["tabs"] == ["Claude Code", "Cursor", "VS Code / GitHub Copilot",
+                                 "Codex CLI", "Gemini CLI", "DeepSeek Harness"]
+                  and mc["visible"] == ["claude-code"],
+                  f"{mc['tabs']} / 可见 {mc['visible']}")
+            _empty = [k for k in ALL_KEYS if not mc["fills"].get(k)]
+            check(f"注册表的 {len(ALL_KEYS)} 段配置片段全部渲染出来（无空片段）",
+                  not _empty, f"缺失或为空：{_empty}")
+            _bad_url = [k for k in ALL_KEYS if f"{base}/api/mcp" not in mc["fills"].get(k, "")]
+            _leak = [k for k in ALL_KEYS if "127.0.0.1:8000" in mc["fills"].get(k, "")]
+            check("每段片段里的 URL 都是本站 /api/mcp（注册表样例地址没有漏进页面）",
+                  not _bad_url and not _leak,
+                  f"没指向本站的：{_bad_url}；漏进样例地址的：{_leak}")
+            check("每个片段都有一个复制按钮（多账本那段示例除外，它靠选中复制）",
+                  set(mc["copyKeys"]) == set(ALL_KEYS) - {"dsh-ledger"},
+                  f"{sorted(set(mc['copyKeys']))}")
+            SOURCE_URLS = {
+                "https://code.claude.com/docs/en/mcp",
+                "https://cursor.com/docs/mcp",
+                "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+                "https://raw.githubusercontent.com/openai/codex/main/codex-rs/config/src/mcp_types.rs",
+                "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md",
+                "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+                "https://github.com/geelen/mcp-remote",
+                "https://docs.cline.bot/mcp/mcp-overview",
+                "https://zed.dev/docs/ai/mcp",
+                "https://www.jetbrains.com/help/ai-assistant/mcp.html",
+                "https://docs.devin.ai/cli/extensibility/mcp/configuration.md",
+            }
+            _missing_src = sorted(SOURCE_URLS - set(mc["sources"]))
+            check(f"每个客户端的官方来源链接都在页面上（{len(SOURCE_URLS)} 条）",
+                  not _missing_src, f"缺：{_missing_src}")
+            # 注册表标「未确认」的三处**必须**保留不确定措辞，且**不许**替它编一个 schema 字段：
+            # JetBrains 的片段里就不能出现 headers（官方没文档化它）。
+            check("未确认的点如实保留措辞（JetBrains headers / Zed 绝对路径 / Codex 取自源码），"
+                  "且没有替 JetBrains 编出 headers 字段",
+                  "未在官方文档中确认" in mc["text"] and "未在官方页面出现" in mc["text"]
+                  and "取自官方仓库源码" in mc["text"] and "未确认" in mc["text"]
+                  and "headers" not in mc["fills"].get("jetbrains#0", ""),
+                  mc["text"][:160])
+            # 这串字面量容易被 JS 模板字符串吃掉（`${AUTH_HEADER}` 会被当成插值）——
+            # 官方给的无空格写法一旦被吃掉，用户复制到的桥接配置就是静默错的。
+            check("桥接片段里的 ${AUTH_HEADER} 无空格写法原样保留（没有被模板字符串吃掉）",
+                  "Authorization:${AUTH_HEADER}" in mc["fills"].get("claude-desktop#0", ""),
+                  mc["fills"].get("claude-desktop#0", "")[:200])
+            check("兼容性口径含 4 个旧协议版本 + 现代版 2026-07-28",
+                  all(v in mc["text"] for v in ("2025-11-25", "2025-06-18", "2025-03-26",
+                                                "2024-11-05", "2026-07-28")),
+                  mc["text"][:160])
+            check("底部标注了 schema 取值日期与「以官方文档为准」",
+                  "2026-10-21" in mc["text"] and "以各客户端官方文档为准" in mc["text"],
+                  mc["text"][:160])
+
+            # 切到第二个客户端：只有它的面板可见（片段本身早已全渲染好，切换只动 hidden）
+            await cdp.eval("document.querySelectorAll('#mcp-client-tabs [data-mcp-tab]')[1].click()")
+            vis2 = json.loads(await cdp.eval(
+                "JSON.stringify(Array.from(document.querySelectorAll('#mcp-client-panels [data-mcp-panel]'))"
+                ".filter(p => !p.hidden).map(p => p.dataset.mcpPanel))"))
+            check("点第二个客户端只显示它的面板（其余保持 hidden）",
+                  vis2 == ["cursor"], str(vis2))
+
+            # 可选的 token 输入框：只在本页内存里替换占位符，**绝不落盘**。
+            # 这条断言的意义不在「替换成功」，而在「没写进 localStorage」——
+            # 把用户粘贴的明文 token 存下来，是这个页面最容易犯也最不可接受的错。
+            typed = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const tok = 'lat_e2e_typed_not_a_real_token';
+              const i = document.querySelector('#mcp-token-input');
+              i.value = tok;
+              i.dispatchEvent(new Event('input', { bubbles: true }));
+              const fills = {};
+              for (const p of document.querySelectorAll('[data-mcp-fill]')) fills[p.dataset.mcpFill] = p.textContent;
+              const stored = Object.keys(localStorage)
+                .map(k => String(localStorage.getItem(k))).join('|').includes(tok);
+              return {
+                tok,
+                leftPlaceholder: Object.values(fills).filter(t => t.includes('lat_你的token')).length,
+                replaced: fills['claude-code#1'].includes(tok),
+                stored,
+              };
+            })())"""))
+            check("token 输入框把片段里的占位符换成用户粘的值，且**没有**写进 localStorage",
+                  typed["leftPlaceholder"] == 0 and typed["replaced"] and not typed["stored"],
+                  str(typed))
 
             section("3. 设置页各标签")
             for tab in TABS:
@@ -1486,10 +1726,26 @@ async def run(args) -> None:
             # （踩过的实例：设置页的云存储输入框 —— 端点 / 账号 / 密码；
             #   2026-10-06 接入 WebDAV 时一次加了整组 4 个，断言没跟着改 —— 见下）。
             # 这里显式把宿主偏好设成 dark 来复现那个条件，再读**计算样式**。
+            #
+            # 🚨 **前置条件：应用主题必须是显式 `light`。**
+            #    临时实例里用户的主题是 `auto`（`DB.settings.theme || 'auto'`），
+            #    而 `auto` 在下面模拟出的 dark 偏好里会解析成 **dark** ⇒ 探针读到的
+            #    `data-theme` 是 dark，断言便在**它并不想测的那个条件**下判红：
+            #    页面没坏，是尺子没架对（这条在本次改动前一直是红的，就是这么来的）。
+            #    所以先用真实设置接口把主题固定成 light，跑完再**恢复原值** ——
+            #    这一段验的是产品不变量，不该顺手改掉测试自己造成的持久状态。
+            _prev_settings = http_json("GET", base + "/api/settings", token=token)[1] or {}
+            _prev_theme = _prev_settings.get("theme") or "auto"
+            _theme_fix_status = http_json("PATCH", base + "/api/settings",
+                                          {"theme": "light"}, token=token)[0]
+
             await cdp.cmd("Page.navigate", {"url": "about:blank"})
             await asyncio.sleep(0.5)
             await cdp.cmd("Emulation.setEmulatedMedia",
                           {"features": [{"name": "prefers-color-scheme", "value": "dark"}]})
+            # ⚠️ 必须**整页进站**（从 about:blank 导航过来才是新的文档加载）：
+            # 同 hash 的 `visit` 是同文档导航，应用不会重读设置，
+            # `data-theme` 还停在内存里那份 `auto` 上 —— 前置条件等于没做。
             await visit(cdp, base, "#/settings/storage", "设置")
             _fx = json.loads(await cdp.eval(
                 "JSON.stringify((function () {"
@@ -1517,9 +1773,17 @@ async def run(args) -> None:
                   f"{_fx.get('inputs')} / {_fx.get('allInputs')} 个带 .input")
             check("系统偏好=dark 且页面为浅色主题时，输入框仍是浅色底",
                   _fx.get("theme") == "light" and (_fx.get("luma") or 0) >= 150,
-                  f"theme={_fx.get('theme')} bg={_fx.get('bg')} luma={_fx.get('luma')}")
-            # 还原宿主偏好，免得给后面的用例留下一个非默认的媒体环境
+                  f"theme={_fx.get('theme')} bg={_fx.get('bg')} luma={_fx.get('luma')} "
+                  f"（前置 PATCH theme=light → HTTP {_theme_fix_status}）")
+            # 还原宿主偏好与**应用主题**，免得给后面的用例留下污染
+            # （主题是落库的用户设置，不还原就等于测试顺手改了用户配置）。
+            # ⚠️ 光 PATCH 回去不够：**运行中的页面有自己那份 `DB.settings`**，
+            # 不重读的话内存里还是 light，§5 点顶栏主题按钮就会从 light 出发
+            # （本该从 auto 出发），把后面几个用例的主题状态悄悄改掉。
+            # 整页重载是最省事也最如实的还原方式 —— 它走的正是用户刷新这条真实路径。
             await cdp.cmd("Emulation.setEmulatedMedia", {"features": []})
+            http_json("PATCH", base + "/api/settings", {"theme": _prev_theme}, token=token)
+            await hard_reload(cdp, "设置")
 
             section("5. 关键交互")
             await visit(cdp, base, "#/dashboard", "总览")
@@ -3134,6 +3398,11 @@ async def wait_boot(cdp, timeout: float = 20.0, interval: float = 0.25) -> dict:
     —— 断言没错，只是采样早于渲染，却会被读成「前端坏了」。
     这里改成轮询到「主菜单 / 底部那组 / 视图内容」三样都就位；
     出现 JS 异常则立即返回，让「首屏无 JS 异常」那条尽快报出来，不必白等。
+
+    ⚠️ 就绪判据是「**渲染过了没有**」（各有 ≥1 项），不是写死的条数：
+    早先写的是 `nav == 7 and navBottom == 1`，菜单加到 17 项之后它**永不成立**，
+    于是每次调用都白等满超时（断言照样能过，只是整轮慢几十秒）。
+    条数对不对由 §1 的显式断言去钉，这里只管等。
     """
     deadline = time.time() + timeout
     snap: dict = {}
@@ -3141,7 +3410,7 @@ async def wait_boot(cdp, timeout: float = 20.0, interval: float = 0.25) -> dict:
         snap = json.loads(await cdp.eval(PROBE))
         if snap.get("errs"):
             return snap
-        if (snap.get("nav") == 7 and snap.get("navBottom") == 1
+        if (snap.get("nav", 0) >= 1 and snap.get("navBottomNav", 0) >= 1
                 and snap.get("len", 0) > 80):
             return snap
         await asyncio.sleep(interval)

@@ -23,6 +23,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from . import mcp
 from .core.config import module_ids, modules_enabled, settings
 from .core.deps import get_repos
 from .core.modules_runtime import module_runtime
@@ -221,8 +222,15 @@ async def lifespan(app: FastAPI):
     # 部署形态自检：默认密钥 / 过宽 CORS 不影响功能，漏掉就会一路带到公网
     _warn_insecure_deployment()
 
-    log.info("后端已就绪 | %s | schema=%s", db.describe()["url"], revision)
-    yield
+    # ---- 4. MCP 服务端（`/api/mcp`）----
+    # 会话管理器必须**在宿主 lifespan 里**跑：Starlette 不会运行挂载子应用的
+    # lifespan（1.8.0 的 `Mount` 用空实现 `_DefaultLifespan`），没起来时每条
+    # MCP 请求都会抛「Task group is not initialized」。
+    # 与上面的调度器**相互独立**：先起后起都不影响对方，退出时各自收尾
+    # （MCP 先关，再关调度器、释放连接池）。
+    async with mcp.lifespan():
+        log.info("后端已就绪 | %s | schema=%s", db.describe()["url"], revision)
+        yield
     shutdown_scheduler()
     db.engine.dispose()
     log.info("数据库连接已释放")
@@ -428,6 +436,18 @@ for sub_router in (taxonomy.groups, taxonomy.tags, taxonomy.parties,
 app.include_router(settings_stats.settings_router)
 app.include_router(settings_stats.analytics_router)
 app.include_router(settings_stats.closing_router)
+
+# MCP 服务端（`/api/mcp`，Streamable HTTP，见 `app/mcp.py`）。
+# ⚠️ 位置是硬约束：必须在核心 / 模块 / 目录路由都注册完之后、下面
+#    `app.mount("/", StaticFiles(...))` **之前** —— 挂在根上的静态托管会把
+#    后注册的路径整段吞掉（与 PWA 那两条路由、modules_runtime 同一条理由）。
+# ⚠️ 它是裸 Starlette `Route`（**非 APIRoute**），有意为之：
+#      · 鉴权在 `app/mcp.py` 的 ASGI 包装里做（协议层之前就 401/403），所以
+#        `tests/auth_guard_test.py` 不会要求它注入 `get_current_user`，
+#        也**不需要**把它加进那份白名单；
+#      · 它不是 APIRoute ⇒ 不会被 FastAPI 收进 `app.openapi()`，
+#        `check_doc_counts.py` 钉死的 169 路径 / 247 操作不漂移。
+mcp.mount(app)
 
 
 @app.get("/api", include_in_schema=False)

@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 116 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 363 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 120 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 385 断言 |
 
 <br>
 
@@ -82,7 +82,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 116 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 120 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -138,6 +138,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 | 🧰 | **资产管理** | 家当登记（房产 / 汽车 / 数码…）+ 可自定义分类目录与附件相册 + **只读**关联流水与关联规则 + 回收站；附件存存储的「资产管理」目录；**从不写账本**（只记购入价、不做估值折旧），可关停模块 |
 | 👥 | **多用户与登录** | JWT 认证 + `user_id` 行级隔离，per-user 播种 |
 | 🗂️ | **多账本** | 账本 CRUD / 归档 / 级联删除 + 成员分享，所有 per-ledger 数据按 `ledger_id` 隔离 |
+| 🔌 | **MCP 接入** | 让 MCP 客户端用**同一套用户凭证**读账本：端点 `{站点}/api/mcp`（Streamable HTTP，后端自身提供），`Authorization: Bearer` 既接受 `lat_` 个人 API Token 也接受登录 JWT，`X-Ledger-Id` 选账本（缺省默认账本 / 越权 403）；**工具面以 `/api/mcp` 的 `tools/list` 为唯一真相源**。入口：「设置 · 用户」生成 Token → 左侧菜单底部 **「MCP 配置」**（`#/mcp`）按客户端复制片段 —— **DeepSeek Harness / Claude Code / Cursor / VS Code / Codex CLI / Gemini CLI** 直接可用（已实测协议线：现代 `2026-07-28` 与 `2025-11-25`~`2024-11-05` 四个旧版本都能握手），仅支持 stdio 的客户端（如 Claude Desktop）用 `npx mcp-remote` 桥接。详见 [`docs/核心/MCP 接入.md`](<docs/核心/MCP 接入.md>) |
 | 🧭 | **版本与迁移** | **Alembic** 版本控制（`backend/alembic/`）+ 系统版本号（设置 → 系统设置，版本真相源 `app/core/version.py`） |
 | 🎨 | **主题与外观** | 多套主题、壁纸、玻璃拟态与收支颜色（绿收红支 / 红收绿支），可自定义 |
 | 📱 | **装到桌面（PWA）** | standalone 窗口 + 离线可打开外壳；**数据始终实时读后端**（离线只是能开，不能记账） |
@@ -206,7 +207,7 @@ LedgerArk/
 │   │   ├── app.js          入口（373 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，363 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，385 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -260,7 +261,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1305 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 363 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 385 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -332,6 +333,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 363 �
 | `docs/核心/多账本与企业级用户体系设计.md` | **多账本体系**：账本 / 组织 / 成员模型与 `ledger_id` 隔离边界 |
 | `docs/核心/操作日志.md` | **操作日志（审计）**：谁动了哪一条数据 —— 中间件自动留痕、动作 × 资源词汇表、日志表两个「刻意不」、**日志页只看当前账本**、已知边界 |
 | `docs/核心/核心账务系统.md` | **核心账务系统**：三套缩放、复式记账引擎、余额与价值的两个口径、成本结转、月末结账 |
+| `docs/核心/MCP 接入.md` | **MCP 接入**：端点 `/api/mcp`（Streamable HTTP，后端自身提供）+ 同一套 Bearer 凭证（`lat_` 个人 API Token / 登录 JWT）、`X-Ledger-Id` 账本边界（缺省默认账本 / 越权 403）、**各客户端接入片段**（DeepSeek Harness / Claude Code / Cursor / VS Code / Codex CLI / Gemini CLI / Claude Desktop 桥接 / 通用 `mcp-remote`）、协议兼容面（现代线 + 四个旧版本 + `Accept` 门槛）、经反向代理部署的注意事项、工具面以 `tools/list` 为唯一真相源、撤销 Token 即断开、**写工具只有一个**（`create_transaction`）、MCP 调用**不进操作日志** |
 | `docs/核心/记一笔附件功能设计.md` | 附件机制设计（方案 A 后端中转；含已随 Cloudreve 移除的历史设计） |
 | `docs/核心/Cloudreve网盘API集成.md` | Cloudreve v4 接口契约（**历史存档**：适配器已于 2026-10-08 移除） |
 | `docs/核心/WebDAV协议集成与附件内容去重.md` | **WebDAV 协议适配**（PUT / PROPFIND / MOVE / MKCOL / DELETE、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页）+ **附件内容去重**（SHA-256 内容寻址、存量回填） |

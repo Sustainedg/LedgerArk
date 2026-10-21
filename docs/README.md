@@ -48,6 +48,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/多用户.md](核心/多用户.md) | **多用户**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + 表级联清单 |
 | [核心/多账本与企业级用户体系设计.md](核心/多账本与企业级用户体系设计.md) | **多账本**：账本 / 组织 / 成员三层模型、`ledger_id` 隔离边界、17 表加列与五种作用域判定 |
 | [核心/操作日志.md](核心/操作日志.md) | **操作日志（审计）**：谁动了哪一条数据 —— 中间件自动留痕（三道闸）、动作 12 种 × 资源 35 种的词汇表、日志表两个「刻意不」、**日志页只看当前账本**（接口仍保留 `mine`/`ledger`/`all` 三档）、**已知边界** |
+| [核心/MCP 接入.md](<核心/MCP 接入.md>) | **MCP 接入（多客户端）**：让 DeepSeek Harness / Claude Code / Cursor / VS Code·Copilot / Codex CLI / Gemini CLI 等 MCP 客户端用**同一套用户凭证**读账本（Claude Desktop 走 stdio 桥接）—— `/api/mcp`（Streamable HTTP，后端自身提供）、Bearer 既收 `lat_` 个人 API Token 也收登录 JWT、`X-Ledger-Id` 选账本（缺省默认账本 / 越权 403）、**工具面以 `tools/list` 为唯一真相源**（不抄清单）、撤销 API Token 即断开、写工具只有一个、**MCP 调用不进操作日志**；另含**协议兼容面**（四个旧版本原样回显 / `Accept` 406 门槛 / 桥接兜底）与**经反向代理部署**（长连 SSE 的 `X-Accel-Buffering` + 超时） |
 | [核心/标的与持仓模型.md](核心/标的与持仓模型.md) | 统一标的 / 持仓模型 |
 | [核心/PWA 与离线策略.md](核心/PWA 与离线策略.md) | 应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | [核心/记一笔附件功能设计.md](核心/记一笔附件功能设计.md) | 附件机制设计（方案 A：统一后端中转）与上传链路；含 2026-10-08 随 Cloudreve 移除的历史设计段落 |
@@ -188,7 +189,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（116 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（120 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -196,7 +197,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**363 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**385 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
@@ -298,13 +299,16 @@ LedgerArk/
    | 12–17 | [`../backend/app/README.md`](../backend/app/README.md) + `../backend/app/{core, db, repositories, routers, services}/README.md` | app/ 目录数；`parse_date` / 表数 / 仓储数 / 接口路径与操作数 / 根科目数 |
    | 18 | [`模块/README.md`](模块/README.md) | **功能模块数 / 可关停模块数 / 接口口径对照表**（2026-10-15 补：`income_share` 落地时这几个数在全库漂了几周，而脚本当时 415 项全绿 —— 尤其是那张接口表，连 `installment` 都停在 5/8、`income_share` 整行缺失，而全站 160/232 一直是对的） |
 
-   > ⚠️ **「18 个文件」不等于「全部 62 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
-   > （三档之和 = 版本库跟踪的 **62** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
-   > 📌 本轮新增了 [`架构/新增模块清单.md`](架构/新增模块清单.md)（尚未提交）⇒ 提交后为 **63**；
-   > 2026-10-20 实测重算 —— 算法：把 `check_doc_counts.py` 里 `CHECKS` 的 `doc_single(...)`
-   > 文档参数、`FORBIDDEN` 条目的目标文件各取一个集合，再与 `git ls-files '*.md' '*.html'` 求差。
-   > 📌 其中 `backend/app/modules/{enterprise, financial_statements}/README.md` 两份是本轮新补的，
-   > 入库后总数才会从 60 变成 62）：
+   > ⚠️ **「18 个文件」不等于「全部 65 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
+   > （三档之和 = 版本库跟踪的 **65** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
+   > 📌 **2026-10-21 实测重算** —— 含与本轮同一提交入库的 [`核心/MCP 接入.md`](<核心/MCP 接入.md>)；
+   > 入库前实测为 **64** = 18 + 20 + 26。与上一版（**62** / 24）相比，多出来的三份是
+   > `backend/app/modules/ai_assistant/README.md` 与 [`架构/新增模块清单.md`](架构/新增模块清单.md)
+   > （这两份早已入库，只是没进下面那张零覆盖清单），以及本文档自身。
+   > 算法：把 `check_doc_counts.py` 里 `CHECKS` 的 `doc_single(...)` 文档参数、
+   > `FORBIDDEN` 条目的目标文件各取一个集合，再与 `git ls-files '*.md' '*.html'` 求差。
+   > 📌 历史：`backend/app/modules/{enterprise, financial_statements}/README.md` 两份补入时，
+   > 总数从 60 推到 62）：
    >
    > - **18 个进 `CHECKS`**（上表）—— 数字写错当场变红。
    > - **20 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
@@ -316,11 +320,12 @@ LedgerArk/
    >   `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
    >   `frontend/vendor/README.md`。
    >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
-   > - **24 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   > - **27 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
    >   `backend/alembic/README.md`、
-   >   `backend/app/modules/{personal, investment, installment, depreciation, todo, assets, enterprise, financial_statements}/README.md`、
+   >   `backend/app/modules/{ai_assistant, personal, investment, installment, depreciation, todo, assets, enterprise, financial_statements}/README.md`、
    >   `deploy/README.md`、
-   >   `docs/核心/{多用户, 标的与持仓模型, 记一笔附件功能设计, 多账本与企业级用户体系设计, 操作日志, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重}.md`、
+   >   `docs/架构/新增模块清单.md`、
+   >   `docs/核心/{MCP 接入, 多用户, 标的与持仓模型, 记一笔附件功能设计, 多账本与企业级用户体系设计, 操作日志, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重}.md`、
    >   `docs/模块/{收入分摊模块, 财务报表模块, 企业记账模块}.md`、`docs/测试修复记录.md`、
    >   `docs/评估/{AI能力下沉核心层可行性分析, AI能力分层重构方案评估, 图片缓存与本地同步方案评估}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。

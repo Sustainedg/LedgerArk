@@ -109,6 +109,22 @@ WebDAV 指向内网地址时尤其容易踩）。
 （本地启动脚本 `run_server.sh` 里的 `unset`）。
 **该脚本不在仓库里**，所以理由在这里写全，不必去翻它的注释。
 
+### 6. 远程 MCP 客户端（可选）
+
+在另一台机器上用 Cursor / Claude Code 等连本服务的 `/api/mcp` 时，多一层要留意：
+`GET /api/mcp` 是**长连 SSE 流**，而 nginx 默认 `proxy_buffering on` 会把流攒在缓冲里
+（症状：直连正常、经反代卡到超时，而服务端日志什么都看不到）。
+
+* 应用侧**已经**对 `/api/mcp` 的每条响应发 `X-Accel-Buffering: no`（nginx 认它、按**这一条
+  响应**关缓冲）⇒ 多数情况下不用改本文件。
+* 但本文件里的 `proxy_read_timeout 180s` 仍会掐断长连，需要时自行加一条
+  `location = /api/mcp { ... }`；完整片段、`location` 精确匹配与 `add_header` 继承的两条
+  注意事项、以及「**本机无 nginx、未做 `nginx -t` 校验**」的如实标注，见
+  [docs/核心/MCP 接入.md](<../docs/核心/MCP 接入.md>) 的「经反向代理部署」一节。
+
+> 📌 `deploy/nginx.conf` **有意没动**：它是一份无法在本机校验的部署配置，
+> 改动请在你的环境里 `nginx -t` 通过后再 reload。
+
 ## 验证清单
 
 ```bash

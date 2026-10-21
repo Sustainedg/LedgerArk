@@ -110,6 +110,7 @@ const loadLiabilities = lazy('./views/liabilities.js');
 const loadFinancialStatements = lazy('./views/financial-statements.js');
 const loadTrash = lazy('./views/trash.js');
 const loadApiTest = lazy('./views/api-test.js');
+const loadMcp = lazy('./views/mcp.js');
 
 /**
  * 一级菜单里**可见**的视图。
@@ -792,6 +793,13 @@ export const VIEW_RENDERERS = {
       },
       api_test: {
         render: async (v) => (await loadApiTest()).renderApiTest(v),
+      },
+      /* MCP 配置（底部工具页）：配置片段 + 运行时 tools/list。
+         无 guard：它不是可关停模块，也不依赖账本类型 —— 任何登录用户
+         都能看到「怎么把本服务挂进 dsh」。（工具清单取不到时页面自己降级，
+         见 views/mcp.js 抬头。） */
+      mcp: {
+        render: async (v) => (await loadMcp()).renderMcp(v),
       },
       settings: {
         load: async () => (await loadSettingsTabData()).loadSettingsTabData(),

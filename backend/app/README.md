@@ -1,6 +1,7 @@
 # 应用包 · app
 
-后端全部代码的根包。这里只放**组装根** `main.py`，其余按功能层分成 8 个目录。
+后端全部代码的根包。这里只放**组装根** `main.py` 与 **MCP 服务端** `mcp.py` 两个文件，
+其余按功能层分成 8 个目录。
 
 ---
 
@@ -8,7 +9,8 @@
 
 ```
 app/
-├── main.py            # 组装根（唯一不归属任何层的文件）
+├── main.py            # 组装根（启动序列 / 中间件 / 路由装配）
+├── mcp.py             # MCP 服务端（`/api/mcp` · Streamable HTTP；见 docs/核心/MCP 接入.md）
 ├── core/              # ① 内核层：配置 + 依赖注入
 ├── db/                # ② 数据层：方言 + 引擎 + ORM 模型
 ├── repositories/      # ③ 仓储层：统一数据访问
@@ -102,14 +104,14 @@ app/
 
 ## main.py · 组装根
 
-它是**唯一**知道"有哪些层"的文件，其余层彼此不感知对方的装配方式。只做四件事：
+它是**唯一**负责把各层装配起来的文件，其余层彼此不感知对方的装配方式。只做四件事：
 
 | 段落 | 内容 |
 | --- | --- |
 | 生命周期 | `lifespan()`：启动时 `upgrade_to_head(db)`（Alembic 自动迁移到最新，老库自动 stamp 基线）+ `_bootstrap(session)` + `collapse_duplicate_settings()`，关闭时释放连接池。迁移**必须最先跑** —— 全新库此时连 `users` 表都还没有。⚠️ **`_bootstrap` 启动期只播全局数据、并把老库收编进多账本体系**：`seed_instrument_kinds` + 把老库的 `users.is_active` 回填为 `True`，再依次跑 `migrate_to_ledgers`（给 `default_ledger_id IS NULL` 的老用户建个人账本 / 回填 `ledger_id`）、`ensure_ledger_skeletons`（补齐缺骨架账本的根科目与分类树）、`repair_cross_ledger_parents`（把父指针指到别的账本的科目收回本账本，**顺序是硬约束**）、`ensure_enterprise_demo_for_existing_users`（为存量用户补建企业演示账本）—— **per-user 目录数据不在启动期播种**。真正的「先核心层 `seed_reference_data`、再个人模块 `seed_personal_reference_data`」那个编排点在**注册路径**：`services/seed.py::seed_user_data(session, user_id)`（放在那里是为了避开 `routers.auth → main` 的循环导入）。逐字代码见 `docs/核心/多用户.md` §七 |
 | 中间件 | **五层（外→内）：`StaticCache → GZip → CORS → Audit → SessionCommit`**（`add_middleware` 是「后加的更靠外」，注册顺序为 SessionCommit → Audit → CORS → GZip → StaticCache）。`StaticCacheControlMiddleware` 给 `/vendor/` 长缓存、`/js/`、`/css/` 发 `must-revalidate`；`GZipMiddleware` 压缩纯文本；`CORSMiddleware` 管跨域；`AuditMiddleware`（操作日志）**必须夹在 SessionCommit 之外、CORS/GZip 之内**，这样它的 send_wrapper 才跑在业务会话提交/回滚之后（拿得到最终 status，回滚掉的写请求不会被记成已改数据）；`SessionCommitMiddleware`（最内层）把请求级会话的提交从「响应发出之后」提前到「响应体发出之前」，否则「返回 201」与「真正落库」之间有窗口，下一个请求会读不到刚写的数据。详见 `core/README.md` 与 `services/README.md` |
 | 错误处理 | `RepositoryError` → JSON（用异常自带的 `status_code`，仓储/服务层的 400/404 直接透出） |
-| 路由装配 | 逐个 `include_router`，最后挂载 `frontend/` 静态资源 |
+| 路由装配 | 逐个 `include_router`，再 `mcp.mount(app)` 挂 `/api/mcp`（裸 Starlette `Route`，**不进 OpenAPI**），**最后**挂载 `frontend/` 静态资源 —— 顺序是硬约束，静态托管会把后注册的路径整段吞掉 |
 
 ### 新增路由模块时必须改这里
 

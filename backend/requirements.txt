@@ -35,6 +35,22 @@ pyyaml>=6.0
 #    trigger 换成新模型），本项目的 add_job/trigger 用法在 4.x 下不成立。
 APScheduler>=3.10,<4
 
+# ---- MCP 服务端（DeepSeek Harness 挂载入口）----
+# app/mcp.py 让后端自身成为一个 MCP Server：`/api/mcp`（Streamable HTTP），
+# 供 DSH 的 `dsh-mcp-client` 插件以 `transport: streamable-http` 直接挂载。
+# 缺它时 main.py **导入期**就炸（`app/main.py` 顶层 `from . import mcp`）⇒ 服务起不来。
+# ⚠️ 必须 2.x，三条理由（尤其别拿「钉旧版更稳」把上限改回 <2）：
+#   ① 类名：1.x 是 `FastMCP`，2.x 改名 `MCPServer`（`mcp.server.mcpserver`），
+#      app/mcp.py 用的是新名字；
+#   ② 协议：2.x 原生支持 **2026-07-28 现代线协议**。DSH 自带客户端
+#      （`@modelcontextprotocol/client` 2.2.0，`versionNegotiation: auto`）先发
+#      `server/discover` 探测，探测通过就直接走现代协议、连 initialize 握手都不做
+#      —— 这是实测的最佳路径（1.x 只能回落到旧握手）；
+#   ③ 反向理由：1.x 要求 starlette 0.4x，而本项目 fastapi>=0.115（实测 0.143.2
+#      装的是 starlette 1.8.0）—— 钉 <2 会在安装期直接冲突。
+# 上限 <3：3.0 若再改类名 / 传输 API，本文件要按官方迁移指南跟着改，不能默默漂移。
+mcp>=2.3,<3
+
 # ---- HTTP 客户端 ----
 # requests：WebDAV 网盘适配器（storage_providers.py）与 Bark 推送（bark.py）。
 requests>=2.28

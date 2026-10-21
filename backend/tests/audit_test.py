@@ -168,6 +168,11 @@ def test_domain_vocabulary() -> None:
     check("§1 日志接口自己不记（否则翻页就会刷屏）",
           not D.is_recordable("POST", "/api/audit/purge")
           and not D.is_recordable("DELETE", "/api/audit/logs"))
+    # MCP 是「一条路径承载全部工具调用」的 RPC 入口：判据只有方法 + 路径，
+    # 分不出这条 POST 是纯读的 tools/list 还是写工具。不排除它，DSH 每同步一次
+    # 工具清单就长一条「新增数据 · other」（实测 3 条纯读 = 3 行假记录）。
+    check("§1 MCP 的 RPC 入口不记（方法+路径分不出读还是写）",
+          not D.is_recordable("POST", "/api/mcp"))
     check("§1 非 /api 路径不记", not D.is_recordable("POST", "/login"))
 
     # ---- 动作判据：路径里的动作段 > 方法本身 ----

@@ -81,6 +81,52 @@ export const API = (() => {
    * 分盘清空手机布局。绝大多数 DELETE 不传 body，行为与原先完全一致。 */
   const del = (path, body) => request('DELETE', path, body ?? undefined);
 
+  /* ------------------------------------------------------------
+   * MCP：把本服务当 MCP Server 用时，取它的工具清单
+   * ------------------------------------------------------------
+   * 「MCP 配置」页（`views/mcp.js`）自己也是一次 MCP 客户端往返：它要展示
+   * **这个端点提供哪些工具**，而唯一的真相源就是端点自己的 `tools/list`。
+   * 清单**不在前端手写** —— 与 `views/api-test.js` 读 `/openapi.json` 是同一条
+   * 理由：手写必然漂移，且漂移了没有任何断言会拦住。
+   *
+   * 路径拎成常量：页面给用户复制的 YAML 里也写这个地址，两处各写一遍字符串
+   * 就是两个抄写点（改一处忘一处 ⇒ 复制出来的配置指向 404）。
+   * ------------------------------------------------------------ */
+  const MCP_PATH = '/api/mcp';
+  /** 客户端声明的协议版本。服务端在 `initialize` 里回它自己认的版本，
+   *  这里以**服务端回的**为准（见 `mcpToolsList` 把它记进上下文）。 */
+  const MCP_PROTOCOL_VERSION = '2025-06-18';
+
+  class McpError extends Error {
+    constructor(message, status) {
+      super(message);
+      this.name = 'McpError';
+      this.status = status;
+    }
+  }
+
+  /** Streamable HTTP 的响应体有**两种合法形态**：单个 JSON 对象，或一条 SSE 流
+   *  （每条事件一行 `data: {...}`）。不按 content-type 分派的话，走 SSE 的服务端
+   *  会让这里拿到一整段 `event:` / `data:` 开头的**非 JSON 文本** ——
+   *  表现为「解析失败」，而其实响应完全正常。 */
+  function decodeMcpBody(raw, ctype, wantId) {
+    if (ctype.includes('text/event-stream')) {
+      const frames = [];
+      for (const line of raw.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try { frames.push(JSON.parse(payload)); } catch { /* 半截帧 / keep-alive 注释行 */ }
+      }
+      /* 同一 id 的那一条才是本次请求的响应；通知帧没有 id，不能被当成结果。 */
+      return frames.find(f => f && f.id === wantId)
+        || frames.find(f => f && (f.result || f.error))
+        || null;
+    }
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+
   return {
     ApiError,
     BASE,
@@ -672,5 +718,141 @@ export const API = (() => {
     /* 可选 Agent 框架清单（含每个框架需要的配置字段与本机可用性）。
        设置页据此**动态渲染**选择器 —— 前端不写死任何框架名。 */
     aiFrameworks: () => get('/api/ai-assistant/frameworks'),
+
+    /* ---------- MCP 接入（views/mcp.js） ---------- */
+    /** MCP 端点的**绝对**地址（含 origin）。页面要把它写进给用户复制的 YAML，
+     *  而 YAML 里的 url 是给**另一个进程**（dsh）看的 —— 相对路径在那里没有意义。 */
+    mcpEndpoint: () => new URL(BASE + MCP_PATH, location.href).href,
+    /** 用当前登录态向本服务的 MCP 端点取一次工具清单（JSON-RPC 2.0 `tools/list`）。
+     *
+     *  为什么不用上面的 `request()`：有三件事它在设计上不管 ——
+     *    ① 响应可能是 JSON 也可能是 SSE（见 `decodeMcpBody`）——
+     *       本服务的端点在**没有 `MCP-Protocol-Version` 头**时走 SSE（旧协议线）；
+     *    ② 规范要求 `Accept: application/json, text/event-stream`，
+     *       只发 `application/json` 的实现会直接 406；
+     *    ③ 有状态实现要先 `initialize` 拿 `Mcp-Session-Id`、后续请求回传它。
+     *
+     *  **顺序**：先发裸 `tools/list`（本服务是无状态的，一条就够，也正是任务书
+     *  冻结的调用形态）；只有对面的报错明说「要先握手」时才退回握手那条路。
+     *  反过来先握手不只是多两次往返 —— 握手会把协商出的协议版本带进后续请求，
+     *  而「带版本头却不带 `_meta` 信封」在要求信封的实现上是 400。少走一步，
+     *  就少一个只有换协议线时才炸的坑。
+     *
+     *  返回 `{ endpoint, tools, serverInfo, protocolVersion, session }`；
+     *  失败抛 `McpError`（带 `status`，页面按状态码给不同的降级提示）。 */
+    mcpToolsList: async () => {
+      /** 单次 JSON-RPC 往返。返回 `{ status, raw, payload }`；
+       *  连不上后端抛 McpError(0) —— 与 `request()` 的口径一致。 */
+      const ctx = { sessionId: '', protocolVersion: '', seq: 0 };
+      const rpc = async (method, params) => {
+        const headers = {
+          'Content-Type': 'application/json',
+          /* 两个都要：只声明 JSON 会被要求 SSE 的服务端拒掉，反之亦然。 */
+          'Accept': 'application/json, text/event-stream',
+        };
+        const token = getToken();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        if (ctx.sessionId) headers['Mcp-Session-Id'] = ctx.sessionId;
+        if (ctx.protocolVersion) headers['MCP-Protocol-Version'] = ctx.protocolVersion;
+
+        const body = { jsonrpc: '2.0', id: ++ctx.seq, method };
+        if (params !== undefined) body.params = params;
+
+        let resp;
+        try {
+          resp = await fetch(BASE + MCP_PATH, { method: 'POST', headers, body: JSON.stringify(body) });
+        } catch {
+          throw new McpError(`无法连接后端服务（${BASE || '同源'}）`, 0);
+        }
+        /* 有状态实现把会话 id 放在响应头里；无状态实现不返回 —— 两种都不算错误。 */
+        const sid = resp.headers.get('mcp-session-id');
+        if (sid) ctx.sessionId = sid;
+
+        const raw = await resp.text();
+        const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+        return { status: resp.status, raw, payload: decodeMcpBody(raw, ctype, body.id) };
+      };
+
+      /** 凭证 / 路由这一层的失败 —— 它们**换条路走也没用**（401 不会因为先握手
+       *  就变成 200），所以要当场带状态码报出去，让页面给对应的降级提示。 */
+      const failForStatus = (status, what) => {
+        if (status === 401 || status === 403) {
+          throw new McpError(`MCP 端点拒绝了当前凭证（HTTP ${status}）`, status);
+        }
+        if (status === 404 || status === 405 || status === 501) {
+          throw new McpError(`后端还没有提供 ${MCP_PATH}（HTTP ${status}）`, status);
+        }
+        if (status === 406) {
+          throw new McpError('MCP 端点不接受本页声明的响应类型（HTTP 406）', status);
+        }
+        throw new McpError(`${what} 返回 HTTP ${status}`, status);
+      };
+      const TERMINAL = s => s === 401 || s === 403 || s === 404 || s === 405 || s === 406 || s === 501;
+
+      const first = await rpc('tools/list', {});
+      if (TERMINAL(first.status)) failForStatus(first.status, 'tools/list');
+
+      /* 「要先握手」的判据只看两处：HTTP 400（有状态实现缺会话时的典型回答），
+         或 JSON-RPC error 里点到了 session / initialize。**不**把任何其它错误
+         当握手信号 —— 那会把「参数写错」「工具不存在」也拖进第二次往返，
+         真正的错因反而被盖掉（第二次的报错和第一次不同，看着像新问题）。 */
+      const needHandshake = first.status === 400
+        || !!(first.payload && first.payload.error
+              && /session|initiali[sz]e/i.test(String(first.payload.error.message || '')));
+
+      let serverInfo = null;
+      if (needHandshake) {
+        const init = await rpc('initialize', {
+          protocolVersion: MCP_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: 'ledgerark-web', version: '1' },
+        });
+        if (TERMINAL(init.status)) failForStatus(init.status, 'initialize');
+        if (init.payload && init.payload.result) {
+          const info = init.payload.result;
+          if (info.protocolVersion) ctx.protocolVersion = String(info.protocolVersion);
+          serverInfo = info.serverInfo || null;
+          /* 规范要求握手后补一条 initialized 通知（无 id、服务端不回包）。
+             有的实现把它当必需，有的根本不看 —— 失败也不该挡住「取工具清单」。 */
+          try { await rpc('notifications/initialized'); } catch { /* 忽略 */ }
+        }
+      }
+
+      const listResp = needHandshake ? await rpc('tools/list', {}) : first;
+      if (TERMINAL(listResp.status)) failForStatus(listResp.status, 'tools/list');
+      if (!listResp.payload) {
+        /* 非 JSON-RPC 响应体（404 的 HTML 页 / 网关页 / 空体）——
+           把状态码带出去，让页面说「端点不存在」而不是「解析失败」。 */
+        if (listResp.status >= 400) failForStatus(listResp.status, 'tools/list');
+        throw new McpError('MCP 端点返回的不是 JSON-RPC 响应', listResp.status);
+      }
+      if (listResp.payload.error) {
+        const e = listResp.payload.error;
+        throw new McpError(`tools/list 失败：${(e && (e.message || e.code)) || JSON.stringify(e)}`,
+          listResp.status);
+      }
+
+      const result = (listResp.payload.result) || {};
+      const tools = (Array.isArray(result.tools) ? result.tools : []).map(t => {
+        const props = (t && t.inputSchema && t.inputSchema.properties) || {};
+        return {
+          name: String((t && t.name) || ''),
+          description: String((t && t.description) || ''),
+          params: Object.keys(props),
+          /* 多账本：工具级 `ledgerId` 参数可覆盖请求头（后端约定）——
+             页面只是把**工具自己声明的** schema 摊出来，不猜、也不手写。 */
+          takesLedger: Object.prototype.hasOwnProperty.call(props, 'ledgerId'),
+        };
+      });
+      return {
+        endpoint: new URL(BASE + MCP_PATH, location.href).href,
+        tools,
+        serverInfo,
+        protocolVersion: ctx.protocolVersion,
+        /* 有没有建立会话：有状态的实现会回 Mcp-Session-Id，这里顺手告诉页面，
+           失败排查时「同一份配置在 dsh 里能用、这一页不能用」多半就出在这儿。 */
+        session: !!ctx.sessionId,
+      };
+    },
   };
 })();
