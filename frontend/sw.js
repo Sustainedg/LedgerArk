@@ -39,12 +39,39 @@
  *   媒体查询段与 .mobile-preview 预览容器（结构性变更，按纪律加一）。
  *   2026-10-21 v22：API 测试页 —— `style.css` 加了 .api-resp / .badge.success /
  *   .badge.error（结构性变更，按纪律加一）。
+ *   2026-10-21 v23：AI 助手模块 —— `style.css` 加了 .ai-fab / .ai-panel 整段，
+ *   `js/app.js` 加了 initAiAssistant 调用，新增 `js/core/ai-assistant.js` +
+ *   `js/views/settings/ai.js`（结构性变更，按纪律加一）。
+ *   2026-10-21 v24：修复 `style.css` 一处**预先存在的括号损坏** —— 侧栏抽屉那个
+ *   `@media (max-width:680px)`（原 3840 行）的闭合 `}` 被误删成两个空格，
+ *   导致其后所有顶层样式（财务报表 .fs-*、.api-resp、.badge.*、.ai-fab 等）
+ *   全被吞进该媒体查询，只在 ≤680px 生效、桌面端完全失效。
+ *   补回 `}` 后全文件括号平衡（depth 0），并修好 AI 悬浮图标"无样式"问题。
+ *   2026-10-21 v25：AI 聊天面板**鼠标点不动**修复 —— `#ai-fab-root` 是
+ *   `pointer-events:none`，重写该段时漏了 `#ai-fab-root > *{pointer-events:auto}`
+ *   （只给 .ai-fab 单独加了 auto），面板因此继承 none、整个点不了。
+ *   补回通配规则 + 给 .ai-panel 显式加 auto（结构性变更，按纪律加一）。
+ *   2026-10-21 v26：AI 三处修复 —— ①设置齿轮改用 navTo（原 setUrl('settings/ai')
+ *   少了 '#/'，被当成相对路径跳到 /settings/ai 整页 404）；②「测试连接」不再先
+ *   `reload()`（重绘会让结果容器变游离节点 ⇒ 点了没反应）；③后端
+ *   `domain/context.build_context` 用了不存在的 `account_type`，抛异常中断 SSE
+ *   （前端只看到 network error）—— 已改用 `is_funding_account` / `leaf_ids`
+ *   两个唯一判据，并给流包了一层「异常转 error 事件」。
+ *   `index.html` 的 `?v` 19→20（ai-assistant.js 在 app.js 静态 import 图里）。
+ *   2026-10-21 v27：**多 Agent 框架** + 对话等待提示 ——
+ *   ①后端新增框架注册表（`services/frameworks.py`）与 DeepSeek Harness
+ *     子进程驱动（`services/dsh.py`，`dsh --profile headless --json`），
+ *     路由按 `ai_framework` 分派，新增 `GET /api/ai-assistant/frameworks`；
+ *   ②设置页「AI 助手」标签改成**框架卡片 + 动态字段**（选项由后端下发）；
+ *   ③对话面板加「正在思考 / 正在调用工具」提示、推理折叠块、发送键兼作停止键。
+ *   `style.css` / `js/core/ai-assistant.js` / `js/views/settings/ai.js` 均结构变更；
+ *   `index.html` 的 `?v` 20→21。
  *   加一之后已装 PWA 的访问者会收到「已更新到新版本」提示并**立刻**换新 SW
  *   （旧缓存被清掉）—— 顺带治「后端重启那几秒里刷新，SW fetch 失败回落到旧缓存，
  *   于是页面一直跑内存里的旧 JS」这个反复出现的现象。
  * ============================================================ */
 
-const VERSION = 'v22';
+const VERSION = 'v27';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。

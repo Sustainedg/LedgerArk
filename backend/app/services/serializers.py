@@ -44,6 +44,7 @@ from ..db.models import (
     WardrobeOutfit,
     WardrobeType,
 )
+from . import module_settings
 from ..domain import balances as balances_domain
 from ..domain.audit import ACTION_LABELS, TARGET_LABELS
 from ..domain.cost_basis import DEFAULT_METHOD as DEFAULT_COST_METHOD
@@ -114,6 +115,19 @@ def instrument_kind_out(row) -> dict:
     }
 
 
+def _mask_secret(value: str | None) -> str:
+    """掩码敏感凭据：只保留前 4 + 后 4 位，中间用 * 填充。
+
+    None / 空串 → ''。短于 12 位 → 全 *（不泄露长度信息）。
+    """
+    if not value:
+        return ""
+    s = str(value)
+    if len(s) < 12:
+        return "*" * len(s)
+    return s[:4] + "*" * (len(s) - 8) + s[-4:]
+
+
 def settings_out(row) -> dict:
     """设置出参（**核心字段 + 账本级模块字段**合成一份）。
 
@@ -129,7 +143,7 @@ def settings_out(row) -> dict:
     ⚠️ 不要再按 ``Setting`` 直接取模块字段：那些列已从该表删除，会 AttributeError；
     也不要以为「换个账本设置会跟着变」是 bug —— 那正是这次搬迁要的效果。
     """
-    return {
+    out = {
         "baseCurrency": row.base_currency,
         "theme": row.theme,
         "accent": row.accent,
@@ -194,7 +208,37 @@ def settings_out(row) -> dict:
         "notifyBarkCryptoKey": row.notify_bark_crypto_key,
         "notifyBarkCryptoAlgo": row.notify_bark_crypto_algo,
         "notifyBarkCryptoMode": row.notify_bark_crypto_mode,
+        # —— AI 助手（modules/ai_assistant，账本级配置）——
+        # 只有**需要特殊处理**的两个键在这里手写；其余全部由
+        # _emit_ai_keys() 按归属登记表**通用下发**（见那边的说明）。
+        # · API Key 掩码下发：只回填是否已配置 + 前后各几位，不回填完整 key，
+        #   避免在浏览器 DevTools / 网络面板里暴露凭据。
+        "aiApiKey": _mask_secret(row.ai_api_key),
+        "aiApiKeyConfigured": bool(row.ai_api_key),
     }
+    _emit_ai_keys(out, row)
+    return out
+
+
+#: AI 设置里**不下发**给前端的键（会话历史体积大，页面用不到）。
+_AI_NOT_SENT: frozenset[str] = frozenset({"ai_conversations"})
+#: AI 设置里**需要特殊处理**、不走通用下发的键（掩码 / 派生标志）。
+_AI_SPECIAL: frozenset[str] = frozenset({"ai_api_key"})
+
+
+def _emit_ai_keys(out: dict, row) -> None:
+    """把 ``ai_assistant`` 名下的键**通用下发**（snake_case → camelCase）。
+
+    为什么不逐个手写（早先就是这么写的）：AI 框架会越加越多，每个框架又带自己的
+    配置键，逐个写在 ``settings_out`` 里的后果是 —— **加了框架、值也存进去了，
+    但页面回填空白**，而接口不报任何错。现在是「登记表即下发清单」：
+    新增一个 AI 键只要登记进 ``module_settings.MODULE_SETTINGS_OWNERS["ai_assistant"]``，
+    本函数自动带上，两个例外集显式声明在上方。
+    """
+    for key in module_settings.columns_of("ai_assistant"):
+        if key in _AI_NOT_SENT or key in _AI_SPECIAL:
+            continue
+        out[to_camel(key)] = getattr(row, key)
 
 
 # ------------------------------------------------------------------

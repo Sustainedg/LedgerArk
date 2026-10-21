@@ -146,6 +146,7 @@ export const SETTINGS_TABS = [
      旧链接 `#/settings/storage` 全部失效（见下方 TAB_ALIASES 的说明）。 */
   { t: 'storage', lbl: '系统设置', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
+  { t: 'ai', lbl: 'AI 助手', grp: 'config' },
 ];
 
 export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';

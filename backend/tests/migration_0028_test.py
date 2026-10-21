@@ -147,7 +147,7 @@ def main() -> int:
           "module_overrides" not in cols_after, str(sorted(cols_after)))
     check("§4 users.module_permissions 未被误伤",
           "module_permissions" in {c["name"] for c in inspect(engine).get_columns("users")})
-    check("§4 settings 其它列未动（theme / accent / nav_order 都在）",
+    check("§4 settings 其它列未动（theme / accent 都在）",
           {"theme", "accent"} <= cols_after)
 
     # ---- 5. downgrade → 再 upgrade（幂等 + 可逆）----

@@ -106,27 +106,34 @@ def main() -> int:
     # 「是不是又把某个模块/账本级的配置塞进用户级单行表了」。
     check("核心列 = 16（用户级 settings 只剩「这个人的界面」）",
           len(M.CORE_SETTINGS_COLUMNS) == 16, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
-    check("模块键 = 23（3 + 3 + 2 + 12 + 3）", len(M.MODULE_SETTINGS_COLUMNS) == 23,
+    check("模块键 = 35（3 + 3 + 2 + 12 + 3 + 12）", len(M.MODULE_SETTINGS_COLUMNS) == 35,
           f"实测 {len(M.MODULE_SETTINGS_COLUMNS)}："
           + ", ".join(f"{m}={len(k)}" for m, k in M.MODULE_SETTINGS_OWNERS.items()))
     check("逐模块键数冻结",
           {m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}
-          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3},
+          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3, "ai_assistant": 12},
           str({m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}))
-    check("占了模块设置的模块 = 5 个", M.MODULE_SETTINGS_MODULES
-          == ("investment", "wardrobe", "reports", "todo", "nav"),
+    check("占了模块设置的模块 = 6 个", M.MODULE_SETTINGS_MODULES
+          == ("investment", "wardrobe", "reports", "todo", "nav", "ai_assistant"),
           str(M.MODULE_SETTINGS_MODULES))
 
     section("4. 账本级语义：外观按账本取模块键")
-    check("登记表覆盖 = 迁移 MOVED_COLUMNS（20 个，键名 = 原列名）",
-          len(M.MODULE_SETTINGS_COLUMNS) == 20 and M.MODULE_SETTINGS_COLUMNS == frozenset({
-              "return_method", "investment_group_ids", "investment_include_ungrouped",
-              "wardrobe_photo_size", "wardrobe_photo_matting", "wardrobe_outfit_order",
-              "reports_name", "reports_panels", "todo_notify_in_app",
-              "notify_bark_enabled", "notify_bark_server", "notify_bark_key",
-              "notify_bark_group", "notify_bark_sound", "notify_bark_icon",
-              "notify_bark_level", "notify_bark_crypto", "notify_bark_crypto_key",
-              "notify_bark_crypto_algo", "notify_bark_crypto_mode"}),
+    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ AI 助手 7 键（新增）
+    MOVED_KEYS = frozenset({
+        "return_method", "investment_group_ids", "investment_include_ungrouped",
+        "wardrobe_photo_size", "wardrobe_photo_matting", "wardrobe_outfit_order",
+        "reports_name", "reports_panels", "todo_notify_in_app",
+        "notify_bark_enabled", "notify_bark_server", "notify_bark_key",
+        "notify_bark_group", "notify_bark_sound", "notify_bark_icon",
+        "notify_bark_level", "notify_bark_crypto", "notify_bark_crypto_key",
+        "notify_bark_crypto_algo", "notify_bark_crypto_mode"})
+    NAV_KEYS = frozenset({"nav_order", "nav_hidden", "nav_groups"})
+    AI_KEYS = frozenset({
+        "ai_framework", "ai_provider", "ai_model", "ai_api_key", "ai_base_url",
+        "ai_dsh_command", "ai_dsh_profile", "ai_dsh_cwd", "ai_dsh_timeout",
+        "ai_temperature", "ai_system_prompt", "ai_conversations"})
+    check("登记表 = 迁移 20 + nav 3 + AI 12（共 35，键名 = 原列名）",
+          M.MODULE_SETTINGS_COLUMNS == (MOVED_KEYS | NAV_KEYS | AI_KEYS),
           "键名必须与原列名逐字一致 —— 读取点靠这个「一字不改」")
     # 迁移文件里那 20 个键必须与登记表一致（防两处各写一份）
     mig = (BACKEND / "alembic/versions/0031_ledger_module_settings.py").read_text(encoding="utf-8")
@@ -134,9 +141,9 @@ def main() -> int:
     # 只取引号内的标识符 —— 注释行（`# investment` 之类）必须排除，
     # 否则会把说明文字当键（第一版就是这么错的，本测试自己抓出来了）
     mig_keys = set(re.findall(r'"([a-z_]+)"', block))
-    check("0031 迁移的 MOVED_COLUMNS 与登记表一致", mig_keys == set(M.MODULE_SETTINGS_COLUMNS),
-          f"迁移多出={sorted(mig_keys - set(M.MODULE_SETTINGS_COLUMNS))} "
-          f"登记表多出={sorted(set(M.MODULE_SETTINGS_COLUMNS) - mig_keys)}")
+    check("0031 迁移的 MOVED_COLUMNS = 0031 搬走的 20 键", mig_keys == MOVED_KEYS,
+          f"迁移多出={sorted(mig_keys - MOVED_KEYS)} "
+          f"登记表多出={sorted(MOVED_KEYS - mig_keys)}")
 
     section("5. 文档侧：模块键不许被说成住在用户级 settings（2026-10-21 新增）")
 

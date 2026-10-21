@@ -9,6 +9,7 @@ import { syncRoute, tabHref } from '../../core/router.js';
 import { SET_TAB, moduleEnabled, setSET_TAB } from '../../core/store.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
 
+import { mountSetAi } from '../../views/settings/ai.js';
 import { mountSetCurrency } from '../../views/settings/currency.js';
 import { mountSetLedgers } from '../../views/settings/ledgers.js';
 import { mountSetModules } from '../../views/settings/modules.js';
@@ -95,6 +96,7 @@ export function mountSettingsTab() {
     case 'taxonomy': return mountSetTaxonomy(body);
     case 'storage': return mountSetStorage(body);
     case 'modules': return mountSetModules(body);
+    case 'ai': return mountSetAi(body);
     default: body.innerHTML = '<div class="empty">未实现的设置项</div>';
   }
 }

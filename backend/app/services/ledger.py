@@ -1437,6 +1437,21 @@ def _prepare_transaction(
 
 # 设置
 # ==================================================================
+#: AI 设置里**长度上限**的表（不在表里的走 _AI_DEFAULT_LIMIT）。
+#: 键名一律用原列名；加一个较长的键（如系统提示词）时才需要在这里写一行。
+_AI_LIMITS: dict[str, int] = {
+    "ai_framework": 32, "ai_provider": 32, "ai_model": 64,
+    "ai_dsh_profile": 64, "ai_base_url": 256, "ai_api_key": 256,
+    "ai_dsh_command": 256, "ai_dsh_cwd": 512, "ai_system_prompt": 4000,
+}
+#: 不在上表里的 AI 字符串键的默认长度（端点 / token / 模型名这类够用）
+_AI_DEFAULT_LIMIT = 256
+#: AI 设置里**不是普通字符串**的键（各自有下面的专门归一）
+_AI_NON_STRING: frozenset[str] = frozenset({
+    "ai_temperature", "ai_dsh_timeout", "ai_conversations",
+})
+
+
 def update_settings(repos: Repositories, payload: dict) -> dict:
     row = repos.settings.get_singleton()
     data = dict(payload)
@@ -1595,6 +1610,31 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
                 f"当前 {len(_eff_key)} 个。密钥必须与 Bark App 里填的那一份完全一致。",
                 400,
             )
+
+    # —— AI 助手凭据归一 ——
+    # 与 Bark 同一套：空串归一成 None（「没配」在库里只有一个表示法），
+    # 长度夹取防滥用。API Key 不做加密 —— 它存在账本级 module_settings JSON 里，
+    # 与 Bark Key 同等信任级别（都是后端持有的凭据）。
+    # 🚨 **从归属登记表派生**，不再逐个手写：AI 框架会越加越多，每个框架又带
+    #    自己的配置键；手写清单漏一个键的表现是「设置存进去了、但没做空串归一 /
+    #    长度没夹」——不报错，直到某天有人在输入框里粘进 10 万字符。
+    #    现在：登记进 module_settings 的 ai_assistant 名下的键**默认**按字符串归一，
+    #    只有下面两张显式表里的键例外（各有自己的类型）。
+    #    新增一个普通字符串键 ⇒ 本处**零改动**。
+    for _field in module_settings.columns_of("ai_assistant"):
+        if _field in data and _field not in _AI_NON_STRING:
+            _limit = _AI_LIMITS.get(_field, _AI_DEFAULT_LIMIT)
+            data[_field] = str(data[_field] or "").strip()[:_limit] or None
+    if "ai_temperature" in data and data["ai_temperature"] is not None:
+        try:
+            data["ai_temperature"] = max(0.0, min(2.0, float(data["ai_temperature"])))
+        except (TypeError, ValueError):
+            data["ai_temperature"] = None
+    if "ai_dsh_timeout" in data and data["ai_dsh_timeout"] is not None:
+        try:
+            data["ai_dsh_timeout"] = max(10, min(7200, int(data["ai_dsh_timeout"])))
+        except (TypeError, ValueError):
+            data["ai_dsh_timeout"] = None
 
     # —— 按归属拆分载荷（2026-10-21）——
     # 在这之前，`data` 里混着 20 个模块键，会被 `repos.settings.update(row, data)`

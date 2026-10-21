@@ -37,6 +37,7 @@ from .services.audit import AuditMiddleware
 from .services.module_states import compute_module_states
 from .routers import (
     accounts,
+    ai_assistant,
     api_tokens,
     assets,
     attachments,
@@ -408,6 +409,7 @@ _MODULE_ROUTERS = {
     "wardrobe": wardrobe.router,
     "assets": assets.router,
     "financial_statements": financial_statements.router,
+    "ai_assistant": ai_assistant.router,
 }
 module_runtime.bind(
     app,

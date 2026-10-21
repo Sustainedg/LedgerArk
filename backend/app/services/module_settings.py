@@ -77,9 +77,28 @@ MODULE_SETTINGS_OWNERS: Mapping[str, tuple[str, ...]] = {
         "nav_hidden",
         "nav_groups",
     ),
+    "ai_assistant": (
+        # 用哪个 Agent 框架（openai / deepseek_harness …，见
+        # modules/ai_assistant/services/frameworks.py 的注册表）。
+        "ai_framework",
+        # LLM 提供方 / 模型 / 凭据 —— 账本级：每本账可用不同的 AI 配置。
+        "ai_provider",
+        "ai_model",
+        "ai_api_key",
+        "ai_base_url",
+        "ai_temperature",
+        "ai_system_prompt",
+        # DeepSeek Harness 框架的驱动参数（命令 / profile / 工作目录 / 超时）。
+        "ai_dsh_command",
+        "ai_dsh_profile",
+        "ai_dsh_cwd",
+        "ai_dsh_timeout",
+        # 会话历史 —— 账本级：每本账的 AI 对话独立，切账本不串。
+        "ai_conversations",
+    ),
 }
 
-#: 全部「模块键」（扁平，共 20）。
+#: 全部「模块键」（扁平）。
 MODULE_SETTINGS_COLUMNS: frozenset[str] = frozenset(
     key for keys in MODULE_SETTINGS_OWNERS.values() for key in keys
 )

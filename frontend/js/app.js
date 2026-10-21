@@ -18,6 +18,7 @@ import { fmtDateTime } from './core/format.js';
 import { openTxForm } from './forms/tx-form.js';
 import { openVoucherForm } from './forms/voucher-form.js';
 import { render, renderShell } from './registry.js';
+import { initAiAssistant } from './core/ai-assistant.js';
 /* 副作用导入：全站唯一的 click 委托挂在这里，没有别的模块引用它 */
 import './actions.js';
 
@@ -279,6 +280,7 @@ export async function init() {
       document.getElementById('app').classList.add('sidebar-collapsed');
     }
     refreshBellBadge();
+    initAiAssistant();
     await requestRender();
   } catch (err) {
     /* 401 = token 失效，清除并检测是否需要初始化 */

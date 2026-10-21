@@ -1,0 +1,245 @@
+/* ============================================================
+ * 设置 · AI 助手
+ * ------------------------------------------------------------
+ * ① Agent 框架选择 —— 选项与字段**由后端下发**（GET /api/ai-assistant/frameworks），
+ *    前端不写死框架名：后端加一个框架，这里自动出现。
+ * ② 按所选框架动态渲染配置表单（框架声明自己需要哪些 key）。
+ * ③ 连接测试（按框架各测各的）+ 高级设置 + 会话管理。
+ *
+ * 凭据存账本级 module_settings（与 Bark / 报表面板同一套）。
+ * ============================================================ */
+import { API } from '../../core/api.js';
+import { $, escapeHtml } from '../../core/dom.js';
+import { handleError, toast } from '../../core/notify.js';
+import { reload } from '../../core/session.js';
+import { DB } from '../../core/store.js';
+
+/* 后端 SettingsPatch 的字段名（camelCase）→ 本页输入控件的 id */
+const FIELD_ID = (key) => 'ai-f-' + key;
+
+/** 框架字段键在**后端是 snake_case**（`ai_base_url`，它就是 module_settings 的原键名），
+ *  而 `SettingsPatch` 的入参别名与 `GET /api/settings` 的出参都是 **camelCase**
+ *  （`aiBaseUrl`）。两处都要转 —— 少转一次就是「显示空白 / 保存不生效」而不报错。 */
+const toCamel = k => String(k).replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+
+/** 把后端下发的字段定义渲染成一个输入控件。 */
+function renderField(f, value) {
+  const id = FIELD_ID(f.key);
+  const ph = escapeHtml(f.placeholder || '');
+  const hint = f.hint ? `<div class="muted small">${escapeHtml(f.hint)}</div>` : '';
+  if (f.type === 'password') {
+    const configured = !!value;
+    return `<div class="field">
+      <label>${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--red)">*</span>' : ''}</label>
+      <input class="input" id="${id}" type="password" placeholder="${configured ? '已配置（输入新值覆盖，留空保持不变）' : ph}" value="">
+      ${hint}
+    </div>`;
+  }
+  if (f.type === 'number') {
+    return `<div class="field">
+      <label>${escapeHtml(f.label)}</label>
+      <input class="input" id="${id}" type="number" placeholder="${ph}" value="${value != null ? escapeHtml(String(value)) : ''}">
+      ${hint}
+    </div>`;
+  }
+  return `<div class="field">
+    <label>${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--red)">*</span>' : ''}</label>
+    <input class="input" id="${id}" type="text" placeholder="${ph}" value="${value != null ? escapeHtml(String(value)) : ''}">
+    ${hint}
+  </div>`;
+}
+
+/** 读回当前表单里该框架的全部字段（password 留空 ⇒ 不提交 ⇒ 后端保持原值）。 */
+function readFrameworkFields(frame) {
+  const payload = {};
+  for (const f of frame.fields) {
+    const el = $('#' + FIELD_ID(f.key));
+    if (!el) continue;
+    const raw = el.value;
+    const key = toCamel(f.key);              // → SettingsPatch 的别名（camelCase）
+    if (f.type === 'password') {
+      if (String(raw || '').trim()) payload[key] = raw;   // 留空 = 不改
+    } else if (f.type === 'number') {
+      if (String(raw || '').trim()) payload[key] = parseInt(raw, 10);
+    } else {
+      payload[key] = raw;
+    }
+  }
+  return payload;
+}
+
+export async function mountSetAi(body) {
+  const s = DB.settings || {};
+
+  // 框架清单来自后端；取不到就退化成「只有 OpenAI」的单框架视图，页面照样能用
+  let fwList = [];
+  let current = s.aiFramework || 'openai';
+  try {
+    const res = await API.aiFrameworks();
+    fwList = res.frameworks || [];
+    current = res.current || current;
+  } catch {
+    fwList = [{
+      id: 'openai', label: 'OpenAI 兼容接口', kind: 'http_chat', tools: true,
+      summary: '（框架清单加载失败，暂只显示此框架）', available: true, unavailableReason: '',
+      fields: [
+        { key: 'ai_base_url', label: 'API Base URL', type: 'text', placeholder: 'https://api.openai.com/v1' },
+        { key: 'ai_api_key', label: 'API Key', type: 'password', placeholder: 'sk-...', required: true },
+        { key: 'ai_model', label: '模型', type: 'text', placeholder: 'gpt-4o-mini' },
+      ],
+    }];
+  }
+  if (!fwList.some(f => f.id === current)) current = (fwList[0] || {}).id || 'openai';
+
+  const temp = s.aiTemperature != null ? s.aiTemperature : 0.7;
+  const systemPrompt = s.aiSystemPrompt || '';
+
+  const frameCards = fwList.map(f => {
+    const sel = f.id === current ? ' selected' : '';
+    const un = f.available ? '' : ' un';
+    const badge = f.available
+      ? (f.kind === 'subprocess' ? '<span class="ai-fw-tag">子进程</span>' : '<span class="ai-fw-tag">HTTP</span>')
+      : '<span class="ai-fw-tag warn">不可用</span>';
+    const toolsTag = f.tools ? '<span class="ai-fw-tag ok">自带账本工具</span>' : '';
+    return `<button type="button" class="ai-fw-card${sel}${un}" data-fw="${escapeHtml(f.id)}">
+      <div class="ai-fw-head"><span class="ai-fw-name">${escapeHtml(f.label)}</span>${badge}${toolsTag}</div>
+      <div class="ai-fw-sum">${escapeHtml(f.summary || '')}</div>
+      ${f.available ? '' : `<div class="ai-fw-warn">${escapeHtml(f.unavailableReason || '当前不可用')}</div>`}
+    </button>`;
+  }).join('');
+
+  body.innerHTML =
+    '<div class="card" style="margin-bottom:14px">' +
+    '<div class="card-h"><h3>Agent 框架</h3></div>' +
+    '<div class="muted small" style="margin-bottom:12px">选择由谁来驱动 AI 助手。切换后下方表单会显示该框架需要的配置项。</div>' +
+    `<div class="ai-fw-list">${frameCards}</div>` +
+    '</div>' +
+
+    '<div class="card" style="margin-bottom:14px" id="ai-fw-config">' +
+    '<div class="card-h"><h3 id="ai-fw-config-title">框架配置</h3></div>' +
+    '<div id="ai-fw-fields"></div>' +
+    '<div class="field">' +
+    '<button class="btn" id="ai-save-btn">保存配置</button>' +
+    '<button class="btn ghost" id="ai-test-btn" style="margin-left:8px">测试连接</button>' +
+    '<span id="ai-test-result" style="margin-left:12px"></span>' +
+    '</div>' +
+    '</div>' +
+
+    '<div class="card" style="margin-bottom:14px">' +
+    '<div class="card-h"><h3>高级设置</h3></div>' +
+    '<div class="field">' +
+    `<label>采样温度： <span id="ai-temp-val">${temp}</span>（仅「OpenAI 兼容接口」框架使用）</label>` +
+    `<input type="range" id="ai-temperature" min="0" max="2" step="0.1" value="${temp}" style="width:100%">` +
+    '<div class="muted small">0 = 确定性输出，2 = 高随机性。推荐 0.7。</div>' +
+    '</div>' +
+    '<div class="field">' +
+    '<label>自定义系统提示词（可选）</label>' +
+    `<textarea class="input" id="ai-system-prompt" rows="4" placeholder="留空使用默认提示词" style="width:100%;font-family:inherit">${escapeHtml(systemPrompt)}</textarea>` +
+    '<div class="muted small">覆盖 AI 助手的默认人设与规则。留空则使用内置默认。</div>' +
+    '</div>' +
+    '<div class="field"><button class="btn" id="ai-save-advanced-btn">保存高级设置</button></div>' +
+    '</div>' +
+
+    '<div class="card">' +
+    '<div class="card-h"><h3>会话管理</h3></div>' +
+    '<div class="muted small" style="margin-bottom:12px">AI 助手的对话历史存在当前账本的配置中。清除后不可恢复。</div>' +
+    '<div class="field"><button class="btn ghost" id="ai-clear-conversations-btn">清除所有对话历史</button></div>' +
+    '</div>';
+
+  let selected = current;
+
+  /** 按框架渲染它自己的字段。**保存按钮只在字段渲染后绑定**。 */
+  function renderFrameFields() {
+    const f = fwList.find(x => x.id === selected) || fwList[0];
+    const title = $('#ai-fw-config-title');
+    if (title) title.textContent = f.label + ' · 配置';
+    const holder = $('#ai-fw-fields');
+    if (!holder) return;
+    if (!f.fields || !f.fields.length) {
+      holder.innerHTML = '<div class="muted small">该框架无需额外配置。</div>';
+      return;
+    }
+    holder.innerHTML = f.fields.map(x => {
+      // 框架配置键是 snake_case（module_settings 的原键名），DB.settings 上是
+      // camelCase —— 转一次再取，否则输入框永远显示空白。
+      return renderField(x, s[toCamel(x.key)]);
+    }).join('');
+  }
+
+  renderFrameFields();
+
+  // 框架切换
+  body.querySelectorAll('.ai-fw-card').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selected = btn.dataset.fw;
+      body.querySelectorAll('.ai-fw-card').forEach(b => b.classList.toggle('selected', b.dataset.fw === selected));
+      const el = $('#ai-test-result'); if (el) el.innerHTML = '';
+      renderFrameFields();
+    });
+  });
+
+  // 温度滑块实时显示
+  const tempSlider = $('#ai-temperature');
+  const tempVal = $('#ai-temp-val');
+  if (tempSlider && tempVal) tempSlider.addEventListener('input', () => { tempVal.textContent = tempSlider.value; });
+
+  /** 本次提交的载荷：框架 id + 该框架的字段（**保存按钮每次重新取元素**）。 */
+  function buildPayload() {
+    const f = fwList.find(x => x.id === selected) || fwList[0];
+    return { aiFramework: selected, ...readFrameworkFields(f) };
+  }
+
+  // 保存配置
+  $('#ai-save-btn').addEventListener('click', async () => {
+    try {
+      await API.updateSettings(buildPayload());
+      toast('AI 配置已保存', 'success');
+      await reload();
+    } catch (err) { handleError(err); }
+  });
+
+  // 测试连接
+  // 🚨 全程**不调 reload()**：reload() 会 requestRender() 重绘整个设置页，
+  //    结果容器 #ai-test-result 会变成**游离节点** —— 后面再往里写，页面上
+  //    一个字都不会变（用户看到的正是「点了没反应」）。测试结果就地写。
+  $('#ai-test-btn').addEventListener('click', async () => {
+    const btn = $('#ai-test-btn');
+    const setResult = (html) => { const el = $('#ai-test-result'); if (el) el.innerHTML = html; };
+    setResult('<span class="muted small">测试中…（最长约 10 秒）</span>');
+    if (btn) btn.disabled = true;
+    try {
+      await API.updateSettings(buildPayload());   // 先保存，保证测的是这份配置
+      const res = await API.aiTest();
+      if (res.ok) {
+        setResult('<span style="color:var(--green)">✓ ' + escapeHtml(String(res.reply || '连接成功').slice(0, 80)) + '</span>');
+      } else {
+        setResult('<span style="color:var(--red)">✗ ' + escapeHtml(res.error || '连接失败') + '</span>');
+      }
+    } catch (err) {
+      setResult('<span style="color:var(--red)">✗ ' + escapeHtml(err.message || String(err)) + '</span>');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // 保存高级设置
+  $('#ai-save-advanced-btn').addEventListener('click', async () => {
+    try {
+      await API.updateSettings({
+        aiTemperature: parseFloat($('#ai-temperature').value),
+        aiSystemPrompt: $('#ai-system-prompt').value,
+      });
+      toast('高级设置已保存', 'success');
+      await reload();
+    } catch (err) { handleError(err); }
+  });
+
+  // 清除对话历史
+  $('#ai-clear-conversations-btn').addEventListener('click', async () => {
+    if (!confirm('确定清除所有 AI 对话历史？此操作不可撤销。')) return;
+    try {
+      await API.aiClearConversations();
+      toast('对话历史已清除', 'success');
+    } catch (err) { handleError(err); }
+  });
+}

@@ -197,6 +197,8 @@ PREFIX_EXPECT: dict[str, tuple[int, int]] = {
     "/api/audit": (2, 2),
     # 借贷记账凭证（企业模块）：POST /api/vouchers + PATCH/DELETE /api/vouchers/{tx_id}
     "/api/vouchers": (2, 3),
+    # AI 助手：会话列表(GET/DELETE) + 单会话(GET/DELETE) + 测试(POST) + 对话(POST)
+    "/api/ai-assistant": (4, 6),
 }
 
 # 🚨 「每个可关停模块 → 它的路由前缀」—— 给 `docs/模块/README.md` 那张接口口径表用。
@@ -936,15 +938,15 @@ CHECKS = [
     # 复核命令见各 truth_ 函数的 docstring；接口面用
     #   python -c "from app.main import app; s=app.openapi()['paths']; print(len(s), ...)"
     # ==================================================================
-    ("接口路径数", 164, None,
+    ("接口路径数", 169, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 238, None,
+    ("接口操作数", 247, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
     # 同一文件的「最近复核」行也写了一遍这两个数，且**形状与上面的标题行不同** ⇒
     # 上面两条 regex 抓不到它，它曾长期停在 124 / 171（衣柜 / 资产两次都没改到它）。
-    ("接口路径数（最近复核行）", 164, None,
+    ("接口路径数（最近复核行）", 169, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 (\d+)", "routers 最近复核路径数")),
-    ("接口操作数（最近复核行）", 238, None,
+    ("接口操作数（最近复核行）", 247, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 \d+ / (\d+)", "routers 最近复核操作数")),
     # 🚨 下面两条「断言数」是 `CHECKS` 里**唯一两处没有代码侧真值**（`truth_fn=None`）：
     # 断言数只有**跑一遍**才知道，静态数不出来。所以默认模式下它们只做「两处文档
@@ -1092,11 +1094,11 @@ CHECKS = [
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
-    ("前端 js 模块数（frontend）", 116, truth_js_modules,
+    ("前端 js 模块数（frontend）", 119, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 116, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 119, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 116, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 119, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 159, truth_actions,
@@ -1132,13 +1134,13 @@ CHECKS = [
     ("core-no-modules 豁免条数", 6, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
-    ("前端 js 模块数（根 README）", 116, truth_js_modules,
+    ("前端 js 模块数（根 README）", 119, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 373, truth_app_js_lines,
+    ("app.js 行数（根 README）", 383, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
-    ("接口路径数（根 README）", 164, None,
+    ("接口路径数（根 README）", 169, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
-    ("接口操作数（根 README）", 238, None,
+    ("接口操作数（根 README）", 247, None,
      doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
 
     # ---- 分层 / 目录数 ----
@@ -1164,18 +1166,18 @@ CHECKS = [
     # `3f3d8b1 perf(frontend): 首屏瘦身`（视图改 `registry.js` 懒加载）之后就**已经是假的**，
     # 而那次提交没同步任何文档。改写时把 regex 一起换掉 —— 否则脚本会红在「文档写法变了」，
     # 看起来像文档漂移，实际是断言自己过期了。
-    ("视图数（PWA 文档）", 24, truth_views,
+    ("视图数（PWA 文档）", 25, truth_views,
      doc_single("docs/核心/PWA 与离线策略.md",
                 r"静态表列了 (\d+) 个视图", "PWA 视图数")),
 
     # ---- 设置页标签数（SETTINGS_TABS）----
-    ("设置页标签数（frontend）", 7, truth_settings_tabs,
+    ("设置页标签数（frontend）", 8, truth_settings_tabs,
      doc_single("frontend/README.md",
                 r"(\d+) 个设置标签", "frontend 标签数")),
-    ("设置页标签数（前端架构）", 7, truth_settings_tabs,
+    ("设置页标签数（前端架构）", 8, truth_settings_tabs,
      doc_single("docs/架构/前端架构.md",
                 r"\+ (\d+) 个设置标签", "前端架构标签数")),
-    ("设置页标签数（后端架构）", 7, truth_settings_tabs,
+    ("设置页标签数（后端架构）", 8, truth_settings_tabs,
      doc_single("docs/架构/后端架构.md",
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
@@ -1194,7 +1196,7 @@ CHECKS = [
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 116, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 119, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ==================================================================
@@ -1210,38 +1212,38 @@ CHECKS = [
     # 那是提示「写法变了，请人工核对后同步本处」，不是脚本坏了。
     # ==================================================================
     # ---- ③ 前端层概述段（L265 那一句挤了 VIEWS / 菜单 / 设置标签 / app.js 四个数）----
-    ("视图数（架构图 · 前端层）", 24, truth_views,
+    ("视图数（架构图 · 前端层）", 25, truth_views,
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
-    ("设置页标签数（架构图 · 前端层）", 7, truth_settings_tabs,
+    ("设置页标签数（架构图 · 前端层）", 8, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
-    ("app.js 行数（架构图 · 前端层）", 373, truth_app_js_lines,
+    ("app.js 行数（架构图 · 前端层）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html",
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
     # ---- 顶栏 chips ----
-    ("前端 js 模块数（架构图 · 顶栏）", 116, truth_js_modules,
+    ("前端 js 模块数（架构图 · 顶栏）", 119, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
-    ("接口路径数（架构图 · 顶栏）", 164, None,
+    ("接口路径数（架构图 · 顶栏）", 169, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
-    ("接口操作数（架构图 · 顶栏）", 238, None,
+    ("接口操作数（架构图 · 顶栏）", 247, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数 1")),
-    ("功能模块数（架构图 · 顶栏）", 12, truth_modules,
+    ("功能模块数（架构图 · 顶栏）", 13, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · \d+ 个可关停", "架构图模块数 2")),
-    ("可关停模块数（架构图 · 顶栏）", 9, truth_stoppable_modules,
+    ("可关停模块数（架构图 · 顶栏）", 10, truth_stoppable_modules,
      doc_single("docs/架构/前后端架构图.html", r"核心层 \+ \d+ 个功能模块 · (\d+) 个可关停", "架构图可关停数 1")),
 
     # ---- ② 后端层段（用 <span class="num"> 写法）----
-    ("接口路径数（架构图 · 后端层）", 164, None,
+    ("接口路径数（架构图 · 后端层）", 169, None,
      doc_single("docs/架构/前后端架构图.html", r'<span class="num">(\d+)</span> 个接口路径', "架构图路径数 2")),
-    ("接口操作数（架构图 · 后端层）", 238, None,
+    ("接口操作数（架构图 · 后端层）", 247, None,
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
     ("前端 e2e 断言数（架构图 · 目录树）", 363, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
-    ("app.js 行数（架构图 · 目录树）", 373, truth_app_js_lines,
+    ("app.js 行数（架构图 · 目录树）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
-    ("视图文件数（架构图 · 目录树）", 58, truth_view_files,
+    ("视图文件数（架构图 · 目录树）", 60, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
     ("动作表条数（架构图 · 目录树）", 159, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
@@ -1277,21 +1279,21 @@ CHECKS = [
                 r'<span class="num">(\d+)</span> 个 setter', "架构图 setter")),
 
     # ---- 页脚「依据实测」行：6 个事实挤在一句里，最易腐烂 ----
-    ("接口路径数（架构图 · 页脚）", 164, None,
+    ("接口路径数（架构图 · 页脚）", 169, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
-    ("接口操作数（架构图 · 页脚）", 238, None,
+    ("接口操作数（架构图 · 页脚）", 247, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
-    ("前端 js 模块数（架构图 · 页脚）", 116, truth_js_modules,
+    ("前端 js 模块数（架构图 · 页脚）", 119, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
-    ("app.js 行数（架构图 · 页脚）", 373, truth_app_js_lines,
+    ("app.js 行数（架构图 · 页脚）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
     ("动作表条数（架构图 · 页脚）", 159, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
-    ("功能模块数（架构图 · 页脚）", 12, truth_modules,
+    ("功能模块数（架构图 · 页脚）", 13, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（9 个可关停 \+ 1 系统级 \+ personal/enterprise 两个常驻）", "架构图模块数 4")),
-    ("功能模块数（模块索引）", 12, truth_modules,
+    ("功能模块数（模块索引）", 13, truth_modules,
      doc_single("docs/模块/README.md", r"共 \*\*(\d+) 个\*\*功能模块", "模块索引模块数")),
-    ("可关停模块数（模块索引）", 9, truth_stoppable_modules,
+    ("可关停模块数（模块索引）", 10, truth_stoppable_modules,
      doc_single("docs/模块/README.md", r"\*\*2 个常驻\*\* \+ \*\*(\d+) 个可关停\*\*", "模块索引可关停数")),
     ("数据表数（架构图 · 页脚）", 36, truth_tables,
      doc_single("docs/架构/前后端架构图.html", r"数据表 (\d+) 张", "架构图表数")),

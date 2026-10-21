@@ -182,6 +182,18 @@ MODULES: tuple[dict[str, str], ...] = (
                   "**账本数据完全不受影响** —— 资产与账户 / 流水是两套独立数据，"
                   "关掉它，余额与报表一分钱都不会变；已上传的附件仍留在云存储的「资产管理」目录里。",
     },
+    {
+        "id": "ai_assistant",
+        "label": "AI 助手",
+        "summary": "AI 智能助手：可拖动悬浮图标 + 对话面板，支持自然语言查账、记账、"
+                   "修改设置、操作报表中心（新建面板 / 添加控件 / 调整布局）。"
+                   "通过 Function Calling 调用预定义工具，复用现有业务规则，不绕过校验。",
+        "entry": "#/dashboard",
+        "impact": "悬浮 AI 图标与聊天面板消失，老链接不受影响；"
+                  "AI 会话历史与凭据配置全部保留，重新启用后原样恢复；"
+                  "**账本数据完全不受影响** —— AI 的所有写操作都走既有 service 层，"
+                  "关掉它只是不再有 AI 入口，已记账的账照旧。",
+    },
 )
 
 
@@ -270,6 +282,21 @@ _DEFAULTS: dict[str, Any] = {
         # 缓存容积上限（字节）。超限按 mtime 从旧到新淘汰（LRU 近似）；
         # 0 或负值 = 不限量。个人记账附件量级远低于默认值。
         "cache_max_bytes": _DEFAULT_CACHE_MAX_BYTES,
+    },
+    #: AI 助手全局默认值。**凭据（API Key）不住这里** —— 它们是账本级配置，
+    #: 存在 ``ledger_settings.module_settings`` 的 ``ai_api_key`` 等键里
+    #: （与 Bark 推送 / 报表面板同一套，见 services/module_settings.py）。
+    #: 这里只放「不随账本变」的缺省值：默认提供方 / 默认模型 / 请求超时。
+    "ai_assistant": {
+        # 默认 LLM 提供方标识：openai（OpenAI 官方 / 兼容 API）。
+        # 用户可在设置页「AI 助手」标签里覆盖成自己的提供方。
+        "default_provider": "openai",
+        # 默认模型（用户可在设置页改）。
+        "default_model": "gpt-4o-mini",
+        # 请求超时（秒）。LLM 流式响应可能较慢，给一个宽裕的上限。
+        "timeout": 120,
+        # 单次会话保留的最大历史消息数（超出截断最早的消息，保留 system prompt）。
+        "max_history": 20,
     },
 }
 
@@ -476,6 +503,12 @@ class Settings:
     @property
     def serve_static(self) -> bool:
         return bool(self.server.get("serve_static", True))
+
+    # ---------- AI 助手 ----------
+    @property
+    def ai_assistant(self) -> dict[str, Any]:
+        """AI 助手全局默认值（不含凭据；凭据在账本级 module_settings）。"""
+        return self.raw.get("ai_assistant", _DEFAULTS["ai_assistant"])
 
     # ---------- 功能模块 ----------
     def module_enabled(self, name: str) -> bool:

@@ -797,6 +797,34 @@ class SettingsPatch(PatchModel):
     #: （历史注：AI 时代的 ai_panel_llm_provider / 6 个 LLM 凭据 /
     #:  ai_panel_layout / ai_panel_widgets 等字段已随 0030 迁移整体退役。）
 
+    #: —— AI 助手（modules/ai_assistant，账本级配置）——
+    #: **Agent 框架**选择。不传 = 不改；空串 / 未知值 = 归一成默认（openai）。
+    #: 可选值见 `modules/ai_assistant/services/frameworks.py` 的注册表。
+    ai_framework: str | None = Field(default=None, max_length=32)
+    #: LLM 提供方标识。不传 = 不改；空串 = 用全局默认（openai）。
+    ai_provider: str | None = Field(default=None, max_length=32)
+    #: 模型名。不传 = 不改；空串 = 用全局默认。
+    ai_model: str | None = Field(default=None, max_length=64)
+    #: API Key，**空串 = 清空**（服务层归一成 None）。不传 = 不改。
+    ai_api_key: str | None = Field(default=None, max_length=256)
+    #: API Base URL（OpenAI 兼容端点）。空串 = 用提供方默认地址。
+    ai_base_url: str | None = Field(default=None, max_length=256)
+    #: 采样温度，0.0~2.0。不传 = 不改。
+    ai_temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    #: 自定义系统提示词（覆盖默认）。空串 = 用默认提示词。
+    ai_system_prompt: str | None = Field(default=None, max_length=4000)
+    #: —— DeepSeek Harness 框架（ai_framework=deepseek_harness 时生效）——
+    #: dsh 可执行文件（空串 = 用 PATH 上的 dsh）。
+    ai_dsh_command: str | None = Field(default=None, max_length=256)
+    #: dsh profile（空串 = headless）。
+    ai_dsh_profile: str | None = Field(default=None, max_length=64)
+    #: dsh 工作目录（空串 = LedgerArk 仓库根）。
+    ai_dsh_cwd: str | None = Field(default=None, max_length=512)
+    #: 单次任务超时秒数（Agent 任务慢，给宽裕）。
+    ai_dsh_timeout: int | None = Field(default=None, ge=10, le=7200)
+    #: 会话历史列表。不传 = 不改；None = 清空所有会话；[...] = 有会话。
+    ai_conversations: list | None = None
+
     #: —— 通知设置（设置页「系统设置 → 通知设置」卡片）——
     #: 站内信开关（todo 模块）。不传 = 不改。
     todo_notify_in_app: bool | None = None

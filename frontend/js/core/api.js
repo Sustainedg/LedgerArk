@@ -619,5 +619,58 @@ export const API = (() => {
     reportsSaveLayout: (panelId, body) => put(`/api/reports/panels/${panelId}/layout`, body),
     reportsClearLayout: (panelId, body) => del(`/api/reports/panels/${panelId}/layout`, body),
     reportsUpdateTimeRange: (panelId, body) => put(`/api/reports/panels/${panelId}/time_range`, body),
+
+    /* ---------- AI 助手（ai_assistant 模块） ----------
+     * 对话走 SSE 流式：用 fetch + ReadableStream 手动解析，
+     * 不走上面的 request()（那是 JSON 一次性请求）。
+     * ⚠️ 模块关停时后端不注册路由，这里拿到 404（不是 500）。
+     *    调用方先判 moduleEnabled('ai_assistant')，别指望 catch 兜底。 */
+    /* SSE 流式对话。返回一个 async generator，逐个 yield 解析后的事件对象。 */
+    aiChatStream: (message, conversationId, { signal } = {}) => {
+      const url = BASE + '/api/ai-assistant/chat';
+      const token = getToken();
+      return (async function* () {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'text/event-stream',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ message, conversationId: conversationId || null }),
+          signal,
+        });
+        if (!resp.ok) {
+          const text = await resp.text();
+          let detail = text;
+          try { detail = JSON.parse(text).detail || text; } catch {}
+          throw new ApiError(detail, resp.status, '/api/ai-assistant/chat');
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            const data = line.slice(6).trim();
+            if (!data || data === '[DONE]') continue;
+            try { yield JSON.parse(data); } catch {}
+          }
+        }
+      })();
+    },
+    aiConversations: () => get('/api/ai-assistant/conversations'),
+    aiGetConversation: (id) => get(`/api/ai-assistant/conversations/${id}`),
+    aiDeleteConversation: (id) => del(`/api/ai-assistant/conversations/${id}`),
+    aiClearConversations: () => del('/api/ai-assistant/conversations'),
+    aiTest: () => post('/api/ai-assistant/test'),
+    /* 可选 Agent 框架清单（含每个框架需要的配置字段与本机可用性）。
+       设置页据此**动态渲染**选择器 —— 前端不写死任何框架名。 */
+    aiFrameworks: () => get('/api/ai-assistant/frameworks'),
   };
 })();
