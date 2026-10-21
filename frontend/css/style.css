@@ -4059,6 +4059,65 @@ html.boot-auth #boot{
 .badge.success{background:var(--inc-soft);color:var(--inc);border-color:transparent}
 .badge.error{background:var(--exp-soft);color:var(--exp);border-color:transparent}
 
+/* —— 接口列表（目录）：数据来自后端 /openapi.json，本文件只负责长相 —— */
+.api-cat-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.api-cat-toolbar .input{flex:1;min-width:180px}
+.api-cat-methods{display:flex;gap:6px;flex-wrap:wrap}
+/* 定高 + 内部滚动：清单有几百条，不能让它把「请求 / 响应」两段顶出屏幕；
+   分组标题用 sticky 吸顶，滚到哪一组都知道自己在哪。 */
+.api-cat-list{
+  max-height:44vh;overflow:auto;padding:4px 8px;
+  border:1px solid var(--border);border-radius:10px;background:var(--bg-2);
+}
+.api-cat-group{border-bottom:1px solid var(--border)}
+.api-cat-group:last-child{border-bottom:0}
+.api-cat-group > summary{
+  display:flex;align-items:center;gap:8px;padding:7px 4px;
+  cursor:pointer;list-style:none;font-weight:600;font-size:12.5px;
+  position:sticky;top:0;z-index:1;background:var(--bg-2);
+}
+.api-cat-group > summary::-webkit-details-marker{display:none}
+.api-cat-tag{color:var(--text)}
+.api-cat-row{
+  display:flex;align-items:flex-start;gap:10px;width:100%;padding:6px 6px;
+  border:0;border-radius:8px;background:none;color:inherit;
+  cursor:pointer;text-align:left;font:inherit;
+}
+.api-cat-row:hover{background:var(--panel-2)}
+.api-cat-m{
+  flex:none;width:52px;text-align:center;padding:2px 0;border-radius:6px;
+  font-family:var(--font-num);font-size:10.5px;font-weight:700;letter-spacing:.3px;
+}
+/* 方法徽标：**软色底 + 正文色字**，不是「软色底 + 同色字」。
+   这里的字母（GET / DELETE）是**一眼要读到的主信息**，不像徽标那种装饰性状态
+   提示，所以不能沿用 `.badge.*` 那套「同色系淡底淡字」—— 那一套在浅色主题下
+   实测只有 2.6~3.5:1（GET 2.7 / PATCH 2.6 / DELETE 3.5），10.5px 的字读不清。
+   色相挪到**底色**上仍然区分得开，文字换成 --text 后两套主题都是 7:1 以上。 */
+.api-cat-m.get{background:var(--info-soft);color:var(--text)}
+.api-cat-m.post{background:var(--inc-soft);color:var(--text)}
+.api-cat-m.put,.api-cat-m.patch{background:var(--warn-soft);color:var(--text)}
+.api-cat-m.delete{background:var(--exp-soft);color:var(--text)}
+.api-cat-m.other{background:var(--panel-2);color:var(--text)}
+.api-cat-main{flex:1;min-width:0}
+.api-cat-path{display:block;font-family:var(--font-num);font-size:12.5px;word-break:break-all}
+.api-cat-sum{display:block;color:var(--text-2);font-size:11.5px;line-height:1.45}
+.api-cat-p{
+  display:inline-block;margin-top:2px;padding:0 6px;border-radius:8px;
+  border:1px solid var(--border);background:var(--panel-2);color:var(--text-2);
+  font-family:var(--font-num);font-size:10.5px;
+}
+/* 必填参数：**实心**（带等级色边框 + 加粗）而不是把字染成等级色。
+   原因不是审美 —— 浅色主题下 `--warn`(#d98520) 当文字色压 `--warn-soft` 只有
+   2.6:1，10.5px 的字读起来是糊的；改成「浅底 + 深字 + 醒目边框」后，
+   文字对比度回到 14.6:1（浅色）/ 11.2:1（深色），而「必填 / 可选」的区分
+   靠实心与描边的差别，两套主题下都成立。 */
+.api-cat-p.req{border-color:var(--warn);color:var(--text);background:var(--warn-soft);font-weight:600}
+.api-cat-dep{
+  flex:none;padding:1px 6px;border-radius:8px;font-size:10.5px;
+  background:var(--panel-2);color:var(--text-2);border:1px solid var(--border);
+}
+.api-cat-none{padding:14px 4px;line-height:1.7;color:var(--muted);font-size:12.5px}
+
 /* ============================================================
  * AI 助手：悬浮图标 + 聊天面板
  * ============================================================ */

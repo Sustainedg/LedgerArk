@@ -66,12 +66,17 @@
  *   ③对话面板加「正在思考 / 正在调用工具」提示、推理折叠块、发送键兼作停止键。
  *   `style.css` / `js/core/ai-assistant.js` / `js/views/settings/ai.js` 均结构变更；
  *   `index.html` 的 `?v` 20→21。
+ *   2026-10-21 v28：**API 测试页补「接口列表」** —— 运行时读后端
+ *   `/openapi.json`，按 tag 分组列出全部接口（含路径/查询参数与必填标记），
+ *   点一行即填入方法 + 路径；`style.css` 加了 `.api-cat-*` 一整段
+ *   （结构性变更，按纪律加一）。`views/api-test.js` 是 registry **按变量路径
+ *   懒加载**的视图，不在 `app.js` 的静态 import 图里 ⇒ `index.html` 的 `?v` 不动。
  *   加一之后已装 PWA 的访问者会收到「已更新到新版本」提示并**立刻**换新 SW
  *   （旧缓存被清掉）—— 顺带治「后端重启那几秒里刷新，SW fetch 失败回落到旧缓存，
  *   于是页面一直跑内存里的旧 JS」这个反复出现的现象。
  * ============================================================ */
 
-const VERSION = 'v27';
+const VERSION = 'v28';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。
