@@ -2011,6 +2011,18 @@ html.boot-auth #boot{
 .auth-brand .brand-name{font-size:21px;font-weight:800;letter-spacing:.2px;color:var(--text)}
 .auth-brand .brand-sub{font-size:12.5px;color:var(--muted);margin-top:4px}
 
+/* 已登录顶栏 #btn-theme：三态（自动 / 浅色 / 深色）。
+ * 按钮上 data-theme-mode 标记存储的模式（auto / light / dark），由 app.js 设置；
+ * data-theme 只反映**生效**主题（light / dark），auto 模式下它跟随系统，
+ * 所以不能用 data-theme 区分 auto —— 必须用 data-theme-mode。
+ * 图标语言：auto 显半填圆，light 显太阳，dark 显月亮。 */
+#btn-theme .ico-sun,#btn-theme .ico-auto{display:none}
+#btn-theme[data-theme-mode="auto"] .ico-auto{display:block}
+#btn-theme[data-theme-mode="auto"] .ico-moon{display:none}
+#btn-theme[data-theme-mode="light"] .ico-sun{display:block}
+#btn-theme[data-theme-mode="light"] .ico-moon{display:none}
+#btn-theme[data-theme-mode="dark"] .ico-moon{display:block}
+
 /* 未登录页右上角明暗切换：固定在视口角落，与已登录顶栏 #btn-theme 同一图标语言。
    data-theme 已由 index.html 内联脚本就位（系统偏好或本地偏好），这里只随它
    显隐对应图标 —— 浅色显月亮（点切到深色），深色显太阳（点切到浅色）。 */
@@ -3806,6 +3818,15 @@ html.boot-auth #boot{
 .ver-t.perf{background:var(--warn-soft);color:var(--warn)}
 .ver-t.refactor{background:var(--fx-soft);color:var(--fx)}
 .ver-t.docs{background:var(--panel-3);color:var(--muted)}
+
+/* 移动端（≤680px）：版本卡片标题行重排。
+ * v0.01 有 41 条变更，统计副行「2026-09-13 · 新增 25 · 改进 4 · 修复 6 ·
+ * 性能 1 · 重构 3 · 文档 2」在 375px 屏上约 350px，而 .ver-sum-sub 的
+ * white-space:nowrap（桌面端单行对齐用）会把它撑出屏外。窄屏让副行
+ * 折到标题下方独占一行并允许换行，其余版本（条目少、副行短）不受影响。 */
+@media (max-width:680px){
+  .ver-sum-sub{margin-left:0;flex:1 1 100%;white-space:normal;line-height:1.5}
+}
 
 /* ============================================================
  * 移动端（≤680px）侧栏抽屉 + 顶栏自适应

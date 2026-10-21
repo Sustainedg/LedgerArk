@@ -79,7 +79,7 @@ RepayMethod = Literal["flat", "equal_payment", "equal_principal", "interest_firs
 DayCountBasis = Literal["monthly", "360", "365"]
 RecurringTxType = Literal["expense", "income", "transfer"]
 RecurringStatus = Literal["active", "paused", "done"]
-Theme = Literal["light", "dark"]
+Theme = Literal["auto", "light", "dark"]
 GainColor = Literal["green", "red"]
 #: 收入 / 支出颜色方案。**与 ``GainColor`` 是两个字段、两套 CSS 变量**：
 #: 前者管收支金额（``--amt-inc`` / ``--amt-exp``），后者管投资涨跌（``--gain`` / ``--loss``）。

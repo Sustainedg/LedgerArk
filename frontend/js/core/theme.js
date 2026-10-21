@@ -7,10 +7,45 @@ import { DB, META } from '../core/store.js';
 /* ============================================================
  * 二十、主题 / 壁纸应用（纯 DOM 操作）
  * ============================================================ */
+
+/** 把存储里的 theme 值（``auto`` / ``light`` / ``dark``）解析成实际生效的明暗。
+ *
+ *  ``auto`` 跟随系统 ``prefers-color-scheme``；``light`` / ``dark`` 是显式选择。
+ *  所有读「当前是不是深色」的地方（applyTheme / applyScrim / 顶栏图标）都走这里，
+ *  不各自重复 matchMedia 判定 —— 否则四处各写一份，改口径要改四处。 */
+export function resolvedTheme() {
+  const t = DB.settings.theme || 'auto';
+  if (t !== 'auto') return t;
+  return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+}
+
 export function applyTheme() {
-  document.documentElement.setAttribute('data-theme', DB.settings.theme || 'light');
+  document.documentElement.setAttribute('data-theme', resolvedTheme());
+  /* 同步顶栏切换按钮的 data-theme-mode —— 图标显隐靠这个属性（见 style.css）。
+     applyTheme 在启动 / 切换 / reload 后都会跑，在这里同步一处全覆盖，
+     app.js 的点击处理里就不用各自再调。按钮未登录时不存在，判空跳过。 */
+  const btn = document.getElementById('btn-theme');
+  if (btn) btn.setAttribute('data-theme-mode', DB.settings.theme || 'auto');
   // 玻璃基色（--glass-rgb）与蒙版强度都随主题变化，切主题后必须重算
   applyWallpaper();
+}
+
+/** ``theme === 'auto'`` 时，系统明暗变了要跟着切。
+ *
+ *  只挂一次：matchMedia 的 change 事件在用户拖系统滑块 / 日落自动切换时触发。
+ *  非 auto 模式下用户已显式选了 light / dark，系统怎么变都不该跟着动 ——
+ *  监听器内部按 ``resolvedTheme`` 重新计算，只改 data-theme，不写库。 */
+let _systemThemeBound = false;
+export function bindSystemThemeListener() {
+  if (_systemThemeBound) return;
+  _systemThemeBound = true;
+  const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+  if (!mq) return;
+  mq.addEventListener('change', () => {
+    if ((DB.settings.theme || 'auto') !== 'auto') return;
+    document.documentElement.setAttribute('data-theme', resolvedTheme());
+    applyWallpaper();
+  });
 }
 
 export function applyAccent() {
@@ -81,7 +116,7 @@ export function sampleWallpaperTone(dataUrl, cb) {
 
 export function applyScrim(tone) {
   const root = document.documentElement;
-  const themeDark = (DB.settings.theme || 'light') === 'dark';
+  const themeDark = resolvedTheme() === 'dark';
   const mismatch = tone !== (themeDark ? 'dark' : 'light');
   root.style.setProperty('--scrim', themeDark ? '0,0,0' : '255,255,255');
   root.style.setProperty('--scrim-a', mismatch ? '0.34' : '0.12');
@@ -129,7 +164,7 @@ export function applyWallpaper() {
   } else {
     tone = (preset && preset.tone) || 'auto';
   }
-  if (!tone || tone === 'auto') tone = (DB.settings.theme || 'light') === 'dark' ? 'dark' : 'light';
+  if (!tone || tone === 'auto') tone = resolvedTheme() === 'dark' ? 'dark' : 'light';
   applyScrim(tone);
 
   if (wp.custom && WP_TONE.key !== wp.custom && WP_TONE.pending !== wp.custom) {

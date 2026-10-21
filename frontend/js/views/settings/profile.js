@@ -75,7 +75,7 @@ export async function mountSetProfile(body) {
         <label>修改密码</label>
         <div class="row" style="gap:8px">
           <input class="input" type="password" id="profile-new-password" placeholder="新密码（至少6位）" autocomplete="new-password">
-          <button class="btn" data-act="profile-save-password">更新密码</button>
+          <button class="btn" style="white-space:nowrap" data-act="profile-save-password">更新密码</button>
         </div>
       </div>
     </div>

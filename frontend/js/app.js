@@ -13,7 +13,7 @@ import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
 import { loadState, reload, syncAuthUser, switchLedger } from './core/session.js';
 import { DB, META, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
-import { applyTheme } from './core/theme.js';
+import { applyTheme, bindSystemThemeListener } from './core/theme.js';
 import { fmtDateTime } from './core/format.js';
 import { openTxForm } from './forms/tx-form.js';
 import { openVoucherForm } from './forms/voucher-form.js';
@@ -55,15 +55,23 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) { handleError(err); }
   });
 
-  bind('#btn-theme', 'click', async () => {
-    const next = DB.settings.theme === 'dark' ? 'light' : 'dark';
-    try {
-      await API.updateSettings({ theme: next });
-      DB.settings.theme = next;
-      applyTheme();
-      await reload();
-    } catch (err) { handleError(err); }
-  });
+  /* 明暗模式三态切换：auto → light → dark → auto。
+   *  按钮图标由 data-theme-mode 属性驱动（CSS 显隐对应 svg），该属性在
+   *  applyTheme() 里同步 —— 这里只管改库 + 应用，不用手动刷按钮。 */
+  const themeBtn = $('#btn-theme');
+  bindSystemThemeListener();
+  if (themeBtn) {
+    themeBtn.addEventListener('click', async () => {
+      const cur = DB.settings.theme || 'auto';
+      const next = cur === 'auto' ? 'light' : cur === 'light' ? 'dark' : 'auto';
+      try {
+        await API.updateSettings({ theme: next });
+        DB.settings.theme = next;
+        applyTheme();
+        await reload();
+      } catch (err) { handleError(err); }
+    });
+  }
 
   bind('#btn-quick-add', 'click', () => {
     /* 「记一笔」按账本类型分派：企业 / 团队账本给借贷记账凭证表单

@@ -80,10 +80,12 @@ export function mountSetAppearance(body) {
 
       <div class="field">
         <label>明暗模式</label>
-        <div class="row" style="gap:8px">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn ${(DB.settings.theme || 'auto') === 'auto' ? 'primary' : ''}" data-act="set-theme" data-v="auto">🌓 自动</button>
           <button class="btn ${DB.settings.theme === 'light' ? 'primary' : ''}" data-act="set-theme" data-v="light">☀ 浅色</button>
           <button class="btn ${DB.settings.theme === 'dark' ? 'primary' : ''}" data-act="set-theme" data-v="dark">🌙 深色</button>
         </div>
+        <div class="muted small" style="margin-top:6px">「自动」跟随系统明暗设置，系统切换时自动跟随。</div>
       </div>
 
       <div class="sep"></div>

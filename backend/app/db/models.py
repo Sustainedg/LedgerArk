@@ -350,7 +350,7 @@ class Setting(TimestampMixin, Base):
         String(32), ForeignKey("users.id"), nullable=True, index=True
     )
     base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
-    theme: Mapped[str] = mapped_column(String(8), nullable=False, default="light")
+    theme: Mapped[str] = mapped_column(String(8), nullable=False, default="auto")
     accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
     #: 结算汇率来源：mid（中间价），预留后续扩展（如 bank 牌价 / manual）
     settlement_rate_source: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
@@ -407,7 +407,7 @@ class Setting(TimestampMixin, Base):
     def defaults(cls) -> dict:
         return {
             "base_currency": "CNY",
-            "theme": "light",
+            "theme": "auto",
             "accent": "indigo",
             "settlement_rate_source": "mid",
             "cost_method": "wavg",
