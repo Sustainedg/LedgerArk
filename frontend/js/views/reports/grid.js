@@ -138,7 +138,7 @@ export function initGrid(layout, widgets, timeRange, panelId, mobileLayout) {
 
 /* resizestop 后重渲染非 Canvas 组件（calendar_heatmap 等 HTML/CSS 渲染器）：
  * Chart.js 的 canvas 自带 responsive:true 会自动 resize，但纯 HTML 组件
- * 的格子尺寸是写死的，缩放容器后不重新 render 就会溢出或留白。 */
+ * 的格子尺寸需要重新计算 —— render 刷新 HTML，init 按新容器尺寸算格子 px。 */
 const NONCANVAS_RERENDER_TYPES = new Set(['calendar_heatmap']);
 
 function rerenderNonCanvasWidgets() {
@@ -149,7 +149,11 @@ function rerenderNonCanvasWidgets() {
     for (const gridEl of gridItems) {
       if (gridEl.gridstackNode?.id === item.id) {
         const body = gridEl.querySelector('.widget-body');
-        if (body) body.innerHTML = renderWidgetContent(item);
+        if (body) {
+          body.innerHTML = renderWidgetContent(item);
+          /* 重新 init：按新容器尺寸计算格子像素（热力图模式） */
+          initChartForWidget(gridEl, item);
+        }
         break;
       }
     }

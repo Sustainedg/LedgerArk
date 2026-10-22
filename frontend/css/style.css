@@ -2414,10 +2414,14 @@ html.boot-auth #boot{
 /* ============================================================
  * 日历热力图 Widget（calendar_heatmap）
  * ============================================================
- * 格子尺寸用容器查询单位（cqi），随组件缩放自动变大变小。
- * .reports-widget 上挂了 container-type: size / container-name: widget。
+ * 格子尺寸由 initCalendarHeatmap() 按容器实际宽高计算后写入 CSS 变量：
+ *   --cal-cell-size / --cal-gap / --cal-weekday-w
+ * resizestop → rerender → init 链路让格子随组件缩放。
  */
 .calendar-heatmap-content {
+  --cal-cell-size: 12px;
+  --cal-gap: 2px;
+  --cal-weekday-w: 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2433,49 +2437,47 @@ html.boot-auth #boot{
 }
 .cal-month-row {
   display: flex;
-  gap: 2px;
-  margin-left: 3cqi;
+  gap: var(--cal-gap);
+  margin-left: calc(var(--cal-weekday-w) + 4px);
   margin-bottom: 4px;
   min-height: 14px;
 }
 .cal-month-label {
-  font-size: 1.4cqi;
+  font-size: 10px;
   color: var(--muted, #999);
   white-space: nowrap;
-  min-width: 1.5cqi;
+  min-width: 12px;
 }
 .cal-grid {
   display: flex;
-  gap: 0.3cqi;
+  gap: var(--cal-gap);
 }
 .cal-weekdays {
   display: flex;
   flex-direction: column;
-  gap: 0.3cqi;
-  margin-right: 0.5cqi;
+  gap: var(--cal-gap);
+  margin-right: 4px;
   flex-shrink: 0;
 }
 .cal-weekday {
-  font-size: 1.2cqi;
+  font-size: 9px;
   color: var(--muted, #999);
-  width: 2.5cqi;
+  width: var(--cal-weekday-w);
   text-align: right;
-  line-height: 1;
+  line-height: var(--cal-cell-size);
 }
 .cal-cells {
   display: flex;
-  gap: 0.3cqi;
+  gap: var(--cal-gap);
 }
 .cal-col {
   display: flex;
   flex-direction: column;
-  gap: 0.3cqi;
+  gap: var(--cal-gap);
 }
 .cal-cell {
-  width: 1.6cqi;
-  height: 1.6cqi;
-  min-width: 8px;
-  min-height: 8px;
+  width: var(--cal-cell-size);
+  height: var(--cal-cell-size);
   border-radius: 2px;
   position: relative;
   cursor: default;
@@ -2515,12 +2517,12 @@ html.boot-auth #boot{
   align-items: center;
   gap: 3px;
   justify-content: flex-end;
-  font-size: 1.3cqi;
+  font-size: 10px;
   color: var(--muted, #999);
 }
 .cal-legend-cell {
-  width: 1.4cqi;
-  height: 1.4cqi;
+  width: var(--cal-cell-size);
+  height: var(--cal-cell-size);
   min-width: 8px;
   min-height: 8px;
   border-radius: 2px;
@@ -2528,11 +2530,9 @@ html.boot-auth #boot{
 .cal-legend-text {
   margin: 0 2px;
 }
-/* 窄屏退化：格子最小尺寸兜底 */
+/* 窄屏退化 */
 @media (max-width: 680px) {
-  .cal-cell { width: 10px; height: 10px; }
-  .cal-month-label { min-width: 10px; }
-  .cal-weekday { width: 14px; }
+  .cal-cell { min-width: 8px; min-height: 8px; }
 }
 
 /* ============================================================

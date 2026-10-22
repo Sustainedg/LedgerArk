@@ -54,6 +54,59 @@ export function renderCalendarHeatmap(item) {
   return renderHeatmap(days, data);
 }
 
+/* init：DOM 插入后测量容器，给热力图格子设置内联像素尺寸。
+ * render 返回的 HTML 用 CSS class 定位，init 在这里按容器实际宽高算出
+ * 格子 px 并写进 CSS 变量 --cal-cell-size，样式里用 var0) 取值。
+ * 这样 resizestop → rerender → init 链路就能让格子随组件缩放。 */
+export function initCalendarHeatmap(container, item) {
+  if (!container) return null;
+  const settings = item.settings || {};
+  if ((settings.displayMode || 'heatmap') !== 'heatmap') return null;
+
+  const content = container.querySelector('.calendar-heatmap-content');
+  if (!content) return null;
+
+  function applySize() {
+    const rect = content.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    /* 可用高度：减去图例行（约 18px）和 gap（8px） */
+    const legendH = 18;
+    const gap = 8;
+    const availH = rect.height - legendH - gap;
+    const availW = rect.width;
+
+    /* 星期标签列宽约 3% 宽度，最小 18px */
+    const weekdayColW = Math.max(18, availW * 0.04);
+    const gridW = availW - weekdayColW - 6;  /* 减 margin */
+
+    /* 月份标签行高约 14px */
+    const monthRowH = 14;
+    const gridH = availH - monthRowH - 4;
+
+    /* 格子尺寸：受宽度和高度双重约束
+     * 宽度方向：numWeeks 列，每列 1 个格子 + gap
+     * 高度方向：7 行，每行 1 个格子 + gap */
+    const numWeeks = content.querySelectorAll('.cal-col').length;
+    if (numWeeks === 0) return;
+
+    const gapPx = 2;
+    const cellByW = (gridW - (numWeeks - 1) * gapPx) / numWeeks;
+    const cellByH = (gridH - 6 * gapPx) / 7;
+    const cellSize = Math.max(6, Math.min(cellByW, cellByH));
+
+    content.style.setProperty('--cal-cell-size', cellSize + 'px');
+    content.style.setProperty('--cal-gap', gapPx + 'px');
+    content.style.setProperty('--cal-weekday-w', weekdayColW + 'px');
+  }
+
+  /* 立即执行一次，再延迟一次（Gridstack 动画期间尺寸还在变） */
+  applySize();
+  requestAnimationFrame(applySize);
+
+  return { applySize };
+}
+
 /* ============================================================
  * 模式一：热力图（GitHub 式）
  * ============================================================ */

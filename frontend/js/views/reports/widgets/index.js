@@ -14,7 +14,7 @@ import { renderDonutChart, initDonutChart } from './donut_chart.js';
 import { renderDataTable } from './table.js';
 import { renderTrendChart, initTrendChart } from './trend_chart.js';
 import { renderTextSummary } from './summary.js';
-import { renderCalendarHeatmap } from './calendar_heatmap.js';
+import { renderCalendarHeatmap, initCalendarHeatmap } from './calendar_heatmap.js';
 
 export const WIDGET_RENDERERS = {
   kpi_card: { render: renderKpiCard },
@@ -23,7 +23,7 @@ export const WIDGET_RENDERERS = {
   data_table: { render: renderDataTable },
   trend_chart: { render: renderTrendChart, init: initTrendChart },
   text_summary: { render: renderTextSummary },
-  calendar_heatmap: { render: renderCalendarHeatmap },
+  calendar_heatmap: { render: renderCalendarHeatmap, init: initCalendarHeatmap },
 };
 
 export const WIDGET_CATEGORIES = {
