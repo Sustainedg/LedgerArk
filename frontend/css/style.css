@@ -2413,7 +2413,10 @@ html.boot-auth #boot{
 
 /* ============================================================
  * 日历热力图 Widget（calendar_heatmap）
- * ============================================================ */
+ * ============================================================
+ * 格子尺寸用容器查询单位（cqi），随组件缩放自动变大变小。
+ * .reports-widget 上挂了 container-type: size / container-name: widget。
+ */
 .calendar-heatmap-content {
   display: flex;
   flex-direction: column;
@@ -2431,47 +2434,48 @@ html.boot-auth #boot{
 .cal-month-row {
   display: flex;
   gap: 2px;
-  margin-left: 24px;
+  margin-left: 3cqi;
   margin-bottom: 4px;
   min-height: 14px;
 }
 .cal-month-label {
-  font-size: 10px;
+  font-size: 1.4cqi;
   color: var(--muted, #999);
   white-space: nowrap;
-  width: 12px;
+  min-width: 1.5cqi;
 }
 .cal-grid {
   display: flex;
-  gap: 2px;
+  gap: 0.3cqi;
 }
 .cal-weekdays {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-right: 4px;
+  gap: 0.3cqi;
+  margin-right: 0.5cqi;
   flex-shrink: 0;
 }
 .cal-weekday {
-  font-size: 9px;
+  font-size: 1.2cqi;
   color: var(--muted, #999);
-  height: 12px;
-  line-height: 12px;
-  width: 18px;
+  width: 2.5cqi;
   text-align: right;
+  line-height: 1;
 }
 .cal-cells {
   display: flex;
-  gap: 2px;
+  gap: 0.3cqi;
 }
 .cal-col {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.3cqi;
 }
 .cal-cell {
-  width: 12px;
-  height: 12px;
+  width: 1.6cqi;
+  height: 1.6cqi;
+  min-width: 8px;
+  min-height: 8px;
   border-radius: 2px;
   position: relative;
   cursor: default;
@@ -2511,59 +2515,60 @@ html.boot-auth #boot{
   align-items: center;
   gap: 3px;
   justify-content: flex-end;
-  font-size: 10px;
+  font-size: 1.3cqi;
   color: var(--muted, #999);
 }
 .cal-legend-cell {
-  width: 10px;
-  height: 10px;
+  width: 1.4cqi;
+  height: 1.4cqi;
+  min-width: 8px;
+  min-height: 8px;
   border-radius: 2px;
 }
 .cal-legend-text {
   margin: 0 2px;
 }
-/* 窄屏退化：格子缩小 */
+/* 窄屏退化：格子最小尺寸兜底 */
 @media (max-width: 680px) {
   .cal-cell { width: 10px; height: 10px; }
-  .cal-month-label { width: 10px; }
+  .cal-month-label { min-width: 10px; }
   .cal-weekday { width: 14px; }
 }
 
 /* ============================================================
- * 日历热力图 —— 完整日历模式（displayMode: calendar）
+ * 日历热力图 —— 当月日历模式（displayMode: calendar）
  * ============================================================
- * 按月分块，每格内显示日期 + 收入(绿) + 支出(红) */
+ * 只显示当前月份，每格内显示日期 + 收入(绿) + 支出(红) */
 .calendar-full-content {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-direction: column;
   overflow: auto;
   height: 100%;
   min-height: 0;
   padding: 2px;
 }
 .fcal-month-block {
-  flex: 1 1 280px;
-  min-width: 240px;
-  max-width: 400px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
+  min-height: 0;
 }
 .fcal-month-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text);
   padding: 2px 0 4px;
+  text-align: center;
 }
 .fcal-dow-row {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  gap: 3px;
   margin-bottom: 2px;
 }
 .fcal-dow {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted, #999);
   text-align: center;
   font-weight: 600;
@@ -2571,10 +2576,11 @@ html.boot-auth #boot{
 .fcal-week {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  gap: 3px;
+  flex: 1;
+  min-height: 0;
 }
 .fcal-cell {
-  min-height: 40px;
   border-radius: 4px;
   padding: 2px 3px;
   display: flex;
@@ -2582,6 +2588,7 @@ html.boot-auth #boot{
   gap: 1px;
   background: var(--panel-2, #f8fafc);
   position: relative;
+  overflow: hidden;
 }
 .fcal-cell-blank {
   background: transparent;
@@ -2635,10 +2642,9 @@ html.boot-auth #boot{
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 窄屏：月块单列 */
+/* 窄屏：保持单月日历填满 */
 @media (max-width: 680px) {
-  .fcal-month-block { flex: 1 1 100%; max-width: none; }
-  .fcal-cell { min-height: 36px; }
+  .fcal-cell { min-height: 32px; }
 }
 
 /* 数据表格：与全站 .table / .tbl 同一套观感 */

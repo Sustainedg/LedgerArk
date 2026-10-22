@@ -150,9 +150,9 @@ function renderHeatmap(days, data) {
 }
 
 /* ============================================================
- * 模式二：完整月历（每格显示收入 / 支出金额）
+ * 模式二：当月日历（每格显示收入 / 支出金额）
  * ============================================================
- * 按月分块，每月一个 7 列网格：
+ * 只显示当前月份，一个 7 列网格：
  *   ┌── 2026年10月 ──┐
  *   │ 一 二 三 四 五 六 日
  *   │        1  2  3  4  5
@@ -165,98 +165,81 @@ function renderFullCalendar(days) {
     dayMap.set(d.date, d);
   }
 
-  /* 按年月分组 */
-  const months = new Map();  // key: "YYYY-MM" → [{date, day, data}]
-  for (const d of days) {
-    const ym = d.date.slice(0, 7);
-    if (!months.has(ym)) months.set(ym, []);
-    months.get(ym).push(d);
+  /* 取最后一天所在月份（= 当前月份，因为数据按时间范围拉取，最新日期就是「今天」） */
+  const sortedDates = days.map(d => d.date).sort();
+  const lastDate = new Date(sortedDates[sortedDates.length - 1] + 'T00:00:00');
+  const year = lastDate.getFullYear();
+  const month = lastDate.getMonth() + 1;  /* +1 */
+  const ym = `${year}-${String(month).padStart(2, '0')}`;
+
+  /* 该月第一天和最后一天 */
+  const firstDay = new Date(year, month - 1, 1);
+  const lastDay = new Date(year, month, 0);  /* day 0 = 上月最后一天 = 本月最后一天 */
+
+  /* 对齐到周一起始 */
+  const startDow = (firstDay.getDay() + 6) % 7;
+  const totalDays = lastDay.getDate();
+  const totalCells = Math.ceil((startDow + totalDays) / 7) * 7;
+
+  const cells = [];
+  for (let i = 0; i < totalCells; i++) {
+    const dayNum = i - startDow + 1;
+    if (dayNum < 1 || dayNum > totalDays) {
+      cells.push(null);
+    } else {
+      const dateStr = `${ym}-${String(dayNum).padStart(2, '0')}`;
+      cells.push({
+        day: dayNum,
+        date: dateStr,
+        data: dayMap.get(dateStr),
+      });
+    }
   }
 
-  /* 按年月排序 */
-  const sortedMonths = [...months.keys()].sort();
+  /* 分成周 */
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    weeks.push(cells.slice(i, i + 7));
+  }
 
-  const monthBlocks = sortedMonths.map(ym => {
-    const [year, month] = ym.split('-').map(Number);
-    const monthDays = months.get(ym);
-    const localDayMap = new Map();
-    for (const d of monthDays) {
-      localDayMap.set(d.date, d);
-    }
+  const weekdayHeaderHtml = WEEKDAY_LABELS_SHORT.map(w =>
+    `<div class="fcal-dow">${w}</div>`
+  ).join('');
 
-    /* 该月第一天和最后一天 */
-    const firstDay = new Date(year, month - 1, 1);
-    const lastDay = new Date(year, month, 0);  /* day 0 = 上月最后一天 = 本月最后一天 */
-
-    /* 对齐到周一起始 */
-    const startDow = (firstDay.getDay() + 6) % 7;
-    const totalDays = lastDay.getDate();
-    const totalCells = Math.ceil((startDow + totalDays) / 7) * 7;
-
-    const cells = [];
-    for (let i = 0; i < totalCells; i++) {
-      const dayNum = i - startDow + 1;
-      if (dayNum < 1 || dayNum > totalDays) {
-        cells.push(null);
-      } else {
-        const dateStr = `${ym}-${String(dayNum).padStart(2, '0')}`;
-        cells.push({
-          day: dayNum,
-          date: dateStr,
-          data: localDayMap.get(dateStr),
-        });
+  const weeksHtml = weeks.map(week => {
+    const rowHtml = week.map(cell => {
+      if (!cell) {
+        return '<div class="fcal-cell fcal-cell-blank"></div>';
       }
-    }
-
-    /* 分成周 */
-    const weeks = [];
-    for (let i = 0; i < cells.length; i += 7) {
-      weeks.push(cells.slice(i, i + 7));
-    }
-
-    const weekdayHeaderHtml = WEEKDAY_LABELS_SHORT.map(w =>
-      `<div class="fcal-dow">${w}</div>`
-    ).join('');
-
-    const weeksHtml = weeks.map(week => {
-      const rowHtml = week.map(cell => {
-        if (!cell) {
-          return '<div class="fcal-cell fcal-cell-blank"></div>';
-        }
-        const d = cell.data;
-        if (!d || (d.income === 0 && d.expense === 0)) {
-          return `<div class="fcal-cell"><div class="fcal-day">${cell.day}</div></div>`;
-        }
-        const incomeHtml = d.income > 0
-          ? `<div class="fcal-income">+${formatMoneyCompact(d.income)}</div>`
-          : '';
-        const expenseHtml = d.expense > 0
-          ? `<div class="fcal-expense">-${formatMoneyCompact(d.expense)}</div>`
-          : '';
-        const tooltip = `${cell.date}｜收入 ${formatMoney(d.income)}｜支出 ${formatMoney(d.expense)}｜净 ${formatMoney(d.net)}`;
-        return `<div class="fcal-cell fcal-cell-active" data-tooltip="${escapeHtml(tooltip)}">
-          <div class="fcal-day">${cell.day}</div>
-          ${incomeHtml}
-          ${expenseHtml}
-        </div>`;
-      }).join('');
-      return `<div class="fcal-week">${rowHtml}</div>`;
+      const d = cell.data;
+      if (!d || (Number(d.income) === 0 && Number(d.expense) === 0)) {
+        return `<div class="fcal-cell"><div class="fcal-day">${cell.day}</div></div>`;
+      }
+      const incomeHtml = Number(d.income) > 0
+        ? `<div class="fcal-income">+${formatMoneyCompact(d.income)}</div>`
+        : '';
+      const expenseHtml = Number(d.expense) > 0
+        ? `<div class="fcal-expense">-${formatMoneyCompact(d.expense)}</div>`
+        : '';
+      const tooltip = `${cell.date}｜收入 ${formatMoney(d.income)}｜支出 ${formatMoney(d.expense)}｜净 ${formatMoney(d.net)}`;
+      return `<div class="fcal-cell fcal-cell-active" data-tooltip="${escapeHtml(tooltip)}">
+        <div class="fcal-day">${cell.day}</div>
+        ${incomeHtml}
+        ${expenseHtml}
+      </div>`;
     }).join('');
+    return `<div class="fcal-week">${rowHtml}</div>`;
+  }).join('');
 
-    const monthTitle = `${year}年${MONTH_LABELS[month - 1]}`;
+  const monthTitle = `${year}年${MONTH_LABELS[month - 1]}`;
 
-    return `
+  return `
+    <div class="calendar-full-content">
       <div class="fcal-month-block">
         <div class="fcal-month-title">${escapeHtml(monthTitle)}</div>
         <div class="fcal-dow-row">${weekdayHeaderHtml}</div>
         ${weeksHtml}
       </div>
-    `;
-  }).join('');
-
-  return `
-    <div class="calendar-full-content">
-      ${monthBlocks}
     </div>
   `;
 }
