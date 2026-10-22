@@ -55,7 +55,7 @@ function resolveMobileLayout(panel) {
 
 export const TIME_RANGE_LABELS = { '30d': '30天', '90d': '90天', '6m': '6月', '1y': '1年', 'all': '全部' };
 export const TIME_RANGES = ['30d', '90d', '6m', '1y', 'all'];
-const TIME_RANGE_WIDGET_TYPES = ['bar_chart', 'trend_chart', 'donut_chart', 'data_table'];
+const TIME_RANGE_WIDGET_TYPES = ['bar_chart', 'trend_chart', 'donut_chart', 'data_table', 'calendar_heatmap'];
 
 const WIDGET_SETTINGS_SCHEMA = {
   bar_chart: [
@@ -80,6 +80,9 @@ const WIDGET_SETTINGS_SCHEMA = {
   ],
   data_table: [
     { key: 'limit', label: '行数限制', type: 'input', default: '10' },
+  ],
+  calendar_heatmap: [
+    { key: 'displayMode', label: '显示模式', type: 'select', options: [{ value: 'heatmap', label: '热力图' }, { value: 'calendar', label: '完整日历' }], default: 'heatmap' },
   ],
   text_summary: [],
 };
@@ -130,7 +133,27 @@ export function initGrid(layout, widgets, timeRange, panelId, mobileLayout) {
 
   grid.on('change', () => saveLayout());
   grid.on('dragstop', () => saveLayout());
-  grid.on('resizestop', () => saveLayout());
+  grid.on('resizestop', () => { rerenderNonCanvasWidgets(); saveLayout(); });
+}
+
+/* resizestop 后重渲染非 Canvas 组件（calendar_heatmap 等 HTML/CSS 渲染器）：
+ * Chart.js 的 canvas 自带 responsive:true 会自动 resize，但纯 HTML 组件
+ * 的格子尺寸是写死的，缩放容器后不重新 render 就会溢出或留白。 */
+const NONCANVAS_RERENDER_TYPES = new Set(['calendar_heatmap']);
+
+function rerenderNonCanvasWidgets() {
+  if (!grid) return;
+  for (const item of widgetData) {
+    if (!NONCANVAS_RERENDER_TYPES.has(item.widgetType)) continue;
+    const gridItems = grid.getGridItems();
+    for (const gridEl of gridItems) {
+      if (gridEl.gridstackNode?.id === item.id) {
+        const body = gridEl.querySelector('.widget-body');
+        if (body) body.innerHTML = renderWidgetContent(item);
+        break;
+      }
+    }
+  }
 }
 
 export function setEditMode(enabled) {
@@ -198,7 +221,7 @@ export function setPanelMode(mode) {
 
   grid.on('change', () => saveLayout());
   grid.on('dragstop', () => saveLayout());
-  grid.on('resizestop', () => saveLayout());
+  grid.on('resizestop', () => { rerenderNonCanvasWidgets(); saveLayout(); });
 
   /* 编辑态跨模式保留（预览时通常正开着编辑模式） */
   if (editMode) setEditMode(true);

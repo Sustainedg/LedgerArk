@@ -642,7 +642,7 @@
 | PUT | `/api/reports/panels/{panel_id}/layout` | 保存布局：`{layout[], widgets[], mobile}`；`mobile: true` 只写手机布局 |
 | DELETE | `/api/reports/panels/{panel_id}/layout` | 清空面板（布局与组件一起清，**不影响**任何账本数据；`{mobile: true}` 只清手机布局） |
 | PUT | `/api/reports/panels/{panel_id}/time_range` | 面板级全局时间范围：`{time_range}` ∈ `30d` / `90d` / `6m` / `1y` / `all` |
-| POST | `/api/reports/widget_data` | 刷新单个组件的数据：`{widget}` ⇒ `{ok, widget}`；`validate_widget` 不过则 `{ok: false, errors[]}`（不 500）。⚠️ 六个 Widget 类型 / 7 个 metric / 12 个 data_source 全是**有限枚举**，12 个 `data_source` 在 `_PersonalDataResolver` 里**都有分支**（2026-09-30 复核）。按取数通道分三档：**2 个走核心层**（`net_worth_trend`、`asset_structure`）· **3 个直接查仓**（`recent_transactions` / `account_list` / `installment_schedule`）· **7 个真必须问 personal**（消费统计口径 + 分组余额 `account_balance`，它与仪表盘「账户结构」是同一份数据，留在 personal 是**故意的**）。投资 / 分期 / 折旧**仍没有任何通路**，见模块 README 的「已知缺口与边界」 |
+| POST | `/api/reports/widget_data` | 刷新单个组件的数据：`{widget}` ⇒ `{ok, widget}`；`validate_widget` 不过则 `{ok: false, errors[]}`（不 500）。⚠️ 七个 Widget 类型 / 7 个 metric / 13 个 data_source 全是**有限枚举**，13 个 `data_source` 在 `_PersonalDataResolver` 里**都有分支**（2026-09-30 复核）。按取数通道分三档：**2 个走核心层**（`net_worth_trend`、`asset_structure`）· **3 个直接查仓**（`recent_transactions` / `account_list` / `installment_schedule`）· **8 个真必须问 personal**（消费统计口径 + 逐日收支 `daily_income_expense` + 分组余额 `account_balance`，它与仪表盘「账户结构」是同一份数据，留在 personal 是**故意的**）。投资 / 分期 / 折旧**仍没有任何通路**，见模块 README 的「已知缺口与边界」 |
 
 > ⚠️ **关停时上面每一条路径都 404**（随 `modules.reports` 一起从运行期路由表里摘掉）。
 > 关掉之后：侧栏没有入口、`#/reports/**`（老地址 `#/ai_panel/**`）回退总览、

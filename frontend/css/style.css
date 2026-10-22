@@ -2411,6 +2411,236 @@ html.boot-auth #boot{
   min-height: 120px;
 }
 
+/* ============================================================
+ * 日历热力图 Widget（calendar_heatmap）
+ * ============================================================ */
+.calendar-heatmap-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+.cal-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+.cal-month-row {
+  display: flex;
+  gap: 2px;
+  margin-left: 24px;
+  margin-bottom: 4px;
+  min-height: 14px;
+}
+.cal-month-label {
+  font-size: 10px;
+  color: var(--muted, #999);
+  white-space: nowrap;
+  width: 12px;
+}
+.cal-grid {
+  display: flex;
+  gap: 2px;
+}
+.cal-weekdays {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+.cal-weekday {
+  font-size: 9px;
+  color: var(--muted, #999);
+  height: 12px;
+  line-height: 12px;
+  width: 18px;
+  text-align: right;
+}
+.cal-cells {
+  display: flex;
+  gap: 2px;
+}
+.cal-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cal-cell {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  position: relative;
+  cursor: default;
+}
+.cal-cell-empty {
+  background: transparent;
+}
+/* 5 档颜色：0=无支出（浅灰）→ 4=最深（绿系，与收入色呼应） */
+.cal-cell-l0 { background: var(--panel-3, #f1f5f9); }
+.cal-cell-l1 { background: rgba(34, 197, 94, 0.25); }
+.cal-cell-l2 { background: rgba(34, 197, 94, 0.45); }
+.cal-cell-l3 { background: rgba(34, 197, 94, 0.7); }
+.cal-cell-l4 { background: rgba(22, 163, 74, 0.9); }
+.cal-cell:not(.cal-cell-empty):hover {
+  outline: 2px solid var(--accent, #6366f1);
+  outline-offset: 1px;
+  z-index: 10;
+}
+.cal-cell:not(.cal-cell-empty):hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 100;
+}
+.cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  justify-content: flex-end;
+  font-size: 10px;
+  color: var(--muted, #999);
+}
+.cal-legend-cell {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.cal-legend-text {
+  margin: 0 2px;
+}
+/* 窄屏退化：格子缩小 */
+@media (max-width: 680px) {
+  .cal-cell { width: 10px; height: 10px; }
+  .cal-month-label { width: 10px; }
+  .cal-weekday { width: 14px; }
+}
+
+/* ============================================================
+ * 日历热力图 —— 完整日历模式（displayMode: calendar）
+ * ============================================================
+ * 按月分块，每格内显示日期 + 收入(绿) + 支出(红) */
+.calendar-full-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow: auto;
+  height: 100%;
+  min-height: 0;
+  padding: 2px;
+}
+.fcal-month-block {
+  flex: 1 1 280px;
+  min-width: 240px;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fcal-month-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  padding: 2px 0 4px;
+}
+.fcal-dow-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 2px;
+}
+.fcal-dow {
+  font-size: 10px;
+  color: var(--muted, #999);
+  text-align: center;
+  font-weight: 600;
+}
+.fcal-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.fcal-cell {
+  min-height: 40px;
+  border-radius: 4px;
+  padding: 2px 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--panel-2, #f8fafc);
+  position: relative;
+}
+.fcal-cell-blank {
+  background: transparent;
+}
+.fcal-cell-active {
+  background: var(--panel-2, #f8fafc);
+  border: 1px solid var(--border, #e5e7eb);
+}
+.fcal-cell-active:hover {
+  background: var(--accent-soft, #eef2ff);
+  outline: 1px solid var(--accent, #6366f1);
+  z-index: 10;
+}
+.fcal-cell-active:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 100;
+}
+.fcal-day {
+  font-size: 10px;
+  color: var(--muted, #999);
+  font-weight: 600;
+  line-height: 1;
+}
+.fcal-income {
+  font-size: 9px;
+  color: var(--inc, #22c55e);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fcal-expense {
+  font-size: 9px;
+  color: var(--exp, #ef4444);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 窄屏：月块单列 */
+@media (max-width: 680px) {
+  .fcal-month-block { flex: 1 1 100%; max-width: none; }
+  .fcal-cell { min-height: 36px; }
+}
+
 /* 数据表格：与全站 .table / .tbl 同一套观感 */
 .data-table-content {
   overflow: auto;

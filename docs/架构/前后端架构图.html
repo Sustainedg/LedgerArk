@@ -168,7 +168,7 @@
     <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
-      <span class="chip">前端 121 个 JS 模块 · 零构建</span>
+      <span class="chip">前端 122 个 JS 模块 · 零构建</span>
       <span class="chip">后端 170 接口路径 · 248 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 121 个模块，入口只剩 383 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 122 个模块，入口只剩 383 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -301,7 +301,7 @@
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，443 项断言）
-└── js/  ← 121 个模块
+└── js/  ← 122 个模块
     ├── app.js            入口：启动、顶栏交互（383 行）
     ├── actions.js        动作表：data-act → 处理函数（159 条）。入口只挂委托与合并，实体在下面 12 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 13 · plan 19 · recon 8 · todo 15
@@ -320,7 +320,7 @@
     │   ├── wardrobe.js   衣柜共享数据层（自 views 下沉，解逆分层）
     │   └── dom / format / image / markdown / notify / modal / theme
     ├── ui/               跨视图复用的展示片段（6 个）
-    ├── views/            一个视图一个文件（62 个 = 顶层 27 个 .js
+    ├── views/            一个视图一个文件（63 个 = 顶层 27 个 .js
     │                     + investment/ 9 + reports/ 3 + reports/widgets/ 8
     │                     + settings/ 11 + income_share/ 3）
     └── forms/            弹窗表单（19 个）</pre>
@@ -942,7 +942,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-20 报表中心化后复核：后端 <strong>170 路径 / 248 操作</strong>（<code>MODULES</code> 11 个模块全开 —— 10 个可关停 + 1 个系统级），前端 <strong>121 个 JS 模块</strong> / 入口 383 行 / 动作表 159 条，功能模块 13 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-20 报表中心化后复核：后端 <strong>170 路径 / 248 操作</strong>（<code>MODULES</code> 11 个模块全开 —— 10 个可关停 + 1 个系统级），前端 <strong>122 个 JS 模块</strong> / 入口 383 行 / 动作表 159 条，功能模块 13 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

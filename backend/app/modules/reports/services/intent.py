@@ -43,7 +43,7 @@ def resolve_widget_data(
         if metric:
             result["data"] = resolver.resolve_metric(metric)
 
-    elif wtype in ("bar_chart", "donut_chart", "trend_chart", "data_table"):
+    elif wtype in ("bar_chart", "donut_chart", "trend_chart", "data_table", "calendar_heatmap"):
         data_source = widget.get("data_source")
         if data_source:
             result["data"] = resolver.resolve_data_source(data_source, widget)

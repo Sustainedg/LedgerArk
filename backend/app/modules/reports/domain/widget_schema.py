@@ -55,6 +55,15 @@ WIDGET_TYPES: dict[str, dict[str, Any]] = {
             "income_by_category",
         ],
     },
+    "calendar_heatmap": {
+        "description": "日历热力图（按日收支强度）",
+        "required": ["title", "data_source"],
+        "optional": ["time_range"],
+        "time_ranges": ["30d", "90d", "6m", "1y", "all"],
+        "data_sources": [
+            "daily_income_expense",
+        ],
+    },
     "data_table": {
         "description": "数据表格",
         "required": ["title", "data_source"],

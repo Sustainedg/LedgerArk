@@ -157,6 +157,15 @@ def _ensure_widget_ids(panels: list[dict]) -> bool:
 # ------------------------------------------------------------------
 # DataResolver 实现（router 层可自由 import personal 模块）
 # ------------------------------------------------------------------
+def _rate_map_safe(repos: Repositories) -> dict:
+    """取汇率映射，失败回退空 dict（日历图不要求精确汇率）。"""
+    try:
+        from ..services import balances as bs
+        return bs.valuation_price_map(repos)
+    except Exception:
+        return {}
+
+
 class _PersonalDataResolver:
     """通过 personal 模块的 state 服务解析数据查询意图。"""
 
@@ -204,6 +213,7 @@ class _PersonalDataResolver:
         try:
             handler = {
                 "monthly_income_expense": lambda: self._monthly_income_expense(time_range),
+                "daily_income_expense": lambda: self._daily_income_expense(time_range),
                 "category_breakdown": lambda: self._category_breakdown(time_range),
                 "account_balance": lambda: self._account_balance(),
                 "net_worth_trend": lambda: self._net_worth_trend(time_range),
@@ -245,6 +255,33 @@ class _PersonalDataResolver:
         period_map = {"30d": "month", "90d": "quarter", "6m": "6m", "1y": "year", "all": "all"}
         return {"period": period_map.get(time_range, "6m")}
 
+    def _resolve_range(self, time_range: str) -> tuple[dt.date | None, dt.date | None]:
+        """把全局 time_range 解析成 (start, end) 日期对。
+
+        日历热力图需要**显式的起止日期**来逐日铺格子（不像月度柱状图可以
+        只返回有数据的月份）。``all`` 时回溯到最早流水日期，避免画一张
+        跨数年的空日历。
+        """
+        custom = self._parse_custom_range(time_range)
+        if custom:
+            return custom[0], custom[1]
+        today = dt.date.today()
+        if time_range == "30d":
+            return today - dt.timedelta(days=29), today
+        if time_range == "90d":
+            return today - dt.timedelta(days=89), today
+        if time_range == "6m":
+            return today - dt.timedelta(days=182), today
+        if time_range == "1y":
+            return today - dt.timedelta(days=364), today
+        if time_range == "all":
+            all_tx = self._repos.transactions.list()
+            if not all_tx:
+                return today - dt.timedelta(days=89), today
+            return min(t.date for t in all_tx), today
+        # 未知 range 兜底 6m
+        return today - dt.timedelta(days=182), today
+
     # ---- bar_chart 数据源 ----
 
     def _monthly_income_expense(self, time_range: str) -> list[dict]:
@@ -258,6 +295,65 @@ class _PersonalDataResolver:
             }
             for m in trend
         ]
+
+    def _daily_income_expense(self, time_range: str) -> dict:
+        """按**日**聚合收入 / 支出，供日历热力图使用。
+
+        与 ``_monthly_income_expense`` 同一口径（走 ``personal_state.build_stats``
+        的 ``summarize`` 逐日分桶），但粒度到天 —— 日历图需要每天一个格子。
+
+        返回 ``{days: [{date, income, expense, net}], maxExpense}``：
+        ``maxExpense`` 是区间内单日支出最大值（前端用来给格子着色，0 表示无支出）。
+        日期范围由全局 ``time_range`` 决定，与柱状图 / 趋势图一致。
+        """
+        start, end = self._resolve_range(time_range)
+        if start is None or end is None:
+            return {"days": [], "maxExpense": 0}
+
+        rates = _rate_map_safe(self._repos)
+        all_tx = self._repos.transactions.list()
+        in_range = [t for t in all_tx if start <= t.date <= end]
+
+        from ..domain.balances import INCOME, EXPENSE, SHARE_RELEASE, TRANSFER
+        from ..modules.personal.domain.analytics import base_amount
+
+        buckets: dict[dt.date, dict] = {}
+        for tx in in_range:
+            if tx.type == TRANSFER:
+                continue
+            amount = float(base_amount(
+                tx.amount_minor, rates.get(tx.currency, 1_000_000)
+            ))
+            day = buckets.setdefault(tx.date, {"date": tx.date.isoformat(), "income": 0.0, "expense": 0.0})
+            if tx.type == INCOME or tx.type == SHARE_RELEASE:
+                day["income"] += amount
+            elif tx.type == EXPENSE:
+                day["expense"] += amount
+
+        days = []
+        max_expense = 0.0
+        cur = start
+        while cur <= end:
+            b = buckets.get(cur)
+            if b:
+                net = round(b["income"] - b["expense"], 2)
+                days.append({
+                    "date": b["date"],
+                    "income": round(b["income"], 2),
+                    "expense": round(b["expense"], 2),
+                    "net": net,
+                })
+                max_expense = max(max_expense, b["expense"])
+            else:
+                days.append({
+                    "date": cur.isoformat(),
+                    "income": 0,
+                    "expense": 0,
+                    "net": 0,
+                })
+            cur += dt.timedelta(days=1)
+
+        return {"days": days, "maxExpense": round(max_expense, 2)}
 
     def _category_breakdown(self, time_range: str) -> list[dict]:
         stats = personal_state.build_stats(self._repos, **self._stats_kwargs(time_range))

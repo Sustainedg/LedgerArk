@@ -14,6 +14,7 @@ import { renderDonutChart, initDonutChart } from './donut_chart.js';
 import { renderDataTable } from './table.js';
 import { renderTrendChart, initTrendChart } from './trend_chart.js';
 import { renderTextSummary } from './summary.js';
+import { renderCalendarHeatmap } from './calendar_heatmap.js';
 
 export const WIDGET_RENDERERS = {
   kpi_card: { render: renderKpiCard },
@@ -22,13 +23,14 @@ export const WIDGET_RENDERERS = {
   data_table: { render: renderDataTable },
   trend_chart: { render: renderTrendChart, init: initTrendChart },
   text_summary: { render: renderTextSummary },
+  calendar_heatmap: { render: renderCalendarHeatmap },
 };
 
 export const WIDGET_CATEGORIES = {
   chart: {
     label: '数据图表',
     icon: '📊',
-    types: ['bar_chart', 'trend_chart', 'donut_chart'],
+    types: ['bar_chart', 'trend_chart', 'donut_chart', 'calendar_heatmap'],
   },
   metric: {
     label: '数字指标',
@@ -50,31 +52,43 @@ export const WIDGET_CATEGORIES = {
 export const WIDGET_TEMPLATES = {
   bar_chart: {
     title: '收支对比柱状图',
+    icon: '📊',
     data_source: 'monthly_income_expense',
     defaults: { w: 6, h: 3 },
   },
   trend_chart: {
     title: '净资产趋势',
+    icon: '📈',
     data_source: 'net_worth_trend',
     defaults: { w: 6, h: 3 },
   },
   donut_chart: {
     title: '支出分类占比',
+    icon: '🍩',
     data_source: 'expense_by_category',
     defaults: { w: 4, h: 3 },
   },
+  calendar_heatmap: {
+    title: '收支日历图',
+    icon: '📅',
+    data_source: 'daily_income_expense',
+    defaults: { w: 8, h: 4 },
+  },
   kpi_card: {
     title: '关键指标',
+    icon: '🔢',
     metric: 'net_worth',
     defaults: { w: 3, h: 2 },
   },
   data_table: {
     title: '最近交易',
+    icon: '📋',
     data_source: 'recent_transactions',
     defaults: { w: 6, h: 3 },
   },
   text_summary: {
     title: '分析摘要',
+    icon: '📝',
     content: '',
     defaults: { w: 4, h: 2 },
   },

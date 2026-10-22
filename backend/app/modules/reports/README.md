@@ -16,7 +16,7 @@
 ## 职责边界
 
 **做**
-- 定义 Widget 协议（`domain/widget_schema.py`：6 种组件的有限枚举 + 校验）
+- 定义 Widget 协议（`domain/widget_schema.py`：7 种组件的有限枚举 + 校验）
 - 声明「这个组件需要什么数据」（`services/intent.py`）
 
 **不做**
@@ -33,10 +33,10 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `domain/widget_schema.py` | **`WIDGET_TYPES`**（6 种组件的协议表：`required` / `optional` / `metrics` / `data_sources`）、**`validate_widget(widget)`**（返回错误列表，空 = 合法） | 组件描述与前端之间的**合同**。（LLM 时代的 `strip_json_fences` / `parse_llm_json` 容错解析已删除 —— 唯一调用方是已下线的 /chat） |
-| `services/intent.py` | **`DataResolver`**（`Protocol`：`resolve_metric` / `resolve_data_source`）、**`resolve_widget_data(resolver, widget)`** | 按 `widgetType` 分派：`kpi_card` ⇒ 填 `metric` 的值；四种图表 / 表格 ⇒ 填 `data_source` 的数据；`text_summary` 自带 `content`，不用取数 |
+| `domain/widget_schema.py` | **`WIDGET_TYPES`**（7 种组件的协议表：`required` / `optional` / `metrics` / `data_sources`）、**`validate_widget(widget)`**（返回错误列表，空 = 合法） | 组件描述与前端之间的**合同**。（LLM 时代的 `strip_json_fences` / `parse_llm_json` 容错解析已删除 —— 唯一调用方是已下线的 /chat） |
+| `services/intent.py` | **`DataResolver`**（`Protocol`：`resolve_metric` / `resolve_data_source`）、**`resolve_widget_data(resolver, widget)`** | 按 `widgetType` 分派：`kpi_card` ⇒ 填 `metric` 的值；五种图表 / 表格 ⇒ 填 `data_source` 的数据；`text_summary` 自带 `content`，不用取数 |
 
-### Widget 协议（6 种，全部有限枚举）
+### Widget 协议（7 种，全部有限枚举）
 
 | `widgetType` | 必填 | 可选 | 可选 `metric` / `data_source` |
 | --- | --- | --- | --- |
@@ -44,11 +44,12 @@
 | `bar_chart` | `title` `data_source` | `time_range` `group_by` | `monthly_income_expense` / `category_breakdown` / `account_balance` |
 | `trend_chart` | `title` `data_source` | `time_range` | `net_worth_trend` / `expense_trend` / `income_trend` |
 | `donut_chart` | `title` `data_source` | `time_range` | `expense_by_category` / `asset_structure` / `income_by_category` |
+| `calendar_heatmap` | `title` `data_source` | `time_range` `settings.displayMode` | `daily_income_expense`；displayMode：`heatmap`（默认）/ `calendar` |
 | `data_table` | `title` `data_source` | `columns` `limit` `sort_by` `time_range` | `recent_transactions` / `account_list` / `installment_schedule` |
 | `text_summary` | `title` `content` | —— | ——（正文由用户在创建时手写，不取数） |
 
-> ✅ **协议 = 当前能力（2026-09-30 逐条核对，更名后复核）**：上表 6 种 `widgetType`、
-> 7 个 `metric`、12 个 `data_source`，在 `routers/reports.py::_PersonalDataResolver` 里
+> ✅ **协议 = 当前能力（2026-09-30 逐条核对，更名后复核）**：上表 7 种 `widgetType`、
+> 7 个 `metric`、13 个 `data_source`，在 `routers/reports.py::_PersonalDataResolver` 里
 > **都有对应分支**，不存在「协议声明了、实际取不到」的项。要动这一层，先把
 > `resolve_data_source` 的 handler 字典和 `WIDGET_TYPES` 对一遍再改。
 
@@ -97,7 +98,7 @@
 | `views/reports/index.js` | 面板视图装配：网格容器 + 工具条。`add-widget` / `toggle-edit` / `clear-panel` 三个按钮在这里**单独 `querySelector` 绑定**（没进 `actions.js` 的动作表 —— e2e 的静态校验把这类选择器识别为「已豁免」） |
 | `views/reports/grid.js` | Gridstack 网格：`initGrid` / `renderWidgets` / `addWidget` / `clearGrid`，桌面 / 手机双布局分盘存储，布局变更后 `API.reportsSaveLayout` ⇒ **`PUT /api/reports/panels/{panel_id}/layout`** |
 | `views/reports/widget-picker.js` | 「添加组件」弹窗：按分类列 `WIDGET_TEMPLATES`，选模板 → 配数据源 / 指标 → `POST /widget_data` 填数 → 进面板。（AI 生成区块与组件池已移除） |
-| `views/reports/widgets/*.js` | 6 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS` + `chart-helpers.js`（Chart.js 封装）。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
+| `views/reports/widgets/*.js` | 7 个渲染器 + `index.js` 注册表 `WIDGET_RENDERERS` + `chart-helpers.js`（Chart.js 封装）。⚠️ 文件名与 `widgetType` **不同名**：`text_summary` → `summary.js`、`data_table` → `table.js`；未知类型渲染成「未知组件类型」而不是白屏 |
 | `views/settings/reports.js` | 「报表中心设置」弹窗的内容：面板增删改名 + 图标选择。**挂载点是「模块管理」里报表中心卡片的齿轮按钮**（`views/settings/modules.js::MODULE_SETTINGS`），不是独立设置标签 |
 | Chart.js（`vendor/` 内置） | 图表渲染引擎：`frontend/index.html` 以 `<script defer>` 引入 `frontend/vendor/chart.umd.min.js`，`widgets/` 里的柱状 / 环形 / 趋势图渲染器都依赖它（两阶段「render + init」架构）。它是**同源静态资源**，随首屏每次请求 ⇒ 首次在线访问后就进了 Service Worker 的静态缓存，**离线可用** |
 

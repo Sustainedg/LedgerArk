@@ -63,9 +63,11 @@ function renderTemplateSection() {
     const templates = cat.types.map(type => {
       const tpl = WIDGET_TEMPLATES[type];
       if (!tpl) return '';
+      /* 模板自带图标优先（日历图用 📅 而非分类的 📊），否则回退分类图标 */
+      const icon = tpl.icon || cat.icon;
       return `
         <div class="widget-template-item" data-template-type="${type}">
-          <span class="widget-template-icon">${cat.icon}</span>
+          <span class="widget-template-icon">${icon}</span>
           <div class="widget-template-info">
             <div class="widget-template-name">${escapeHtml(tpl.title)}</div>
             <div class="widget-template-type">${escapeHtml(cat.label)}</div>
@@ -224,6 +226,9 @@ function getDataSourcesForType(type) {
       { value: 'expense_by_category', label: '支出分类占比' },
       { value: 'asset_structure', label: '资产结构' },
       { value: 'income_by_category', label: '收入分类占比' },
+    ],
+    calendar_heatmap: [
+      { value: 'daily_income_expense', label: '每日收支' },
     ],
     data_table: [
       { value: 'recent_transactions', label: '最近交易' },
