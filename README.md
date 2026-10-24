@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 120 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 443 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 120 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 450 断言 |
 
 <br>
 
@@ -207,7 +207,7 @@ LedgerArk/
 │   │   ├── app.js          入口（383 行）
 │   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，443 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，450 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -261,7 +261,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1305 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 443 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 450 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。

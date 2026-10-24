@@ -28,12 +28,13 @@
  *      取自仓库源码而非文档站）在页面上**保留不确定措辞**并给 source 链接 ——
  *      把「可能」写成「就是」，比不写更坏。
  *
- * ⚠️ token 只展示**状态**（前缀 / 更新时间），绝不回显明文：
- *    后端明文只在生成那一刻返回一次（见 backend/app/routers/api_tokens.py），
- *    页面读不到，也不该假装读得到 —— 所以片段里写的是 `lat_你的token` 占位符。
+ * ⚠️ token 在本页只展示**状态**（前缀 / 更新时间），不回显明文：
+ *    完整明文现在可在「设置 · 用户」的 API Token 卡片里显示 / 复制（见
+ *    frontend/js/views/settings/profile.js，后端加密存储后经 GET 下发），
+ *    本页不复读它 —— 所以片段里写的是 `lat_你的token` 占位符。
  *    页面上另有一个**可选**输入框，让用户自己粘一次真 token 去替换所有片段里的
  *    占位符：那是用户主动交出来的，且**只活在本页内存**（不写 localStorage、
- *    不写库里），刷新即消失 —— 与「页面读不到明文」这条不矛盾。
+ *    不写库里），刷新即消失。
  *
  * ⚠️ 后端端点**可能还没上线**（本页与后端 ` /api/mcp` 是并行开发的）：
  *    取不到时给可诊断的降级提示（含 HTTP 状态码），既不抛未捕获异常、也不白屏 ——
@@ -372,7 +373,8 @@ function tokenStatusHTML(st) {
   return `<span class="badge success">已生成</span>
     <span class="muted small">前缀 <code>${escapeHtml(st.prefix || 'lat_')}…</code>
       ${updated ? ` · 最后更新 ${escapeHtml(updated)}` : ''}
-      · 完整 token 只在生成时显示一次，这里读不到（忘了就回「设置 · 用户」重置）。</span>`;
+      · 这里只显示状态；完整 token 可在 <a href="#/settings/profile">设置 · 用户</a>
+      显示 / 复制（本页不回显明文）。</span>`;
 }
 
 async function paintTokenStatus(el) {
@@ -500,7 +502,7 @@ export async function mountMcp(view) {
           <span class="muted small">
             复制后请把 <code>${escapeHtml(TOKEN_PLACEHOLDER)}</code> 换成你在
             <a href="#/settings/profile">设置 · 用户</a>生成的真实 token ——
-            页面显示不出明文，是后端只存哈希、明文只在生成时返回一次。
+            完整明文可在那边显示 / 复制，本页只展示状态、不回显明文。
           </span>
         </div>
       </div>

@@ -976,7 +976,7 @@ CHECKS = [
     # 源码级断言钉住（同 `audit_test.py` §4c 是后端侧的对应物）。
     # ⚠️ 这个数**是实测的**（`env -u PYTHONPATH python frontend/tests/e2e_test.py`
     # 在本机跑出 347/0），不是按增量推算的。
-    ("前端 e2e 断言数", 441, None,
+    ("前端 e2e 断言数", 450, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
     # 📌 2026-10-08 **删掉**了「分片上传单测断言数」这一项：它钉的是
     # `upload_chunked_test.py` 的 62 条断言，而那个文件整份都在测 Cloudreve
@@ -986,7 +986,7 @@ CHECKS = [
     # 只有 e2e 间接覆盖）记在 `backend/tests/README.md` 的「常见改动」表里。
     # 同一批测试数在「核心账务系统 · 实测基线」表里又抄了一遍 ——
     # 半同步状态比全错更坏（后来人看到有的地方是对的，就不会再核对剩下的）。
-    ("e2e 断言数（核心账务系统实测表）", 441, None,
+    ("e2e 断言数（核心账务系统实测表）", 450, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*(\d+)\*\*", "e2e（实测表）")),
     # 📌 2026-10-08 同上，「分片单测（实测表）」那一项也一并删除 ——
     # 同一个被测文件在**两处**各抄了一遍断言数（README 一处、实测表一处），
@@ -1053,11 +1053,11 @@ CHECKS = [
     # （六层合计 23122 → 23197）。文件级：models 1855 → 1837、contracts 1447 → 1451、
     # ledger 1664 → 1693、ledger_maintenance 573 → 583、backup 683 → 685、
     # serializers 1032 → 1035、module_settings 275 → 282。
-    ("核心六层合计行数", 23497, truth_core_layers_total,
+    ("核心六层合计行数", 23547, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
-    ("core/ 行数", 2035, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数", 2077, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2578, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2586, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
     ("schemas/ 行数", 1709, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
@@ -1071,15 +1071,15 @@ CHECKS = [
     # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
     # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
-    ("core/ 行数（实测基线表）", 2035, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数（实测基线表）", 2077, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2578, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2586, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
     ("schemas/ 行数（实测基线表）", 1709, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
     ("services/ 行数（实测基线表）", 11198, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 23497, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 23547, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
@@ -1089,7 +1089,7 @@ CHECKS = [
     ("ledger.py 行数", 1738,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1846,
+    ("models.py 行数", 1854,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
     ("contracts.py 行数", 1490,
@@ -1192,9 +1192,9 @@ CHECKS = [
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有两个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 441, None,
+    ("前端 e2e 断言数（docs 索引）", 450, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 441, None,
+    ("前端 e2e 断言数（前端架构）", 450, None,
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
@@ -1241,7 +1241,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
-    ("前端 e2e 断言数（架构图 · 目录树）", 441, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 450, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
@@ -1764,6 +1764,16 @@ FORBIDDEN = [
      r"合计 19747 行|\*\*19747\*\*|core/\s+#\s+1527 行|security\.py\s+#\s+62 行|"
      r"\*\*合计 19747 行\*\*",
      "旧核心六层行数（2026-10-13 bcrypt 注释纠错前的值）"),
+
+    # 📌 2026-10-21：「API Token 可回看」（加密落库 + 可读 GET）改动了单文件行数 ——
+    # security.py 69 → 111（两个公开加解密函数）、models.py 1846 → 1854
+    # （api_token_encrypted 列）；层合计 core/ 2035 → 2077、db/ 2578 → 2586、
+    # 六层合计 23497 → 23547。旧值按纪律必须登记，否则文档会静默停回去。
+    ("docs/核心/核心账务系统.md",
+     r"core/\s+#\s+2035 行|\| `core/` \| 2035 行|db/\s+#\s+2578 行|\| `db/` \| 2578 行|"
+     r"models\.py\s+#\s+1846 行|security\.py\s+#\s+69 行|"
+     r"合计 23497 行|\*\*23497\*\*|\| 核心六层代码行数 \| \*\*23497\*\*",
+     "旧核心六层行数（2026-10-21 API Token 加密落库前的值）"),
     ("docs/模块/待办提醒模块.md", r"全站 134 路径|\b191 操作", "旧接口面 134/191"),
     ("docs/模块/README.md", r"全站 134 路径|\b191 操作", "旧接口面 134/191"),
     ("docs/模块/投资模块.md", r"全站 134 路径|\b191 操作", "旧接口面 134/191"),
@@ -2060,6 +2070,20 @@ FORBIDDEN = [
      "旧 e2e 断言数 312 / 旧 e2e 行数"),
     ("README.md", r"前端 312 断言|通过 312 项|（无头浏览器，312 项）",
      "旧 e2e 断言数 312（根 README 三处抄写点）"),
+    # 📌 2026-10-21：API Token「查看 / 复制」新增 9 条前端断言 ⇒ e2e 441 → 450。
+    # 同时顺手纠正一处**从未被断言过的历史漂移**：bad3c16 把 443 改成 441 时
+    # 漏改了根 README 的三处，那三行一直挂着 443；根 README 的 e2e 抄写点此前
+    # **不在任何 CHECKS 里**（前端 e2e 断言数只钉 frontend/README、docs 索引、
+    # 前端架构、架构图、实测表），所以这一漂移能静默存活。这里把两个旧值一起登记，
+    # 顺带补上根 README 这条禁令 —— 数字再回流即变红。
+    ("README.md", r"前端 441 断言|通过 441 项|（无头浏览器，441 项）|"
+                  r"前端 443 断言|通过 443 项|（无头浏览器，443 项）",
+     "旧 e2e 断言数 441 / 443（根 README 抄写点）"),
+    ("backend/tests/README.md", r"前端 e2e \*\*441\*\*|前端 e2e \*\*443\*\*|断言数 1305 / 441|断言数 1305 / 443|"
+                  r"前端 441|前端 443",
+     "旧 e2e 断言数 441 / 443（后端测试 README）"),
+    ("docs/架构/新增模块清单.md", r"e2e（441）|e2e（443）", "旧 e2e 断言数 441 / 443（新增模块清单）"),
+    ("docs/模块/企业记账模块.md", r"前端 e2e \*\*441\*\*|前端 e2e \*\*443\*\*", "旧 e2e 断言数 441 / 443（企业记账模块）"),
     ("docs/核心/PWA 与离线策略.md",
      r"三条分支|三类请求|三种做法|也不进 SW|全静态引入|全量预热|93 个模块|"
      r"经 CDN 引入|不在离线缓存内|一百来行|ledgerark-shell-v1(?![0-9])",
@@ -2406,7 +2430,7 @@ def check_suites() -> None:
     """`--suites`：**真跑**两个套件，把「断言数」的代码侧事实补上。
 
     为什么需要（这是 `CHECKS` 里唯一一处「文档 ↔ 文档互抄」的窟窿）：
-    「后端冒烟断言数 1305」与「前端 e2e 断言数 441」的 `truth_fn` 是 `None` ——
+    「后端冒烟断言数 1305」与「前端 e2e 断言数 450」的 `truth_fn` 是 `None` ——
     这两个数**只有跑一遍才知道**，静态数不出来。于是它们此前只能做
     「两处文档抄写点互相一致」的比对：**代码真的少了几条断言，护栏是瞎的**
     （2026-10-20 自检实测确认：那两条的「代码事实」栏就是 `None`）。
@@ -2421,7 +2445,7 @@ def check_suites() -> None:
     print("=" * 62)
     targets = (
         ("后端冒烟断言数", 1305, ROOT / "backend/tests/smoke_test.py", ROOT / "backend"),
-        ("前端 e2e 断言数", 441, ROOT / "frontend/tests/e2e_test.py", ROOT),
+        ("前端 e2e 断言数", 450, ROOT / "frontend/tests/e2e_test.py", ROOT),
     )
     for title, expected, script, cwd in targets:
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

@@ -2,9 +2,12 @@
 """认证安全工具：密码哈希与 JWT 签发 / 校验。"""
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import hashlib
 from typing import Any
 
+from cryptography.fernet import Fernet
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
@@ -66,4 +69,43 @@ def decode_token(token: str) -> dict[str, Any]:
     return jwt.decode(token, settings.auth_secret, algorithms=[settings.auth_algorithm])
 
 
-__all__ = ["JWTError", "hash_password", "verify_password", "create_access_token", "decode_token"]
+#: 个人 API Token 的 Fernet 工厂缓存（按 auth_secret 缓存一个就够）。
+_fernet: Fernet | None = None
+
+
+def _api_token_fernet() -> Fernet:
+    """取得（并按需构建）API Token 的 Fernet 工厂。
+
+    密钥由 :attr:`settings.auth_secret` 经 SHA-256 派生 —— 不硬编码、不落配置文本，
+    换 ``auth.secret`` 即令旧密文失效（与 JWT 同一条信任根）。
+    """
+    global _fernet
+    if _fernet is None:
+        digest = hashlib.sha256(
+            b"ledgerark:api-token:v1\x00" + settings.auth_secret.encode("utf-8")
+        ).digest()
+        _fernet = Fernet(base64.urlsafe_b64encode(digest))
+    return _fernet
+
+
+def encrypt_api_token(plain: str) -> str:
+    """加密个人 API Token 明文，返回可落库的 Fernet 密文（str）。"""
+    return _api_token_fernet().encrypt(plain.encode("utf-8")).decode("ascii")
+
+
+def decrypt_api_token(cipher: str) -> str:
+    """解密 :func:`encrypt_api_token` 产出的密文；密钥不符 / 密文损坏 / 非本密钥
+    加密时抛 ``cryptography.fernet.InvalidToken``（调用方须自行兜底，别让它冒成 500）。
+    """
+    return _api_token_fernet().decrypt(cipher.encode("ascii")).decode("utf-8")
+
+
+__all__ = [
+    "JWTError",
+    "hash_password",
+    "verify_password",
+    "create_access_token",
+    "decode_token",
+    "encrypt_api_token",
+    "decrypt_api_token",
+]

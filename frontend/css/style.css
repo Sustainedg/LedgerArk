@@ -420,6 +420,16 @@
      🚨 并排的主按钮旁边**别用 `.iconbtn`**（30×30）：它比 `.btn` 矮一截，
      看着像次要到快被忽略（「新增资产 ⚙」这组踩过，用户反馈「设置按钮偏小」）。 */
   .btn.icon{padding:8px 11px}
+  /* 只有图标的小按钮（API Token 的显隐 / 复制）：比 `.btn.sm` 的 10px 左右 padding
+     再收窄，接近方形；尺寸交给上面已有的 `.btn svg{width:15px;height:15px}`。 */
+  .btn.sm.icon{padding:5px 8px}
+  /* 眼睛与划线眼睛**两枚 SVG 同时**在按钮里，按 .shown 类互斥显示 ——
+     与登录页密码显隐 `.auth-pw-toggle` 同一套约定，不用 JS 换图标字符串。 */
+  .token-ico .ico-eye-off{display:none}
+  .token-ico.shown .ico-eye{display:none}
+  .token-ico.shown .ico-eye-off{display:block}
+  /* 旧 Token（明文没留存）：图标仍要渲染，但置灰表示「点了也看不到」。 */
+  .btn.sm.icon.is-dim{opacity:.5}
 
   .input,.select,.textarea{
     width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);

@@ -206,13 +206,21 @@ class User(TimestampMixin, Base):
         JSON, nullable=True, default=None
     )
     #: 个人 API Token 的 SHA-256 哈希（不可逆）。``None`` = 未设置。
-    #: 明文形如 ``lat_<32位随机>``，只在生成 / 重置时返回给用户一次。
+    #: 明文形如 ``lat_<32位随机>``；**鉴权只看本列**，与 ``api_token_encrypted`` 无关。
     api_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     #: 明文 token 的前 8 位，用于在 UI 上识别「这是哪个 token」而不暴露完整值。
     api_token_prefix: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: API Token 最后一次生成 / 重置的时间。
     api_token_updated_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime, nullable=True, default=None
+    )
+    #: 明文 token 的 **Fernet 可逆密文**（`core.security.encrypt_api_token`），
+    #: `String(512)` 可空；`None` = 未设置 token。用于生成后**再次查看 / 复制**
+    #: 明文（旧 token 忘记保存的兜底）。密钥由 `auth_secret` 派生、不硬编码。
+    #: 与 `api_token_hash` 并存：哈希仍是鉴权唯一依据，本列只为展示，密文损坏 /
+    #: 密钥轮换后解密失败时对外表现为 `readable=false`（不 500）。
+    api_token_encrypted: Mapped[str | None] = mapped_column(
+        String(512), nullable=True, default=None
     )
 
 

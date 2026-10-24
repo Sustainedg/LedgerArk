@@ -90,9 +90,15 @@
  *   Pointer Events（pointerdown/pointermove/pointerup）统一鼠标/触摸/手写笔，
  *   并给 .ai-fab 加 `touch-action:none` 防止浏览器抢手势（滚动/缩放）。
  *   `style.css` + `js/core/ai-assistant.js` 均改，`index.html` 的 `?v` 22→23。
+ *   2026-10-24 v31：**API Token 显隐 / 复制改成图标按钮** —— 文字「显示 / 隐藏 / 复制」
+ *   换成眼睛（含划线眼睛）与剪贴板 SVG；并且**旧 Token（api_token_encrypted=NULL、
+ *   明文没留存）也照常渲染这两枚图标**，只是加 `.is-dim` 置灰 + 点击 toast 说明
+ *   「先点重置」。原实现对旧 Token 只留一句提示、控件整个不渲染，用户因此找不到
+ *   按钮。`style.css` 加 `.btn.sm.icon` / `.token-ico` 一小段（结构性变更，按纪律加一）；
+ *   `profile.js` 是**懒加载**视图，不在 `app.js` 静态 import 图里 ⇒ `index.html` 的 `?v` 不动。
  * ============================================================ */
 
-const VERSION = 'v30';
+const VERSION = 'v31';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。

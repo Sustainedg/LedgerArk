@@ -3,8 +3,9 @@
 
 覆盖：
 1. 生成 → 返回 ``lat_`` 前缀明文 → 用明文调 ``GET /api/auth/me`` 成功；
-2. ``GET /api/auth/api-token`` 只返回 prefix / hasToken，不返回明文；
-3. 重置 → 旧 token 立即失效（401），新 token 可用；
+2. ``GET /api/auth/api-token`` 返回 prefix / hasToken，并**再给出明文**（可逆密文解出，
+   ``token`` == 生成时那串、``readable=true``）；
+3. 重置 → 旧 token 立即失效（401），新 token 可用且新明文同样可读；
 4. 撤销 → 旧 token 401；
 5. ``X-Ledger-Id`` 头：用 API Token + 指定另一个有权限的账本 → 读接口返回该账本的数据；
 6. ``X-Ledger-Id`` 指向无权限账本 → 403。
@@ -103,13 +104,17 @@ def test_api_token_lifecycle() -> None:
         check("§1 返回 prefix", bool(body.get("prefix")))
         check("§1 返回 updatedAt", bool(body.get("updatedAt")))
 
-        # ---------- §2 查询状态不返回明文 ----------
+        # ---------- §2 查询状态：可逆密文解出、明文 == 生成时那串 ----------
         r = c.get("/api/auth/api-token", headers=H)
         check("§2 查询返回 200", r.status_code == 200)
         status = r.json()
         check("§2 hasToken=True", status.get("hasToken") is True)
         check("§2 返回 prefix", bool(status.get("prefix")))
-        check("§2 不返回明文 token", "token" not in status, f"keys={list(status.keys())}")
+        check("§2 返回 token 字段", "token" in status, f"keys={list(status.keys())}")
+        check("§2 GET 明文 == POST 生成的 token",
+              status.get("token") == plaintext,
+              f"got {str(status.get('token'))[:20]} want {plaintext[:20]}")
+        check("§2 readable=True", status.get("readable") is True)
 
         # ---------- §3 用 API Token 调 me 成功 ----------
         H_api = {"Authorization": f"Bearer {plaintext}"}
@@ -128,12 +133,20 @@ def test_api_token_lifecycle() -> None:
         r = c.get("/api/auth/me", headers={"Authorization": f"Bearer {new_plaintext}"})
         check("§4 新 token 可用 (200)", r.status_code == 200, f"{r.status_code}")
 
+        r = c.get("/api/auth/api-token", headers=H)
+        check("§4 重置后新 token 可读",
+              r.json().get("token") == new_plaintext and r.json().get("readable") is True,
+              f"got {str(r.json().get('token'))[:20]}")
+
         # ---------- §5 撤销 → token 失效 ----------
         r = c.delete("/api/auth/api-token", headers=H)
         check("§5 撤销返回 200", r.status_code == 200, f"{r.status_code}")
 
         r = c.get("/api/auth/api-token", headers=H)
         check("§5 撤销后 hasToken=False", r.json().get("hasToken") is False)
+        check("§5 撤销后 token=null / readable=false",
+              r.json().get("token") is None and r.json().get("readable") is False,
+              f"got {r.json()}")
 
         r = c.get("/api/auth/me", headers={"Authorization": f"Bearer {new_plaintext}"})
         check("§5 撤销后 token 失效 (401)", r.status_code == 401, f"{r.status_code}")

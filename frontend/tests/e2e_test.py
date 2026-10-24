@@ -772,6 +772,28 @@ def static_checks() -> None:
     check("MCP 端点地址只有一个来源（api.js 的 MCP_PATH），说明页不自己抄路径 / 不自己发请求",
           not mcp_reasons, "；".join(mcp_reasons))
 
+    # ---- API Token 明文查看 / 复制（设置 · 用户）----
+    # 后端把明文**加密存下来**，GET /api/auth/api-token 在 readable 时下发；
+    # 前端这一格有三条「错了就静默坏」的硬约束，静态钉住：
+    #   ① 必须读 status.readable / status.token 决定显示什么 —— 对加密功能上线前
+    #      生成的 token（后端只回 null）**绝不能编一个假值**冒充可读；
+    #   ② 复制必须有 execCommand 兜底（局域网 http 下 navigator.clipboard 是 undefined，
+    #      只走 Clipboard API 的「复制」在那类部署里永远失败）；
+    #   ③ 明文绝不能落 localStorage（是本页最容易犯、也最不可接受的错）。
+    prof_src = _strip_js_comments(
+        (js / "views" / "settings" / "profile.js").read_text(encoding="utf-8"))
+    tk_reasons: list[str] = []
+    if "status.readable" not in prof_src or "status.token" not in prof_src:
+        tk_reasons.append("profile.js 没有按 status.readable / status.token 决定显示（会编假值）")
+    if "明文没有留存" not in prof_src:
+        tk_reasons.append("不可读的旧 token 没有如实提示「重置后才能查看」")
+    if "execCommand('copy')" not in prof_src:
+        tk_reasons.append("复制没有 execCommand 兜底（http 部署下永远失败）")
+    if "localStorage" in prof_src:
+        tk_reasons.append("profile.js 出现 localStorage（明文 token 绝不能落盘）")
+    check("API Token 卡片：按 readable 决定显示 / 不可读如实提示 / 复制有 execCommand 兜底 / 明文不落盘",
+          not tk_reasons, "；".join(tk_reasons))
+
 
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))
@@ -1087,6 +1109,107 @@ async def run(args) -> None:
                 check(f"设置/{tab} 无 JS 异常", not r.get("errs"), str(r.get("errs", [])[:2]))
                 check(f"设置/{tab} 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
                 check(f"设置/{tab} 面包屑含标签名", bool(r.get("crumb")), r.get("crumb", ""))
+
+            # ---- 3a. API Token 的查看 / 复制（设置 · 用户）----
+            # 后端「加密存明文」+ GET 回明文之后，这一格从「只会提示重置」变成
+            # 「可显示 / 可复制」。四条钉住：
+            #   ① 卡片暴露显隐 / 复制 / 重置 / 撤销四个控件，且显隐控件**内部真的是 SVG 图标**
+            #      （2026-10-24：文字「显示 / 隐藏」已换成眼睛图标，旧 Token 也照样渲染）；
+            #   ② 默认是**掩码**（不是明文）；
+            #   ③ 点眼睛图标后那个只读元素里的文本 == GET /api/auth/api-token 回的明文；
+            #   ④ 点复制图标不抛异常，且它交给剪贴板 / 兜底路径的确实是**完整明文**。
+            # 明文等于后端回的那一份 —— 与页面自己造一个掩码、或复制了截断值，
+            # 在肉眼上是分不出来的，只有这条断言能挡。
+            tk_st, tk_info = http_json("GET", base + "/api/auth/api-token", token=token)
+            # ⚠️ 新注册 / 刚 reset-demo 的账号**还没有** token —— 那会儿卡片上只有
+            # 「生成 Token」，复制 / 显示 / 重置 / 撤销 一类控件根本不在 DOM 里，
+            # 下面每条都会假红成「功能缺失」。先确定性地造一份**可读**的再验卡片。
+            if not (tk_st == 200 and isinstance(tk_info, dict) and tk_info.get("readable")):
+                tk_st, tk_info = http_json("POST", base + "/api/auth/api-token", token=token)
+                check("API Token 状态接口可用（生成后再读能拿到明文）",
+                      tk_st == 200 and isinstance(tk_info, dict), f"HTTP {tk_st}: {str(tk_info)[:160]}")
+                tk_st, tk_info = http_json("GET", base + "/api/auth/api-token", token=token)
+            check("API Token 状态接口返回可读明文（readable=true, token 非空）",
+                  tk_st == 200 and isinstance(tk_info, dict)
+                  and tk_info.get("readable") is True
+                  and isinstance(tk_info.get("token"), str) and tk_info["token"] != "",
+                  f"HTTP {tk_st}: {str(tk_info)[:160]}")
+            plain = (tk_info or {}).get("token") or ""
+
+            await visit(cdp, base, "#/settings/profile", "设置")
+            tk_dom0 = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const sec = document.querySelector('#api-token-section');
+              const code = document.querySelector('#api-token-value');
+              return {
+                sec: !!sec,
+                copy: !!document.querySelector('[data-act="api-token-copy"]'),
+                toggle: !!document.querySelector('[data-act="api-token-toggle"]'),
+                reset: !!document.querySelector('[data-act="api-token-generate"]'),
+                revoke: !!document.querySelector('[data-act="api-token-revoke"]'),
+                toggleIcon: !!document.querySelector('[data-act="api-token-toggle"] svg'),
+                copyIcon: !!document.querySelector('[data-act="api-token-copy"] svg'),
+                shown: code ? code.textContent : '',
+              };
+            })())"""))
+            check("设置/profile 的 Token 卡片暴露 显隐 / 复制 / 重置 / 撤销 四个控件，且显隐 / 复制内部是 SVG 图标",
+                  tk_dom0.get("sec") and tk_dom0.get("copy") and tk_dom0.get("toggle")
+                  and tk_dom0.get("reset") and tk_dom0.get("revoke")
+                  and tk_dom0.get("toggleIcon") and tk_dom0.get("copyIcon"), str(tk_dom0))
+            check("Token 卡片默认掩码显示（页面上不出现完整明文）",
+                  bool(plain) and plain not in (tk_dom0.get("shown") or "")
+                  and "…" in (tk_dom0.get("shown") or ""),
+                  str(tk_dom0))
+
+            # 让复制走可控路径：优先用异步 Clipboard API 时，在**页面里**把它换成一个
+            # 记录器，这样能直接读到「交给剪贴板的到底是什么」；页面部署在 http 上
+            # （无 clipboard）时它自然落到 execCommand 兜底分支 —— 两条路都验。
+            await cdp.eval("""(() => {
+              window.__copyCalls = [];
+              const rec = t => { window.__copyCalls.push(String(t)); return Promise.resolve(); };
+              /* Clipboard API 能改写就改写（安全上下文下页面走的就是它） */
+              try {
+                Object.defineProperty(navigator, 'clipboard',
+                  { value: { writeText: rec }, configurable: true });
+              } catch (e) { /* 改不了就自然落到 execCommand 兜底 */ }
+              /* execCommand 兜底分支也记录：否则「覆盖 clipboard 失败」会让
+                 这条断言假红成一个与产品无关的环境差异。 */
+              const origExec = document.execCommand.bind(document);
+              document.execCommand = function (cmd) {
+                if (String(cmd).toLowerCase() === 'copy') {
+                  const a = document.activeElement;
+                  const sel = window.getSelection ? window.getSelection().toString() : '';
+                  window.__copyCalls.push(String((a && a.value) || sel || ''));
+                }
+                return origExec(cmd);
+              };
+              return 1;
+            })()""")
+            await cdp.eval("window.__feErrs = [];")
+            await cdp.eval("""document.querySelector('[data-act="api-token-toggle"]').click(); 1""")
+            tk_shown = await cdp.eval("((document.querySelector('#api-token-value') || {}).textContent || '')") or ""
+            check("点「显示」后卡片上就是 GET 接口返回的完整明文",
+                  bool(plain) and tk_shown == plain,
+                  f"页面={tk_shown[:24]!r} 接口={plain[:24]!r}")
+            # 「显示 / 隐藏」文字换成眼睛图标后 textContent 是空串，改钉按钮自身的状态：
+            # aria-pressed=false→true，且 .shown 类出现（CSS 据此把两枚 SVG 对调显隐）。
+            tk_state = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const b = document.querySelector('[data-act="api-token-toggle"]');
+              return b ? { pressed: b.getAttribute('aria-pressed'), shown: b.classList.contains('shown') } : {};
+            })())"""))
+            check("眼睛图标按钮点后 aria-pressed false→true 且带 .shown（可再掩回去）",
+                  tk_state.get("pressed") == "true" and tk_state.get("shown") is True, str(tk_state))
+
+            await cdp.eval("""document.querySelector('[data-act="api-token-copy"]').click(); 1""")
+            await asyncio.sleep(0.4)
+            tk_copy = json.loads(await cdp.eval("""JSON.stringify({
+              calls: window.__copyCalls || [],
+              errs: (window.__feErrs || []).slice(),
+            })"""))
+            check("点「复制」不抛异常（Clipboard API 与 execCommand 兜底两条路都不炸）",
+                  not tk_copy.get("errs"), str(tk_copy.get("errs")[:2]))
+            check("「复制」交给剪贴板的正是完整明文（不是掩码 / 不是截断值）",
+                  bool(plain) and plain in tk_copy.get("calls", []),
+                  f"calls={[str(c)[:24] for c in tk_copy.get('calls', [])]}")
 
             # ------------------------------------------------------------------
             # 资产模块的**独立设置子页**（`#/assets/settings`，2026-10-09）
