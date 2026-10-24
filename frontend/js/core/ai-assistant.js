@@ -912,18 +912,24 @@ function createFab() {
 
   let dragging = false;
   let dragStart = null;
-  let mouseDownPos = null;
+  let pointerDownPos = null;
+  let activePointerId = null;
 
-  fabEl.addEventListener('mousedown', (e) => {
+  /* 用 Pointer Events 统一鼠标 / 触摸 / 手写笔。
+     移动端触摸不会产生 mousedown/mousemove，旧的鼠标实现导致拖不动。 */
+  fabEl.addEventListener('pointerdown', (e) => {
     const rect = fabEl.getBoundingClientRect();
-    mouseDownPos = { x: e.clientX, y: e.clientY };
+    pointerDownPos = { x: e.clientX, y: e.clientY };
     dragStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    activePointerId = e.pointerId;
+    /* 捕获指针，确保拖动中即使移出按钮也能收到 move/up */
+    try { fabEl.setPointerCapture(e.pointerId); } catch {}
   });
 
-  document.addEventListener('mousemove', (e) => {
-    if (!dragStart || !mouseDownPos) return;
-    const dx = Math.abs(e.clientX - mouseDownPos.x);
-    const dy = Math.abs(e.clientY - mouseDownPos.y);
+  fabEl.addEventListener('pointermove', (e) => {
+    if (!dragStart || !pointerDownPos || e.pointerId !== activePointerId) return;
+    const dx = Math.abs(e.clientX - pointerDownPos.x);
+    const dy = Math.abs(e.clientY - pointerDownPos.y);
     if (dx > 4 || dy > 4) dragging = true;
     if (dragging) {
       const newX = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - dragStart.x));
@@ -935,15 +941,18 @@ function createFab() {
     }
   });
 
-  document.addEventListener('mouseup', () => {
+  fabEl.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== activePointerId) return;
     if (dragging) {
       savePos({ x: parseInt(fabEl.style.left), y: parseInt(fabEl.style.top) });
-    } else if (mouseDownPos) {
+    } else if (pointerDownPos) {
       togglePanel();
     }
+    try { fabEl.releasePointerCapture(e.pointerId); } catch {}
     dragging = false;
     dragStart = null;
-    mouseDownPos = null;
+    pointerDownPos = null;
+    activePointerId = null;
   });
 }
 

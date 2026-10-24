@@ -4494,6 +4494,7 @@ html.boot-auth #boot{
   display:flex;align-items:center;justify-content:center;
   transition:box-shadow .2s,transform .2s;
   user-select:none;pointer-events:auto;
+  touch-action:none;          /* 拖动时不让浏览器抢手势（滚动/缩放），否则 pointermove 收不到 */
   right:24px;bottom:24px;
 }
 .ai-fab:hover{box-shadow:0 6px 24px rgba(79,110,247,0.5);transform:scale(1.05)}

@@ -85,9 +85,14 @@
  *      与弹窗共用 `core/ai-assistant.js` 抽出的**模块级单例控制器**（不复制一份
  *      聊天实现）。`style.css` 加了 `.ai-chat-*` 一整段、`index.html` 的 `?v`
  *      21→22（`core/ai-assistant.js` 在 `app.js` 的静态 import 图里）。
+ *   2026-10-24 v30：**移动端 AI 悬浮球拖不动**修复 —— `createFab` 的拖拽
+ *   原来只绑 mousedown/mousemove/mouseup，触摸屏不产生这些事件。改用
+ *   Pointer Events（pointerdown/pointermove/pointerup）统一鼠标/触摸/手写笔，
+ *   并给 .ai-fab 加 `touch-action:none` 防止浏览器抢手势（滚动/缩放）。
+ *   `style.css` + `js/core/ai-assistant.js` 均改，`index.html` 的 `?v` 22→23。
  * ============================================================ */
 
-const VERSION = 'v29';
+const VERSION = 'v30';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。
