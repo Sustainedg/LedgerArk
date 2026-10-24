@@ -140,7 +140,7 @@ function kpisHTML(stats) {
   const cell = (label, slot) => `
     <div class="kpi"><div class="label">${SLOT_EMOJI[slot] || '🧺'} ${label}</div>
       <div class="v">${bySlot[slot]?.count ?? 0}</div><div class="sub">件</div></div>`;
-  return `<div class="grid" style="grid-template-columns:repeat(6,1fr);margin-bottom:16px">
+  return `<div class="grid wardrobe-kpis" style="grid-template-columns:repeat(6,1fr);margin-bottom:16px">
     <div class="kpi"><div class="label">衣物总数</div><div class="v grad">${stats.total ?? 0}</div>
       <div class="sub">在穿 ${(stats.byStatus || []).find(s => s.value === 'in_use')?.count ?? 0} 件</div></div>
     ${cell('上装', 'top')}
@@ -166,8 +166,8 @@ function filterHTML() {
   /* 两个 <select> **刻意不用 data-act**：原生下拉里 click 事件常常先于 change 触发，
      走事件委托会读到**上一个**值。这里给 id，由 bindFilters() 直接听 change ——
      与 `views/tx.js` 的筛选条同一做法。 */
-  return `<div class="between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap">
-    <div class="row" style="gap:6px;flex-wrap:wrap">
+  return `<div class="between wardrobe-filters" style="margin-bottom:14px;gap:10px;flex-wrap:wrap">
+    <div class="row wardrobe-filter-pills" style="gap:6px;flex-wrap:wrap">
       ${pill('', '全部')}${slots.map(c => pill(c.value, c.label)).join('')}
       <select class="select" id="wardrobe-season" style="margin-left:6px">
         <option value="">全部季节</option>
@@ -178,7 +178,7 @@ function filterHTML() {
         ${(data.statuses || []).map(s => `<option value="${s.value}" ${WARDROBE_FILTER.status === s.value ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('')}
       </select>
     </div>
-    <div class="row" style="gap:6px">
+    <div class="row wardrobe-filter-search" style="gap:6px">
       <input class="input" id="wardrobe-search" placeholder="搜索名称 / 材质 / 存储位置 / 备注（回车）"
         value="${escapeHtml(WARDROBE_FILTER.keyword)}" style="width:240px">
       <button class="btn" data-act="wardrobe-search">搜索</button>
@@ -368,7 +368,7 @@ function outfitCardHTML(o, seasonsDict) {
   }).join('');
   return `<div class="card">
     ${header}
-    <div class="wo-grid" style="grid-template-columns:repeat(${columns.length},190px)">${cells}</div>
+    <div class="wo-grid" data-wo-cols="${columns.length}" style="grid-template-columns:repeat(${columns.length},190px)">${cells}</div>
     ${o.note ? `<div class="muted small" style="margin-top:8px;white-space:pre-wrap;max-width:64ch">${escapeHtml(o.note)}</div>` : ''}
   </div>`;
 }
@@ -449,7 +449,7 @@ function renderSettings() {
     <div class="card" style="margin-bottom:16px">
       <div style="font-weight:700;font-size:15px;margin-bottom:6px">📐 照片统一规格</div>
       <div class="muted small" style="margin-bottom:10px">新上传的照片会自动抠图（纯色背景拍摄效果最好）并缩放为统一尺寸的正方形白底。只对之后上传的照片生效，已上传的不重处理。</div>
-      <div class="row" style="gap:14px;flex-wrap:wrap;align-items:flex-end">
+      <div class="row ws-fields" style="gap:14px;flex-wrap:wrap;align-items:flex-end">
         <div class="field" style="margin:0">
           <label>规格边长（px，256~2000）</label>
           <input class="input num" type="number" id="ws-size" min="256" max="2000" step="32" style="width:150px">
@@ -502,9 +502,9 @@ export function renderWardrobe(view) {
       <button class="${_tab === 'items' ? 'active' : ''}" data-act="wardrobe-tab-items">衣橱</button>
       <button class="${_tab === 'outfits' ? 'active' : ''}" data-act="wardrobe-tab-outfits">搭配</button>
     </div>
-    <div class="between" style="margin-bottom:14px">
-      <div class="muted small">${hints[_tab] || ''}</div>
-      <div class="row" style="gap:6px">
+    <div class="between wardrobe-head" style="margin-bottom:14px">
+      <div class="muted small wardrobe-hint">${hints[_tab] || ''}</div>
+      <div class="row wardrobe-actions" style="gap:6px">
         ${isSettings
           ? `<button class="btn" data-act="wardrobe-back">← 返回衣橱</button>`
           : `<button class="iconbtn" data-act="wardrobe-open-settings" title="衣柜设置">

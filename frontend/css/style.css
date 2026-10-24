@@ -3956,6 +3956,65 @@ html.boot-auth #boot{
 .wo-list{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
 .wo-list .card{max-width:100%}
 
+/* ============================================================
+ * 电子衣柜 · 移动端优化（≤680px）
+ * ------------------------------------------------------------
+ * 病根（照负债管理 / 折旧页移动端优化的同一套排查）：
+ *   · KPI 概览 6 列网格，375px 屏每格只剩 ~52px，数字 24px/800 字重
+ *     直接溢出或被压成竖排逐字换行；
+ *   · 筛选条 .between 把槽位 pills + 两个 <select> + 搜索框 + 两个按钮
+ *     全挤一行，窄屏折成三四行后搜索框 width:240px 撑出屏外；
+ *   · 搭配陈列框格子固定 190px 宽，三列 = 570px + gap，375px 屏横向溢出；
+ *   · 搭配编辑器 .wo-editor 左右分栏（陈列框 + 264px 照片菜单），
+ *     窄屏两栏互相挤压、照片菜单被压到 ~80px 宽根本点不到；
+ *   · 页头 .between 把长说明文字与操作按钮挤一行，说明被截断、按钮被压窄。
+ * 方案：≤680px 时——
+ *   · KPI 变 3 列（衣物总数独占首行）；
+ *   · 筛选条纵向堆叠：pills 行 / 下拉行 / 搜索行各自独占，搜索框 width:auto 撑满；
+ *   · 搭配陈列框格子缩到 minmax(100px,1fr) 自适应，列数不变但不再溢出；
+ *   · 编辑器改纵向堆叠：陈列框在上、照片菜单在下全宽；
+ *   · 页头说明折叠进 <details>、按钮独占一行。
+ * ============================================================ */
+@media (max-width:680px){
+  /* KPI 概览：6 列 → 3 列，衣物总数独占首行 */
+  .wardrobe-kpis{grid-template-columns:repeat(3,1fr) !important;gap:10px}
+  .wardrobe-kpis .kpi:first-child{grid-column:1/-1}
+  .wardrobe-kpis .kpi{padding:12px 14px}
+  .wardrobe-kpis .kpi .v{font-size:20px}
+
+  /* 筛选条：纵向堆叠，搜索框撑满 */
+  .wardrobe-filters{flex-direction:column;align-items:stretch;gap:8px}
+  .wardrobe-filter-pills{gap:4px !important}
+  .wardrobe-filter-search{width:100%}
+  .wardrobe-filter-search .input{width:auto;flex:1;min-width:0}
+
+  /* 搭配陈列框：格子自适应宽度，不再固定 190px 溢出 */
+  .wo-grid[data-wo-col]{grid-template-columns:repeat(var(--wo-col,3),minmax(100px,1fr)) !important}
+  .wo-grid[data-wo-col="1"]{--wo-col:1}
+  .wo-grid[data-wo-col="2"]{--wo-col:2}
+  .wo-grid[data-wo-col="3"]{--wo-col:3}
+  .wo-grid{grid-auto-rows:140px}   /* 行高也收窄，省垂直空间 */
+
+  /* 搭配卡片列表：单列纵排 */
+  .wo-list{flex-direction:column;gap:12px}
+  .wo-list .card{width:100%}
+
+  /* 搭配编辑器：纵向堆叠 —— 陈列框在上、照片菜单在下全宽 */
+  .wo-editor{flex-direction:column;gap:12px;min-height:auto}
+  .wo-editor-left{flex:none}
+  .wo-menu{width:auto;flex:none}
+  .wo-menu-list{max-height:280px}
+  .wo-editor .wo-grid{grid-auto-rows:130px}
+
+  /* 页头：说明折叠、按钮独占一行 */
+  .wardrobe-head{flex-direction:column;align-items:flex-start;gap:8px}
+  .wardrobe-hint{display:none}   /* 长说明在窄屏藏起，操作按钮直接可见 */
+  .wardrobe-actions{width:100%;justify-content:flex-end}
+
+  /* 衣橱卡片：grid-5 已在通用规则里退到 2 列，这里只收紧卡片内边距 */
+  #wardrobe-content .card{padding:14px}
+}
+
 /* ---------- 搭配编辑器（陈列框 + 右侧照片菜单） ---------- */
 .wo-editor{display:flex;gap:14px;align-items:stretch;min-height:340px}
 .wo-editor-left{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
