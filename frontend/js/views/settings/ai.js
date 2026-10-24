@@ -13,6 +13,12 @@ import { $, escapeHtml } from '../../core/dom.js';
 import { handleError, toast } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
 import { DB } from '../../core/store.js';
+import { refreshAiAppearance } from '../../core/ai-assistant.js';
+import {
+  getAppearances, getActiveAppearanceId, setActiveAppearance,
+  renderAppearance,
+} from '../../core/ai-mascots.js';
+import { initBear3D } from '../../core/ai-mascot3d.js';
 
 /* 后端 SettingsPatch 的字段名（camelCase）→ 本页输入控件的 id */
 const FIELD_ID = (key) => 'ai-f-' + key;
@@ -118,7 +124,28 @@ export async function mountSetAi(body) {
     </button>`;
   }).join('');
 
+  /* ---- 助手形象（mascot / icon 注册表，见 core/ai-mascots.js）----
+     形象是全局 UI 偏好（localStorage），不走后端 API —— 与悬浮球位置 / 面板尺寸同类。
+     选中即写键 + refreshAiAppearance() 重画悬浮球与消息头像，无需 reload。 */
+  const apList = getAppearances();
+  const apActive = getActiveAppearanceId();
+  const apCards = apList.map(a => {
+    const active = a.id === apActive ? ' selected' : '';
+    const preview = renderAppearance(a.id, a.kind === 'mascot' ? 64 : 32);
+    return '<button type="button" class="ai-ap-card' + active + '" data-ap="' + escapeHtml(a.id) + '">'
+      + '<span class="ai-ap-preview">' + preview + '</span>'
+      + '<span class="ai-ap-name">' + escapeHtml(a.label) + '</span>'
+      + '<span class="ai-ap-desc">' + escapeHtml(a.description || '') + '</span>'
+      + '</button>';
+  }).join('');
+
   body.innerHTML =
+    '<div class="card" style="margin-bottom:14px">' +
+    '<div class="card-h"><h3>助手形象</h3><span class="muted small">悬浮球 · 消息头像 · 欢迎页共用</span></div>' +
+    '<div class="muted small" style="margin-bottom:12px">选择 AI 助手的长相。会动的吉祥物在悬浮球上轻轻呼吸、摇耳朵；经典图标沿用线条 / emoji 风格。</div>' +
+    '<div class="ai-ap-list">' + apCards + '</div>' +
+    '</div>' +
+
     '<div class="card" style="margin-bottom:14px">' +
     '<div class="card-h"><h3>Agent 框架</h3></div>' +
     '<div class="muted small" style="margin-bottom:12px">选择由谁来驱动 AI 助手。切换后下方表单会显示该框架需要的配置项。</div>' +
@@ -176,7 +203,22 @@ export async function mountSetAi(body) {
     }).join('');
   }
 
+  /* 形象卡里的 3D 小熊画布需要 DOM 就位后初始化（经典图标无画布时 no-op）。 */
+  initBear3D(body);
+
   renderFrameFields();
+
+  // 助手形象切换：写 localStorage + 就地重画悬浮球 / 消息头像，不 reload。
+  body.querySelectorAll('.ai-ap-card').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.ap;
+      setActiveAppearance(id);
+      body.querySelectorAll('.ai-ap-card').forEach(b => b.classList.toggle('selected', b.dataset.ap === id));
+      refreshAiAppearance();
+      const a = apList.find(x => x.id === id);
+      toast('已切换为' + (a ? a.label : id), 'success');
+    });
+  });
 
   // 框架切换
   body.querySelectorAll('.ai-fw-card').forEach(btn => {

@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 123 个模块
+js/                   共 125 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（159 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -99,7 +99,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 123 个模块、**640** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。⚠️ 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 125 个模块、**646** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。⚠️ 复算不通就别照抄），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 
@@ -225,7 +225,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 （附件图那几条**不真上传**：那会往配置的云盘写文件；改成从页面往缓存里塞一条假响应再离线取回。）
 
-预期输出结尾：**全部修好时**是 `通过 463 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：**全部修好时**是 `通过 467 项 / 失败 0 项` → `全部通过 ✅`。
 
 > ✅ **2026-10-07 实测：全绿，零失败**（具体数字见上方「预期输出」）。
 >

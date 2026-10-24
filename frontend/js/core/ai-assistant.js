@@ -66,7 +66,8 @@
  *
  * 持久化键：
  *   ai_active_conv:<ledgerId>   —— 当前会话 id（按账本区分，切账本不串）
- *   ai_fab_pos / ai_fab_style   —— 悬浮球位置 / 图标（原有）
+ *   ai_fab_pos                 —— 悬浮球位置（原有）
+ *   ai_fab_style               —— 助手形象 id（mascot 或 icon，见 core/ai-mascots.js）
  *   ai_panel_size               —— 聊天面板的自定义宽高（桌面端拖左上角把手；原有默认 400×600）
  *   sessionStorage: ai_chat_return_view —— 进全屏页前的视图 id（w2 的返回逻辑用）
  * ============================================================ */
@@ -78,9 +79,13 @@ import { moduleEnabled, currentView } from './store.js';
 import { navTo } from './router.js';
 import { addPreRenderHook } from './render-hook.js';
 import { renderAiContent, aiPostRender } from './ai-render.js';
+import {
+  getAppearances, getActiveAppearanceId, setActiveAppearance,
+  renderAppearance, isMascot,
+} from './ai-mascots.js';
+import { initBear3D } from './ai-mascot3d.js';
 
 const FAB_POS_KEY = 'ai_fab_pos';
-const FAB_STYLE_KEY = 'ai_fab_style';
 /* 面板的自定义尺寸（桌面端拖左上角把手改宽高）。与悬浮球位置一样是**全局**偏好：
    它描述的是「这个人的界面」，不随账本切换而变（对比 ai_active_conv:<ledgerId>）。 */
 const PANEL_SIZE_KEY = 'ai_panel_size';
@@ -97,44 +102,19 @@ const ACTIVE_CONV_PREFIX = 'ai_active_conv:';
  * 又不会让「另一个标签页从别处进的全屏」返回错误的地方。 */
 const FULLSCREEN_RETURN_KEY = 'ai_chat_return_view';
 
-/* ---------- 图标样式 ---------- */
-/* 多种内置图标样式：用户可在聊天面板里切换。
-   type=emoji 直接用 emoji 当图标；type=svg 用内联 SVG path。 */
-const ICON_STYLES = [
-  { id: 'robot', label: '机器人', type: 'svg', svg: '<path d="M12 2C8.13 2 5 5.13 5 9c0 1.74.66 3.31 1.73 4.5C5.66 14.69 5 16.26 5 18c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4 0-1.74-.66-3.31-1.73-4.5C18.34 12.31 19 10.74 19 9c0-3.87-3.13-7-7-7z"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/>' },
-  { id: 'cat', label: '小猫', type: 'emoji', emoji: '🐱' },
-  { id: 'panda', label: '熊猫', type: 'emoji', emoji: '🐼' },
-  { id: 'fox', label: '小狐', type: 'emoji', emoji: '🦊' },
-  { id: 'rabbit', label: '兔子', type: 'emoji', emoji: '🐰' },
-  { id: 'bear', label: '小熊', type: 'emoji', emoji: '🐻' },
-  { id: 'penguin', label: '企鹅', type: 'emoji', emoji: '🐧' },
-  { id: 'owl', label: '猫头鹰', type: 'emoji', emoji: '🦉' },
-  { id: 'star', label: '星星', type: 'emoji', emoji: '⭐' },
-  { id: 'sparkles', label: '闪亮', type: 'emoji', emoji: '✨' },
-  { id: 'crystal', label: '水晶', type: 'svg', svg: '<path d="M12 2L7 9l5 13 5-13z" fill="currentColor" opacity="0.3"/><path d="M12 2L7 9h10z" fill="currentColor" opacity="0.6"/><path d="M12 2L7 9l5 13 5-13z" fill="none" stroke="currentColor" stroke-width="1.5"/>' },
-];
+/* ---------- 助手形象 ---------- */
+/* 形象注册表在 core/ai-mascots.js：会动的吉祥物（mascot）+ 经典小图标（icon）。
+   这里只负责把当前形象画到三个位置 —— 悬浮球 / 欢迎页 / 消息头像。
+   选形象在「设置 → AI 助手 → 助手形象」与面板内选择器两处，都写同一个键。 */
 
-function getIconStyle() {
-  try {
-    const id = localStorage.getItem(FAB_STYLE_KEY);
-    if (id) {
-      const found = ICON_STYLES.find(s => s.id === id);
-      if (found) return found;
-    }
-  } catch {}
-  return ICON_STYLES[0]; // 默认机器人
-}
-
-function setIconStyle(id) {
-  try { localStorage.setItem(FAB_STYLE_KEY, id); } catch {}
-}
-
-function renderIcon(style, size) {
-  const sz = size || 24;
-  if (style.type === 'emoji') {
-    return '<span style="font-size:' + sz + 'px;line-height:1">' + style.emoji + '</span>';
+/** 消息头像 HTML：吉祥物走紧凑「只画头」形态（26px 整只熊会糊），经典图标走
+ *  accent 渐变圆底 + 白图标（与旧 ::before 头像同视觉）。 */
+function avatarHtml() {
+  const id = getActiveAppearanceId();
+  if (isMascot(id)) {
+    return '<span class="ai-avatar ai-avatar--mascot">' + renderAppearance(id, 26, { compact: true }) + '</span>';
   }
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="' + sz + '" height="' + sz + '">' + style.svg + '</svg>';
+  return '<span class="ai-avatar">' + renderAppearance(id, 22) + '</span>';
 }
 
 /* ============================================================
@@ -362,8 +342,14 @@ function renderAll() {
  * ============================================================ */
 
 function renderWelcome() {
+  const id = getActiveAppearanceId();
+  const mascot = isMascot(id);
+  /* 吉祥物：透明底直接画整只（56px 看得清肚子）；经典图标：accent 渐变圆底 + 白图标。 */
+  const icon = mascot
+    ? '<div class="ai-welcome-icon ai-welcome-icon--mascot">' + renderAppearance(id, 80) + '</div>'
+    : '<div class="ai-welcome-icon">' + renderAppearance(id, 28) + '</div>';
   return '<div class="ai-welcome">' +
-    '<div class="ai-welcome-icon">AI</div>' +
+    icon +
     '<div class="ai-welcome-title">你好，我是 AI 助手</div>' +
     '<div class="ai-welcome-desc">可以帮你查账、记账、修改设置、操作报表中心。<br>试试问我：「本月收支情况」「记一笔午餐支出 35 元」</div>' +
     '</div>';
@@ -406,6 +392,7 @@ function renderPending() {
   if (!stage && !think) return '';
   const dots = '<span class="ai-dots"><i></i><i></i><i></i></span>';
   return '<div class="ai-msg ai-msg-pending">'
+    + avatarHtml()
     + '<div class="ai-msg-bubble">' + dots
     + (stage ? '<span class="ai-pending-text">' + escapeHtml(stage) + '</span>' : '')
     + '</div>' + think + '</div>';
@@ -422,7 +409,8 @@ function renderMessage(m) {
     if (!content && m.tool_calls) return '';
     /* 助手消息走 Markdown 渲染（core/ai-render.js）：标题 / 列表 / 代码块 / 表格 /
        围栏组件（chart / map 等，按注册表分发）。不再 escapeHtml 成纯文本。 */
-    return '<div class="ai-msg ai-msg-ai"><div class="ai-msg-bubble">' + renderAiContent(content) + '</div></div>';
+    return '<div class="ai-msg ai-msg-ai">' + avatarHtml()
+      + '<div class="ai-msg-bubble">' + renderAiContent(content) + '</div></div>';
   }
   if (m.role === 'tool') {
     return renderToolResult(m);
@@ -463,6 +451,8 @@ function renderMount(m) {
       + renderPending();
   }
   box.scrollTop = box.scrollHeight;
+  /* 欢迎页的 3D 小熊画布需要 DOM 就位后初始化（消息头像走 2D，无画布时 no-op）。 */
+  initBear3D(box);
   /* 组件占位（.ai-component）需要 DOM 就位后才能初始化（Chart.js / Leaflet 等）。
      innerHTML 刚写完，趁此刻跑一遍渲染后钩子。无注册钩子时是 no-op。 */
   aiPostRender(box);
@@ -919,12 +909,15 @@ function createFab() {
   if (!root) return;
   const savedPos = getSavedPos();
   const hasSavedPos = !!savedPos;
-  const style = getIconStyle();
+  const apId = getActiveAppearanceId();
+  const mascot = isMascot(apId);
+  /* 吉祥物：白底贴纸（42px 看得清肚子）；经典图标：accent 渐变底 + 26px 白图标。 */
   root.innerHTML =
-    '<button class="ai-fab" id="ai-fab" title="AI 助手" aria-label="AI 助手">' +
-    renderIcon(style, 26) +
+    '<button class="ai-fab' + (mascot ? ' ai-fab--mascot' : '') + '" id="ai-fab" title="AI 助手" aria-label="AI 助手">' +
+    renderAppearance(apId, mascot ? 64 : 26) +
     '</button>';
   fabEl = $('#ai-fab');
+  if (mascot) initBear3D(root);
   // 只有用户拖动过才用 left/top 覆盖 CSS 默认的 right/bottom
   if (hasSavedPos) {
     fabEl.style.left = savedPos.x + 'px';
@@ -955,8 +948,8 @@ function createFab() {
     const dy = Math.abs(e.clientY - pointerDownPos.y);
     if (dx > 4 || dy > 4) dragging = true;
     if (dragging) {
-      const newX = Math.max(0, Math.min(window.innerWidth - 56, e.clientX - dragStart.x));
-      const newY = Math.max(0, Math.min(window.innerHeight - 56, e.clientY - dragStart.y));
+      const newX = Math.max(0, Math.min(window.innerWidth - 64, e.clientX - dragStart.x));
+      const newY = Math.max(0, Math.min(window.innerHeight - 64, e.clientY - dragStart.y));
       fabEl.style.left = newX + 'px';
       fabEl.style.top = newY + 'px';
       fabEl.style.right = 'auto';
@@ -1274,20 +1267,24 @@ function toggleIconPicker() {
     popup.style.display = 'none';
     return;
   }
-  const currentStyle = getIconStyle();
+  const currentId = getActiveAppearanceId();
+  const list = getAppearances();
   popup.innerHTML = '<div class="ai-icon-picker-grid">' +
-    ICON_STYLES.map(s => {
-      const active = s.id === currentStyle.id ? ' active' : '';
-      return '<button class="ai-icon-option' + active + '" data-icon-id="' + s.id + '" title="' + s.label + '">' +
-        renderIcon(s, 28) + '<span class="ai-icon-option-label">' + s.label + '</span>' +
+    list.map(s => {
+      const active = s.id === currentId ? ' active' : '';
+      const mascotCls = s.kind === 'mascot' ? ' ai-icon-option--mascot' : '';
+      const preview = renderAppearance(s.id, s.kind === 'mascot' ? 48 : 28);
+      return '<button class="ai-icon-option' + active + mascotCls + '" data-icon-id="' + s.id + '" title="' + s.label + '">' +
+        preview + '<span class="ai-icon-option-label">' + s.label + '</span>' +
         '</button>';
     }).join('') +
     '</div>';
   popup.style.display = '';
+  initBear3D(popup);
   popup.querySelectorAll('.ai-icon-option').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.iconId;
-      setIconStyle(id);
+      setActiveAppearance(id);
       popup.style.display = 'none';
       rebuildFabIcon();
     });
@@ -1296,8 +1293,11 @@ function toggleIconPicker() {
 
 function rebuildFabIcon() {
   if (!fabEl) return;
-  const style = getIconStyle();
-  fabEl.innerHTML = renderIcon(style, 26);
+  const id = getActiveAppearanceId();
+  const mascot = isMascot(id);
+  fabEl.classList.toggle('ai-fab--mascot', mascot);
+  fabEl.innerHTML = renderAppearance(id, mascot ? 64 : 26);
+  if (mascot) initBear3D(fabEl);
 }
 
 /* ============================================================
@@ -1331,6 +1331,13 @@ const controller = {
 /** 模块级**单例**：弹窗与全屏页拿到的是同一个对象、同一份状态。 */
 export function getChatController() {
   return controller;
+}
+
+/** 形象切换后由设置页调用：重画悬浮球 + 重渲染消息（更新头像）。
+ *  幂等、无网络 —— 纯本地偏好，存 localStorage（与悬浮球位置同口径）。 */
+export function refreshAiAppearance() {
+  rebuildFabIcon();
+  renderAll();
 }
 
 /** 挂载到宿主容器：给元素就自动在里面找消息区 / 输入区；也可直接给 host 对象。

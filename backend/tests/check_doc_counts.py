@@ -976,7 +976,7 @@ CHECKS = [
     # 源码级断言钉住（同 `audit_test.py` §4c 是后端侧的对应物）。
     # ⚠️ 这个数**是实测的**（`env -u PYTHONPATH python frontend/tests/e2e_test.py`
     # 在本机跑出 347/0），不是按增量推算的。
-    ("前端 e2e 断言数", 463, None,
+    ("前端 e2e 断言数", 467, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
     # 📌 2026-10-08 **删掉**了「分片上传单测断言数」这一项：它钉的是
     # `upload_chunked_test.py` 的 62 条断言，而那个文件整份都在测 Cloudreve
@@ -986,7 +986,7 @@ CHECKS = [
     # 只有 e2e 间接覆盖）记在 `backend/tests/README.md` 的「常见改动」表里。
     # 同一批测试数在「核心账务系统 · 实测基线」表里又抄了一遍 ——
     # 半同步状态比全错更坏（后来人看到有的地方是对的，就不会再核对剩下的）。
-    ("e2e 断言数（核心账务系统实测表）", 463, None,
+    ("e2e 断言数（核心账务系统实测表）", 467, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*(\d+)\*\*", "e2e（实测表）")),
     # 📌 2026-10-08 同上，「分片单测（实测表）」那一项也一并删除 ——
     # 同一个被测文件在**两处**各抄了一遍断言数（README 一处、实测表一处），
@@ -1096,11 +1096,11 @@ CHECKS = [
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
-    ("前端 js 模块数（frontend）", 123, truth_js_modules,
+    ("前端 js 模块数（frontend）", 125, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 123, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 125, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 123, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 125, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 159, truth_actions,
@@ -1136,7 +1136,7 @@ CHECKS = [
     ("core-no-modules 豁免条数", 6, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
-    ("前端 js 模块数（根 README）", 123, truth_js_modules,
+    ("前端 js 模块数（根 README）", 125, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
     ("app.js 行数（根 README）", 383, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
@@ -1192,13 +1192,13 @@ CHECKS = [
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有两个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 463, None,
+    ("前端 e2e 断言数（docs 索引）", 467, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 463, None,
+    ("前端 e2e 断言数（前端架构）", 467, None,
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 123, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 125, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ==================================================================
@@ -1223,7 +1223,7 @@ CHECKS = [
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
     # ---- 顶栏 chips ----
-    ("前端 js 模块数（架构图 · 顶栏）", 123, truth_js_modules,
+    ("前端 js 模块数（架构图 · 顶栏）", 125, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
     ("接口路径数（架构图 · 顶栏）", 170, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
@@ -1241,7 +1241,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
-    ("前端 e2e 断言数（架构图 · 目录树）", 463, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 467, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
@@ -1285,7 +1285,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
     ("接口操作数（架构图 · 页脚）", 248, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
-    ("前端 js 模块数（架构图 · 页脚）", 123, truth_js_modules,
+    ("前端 js 模块数（架构图 · 页脚）", 125, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
@@ -2155,6 +2155,17 @@ FORBIDDEN = [
      "旧 e2e 断言数 460（架构图三处抄写点）"),
     ("docs/核心/核心账务系统.md", r"前端 e2e 断言 \| \*\*460\*\*", "旧 e2e 断言数 460（实测表）"),
     ("backend/tests/README.md", r"前端 e2e \*\*460\*\*|断言数 1305 / 460", "旧 e2e 断言数 460（后端测试 README）"),
+    # 📌 2026-10-24 第四轮：AI 助手形象（mascot 注册表 + 会动小熊），补 4 条断言 ⇒ e2e 463 → 467。
+    #   登记旧值 463 防回流。
+    ("README.md", r"前端 463 断言|通过 463 项|（无头浏览器，463 项）",
+     "旧 e2e 断言数 463（根 README 抄写点）"),
+    ("frontend/README.md", r"通过 463 项", "旧 e2e 断言数 463（frontend README）"),
+    ("docs/README.md", r"\*\*463 项断言\*\*", "旧 e2e 断言数 463（docs 索引）"),
+    ("docs/架构/前端架构.md", r"\*\*463 项断言\*\*", "旧 e2e 断言数 463（前端架构）"),
+    ("docs/架构/前后端架构图.html", r"无头浏览器，463 项断言|>463</span>|前端 e2e <strong>463 项",
+     "旧 e2e 断言数 463（架构图三处抄写点）"),
+    ("docs/核心/核心账务系统.md", r"前端 e2e 断言 \| \*\*463\*\*", "旧 e2e 断言数 463（实测表）"),
+    ("backend/tests/README.md", r"前端 e2e \*\*463\*\*|断言数 1305 / 463", "旧 e2e 断言数 463（后端测试 README）"),
     ("docs/核心/PWA 与离线策略.md",
      r"三条分支|三类请求|三种做法|也不进 SW|全静态引入|全量预热|93 个模块|"
      r"经 CDN 引入|不在离线缓存内|一百来行|ledgerark-shell-v1(?![0-9])",
@@ -2516,7 +2527,7 @@ def check_suites() -> None:
     print("=" * 62)
     targets = (
         ("后端冒烟断言数", 1305, ROOT / "backend/tests/smoke_test.py", ROOT / "backend"),
-        ("前端 e2e 断言数", 463, ROOT / "frontend/tests/e2e_test.py", ROOT),
+        ("前端 e2e 断言数", 467, ROOT / "frontend/tests/e2e_test.py", ROOT),
     )
     for title, expected, script, cwd in targets:
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

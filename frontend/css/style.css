@@ -4515,6 +4515,10 @@ html.boot-auth #boot{
 }
 .ai-fab:hover{box-shadow:0 6px 24px rgba(79,110,247,0.5);transform:scale(1.05)}
 .ai-fab:active{transform:scale(0.95)}
+/* 吉祥物形态（.ai-fab--mascot）：纯粹的 3D 大熊，不要圆圈包裹 —— 透明底、去边框、
+   去圆角，放大到 64px 让大熊看得清。hover/active 的缩放沿用上面。 */
+.ai-fab--mascot{width:64px;height:64px;background:transparent;border:none;border-radius:0;box-shadow:none}
+.ai-fab--mascot:hover{box-shadow:none}
 
 /* 聊天面板 */
 .ai-panel{
@@ -4569,6 +4573,9 @@ html.boot-auth #boot{
   display:flex;align-items:center;justify-content:center;
   font-size:20px;font-weight:700;
 }
+/* 吉祥物形态：透明底、去圆角，直接画 3D 大熊（80px），不要圆圈包裹。 */
+.ai-welcome-icon--mascot{background:transparent;border-radius:0;width:80px;height:80px}
+.ai-welcome-icon--mascot .bear-mascot{display:block}
 .ai-welcome-title{font-size:16px;font-weight:600;margin-bottom:8px;color:var(--text)}
 .ai-welcome-desc{font-size:13px;line-height:1.6}
 
@@ -4589,17 +4596,18 @@ html.boot-auth #boot{
 .ai-msg{display:flex;gap:10px;max-width:100%}
 .ai-msg-user{justify-content:flex-end}
 
-/* 助手头像：与欢迎页 .ai-welcome-icon 同一套视觉（accent 渐变圆底 + 「AI」）。
-   用伪元素而不是往消息 DOM 里塞一个 <div> —— e2e 的
-   「.ai-msg-user / .ai-msg-ai 下的 .ai-msg-bubble」探针与消息结构都不用动。 */
-.ai-msg-ai::before,
-.ai-msg-pending::before{
-  content:'AI';flex:0 0 auto;width:26px;height:26px;border-radius:50%;
-  margin-top:3px;
-  display:grid;place-items:center;
+/* 助手头像（2026-10-24 改为真实 <span class="ai-avatar"> 元素）：
+   .ai-avatar      = 经典图标形态：accent 渐变圆底 + 白图标（与旧 ::before 同视觉）；
+   .ai-avatar--mascot = 吉祥物形态：透明底，直接画小熊头。
+   改用真实元素是因为会动的 SVG 必须内联在 DOM 里才能被 CSS 动画驱动；
+   e2e 的 AI_BUBBLE_JS 探针已同步改为读 .ai-avatar。 */
+.ai-avatar{
+  flex:0 0 auto;width:26px;height:26px;border-radius:50%;margin-top:3px;
+  display:grid;place-items:center;overflow:hidden;
   background:var(--accent-grad);color:#fff;
-  font-size:10px;font-weight:700;letter-spacing:.2px;line-height:1;
 }
+.ai-avatar--mascot{background:transparent;overflow:visible}
+.ai-avatar--mascot .bear-mascot{display:block}
 
 .ai-msg-bubble{
   padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.5;
@@ -4733,6 +4741,42 @@ html.boot-auth #boot{
 .ai-icon-option:hover{background:var(--bg-2)}
 .ai-icon-option.active{border-color:var(--accent);background:var(--accent-soft)}
 .ai-icon-option-label{font-size:10px;color:var(--text-2)}
+/* 吉祥物选项稍宽一点，容下整只小熊的预览。 */
+.ai-icon-option--mascot{min-width:58px}
+
+/* ---- 小熊吉祥物动画：肚子呼吸 / 耳朵轻摇 / 整只轻晃 ----
+   transform-box:fill-box 让 transform-origin 落在元素自身边界盒中心，
+   否则 SVG 子元素 CSS transform 的原点默认是 SVG 根 (0,0)，缩放会跑偏。
+   动效都很轻（肚子 ±5%、耳朵 ±3°、整体 0.8px），要的是「活着」不是「乱动」。 */
+.bear-mascot{overflow:visible;display:block}
+/* 3D 小熊画布（Three.js 渲染）：透明底，不抢悬浮球的指针事件（拖动 / 点击都归按钮）。 */
+.bear3d-canvas{display:block;pointer-events:none}
+.bear-body{transform-box:fill-box;transform-origin:center;animation:bear-bob 3s ease-in-out infinite}
+.bear-belly{transform-box:fill-box;transform-origin:center;animation:bear-breathe 2.6s ease-in-out infinite}
+.bear-ear-l{transform-box:fill-box;transform-origin:center;animation:bear-wiggle-l 2.2s ease-in-out infinite}
+.bear-ear-r{transform-box:fill-box;transform-origin:center;animation:bear-wiggle-r 2.2s ease-in-out infinite}
+@keyframes bear-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes bear-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-0.8px)}}
+@keyframes bear-wiggle-l{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes bear-wiggle-r{0%,100%{transform:rotate(3deg)}50%{transform:rotate(-3deg)}}
+@media (prefers-reduced-motion:reduce){
+  .bear-body,.bear-belly,.bear-ear-l,.bear-ear-r{animation:none !important}
+}
+
+/* 设置 · AI 助手形象选择卡（与 .ai-fw-card 框架卡同区，但独立一套 class） */
+.ai-ap-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ai-ap-card{
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:14px 10px;border:1px solid var(--border);border-radius:12px;
+  background:var(--panel);cursor:pointer;text-align:center;
+  transition:border-color .15s,background .15s,transform .1s;
+}
+.ai-ap-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.ai-ap-card.selected{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+.ai-ap-preview{display:flex;align-items:center;justify-content:center;height:72px}
+.ai-ap-preview .bear-mascot{display:block}
+.ai-ap-name{font-weight:600;font-size:13.5px;color:var(--text)}
+.ai-ap-desc{font-size:11.5px;color:var(--text-2);line-height:1.4;min-height:1.4em}
 
 /* ---- AI：等待/思考提示（三个跳动圆点 + 阶段文案）---- */
 .ai-msg-pending .ai-msg-bubble{

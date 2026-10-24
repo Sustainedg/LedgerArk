@@ -3459,13 +3459,73 @@ async def run(args) -> None:
                   bub.get("aiCount", 0) >= 1 and _area_w > 0 and _widest <= _area_w * 0.8
                   and _bg.startswith("rgba(") and _bg.endswith(",0)"),
                   str(bub))
-            check("⭐ 助手消息带角色头像（.ai-msg-ai::before 的 AI 圆标）",
-                  "AI" in (bub.get("avatarContent") or "")
+            check("⭐ 助手消息带角色头像（.ai-avatar 含 svg，26×26）",
+                  bub.get("avatarExists") and bub.get("avatarHasSvg")
                   and bub.get("avatarW") == "26px" and bub.get("avatarH") == "26px",
                   str(bub))
             check("整页刷新后无 JS 异常（错误缓冲自本条起才清空 —— §8b 故意制造的恢复失败不计入）",
                   not (await ai_chat_snapshot(cdp)).get("errs"),
                   str((await ai_chat_snapshot(cdp)).get("errs")))
+
+            # ---- 8c. 助手形象（mascot 注册表，2026-10-24）----
+            # 默认形象是会动的小熊；设置 → AI 助手里有「助手形象」选择区。
+            # 这里钉三件事：① 默认就是小熊（悬浮球带 .bear3d-canvas + ai-fab--mascot）；
+            #               ② 设置页有形象选择区、含小熊卡、卡数覆盖 mascot+icon；
+            #               ③ 切到经典机器人再切回小熊，悬浮球跟着变（refreshAiAppearance 生效）。
+            _fab_bear = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.bear3d-canvas,.bear-mascot')});
+})()
+"""))
+            check("⭐ 悬浮球默认是会动 3D 小熊（ai-fab--mascot + .bear3d-canvas）",
+                  _fab_bear.get("mascot") and _fab_bear.get("bear"), str(_fab_bear))
+
+            await visit(cdp, base, "#/settings/ai", "设置")
+            await asyncio.sleep(0.4)
+            _ap = json.loads(await cdp.eval("""
+(() => {
+  const list = document.querySelector('.ai-ap-list');
+  if (!list) return JSON.stringify({missing: true});
+  const cards = Array.from(list.querySelectorAll('.ai-ap-card'));
+  const sel = cards.find(c => c.classList.contains('selected'));
+  return JSON.stringify({n: cards.length, bear: !!list.querySelector('[data-ap=bear]'), active: sel ? sel.dataset.ap : ''});
+})()
+"""))
+            check("设置 · AI 页有「助手形象」选择区且含小熊卡、当前选中 bear",
+                  not _ap.get("missing") and _ap.get("bear") and _ap.get("active") == "bear"
+                  and _ap.get("n", 0) >= 11, str(_ap))
+
+            # 切到经典机器人：悬浮球应去掉 mascot 类、不再有 .bear3d-canvas
+            await cdp.eval("""
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=robot]'); if (b) b.click(); return 'ok'; })()
+""")
+            await asyncio.sleep(0.3)
+            _fab_robot = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.bear3d-canvas,.bear-mascot')});
+})()
+"""))
+            check("切到经典机器人后悬浮球去掉 mascot 类、无小熊 svg",
+                  not _fab_robot.get("mascot") and not _fab_robot.get("bear"), str(_fab_robot))
+
+            # 切回小熊：悬浮球恢复 mascot + bear（也把 localStorage 还原成默认，不污染后续）
+            await cdp.eval("""
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=bear]'); if (b) b.click(); return 'ok'; })()
+""")
+            await asyncio.sleep(0.3)
+            _fab_back = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.bear3d-canvas,.bear-mascot')});
+})()
+"""))
+            check("切回小熊后悬浮球恢复 mascot + 小熊 svg",
+                  _fab_back.get("mascot") and _fab_back.get("bear"), str(_fab_back))
 
             # ---- 9b. 模块关停：回退总览 ----
             await visit(cdp, base, "#/settings/modules", "设置")
@@ -4148,16 +4208,19 @@ AI_BUBBLE_JS = """
   const r = box.getBoundingClientRect();
   const ai = Array.from(box.querySelectorAll('.ai-msg-ai'));
   const bubble = el => el.querySelector('.ai-msg-bubble');
-  const avatar = ai.length ? getComputedStyle(ai[0], '::before') : null;
+  // 头像自 2026-10-24 起是真实 <span class="ai-avatar"> 元素（支持会动吉祥物），
+  // 不再是 ::before 伪元素 —— 会动的 SVG 必须内联在 DOM 里才能被 CSS 动画驱动。
+  const av = ai.length ? ai[0].querySelector('.ai-avatar') : null;
   return JSON.stringify({
     areaW: Math.round(r.width),
     aiCount: ai.length,
     // 每条助手气泡的**实测**宽度：旧样式的判据就是「它 == areaW」
     aiBubbleWs: ai.map(el => Math.round(bubble(el).getBoundingClientRect().width)),
     aiBubbleBg: ai.length ? getComputedStyle(bubble(ai[0])).backgroundColor : '',
-    avatarContent: avatar ? avatar.content : '',
-    avatarW: avatar ? avatar.width : '',
-    avatarH: avatar ? avatar.height : '',
+    avatarExists: !!av,
+    avatarHasSvg: !!(av && av.querySelector('svg')),
+    avatarW: av ? Math.round(av.getBoundingClientRect().width) + 'px' : '',
+    avatarH: av ? Math.round(av.getBoundingClientRect().height) + 'px' : '',
   });
 })()
 """
