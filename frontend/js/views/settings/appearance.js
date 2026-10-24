@@ -2,10 +2,11 @@
  * 设置 · 外观
  * ============================================================ */
 import { API } from '../../core/api.js';
+import { getUser } from '../../core/auth.js';
 import { $, num } from '../../core/dom.js';
 import { handleError } from '../../core/notify.js';
-import { DB, META, moduleEnabled } from '../../core/store.js';
-import { VIEWS, panelIconSvg } from '../../core/catalog.js';
+import { DB, META, LEDGERS, moduleEnabled } from '../../core/store.js';
+import { VIEWS, panelIconSvg, viewAllowedForLedgerKind } from '../../core/catalog.js';
 import { applyWallpaper } from '../../core/theme.js';
 
 export function mountSetAppearance(body) {
@@ -18,9 +19,20 @@ export function mountSetAppearance(body) {
 
   /* 左侧菜单可管理项 = 静态主菜单项 + 报表中心动态项。
      底部项（设置）与子页面（hidden）不在此列 —— 前者始终保留以免锁死，
-     后者本就不进菜单。已关停模块的入口也不展示（连模块都没有，隐藏入口无意义）。 */
+     后者本就不进菜单。已关停模块的入口也不展示（连模块都没有，隐藏入口无意义）。
+
+     ⚠️ **还要按账本类型过滤**（2026-10-24 修的 bug）：财务报表 / 收入分摊只属于
+     企业账本，负债管理 / 电子衣柜只属于个人账本。侧栏（registry.visibleViews）
+     早就在做这层过滤，但这里漏了 —— 个人账本用户点开「设置 · 外观 → 左侧菜单」，
+     会看到一个侧栏里根本没有的「财务报表」开关，勾选也毫无作用，只能让人困惑。
+     判据与侧栏**同源**（core/catalog.js::viewAllowedForLedgerKind），别再各写一份。
+     kind 取自 LEDGERS（切账本立即可用），与 visibleViews 的口径一致。 */
+  const lid = getUser()?.defaultLedgerId || '';
+  const kind = ((LEDGERS || []).find(l => l.id === lid) || {}).kind || '';
   const navItems = VIEWS
-    .filter(v => !v.hidden && !v.bottom && (!v.module || moduleEnabled(v.module)))
+    .filter(v => !v.hidden && !v.bottom
+      && (!v.module || moduleEnabled(v.module))
+      && viewAllowedForLedgerKind(v.v, kind))
     .map(v => ({ v: v.v, lbl: v.lbl, svg: v.svg }));
   if (moduleEnabled('reports')) {
     const panels = DB?.settings?.reportsPanels;

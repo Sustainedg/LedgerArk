@@ -1106,6 +1106,26 @@ async def run(args) -> None:
                 check(f"设置/{tab} 渲染出内容", r.get("len", 0) > 80, f"len={r.get('len')}")
                 check(f"设置/{tab} 面包屑含标签名", bool(r.get("crumb")), r.get("crumb", ""))
 
+            # ---- 3z. 设置 · 外观「左侧菜单」必须与侧栏**同口径**（含账本类型过滤）----
+            # 2026-10-24 修的 bug：侧栏早按账本类型藏起了「财务报表 / 收入分摊」
+            # （个人账本不渲染），设置里的「左侧菜单」管理器却漏了同一层过滤，
+            # 于是个人账本用户在设置里看到两个**侧栏根本没有**的开关 —— 勾了也
+            # 没有任何效果，只能让人怀疑菜单坏了。判据必须是同一份
+            # （core/catalog.js::viewAllowedForLedgerKind），这里钉住「不多不少」。
+            await visit(cdp, base, "#/settings/appearance", "设置")
+            nav_mgr_ids = json.loads(await cdp.eval(
+                "JSON.stringify(Array.from(document.querySelectorAll('#nav-mgr .nav-mgr-item'))"
+                ".map(el => el.dataset.v))"))
+            check("⭐ 外观 · 左侧菜单（个人账本）不列「财务报表 / 收入分摊」—— 侧栏本就没有它们",
+                  "financial_statements" not in nav_mgr_ids and "income_share" not in nav_mgr_ids,
+                  str(nav_mgr_ids))
+            check("外观 · 左侧菜单（个人账本）仍列出个人专属项「负债管理 / 电子衣柜」",
+                  "liabilities" in nav_mgr_ids and "wardrobe" in nav_mgr_ids, str(nav_mgr_ids))
+            main_ids = await nav_ids(cdp)
+            check("⭐ 外观 · 左侧菜单列出的项与侧栏主菜单**完全一致**（同口径，不多不少）",
+                  sorted(nav_mgr_ids) == sorted(main_ids),
+                  f"menu={sorted(nav_mgr_ids)} nav={sorted(main_ids)}")
+
             # ---- 3a. API Token 的查看 / 复制（设置 · 用户）----
             # 后端「加密存明文」+ GET 回明文之后，这一格从「只会提示重置」变成
             # 「可显示 / 可复制」。四条钉住：
@@ -3194,6 +3214,33 @@ async def run(args) -> None:
             opened = await wait_ai_panel(cdp, need_msgs=False)
             check("点击悬浮球弹出聊天面板", opened.get("panelVisible") is True, str(opened))
 
+            # ---- 面板可拖拽改尺寸（2026-10-24）----
+            # 面板贴的是视口右下角，所以把手在**左上 / 上 / 左**：往左上拖 = 变大，
+            # 而 right/bottom 两个贴边值必须**一动不动**（否则就变成「拖动整个面板」了）。
+            box0 = await panel_box(cdp)
+            _drag = json.loads(await cdp.eval(AI_PANEL_RESIZE_JS))
+            box1 = await panel_box(cdp)
+            check("⭐ 拖面板左上角能把窗口拉宽拉高（右下角保持贴边不动）",
+                  box1.get("w", 0) - box0.get("w", 0) >= 120
+                  and box1.get("h", 0) - box0.get("h", 0) >= 80
+                  and box1.get("right") == box0.get("right")
+                  and box1.get("bottom") == box0.get("bottom"),
+                  f"{box0} → {box1} drag={_drag.get('dragged')}")
+            check("⭐ 面板尺寸记进了 localStorage（关掉浏览器再回来还是这个大小）",
+                  (_drag.get("saved") or {}).get("w") == box1.get("w")
+                  and (_drag.get("saved") or {}).get("h") == box1.get("h"),
+                  f"存了 {_drag.get('saved')}，实测 {box1}")
+            # 关掉再打开：尺寸要**被套用回来** —— 只验「存进去了」不够，
+            # applyPanelSize 没挂在开面板的路径上时存了也白存。
+            await cdp.eval("document.querySelector('#ai-close').click();")
+            await asyncio.sleep(0.4)
+            await ai_click_fab(cdp)
+            await wait_ai_panel(cdp, need_msgs=False)
+            box2 = await panel_box(cdp)
+            check("⭐ 关掉再打开仍是调整后的大小（applyPanelSize 真在开面板路径上）",
+                  (box2.get("w"), box2.get("h")) == (box1.get("w"), box1.get("h")),
+                  f"调后 {box1} → 重开 {box2}")
+
             MSG_PERSIST = "冒烟-刷新持久化-午餐35元"
             EC_PERSIST = "自检回声：" + MSG_PERSIST
             check("能发出第一条消息（输入框与发送按钮都在）",
@@ -3305,6 +3352,21 @@ async def run(args) -> None:
                   f"want={conv_id} got={chat.get('convIds')}")
             check("每条会话都有删除入口", chat.get("delBtns", 0) >= 1, str(chat.get('delBtns')))
 
+            # ---- 会话行的版式契约（2026-10-24 重做列表样式）----
+            # 修的是真 bug（见 AI_CONV_LIST_JS 抬头）：外层按钮没有规则 ⇒ 标题与
+            # 「N 条 · 时间」被当行内盒挤在一行，长标题折行把行高撑成 48 / 69px 两种。
+            lst = await conv_list_metrics(cdp)
+            _gaps = lst.get("topGaps") or []
+            _heights = lst.get("heights") or []
+            check("⭐ 会话行是两行式（标题一行 + 元信息一行，不是挤成一行）",
+                  bool(_gaps) and all(g >= 12 for g in _gaps), str(lst)[:260])
+            check("⭐ 会话行行高一致（长标题不再把行撑高）",
+                  bool(_heights) and max(_heights) - min(_heights) <= 2, str(lst)[:260])
+            check("⭐ 会话列表按日期分组（今天 / 昨天 / 更早），且分组标签不被算作一条会话",
+                  bool(lst.get("groupLabels")) and lst.get("groupLooksLikeConv") == 0
+                  and lst.get("rowCount") == chat.get("convItems"),
+                  str(lst)[:260])
+
             # --- 会话切换：另建一条带独有标记的会话，切过去 ---
             # ⚠️ 走页面内的 fetch（见 AI_CHAT_NEW_CONV_JS 注释）：Python 侧直接调这条
             #    SSE 接口会读超时，而会话其实已经建好了 —— 断言会红在假象上。
@@ -3380,6 +3442,27 @@ async def run(args) -> None:
             pane2 = await ai_chat_pane(cdp)
             check("⭐ 刷新后消息区自动恢复同一会话的内容（不是空面板）",
                   MSG_PERSIST in pane2, pane2[:160])
+
+            # ---- 消息气泡的视觉契约（2026-10-24 重做样式）----
+            # 旧样式：助手消息是**与消息区同宽的一条灰底方块**（实测 904px 容器里气泡
+            # 也是 904px），用户消息反而是贴右的小气泡；新版把助手正文直接排在页面底色上、
+            # 给助手加角色头像、并给两侧气泡都加宽度上限。
+            # 为什么钉几何而不是文本：换回旧样式的改动**一个字符的文本都不会变**
+            # （AI_CHAT_PANE_JS 那几条照样全绿），只有宽度与背景色能把它抓出来。
+            # 上限取 0.8×消息区 —— echo 的回显很短（约 300px），离这条线很远，
+            # 不是「紧贴阈值才过」。
+            bub = await ai_chat_bubbles(cdp)
+            _area_w = bub.get("areaW") or 0
+            _widest = max(bub.get("aiBubbleWs") or [0])
+            _bg = (bub.get("aiBubbleBg") or "").replace(" ", "")
+            check("⭐ 助手消息不再是『与消息区同宽的灰底方块』（气泡有宽度上限 + 底色透明）",
+                  bub.get("aiCount", 0) >= 1 and _area_w > 0 and _widest <= _area_w * 0.8
+                  and _bg.startswith("rgba(") and _bg.endswith(",0)"),
+                  str(bub))
+            check("⭐ 助手消息带角色头像（.ai-msg-ai::before 的 AI 圆标）",
+                  "AI" in (bub.get("avatarContent") or "")
+                  and bub.get("avatarW") == "26px" and bub.get("avatarH") == "26px",
+                  str(bub))
             check("整页刷新后无 JS 异常（错误缓冲自本条起才清空 —— §8b 故意制造的恢复失败不计入）",
                   not (await ai_chat_snapshot(cdp)).get("errs"),
                   str((await ai_chat_snapshot(cdp)).get("errs")))
@@ -4052,6 +4135,114 @@ AI_CHAT_PANE_JS = """
 })()
 """
 
+
+#: 消息气泡的**视觉契约**（2026-10-24 重做样式）—— 只有几何与计算样式能验这件事。
+#: 为什么非要有它：`AI_CHAT_PANE_JS` 读的是**文本**，而旧样式（助手消息 = 与消息区
+#: 同宽的一条灰底方块，实测 904px 容器里气泡也是 904px）与新版**文本一个字都不差**
+#: —— 换回旧样式，全套文本断言照样全绿。样式改动的回归只能按几何量。
+AI_BUBBLE_JS = """
+(() => {
+  const v = document.querySelector('#view');
+  const box = v ? v.querySelector('#ai-chat-messages, #ai-messages, .ai-messages') : null;
+  if (!box) return JSON.stringify({missing: true});
+  const r = box.getBoundingClientRect();
+  const ai = Array.from(box.querySelectorAll('.ai-msg-ai'));
+  const bubble = el => el.querySelector('.ai-msg-bubble');
+  const avatar = ai.length ? getComputedStyle(ai[0], '::before') : null;
+  return JSON.stringify({
+    areaW: Math.round(r.width),
+    aiCount: ai.length,
+    // 每条助手气泡的**实测**宽度：旧样式的判据就是「它 == areaW」
+    aiBubbleWs: ai.map(el => Math.round(bubble(el).getBoundingClientRect().width)),
+    aiBubbleBg: ai.length ? getComputedStyle(bubble(ai[0])).backgroundColor : '',
+    avatarContent: avatar ? avatar.content : '',
+    avatarW: avatar ? avatar.width : '',
+    avatarH: avatar ? avatar.height : '',
+  });
+})()
+"""
+
+#: 面板的实测矩形：宽高 + 右下角两个贴边值（拖左上角时后者必须一动不动）。
+AI_PANEL_BOX_JS = """
+(() => {
+  const el = document.querySelector('.ai-panel');
+  if (!el) return JSON.stringify({missing: true});
+  const r = el.getBoundingClientRect();
+  return JSON.stringify({
+    w: Math.round(r.width), h: Math.round(r.height),
+    /* 锚点是视口右下角：拖左上角时这两个值必须**不动** */
+    right: Math.round(r.right), bottom: Math.round(r.bottom),
+    visible: getComputedStyle(el).display !== 'none' && r.width > 0,
+  });
+})()
+"""
+
+
+#: 拖面板左上角把手（2026-10-24 新增的面板自定义尺寸）。
+#: 合成 PointerEvent 即可触发：`setPointerCapture` 对合成 pointerId 会抛
+#: NotFoundError，但代码里 try/catch 兜住了，而事件是**直接派发到把手元素**上的，
+#: 所以监听照样收到（这正是「捕获失败也不影响测试」的原因）。
+AI_PANEL_RESIZE_JS = """
+(() => {
+  const h = document.querySelector('#ai-panel-rs-nw');
+  if (!h) return JSON.stringify({missing: 'handle'});
+  const r = h.getBoundingClientRect();
+  const x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
+  const dx = -140, dy = -90;
+  const mk = (type, x, y) => new PointerEvent(type, {
+    bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse',
+    clientX: x, clientY: y, isPrimary: true, button: 0,
+    buttons: type === 'pointerup' ? 0 : 1,
+  });
+  h.dispatchEvent(mk('pointerdown', x0, y0));
+  h.dispatchEvent(mk('pointermove', x0 + dx, y0 + dy));
+  h.dispatchEvent(mk('pointerup', x0 + dx, y0 + dy));
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('ai_panel_size') || 'null'); } catch (e) {}
+  return JSON.stringify({ dragged: true, dx, dy, saved });
+})()
+"""
+
+
+#: 会话列表行的**版式契约**（2026-10-24 重做列表样式）。
+#: 修的是真 bug：`.ai-chat-conv-open`（标题 + 元信息的外层按钮）此前**一条 CSS 规则
+#: 都没有** ⇒ 按钮把两个 span 当**行内**盒排：标题与「N 条 · 时间」挤在同一行
+#: （实测 titleTop == metaTop），长标题既不省略号也不按容器截断、而是溢出折行，
+#: 于是同一个列表里行高在 48 / 69px 之间跳。文本断言看不见这件事（字一个没变），
+#: 只有「两行 + 等高」这种几何量能钉住。
+AI_CONV_LIST_JS = """
+(() => {
+  const v = document.querySelector('#view');
+  const box = v ? v.querySelector('#ai-chat-conv-list') : null;
+  if (!box) return JSON.stringify({missing: true});
+  const rows = Array.from(box.querySelectorAll('.ai-chat-conv'));
+  const groups = Array.from(box.querySelectorAll('.ai-chat-conv-group'));
+  const info = rows.map(el => {
+    const t = el.querySelector('.ai-chat-conv-title');
+    const m = el.querySelector('.ai-chat-conv-meta');
+    const rt = t ? t.getBoundingClientRect() : null;
+    const rm = m ? m.getBoundingClientRect() : null;
+    return {
+      h: Math.round(el.getBoundingClientRect().height),
+      titleH: rt ? Math.round(rt.height) : 0,
+      /* 标题顶 → 元信息顶 的距离：同一行时约 0，两行时约一个行高 */
+      topGap: (rt && rm) ? Math.round(rm.top - rt.top) : -1,
+    };
+  });
+  return JSON.stringify({
+    rowCount: rows.length,
+    groupLabels: groups.map(e => (e.textContent || '').trim()),
+    /* 分组标签若被当成一条会话（挂了 data-conv-id / 用了 .ai-chat-conv 类），
+       条数会虚增 —— 这两样正是 e2e 数条数与找删除入口的判据。 */
+    groupLooksLikeConv: groups.filter(e => e.hasAttribute('data-conv-id')
+      || e.classList.contains('ai-chat-conv')).length,
+    heights: info.map(r => r.h),
+    topGaps: info.map(r => r.topGap),
+    titleHs: info.map(r => r.titleH),
+  });
+})()
+"""
+
 #: 会话列表里的删除按钮。**不写死类名**：先在会话行内部找带「删」字的按钮，
 #: 找不到再退到它的行容器（不同实现的落点不同，而这两层覆盖了绝大多数写法）。
 #: 返回字符串说明它到底做成了哪一步 —— 失败时能一眼看出是「没按钮」还是「点了没用」。
@@ -4404,6 +4595,31 @@ async def ai_chat_pane(cdp) -> str:
         return (await cdp.eval(AI_CHAT_PANE_JS)) or ""
     except Exception:  # noqa: BLE001
         return ""
+
+
+async def ai_chat_bubbles(cdp) -> dict:
+    """消息气泡的几何 / 计算样式（样式回归用；纯文本断言对它一无所知）。"""
+    try:
+        return json.loads(await cdp.eval(AI_BUBBLE_JS))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+async def panel_box(cdp) -> dict:
+    """聊天面板的实测矩形（宽高 + 右下角贴边位置）。"""
+    try:
+        return json.loads(await cdp.eval(AI_PANEL_BOX_JS))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+async def conv_list_metrics(cdp) -> dict:
+    """会话列表行的几何（行高 / 标题与元信息的行距 / 日期分组）。"""
+    try:
+        return json.loads(await cdp.eval(AI_CONV_LIST_JS))
+    except Exception:  # noqa: BLE001
+        return {}
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="LedgerArk · 前端渲染冒烟")

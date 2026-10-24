@@ -4521,11 +4521,31 @@ html.boot-auth #boot{
   position:fixed;bottom:20px;right:20px;
   width:400px;max-width:calc(100vw - 40px);
   height:600px;max-height:calc(100vh - 40px);
+  /* 与 JS 的 PANEL_MIN_W / PANEL_MIN_H 同口径（夹取在拖拽里做，这里是兜底）：
+     只有 CSS 兜底在，用户手改 localStorage 或旧数据也不会把面板压成一条缝。 */
+  min-width:320px;min-height:320px;
   display:none;flex-direction:column;
   background:var(--panel);border:1px solid var(--border);
   border-radius:16px;box-shadow:0 8px 40px rgba(0,0,0,0.15);
   z-index:10000;overflow:hidden;pointer-events:auto;
 }
+/* 拖动改尺寸时的把手（2026-10-24）。
+   ⚠️ 只在**左上 / 上 / 左**三个方向：面板贴在视口右下角（bottom/right:20px），
+   往右下没有可生长的空间 —— 放一个「经典右下角」把手只会变成拖了不动。
+   命中区做得比看得见的图形大（角 18px、边 6px），否则那么细一条很难抓住。 */
+.ai-panel-rs{position:absolute;z-index:2;touch-action:none;-webkit-user-select:none;user-select:none}
+.ai-panel-rs-nw{top:0;left:0;width:18px;height:18px;cursor:nwse-resize}
+/* 左上角那个看得见的折角（两条短线）；上/左边只有命中区，悬停时才淡淡显一下 */
+.ai-panel-rs-nw::before{
+  content:'';position:absolute;top:5px;left:5px;width:8px;height:8px;
+  border-top:2px solid var(--border-strong);border-left:2px solid var(--border-strong);
+  border-radius:4px 0 0 0;opacity:.5;transition:opacity .15s,border-color .15s;
+}
+.ai-panel-rs-nw:hover::before{opacity:1;border-color:var(--accent)}
+.ai-panel-rs-n{top:0;left:18px;right:0;height:6px;cursor:ns-resize}
+.ai-panel-rs-w{top:18px;left:0;bottom:0;width:6px;cursor:ew-resize}
+.ai-panel-rs-n:hover,.ai-panel-rs-w:hover{background:var(--accent-soft)}
+.ai-panel.is-resizing{-webkit-user-select:none;user-select:none}
 .ai-panel-header{
   display:flex;align-items:center;justify-content:space-between;
   padding:12px 16px;border-bottom:1px solid var(--border);
@@ -4552,14 +4572,51 @@ html.boot-auth #boot{
 .ai-welcome-title{font-size:16px;font-weight:600;margin-bottom:8px;color:var(--text)}
 .ai-welcome-desc{font-size:13px;line-height:1.6}
 
-.ai-msg{display:flex;gap:8px;max-width:100%}
+/* ---- 消息行（2026-10-24 重做视觉）--------------------------------------
+   旧样式的问题：气泡**没有宽度上限**，而 .ai-messages 是 column flex、
+   子项默认 stretch ⇒ 助手的每条回答都被拉成与消息区同宽的一条灰色方块
+   （实测 904px 容器里气泡也是 904px），看上去就是「一个方框里塞着内容」，
+   连 3 行字的短回答也是那么一大条。用户消息反而是贴着右边的小气泡，
+   两者不像是同一个对话里的东西。
+
+   现在：① 头像（::before 生成，不改 renderMessage 的 DOM）；
+         ② 助手正文不再套底色方块 —— 直接在页面底色上排版，只有代码块 /
+            表格 / 引用这些块级内容自带底色与描边；
+         ③ 两侧气泡都有宽度上限，长回答折成一条可读的行宽。
+
+   ⚠️ 消息行本身**必须保持全宽**：用户消息靠 justify-content:flex-end 贴右，
+      行若收成「气泡那么宽」，justify-content 就无从发挥，贴右静默失效。 */
+.ai-msg{display:flex;gap:10px;max-width:100%}
 .ai-msg-user{justify-content:flex-end}
+
+/* 助手头像：与欢迎页 .ai-welcome-icon 同一套视觉（accent 渐变圆底 + 「AI」）。
+   用伪元素而不是往消息 DOM 里塞一个 <div> —— e2e 的
+   「.ai-msg-user / .ai-msg-ai 下的 .ai-msg-bubble」探针与消息结构都不用动。 */
+.ai-msg-ai::before,
+.ai-msg-pending::before{
+  content:'AI';flex:0 0 auto;width:26px;height:26px;border-radius:50%;
+  margin-top:3px;
+  display:grid;place-items:center;
+  background:var(--accent-grad);color:#fff;
+  font-size:10px;font-weight:700;letter-spacing:.2px;line-height:1;
+}
+
 .ai-msg-bubble{
   padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.5;
   word-break:break-word;white-space:pre-wrap;
+  /* 一行 40~50 个汉字读起来最舒服；窄屏（弹窗 ≤400px）时 100% 自然收窄 */
+  max-width:min(100%,700px);
 }
-.ai-msg-user .ai-msg-bubble{background:var(--accent);color:#fff;border-bottom-right-radius:4px}
-.ai-msg-ai .ai-msg-bubble{background:var(--bg-2);color:var(--text);border-bottom-left-radius:4px}
+.ai-msg-user .ai-msg-bubble{
+  background:var(--accent);color:#fff;border-bottom-right-radius:4px;
+  max-width:76%;box-shadow:0 1px 2px rgba(15,23,42,.12);
+}
+/* 助手正文：去底色、去内边距（留一点点贴着头像的呼吸位）。
+   注意白底/深色都靠变量，别在这里写死颜色。 */
+.ai-msg-ai .ai-msg-bubble{
+  background:transparent;color:var(--text);
+  padding:2px 0 0;border-radius:0;
+}
 /* ---- AI 助手消息 Markdown 渲染（core/ai-render.js → .ai-md.md-body）----
    助手消息走 Markdown，用户消息仍是纯文本 pre-wrap。这里把 pre-wrap 关掉
    （Markdown 自己用 <br> / 块级元素管换行），并复用 .md-body 的排版规则，
@@ -4589,13 +4646,24 @@ html.boot-auth #boot{
 .ai-msg-ai .ai-md .md-table th,.ai-msg-ai .ai-md .md-table td{border:1px solid var(--border);padding:4px 8px;text-align:left;word-break:break-word}
 .ai-msg-ai .ai-md .md-table th{background:var(--panel-2);font-weight:600}
 .ai-msg-ai .ai-md .md-table tbody tr:nth-child(even){background:var(--panel-2)}
+/* 助手气泡去底之后，表格与代码块的「家底」就变成页面底色了 —— 原来它们靠
+   气泡的 --bg-2 垫着，现在表头（--bg-2）几乎与页面底色同色，看着像画了一半。
+   这里给单元格补一层不透明的底（表头 --panel-2 / 正文 --panel / 隔行 --panel-2），
+   于是不管页面底色是什么，表格都是一张有描边的白卡。 */
+.ai-msg-ai .ai-md .md-table td{background:var(--panel)}
+.ai-msg-ai .ai-md .md-table tbody tr:nth-child(even) td{background:var(--panel-2)}
+.ai-msg-ai .ai-md .md-pre{background:var(--panel)}
 /* 组件占位（chart / map 等通过 registerAiBlockRenderer 注册）*/
 .ai-component{margin:6px 0;border-radius:8px;overflow:hidden}
 .ai-component-empty{padding:12px;text-align:center;color:var(--muted);font-size:12.5px;background:var(--panel-2);border:1px dashed var(--border)}
 
+/* 工具调用：一条状态 chip，缩进到助手头像右侧（与正文同一条竖线）。
+   align-self:flex-start 让它按内容收窄 —— 否则又是「一条拉满全宽的方框」，
+   而它本来只是「查了一下流水」这类附注。 */
 .ai-msg-tool{
   align-items:center;padding:6px 10px;border-radius:8px;
   background:var(--accent-soft);font-size:12px;color:var(--text-2);
+  align-self:flex-start;margin-left:36px;max-width:min(100% - 36px,664px);
 }
 .ai-msg-tool.failed{background:var(--exp-soft)}
 .ai-tool-icon{
@@ -4640,7 +4708,10 @@ html.boot-auth #boot{
   .ai-panel{
     inset:0;width:auto;height:auto;
     max-width:none;max-height:none;border-radius:0;
+    min-width:0;min-height:0;
   }
+  /* 移动端面板就是全屏：尺寸由布局定，把手既没有意义也不该占住边缘的触摸热区 */
+  .ai-panel-rs{display:none}
 }
 
 /* AI 图标样式选择器 */
@@ -4667,6 +4738,8 @@ html.boot-auth #boot{
 .ai-msg-pending .ai-msg-bubble{
   display:flex;align-items:center;gap:10px;
   background:var(--bg-2);color:var(--text-2);
+  padding:7px 12px;border-radius:12px;border-bottom-left-radius:4px;
+  max-width:none;   /* 这里是「正在思考」的小药丸，宽度由内容定，不受行宽上限约束 */
 }
 .ai-dots{display:inline-flex;gap:4px;flex:0 0 auto}
 .ai-dots i{
@@ -4766,20 +4839,53 @@ html.boot-auth #boot{
 /* 会话列表：左栏里**唯一**的滚动容器 */
 .ai-chat-conv-list{
   flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
-  padding:8px;display:flex;flex-direction:column;gap:4px;
+  padding:6px 8px 10px;display:flex;flex-direction:column;gap:2px;
 }
+/* 日期分组标签（今天 / 昨天 / 更早）。
+   ⚠️ 标签**不挂** data-conv-id、也不用 .ai-chat-conv 类 —— 这两个是「一条会话」的
+   判据（e2e 按它们数条数、找每行的删除入口）。挂上去会让「会话条数」虚增一条。 */
+.ai-chat-conv-group{
+  padding:10px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.4px;
+  color:var(--muted);user-select:none;
+}
+.ai-chat-conv-group:first-child{padding-top:4px}
+
 .ai-chat-conv{
   position:relative;display:flex;flex-direction:column;gap:3px;
-  padding:9px 34px 9px 12px;border-radius:var(--radius-sm);cursor:pointer;
-  border:1px solid transparent;transition:var(--t1);
+  padding:8px 34px 8px 10px;border-radius:10px;cursor:pointer;   /* 右侧 34px 给绝对定位的删除键让位（24px 键 + 8px 右边距 + 2px 余量） */
+  transition:var(--t1);
 }
 .ai-chat-conv:hover{background:var(--bg-2)}
-.ai-chat-conv.is-active{border-color:var(--accent);background:var(--accent-soft)}
+.ai-chat-conv.is-active{background:var(--accent-soft)}
+/* 当前会话：左侧一条 accent 竖条 + 标题染主色。比「整行描一圈 accent 边框」安静，
+   也和「hover 只变底色」拉开了层级。 */
+.ai-chat-conv.is-active::before{
+  content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:3px;height:calc(100% - 14px);border-radius:0 3px 3px 0;background:var(--accent);
+}
+.ai-chat-conv.is-active .ai-chat-conv-title{color:var(--accent-strong,var(--accent))}
+
+/* 🚨 这层按钮是「标题 + 元信息」的外壳，**必须有规则**。
+   它此前一条规则都没有 ⇒ 按钮把两个 span 当**行内**盒子排：
+     ① 标题与「N 条 · 时间」挤在同一行（实测 titleTop == metaTop，中间连空隙都没有）；
+     ② text-overflow 对行内盒无效 ⇒ 长标题既不省略号也不按容器截断，而是溢出折行，
+        行高在 48px / 69px 之间跳（实测同一个列表里两种高度，看上去就是「排版坏了」）。
+   现在：按钮自己就是两行的块，两个 span 各占一行、各自省略号 —— 行高恒定。 */
+.ai-chat-conv-open{
+  display:block;width:100%;min-width:0;
+  padding:0;margin:0;border:0;background:none;
+  font:inherit;color:inherit;text-align:left;cursor:pointer;
+}
 .ai-chat-conv-title{
-  font-size:13px;font-weight:600;color:var(--text);
+  display:block;min-width:0;
+  font-size:13.5px;font-weight:600;color:var(--text);line-height:1.35;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.ai-chat-conv-meta{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-chat-conv-meta{
+  display:block;min-width:0;
+  font-size:11.5px;color:var(--muted);line-height:1.3;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
 /* 每条会话右侧的删除键：默认淡出（列表干净），悬停/聚焦/当前项时显形 */
 .ai-chat-conv-del{
   position:absolute;top:50%;right:8px;transform:translateY(-50%);

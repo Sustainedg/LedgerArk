@@ -152,12 +152,33 @@ function pageHtml() {
 }
 
 /* ---------- 会话列表（本视图自己的 UI，不由控制器渲染） ---------- */
-const convMeta = (s) => {
+
+/* 日期分组：把会话按「今天 / 昨天 / 更早」分堆。
+   后端返回的列表**已按 updatedAt 倒序**，所以同一个桶必然是连续的一段 ——
+   顺序扫一遍、桶一变就插一个标签即可，不必先归并再排序。
+   算日期用「本地日期串」比对：updatedAt 是本地 isoformat，直接切前 10 位最稳
+   （用 Date 解析再比时间戳会掉进时区坑）。 */
+const _pad2 = (n) => String(n).padStart(2, '0');
+const _dayStr = (d) => d.getFullYear() + '-' + _pad2(d.getMonth() + 1) + '-' + _pad2(d.getDate());
+const dayBucket = (s) => {
+    const day = String((s && (s.updatedAt || s.createdAt)) || '').slice(0, 10);
+    if (!day) return '更早';
+    const now = new Date();
+    if (day === _dayStr(now)) return '今天';
+    if (day === _dayStr(new Date(now.getTime() - 86400000))) return '昨天';
+    return '更早';
+};
+
+/* 元信息：桶已经把日期说出了口（今天 / 昨天 / 更早），这两桶的行只留「几点」；
+   更早的行仍带 MM-DD，否则「更早」堆里几月几号全得靠猜。
+   后端给的是 isoformat（如 2026-10-21T10:05:00）—— 不引 format.js，
+   以免为了一个短字符串多一条依赖。 */
+const convMeta = (s, bucket) => {
     const n = s && s.messageCount ? s.messageCount : 0;
-    /* 后端给的是 isoformat（如 2026-10-21T10:05:00）——这里只要「几号几点」，
-       不引 format.js 以免为了一个短字符串多一条依赖。 */
     const t = s && s.updatedAt ? String(s.updatedAt).replace('T', ' ').slice(5, 16) : '';
-    return t ? n + ' 条 · ' + t : n + ' 条';
+    if (!t) return n + ' 条';
+    const recent = bucket === '今天' || bucket === '昨天';
+    return n + ' 条 · ' + (recent && t.length > 6 ? t.slice(6) : t);
 };
 
 function paintSessions(root, list) {
@@ -171,17 +192,28 @@ function paintSessions(root, list) {
         return;
     }
     const cur = (controller()?.getState?.() || {}).conversationId || '';
-    box.innerHTML = lastSessions.map((s) => {
+    /* 按日期分堆：桶一变就插一个分组标签。
+       ⚠️ 标签**不挂** data-conv-id、也不用 .ai-chat-conv 类 —— 那两样是「一条会话」的
+          判据（e2e 按它们数条数、找每行的删除入口），挂上去会让条数虚增。 */
+    let html = '';
+    let lastBucket = '';
+    lastSessions.forEach((s) => {
+        const bucket = dayBucket(s);
+        if (bucket !== lastBucket) {
+            html += '<div class="ai-chat-conv-group">' + bucket + '</div>';
+            lastBucket = bucket;
+        }
         const active = s.id && s.id === cur ? ' is-active' : '';
-        return ''
+        html += ''
         + '<div class="ai-chat-conv' + active + '" data-conv-id="' + escapeHtml(s.id) + '">'
         +   '<button type="button" class="ai-chat-conv-open" data-conv-open="' + escapeHtml(s.id) + '">'
         +     '<span class="ai-chat-conv-title">' + escapeHtml(s.title || '新对话') + '</span>'
-        +     '<span class="ai-chat-conv-meta">' + escapeHtml(convMeta(s)) + '</span>'
+        +     '<span class="ai-chat-conv-meta">' + escapeHtml(convMeta(s, bucket)) + '</span>'
         +   '</button>'
         +   '<button type="button" class="ai-chat-conv-del" data-conv-del="' + escapeHtml(s.id) + '" title="删除会话">✕</button>'
         + '</div>';
-    }).join('');
+    });
+    box.innerHTML = html;
 }
 
 /* ---------- 状态 → DOM ---------- */

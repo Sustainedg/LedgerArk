@@ -67,6 +67,7 @@
  * 持久化键：
  *   ai_active_conv:<ledgerId>   —— 当前会话 id（按账本区分，切账本不串）
  *   ai_fab_pos / ai_fab_style   —— 悬浮球位置 / 图标（原有）
+ *   ai_panel_size               —— 聊天面板的自定义宽高（桌面端拖左上角把手；原有默认 400×600）
  *   sessionStorage: ai_chat_return_view —— 进全屏页前的视图 id（w2 的返回逻辑用）
  * ============================================================ */
 import { API } from './api.js';
@@ -80,6 +81,15 @@ import { renderAiContent, aiPostRender } from './ai-render.js';
 
 const FAB_POS_KEY = 'ai_fab_pos';
 const FAB_STYLE_KEY = 'ai_fab_style';
+/* 面板的自定义尺寸（桌面端拖左上角把手改宽高）。与悬浮球位置一样是**全局**偏好：
+   它描述的是「这个人的界面」，不随账本切换而变（对比 ai_active_conv:<ledgerId>）。 */
+const PANEL_SIZE_KEY = 'ai_panel_size';
+/* 面板最小尺寸与「贴边余量」：余量 40px 与 CSS 的 max-width:calc(100vw - 40px) 同口径
+   （面板距视口右下角各 20px，两侧合计 40px）—— 两处必须一致，否则 JS 夹出来的尺寸
+   会被 CSS 再夹一次，拖到边界时出现「拖了没反应」的错觉。 */
+const PANEL_MIN_W = 320;
+const PANEL_MIN_H = 320;
+const PANEL_EDGE_MARGIN = 40;
 /* 当前会话 id：**按账本区分**。写死一个全局键的话，在 A 账本聊到一半切到 B 账本，
  * 刷新后前端会拿着 A 的会话 id 去 B 的账本里取 —— 取不到，就是又一次「历史没了」。 */
 const ACTIVE_CONV_PREFIX = 'ai_active_conv:';
@@ -1024,6 +1034,9 @@ function openPanel() {
   if (!panelEl) createPanel();
   if (!panelEl) return;
   panelEl.style.display = 'flex';
+  /* 复用同一次创建的面板时（关闭再打开）这里再套一次：窗口可能在这期间变小了，
+     记下的尺寸要按当前视口重新夹一遍。 */
+  applyPanelSize();
   renderMount(panelMount);
   setTimeout(() => {
     const input = panelEl.querySelector('#ai-input');
@@ -1062,6 +1075,115 @@ async function loadMostRecent() {
   }
 }
 
+/* ------------------------------------------------------------
+ * 面板自定义尺寸（2026-10-24）：桌面端拖**左上角 / 上边 / 左边**把手改宽高。
+ * ------------------------------------------------------------
+ * 为什么把手只在左上：面板是**贴在视口右下角**的覆盖层（CSS bottom/right:20px），
+ * 往右下方向根本没有可生长的空间 —— 那里放一个右下角把手会变成「拖了面板不动」
+ * （尺寸被夹在 max-width/max-height 上），比没有把手更让人困惑。
+ * 所以：往左上拖 = 变大，把手始终跟着指针走。
+ *
+ * 尺寸落 localStorage（全局偏好，随人走），开面板时套用；移动端不参与 ——
+ * ≤680px 时 CSS 把面板改成 inset:0 全屏，尺寸由布局定，把手也不渲染显示。
+ * ------------------------------------------------------------ */
+const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/** 尺寸上下限：上限跟着视口走（与 CSS 的 max-width / max-height 同一口径）。 */
+function panelSizeBounds() {
+    return {
+        minW: PANEL_MIN_W, minH: PANEL_MIN_H,
+        maxW: Math.max(PANEL_MIN_W, window.innerWidth - PANEL_EDGE_MARGIN),
+        maxH: Math.max(PANEL_MIN_H, window.innerHeight - PANEL_EDGE_MARGIN),
+    };
+}
+
+function getSavedPanelSize() {
+    try {
+        const s = localStorage.getItem(PANEL_SIZE_KEY);
+        if (!s) return null;
+        const v = JSON.parse(s);
+        /* 非数值 / 非正数一律当没存过（旧版本写坏的键、手改的键都别让界面变形） */
+        if (v && typeof v.w === 'number' && typeof v.h === 'number' && v.w > 0 && v.h > 0) return v;
+        localStorage.removeItem(PANEL_SIZE_KEY);
+    } catch {}
+    return null;
+}
+
+function savePanelSize(w, h) {
+    try { localStorage.setItem(PANEL_SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(h) })); } catch {}
+}
+
+/** 开面板时套用记下的尺寸。没存过就**清掉内联宽高**，退回 CSS 的默认 400×600 ——
+ *  这样「用户从没调过」与「调过又清掉」都落在同一份默认值上，不会残留上一次的内联值。 */
+function applyPanelSize() {
+    if (!panelEl) return;
+    /* 移动端面板是 inset:0 的**全屏**覆盖层，尺寸交给布局 —— 这里必须把内联宽高清掉：
+       内联样式优先级高于 CSS，留着上一次桌面端调过的 400/600，全屏规则会**静默失效**
+       （手机上看就是一个 400px 宽的浮窗，而不是整屏）。 */
+    if (isMobileViewport()) { panelEl.style.width = ''; panelEl.style.height = ''; return; }
+    const s = getSavedPanelSize();
+    if (!s) { panelEl.style.width = ''; panelEl.style.height = ''; return; }
+    const b = panelSizeBounds();
+    panelEl.style.width = clampNum(s.w, b.minW, b.maxW) + 'px';
+    panelEl.style.height = clampNum(s.h, b.minH, b.maxH) + 'px';
+}
+
+/** 装把手。用 Pointer Events + setPointerCapture（与悬浮球拖动同一套）：
+ *  不捕获的话指针一移出那 16px 的小把手，pointermove/pointerup 就收不到了。 */
+function bindPanelResize(panel) {
+    let drag = null;
+    const onDown = (axes) => (e) => {
+        if (isMobileViewport()) return;      // 移动端面板是全屏，尺寸由 CSS inset:0 定
+        const rect = panel.getBoundingClientRect();
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, w: rect.width, h: rect.height, axes };
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+        panel.classList.add('is-resizing');
+        e.preventDefault();                  // 别让拖动变成选中文字
+        e.stopPropagation();
+    };
+    const onMove = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const b = panelSizeBounds();
+        let w = drag.w, h = drag.h;
+        if (drag.axes.indexOf('w') >= 0) w = drag.w - (e.clientX - drag.x);   // 往左拖 ⇒ 变宽
+        if (drag.axes.indexOf('n') >= 0) h = drag.h - (e.clientY - drag.y);   // 往上拖 ⇒ 变高
+        panel.style.width = clampNum(w, b.minW, b.maxW) + 'px';
+        panel.style.height = clampNum(h, b.minH, b.maxH) + 'px';
+    };
+    const onUp = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        panel.classList.remove('is-resizing');
+        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+        const rect = panel.getBoundingClientRect();
+        savePanelSize(rect.width, rect.height);
+        drag = null;
+    };
+    [
+        [panel.querySelector('#ai-panel-rs-nw'), ['n', 'w']],   // 左上角：宽高一起改
+        [panel.querySelector('#ai-panel-rs-n') , ['n']],          // 上边：只改高
+        [panel.querySelector('#ai-panel-rs-w') , ['w']],          // 左边：只改宽
+    ].forEach(([el, axes]) => {
+        if (!el) return;
+        el.addEventListener('pointerdown', onDown(axes));
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointercancel', onUp);
+    });
+}
+
+/** 跨断点时把面板尺寸同步一遍：进移动端要清内联宽高（否则盖过 inset:0 全屏），
+ *  回桌面端再把用户记下的尺寸套回来。
+ *  只注册一次（createPanel 可能因面板被销毁而重跑；重复注册会攒下一堆闭包）。 */
+let panelBreakpointBound = false;
+function bindPanelBreakpoint() {
+    if (panelBreakpointBound || !window.matchMedia) return;
+    panelBreakpointBound = true;
+    const mq = window.matchMedia('(max-width: 680px)');
+    const sync = () => { if (panelEl) applyPanelSize(); };
+    if (mq.addEventListener) mq.addEventListener('change', sync);
+    else if (mq.addListener) mq.addListener(sync);   // 老 Safari 只有 addListener
+}
+
 /* 面板里的消息区 / 输入区就是控制器的一个挂载点。 */
 let panelMount = null;
 
@@ -1087,9 +1209,17 @@ function createPanel() {
     '<div class="ai-input-area">' +
     '<textarea class="ai-input" id="ai-input" placeholder="输入消息，按 Enter 发送…" rows="1"></textarea>' +
     '<button class="ai-send-btn" id="ai-send" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg></button>' +
-    '</div>';
+    '</div>' +
+    /* 拖拽改尺寸的三个把手（左上角 / 上边 / 左边）。为什么没有右下角那个「经典位置」：
+       面板贴在视口右下角，往右下没有可生长的空间（见 bindPanelResize 抬头）。 */
+    '<div class="ai-panel-rs ai-panel-rs-nw" id="ai-panel-rs-nw" title="拖动调整窗口大小"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-n" id="ai-panel-rs-n"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-w" id="ai-panel-rs-w"></div>';
   root.appendChild(panelDiv);
   panelEl = panelDiv;
+  bindPanelResize(panelDiv);   // 先把把手接上，再套用记下的尺寸（首帧就是用户调过的大小）
+  bindPanelBreakpoint();
+  applyPanelSize();
 
   panelEl.querySelector('#ai-close').addEventListener('click', closePanel);
   panelEl.querySelector('#ai-new-chat').addEventListener('click', () => newSession());

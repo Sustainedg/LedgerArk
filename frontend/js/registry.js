@@ -6,7 +6,7 @@
  * ============================================================ */
 import { API } from './core/api.js';
 import { getUser } from './core/auth.js';
-import { VIEWS, settingsTabLabel, panelIconSvg, isPanelView } from './core/catalog.js';
+import { VIEWS, settingsTabLabel, panelIconSvg, isPanelView, viewAllowedForLedgerKind } from './core/catalog.js';
 import { $, escapeHtml } from './core/dom.js';
 import { handleError, toast } from './core/notify.js';
 import { syncRoute, viewHref } from './core/router.js';
@@ -129,9 +129,6 @@ export const visibleViews = () => {
   const lid = getUser()?.defaultLedgerId || '';
   const ledger = (LEDGERS || []).find(l => l.id === lid);
   const kind = ledger?.kind || '';
-  const isPersonal = kind === 'personal';
-  const isEnterprise = kind === 'enterprise' || kind === 'team';
-
   /* 模块按账本类型过滤（与后端 module_states 的分类约束一致）：
    *   financial_statements → 系统级，仅企业可见（个人账本不渲染）
    *   wardrobe             → 个人专属，仅个人可见（企业账本不渲染）
@@ -139,15 +136,15 @@ export const visibleViews = () => {
    *   income_share         → 企业专属，仅企业可见（个人账本不渲染）
    * moduleEnabled() 是第二道防线（META.modules 的 per-ledger 状态），
    * 但类型过滤不依赖 META 刷新 —— 切账本后 LEDGERS 立即可用，META 异步重取，
-   * 用 LEDGERS 的 kind 判断能避免「切了账本菜单还闪一下旧状态」。 */
-  const PERSONAL_ONLY = new Set(['wardrobe', 'liabilities']);
-  const ENTERPRISE_ONLY = new Set(['financial_statements', 'income_share']);
-
+   * 用 LEDGERS 的 kind 判断能避免「切了账本菜单还闪一下旧状态」。
+   *
+   * ⚠️ 这份判据的**唯一定义处**在 `core/catalog.js::viewAllowedForLedgerKind`：
+   * 设置 · 外观的「左侧菜单」管理器（views/settings/appearance.js）共用它。
+   * 2026-10-24 之前两边各写一份、漂移成「侧栏没有财务报表、菜单管理里却有」。 */
   return VIEWS.filter(v => !v.hidden
     && (!v.module || moduleEnabled(v.module))
     && (v.bottom || !hidden.includes(v.v))
-    && (!PERSONAL_ONLY.has(v.v) || isPersonal)
-    && (!ENTERPRISE_ONLY.has(v.v) || isEnterprise)
+    && viewAllowedForLedgerKind(v.v, kind)
   );
 };
 
