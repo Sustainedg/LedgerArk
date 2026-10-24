@@ -19,8 +19,9 @@
  *
  * 本文件因此做两件事：
  *
- *   · **记住当前会话**（localStorage，按账本区分）。刷新后自动恢复并打开面板；
- *     恢复失败**绝不静默** —— 置 state.error + toast + 面板里一条看得见的提示条。
+ *   · **记住当前会话**（localStorage，按账本区分）。刷新后恢复会话到内存
+ *     （**不自动弹面板** —— 2026-10-24 用户要求：只有点图标才显示弹窗）；
+ *     恢复失败**绝不静默** —— 置 state.error + toast，点开面板后可见错误条 + [重试]。
  *   · **抽出共享控制器**：消息渲染 / SSE 流 / 发消息 / 重试 / 会话切换收成一个
  *     模块级单例，弹窗与全屏页（views/ai-chat.js）**共用同一份状态与同一份渲染**。
  *     全屏页只需把 #ai-chat-messages / #ai-chat-input / #ai-chat-send 交给
@@ -75,6 +76,7 @@ import { handleError, toast } from './notify.js';
 import { moduleEnabled, currentView } from './store.js';
 import { navTo } from './router.js';
 import { addPreRenderHook } from './render-hook.js';
+import { renderAiContent, aiPostRender } from './ai-render.js';
 
 const FAB_POS_KEY = 'ai_fab_pos';
 const FAB_STYLE_KEY = 'ai_fab_style';
@@ -401,12 +403,16 @@ function renderPending() {
 
 function renderMessage(m) {
   if (m.role === 'user') {
+    /* 用户消息保持纯文本（pre-wrap）：用户在输入框里敲的换行要原样显示，
+       不该被 Markdown 解释成段落 / 列表（否则「1. 」开头的记账指令会被吃成列表项）。 */
     return '<div class="ai-msg ai-msg-user"><div class="ai-msg-bubble">' + escapeHtml(m.content) + '</div></div>';
   }
   if (m.role === 'assistant') {
     const content = m.content || '';
     if (!content && m.tool_calls) return '';
-    return '<div class="ai-msg ai-msg-ai"><div class="ai-msg-bubble">' + escapeHtml(content) + '</div></div>';
+    /* 助手消息走 Markdown 渲染（core/ai-render.js）：标题 / 列表 / 代码块 / 表格 /
+       围栏组件（chart / map 等，按注册表分发）。不再 escapeHtml 成纯文本。 */
+    return '<div class="ai-msg ai-msg-ai"><div class="ai-msg-bubble">' + renderAiContent(content) + '</div></div>';
   }
   if (m.role === 'tool') {
     return renderToolResult(m);
@@ -447,6 +453,9 @@ function renderMount(m) {
       + renderPending();
   }
   box.scrollTop = box.scrollHeight;
+  /* 组件占位（.ai-component）需要 DOM 就位后才能初始化（Chart.js / Leaflet 等）。
+     innerHTML 刚写完，趁此刻跑一遍渲染后钩子。无注册钩子时是 no-op。 */
+  aiPostRender(box);
   const retryEl = box.querySelector('[data-ai-retry]');
   if (retryEl) {
     retryEl.addEventListener('click', (e) => { e.preventDefault(); retry(); });
@@ -787,10 +796,12 @@ function handleSSEEvent(event) {
 /* ============================================================
  * 六、刷新恢复
  * ------------------------------------------------------------
- * 这是用户报告的那一条。要求：刷新后若存在会话，**面板自动打开**并显示完整历史；
- * 失败绝不静默。三种情形分开对待：
- *   a) 记着会话 id 且拉得到  ⇒ 自动打开面板 + 完整历史（同一个会话 id）
- *   b) 记着会话 id 但拉不到  ⇒ 打开面板 + 显式报错（**不留「空对话」的假象**）
+ * 刷新后**只恢复会话状态**（messages / conversationId 载入内存），**不自动弹出
+ * 面板** —— 面板只在用户点悬浮球时才显示（2026-10-24 用户要求）。恢复出的历史
+ * 在用户点开面板时立即可见，不会丢；失败绝不静默（toast + state.error，点开面板
+ * 后错误条可见）。三种情形分开对待：
+ *   a) 记着会话 id 且拉得到  ⇒ 载入历史到内存（不弹面板），点悬浮球即见
+ *   b) 记着会话 id 但拉不到  ⇒ toast 报错 + state.error（不弹面板），点开面板见错误条
  *   c) 没记过 / 会话被删光   ⇒ 不打扰用户（不动 UI），后台刷一次列表
  * ============================================================ */
 async function restoreActiveConversation() {
@@ -843,14 +854,16 @@ async function restoreActiveConversation() {
      * 再报一次同样的错。但 openSession 失败时已经把 id 记进 lastRestoreId，
      * [重试] 因此仍然够得到它 —— 两个字段分工不同，别合并。 */
     saveActiveConversation();
-    if (currentView !== 'ai_chat') openPanel();
+    /* 不自动弹面板（2026-10-24 用户要求：只有点图标才显示弹窗）。
+     * 错误仍不静默：toast 立刻提示 + state.error 落地 —— 用户点开悬浮球时
+     * renderMount 会把 .ai-error-notice 画出来，自带 [重试] 入口。 */
     notify();
-    toast('对话历史恢复失败，面板里有详情', 'error');
+    toast('对话历史恢复失败，点 AI 图标查看详情', 'error');
     return false;
   }
 
-  // a) 成功：自动打开面板（全屏页已经在显示聊天，再弹一个弹窗会变成一屏两聊）。
-  if (currentView !== 'ai_chat') openPanel();
+  // a) 成功：历史已载入内存，**不自动弹面板**（2026-10-24 用户要求：
+  //    只有点图标才显示弹窗）。用户点悬浮球时 openPanel → renderMount 立刻画出历史。
   state.error = null;
   emitTitle();
   notify();

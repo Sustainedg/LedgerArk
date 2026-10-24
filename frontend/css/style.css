@@ -3900,6 +3900,12 @@ html.boot-auth #boot{
 .md-body a{color:var(--accent);text-decoration:underline}
 .md-body .md-img{max-width:100%;border-radius:var(--radius-xs)}
 .md-body del{color:var(--muted)}
+.md-body .md-table{width:100%;border-collapse:collapse;margin:4px 0;font-size:12.5px;overflow-x:auto;display:block}
+.md-body .md-table thead{display:table;width:100%;table-layout:fixed}
+.md-body .md-table tbody{display:table;width:100%;table-layout:fixed}
+.md-body .md-table th,.md-body .md-table td{border:1px solid var(--border);padding:4px 8px;text-align:left;word-break:break-word}
+.md-body .md-table th{background:var(--bg-2);font-weight:600}
+.md-body .md-table tbody tr:nth-child(even){background:var(--panel-2)}
 .md-body:empty{display:none}
 .md-preview{border:1px dashed var(--border);border-radius:var(--radius-xs);padding:8px 10px}
 @media (max-width:680px){.lightbox{padding:40px 16px}.lb-nav{width:38px;height:38px;font-size:20px}}
@@ -4554,6 +4560,38 @@ html.boot-auth #boot{
 }
 .ai-msg-user .ai-msg-bubble{background:var(--accent);color:#fff;border-bottom-right-radius:4px}
 .ai-msg-ai .ai-msg-bubble{background:var(--bg-2);color:var(--text);border-bottom-left-radius:4px}
+/* ---- AI 助手消息 Markdown 渲染（core/ai-render.js → .ai-md.md-body）----
+   助手消息走 Markdown，用户消息仍是纯文本 pre-wrap。这里把 pre-wrap 关掉
+   （Markdown 自己用 <br> / 块级元素管换行），并复用 .md-body 的排版规则，
+   只把字号 / 行高拉到与气泡一致（.md-body 默认 13px，气泡是 14px）。 */
+.ai-msg-ai .ai-msg-bubble{white-space:normal}
+.ai-msg-ai .ai-md{font-size:inherit;line-height:1.55}
+.ai-msg-ai .ai-md > *:first-child{margin-top:0}
+.ai-msg-ai .ai-md > *:last-child{margin-bottom:0}
+.ai-msg-ai .ai-md .md-p{margin:2px 0}
+.ai-msg-ai .ai-md :is(.md-h1,.md-h2,.md-h3,.md-h4,.md-h5,.md-h6){font-weight:700;margin:6px 0 2px}
+.ai-msg-ai .ai-md .md-h1{font-size:16px}
+.ai-msg-ai .ai-md .md-h2{font-size:15px}
+.ai-msg-ai .ai-md .md-h3{font-size:14.5px}
+.ai-msg-ai .ai-md :is(.md-h4,.md-h5,.md-h6){font-size:13.5px}
+.ai-msg-ai .ai-md ul,.ai-msg-ai .ai-md ol{margin:2px 0;padding-left:20px}
+.ai-msg-ai .ai-md li{margin:1px 0}
+.ai-msg-ai .ai-md .md-quote{margin:4px 0;padding:2px 10px;border-left:3px solid var(--border-strong);color:var(--muted)}
+.ai-msg-ai .ai-md .md-pre{margin:4px 0;padding:8px 10px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;overflow:auto;font-size:12.5px}
+.ai-msg-ai .ai-md .md-pre code{background:none;padding:0;white-space:pre}
+.ai-msg-ai .ai-md code{padding:1px 5px;background:var(--panel-2);border-radius:4px;font-size:12.5px}
+.ai-msg-ai .ai-md .md-hr{border:0;border-top:1px solid var(--border);margin:8px 0}
+.ai-msg-ai .ai-md a{color:var(--accent);text-decoration:underline}
+.ai-msg-ai .ai-md .md-img{max-width:100%;border-radius:6px}
+.ai-msg-ai .ai-md del{color:var(--muted)}
+.ai-msg-ai .ai-md .md-table{width:100%;border-collapse:collapse;margin:4px 0;font-size:12.5px;overflow-x:auto;display:block}
+.ai-msg-ai .ai-md .md-table thead,.ai-msg-ai .ai-md .md-table tbody{display:table;width:100%;table-layout:fixed}
+.ai-msg-ai .ai-md .md-table th,.ai-msg-ai .ai-md .md-table td{border:1px solid var(--border);padding:4px 8px;text-align:left;word-break:break-word}
+.ai-msg-ai .ai-md .md-table th{background:var(--panel-2);font-weight:600}
+.ai-msg-ai .ai-md .md-table tbody tr:nth-child(even){background:var(--panel-2)}
+/* 组件占位（chart / map 等通过 registerAiBlockRenderer 注册）*/
+.ai-component{margin:6px 0;border-radius:8px;overflow:hidden}
+.ai-component-empty{padding:12px;text-align:center;color:var(--muted);font-size:12.5px;background:var(--panel-2);border:1px dashed var(--border)}
 
 .ai-msg-tool{
   align-items:center;padding:6px 10px;border-radius:8px;

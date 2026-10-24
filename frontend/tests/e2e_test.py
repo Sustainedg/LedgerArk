@@ -3153,12 +3153,13 @@ async def run(args) -> None:
             http_json("DELETE", f"{base}/api/assets/categories/{_acat['id']}", token=token)
 
             # ------------------------------------------------------------------
-            # 8. AI 助手弹窗 · 刷新恢复（2026-10-21）
+            # 8. AI 助手弹窗 · 刷新恢复（2026-10-21 / 2026-10-24 修订）
             #
             # 用户原话是「刷新时正在进行的对话历史就没了」。这条用例钉子：
             #   ① 刷新前**已经收到回复**的那一轮，整页刷新后消息与回复都还在，
             #      而且仍是同一个会话 id；
-            #   ② 刷新后面板**自动打开**并自动画历史（不用用户再点一次悬浮球）；
+            #   ② 刷新后面板**不自动弹出**（2026-10-24 用户要求：只有点图标才显示），
+            #      但会话历史已恢复到内存 —— 点悬浮球即见，不用重发；
             #   ③ 流式**进行中**刷新：这一轮的用户消息必须已经落库（不然用户看到
             #      自己说过的话消失），刷新后能恢复回来。
             #
@@ -3210,10 +3211,16 @@ async def run(args) -> None:
             conv_id = (convs_before[0] if convs_before else {}).get("id", "")
             check("会话在后端落了库（界面之外的真值）", bool(conv_id), str(list_before))
 
-            # ---- 真·整页刷新（不点悬浮球，看它自己恢复不恢复） ----
+            # ---- 真·整页刷新（面板不应自动弹出，只有点图标才显示） ----
             await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.0)   # 让 restoreActiveConversation 的异步往返落地
+            snap_refresh = await ai_snapshot(cdp)
+            check("⭐ 整页刷新后面板**不自动弹出**（只有点图标才显示）",
+                  snap_refresh.get("panelVisible") is False, str(snap_refresh))
+            # 点悬浮球打开面板 —— 历史应已恢复到内存，打开即见
+            await ai_click_fab(cdp)
             restored = await wait_ai_panel(cdp, timeout=30)
-            check("⭐ 整页刷新后面板**自动打开**（不用用户再点一次悬浮球）",
+            check("⭐ 点悬浮球后面板打开并恢复出历史",
                   restored.get("panelVisible") is True, str(restored))
             check("⭐ 刷新后那条用户消息还在",
                   any(MSG_PERSIST in m for m in (restored.get("userMsgs") or [])),
@@ -3250,6 +3257,11 @@ async def run(args) -> None:
                   bool(rendered_mid), str(streamed.get("aiMsgs")))
             await asyncio.sleep(0.35)     # 越过一次节流提交窗口（0.25s）
             await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.0)
+            snap_mid_refresh = await ai_snapshot(cdp)
+            check("⭐ 流式中刷新后面板**不自动弹出**",
+                  snap_mid_refresh.get("panelVisible") is False, str(snap_mid_refresh))
+            await ai_click_fab(cdp)
             mid = await wait_ai_panel(cdp, timeout=30)
             check("⭐ 流式中刷新【硬承诺】：这一轮的用户消息不丢（不该看到自己说过的话消失）",
                   any(MSG_MID in m for m in (mid.get("userMsgs") or [])),
@@ -3548,10 +3560,16 @@ async def run(args) -> None:
             await cdp.eval("localStorage.setItem(%s, %s)"
                            % (json.dumps(lk), json.dumps(GHOST)))
             await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.0)
+            snap_8b_refresh = await ai_snapshot(cdp)
+            check("⭐ 恢复失败后面板**不自动弹出**（只有点图标才显示）",
+                  snap_8b_refresh.get("panelVisible") is False, str(snap_8b_refresh))
+            # 点悬浮球 —— 错误条应可见（state.error 已落地，renderMount 画出 .ai-error-notice）
+            await ai_click_fab(cdp)
             err_state = await wait_ai_error(cdp, timeout=30)
             err_text = err_state.get("errorText") or ""
-            check("⭐ 恢复失败后面板**自动打开**", err_state.get("panelVisible") is True,
-                  str(err_state))
+            check("⭐ 点悬浮球后面板打开，恢复失败的提示可见",
+                  err_state.get("panelVisible") is True, str(err_state))
             check("⭐ 恢复失败的提示**持久可见且非空**（只 flash toast 不算 —— 看完仍是正常对话）",
                   err_state.get("errorVisible") is True and bool(err_text),
                   "errorVisible=%s text=%r" % (err_state.get("errorVisible"), err_text))
@@ -4215,9 +4233,18 @@ AI_FAB_CLICK_JS = """
   const fab = document.querySelector('#ai-fab');
   if (!fab) return 'no-fab';
   const r = fab.getBoundingClientRect();
-  const at = {bubbles: true, clientX: r.left + 5, clientY: r.top + 5};
-  fab.dispatchEvent(new MouseEvent('mousedown', at));
-  document.dispatchEvent(new MouseEvent('mouseup', at));
+  const x = r.left + 5, y = r.top + 5;
+  /* v30 起 FAB 用 Pointer Events（pointerdown/pointerup），MouseEvent 合成事件
+     不触发 pointer 监听 —— 必须派发 PointerEvent 才能点开面板。 */
+  if (typeof PointerEvent === 'function') {
+    const at = {bubbles: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true};
+    fab.dispatchEvent(new PointerEvent('pointerdown', at));
+    fab.dispatchEvent(new PointerEvent('pointerup', at));
+  } else {
+    const at = {bubbles: true, clientX: x, clientY: y};
+    fab.dispatchEvent(new MouseEvent('mousedown', at));
+    document.dispatchEvent(new MouseEvent('mouseup', at));
+  }
   return 'clicked';
 })()
 """

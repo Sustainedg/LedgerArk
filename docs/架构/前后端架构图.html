@@ -168,7 +168,7 @@
     <h1>LedgerArk · 前后端架构图</h1>
     <p>一个支持多币种、复式记账、分期、对账与统计分析的记账系统。本图<strong>同时覆盖前端与后端</strong>，并为第一次接触本项目的同学写了「人话」解释——每一层都说明「它是什么、为什么要有它、你要改东西时该去哪」。</p>
     <div class="chips">
-      <span class="chip">前端 122 个 JS 模块 · 零构建</span>
+      <span class="chip">前端 123 个 JS 模块 · 零构建</span>
       <span class="chip">后端 170 接口路径 · 248 操作</span>
       <span class="chip">FastAPI + SQLAlchemy 2.0</span>
       <span class="chip">SQLite / PostgreSQL 可切换</span>
@@ -292,7 +292,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 122 个模块，入口只剩 383 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 123 个模块，入口只剩 383 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -300,8 +300,8 @@
       <pre class="tree">frontend/
 ├── index.html            页面骨架（只引一个 &lt;script type="module"&gt;）
 ├── css/style.css         样式
-├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，450 项断言）
-└── js/  ← 122 个模块
+├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，453 项断言）
+└── js/  ← 123 个模块
     ├── app.js            入口：启动、顶栏交互（383 行）
     ├── actions.js        动作表：data-act → 处理函数（159 条）。入口只挂委托与合并，实体在下面 12 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 13 · plan 19 · recon 8 · todo 15
@@ -425,7 +425,7 @@
       </table>
       <h3 style="margin-top:20px">怎么验证没改坏</h3>
       <pre class="tree" style="white-space:pre-wrap">python frontend/tests/e2e_test.py</pre>
-      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：<b>17 个菜单项</b>（个人账本口径：16 个固定项 + 报表中心动态 1 项）、8 个设置标签中的 6 个、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">450</span> 项断言。菜单计数与默认顺序断言已对齐当前 17 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> + <code>audit</code> + 凭证明细 / 试算平衡 / 负债管理已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 159 个动作光靠浏览器点不完，全靠这条兜底。</p>
+      <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">用无头 Chrome 真跑一遍：<b>17 个菜单项</b>（个人账本口径：16 个固定项 + 报表中心动态 1 项）、8 个设置标签中的 6 个、深链接刷新、关键交互、侧栏拖动排序，共 <span class="num">453</span> 项断言。菜单计数与默认顺序断言已对齐当前 17 项（<code>todo</code> + <code>clouddrive</code> + <code>wardrobe</code> + <code>assets</code> + <code>audit</code> + 凭证明细 / 试算平衡 / 负债管理已补入声明顺序数组），<code>data-act</code> 静态校验动态扫描全部动作名、前端已统一用 <code>todo-tab-tasks</code>。<strong>「加了功能忘了同步断言」的欠账会让回归测试慢慢失真</strong>——数字对不上时，先分清是代码坏了还是尺子旧了。还包括一条<strong>静态校验</strong>：模板里用到的每个 <code>data-act</code> 都必须在动作表里有对应项——因为 159 个动作光靠浏览器点不完，全靠这条兜底。</p>
     </div>
   </section>
 
@@ -911,7 +911,7 @@
           <tr><td class="k">关掉一个模块</td><td>设置页「模块管理」，或改 <code>config.yaml</code> 的 <code>modules</code> 段。<strong>不用重启、不删数据</strong>；改完 <code>lint-imports</code> 仍应全绿。</td></tr>
         </tbody>
       </table>
-      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 121 个模块的前提。实测口径：后端冒烟 <strong>1305 项 / 失败 0</strong>，前端 e2e <strong>450 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式变：附加模式会少 §16/§17 那批断言，历史对照 1237 / 1221，本轮未复核，口径见 <code>backend/tests/README.md</code>）。</div>
+      <div class="plain tip"><b class="lab">改完之后</b>后端改动跑 <code>backend/tests/smoke_test.py</code>，前端改动跑 <code>python frontend/tests/e2e_test.py</code>。<strong>两边都有自动化冒烟</strong>——这也是当初敢把 2598 行文件拆成 121 个模块的前提。实测口径：后端冒烟 <strong>1305 项 / 失败 0</strong>，前端 e2e <strong>453 项 / 失败 0</strong>（见 <code>frontend/README.md</code>）（冒烟总数随启动方式变：附加模式会少 §16/§17 那批断言，历史对照 1237 / 1221，本轮未复核，口径见 <code>backend/tests/README.md</code>）。</div>
     </div>
   </section>
 
@@ -942,7 +942,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-20 报表中心化后复核：后端 <strong>170 路径 / 248 操作</strong>（<code>MODULES</code> 11 个模块全开 —— 10 个可关停 + 1 个系统级），前端 <strong>122 个 JS 模块</strong> / 入口 383 行 / 动作表 159 条，功能模块 13 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-20 报表中心化后复核：后端 <strong>170 路径 / 248 操作</strong>（<code>MODULES</code> 11 个模块全开 —— 10 个可关停 + 1 个系统级），前端 <strong>123 个 JS 模块</strong> / 入口 383 行 / 动作表 159 条，功能模块 13 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻），数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

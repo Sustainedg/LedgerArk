@@ -96,9 +96,17 @@
  *   「先点重置」。原实现对旧 Token 只留一句提示、控件整个不渲染，用户因此找不到
  *   按钮。`style.css` 加 `.btn.sm.icon` / `.token-ico` 一小段（结构性变更，按纪律加一）；
  *   `profile.js` 是**懒加载**视图，不在 `app.js` 静态 import 图里 ⇒ `index.html` 的 `?v` 不动。
+ *   2026-10-24 v32：**AI 弹窗不再刷新自动弹出** + **AI 回复 Markdown 渲染**。
+ *   ① `restoreActiveConversation` 去掉 `openPanel()`（成功 / 失败两处）—— 只恢复
+ *     会话到内存，面板等用户点悬浮球才开（用户要求）。
+ *   ② 助手消息从 `escapeHtml` 改走 `core/ai-render.js` 的 `renderAiContent`（Markdown
+ *     + 可扩展组件管线：```chart / ```map 等围栏按注册表分发）；`core/markdown.js`
+ *     加 GFM 表格。`style.css` 加 `.ai-md` 作用域 + `.md-table` + `.ai-component`。
+ *   `ai-render.js` 是新文件、在 `app.js` 静态 import 图里（经 ai-assistant.js），
+ *   `index.html` 的 `?v` 23→24。
  * ============================================================ */
 
-const VERSION = 'v31';
+const VERSION = 'v32';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。

@@ -58,7 +58,7 @@ function renderInline(text) {
 /**
  * 把备注文本渲染成 HTML 片段。
  *
- * 支持的块级语法：`#` 标题、``` 代码块、`>` 引用、`-` / `1.` 列表、`---` 分隔线。
+ * 支持的块级语法：`#` 标题、``` 代码块、`>` 引用、`-` / `1.` 列表、`---` 分隔线、GFM 表格。
  * 单换行按「同一段里的换行」处理（拼 `<br>`）—— 备注大多是随手敲的几行，
  * 让每个换行都成独立段落会拉到很稀疏。
  */
@@ -108,6 +108,43 @@ export function renderMarkdown(src) {
       continue;
     }
 
+    // GFM 表格：表头行（含 |）+ 紧跟的分隔行（只含 | - : 和空白，至少一个 -）
+    //   | 列1 | 列2 |     ← 表头
+    //   |----|----|       ← 分隔（: 对齐）
+    //   | a  | b  |       ← 数据行
+    if (line.includes('|') && i + 1 < lines.length) {
+      const sep = lines[i + 1];
+      if (/^\s*\|?[\s:|-]*\|?\s*$/.test(sep) && sep.includes('-') && sep.includes('|')) {
+        closeList();
+        const parseRow = (r) => r.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
+        const header = parseRow(line);
+        const aligns = parseRow(sep).map(c => {
+          if (/^:.*:$/.test(c)) return 'center';
+          if (/:$/.test(c)) return 'right';
+          if (/^:/.test(c)) return 'left';
+          return '';
+        });
+        i += 2;
+        let t = '<table class="md-table"><thead><tr>';
+        header.forEach((c, ci) => {
+          t += '<th' + (aligns[ci] ? ' style="text-align:' + aligns[ci] + '"' : '') + '>' + renderInline(c) + '</th>';
+        });
+        t += '</tr></thead><tbody>';
+        while (i < lines.length && lines[i].includes('|') && !/^\s*$/.test(lines[i])) {
+          const row = parseRow(lines[i]);
+          t += '<tr>';
+          row.forEach((c, ci) => {
+            t += '<td' + (aligns[ci] ? ' style="text-align:' + aligns[ci] + '"' : '') + '>' + renderInline(c) + '</td>';
+          });
+          t += '</tr>';
+          i++;
+        }
+        t += '</tbody></table>';
+        html += t;
+        continue;
+      }
+    }
+
     // > 引用（连续的几行合成一个 blockquote）
     if (/^\s*>\s?/.test(line)) {
       closeList();
@@ -147,6 +184,11 @@ export function renderMarkdown(src) {
     while (i < lines.length && !/^\s*$/.test(lines[i])) {
       const cur = lines[i];
       if (/^\s*(```|#{1,6}\s|>\s?|[-*+]\s|\d+\.\s|(-{3,}|\*{3,}|_{3,})\s*$)/.test(cur)) break;
+      /* 表格起始：当前行含 | 且下一行是分隔行 → 别让段落把表头吃掉 */
+      if (cur.includes('|') && i + 1 < lines.length) {
+        const _sep = lines[i + 1];
+        if (/^\s*\|?[\s:|-]*\|?\s*$/.test(_sep) && _sep.includes('-') && _sep.includes('|')) break;
+      }
       para.push(renderInline(cur));
       i++;
     }
