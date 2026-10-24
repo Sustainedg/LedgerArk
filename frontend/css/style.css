@@ -4581,11 +4581,17 @@ html.boot-auth #boot{
 .ai-send-btn:disabled{opacity:0.5;cursor:not-allowed}
 .ai-send-btn.sending{background:var(--text-2)}
 
-/* 移动端：面板全屏 */
+/* 移动端：面板全屏。
+   ⚠️ 用 inset:0（top/right/bottom/left 全 0）撑满视口，不用 height:100vh ——
+   vh 含移动端地址栏，100vh 比可见区高，面板顶部（含关闭按钮的
+   .ai-panel-header）会被推到地址栏后面，用户看不到也点不到关闭键
+   （2026-10-24 用户报告）。inset:0 让面板四边贴视口，不依赖 vh/dvh，
+   地址栏收放时面板始终撑满可见区。width/height/max-* 全覆盖回 auto/none，
+   否则基础规则的 400×600 会顶住。 */
 @media(max-width:680px){
   .ai-panel{
-    bottom:0;right:0;width:100vw;height:100vh;
-    max-width:100vw;max-height:100vh;border-radius:0;
+    inset:0;width:auto;height:auto;
+    max-width:none;max-height:none;border-radius:0;
   }
 }
 
@@ -4837,6 +4843,13 @@ html.boot-auth #boot{
   .ai-chat-main-head{padding:0 12px;gap:6px;min-height:52px}
   .ai-chat-title{font-size:14px}
   .ai-chat-full .ai-messages{padding:14px 14px 18px}
+
+  /* 输入框 font-size 必须 ≥16px：iOS Safari / 部分 Android 浏览器在聚焦
+     font-size<16px 的输入框时会自动放大整个视口（Apple 文档行为），
+     这正是「点输入框界面就放大、布局被改变」的根因。
+     .ai-input 基础规则是 14px，这里在窄屏提到 16px。
+     与 .auth-field input（见上方同口径注释）同一做法。 */
+  .ai-input{font-size:16px}
 }
 
 @media (prefers-reduced-motion:reduce){

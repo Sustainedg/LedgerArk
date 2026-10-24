@@ -964,9 +964,47 @@ function isPanelOpen() {
   return !!(panelEl && panelEl.style.display !== 'none');
 }
 
+/* 移动端断点，与 CSS 的 @media(max-width:680px) 同口径。
+   用 matchMedia 而非 innerWidth：窗口拖拽跨过断点时 CSS 已切、
+   JS 也要同步切，innerWidth 只在点击那一刻读一次会滞后。 */
+function isMobileViewport() {
+  return !!(window.matchMedia && window.matchMedia('(max-width: 680px)').matches);
+}
+
 function togglePanel() {
+  /* 移动端：点悬浮球直接进全屏聊天页（#/ai_chat），不开弹窗。
+     弹窗在移动端虽已 inset:0 全屏，但它是浮在 #ai-fab-root 里的覆盖层 ——
+     没有路由、没有返回键语义，用户进得去出不来。全屏页有 #ai-chat-back
+     返回键、有路由历史，才是移动端正确的入口（2026-10-24 用户要求）。
+     已在全屏页时再点悬浮球 ⇒ 回到进全屏前的视图（与全屏页里的返回键同逻辑）。 */
+  if (isMobileViewport()) {
+    if (currentView === 'ai_chat') {
+      backFromFullscreen();
+    } else {
+      goToFullscreen();
+    }
+    return;
+  }
   if (isPanelOpen()) closePanel();
   else openPanel();
+}
+
+/** 进全屏聊天页：记住「从哪来」，再导航过去。
+ *  与弹窗头部 #ai-fullscreen 按钮完全同逻辑，抽出来避免两处各写一份漂移。 */
+function goToFullscreen() {
+  try { sessionStorage.setItem(FULLSCREEN_RETURN_KEY, currentView || 'dashboard'); } catch {}
+  navTo('ai_chat');
+}
+
+/** 从全屏聊天页返回：回到进全屏前的视图。
+ *  读不到就回总览 —— 与 views/ai-chat.js 的 returnView() 同口径。 */
+async function backFromFullscreen() {
+  let v = 'dashboard';
+  try {
+    const saved = sessionStorage.getItem(FULLSCREEN_RETURN_KEY);
+    if (saved && saved !== 'ai_chat') v = saved;
+  } catch {}
+  await navTo(v);
 }
 
 function openPanel() {
@@ -1043,11 +1081,8 @@ function createPanel() {
   panelEl.querySelector('#ai-close').addEventListener('click', closePanel);
   panelEl.querySelector('#ai-new-chat').addEventListener('click', () => newSession());
   panelEl.querySelector('#ai-fullscreen').addEventListener('click', () => {
-    /* 记住「从哪个页面放大的」，全屏页收起时才知道回哪儿。
-       必须在 navTo 之前读 currentView —— 之后它已经是 ai_chat 自己了。 */
-    try { sessionStorage.setItem(FULLSCREEN_RETURN_KEY, currentView || 'dashboard'); } catch {}
     closePanel();                 // 进全屏页前收起弹窗，避免一屏两个聊天界面
-    navTo('ai_chat');
+    goToFullscreen();
   });
   panelEl.querySelector('#ai-settings').addEventListener('click', async () => {
     closePanel();
