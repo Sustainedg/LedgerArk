@@ -4299,10 +4299,25 @@ html.boot-auth #boot{
 .api-cat-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .api-cat-toolbar .input{flex:1;min-width:180px}
 .api-cat-methods{display:flex;gap:6px;flex-wrap:wrap}
-/* 定高 + 内部滚动：清单有几百条，不能让它把「请求 / 响应」两段顶出屏幕；
+
+/* —— 分栏布局：左清单 / 右请求+响应 ——
+   原来三段纵向堆叠：清单被压在 max-height:44vh 里，点一行 scrollIntoView
+   又把清单顶出视口 —— 调接口时根本看不到清单。改成左右分栏后清单独占一列、
+   常驻可见；窄屏（≤1100px）退回单列，清单仍可滚动。 */
+.api-test-layout{
+  display:grid;grid-template-columns:minmax(320px,1fr) minmax(360px,1.1fr);
+  gap:14px;align-items:start;
+}
+.api-test-cat{display:flex;flex-direction:column;min-width:0}
+.api-test-side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.api-cat-foot{margin-top:8px;line-height:1.7}
+@media (max-width:1100px){
+  .api-test-layout{grid-template-columns:1fr}
+}
+/* 清单列内部滚动：高度跟着视口走，几百条接口不会把右栏顶出屏幕。
    分组标题用 sticky 吸顶，滚到哪一组都知道自己在哪。 */
 .api-cat-list{
-  max-height:44vh;overflow:auto;padding:4px 8px;
+  flex:1;min-height:200px;max-height:calc(100vh - 220px);overflow:auto;padding:4px 8px;
   border:1px solid var(--border);border-radius:10px;background:var(--bg-2);
 }
 .api-cat-group{border-bottom:1px solid var(--border)}
@@ -4353,6 +4368,53 @@ html.boot-auth #boot{
   background:var(--panel-2);color:var(--text-2);border:1px solid var(--border);
 }
 .api-cat-none{padding:14px 4px;line-height:1.7;color:var(--muted);font-size:12.5px}
+
+/* ============================================================
+ * MCP 配置页 · 移动端优化
+ * ------------------------------------------------------------
+ * 桌面端靠 .row 横排（按钮 + 说明文字同行）、.card-h 不折行、
+ * .api-resp 60vh 定高 —— 这些在 680px 以下都会出问题：
+ *   · 客户端 tab 的 .row + flex-wrap 把 5 个 chip 折成两三行，
+ *     「VS Code / GitHub Copilot」这种长名挤在一行里叠着短名，视觉很乱；
+ *   · 「复制配置」按钮与后面的长说明 span 同在一个 .row 里，
+ *     窄屏下说明文字被压成竖一列字，可读性归零；
+ *   · .api-resp max-height:60vh 在手机上占掉大半屏，一个片段就把
+ *     下面的内容顶出视口；
+ *   · .card-h 的 h3 + 状态 span 不折行，span 溢出卡片右边界。
+ * 解决方式全是 CSS（不改 mcp.js 的 HTML 结构 / id / data-*）：
+ *   · tab 改横向滚动（一行滑过去，不折行）；
+ *   · 按钮 + 说明改纵向堆叠；
+ *   · 片段高度收到 40vh；
+ *   · card-h 允许折行。
+ * ============================================================ */
+@media (max-width:680px){
+  /* card-h 允许折行：h3 与右侧状态/元信息 span 不再抢一行 */
+  #mcp-page .card-h{flex-wrap:wrap}
+
+  /* 客户端 tab：横向滚动而非折行 —— 5 个 chip 折成两三行时
+     「VS Code / GitHub Copilot」会与短名挤在一起，横滚一行更清晰。
+     flex-wrap 用 !important 压过内联 style="flex-wrap:wrap" */
+  #mcp-client-tabs{
+    flex-wrap:nowrap !important;overflow-x:auto;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+  }
+  #mcp-client-tabs::-webkit-scrollbar{display:none}
+  #mcp-client-tabs .chip{flex:0 0 auto;white-space:nowrap}
+
+  /* 按钮 + 说明文字的 .row：纵向堆叠，说明文字独占一行可读。
+     排除 #mcp-client-tabs —— 它是 tab 横滚行，由上面的规则单独管。
+     flex-direction / align-items 用 !important 压过内联 style */
+  #mcp-page .row:not(#mcp-client-tabs){
+    flex-direction:column !important;align-items:flex-start !important;gap:6px
+  }
+
+  /* 配置片段：60vh 在手机上占掉大半屏，收到 40vh */
+  #mcp-page .api-resp{max-height:40vh}
+
+  /* 工具清单表格：描述列在窄屏下被压到几个字宽，
+     给 td 一个 min-width 让它能横滚到可读宽度（.table-wrap 已有 overflow:auto） */
+  #mcp-tools .table td:nth-child(2){min-width:200px}
+}
 
 /* ============================================================
  * AI 助手：悬浮图标 + 聊天面板

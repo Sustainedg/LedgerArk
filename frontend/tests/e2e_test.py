@@ -1003,9 +1003,7 @@ async def run(args) -> None:
                   .map(b => b.dataset.mcpCopy))],
                 sources: [...new Set(Array.from(document.querySelectorAll('a[href^="http"]'))
                   .map(a => a.getAttribute('href')))],
-                text: document.querySelector('#mcp-clients-card').textContent
-                  + document.querySelector('#mcp-more-card').textContent
-                  + document.querySelector('#mcp-sources').textContent,
+                text: document.querySelector('#mcp-clients-card').textContent,
               };
             })())"""))
 
@@ -1013,13 +1011,11 @@ async def run(args) -> None:
             # 它就是「注册表里的客户端一个都没漏渲染」这条断言的期望值，
             # 从页面自己反推出来就等于没验。
             MAIN_KEYS = ['claude-code#0', 'claude-code#1', 'cursor#0', 'vscode-copilot#0',
-                         'codex-cli#0', 'gemini-cli#0', 'gemini-cli#1', 'dsh#0']
-            MORE_KEYS = ['claude-desktop#0', 'mcp-remote#0', 'mcp-remote#1', 'cline#0',
-                         'cline#1', 'zed#0', 'jetbrains#0', 'devin-cli#0']
-            ALL_KEYS = MAIN_KEYS + MORE_KEYS + ['dsh-ledger']
-            check("「接入各客户端」渲染出 6 个可切换客户端，默认只展开第一个",
+                         'codex-cli#0', 'gemini-cli#0', 'gemini-cli#1']
+            ALL_KEYS = MAIN_KEYS + ['dsh#0', 'dsh-ledger']
+            check("「接入各客户端」渲染出 5 个可切换客户端，默认只展开第一个",
                   mc["tabs"] == ["Claude Code", "Cursor", "VS Code / GitHub Copilot",
-                                 "Codex CLI", "Gemini CLI", "DeepSeek Harness"]
+                                 "Codex CLI", "Gemini CLI"]
                   and mc["visible"] == ["claude-code"],
                   f"{mc['tabs']} / 可见 {mc['visible']}")
             _empty = [k for k in ALL_KEYS if not mc["fills"].get(k)]
@@ -1039,35 +1035,19 @@ async def run(args) -> None:
                 "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
                 "https://raw.githubusercontent.com/openai/codex/main/codex-rs/config/src/mcp_types.rs",
                 "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md",
-                "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-                "https://github.com/geelen/mcp-remote",
-                "https://docs.cline.bot/mcp/mcp-overview",
-                "https://zed.dev/docs/ai/mcp",
-                "https://www.jetbrains.com/help/ai-assistant/mcp.html",
-                "https://docs.devin.ai/cli/extensibility/mcp/configuration.md",
             }
             _missing_src = sorted(SOURCE_URLS - set(mc["sources"]))
             check(f"每个客户端的官方来源链接都在页面上（{len(SOURCE_URLS)} 条）",
                   not _missing_src, f"缺：{_missing_src}")
-            # 注册表标「未确认」的三处**必须**保留不确定措辞，且**不许**替它编一个 schema 字段：
-            # JetBrains 的片段里就不能出现 headers（官方没文档化它）。
-            check("未确认的点如实保留措辞（JetBrains headers / Zed 绝对路径 / Codex 取自源码），"
-                  "且没有替 JetBrains 编出 headers 字段",
-                  "未在官方文档中确认" in mc["text"] and "未在官方页面出现" in mc["text"]
-                  and "取自官方仓库源码" in mc["text"] and "未确认" in mc["text"]
-                  and "headers" not in mc["fills"].get("jetbrains#0", ""),
+            # 注册表标「未确认」的点**必须**保留不确定措辞：
+            # Codex 取自源码、Claude Code 多 header 未确认、Cursor OAuth 优先级未说明。
+            check("未确认的点如实保留措辞（Codex 取自源码 / Claude Code 未确认 / Cursor 未说明）",
+                  "取自官方仓库源码" in mc["text"] and "未确认" in mc["text"]
+                  and "未说明" in mc["text"],
                   mc["text"][:160])
-            # 这串字面量容易被 JS 模板字符串吃掉（`${AUTH_HEADER}` 会被当成插值）——
-            # 官方给的无空格写法一旦被吃掉，用户复制到的桥接配置就是静默错的。
-            check("桥接片段里的 ${AUTH_HEADER} 无空格写法原样保留（没有被模板字符串吃掉）",
-                  "Authorization:${AUTH_HEADER}" in mc["fills"].get("claude-desktop#0", ""),
-                  mc["fills"].get("claude-desktop#0", "")[:200])
             check("兼容性口径含 4 个旧协议版本 + 现代版 2026-07-28",
                   all(v in mc["text"] for v in ("2025-11-25", "2025-06-18", "2025-03-26",
                                                 "2024-11-05", "2026-07-28")),
-                  mc["text"][:160])
-            check("底部标注了 schema 取值日期与「以官方文档为准」",
-                  "2026-10-21" in mc["text"] and "以各客户端官方文档为准" in mc["text"],
                   mc["text"][:160])
 
             # 切到第二个客户端：只有它的面板可见（片段本身早已全渲染好，切换只动 hidden）

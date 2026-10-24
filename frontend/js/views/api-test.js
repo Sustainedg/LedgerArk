@@ -230,96 +230,104 @@ async function loadCatalog(force) {
  * ============================================================ */
 export async function renderApiTest(view) {
   view.innerHTML = `
-    <div class="card" id="api-cat-card">
-      <div class="card-h">
-        <h3>接口列表</h3>
-        <span class="muted small" id="api-cat-meta">读取中…</span>
-      </div>
-
-      <div class="api-cat-toolbar">
-        <input class="input" id="api-cat-q" type="text"
-               placeholder="搜索路径 / 摘要 / 分组（空格分隔 = 每个词都要命中）" autocomplete="off">
-        <div class="api-cat-methods" id="api-cat-methods">
-          ${['全部', ...METHOD_OPTIONS].map((m, i) =>
-            `<button type="button" class="chip${i === 0 ? ' on' : ''}" data-cat-method="${i === 0 ? '' : m}">${m}</button>`
-          ).join('')}
+    <div class="api-test-layout">
+      <!-- 左：接口列表（常驻可见，内部滚动） ——
+           原来三段纵向堆叠，清单被压在 44vh 里、点一行就滚走看不见；
+           改成左右分栏后清单独占一列，调接口时一眼能扫到全部接口。 -->
+      <div class="card api-test-cat" id="api-cat-card">
+        <div class="card-h">
+          <h3>接口列表</h3>
+          <span class="muted small" id="api-cat-meta">读取中…</span>
         </div>
-        <button type="button" class="btn sm" id="api-cat-collapse">全部收起</button>
-        <button type="button" class="btn sm" id="api-cat-reload" title="重新读取 /openapi.json">刷新</button>
-      </div>
 
-      <div class="api-cat-list" id="api-cat-list">
-        <div class="api-cat-none">正在读取后端 /openapi.json…</div>
-      </div>
+        <div class="api-cat-toolbar">
+          <input class="input" id="api-cat-q" type="text"
+                 placeholder="搜索路径 / 摘要 / 分组（空格分隔 = 每个词都要命中）" autocomplete="off">
+          <div class="api-cat-methods" id="api-cat-methods">
+            ${['全部', ...METHOD_OPTIONS].map((m, i) =>
+              `<button type="button" class="chip${i === 0 ? ' on' : ''}" data-cat-method="${i === 0 ? '' : m}">${m}</button>`
+            ).join('')}
+          </div>
+          <button type="button" class="btn sm" id="api-cat-collapse">全部收起</button>
+          <button type="button" class="btn sm" id="api-cat-reload" title="重新读取 /openapi.json">刷新</button>
+        </div>
 
-      <div class="muted small" style="margin-top:8px;line-height:1.7">
-        清单来自后端 <b>/openapi.json</b>（FastAPI 按真实路由生成，随代码自动更新）；
-        点一行即把方法 + 路径填进下面的请求框，<b>不会自动发送</b>。
-      </div>
-    </div>
+        <div class="api-cat-list" id="api-cat-list">
+          <div class="api-cat-none">正在读取后端 /openapi.json…</div>
+        </div>
 
-    <div class="card" id="api-req-card" style="margin-top:14px">
-      <div class="card-h">
-        <h3>API 测试</h3>
-        <span class="muted small">构造请求 → 发送 → 查看响应</span>
-      </div>
-
-      <div class="field">
-        <label>快捷接口</label>
-        <div class="row" style="gap:6px;flex-wrap:wrap">
-          ${shortcutsHTML()}
+        <div class="muted small api-cat-foot">
+          清单来自后端 <b>/openapi.json</b>（FastAPI 按真实路由生成，随代码自动更新）；
+          点一行即把方法 + 路径填进右侧请求框，<b>不会自动发送</b>。
         </div>
       </div>
 
-      <div class="sep"></div>
+      <!-- 右：请求 + 响应 -->
+      <div class="api-test-side">
+        <div class="card" id="api-req-card">
+          <div class="card-h">
+            <h3>请求</h3>
+            <span class="muted small">构造 → 发送 → 查看响应</span>
+          </div>
 
-      <div class="field">
-        <label>请求</label>
-        <div class="row" style="gap:8px;align-items:flex-start">
-          <select class="input" id="api-method" style="width:120px;flex:none">
-            <option value="GET">GET</option>
-            <option value="POST">POST</option>
-            <option value="PUT">PUT</option>
-            <option value="PATCH">PATCH</option>
-            <option value="DELETE">DELETE</option>
-          </select>
-          <input class="input" id="api-path" type="text" placeholder="/api/auth/me" value="/api/auth/me" autocomplete="off" style="flex:1">
-          <button class="btn primary" id="api-send" style="white-space:nowrap">发送</button>
+          <div class="field">
+            <label>快捷接口</label>
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              ${shortcutsHTML()}
+            </div>
+          </div>
+
+          <div class="sep"></div>
+
+          <div class="field">
+            <label>请求</label>
+            <div class="row" style="gap:8px;align-items:flex-start">
+              <select class="input" id="api-method" style="width:120px;flex:none">
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+              <input class="input" id="api-path" type="text" placeholder="/api/auth/me" value="/api/auth/me" autocomplete="off" style="flex:1">
+              <button class="btn primary" id="api-send" style="white-space:nowrap">发送</button>
+            </div>
+          </div>
+
+          <div class="grid grid-2" style="margin-top:10px">
+            <div class="field">
+              <label>认证方式</label>
+              <select class="input" id="api-auth-mode">
+                <option value="jwt">登录态 JWT（当前用户）</option>
+                <option value="token">API Token（粘贴 lat_ 开头的 token）</option>
+                <option value="none">无认证</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>X-Ledger-Id（可选，指定目标账本）</label>
+              <input class="input" id="api-ledger-id" type="text" placeholder="留空 = 用当前默认账本" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="field" id="api-token-field" style="display:none">
+            <label>API Token</label>
+            <input class="input" id="api-token-input" type="text" placeholder="lat_xxxxxxxx..." autocomplete="off" style="font-family:monospace">
+          </div>
+
+          <div class="field" id="api-body-field" style="display:none">
+            <label>请求体（JSON）</label>
+            <textarea class="input" id="api-body" rows="6" placeholder='{"key": "value"}' style="font-family:monospace;font-size:13px"></textarea>
+          </div>
+        </div>
+
+        <div class="card api-test-resp-card">
+          <div class="card-h">
+            <h3>响应</h3>
+            <span id="api-status-badge" class="muted small">尚未发送</span>
+          </div>
+          <div id="api-response" class="empty">点击「发送」查看响应</div>
         </div>
       </div>
-
-      <div class="grid grid-2" style="margin-top:10px">
-        <div class="field">
-          <label>认证方式</label>
-          <select class="input" id="api-auth-mode">
-            <option value="jwt">登录态 JWT（当前用户）</option>
-            <option value="token">API Token（粘贴 lat_ 开头的 token）</option>
-            <option value="none">无认证</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>X-Ledger-Id（可选，指定目标账本）</label>
-          <input class="input" id="api-ledger-id" type="text" placeholder="留空 = 用当前默认账本" autocomplete="off">
-        </div>
-      </div>
-
-      <div class="field" id="api-token-field" style="display:none">
-        <label>API Token</label>
-        <input class="input" id="api-token-input" type="text" placeholder="lat_xxxxxxxx..." autocomplete="off" style="font-family:monospace">
-      </div>
-
-      <div class="field" id="api-body-field" style="display:none">
-        <label>请求体（JSON）</label>
-        <textarea class="input" id="api-body" rows="6" placeholder='{"key": "value"}' style="font-family:monospace;font-size:13px"></textarea>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:14px">
-      <div class="card-h">
-        <h3>响应</h3>
-        <span id="api-status-badge" class="muted small">尚未发送</span>
-      </div>
-      <div id="api-response" class="empty">点击「发送」查看响应</div>
     </div>
   `;
 
@@ -536,7 +544,8 @@ export async function renderApiTest(view) {
     if (queryParams.length) hints.push(`查询参数 ${queryParams.map(p => p.name + (p.required ? '（必填）' : '')).join('、')}`);
     toast(hints.length ? `已填入 ${op.method} ${op.path} —— ${hints.join('；')}` : `已填入 ${op.method} ${op.path}`);
 
-    reqCard.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    /* 分栏布局下请求框就在右侧，不再 scrollIntoView ——
+       滚动反而会把左侧清单顶出视口，正好与「方便查看清单」的目的相反。 */
     pathInput.focus();
   });
 

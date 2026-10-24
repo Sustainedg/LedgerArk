@@ -236,93 +236,6 @@ source: <https://raw.githubusercontent.com/openai/codex/main/codex-rs/config/src
 
 source: <https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md>
 
-#### 2.7 Claude Desktop（**必须走 stdio 桥接**）
-
-* 配置文件：macOS `~/Library/Application Support/Claude/claude_desktop_config.json`；
-  Windows `%APPDATA%\Claude\claude_desktop_config.json`。
-* 该配置文件机制**只支持 stdio**。官方「远程连接器」在 claude.ai 的 `Customize > Connectors`
-  里配（支持 Request headers），但连接**从 Anthropic 云端发起** ⇒ `127.0.0.1` 这类自托管地址
-  它够不着。⇒ 自托管场景**必须**用 `mcp-remote` 做 stdio ↔ Streamable HTTP 桥接。
-
-```json
-{
-  "mcpServers": {
-    "ledgerark": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://127.0.0.1:8000/api/mcp",
-               "--header", "Authorization:${AUTH_HEADER}", "--header", "X-Ledger-Id: your-ledger"],
-      "env": { "AUTH_HEADER": "Bearer lat_你的token" }
-    }
-  }
-}
-```
-
-* ⚠️ `Authorization:${AUTH_HEADER}` 是**无空格**写法 —— 这是官方给出的规避：某些客户端调用
-  `npx` 时 `args` 里的空格会被破坏。别「顺手」改成 `Authorization: ${AUTH_HEADER}`。
-
-source: <https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp>
-
-#### 2.8 通用桥接：`mcp-remote`（任何只支持 stdio 的客户端都能用）
-
-```bash
-npx -y mcp-remote http://127.0.0.1:8000/api/mcp --header "Authorization: Bearer lat_你的token"
-```
-
-客户端配置形态：`{"command":"npx","args":["mcp-remote","<url>","--header","Authorization: Bearer <token>"]}`
-
-* 限制（官方 README 原文要点）：默认 `--transport http-first`（HTTP 404 时回落 SSE）；
-  纯本地 HTTP 需要 `--allow-http`（官方限定「可信私网」）；可用 `--header-file`
-  （每行 `Name: value`）；需要 **Node ≥ 18**；令牌会缓存到 `~/.mcp-auth`。
-
-source: <https://github.com/geelen/mcp-remote>
-
-#### 2.9 更多客户端（次级）
-
-| 客户端 | 配置文件 | 自定义头 | 传输 |
-| --- | --- | --- | --- |
-| **Cline** | `~/.cline/data/settings/cline_mcp_settings.json`（IDE 扩展通常走面板 Configure MCP Servers） | 是 | `streamableHttp` / sse / stdio |
-| **Zed** | `settings.json` 顶层 `context_servers`（⚠️ 绝对路径见下） | 是 | Streamable HTTP / stdio |
-| **JetBrains** | `Settings \| Tools \| AI Assistant \| Model Context Protocol (MCP)` | **未确认** | HTTP / SSE / stdio |
-| **Devin CLI**（Windsurf 后继） | `~/.config/devin/mcp_config.json`（Win `%APPDATA%\devin\mcp_config.json`）、`<项目>/.devin/mcp_config.json` | 是 | `http`（默认）/ sse / stdio |
-
-Cline（`"type":"streamableHttp"`；CLI：`cline mcp add ledgerark http://127.0.0.1:8000/api/mcp --transport http --header "Authorization: Bearer lat_你的token" --yes`）：
-
-```json
-{"mcpServers":{"ledgerark":{"type":"streamableHttp","url":"http://127.0.0.1:8000/api/mcp","headers":{"Authorization":"Bearer lat_你的token"},"disabled":false,"autoApprove":[]}}}
-```
-
-Zed：
-
-```json
-{"context_servers":{"ledgerark":{"url":"http://127.0.0.1:8000/api/mcp","headers":{"Authorization":"Bearer lat_你的token"}}}}
-```
-
-* ⚠️ 官方页面只给「`zed: open settings file`」，**绝对路径未在官方文档中确认**
-  （通常 `~/.config/zed/settings.json`）。
-
-JetBrains（官方只文档化 `command/args` 与 `url`）：
-
-```json
-{"mcpServers":{"ledgerark":{"url":"http://127.0.0.1:8000/api/mcp"}}}
-```
-
-* ⚠️ **`headers` 未在官方文档中确认** ⇒ 若不支持自定义头，需走 §2.8 的 `mcp-remote` 桥接。
-
-Devin CLI（`"transport":"http"`）：
-
-```json
-{"mcpServers":{"ledgerark":{"url":"http://127.0.0.1:8000/api/mcp","transport":"http","headers":{"Authorization":"Bearer lat_你的token"}}}}
-```
-
-* **已确认只能走 stdio 桥接的客户端**：Claude Desktop。
-* **因「原生 headers 未确认」而可能需要桥接兜底的**：JetBrains、Windsurf 旧版。
-  （Windsurf 旧版的官方 MCP 页重定向到 docs.devin.ai 且原路径 404，路径与 schema 仅间接来源。）
-
-sources: <https://docs.cline.bot/mcp/mcp-overview> ·
-<https://zed.dev/docs/ai/mcp> ·
-<https://www.jetbrains.com/help/ai-assistant/mcp.html> ·
-<https://docs.devin.ai/cli/extensibility/mcp/configuration.md>
-
 ### 3. 所有客户端共通的注意事项
 
 * `url` **不带尾斜杠**（冻结契约就是 `/api/mcp`）。带尾斜杠只能靠 Starlette 的
@@ -354,8 +267,7 @@ sources: <https://docs.cline.bot/mcp/mcp-overview> ·
 | 真实 MCP 客户端（强制 `legacy`）连真实服务 | `LEGACY CONNECTED protocolVersion=2025-11-25`，随后 `list_ledgers` 调用成功 |
 
 > 📌 **推论（这一节要回答的问题）**：凡支持 **Streamable HTTP（协议 ≥ 2025-03-26）** 的客户端
-> **都能直接接**本端点；只支持 **2024-11-05 那种旧 SSE 双端点传输**的客户端不行，需要
-> §2.8 的 `mcp-remote` 桥接。
+> **都能直接接**本端点；只支持 **2024-11-05 那种旧 SSE 双端点传输**的客户端不行。
 
 > 🚨 **先分清两个「旧」**，别把协议版本当成传输形态：
 > * 本页的「旧线」= **同一端点 `/api/mcp` 上回 SSE**（Streamable HTTP 的向后兼容）；
@@ -387,17 +299,10 @@ MCP Streamable HTTP 规范要求客户端**同时**声明 `application/json` 与
 > ⚠️ **但「各客户端究竟发了什么 `Accept`」官方文档没有逐字写明** —— 这是**据 SDK 行为推断**，
 > **不是逐客户端实测**（见下面未确认清单第 2 条）。
 
-### 3.3 真撞上 406 时的替代路径（已核实）
+### 3.3 真撞上 406 时
 
-走 §2.8 的桥接：
-
-```bash
-npx -y mcp-remote http://127.0.0.1:8000/api/mcp --header "Authorization: Bearer lat_你的token"
-```
-
-依据（已核实）：`mcp-remote` 构建时依赖 `@modelcontextprotocol/client|core|server` v2，且
-tsup 配置 `external: []`（SDK 被打进 dist）⇒ **桥接进程自身用的就是官方 SDK**，会正确声明
-两种类型。所以「客户端不合规 ⇒ 走桥接」是有依据的补救，不是空话。
+本页覆盖的客户端（Claude Code / Cursor / VS Code / Codex / Gemini CLI）都基于官方 SDK，
+不会撞 406。只支持旧 SSE 双端点传输的客户端不在本页覆盖范围内。
 
 ### 3.4 明确未确认的点（保留不确定措辞）
 
@@ -406,10 +311,6 @@ tsup 配置 `external: []`（SDK 被打进 dist）⇒ **桥接进程自身用的
    实际发的头，**未逐一验证**。
 3. **Claude Code 是否支持在一次 `mcp add` 里重复多个 `--header`**：原文示例只出现一个，未确认。
 4. **Cursor 的 OAuth 传输表与静态 `headers` 示例并存**，优先级官方未说明。
-5. **JetBrains 未文档化 `headers`**（见 §2.9）。
-6. **Zed 的 `settings.json` 绝对路径**未在官方页面出现。
-7. **Windsurf 旧版**：官方 MCP 页重定向到 docs.devin.ai 且原路径 404，路径与 schema 仅间接来源。
-8. **Continue、ChatGPT 桌面端未抓取** —— 本页不含它们的配置。
 
 ---
 

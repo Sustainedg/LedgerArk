@@ -1,15 +1,12 @@
 /* ============================================================
  * 视图：MCP 配置 —— 把 LedgerArk 挂进各种 MCP 客户端的说明页。
  * ------------------------------------------------------------
- * 页面分六段：
+ * 页面分四段：
  *   ① 接入配置 —— 本页宿主（DeepSeek Harness）**可整段复制**的 YAML + 当前 token 状态；
- *   ② 接入各客户端 —— Claude Code / Cursor / VS Code / Codex CLI / Gemini CLI / DSH
+ *   ② 接入各客户端 —— Claude Code / Cursor / VS Code / Codex CLI / Gemini CLI
  *      的可切换列表，每个给配置位置、片段、复制按钮、来源、注意事项；
- *   ③ 更多客户端 —— Claude Desktop（必须 stdio 桥接）/ Cline / Zed / Devin CLI /
- *      JetBrains / 通用 `npx mcp-remote` 桥接；
- *   ④ 可用工具 —— 运行时对本服务自己的 `/api/mcp` 发 `tools/list` 取回的清单（表格）；
- *   ⑤ 多账本   —— `X-Ledger-Id` 怎么指定账本、缺省落到哪个账本；
- *   ⑥ 来源与未确认 —— schema 取值日期、官方来源链接、明确未确认的点。
+ *   ③ 可用工具 —— 运行时对本服务自己的 `/api/mcp` 发 `tools/list` 取回的清单（表格）；
+ *   ④ 多账本   —— `X-Ledger-Id` 怎么指定账本、缺省落到哪个账本。
  *
  * 与「API 测试」是同一类**工具页**：不进设置面板，常驻左侧菜单底部
  * （位置由 catalog.js 的 VIEWS 声明决定）。无 module 字段 ⇒ 不随任何模块关停；
@@ -93,7 +90,7 @@ function buildYaml(token, extraLines = []) {
  * 每条：
  *   id      稳定标识（也用作 DOM 上的 data-* 值，别随显示名改）
  *   lbl     显示名
- *   group   'main' = 可切换列表里的主客户端；'more' = 更多客户端（竖排卡片）
+ *   group   'main' = 可切换列表里的主客户端
  *   where   配置文件路径 / 界面位置（按官方原文写；不确定的**照实说不确定**）
  *   snippets[{ label, text({url,token}) }]  可整段复制的片段
  *   note    注意事项（允许内嵌 <code> / <a>；我自己写的静态文本，不拼接用户输入）
@@ -246,156 +243,6 @@ bearer_token_env_var = "LEDGERARK_TOKEN"   # 该环境变量的值 = ${token}`,
       url: 'https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md',
     },
   },
-  {
-    /* 这段 YAML 在页面上出现**两次**：第一张卡片（本页宿主的主入口）与这里的 tab
-       （与其它客户端并列展示）。Lead 已裁定保留这处重复 —— 两处都由 `buildYaml()`
-       生成，只差一个 `extraLines`，不存在两份会各自漂移的文本，这与「文档计数」
-       那类抄写点不是一回事。 */
-    id: 'dsh',
-    lbl: 'DeepSeek Harness',
-    group: 'main',
-    where: '$DSH_HOME/profiles/&lt;profile&gt;/cordis.patch.yml'
-      + '（本机 web profile 即 ~/.dsh/profiles/web/cordis.patch.yml）；'
-      + '该文件顶层是一个 YAML <b>数组</b>，每项形如 <code>{id, name, config}</code>'
-      + ' —— 下面这段就是数组里的一项（原样追加或替换同名 id 那条即可）',
-    snippets: [
-      { label: '配置（YAML）', text: ({ token }) => buildYaml(token) },
-    ],
-    note: '本页宿主客户端。`serverName: ledgerark` 决定工具在对话里的前缀，'
-      + '`transport: streamable-http` 是它的 Streamable HTTP 传输名。'
-      + '要固定账本，就在 `headers:` 下加一行 <code>X-Ledger-Id</code>（见下面「多账本」）。',
-    source: null,
-  },
-
-  /* ---------- 更多客户端（竖排） ---------- */
-  {
-    id: 'claude-desktop',
-    lbl: 'Claude Desktop',
-    badge: '必须 stdio 桥接',
-    group: 'more',
-    where: 'macOS ~/Library/Application Support/Claude/claude_desktop_config.json；'
-      + 'Windows %APPDATA%\\Claude\\claude_desktop_config.json',
-    snippets: [
-      {
-        label: '配置文件（JSON —— 经 mcp-remote 桥接）',
-        text: ({ url, token }) => `{
-  "mcpServers": {
-    "ledgerark": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "${url}",
-               "--header", "Authorization:\${AUTH_HEADER}", "--header", "X-Ledger-Id: your-ledger"],
-      "env": { "AUTH_HEADER": "Bearer ${token}" }
-    }
-  }
-}`,
-      },
-    ],
-    note: '该配置文件机制<b>只支持 stdio</b>。官方「远程连接器」在 claude.ai 的 '
-      + '<code>Customize &gt; Connectors</code> 里配（支持 Request headers），'
-      + '但连接<b>从 Anthropic 云端发起</b> ⇒ <code>127.0.0.1</code> 这类自托管地址它够不着。'
-      + '⇒ 自托管场景必须用 mcp-remote 做 stdio ↔ Streamable HTTP 桥接。'
-      + '<br>注意 <code>Authorization:${AUTH_HEADER}</code> 的<b>无空格</b>写法：'
-      + '官方给出的规避 —— 某些客户端调用 npx 时 args 里的空格会被破坏。',
-    source: {
-      label: 'support.claude.com（custom connectors / remote MCP）',
-      url: 'https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp',
-    },
-  },
-  {
-    id: 'mcp-remote',
-    lbl: 'mcp-remote（通用 stdio 桥接）',
-    badge: '任何只支持 stdio 的客户端',
-    group: 'more',
-    where: '不用改客户端的配置文件格式，把这段命令 / 这一段 mcpServers 填进去即可',
-    snippets: [
-      {
-        label: '命令行',
-        text: ({ url, token }) => `npx -y mcp-remote ${url} --header "Authorization: Bearer ${token}"`,
-      },
-      {
-        label: '客户端配置形态（JSON 片段）',
-        text: ({ url, token }) => `{"command":"npx","args":["mcp-remote","${url}","--header","Authorization: Bearer ${token}"]}`,
-      },
-    ],
-    note: '限制（官方 README 原文要点）：默认 <code>--transport http-first</code>'
-      + '（HTTP 404 时回落 SSE）；纯本地 HTTP 需要 <code>--allow-http</code>'
-      + '（官方限定「可信私网」）；可用 <code>--header-file</code>'
-      + '（每行 <code>Name: value</code>）；需要 <b>Node ≥ 18</b>；'
-      + '令牌会缓存到 <code>~/.mcp-auth</code>。',
-    source: { label: 'github.com/geelen/mcp-remote', url: 'https://github.com/geelen/mcp-remote' },
-  },
-  {
-    id: 'cline',
-    lbl: 'Cline',
-    group: 'more',
-    where: '~/.cline/data/settings/cline_mcp_settings.json'
-      + '（IDE 扩展通常走面板 Configure MCP Servers）',
-    snippets: [
-      {
-        label: '配置文件（JSON）',
-        text: ({ url, token }) => `{"mcpServers":{"ledgerark":{"type":"streamableHttp","url":"${url}","headers":{"Authorization":"Bearer ${token}"},"disabled":false,"autoApprove":[]}}}`,
-      },
-      {
-        label: '命令行',
-        text: ({ url, token }) => `cline mcp add ledgerark ${url} --transport http --header "Authorization: Bearer ${token}" --yes`,
-      },
-    ],
-    note: '支持 headers，类型写 <code>"type":"streamableHttp"</code>。',
-    source: { label: 'docs.cline.bot/mcp/mcp-overview', url: 'https://docs.cline.bot/mcp/mcp-overview' },
-  },
-  {
-    id: 'zed',
-    lbl: 'Zed',
-    group: 'more',
-    where: 'settings.json 顶层 context_servers',
-    snippets: [
-      {
-        label: '配置文件（JSON）',
-        text: ({ url, token }) => `{"context_servers":{"ledgerark":{"url":"${url}","headers":{"Authorization":"Bearer ${token}"}}}}`,
-      },
-    ],
-    note: '支持 headers。'
-      + '<br>⚠️ 官方页面只给「<code>zed: open settings file</code>」，'
-      + '<b>绝对路径未在官方文档中确认</b>（通常 <code>~/.config/zed/settings.json</code>）。',
-    source: { label: 'zed.dev/docs/ai/mcp', url: 'https://zed.dev/docs/ai/mcp' },
-  },
-  {
-    id: 'jetbrains',
-    lbl: 'JetBrains IDE',
-    badge: 'headers 未确认，可能要桥接',
-    group: 'more',
-    where: 'Settings | Tools | AI Assistant | Model Context Protocol (MCP)',
-    snippets: [
-      {
-        label: '配置文件（JSON —— 官方只文档化了 url）',
-        text: ({ url }) => `{"mcpServers":{"ledgerark":{"url":"${url}"}}}`,
-      },
-    ],
-    note: '官方只文档化了 `command/args` 与 `url`。'
-      + '<br>⚠️ <b>`headers` 未在官方文档中确认</b> ⇒ 若不支持自定义头，'
-      + '需改用上面的 <code>mcp-remote</code> 桥接（把 token 交给桥接进程）。',
-    source: { label: 'jetbrains.com/help/ai-assistant/mcp.html', url: 'https://www.jetbrains.com/help/ai-assistant/mcp.html' },
-  },
-  {
-    id: 'devin-cli',
-    lbl: 'Devin CLI（Windsurf 后继）',
-    group: 'more',
-    where: '~/.config/devin/mcp_config.json（Windows %APPDATA%\\devin\\mcp_config.json）、'
-      + '&lt;项目&gt;/.devin/mcp_config.json',
-    snippets: [
-      {
-        label: '配置文件（JSON）',
-        text: ({ url, token }) => `{"mcpServers":{"ledgerark":{"url":"${url}","transport":"http","headers":{"Authorization":"Bearer ${token}"}}}}`,
-      },
-    ],
-    note: '支持 headers，传输写 <code>"transport":"http"</code>。'
-      + '<br>⚠️ <b>Windsurf 旧版</b>：官方 MCP 页已重定向到 docs.devin.ai 且原路径 404，'
-      + '路径与 schema 仅有间接来源 —— 上述路径是 Devin CLI 的。',
-    source: {
-      label: 'docs.devin.ai/cli/extensibility/mcp/configuration.md',
-      url: 'https://docs.devin.ai/cli/extensibility/mcp/configuration.md',
-    },
-  },
 ];
 
 /** 「多账本」卡里那段加行 YAML：不在 `CLIENTS` 里（它不是客户端片段），
@@ -411,23 +258,14 @@ const COMPAT_HTML = `
   <code>2024-11-05</code> 四个协议版本<b>都原样回显</b>且可用，
   现代线 <code>2026-07-28</code> 也已支持（<code>tools/list</code> 出 23 个工具）。
   ⇒ <b>凡是支持 Streamable HTTP（协议 ≥ 2025-03-26）的客户端都能直接接</b>；
-  只支持 2024-11-05 那种<b>旧 SSE 双端点传输</b>的客户端不行，需要
-  <code>mcp-remote</code> 桥接。
+  只支持 2024-11-05 那种<b>旧 SSE 双端点传输</b>的客户端不在本页覆盖范围内。
   <br>反代注意：应用侧已对 MCP 响应发 <code>X-Accel-Buffering: no</code>
   （nginx 认它、对该响应关缓冲），自建反代时别把它覆盖掉。
 `;
 
-/** 明确**未确认**的点。页面必须保留这种措辞 —— 把「可能」写成「就是」比不写更坏：
- *  用户会照着一段来路不明的 schema 去改客户端配置，然后以为是自己装错了。 */
-const UNCERTAIN = [
-  'Codex 字段取自官方仓库源码而非文档页（developers.openai.com 本次抓取全部 403）。',
-  'Claude Code 是否支持在一次 mcp add 里重复多个 --header，官方示例只出现一个。',
-  'Cursor 传输表标 OAuth 与 headers 示例并存，优先级官方未说明。',
-  'JetBrains 未文档化 headers。',
-  'Zed settings.json 的绝对路径未在官方页面出现。',
-  'Windsurf 旧版：官方 MCP 页重定向到 docs.devin.ai 且原路径 404，路径与 schema 仅间接来源。',
-  'Continue、ChatGPT 桌面端未抓取。',
-];
+/** 明确**未确认**的点已并入各客户端的 `note` 字段（保留不确定措辞，不写成肯定句）。
+ *  把「可能」写成「就是」比不写更坏：用户会照着一段来路不明的 schema 去改客户端配置，
+ *  然后以为是自己装错了。 */
 
 /* ============================================================
  * 片段填充与渲染
@@ -467,7 +305,6 @@ function clientBodyHTML(c) {
 }
 
 const mainClients = () => CLIENTS.filter(c => c.group === 'main');
-const moreClients = () => CLIENTS.filter(c => c.group === 'more');
 
 function clientsCardHTML() {
   const main = mainClients();
@@ -487,56 +324,6 @@ function clientsCardHTML() {
       <div id="mcp-client-panels" style="margin-top:12px">
         ${main.map((c, i) => `<div data-mcp-panel="${escapeHtml(c.id)}"${i === 0 ? '' : ' hidden'}>
            ${clientBodyHTML(c)}</div>`).join('')}
-      </div>
-    </div>`;
-}
-
-function moreCardHTML() {
-  return `
-    <div class="card" id="mcp-more-card" style="margin-top:14px">
-      <div class="card-h">
-        <h3>更多客户端</h3>
-        <span class="muted small">桥接 / 次级客户端</span>
-      </div>
-      <div class="muted small" style="line-height:1.9">
-        这些客户端要么官方文档没确认自定义请求头、要么配置文件机制只支持 stdio ——
-        各自片段下面的注意事项写清了它属于哪一种。
-      </div>
-      ${moreClients().map((c, i) => `
-        <div style="${i ? 'margin-top:14px;padding-top:12px;border-top:1px solid var(--border)' : 'margin-top:10px'}">
-          <div class="row" style="gap:8px;align-items:center">
-            <b>${escapeHtml(c.lbl)}</b>
-            ${c.badge ? `<span class="badge">${escapeHtml(c.badge)}</span>` : ''}
-          </div>
-          ${clientBodyHTML(c)}
-        </div>`).join('')}
-    </div>`;
-}
-
-function sourcesCardHTML() {
-  const seen = new Set();
-  const links = CLIENTS.filter(c => c.source).filter(c => {
-    if (seen.has(c.source.url)) return false;
-    seen.add(c.source.url);
-    return true;
-  }).map(c => `<a href="${escapeHtml(c.source.url)}" target="_blank" rel="noopener">${escapeHtml(c.source.label)}</a>`);
-  return `
-    <div class="card" id="mcp-sources" style="margin-top:14px">
-      <div class="card-h">
-        <h3>来源与未确认</h3>
-        <span class="muted small">schema 取值日期 2026-10-21（UTC）</span>
-      </div>
-      <div class="muted small" style="line-height:1.9">
-        上面的片段取自各客户端<b>官方文档</b>（DeepSeek Harness 一段取自本项目自己的配置契约），
-        取值日期 <b>2026-10-21</b>。客户端配置 schema 会变 ——
-        <b>以各客户端官方文档为准</b>：本页片段若与文档不符，是这一页过期了，不是文档过期了。
-      </div>
-      <div class="muted small" style="line-height:1.9;margin-top:8px">
-        <b>未确认的点</b>（保留不确定措辞，不写成肯定句）：
-        <ul style="margin:6px 0 0 18px">${UNCERTAIN.map(u => `<li>${escapeHtml(u)}</li>`).join('')}</ul>
-      </div>
-      <div class="muted small" style="line-height:1.9;margin-top:8px">
-        <b>来源</b>：${links.join(' · ')}
       </div>
     </div>`;
 }
@@ -685,6 +472,7 @@ function ledgerListHTML() {
 
 export async function mountMcp(view) {
   view.innerHTML = `
+    <div id="mcp-page">
     <div class="card" id="mcp-conf-card">
       <div class="card-h">
         <h3>接入配置</h3>
@@ -732,7 +520,6 @@ export async function mountMcp(view) {
     </div>
 
     ${clientsCardHTML()}
-    ${moreCardHTML()}
 
     <div class="card" style="margin-top:14px">
       <div class="card-h">
@@ -770,8 +557,7 @@ export async function mountMcp(view) {
         </div>
       </div>
     </div>
-
-    ${sourcesCardHTML()}
+    </div>
   `;
 
   /* —— 交互绑定 ——
@@ -843,7 +629,6 @@ export async function mountMcp(view) {
   };
   $('#mcp-conf-card').addEventListener('click', onCopyClick);
   panelsEl.addEventListener('click', onCopyClick);
-  $('#mcp-more-card').addEventListener('click', onCopyClick);
 
   /* 客户端切换：**所有面板一次性渲染好**，切换只改 hidden ——
      换来的是切 tab 不重排、不重填片段，也让「每个客户端的片段都在页面上」

@@ -48,7 +48,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/多用户.md](核心/多用户.md) | **多用户**：JWT 认证 + `user_id` 行级隔离 + per-user 播种 + 表级联清单 |
 | [核心/多账本与企业级用户体系设计.md](核心/多账本与企业级用户体系设计.md) | **多账本**：账本 / 组织 / 成员三层模型、`ledger_id` 隔离边界、17 表加列与五种作用域判定 |
 | [核心/操作日志.md](核心/操作日志.md) | **操作日志（审计）**：谁动了哪一条数据 —— 中间件自动留痕（三道闸）、动作 12 种 × 资源 35 种的词汇表、日志表两个「刻意不」、**日志页只看当前账本**（接口仍保留 `mine`/`ledger`/`all` 三档）、**已知边界** |
-| [核心/MCP 接入.md](<核心/MCP 接入.md>) | **MCP 接入（多客户端）**：让 DeepSeek Harness / Claude Code / Cursor / VS Code·Copilot / Codex CLI / Gemini CLI 等 MCP 客户端用**同一套用户凭证**读账本（Claude Desktop 走 stdio 桥接）—— `/api/mcp`（Streamable HTTP，后端自身提供）、Bearer 既收 `lat_` 个人 API Token 也收登录 JWT、`X-Ledger-Id` 选账本（缺省默认账本 / 越权 403）、**工具面以 `tools/list` 为唯一真相源**（不抄清单）、撤销 API Token 即断开、写工具只有一个、**MCP 调用不进操作日志**；另含**协议兼容面**（四个旧版本原样回显 / `Accept` 406 门槛 / 桥接兜底）与**经反向代理部署**（长连 SSE 的 `X-Accel-Buffering` + 超时） |
+| [核心/MCP 接入.md](<核心/MCP 接入.md>) | **MCP 接入（多客户端）**：让 DeepSeek Harness / Claude Code / Cursor / VS Code·Copilot / Codex CLI / Gemini CLI 等 MCP 客户端用**同一套用户凭证**读账本 —— `/api/mcp`（Streamable HTTP，后端自身提供）、Bearer 既收 `lat_` 个人 API Token 也收登录 JWT、`X-Ledger-Id` 选账本（缺省默认账本 / 越权 403）、**工具面以 `tools/list` 为唯一真相源**（不抄清单）、撤销 API Token 即断开、写工具只有一个、**MCP 调用不进操作日志**；另含**协议兼容面**（四个旧版本原样回显 / `Accept` 406 门槛）与**经反向代理部署**（长连 SSE 的 `X-Accel-Buffering` + 超时） |
 | [核心/标的与持仓模型.md](核心/标的与持仓模型.md) | 统一标的 / 持仓模型 |
 | [核心/PWA 与离线策略.md](核心/PWA 与离线策略.md) | 应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | [核心/记一笔附件功能设计.md](核心/记一笔附件功能设计.md) | 附件机制设计（方案 A：统一后端中转）与上传链路；含 2026-10-08 随 Cloudreve 移除的历史设计段落 |
@@ -197,7 +197,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 | [../frontend/README.md](../frontend/README.md) | 前端分层结构、依赖方向、状态收口、加视图/加动作的位置、怎么跑测试 |
 | [架构/前端架构.md](架构/前端架构.md) | 前端分层架构说明 |
 
-前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**443 项断言**；自起临时后端 + 临时库 + 独立端口）。
+前端渲染冒烟：`python frontend/tests/e2e_test.py`（无头 Chrome + CDP，**441 项断言**；自起临时后端 + 临时库 + 独立端口）。
 最后一段会**真的把后端进程杀掉**再刷新，验「离线外壳」是否还能自举 —— 用 CDP 模拟断网骗不过
 Service Worker 自己发的请求，那样写出来的是假测试。
 
