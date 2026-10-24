@@ -1,12 +1,12 @@
 /* ============================================================
  * 视图：MCP 配置 —— 把 LedgerArk 挂进各种 MCP 客户端的说明页。
  * ------------------------------------------------------------
- * 页面分四段：
- *   ① 接入配置 —— 本页宿主（DeepSeek Harness）**可整段复制**的 YAML + 当前 token 状态；
- *   ② 接入各客户端 —— Claude Code / Cursor / VS Code / Codex CLI / Gemini CLI
- *      的可切换列表，每个给配置位置、片段、复制按钮、来源、注意事项；
- *   ③ 可用工具 —— 运行时对本服务自己的 `/api/mcp` 发 `tools/list` 取回的清单（表格）；
- *   ④ 多账本   —— `X-Ledger-Id` 怎么指定账本、缺省落到哪个账本。
+ * 页面分三段：
+ *   ① 接入各客户端 —— DeepSeek Harness（本页宿主）/ Claude Code / Cursor / VS Code /
+ *      Codex CLI / Gemini CLI 的可切换列表，每个给配置位置、片段、复制按钮、来源、注意事项；
+ *      卡片头部展示 token 状态，卡片内有一个可选 token 输入框（只活在本页内存）；
+ *   ② 可用工具 —— 运行时对本服务自己的 `/api/mcp` 发 `tools/list` 取回的清单（表格）；
+ *   ③ 多账本   —— `X-Ledger-Id` 怎么指定账本、缺省落到哪个账本。
  *
  * 与「API 测试」是同一类**工具页**：不进设置面板，常驻左侧菜单底部
  * （位置由 catalog.js 的 VIEWS 声明决定）。无 module 字段 ⇒ 不随任何模块关停；
@@ -81,6 +81,7 @@ function buildYaml(token, extraLines = []) {
     `  url: ${API.mcpEndpoint()}`,
     '  headers:',
     `    Authorization: 'Bearer ${token}'`,
+    `    X-Ledger-Id: 'led_你的账本ID'`,
     ...extraLines,
   ].join('\n');
 }
@@ -103,6 +104,24 @@ function buildYaml(token, extraLines = []) {
  * ------------------------------------------------------------ */
 const CLIENTS = [
   /* ---------- 主客户端（可切换列表） ---------- */
+  {
+    id: 'dsh',
+    lbl: 'DeepSeek Harness',
+    group: 'main',
+    where: 'DeepSeek Harness 的配置（由 <code>@deepseek-ai/dsh-mcp-client</code> 插件负责连接）',
+    snippets: [
+      {
+        label: '配置（YAML）',
+        text: ({ token }) => buildYaml(token),
+      },
+    ],
+    note: '以 <b>Streamable HTTP</b> 连上本服务（地址见上方片段），用<b>你当前的登录凭证</b>调账本工具'
+      + ' —— 不引入第二套凭证，撤销「设置 · 用户」里的 API Token 即等于断开 MCP。'
+      + '<br>复制后请把 <code>lat_你的token</code> 换成你在'
+      + '<a href="#/settings/profile">设置 · 用户</a>生成的真实 token'
+      + '（完整明文可在那边显示 / 复制，本页只展示状态、不回显明文）。',
+    source: null,
+  },
   {
     id: 'claude-code',
     lbl: 'Claude Code',
@@ -246,23 +265,12 @@ bearer_token_env_var = "LEDGERARK_TOKEN"   # 该环境变量的值 = ${token}`,
   },
 ];
 
-/** 「多账本」卡里那段加行 YAML：不在 `CLIENTS` 里（它不是客户端片段），
+/** 「多账本」卡里那段 YAML：不在 `CLIENTS` 里（它不是客户端片段），
  *  但同样受「token 输入框」影响，所以一并登记进填充表，走同一条填充逻辑。 */
 const EXTRA_FILLS = {
-  'dsh-ledger': ({ token }) => buildYaml(token, ["      X-Ledger-Id: 'led_你的账本ID'"]),
+  'dsh-ledger': ({ token }) => buildYaml(token),
 };
 
-/** 本服务端**已实测**的协议兼容面（Lead 终验证据，别改成推测语气）。 */
-const COMPAT_HTML = `
-  <b>本服务端已实测</b>：<code>initialize</code> 对
-  <code>2025-11-25</code> / <code>2025-06-18</code> / <code>2025-03-26</code> /
-  <code>2024-11-05</code> 四个协议版本<b>都原样回显</b>且可用，
-  现代线 <code>2026-07-28</code> 也已支持（<code>tools/list</code> 出 23 个工具）。
-  ⇒ <b>凡是支持 Streamable HTTP（协议 ≥ 2025-03-26）的客户端都能直接接</b>；
-  只支持 2024-11-05 那种<b>旧 SSE 双端点传输</b>的客户端不在本页覆盖范围内。
-  <br>反代注意：应用侧已对 MCP 响应发 <code>X-Accel-Buffering: no</code>
-  （nginx 认它、对该响应关缓冲），自建反代时别把它覆盖掉。
-`;
 
 /** 明确**未确认**的点已并入各客户端的 `note` 字段（保留不确定措辞，不写成肯定句）。
  *  把「可能」写成「就是」比不写更坏：用户会照着一段来路不明的 schema 去改客户端配置，
@@ -310,12 +318,24 @@ const mainClients = () => CLIENTS.filter(c => c.group === 'main');
 function clientsCardHTML() {
   const main = mainClients();
   return `
-    <div class="card" id="mcp-clients-card" style="margin-top:14px">
+    <div class="card" id="mcp-clients-card">
       <div class="card-h">
         <h3>接入各客户端</h3>
-        <span class="muted small">选一个，复制它的配置</span>
+        <span class="muted small" id="mcp-token-status">读取中…</span>
       </div>
-      <div class="muted small" style="line-height:1.9">${COMPAT_HTML}</div>
+
+      <div class="field" style="margin-top:10px">
+        <label>可选：把所有片段里的占位符换成你刚生成的 token</label>
+        <input class="input" id="mcp-token-input" type="text" autocomplete="off"
+               spellcheck="false" style="font-family:monospace"
+               placeholder="${escapeHtml(TOKEN_PLACEHOLDER)}（留空 = 所有片段都用占位符）">
+        <div class="muted small" style="margin-top:6px;line-height:1.85">
+          粘进来后，本页<b>所有</b>片段里的 <code>${escapeHtml(TOKEN_PLACEHOLDER)}</code>
+          会当场换成它，好让你直接复制走 —— 但它是<b>明文</b>，且
+          <b>只活在这个页面的内存里</b>：不写 localStorage、不写数据库、刷新即消失。
+          粘贴前请确认屏幕边上没人。
+        </div>
+      </div>
 
       <div class="row" id="mcp-client-tabs" style="gap:6px;flex-wrap:wrap;margin-top:10px">
         ${main.map((c, i) => `<button type="button" class="chip${i === 0 ? ' on' : ''}"
@@ -475,52 +495,6 @@ function ledgerListHTML() {
 export async function mountMcp(view) {
   view.innerHTML = `
     <div id="mcp-page">
-    <div class="card" id="mcp-conf-card">
-      <div class="card-h">
-        <h3>接入配置</h3>
-        <span class="muted small" id="mcp-token-status">读取中…</span>
-      </div>
-
-      <div class="muted small" style="line-height:1.9">
-        把下面这段贴进 DeepSeek Harness 的配置（由
-        <code>@deepseek-ai/dsh-mcp-client</code> 插件负责连接），它就会以
-        <b>Streamable HTTP</b> 连上本服务的
-        <code>${escapeHtml(API.mcpEndpoint())}</code>，
-        用<b>你当前的登录凭证</b>调账本工具 —— 不引入第二套凭证，
-        撤销「设置 · 用户」里的 API Token 即等于断开 MCP。
-        其它客户端（Claude Code / Cursor / VS Code / Codex / Gemini…）
-        见下面「接入各客户端」。
-        <br>所有片段里的地址取的是<b>本实例的后端地址</b>；同源部署时它就等于你访问的站点地址，
-        独立部署时是后端自己的 origin（客户端是另一个进程，要连的是后端）。
-      </div>
-
-      <div class="field" style="margin-top:10px">
-        <label>DeepSeek Harness 配置（YAML）</label>
-        <pre class="api-resp" id="mcp-yaml" data-mcp-fill="dsh#0"></pre>
-        <div class="row" style="gap:8px;margin-top:8px;align-items:center">
-          <button class="btn primary" id="mcp-copy-yaml" data-mcp-copy="dsh#0">复制配置</button>
-          <span class="muted small">
-            复制后请把 <code>${escapeHtml(TOKEN_PLACEHOLDER)}</code> 换成你在
-            <a href="#/settings/profile">设置 · 用户</a>生成的真实 token ——
-            完整明文可在那边显示 / 复制，本页只展示状态、不回显明文。
-          </span>
-        </div>
-      </div>
-
-      <div class="field" style="margin-top:10px">
-        <label>可选：把上面所有片段里的占位符换成你刚生成的 token</label>
-        <input class="input" id="mcp-token-input" type="text" autocomplete="off"
-               spellcheck="false" style="font-family:monospace"
-               placeholder="${escapeHtml(TOKEN_PLACEHOLDER)}（留空 = 所有片段都用占位符）">
-        <div class="muted small" style="margin-top:6px;line-height:1.85">
-          粘进来后，本页<b>所有</b>片段里的 <code>${escapeHtml(TOKEN_PLACEHOLDER)}</code>
-          会当场换成它，好让你直接复制走 —— 但它是<b>明文</b>，且
-          <b>只活在这个页面的内存里</b>：不写 localStorage、不写数据库、刷新即消失。
-          粘贴前请确认屏幕边上没人。
-        </div>
-      </div>
-    </div>
-
     ${clientsCardHTML()}
 
     <div class="card" style="margin-top:14px">
@@ -629,7 +603,6 @@ export async function mountMcp(view) {
     const btn = e.target.closest('[data-mcp-copy]');
     if (btn) copyByKey(btn.dataset.mcpCopy);
   };
-  $('#mcp-conf-card').addEventListener('click', onCopyClick);
   panelsEl.addEventListener('click', onCopyClick);
 
   /* 客户端切换：**所有面板一次性渲染好**，切换只改 hidden ——

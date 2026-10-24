@@ -976,7 +976,7 @@ CHECKS = [
     # 源码级断言钉住（同 `audit_test.py` §4c 是后端侧的对应物）。
     # ⚠️ 这个数**是实测的**（`env -u PYTHONPATH python frontend/tests/e2e_test.py`
     # 在本机跑出 347/0），不是按增量推算的。
-    ("前端 e2e 断言数", 453, None,
+    ("前端 e2e 断言数", 452, None,
      doc_single("frontend/README.md", r"通过 (\d+) 项 / 失败 0 项", "e2e 断言数")),
     # 📌 2026-10-08 **删掉**了「分片上传单测断言数」这一项：它钉的是
     # `upload_chunked_test.py` 的 62 条断言，而那个文件整份都在测 Cloudreve
@@ -986,7 +986,7 @@ CHECKS = [
     # 只有 e2e 间接覆盖）记在 `backend/tests/README.md` 的「常见改动」表里。
     # 同一批测试数在「核心账务系统 · 实测基线」表里又抄了一遍 ——
     # 半同步状态比全错更坏（后来人看到有的地方是对的，就不会再核对剩下的）。
-    ("e2e 断言数（核心账务系统实测表）", 453, None,
+    ("e2e 断言数（核心账务系统实测表）", 452, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*(\d+)\*\*", "e2e（实测表）")),
     # 📌 2026-10-08 同上，「分片单测（实测表）」那一项也一并删除 ——
     # 同一个被测文件在**两处**各抄了一遍断言数（README 一处、实测表一处），
@@ -1192,9 +1192,9 @@ CHECKS = [
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
     # ---- 前端 e2e 断言数：除 frontend/README.md 之外还有两个抄写点 ----
-    ("前端 e2e 断言数（docs 索引）", 453, None,
+    ("前端 e2e 断言数（docs 索引）", 452, None,
      doc_single("docs/README.md", r"\*\*(\d+) 项断言\*\*", "docs 索引 e2e 数")),
-    ("前端 e2e 断言数（前端架构）", 453, None,
+    ("前端 e2e 断言数（前端架构）", 452, None,
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
@@ -1241,7 +1241,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
-    ("前端 e2e 断言数（架构图 · 目录树）", 453, None,
+    ("前端 e2e 断言数（架构图 · 目录树）", 452, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 383, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
@@ -2087,6 +2087,8 @@ FORBIDDEN = [
     # 📌 2026-10-24：AI 弹窗不再刷新自动弹出 + AI 回复 Markdown 渲染。
     #   §8 / §8b 的「自动打开」断言改成「不自动弹出 + 点悬浮球打开」，
     #   净增 3 条断言 ⇒ e2e 450 → 453。登记旧值 450 防回流。
+    # 📌 2026-10-24：MCP 页面删除「接入配置」段 + 删协议兼容口径断言
+    #   ⇒ e2e 453 → 452。登记旧值 453 防回流。
     ("README.md", r"前端 450 断言|通过 450 项|（无头浏览器，450 项）",
      "旧 e2e 断言数 450（根 README 抄写点）"),
     ("frontend/README.md", r"通过 450 项", "旧 e2e 断言数 450（frontend README）"),
@@ -2096,6 +2098,15 @@ FORBIDDEN = [
      "旧 e2e 断言数 450（架构图三处抄写点）"),
     ("docs/核心/核心账务系统.md", r"前端 e2e 断言 \| \*\*450\*\*", "旧 e2e 断言数 450（实测表）"),
     ("backend/tests/README.md", r"前端 e2e \*\*450\*\*|断言数 1305 / 450", "旧 e2e 断言数 450（后端测试 README）"),
+    ("README.md", r"前端 453 断言|通过 453 项|（无头浏览器，453 项）",
+     "旧 e2e 断言数 453（根 README 抄写点）"),
+    ("frontend/README.md", r"通过 453 项", "旧 e2e 断言数 453（frontend README）"),
+    ("docs/README.md", r"\*\*453 项断言\*\*", "旧 e2e 断言数 453（docs 索引）"),
+    ("docs/架构/前端架构.md", r"\*\*453 项断言\*\*", "旧 e2e 断言数 453（前端架构）"),
+    ("docs/架构/前后端架构图.html", r"无头浏览器，453 项断言|>453</span>|前端 e2e <strong>453 项",
+     "旧 e2e 断言数 453（架构图三处抄写点）"),
+    ("docs/核心/核心账务系统.md", r"前端 e2e 断言 \| \*\*453\*\*", "旧 e2e 断言数 453（实测表）"),
+    ("backend/tests/README.md", r"前端 e2e \*\*453\*\*|断言数 1305 / 453", "旧 e2e 断言数 453（后端测试 README）"),
     ("docs/核心/PWA 与离线策略.md",
      r"三条分支|三类请求|三种做法|也不进 SW|全静态引入|全量预热|93 个模块|"
      r"经 CDN 引入|不在离线缓存内|一百来行|ledgerark-shell-v1(?![0-9])",
@@ -2442,7 +2453,7 @@ def check_suites() -> None:
     """`--suites`：**真跑**两个套件，把「断言数」的代码侧事实补上。
 
     为什么需要（这是 `CHECKS` 里唯一一处「文档 ↔ 文档互抄」的窟窿）：
-    「后端冒烟断言数 1305」与「前端 e2e 断言数 453」的 `truth_fn` 是 `None` ——
+    「后端冒烟断言数 1305」与「前端 e2e 断言数 452」的 `truth_fn` 是 `None` ——
     这两个数**只有跑一遍才知道**，静态数不出来。于是它们此前只能做
     「两处文档抄写点互相一致」的比对：**代码真的少了几条断言，护栏是瞎的**
     （2026-10-20 自检实测确认：那两条的「代码事实」栏就是 `None`）。
@@ -2457,7 +2468,7 @@ def check_suites() -> None:
     print("=" * 62)
     targets = (
         ("后端冒烟断言数", 1305, ROOT / "backend/tests/smoke_test.py", ROOT / "backend"),
-        ("前端 e2e 断言数", 453, ROOT / "frontend/tests/e2e_test.py", ROOT),
+        ("前端 e2e 断言数", 452, ROOT / "frontend/tests/e2e_test.py", ROOT),
     )
     for title, expected, script, cwd in targets:
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

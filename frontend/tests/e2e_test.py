@@ -964,7 +964,7 @@ async def run(args) -> None:
                   not (empty.startswith("加载失败") or empty == "未实现"), empty)
 
             mcp_yaml = await cdp.eval(
-                "((document.querySelector('#mcp-yaml') || {}).textContent || '')") or ""
+                "((document.querySelector(\"[data-mcp-fill='dsh#0']\") || {}).textContent || '')") or ""
             check("#/mcp 配置片段：dsh 的 MCP 客户端插件 + streamable-http",
                   "name: '@deepseek-ai/dsh-mcp-client'" in mcp_yaml
                   and "transport: streamable-http" in mcp_yaml,
@@ -1032,13 +1032,13 @@ async def run(args) -> None:
             # 与 views/mcp.js 的 CLIENTS 数组一一对应。写死在这里是**故意的**：
             # 它就是「注册表里的客户端一个都没漏渲染」这条断言的期望值，
             # 从页面自己反推出来就等于没验。
-            MAIN_KEYS = ['claude-code#0', 'claude-code#1', 'cursor#0', 'vscode-copilot#0',
-                         'codex-cli#0', 'gemini-cli#0', 'gemini-cli#1']
-            ALL_KEYS = MAIN_KEYS + ['dsh#0', 'dsh-ledger']
-            check("「接入各客户端」渲染出 5 个可切换客户端，默认只展开第一个",
-                  mc["tabs"] == ["Claude Code", "Cursor", "VS Code / GitHub Copilot",
-                                 "Codex CLI", "Gemini CLI"]
-                  and mc["visible"] == ["claude-code"],
+            MAIN_KEYS = ['dsh#0', 'claude-code#0', 'claude-code#1', 'cursor#0',
+                         'vscode-copilot#0', 'codex-cli#0', 'gemini-cli#0', 'gemini-cli#1']
+            ALL_KEYS = MAIN_KEYS + ['dsh-ledger']
+            check("「接入各客户端」渲染出 6 个可切换客户端，默认只展开第一个",
+                  mc["tabs"] == ["DeepSeek Harness", "Claude Code", "Cursor",
+                                 "VS Code / GitHub Copilot", "Codex CLI", "Gemini CLI"]
+                  and mc["visible"] == ["dsh"],
                   f"{mc['tabs']} / 可见 {mc['visible']}")
             _empty = [k for k in ALL_KEYS if not mc["fills"].get(k)]
             check(f"注册表的 {len(ALL_KEYS)} 段配置片段全部渲染出来（无空片段）",
@@ -1067,10 +1067,6 @@ async def run(args) -> None:
                   "取自官方仓库源码" in mc["text"] and "未确认" in mc["text"]
                   and "未说明" in mc["text"],
                   mc["text"][:160])
-            check("兼容性口径含 4 个旧协议版本 + 现代版 2026-07-28",
-                  all(v in mc["text"] for v in ("2025-11-25", "2025-06-18", "2025-03-26",
-                                                "2024-11-05", "2026-07-28")),
-                  mc["text"][:160])
 
             # 切到第二个客户端：只有它的面板可见（片段本身早已全渲染好，切换只动 hidden）
             await cdp.eval("document.querySelectorAll('#mcp-client-tabs [data-mcp-tab]')[1].click()")
@@ -1078,7 +1074,7 @@ async def run(args) -> None:
                 "JSON.stringify(Array.from(document.querySelectorAll('#mcp-client-panels [data-mcp-panel]'))"
                 ".filter(p => !p.hidden).map(p => p.dataset.mcpPanel))"))
             check("点第二个客户端只显示它的面板（其余保持 hidden）",
-                  vis2 == ["cursor"], str(vis2))
+                  vis2 == ["claude-code"], str(vis2))
 
             # 可选的 token 输入框：只在本页内存里替换占位符，**绝不落盘**。
             # 这条断言的意义不在「替换成功」，而在「没写进 localStorage」——
