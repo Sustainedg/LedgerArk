@@ -3469,48 +3469,346 @@ async def run(args) -> None:
 
             # ---- 8c. 助手形象（mascot 注册表，2026-10-24）----
             # 默认形象是会动的小熊；设置 → AI 助手里有「助手形象」选择区。
-            # 这里钉三件事：① 默认就是小熊（悬浮球带 .bear3d-canvas + ai-fab--mascot）；
-            #               ② 设置页有形象选择区、含小熊卡、卡数覆盖 mascot+icon；
-            #               ③ 切到经典机器人再切回小熊，悬浮球跟着变（refreshAiAppearance 生效）。
+            # 这里钉九件事：① 默认就是小熊（悬浮球带 .mascot3d-canvas + ai-fab--mascot）；
+            #               ② 设置页有形象选择区、含小熊 / 小星星 / 星星娃 / 龙猫 / 魔女 / 煤炭精灵卡；
+            #               ③ 切到经典机器人再切回小熊，悬浮球跟着变（refreshAiAppearance 生效）；
+            #               ④ 切到「小星星」时画布/兜底图换的是星，不是熊（多模型路由生效）；
+            #               ⑤ 切到「星星娃」时画布/兜底图换的是连帽娃；
+            #               ⑥ 切到「龙猫」时画布/兜底图换的是龙猫；
+            #               ⑦ 切到「魔女」时画布/兜底图换的是魔女；
+            #               ⑧ 切到「煤炭精灵」时画布/兜底图换的是它（六模型互不串台）；
+            #               ⑨ 「助手大小」是滑轨，拖一下悬浮球的宽高立刻跟着变。
+            # 🚨 断言一律用 `.mascot3d-canvas,.bear-mascot` 这种「画布 或 2D 兜底」的组合：
+            #    无头 Chrome 通常没有 WebGL，画布当场就被换成 2D SVG 了，只认画布会假红。
             _fab_bear = json.loads(await cdp.eval("""
 (() => {
   const f = document.querySelector('#ai-fab');
   if (!f) return JSON.stringify({missing: true});
-  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.bear3d-canvas,.bear-mascot')});
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.mascot3d-canvas,.bear-mascot')});
 })()
 """))
-            check("⭐ 悬浮球默认是会动 3D 小熊（ai-fab--mascot + .bear3d-canvas）",
+            check("⭐ 悬浮球默认是会动 3D 小熊（ai-fab--mascot + .mascot3d-canvas）",
                   _fab_bear.get("mascot") and _fab_bear.get("bear"), str(_fab_bear))
 
+            # 2026-10-25：形象代码改成按需加载 —— **首屏只下载当前选中的那只**。
+            # 这条断言钉的是**真实网络流量**（performance 资源条目），不是内存状态：
+            # 六只形象的几何加起来 3600+ 行，哪天又把它们静态 import 回去，
+            # 卡片断言照样全绿（卡片在 ≠ 只下载了一只），只有流量条目会立刻变成 6 条。
+            # 🚨 必须 hard_reload（真·整页刷新）：visit() 走 Page.navigate，目标 URL
+            #    与当前只差 hash 时是**同文档导航**，模块图根本不会重跑，
+            #    拿到的条目是刷新前那一次的（整条断言会假绿）。
+            await visit(cdp, base, "#/dashboard", "总览")
+            await hard_reload(cdp, "总览")
+            await asyncio.sleep(0.6)
+            _lz = json.loads(await cdp.eval("""
+(async () => {
+  const ids = ['bear','starkid','starbaby','totoro','witch','soot'];
+  const reg = await import('/js/core/ai-mascots.js');
+  const inMascots = performance.getEntriesByType('resource')
+    .filter(e => e.name.indexOf('/js/mascots/') >= 0)
+    .map(e => (e.name.split('/js/mascots/')[1] || '').split('.js')[0]);
+  /* 只数**六只形象自己**的文件：共享工具箱 kitgeo / kit2d / kit3d 是被形象文件
+     顺带拉下来的（各 30~100 行），跟着哪只走都要下，不算「多下了一只」。 */
+  const files = inMascots.filter(f => ids.indexOf(f) >= 0);
+  const loaded = ids.filter(i => reg.isLoaded(i));
+  return JSON.stringify({files: files.join(','), n: files.length,
+                         all: inMascots.join(','), nAll: inMascots.length,
+                         active: reg.getActiveAppearanceId(),
+                         loaded: loaded.join(','), nLoaded: loaded.length,
+                         listed: reg.getAppearances().length});
+})()
+"""))
+            check("⭐ 首屏只下载了当前选中的那只形象（六只几何 3600+ 行按需加载，其余等打开选择器再拿）",
+                  _lz.get("listed") == 6 and _lz.get("n") == 1
+                  and _lz.get("files") == _lz.get("active")
+                  and _lz.get("nAll") <= 3          # 形象文件 1 + 共享工具箱至多 2
+                  and _lz.get("nLoaded") == 1
+                  and _lz.get("loaded") == _lz.get("active"), str(_lz))
+
             await visit(cdp, base, "#/settings/ai", "设置")
-            await asyncio.sleep(0.4)
+            await asyncio.sleep(0.9)
             _ap = json.loads(await cdp.eval("""
 (() => {
   const list = document.querySelector('.ai-ap-list');
   if (!list) return JSON.stringify({missing: true});
   const cards = Array.from(list.querySelectorAll('.ai-ap-card'));
   const sel = cards.find(c => c.classList.contains('selected'));
-  return JSON.stringify({n: cards.length, bear: !!list.querySelector('[data-ap=bear]'), active: sel ? sel.dataset.ap : ''});
+  return JSON.stringify({n: cards.length, ids: cards.map(c => c.dataset.ap).join(','),
+                         bear: !!list.querySelector('[data-ap=bear]'),
+                         star: !!list.querySelector('[data-ap=starkid]'),
+                         baby: !!list.querySelector('[data-ap=starbaby]'),
+                         toro: !!list.querySelector('[data-ap=totoro]'),
+                         witch: !!list.querySelector('[data-ap=witch]'),
+                         soot: !!list.querySelector('[data-ap=soot]'),
+                         active: sel ? sel.dataset.ap : ''});
 })()
 """))
-            check("设置 · AI 页有「助手形象」选择区且含小熊卡、当前选中 bear",
-                  not _ap.get("missing") and _ap.get("bear") and _ap.get("active") == "bear"
-                  and _ap.get("n", 0) >= 11, str(_ap))
+            check("设置 · AI 页「助手形象」只有六只 3D 吉祥物卡（经典图标 10 个已撤）、当前选中 bear",
+                  not _ap.get("missing") and _ap.get("bear") and _ap.get("star")
+                  and _ap.get("baby") and _ap.get("toro") and _ap.get("witch")
+                  and _ap.get("soot") and _ap.get("active") == "bear"
+                  and _ap.get("n", 0) == 6
+                  and sorted(x for x in _ap.get("ids", "").split(",") if x)
+                  == ["bear", "soot", "starbaby", "starkid", "totoro", "witch"], str(_ap))
 
-            # 切到经典机器人：悬浮球应去掉 mascot 类、不再有 .bear3d-canvas
+            # 老用户存档里存着被撤掉的经典图标 id（robot / star / ⭐…）时，
+            # 读档必须自动回落默认小熊 —— 这是「删形象」唯一的迁移成本，务必钉住。
+            _ap_fb = json.loads(await cdp.eval("""
+(async () => {
+  const m = await import('/js/core/ai-mascots.js');
+  const saved = localStorage.getItem('ai_fab_style');
+  localStorage.setItem('ai_fab_style', 'robot');
+  const fellRobot = m.getActiveAppearanceId();
+  localStorage.setItem('ai_fab_style', 'sparkles');
+  const fellSparkles = m.getActiveAppearanceId();
+  if (saved === null) localStorage.removeItem('ai_fab_style');
+  else localStorage.setItem('ai_fab_style', saved);
+  return JSON.stringify({saved, fellRobot, fellSparkles, restored: localStorage.getItem('ai_fab_style')});
+})()
+"""))
+            check("存档里存着被撤掉的经典图标 id（robot / sparkles）时，读档自动回落默认小熊（且不污染存档）",
+                  _ap_fb.get("fellRobot") == "bear" and _ap_fb.get("fellSparkles") == "bear"
+                  and _ap_fb.get("restored") == _ap_fb.get("saved"), str(_ap_fb))
+
+            # 2026-10-25：形象代码按「一只一文件」拆到 js/mascots/ 之后，「加新形象」
+            # 从「动四处」变成两步（写一个文件 + 往 BUILTIN 加一项）。这条断言钉住
+            # 这套契约本身 —— 旧版本只钉住「页面上有六张卡」，卡片在但模型没接上时
+            # 照样全绿（历史 bug：手抄的 MODELS 表漏一项，卡片在、3D 建不出来）。
+            _ap_files = json.loads(await cdp.eval("""
+(async () => {
+  const ids = ['bear','starkid','starbaby','totoro','witch','soot'];
+  const reg = await import('/js/core/ai-mascots.js');
+  /* 形象是懒加载的：这只断言跑在设置页里，六只其实都已就位，
+     但显式 await 一遍才能让下面读到的不是「尚未加载」的空壳。 */
+  const before = ids.filter(i => reg.isLoaded(i));
+  await reg.loadAllAppearances();
+  const files = {}, wired = [], kinds = [], rendered = [], flats = [], faces = [];
+  for (const id of ids) {
+    const a = (await import('/js/mascots/' + id + '.js')).appearance;
+    files[id] = !!(a && a.id === id && typeof a.full === 'function'
+      && typeof a.face === 'function' && typeof a.build === 'function');
+    const r = reg.getAppearance(id);
+    /* 注册表的 build / full / face 必须是**同一个函数引用** —— 不是复制一份，
+       否则改了形象文件而注册表没跟上，页面会继续画旧的那一版。 */
+    wired.push(!!(r && r.build === a.build && r.full === a.full && r.face === a.face));
+    kinds.push(a.kind);
+    rendered.push(reg.renderAppearance(id, 64).indexOf('data-mascot="' + id + '"') >= 0);
+    /* 2D 那两套画法（整只 / 只画头）也要能给出真的 svg，不是空串 */
+    flats.push(reg.renderAppearance(id, 64, {flat: true}).indexOf('<svg') === 0);
+    faces.push(reg.renderAppearance(id, 26, {compact: true}).indexOf('<svg') === 0);
+  }
+  const after = ids.filter(i => reg.isLoaded(i));
+  return JSON.stringify({files, wired, kinds, rendered, flats, faces,
+                         nBefore: before.length, nAfter: after.length});
+})()
+"""))
+            check("六只形象各有一个独立文件 mascots/<id>.js，注册表的 build/full/face 是同一份引用（加形象只要两步）",
+                  all(_ap_files.get("files", {}).get(i) for i in
+                      ["bear", "starkid", "starbaby", "totoro", "witch", "soot"])
+                  and len(_ap_files.get("wired", [])) == 6 and all(_ap_files.get("wired", []))
+                  and len(_ap_files.get("rendered", [])) == 6 and all(_ap_files.get("rendered", []))
+                  and len(_ap_files.get("flats", [])) == 6 and all(_ap_files.get("flats", []))
+                  and len(_ap_files.get("faces", [])) == 6 and all(_ap_files.get("faces", []))
+                  and _ap_files.get("nAfter") == 6
+                  and all(k == "mascot" for k in _ap_files.get("kinds", [])), str(_ap_files)[:260])
+
+            # 切到小星星：画布换成 data-mascot=starkid（无 WebGL 时是 .star-mascot），且没有熊
             await cdp.eval("""
-(() => { const b = document.querySelector('.ai-ap-card[data-ap=robot]'); if (b) b.click(); return 'ok'; })()
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=starkid]'); if (b) b.click(); return 'ok'; })()
 """)
             await asyncio.sleep(0.3)
-            _fab_robot = json.loads(await cdp.eval("""
+            _fab_star = json.loads(await cdp.eval("""
 (() => {
   const f = document.querySelector('#ai-fab');
   if (!f) return JSON.stringify({missing: true});
-  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.bear3d-canvas,.bear-mascot')});
+  const star = f.querySelector('.star-mascot') || f.querySelector('.mascot3d-canvas[data-mascot=starkid]');
+  const bear = f.querySelector('.bear-mascot') || f.querySelector('.mascot3d-canvas[data-mascot=bear]');
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), star: !!star, bear: !!bear});
 })()
 """))
-            check("切到经典机器人后悬浮球去掉 mascot 类、无小熊 svg",
-                  not _fab_robot.get("mascot") and not _fab_robot.get("bear"), str(_fab_robot))
+            check("切到「小星星」后悬浮球画的是星、不是熊（多模型路由生效）",
+                  _fab_star.get("mascot") and _fab_star.get("star") and not _fab_star.get("bear"),
+                  str(_fab_star))
+
+            # 切到星星娃：画布换成 data-mascot=starbaby（无 WebGL 时是 .hood-mascot）
+            await cdp.eval("""
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=starbaby]'); if (b) b.click(); return 'ok'; })()
+""")
+            await asyncio.sleep(0.3)
+            _fab_baby = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  const baby = f.querySelector('.hood-mascot') || f.querySelector('.mascot3d-canvas[data-mascot=starbaby]');
+  const other = f.querySelector('.bear-mascot,.star-mascot,.toro-mascot,.witch-mascot,.soot-mascot,.mascot3d-canvas[data-mascot=bear],.mascot3d-canvas[data-mascot=starkid],.mascot3d-canvas[data-mascot=totoro],.mascot3d-canvas[data-mascot=witch],.mascot3d-canvas[data-mascot=soot]');
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), baby: !!baby, other: !!other});
+})()
+"""))
+            check("切到「星星娃」后悬浮球画的是连帽娃、不是熊也不是星",
+                  _fab_baby.get("mascot") and _fab_baby.get("baby") and not _fab_baby.get("other"),
+                  str(_fab_baby))
+
+            # 切到龙猫：画布换成 data-mascot=totoro（无 WebGL 时是 .toro-mascot）
+            await cdp.eval("""
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=totoro]'); if (b) b.click(); return 'ok'; })()
+""")
+            await asyncio.sleep(0.3)
+            _fab_toro = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  const toro = f.querySelector('.toro-mascot') || f.querySelector('.mascot3d-canvas[data-mascot=totoro]');
+  const other = f.querySelector('.bear-mascot,.star-mascot,.hood-mascot,.witch-mascot,.soot-mascot,.mascot3d-canvas[data-mascot=bear],.mascot3d-canvas[data-mascot=starkid],.mascot3d-canvas[data-mascot=starbaby],.mascot3d-canvas[data-mascot=witch],.mascot3d-canvas[data-mascot=soot]');
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), toro: !!toro, other: !!other});
+})()
+"""))
+            check("切到「龙猫」后悬浮球画的是龙猫、不是别的吉祥物（五模型互不串台）",
+                  _fab_toro.get("mascot") and _fab_toro.get("toro") and not _fab_toro.get("other"),
+                  str(_fab_toro))
+
+            # 切到魔女：画布换成 data-mascot=witch（无 WebGL 时是 .witch-mascot）
+            await cdp.eval("""
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=witch]'); if (b) b.click(); return 'ok'; })()
+""")
+            await asyncio.sleep(0.3)
+            _fab_witch = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  const witch = f.querySelector('.witch-mascot') || f.querySelector('.mascot3d-canvas[data-mascot=witch]');
+  const other = f.querySelector('.bear-mascot,.star-mascot,.hood-mascot,.toro-mascot,.soot-mascot,.mascot3d-canvas[data-mascot=bear],.mascot3d-canvas[data-mascot=starkid],.mascot3d-canvas[data-mascot=starbaby],.mascot3d-canvas[data-mascot=totoro],.mascot3d-canvas[data-mascot=soot]');
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), witch: !!witch, other: !!other});
+})()
+"""))
+            check("切到「魔女」后悬浮球画的是魔女、不是别的吉祥物（五模型互不串台）",
+                  _fab_witch.get("mascot") and _fab_witch.get("witch")
+                  and not _fab_witch.get("other"), str(_fab_witch))
+
+            # 切到煤炭精灵：画布换成 data-mascot=soot（无 WebGL 时是 .soot-mascot）
+            await cdp.eval("""
+(() => { const b = document.querySelector('.ai-ap-card[data-ap=soot]'); if (b) b.click(); return 'ok'; })()
+""")
+            await asyncio.sleep(0.3)
+            _fab_soot = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  const soot = f.querySelector('.soot-mascot') || f.querySelector('.mascot3d-canvas[data-mascot=soot]');
+  const other = f.querySelector('.bear-mascot,.star-mascot,.hood-mascot,.toro-mascot,.witch-mascot,.mascot3d-canvas[data-mascot=bear],.mascot3d-canvas[data-mascot=starkid],.mascot3d-canvas[data-mascot=starbaby],.mascot3d-canvas[data-mascot=totoro],.mascot3d-canvas[data-mascot=witch]');
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), soot: !!soot, other: !!other});
+})()
+"""))
+            check("切到「煤炭精灵」后悬浮球画的是煤炭精灵、不是别的吉祥物（六模型互不串台）",
+                  _fab_soot.get("mascot") and _fab_soot.get("soot")
+                  and not _fab_soot.get("other"), str(_fab_soot))
+
+            # ---- 8d. 助手大小（滑轨，2026-10-25）----
+            # 设置页「助手形象」卡下半部分是一根滑轨（44~200px，步进 2，默认 64）。
+            # 这里钉两件事：① 滑轨在、区间与默认值对、旁边有 px 读数与一张预览图；
+            #               ② 拖到 80 后悬浮球**实际宽高**变成 80px，图形跟着放大，
+            #                  并且真的落到了 localStorage。
+            # 🚨 触发顺序必须「input → change」：input 负责跟手与落盘，change 才重画
+            #    悬浮球（拖动中不重建 DOM，否则每格新建一个 WebGL 上下文）。
+            _sz = json.loads(await cdp.eval("""
+(() => {
+  const r = document.querySelector('#ai-sz-range');
+  if (!r) return JSON.stringify({missing: true});
+  const num = document.querySelector('#ai-sz-num');
+  return JSON.stringify({min: r.min, max: r.max, step: r.step, value: r.value,
+                         num: num ? num.textContent.trim() : '',
+                         pv: document.querySelectorAll('#ai-sz-pv svg,#ai-sz-pv canvas').length});
+})()
+"""))
+            check("设置 · AI 页有「助手大小」滑轨（44~200px / 步进 2），默认 64 且带 px 读数与预览图",
+                  not _sz.get("missing") and _sz.get("min") == "44" and _sz.get("max") == "200"
+                  and _sz.get("step") == "2" and _sz.get("value") == "64"
+                  and _sz.get("num") == "64" and _sz.get("pv", 0) >= 1, str(_sz))
+
+            await cdp.eval("""
+(() => {
+  const r = document.querySelector('#ai-sz-range');
+  if (!r) return 'no-range';
+  r.value = '80';
+  r.dispatchEvent(new Event('input', {bubbles: true}));
+  r.dispatchEvent(new Event('change', {bubbles: true}));
+  return 'ok';
+})()
+""")
+            await asyncio.sleep(0.45)
+            _size_80 = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  const num = document.querySelector('#ai-sz-num');
+  return JSON.stringify({
+    w: f ? Math.round(f.getBoundingClientRect().width) : 0,
+    h: f ? Math.round(f.getBoundingClientRect().height) : 0,
+    inner: f ? Math.round(f.querySelector('.soot-mascot,.mascot3d-canvas').getBoundingClientRect().width) : 0,
+    num: num ? num.textContent.trim() : '',
+    saved: localStorage.getItem('ai_fab_size'),
+  });
+})()
+"""))
+            check("滑轨拖到 80 后悬浮球变成 80px、图形跟着放大、读数与 localStorage 都是 80",
+                  _size_80.get("w") == 80 and _size_80.get("h") == 80
+                  and _size_80.get("inner") == 80 and _size_80.get("num") == "80"
+                  and _size_80.get("saved") == "80", str(_size_80))
+
+            # ---- 8d-2. 上限 200（2026-10-25 晚由 104 提到 200）----
+            # 钉两件事：① 拖到上限时悬浮球**真的**是 200px（读数 / 存档同步）；
+            #          ② 把球往右下角猛拖，它必须被 clamp 在视口内 —— 拖动边界
+            #             必须按球的实测尺寸算，写死 64 时 200px 的球右下会露一大截。
+            await cdp.eval("""
+(() => {
+  const r = document.querySelector('#ai-sz-range');
+  if (!r) return 'no-range';
+  r.value = r.max;
+  r.dispatchEvent(new Event('input', {bubbles: true}));
+  r.dispatchEvent(new Event('change', {bubbles: true}));
+  return 'ok';
+})()
+""")
+            await asyncio.sleep(0.5)
+            _size_max = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  if (!f) return JSON.stringify({missing: true});
+  const b = f.getBoundingClientRect();
+  /* 合成 PointerEvent 把球往右下拖到远超视口的位置（isTrusted=false 也能触发
+     元素上的监听器；setPointerCapture 对合成 pointerId 会抛，代码里已 try/catch） */
+  const ev = (type, x, y) => f.dispatchEvent(new PointerEvent(type,
+    {bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true}));
+  ev('pointerdown', 6, 6);
+  ev('pointermove', window.innerWidth + 600, window.innerHeight + 600);
+  ev('pointerup', window.innerWidth + 600, window.innerHeight + 600);
+  const b2 = f.getBoundingClientRect();
+  return JSON.stringify({
+    w: Math.round(b.width),
+    inX: b2.right <= window.innerWidth + 1 && b2.left >= -1,
+    inY: b2.bottom <= window.innerHeight + 1 && b2.top >= -1,
+    num: document.querySelector('#ai-sz-num') ? document.querySelector('#ai-sz-num').textContent.trim() : '',
+    saved: localStorage.getItem('ai_fab_size'),
+  });
+})()
+"""))
+            check("滑轨拖到上限 200 后悬浮球真的 200px、拖到右下角不出视口、读数与存档都是 200",
+                  _size_max.get("w") == 200 and _size_max.get("inX") and _size_max.get("inY")
+                  and _size_max.get("num") == "200" and _size_max.get("saved") == "200", str(_size_max))
+
+            # 拖动会写位置存档，清掉，别让球停在右下角影响后面的用例
+            await cdp.eval("(() => { localStorage.removeItem('ai_fab_pos'); return 'ok'; })()")
+
+            # 拖回默认 64，别把「80」「200」留给后面的用例
+            await cdp.eval("""
+(() => {
+  const r = document.querySelector('#ai-sz-range');
+  if (!r) return 'no-range';
+  r.value = '64';
+  r.dispatchEvent(new Event('input', {bubbles: true}));
+  r.dispatchEvent(new Event('change', {bubbles: true}));
+  return 'ok';
+})()
+""")
+            await asyncio.sleep(0.2)
 
             # 切回小熊：悬浮球恢复 mascot + bear（也把 localStorage 还原成默认，不污染后续）
             await cdp.eval("""
@@ -3521,11 +3819,21 @@ async def run(args) -> None:
 (() => {
   const f = document.querySelector('#ai-fab');
   if (!f) return JSON.stringify({missing: true});
-  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'), bear: !!f.querySelector('.bear3d-canvas,.bear-mascot')});
+  return JSON.stringify({mascot: f.classList.contains('ai-fab--mascot'),
+                         bear: !!f.querySelector('.mascot3d-canvas[data-mascot=bear],.bear-mascot'),
+                         star: !!f.querySelector('.star-mascot'),
+                         baby: !!f.querySelector('.hood-mascot'),
+                         toro: !!f.querySelector('.toro-mascot'),
+                         witch: !!f.querySelector('.witch-mascot'),
+                         soot: !!f.querySelector('.soot-mascot')});
 })()
 """))
             check("切回小熊后悬浮球恢复 mascot + 小熊 svg",
-                  _fab_back.get("mascot") and _fab_back.get("bear"), str(_fab_back))
+                  _fab_back.get("mascot") and _fab_back.get("bear")
+                  and not _fab_back.get("star") and not _fab_back.get("baby")
+                  and not _fab_back.get("toro") and not _fab_back.get("witch")
+                  and not _fab_back.get("soot"),
+                  str(_fab_back))
 
             # ---- 9b. 模块关停：回退总览 ----
             await visit(cdp, base, "#/settings/modules", "设置")

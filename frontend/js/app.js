@@ -280,7 +280,10 @@ export async function init() {
       document.getElementById('app').classList.add('sidebar-collapsed');
     }
     refreshBellBadge();
-    initAiAssistant();
+    /* 等到形象代码就位再往下：悬浮球是首屏就看得见的东西，而它要画的那只
+       吉祥物是**懒加载**的（见 core/ai-mascots.js）—— 不等就是先出一个空球。
+       这里 await 一次，后面交给「重绘前钩子」的 syncAiAssistant 是幂等的。 */
+    await initAiAssistant();
     await requestRender();
   } catch (err) {
     /* 401 = token 失效，清除并检测是否需要初始化 */

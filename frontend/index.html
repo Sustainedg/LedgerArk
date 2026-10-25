@@ -156,7 +156,11 @@
      否则用户浏览器里的旧 app.js 会继续带着旧模块图跑一段时间（SW 是网络优先，
      但 HTTP 缓存这一层不认「文件变了」，只认 URL 变没变）。
      ⚠️ 注意口径：视图是 `registry.js` 用 `lazy()` 按需 `import()` 的，**不在 app.js 的
-     静态 import 图里** —— 改视图文件不需要加这个 `?v=`（它们由 Service Worker 管）。 -->
-<script type="module" src="js/app.js?v=24"></script>
+     静态 import 图里** —— 改视图文件不需要加这个 `?v=`（它们由 Service Worker 管）。
+     吉祥物形象 2026-10-25 起同理：六只 `js/mascots/<id>.js` 由 `core/ai-mascots.js`
+     动态 import（首屏只拉选中的那只），也不在这个图里。
+     v25 = 2026-10-25：AI 助手形象按「一只一文件」拆分 + 改成按需加载，
+     `js/core/ai-mascots.js` / `ai-mascot3d.js` / `ai-assistant.js` 结构性变更。 -->
+<script type="module" src="js/app.js?v=25"></script>
 </body>
 </html>

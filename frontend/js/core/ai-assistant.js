@@ -67,7 +67,8 @@
  * 持久化键：
  *   ai_active_conv:<ledgerId>   —— 当前会话 id（按账本区分，切账本不串）
  *   ai_fab_pos                 —— 悬浮球位置（原有）
- *   ai_fab_style               —— 助手形象 id（mascot 或 icon，见 core/ai-mascots.js）
+ *   ai_fab_style               —— 助手形象 id（吉祥物 id，见 core/ai-mascots.js；
+ *                                存的是被删掉的老图标 id（如 robot）时会自动回落小熊）
  *   ai_panel_size               —— 聊天面板的自定义宽高（桌面端拖左上角把手；原有默认 400×600）
  *   sessionStorage: ai_chat_return_view —— 进全屏页前的视图 id（w2 的返回逻辑用）
  * ============================================================ */
@@ -82,8 +83,10 @@ import { renderAiContent, aiPostRender } from './ai-render.js';
 import {
   getAppearances, getActiveAppearanceId, setActiveAppearance,
   renderAppearance, isMascot,
+  primeActiveAppearance, loadAllAppearances,
+  getAssistantSizePx, fabInnerPx,
 } from './ai-mascots.js';
-import { initBear3D } from './ai-mascot3d.js';
+import { initMascot3D } from './ai-mascot3d.js';
 
 const FAB_POS_KEY = 'ai_fab_pos';
 /* 面板的自定义尺寸（桌面端拖左上角把手改宽高）。与悬浮球位置一样是**全局**偏好：
@@ -103,9 +106,16 @@ const ACTIVE_CONV_PREFIX = 'ai_active_conv:';
 const FULLSCREEN_RETURN_KEY = 'ai_chat_return_view';
 
 /* ---------- 助手形象 ---------- */
-/* 形象注册表在 core/ai-mascots.js：会动的吉祥物（mascot）+ 经典小图标（icon）。
+/* 形象注册表在 core/ai-mascots.js：六只会动的吉祥物（kind='mascot'）。
+   （kind='icon' 的经典小图标系列 2026-10-25 已整段撤掉，kind 判据保留着。）
    这里只负责把当前形象画到三个位置 —— 悬浮球 / 欢迎页 / 消息头像。
-   选形象在「设置 → AI 助手 → 助手形象」与面板内选择器两处，都写同一个键。 */
+   选形象在「设置 → AI 助手 → 助手形象」与面板内选择器两处，都写同一个键。
+
+   🚨 形象文件是**懒加载**的（见 ai-mascots.js）：启动时只下载存档里选中的那只，
+      另外五只等打开选择器才拉。所以——
+        · 建悬浮球**之前**要 `await primeActiveAppearance()`（下面 initAiAssistant 里），
+          否则首屏那个球是空的（compact 形态在未加载时只能给空串）；
+        · 打开选择器**之前**要 `await loadAllAppearances()`（见 toggleIconPicker）。 */
 
 /** 消息头像 HTML：吉祥物走紧凑「只画头」形态（26px 整只熊会糊），经典图标走
  *  accent 渐变圆底 + 白图标（与旧 ::before 头像同视觉）。 */
@@ -451,8 +461,8 @@ function renderMount(m) {
       + renderPending();
   }
   box.scrollTop = box.scrollHeight;
-  /* 欢迎页的 3D 小熊画布需要 DOM 就位后初始化（消息头像走 2D，无画布时 no-op）。 */
-  initBear3D(box);
+  /* 欢迎页的 3D 吉祥物画布需要 DOM 就位后初始化（消息头像走 2D，无画布时 no-op）。 */
+  initMascot3D(box);
   /* 组件占位（.ai-component）需要 DOM 就位后才能初始化（Chart.js / Leaflet 等）。
      innerHTML 刚写完，趁此刻跑一遍渲染后钩子。无注册钩子时是 no-op。 */
   aiPostRender(box);
@@ -888,9 +898,13 @@ function getSavedPos() {
     if (s) {
       const pos = JSON.parse(s);
       // 校验位置在视口内，否则丢弃（窗口缩小后旧位置可能越界）
+      /* 🚨 边界要按**当前球尺寸**减，不能只判左上角在视口内：滑轨上限 200px
+         之后，一个 64px 时代存的「贴右下角」位置会把大半只球顶到视口外面。
+         越界就丢掉这份存档（回到 CSS 默认的 right/bottom），窗口缩小同理。 */
+      const lx = Math.max(0, window.innerWidth - getAssistantSizePx());
+      const ly = Math.max(0, window.innerHeight - getAssistantSizePx());
       if (pos && typeof pos.x === 'number' && typeof pos.y === 'number'
-          && pos.x > 0 && pos.y > 0
-          && pos.x < window.innerWidth && pos.y < window.innerHeight) {
+          && pos.x > 0 && pos.y > 0 && pos.x <= lx && pos.y <= ly) {
         return pos;
       }
       localStorage.removeItem(FAB_POS_KEY);
@@ -903,6 +917,36 @@ function savePos(pos) {
   try { localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos)); } catch {}
 }
 
+/**
+ * 悬浮球的盒子尺寸与内容尺寸 —— 按「助手大小」滑轨的像素值算（见 ai-mascots.js）。
+ * 🚨 两者必须一起改：只改内容尺寸，拖到大像素时 svg / 画布会溢出圆底；
+ *    只改盒子，图形会缩在中间留一圈白边。
+ */
+function fabMetrics(id) {
+  const mascot = isMascot(id);
+  const boxPx = getAssistantSizePx();
+  return { mascot, boxPx, innerPx: fabInnerPx(boxPx) };
+}
+
+/** 拖动滑轨时的**轻量**跟手：只改盒子与内部图形的尺寸，不重建 DOM。
+ *  🚨 这里绝对不能调 refreshAiAppearance()：它会把悬浮球的 innerHTML 重写一遍，
+ *  每拖一格就新建一个 WebGL 上下文，滑一次就能把浏览器的上下文上限顶爆（后面
+ *  那些画布会一个个变白）。收手（change）时才走那次重画，把画布按新分辨率重建。
+ *  🚨 也只改 CSS 尺寸、不改 canvas 的 width/height 属性：属性一改，绘图缓冲被重置，
+ *  而 renderer 还按旧尺寸渲染 —— 拖动过程中会闪一下白。CSS 放大只是略糊，
+ *  松手就按新像素重画，视觉上更稳。 */
+export function previewFabSize(px) {
+  if (!fabEl) return;
+  const ip = fabInnerPx(px);
+  fabEl.style.width = px + 'px';
+  fabEl.style.height = px + 'px';
+  const inner = fabEl.firstElementChild;
+  if (inner) {
+    inner.style.width = ip + 'px';
+    inner.style.height = ip + 'px';
+  }
+}
+
 function createFab() {
   if (fabEl) return;
   const root = $('#ai-fab-root');
@@ -910,14 +954,16 @@ function createFab() {
   const savedPos = getSavedPos();
   const hasSavedPos = !!savedPos;
   const apId = getActiveAppearanceId();
-  const mascot = isMascot(apId);
-  /* 吉祥物：白底贴纸（42px 看得清肚子）；经典图标：accent 渐变底 + 26px 白图标。 */
+  const { mascot, boxPx, innerPx } = fabMetrics(apId);
+  /* 吉祥物：透明底（3D 画布自带边缘）；经典图标：accent 渐变底 + 白图标。
+     盒子尺寸走内联 style，因为尺寸是用户偏好、在 CSS 里没有常量可写。 */
   root.innerHTML =
-    '<button class="ai-fab' + (mascot ? ' ai-fab--mascot' : '') + '" id="ai-fab" title="AI 助手" aria-label="AI 助手">' +
-    renderAppearance(apId, mascot ? 64 : 26) +
+    '<button class="ai-fab' + (mascot ? ' ai-fab--mascot' : '') + '" id="ai-fab" title="AI 助手"'
+    + ' aria-label="AI 助手" style="width:' + boxPx + 'px;height:' + boxPx + 'px">' +
+    renderAppearance(apId, innerPx) +
     '</button>';
   fabEl = $('#ai-fab');
-  if (mascot) initBear3D(root);
+  if (mascot) initMascot3D(root);
   // 只有用户拖动过才用 left/top 覆盖 CSS 默认的 right/bottom
   if (hasSavedPos) {
     fabEl.style.left = savedPos.x + 'px';
@@ -948,8 +994,12 @@ function createFab() {
     const dy = Math.abs(e.clientY - pointerDownPos.y);
     if (dx > 4 || dy > 4) dragging = true;
     if (dragging) {
-      const newX = Math.max(0, Math.min(window.innerWidth - 64, e.clientX - dragStart.x));
-      const newY = Math.max(0, Math.min(window.innerHeight - 64, e.clientY - dragStart.y));
+      /* 🚨 边界用球的**实测尺寸**（offsetWidth 反映当前 CSS 尺寸，滑轨拖动中
+         刚改过的也准），不能写死 64 —— 球调到 200px 时按 64 算会把它拖出视口
+         右下一大截，再也拖不回来。 */
+      const bw = fabEl.offsetWidth || 64, bh = fabEl.offsetHeight || 64;
+      const newX = Math.max(0, Math.min(window.innerWidth - bw, e.clientX - dragStart.x));
+      const newY = Math.max(0, Math.min(window.innerHeight - bh, e.clientY - dragStart.y));
       fabEl.style.left = newX + 'px';
       fabEl.style.top = newY + 'px';
       fabEl.style.right = 'auto';
@@ -1260,13 +1310,20 @@ function unmountPanel() {
 
 /* ---------- 图标样式选择器 ---------- */
 
-function toggleIconPicker() {
+async function toggleIconPicker() {
   const popup = panelEl.querySelector('#ai-icon-picker-popup');
   if (!popup) return;
   if (popup.style.display !== 'none') {
     popup.style.display = 'none';
     return;
   }
+  /* 先显示再等：弹出动画不被下面那个 await 卡住，而且等待期间再点一次能立刻收起。 */
+  popup.style.display = '';
+  popup.innerHTML = '<div class="ai-icon-picker-grid">'
+    + '<span class="muted small">载入形象…</span></div>';
+  /* 六只形象的代码**到这里才下载**（首屏只下了选中的那只）。 */
+  await loadAllAppearances();
+  if (popup.style.display === 'none') return;   // 等待期间被收起了
   const currentId = getActiveAppearanceId();
   const list = getAppearances();
   popup.innerHTML = '<div class="ai-icon-picker-grid">' +
@@ -1279,8 +1336,7 @@ function toggleIconPicker() {
         '</button>';
     }).join('') +
     '</div>';
-  popup.style.display = '';
-  initBear3D(popup);
+  initMascot3D(popup);
   popup.querySelectorAll('.ai-icon-option').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.iconId;
@@ -1294,10 +1350,13 @@ function toggleIconPicker() {
 function rebuildFabIcon() {
   if (!fabEl) return;
   const id = getActiveAppearanceId();
-  const mascot = isMascot(id);
+  const { mascot, boxPx, innerPx } = fabMetrics(id);
   fabEl.classList.toggle('ai-fab--mascot', mascot);
-  fabEl.innerHTML = renderAppearance(id, mascot ? 64 : 26);
-  if (mascot) initBear3D(fabEl);
+  /* 尺寸也在这里同步：换形象 ≠ 换大小，但「助手大小」同样是就地刷新（refreshAiAppearance） */
+  fabEl.style.width = boxPx + 'px';
+  fabEl.style.height = boxPx + 'px';
+  fabEl.innerHTML = renderAppearance(id, innerPx);
+  if (mascot) initMascot3D(fabEl);
 }
 
 /* ============================================================
@@ -1389,11 +1448,26 @@ function fabMounted() {
   return !!$('#ai-fab');
 }
 
-export function initAiAssistant() {
+/* 形象代码还在路上的那一段时间。
+   🚨 没有它就会叠出第二个球：initAiAssistant 变异步之后，「启动路径」与
+      「重绘前的 syncAiAssistant 钩子」会各调一次，两次都看到 fabMounted()==false
+      （球还没建），于是各自 createFab() 一次 —— 页面右下角两个球，且不报任何错。
+      有这个闸门，第二次直接返回，由第一次负责建球。 */
+let fabBooting = false;
+
+export async function initAiAssistant() {
   if (!isLoggedIn()) return;
   if (!moduleEnabled('ai_assistant')) return;
   if (fabMounted()) return;        // 幂等：重复 init 不会叠出第二个悬浮球
-  createFab();
+  if (fabBooting) return;
+  fabBooting = true;
+  try {
+    /* 先把**当前选中的那只**形象代码拉到手，再建球 —— 首屏只下载这一只。
+       失败也照样往下走：球会画成 canvas 占位，3D 渲染器稍后会再试一次。 */
+    await primeActiveAppearance();
+  } catch { /* 形象加载失败不该拖住悬浮球：占位 + 渲染器重试 */ }
+  fabBooting = false;
+  if (!fabMounted()) createFab();
 
   /* 刷新恢复：**不 await** —— 启动路径不该为一次网络往返停在半路。
      失败会在 restoreActiveConversation 里显式报出来（toast + 面板提示条）。 */

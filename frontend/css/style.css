@@ -4508,7 +4508,7 @@ html.boot-auth #boot{
   background:var(--accent-grad);color:#fff;
   box-shadow:0 4px 16px rgba(79,110,247,0.4);
   display:flex;align-items:center;justify-content:center;
-  transition:box-shadow .2s,transform .2s;
+  transition:box-shadow .2s,transform .2s,width .16s,height .16s;
   user-select:none;pointer-events:auto;
   touch-action:none;          /* 拖动时不让浏览器抢手势（滚动/缩放），否则 pointermove 收不到 */
   right:24px;bottom:24px;
@@ -4575,7 +4575,12 @@ html.boot-auth #boot{
 }
 /* 吉祥物形态：透明底、去圆角，直接画 3D 大熊（80px），不要圆圈包裹。 */
 .ai-welcome-icon--mascot{background:transparent;border-radius:0;width:80px;height:80px}
-.ai-welcome-icon--mascot .bear-mascot{display:block}
+.ai-welcome-icon--mascot .bear-mascot,
+.ai-welcome-icon--mascot .star-mascot,
+.ai-welcome-icon--mascot .hood-mascot,
+.ai-welcome-icon--mascot .toro-mascot,
+.ai-welcome-icon--mascot .witch-mascot,
+.ai-welcome-icon--mascot .soot-mascot{display:block}
 .ai-welcome-title{font-size:16px;font-weight:600;margin-bottom:8px;color:var(--text)}
 .ai-welcome-desc{font-size:13px;line-height:1.6}
 
@@ -4607,7 +4612,12 @@ html.boot-auth #boot{
   background:var(--accent-grad);color:#fff;
 }
 .ai-avatar--mascot{background:transparent;overflow:visible}
-.ai-avatar--mascot .bear-mascot{display:block}
+.ai-avatar--mascot .bear-mascot,
+.ai-avatar--mascot .star-mascot,
+.ai-avatar--mascot .hood-mascot,
+.ai-avatar--mascot .witch-mascot,
+.ai-avatar--mascot .soot-mascot{display:block}
+.ai-avatar--mascot .toro-mascot{display:block}
 
 .ai-msg-bubble{
   padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.5;
@@ -4749,8 +4759,9 @@ html.boot-auth #boot{
    否则 SVG 子元素 CSS transform 的原点默认是 SVG 根 (0,0)，缩放会跑偏。
    动效都很轻（肚子 ±5%、耳朵 ±3°、整体 0.8px），要的是「活着」不是「乱动」。 */
 .bear-mascot{overflow:visible;display:block}
-/* 3D 小熊画布（Three.js 渲染）：透明底，不抢悬浮球的指针事件（拖动 / 点击都归按钮）。 */
-.bear3d-canvas{display:block;pointer-events:none}
+/* 3D 吉祥物画布（Three.js 渲染，小熊 / 星星人共用）：透明底，不抢悬浮球的
+   指针事件（拖动 / 点击都归按钮）。模型由 canvas 上的 data-mascot 决定。 */
+.mascot3d-canvas{display:block;pointer-events:none}
 .bear-body{transform-box:fill-box;transform-origin:center;animation:bear-bob 3s ease-in-out infinite}
 .bear-belly{transform-box:fill-box;transform-origin:center;animation:bear-breathe 2.6s ease-in-out infinite}
 .bear-ear-l{transform-box:fill-box;transform-origin:center;animation:bear-wiggle-l 2.2s ease-in-out infinite}
@@ -4759,8 +4770,112 @@ html.boot-auth #boot{
 @keyframes bear-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-0.8px)}}
 @keyframes bear-wiggle-l{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
 @keyframes bear-wiggle-r{0%,100%{transform:rotate(3deg)}50%{transform:rotate(-3deg)}}
+
+/* ---- 小星星（2D 回退 / 消息头像）------------------------------------
+   2026-10-25 起没有手脚了（用户要求「不要 4 个角，就是星星的样子」），
+   所以只剩两个动作：整体轻晃、两颗星屑闪。旋转角度必须小（1.2°）：星星是
+   尖角剪影，转多了那个角会「甩出去」，反而不像一只安静的吉祥物。 */
+.star-mascot{overflow:visible;display:block}
+.star-body{transform-box:fill-box;transform-origin:center;animation:star-sway 3.4s ease-in-out infinite}
+.star-spark{transform-box:fill-box;transform-origin:center;animation:star-twinkle 2.6s ease-in-out infinite}
+.star-spark--b{animation-delay:-1.3s}   /* 错相位：两颗同时闪就成了霓虹灯 */
+@keyframes star-sway{
+  0%,100%{transform:translateY(0) rotate(-1.2deg)}
+  50%{transform:translateY(-1px) rotate(1.2deg)}
+}
+@keyframes star-twinkle{0%,100%{opacity:.35;transform:scale(.82)}50%{opacity:1;transform:scale(1.06)}}
+
+/* ---- 星星娃（2D 回退 / 消息头像）------------------------------------
+   整体只是很轻的左右晃（0.6°，比星星人更小 —— 娃是有重量的，晃得像纸片就错了），
+   爱心单独做「上下浮 + 轻微缩放」两段动画。 */
+.hood-mascot{overflow:visible;display:block}
+.hood-body{transform-box:fill-box;transform-origin:center;animation:hood-sway 3.6s ease-in-out infinite}
+.hood-heart{transform-box:fill-box;transform-origin:center;animation:hood-heart 2.4s ease-in-out infinite}
+@keyframes hood-sway{
+  0%,100%{transform:translateY(0) rotate(-0.6deg)}
+  50%{transform:translateY(-0.9px) rotate(0.6deg)}
+}
+@keyframes hood-heart{
+  0%,100%{transform:translateY(0) scale(1);opacity:.92}
+  50%{transform:translateY(-1.1px) scale(1.07);opacity:1}
+}
+/* ---- 龙猫（2D 回退 / 消息头像）--------------------------------------
+   整体起伏比小熊更慢更沉（一团毛不该轻飘飘的），叶子单独摇 —— 两道不同频率
+   叠加才像被风带着的叶子，单频就成了钟摆。耳朵抖的幅度必须小（1.5°）：耳朵
+   是硬边剪影，抖大了像在发信号。 */
+.toro-mascot{overflow:visible;display:block}
+.toro-body{transform-box:fill-box;transform-origin:center;animation:toro-breathe 3.8s ease-in-out infinite}
+.toro-ear{transform-box:fill-box;transform-origin:50% 92%;animation:toro-ear 4.4s ease-in-out infinite}
+.toro-ear-r{animation-delay:-2.2s}
+.toro-leaf{transform-box:fill-box;transform-origin:8% 92%;animation:toro-leaf 2.7s ease-in-out infinite}
+@keyframes toro-breathe{
+  0%,100%{transform:translateY(0) scale(1)}
+  50%{transform:translateY(-0.55px) scale(1.014,1.02)}
+}
+@keyframes toro-ear{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg)}}
+@keyframes toro-leaf{
+  0%,100%{transform:rotate(-2.4deg)}
+  50%{transform:rotate(2.4deg)}
+}
+/* ---- 魔女（2D 回退 / 消息头像）--------------------------------------
+   🚨 这只的**位移量要除以 6.15**：她整只包在一个
+   `transform="translate() scale(6.15)"` 的 <g> 里（为了与 3D 共用同一批
+   坐标），而 CSS 的 translateY 是在**缩放前**的用户空间里执行的 ——
+   写 translateY(-0.09px) 才是屏幕上的 0.55px。旋转不受影响（角度与比例无关）。
+   🚨 动画类不能挂在带 transform 属性的那层 <g> 上：CSS 的 transform 会覆盖
+   表现属性，整只缩放会被吃掉。所以 2D 里是「外层带 transform / 内层
+   .witch-ride 带动画」两层。 */
+.witch-mascot{overflow:visible;display:block}
+.witch-ride{transform-box:fill-box;transform-origin:50% 62%;animation:witch-fly 3.4s ease-in-out infinite}
+.witch-hair{transform-box:fill-box;transform-origin:50% 12%;animation:witch-hair 3.9s ease-in-out infinite}
+.witch-hair--front{animation-delay:-1.8s}
+.witch-hat{transform-box:fill-box;transform-origin:72% 92%;animation:witch-hat 4.6s ease-in-out infinite}
+.witch-arm{transform-box:fill-box;transform-origin:50% 6%;animation:witch-arm 3.1s ease-in-out infinite}
+.witch-arm-r{animation-delay:-1.2s}
+.witch-legs{transform-box:fill-box;transform-origin:50% 0%;animation:witch-legs 2.9s ease-in-out infinite}
+@keyframes witch-fly{
+  0%,100%{transform:translateY(0.03px) rotate(-1.3deg)}
+  50%{transform:translateY(-0.09px) rotate(1.3deg)}
+}
+@keyframes witch-hair{
+  0%,100%{transform:rotate(-1.6deg)}
+  50%{transform:rotate(1.4deg)}
+}
+@keyframes witch-hat{
+  0%,100%{transform:rotate(-1.0deg)}
+  50%{transform:rotate(0.9deg)}
+}
+@keyframes witch-arm{
+  0%,100%{transform:rotate(-0.8deg)}
+  50%{transform:rotate(0.8deg)}
+}
+@keyframes witch-legs{
+  0%,100%{transform:rotate(-1.5deg)}
+  50%{transform:rotate(1.5deg)}
+}
+
+/* ---- 煤炭精灵（2D 回退 / 消息头像）----------------------------------
+   它是一只**戴草帽的挂件**：整只绕着帽尖摆（`.soot-sway` 的 transform-origin
+   压在包围盒顶边），帽子 / 四肢再各自轻晃。
+   与魔女的区别：这里全用 `transform-box:fill-box` + 百分比，百分比是相对各自的
+   包围盒 —— 所以**不需要**「位移量除以缩放」那套换算（那只脚踩过一次，别混用）。
+   🚨 摆幅别超 3°：挂件是轻的，摆大了就成了吊灯。 */
+.soot-mascot{overflow:visible;display:block}
+.soot-sway{transform-box:fill-box;transform-origin:50% 0%;animation:soot-sway 3.6s ease-in-out infinite}
+.soot-hat{transform-box:fill-box;transform-origin:50% 96%;animation:soot-hat 4.2s ease-in-out infinite}
+.soot-arm,.soot-leg{transform-box:fill-box;transform-origin:50% 0%;animation:soot-limb 3.0s ease-in-out infinite}
+.soot-arm-r,.soot-leg-r{animation-delay:-1.5s}
+@keyframes soot-sway{0%,100%{transform:rotate(-2.6deg)}50%{transform:rotate(2.6deg)}}
+@keyframes soot-hat{0%,100%{transform:rotate(-1.1deg)}50%{transform:rotate(1.1deg)}}
+@keyframes soot-limb{0%,100%{transform:rotate(-1.3deg)}50%{transform:rotate(1.3deg)}}
+
 @media (prefers-reduced-motion:reduce){
-  .bear-body,.bear-belly,.bear-ear-l,.bear-ear-r{animation:none !important}
+  .bear-body,.bear-belly,.bear-ear-l,.bear-ear-r,
+  .star-body,.star-spark,
+  .hood-body,.hood-heart,
+  .toro-body,.toro-ear,.toro-leaf,
+  .witch-ride,.witch-hair,.witch-hat,.witch-arm,.witch-legs,
+  .soot-sway,.soot-hat,.soot-arm,.soot-leg{animation:none !important}
 }
 
 /* 设置 · AI 助手形象选择卡（与 .ai-fw-card 框架卡同区，但独立一套 class） */
@@ -4774,9 +4889,44 @@ html.boot-auth #boot{
 .ai-ap-card:hover{border-color:var(--accent);transform:translateY(-1px)}
 .ai-ap-card.selected{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
 .ai-ap-preview{display:flex;align-items:center;justify-content:center;height:72px}
-.ai-ap-preview .bear-mascot{display:block}
+.ai-ap-preview .bear-mascot,
+.ai-ap-preview .star-mascot,
+.ai-ap-preview .hood-mascot,
+.ai-ap-preview .witch-mascot,
+.ai-ap-preview .soot-mascot{display:block}
+.ai-ap-preview .toro-mascot{display:block}
 .ai-ap-name{font-weight:600;font-size:13.5px;color:var(--text)}
 .ai-ap-desc{font-size:11.5px;color:var(--text-2);line-height:1.4;min-height:1.4em}
+
+/* 助手大小滑轨（2026-10-25；同日由「四档卡片」改成滑轨）。
+   预览画的是**当前形象按真实像素**的样子（走 renderAppearance(..., {flat:true})，
+   静态 2D、不建 WebGL 上下文），所以「拖到多大就看到多大」，不用脑补。
+   🚨 .ai-sz-pv 的 min-width / min-height 要 ≥ 滑轨上限（200），否则拖到最大时
+   预览会把卡片顶得跳一下。改 ASSISTANT_SIZE.max 必须同步改这两个数。 */
+.ai-sz-wrap{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.ai-sz-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ai-sz-title{font-weight:600;font-size:13px;color:var(--text)}
+.ai-sz-readout{font-size:12px;color:var(--text-2)}
+.ai-sz-readout b{font-size:14.5px;color:var(--accent);font-variant-numeric:tabular-nums}
+.ai-sz-row{display:flex;align-items:center;gap:10px}
+.ai-sz-end{font-size:11px;color:var(--text-2)}
+.ai-sz-range{
+  flex:1;height:4px;-webkit-appearance:none;appearance:none;border-radius:2px;
+  background:var(--border);outline:none;cursor:pointer;margin:0;
+}
+.ai-sz-range::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:50%;
+  background:var(--accent);border:2px solid var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.22);
+  transition:transform .1s;
+}
+.ai-sz-range::-webkit-slider-thumb:hover{transform:scale(1.08)}
+.ai-sz-range::-moz-range-thumb{
+  width:16px;height:16px;border-radius:50%;background:var(--accent);
+  border:2px solid var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+.ai-sz-live{display:flex;align-items:flex-end;gap:12px;margin-top:10px;min-height:116px}
+.ai-sz-pv{display:flex;align-items:flex-end;justify-content:center;min-width:210px;min-height:210px}
+.ai-sz-pv svg,.ai-sz-pv canvas{display:block}
 
 /* ---- AI：等待/思考提示（三个跳动圆点 + 阶段文案）---- */
 .ai-msg-pending .ai-msg-bubble{

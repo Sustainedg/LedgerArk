@@ -1,25 +1,52 @@
 /* ============================================================
- * AI 助手 3D 小熊渲染器（Three.js 程序化建模）
+ * AI 助手 3D 吉祥物**渲染器**（Three.js）
  * ------------------------------------------------------------
- * 用 Three.js 球体拼出一只可爱的坐姿小熊：圆鼓鼓的肚子 + 耳朵 + 脸，
- * 配 hemisphere + 方向光、MeshToonMaterial 卡通着色，做呼吸 / 摇耳朵 /
- * 轻晃 / 缓缓转身（显出 3D）四组动画。
+ * 本文件只管「怎么把模型画出来」：**不含任何建模代码**。
  *
- * 为什么是程序化建模而非加载 GLB：本环境无法可靠获取带动画的小熊 GLB
- * （无联网搜索、模型站要登录、装不了 GLB 工具链）。程序化球体同样给出
- * 真 3D（透视 / 光照 / 着色）的可爱小熊，且零外部资源。架构上把 3D 占位
- * <canvas> 与本渲染器解耦 —— 将来拿到 GLB，只需把 buildBear 换成 GLTFLoader
- * 加载即可，调用点不用动。
+ * 六只模型的几何都住在 `js/mascots/<id>.js`（与各自的 2D 画法同文件、同源），
+ * 由 `core/ai-mascots.js` 的注册表把 build / full 喂给本文件：
+ *   · bear 小熊 / starkid 小星星 / starbaby 星星娃
+ *   · totoro 龙猫 / witch 魔女 / soot 煤炭精灵
+ * 对外只暴露 initMascot3D(root)：按画布上的 data-mascot 选模型。
+ * 🚨 加新形象**不用改本文件** —— 往 js/mascots/ 丢一个文件、注册进去即可。
  *
- * 性能：
- *   · Three.js **懒加载**（首次 initBear3D 才 dynamic import），不阻塞首屏。
- *   · **一份共享 scene + camera + 动画**，每个画布一个 WebGLRenderer，
- *     单条 requestAnimationFrame 轮询渲染所有活跃画布。
+ * 🚨 形象文件是**懒加载**的（首屏只下载选中的那只，见 ai-mascots.js），
+ *    所以本文件拿到画布时，那只形象的代码可能还在路上。处理方式是
+ *    **等到它到齐**：initMascot3D 里先 `await loadAppearance(id)` 再建模，
+ *    2D 回退同理（回退要用的 `full` 也是形象文件里的）。
+ *    不这么等的症状是「画布全空、控制台一行错都没有」—— 因为
+ *    `getAppearance(id)` 在未加载时返回 null，看着就像这个 id 不存在。
+ *
+ * 为什么是程序化建模而非加载 GLB：本环境无法可靠获取带动画的模型资源
+ * （模型站要登录、装不了 GLB 工具链），程序化几何同样给出真 3D（透视 / 光照 /
+ * 着色），且零外部资源。骨架把「画布占位」与「模型实现」解耦 —— 将来拿到 GLB，
+ * 只需在某个形象文件里把 build 换成 GLTFLoader，调用点不用动。
+ *
+ * 「可爱」的几个硬指标（六个模型通用，**改任何一只前先读这四条**）：
+ *   ① **头（主体）必须比身子大** —— 幼态比例比细节更决定「可爱」。
+ *   ② **眼白 + 大瞳孔 + 双高光** —— 纯黑球 = 空洞。高光一大一小才有湿润感。
+ *   ③ **嘴必须有** —— ω 形（中间朝上、两边下弯）最省笔画又最讨喜；星星娃用一道
+ *      单弧的闭嘴微笑（原型就是那样，加 ω 反而不像）。
+ *   ④ 平面贴脸的眼睛要**薄**（sz 很小）—— 在平脸上装一对凸球眼，会像两颗瘤。
+ *      反过来，球面脸（熊 / 星星娃）要用「半埋的透镜」贴法，两种不能互换。
+ *
+ * 「生动」的动画（全部错相位，避免整体同步像在抽搐）：
+ *   熊：呼吸 / 眨眼 / 瞳孔追指针 / 歪头 / 摇耳朵（枢轴在耳根）/ 每 7.5s 挥手。
+ *   星：呼吸 / 眨眼 / 瞳孔追指针 / 轻晃转身 / 双手上下浮动 / 每 6.4s 抬手打招呼。
+ *   娃：呼吸 / 眨眼 / 瞳孔追指针 / 歪头 / 帽尖星晃 / 每 6.8s 比 V / 爱心浮动搏动。
+ *   猫：呼吸 / 眨眼 / 瞳孔追指针 / 抖耳朵 / 叶子两道频率摆 / 每 9s 原地打个滚儿。
+ *   女：飞行起伏 + 俯仰侧倾 / 头发反相飘 / 帽尖点 / 手臂起伏 / 双腿轻晃。
+ *   煤：绕帽尖摆（枢轴在帽尖）/ 横向鼓纵向压的呼吸 / 草帽慢半拍 / 四肢反相划动。
+ *
+ * 性能与降级：
+ *   · Three.js **懒加载**（首次 initMascot3D 才 dynamic import），不阻塞首屏。
+ *   · **每个模型一份 scene**，同一模型的多块画布共享同一份（动作天然同步）；
+ *     每块画布一个 WebGLRenderer，单条 requestAnimationFrame 轮询渲染全部。
  *   · 画布脱离 DOM（isConnected=false）自动 dispose + 退出轮询。
  *   · prefers-reduced-motion：只渲染一帧、不起循环。
- *   · WebGL 不可用 / Three.js 加载失败 → 回退 2D SVG（bearFull）。
+ *   · 无 WebGL / 加载失败 / 建模抛异常 → 回退该形象的 2D SVG。
  * ============================================================ */
-import { bearFull } from './ai-mascots.js';
+import { getAppearance, loadAppearance, DEFAULT_ID } from './ai-mascots.js';
 
 let THREE = null;
 let threePromise = null;
@@ -30,125 +57,159 @@ function ensureThree() {
   return threePromise;
 }
 
-/* 共享场景（只建一次） */
-let scene = null, bearGroup = null, bodyGroup = null, earL = null, earR = null, camera = null;
-
-function buildBear(T) {
-  /* toon 渐变贴图（3 级 cel 着色）—— MeshToonMaterial 的标准做法 */
-  const tones = new Uint8Array([0, 128, 255]);
-  const gradient = new T.DataTexture(tones, tones.length, 1, T.RedFormat);
-  gradient.needsUpdate = true;
-  const toon = (c) => new T.MeshToonMaterial({ color: c, gradientMap: gradient });
-  const FUR = 0xB8895A, BELLY = 0xF0DECA, INNER = 0xE8C8A4, DARK = 0x4A3526, FURD = 0xA6784A, BLUSH = 0xF2A9A0;
-  const ball = (r, mat, x, y, z) => {
-    const m = new T.Mesh(new T.SphereGeometry(r, 28, 20), mat);
-    m.position.set(x || 0, y || 0, z || 0);
-    return m;
-  };
-
-  bearGroup = new T.Group();
-  /* 身体（呼吸）—— 熊二式大胖熊：胖蛋形大身 + 奶油肚 + 短臂 + 大脚。
-     头相对小（熊二头小身大），整只填满画面，不再留一圈空白。 */
-  bodyGroup = new T.Group();
-  const body = ball(1.2, toon(FUR), 0, -0.2, 0); body.scale.set(1.0, 1.2, 0.95); bodyGroup.add(body);
-  bodyGroup.add(ball(0.95, toon(BELLY), 0, -0.25, 0.3));       // 奶油肚皮
-  bodyGroup.add(ball(0.34, toon(FURD), -1.05, -0.15, 0.25));  // 左臂
-  bodyGroup.add(ball(0.34, toon(FURD), 1.05, -0.15, 0.25));   // 右臂
-  bodyGroup.add(ball(0.4, toon(FURD), -0.5, -1.35, 0.3));     // 左脚
-  bodyGroup.add(ball(0.4, toon(FURD), 0.5, -1.35, 0.3));      // 右脚
-  bearGroup.add(bodyGroup);
-  /* 头：圆头 + 圆耳 + 大眼（带眼神光）+ 圆口鼻 + 腮红 —— 往可爱了做 */
-  const head = new T.Group();
-  head.add(ball(0.68, toon(FUR), 0, 1.15, 0));
-  earL = ball(0.2, toon(FUR), -0.42, 1.6, 0);  earR = ball(0.2, toon(FUR), 0.42, 1.6, 0);
-  head.add(earL); head.add(earR);
-  head.add(ball(0.1, toon(INNER), -0.42, 1.6, 0.04));
-  head.add(ball(0.1, toon(INNER), 0.42, 1.6, 0.04));
-  head.add(ball(0.4, toon(BELLY), 0, 1.0, 0.5));              // 圆口鼻
-  head.add(ball(0.15, toon(DARK), -0.24, 1.27, 0.58));        // 左眼
-  head.add(ball(0.15, toon(DARK), 0.24, 1.27, 0.58));         // 右眼
-  head.add(ball(0.05, toon(0xffffff), -0.2, 1.33, 0.67));     // 眼神光
-  head.add(ball(0.05, toon(0xffffff), 0.28, 1.33, 0.67));
-  head.add(ball(0.14, toon(DARK), 0, 1.0, 0.72));             // 鼻
-  head.add(ball(0.2, toon(BLUSH), -0.4, 1.05, 0.5));          // 腮红
-  head.add(ball(0.2, toon(BLUSH), 0.4, 1.05, 0.5));
-  bearGroup.add(head);
-
-  scene = new T.Scene();
-  scene.add(bearGroup);
-  scene.add(new T.HemisphereLight(0xfff5e6, 0xb8895a, 1.0));
-  const key = new T.DirectionalLight(0xffffff, 1.4); key.position.set(3, 5, 4); scene.add(key);
-  const fill = new T.DirectionalLight(0xffeedd, 0.5); fill.position.set(-3, 2, 2); scene.add(fill);
-
-  /* 相机贴得近，让大熊填满画面（fov 40 / dist 4.9 → 竖向刚好容下耳尖到脚底）。 */
-  camera = new T.PerspectiveCamera(40, 1, 0.1, 20);
-  camera.position.set(0, 0.25, 4.9);
-  camera.lookAt(0, 0.05, 0);
+/* WebGL 可用性探测（结果缓存，只探一次）。
+   🚨 为什么必须**先探再 new**：在没有 WebGL 的环境（无头 Chrome、关掉硬件加速的
+   浏览器、部分 WebView）里，`new THREE.WebGLRenderer()` 会先 console.error 一串
+   「A WebGL context could not be created」再抛异常。我们虽然 catch 住了并回退 2D，
+   但那串 ERROR 已经落进控制台 —— 用户看到红字以为页面坏了，e2e 的「首屏无 JS 异常」
+   断言也会直接红。先探一次还有个附带好处：确定不可用时连 Three.js 都不必下载。 */
+let webglProbe = null;
+function hasWebGL() {
+  if (webglProbe !== null) return webglProbe;
+  try {
+    const c = document.createElement('canvas');
+    const gl = (window.WebGLRenderingContext
+      && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+    webglProbe = !!gl;
+    /* 探完立刻把这次探测占用的 context 释放掉 —— 浏览器的 WebGL context 有硬上限
+       （通常 8~16 个），白占一个可能让真正的画布建不出来。 */
+    const lose = gl && gl.getExtension && gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+  } catch { webglProbe = false; }
+  return webglProbe;
 }
 
-/* 活跃渲染器列表 + 单循环 */
+/* id → view（null = 建模失败，已判死刑不再重试）。
+   同一模型的多块画布共享一份 scene：动作天然同步，三角面也只算一次。 */
+const viewCache = new Map();
+
+function getView(T, id) {
+  if (viewCache.has(id)) return viewCache.get(id);
+  let view = null;
+  const a = getAppearance(id) || getAppearance(DEFAULT_ID);
+  if (a && a.build) { try { view = a.build(T); } catch { view = null; } }
+  viewCache.set(id, view);
+  return view;
+}
+
 const renderers = [];
-let rafId = null, clock = null;
+let rafId = null, clock = null, lastT = 0;
 const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-function animateAndRender(T) {
+/* 瞳孔追指针：目标是全窗口归一化坐标 (-1..1)，cur 是缓动后的当前值。
+   两个模型共用同一个指针状态（用户只有一个鼠标），但各自的 update 里
+   用不同的幅度去解读它。 */
+let ptrX = 0, ptrY = 0, curX = 0, curY = 0;
+
+if (window.addEventListener) {
+  window.addEventListener('pointermove', (e) => {
+    ptrX = (e.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+    ptrY = (e.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+  }, { passive: true });
+}
+
+function renderFrame() {
   const t = clock ? clock.getElapsedTime() : 0;
-  if (bodyGroup) bodyGroup.scale.setScalar(1 + 0.06 * Math.sin(t * 2.4));
-  if (earL) earL.rotation.z = 0.1 * Math.sin(t * 3.0);
-  if (earR) earR.rotation.z = -0.1 * Math.sin(t * 3.0 + 0.5);
-  if (bearGroup) {
-    bearGroup.position.y = 0.06 * Math.sin(t * 1.8);
-    bearGroup.rotation.y = 0.4 * Math.sin(t * 0.6);
-    bearGroup.rotation.z = 0.04 * Math.sin(t * 1.2);
-  }
+  const dt = Math.min(Math.max(t - lastT, 0), 0.1);
+  lastT = t;
+  curX += (ptrX - curX) * Math.min(dt * 8, 1);
+  curY += (ptrY - curY) * Math.min(dt * 8, 1);
+
+  /* 同一份 view 每帧只 update 一次：多块画布共享一个模型时，重复 update 会让
+     眨眼/挥手的状态机被推进 N 次（帧率一涨，眨眼就变成抽搐）。 */
+  const touched = new Set();
   for (let i = renderers.length - 1; i >= 0; i--) {
     const r = renderers[i];
     if (!r.canvas.isConnected) { r.renderer.dispose(); renderers.splice(i, 1); continue; }
-    r.renderer.render(scene, camera);
+    if (!touched.has(r.view)) { r.view.update(t, dt, curX, curY); touched.add(r.view); }
+    r.renderer.render(r.view.scene, r.view.camera);
   }
   if (renderers.length === 0 && rafId) { cancelAnimationFrame(rafId); rafId = null; }
 }
 
-function startLoop(T) {
-  if (rafId || reducedMotion) return;
-  clock = new T.Clock();
-  const tick = () => { rafId = requestAnimationFrame(tick); animateAndRender(T); };
+function startLoop() {
+  if (rafId || reducedMotion || !THREE) return;
+  clock = new THREE.Clock();
+  lastT = 0;
+  const tick = () => { rafId = requestAnimationFrame(tick); renderFrame(); };
   tick();
 }
 
-/** 把 root 下所有未初始化的 .bear3d-canvas 换成会动的 3D 小熊。 */
-export function initBear3D(root) {
+/** 把 root 下所有未初始化的 .mascot3d-canvas 换成对应的会动 3D 吉祥物。
+ *  模型由画布的 data-mascot 决定（缺省 bear），2D 兜底图由注册表给。
+ *
+ *  🚨 这里**必须异步**（对外仍是即发即忘的 void 函数，调用点全是同步的）：
+ *     形象文件是懒加载的，建模前得先等它到齐，否则 `getAppearance()` 恒为 null。 */
+export function initMascot3D(root) {
   if (!root) return;
-  const canvases = Array.from(root.querySelectorAll('.bear3d-canvas:not([data-bear3d])'));
+  const canvases = Array.from(root.querySelectorAll('.mascot3d-canvas:not([data-m3d])'));
   if (!canvases.length) return;
-  canvases.forEach(c => c.setAttribute('data-bear3d', '1'));
-  ensureThree().then(T => {
-    if (!scene) {
-      try { buildBear(T); } catch { canvases.forEach(fallback2d); return; }
+  canvases.forEach(c => c.setAttribute('data-m3d', '1'));
+  const ids = uniqIds(canvases);
+  void (async () => {
+    /* 没有 WebGL 就直接走 2D 回退：不建 renderer（控制台不留 ERROR）、不下载 Three.js。
+       回退要用形象文件里的 `full`，所以**先等加载**再画。 */
+    if (!hasWebGL()) { await ensureIds(ids); canvases.forEach(fallback2d); return; }
+    let T = null;
+    try {
+      /* Three.js 与形象文件**一起等**：两者都是懒加载的，分两次 await 会白白串行。 */
+      [T] = await Promise.all([ensureThree(), ...ids.map(loadAppearance)]);
+    } catch {
+      await ensureIds(ids);
+      canvases.forEach(fallback2d);
+      return;
     }
-    canvases.forEach(c => initOne(T, c));
-    if (reducedMotion) animateAndRender(T); else startLoop(T);
-  }).catch(() => { canvases.forEach(fallback2d); });
+    let mounted = 0;
+    canvases.forEach(c => {
+      const view = getView(T, c.dataset.mascot || DEFAULT_ID);
+      if (!view) { fallback2d(c); return; }
+      if (initOne(T, c, view)) mounted++;
+    });
+    if (!mounted) return;
+    if (reducedMotion) renderFrame(); else startLoop();
+  })();
 }
 
-function initOne(T, canvas) {
+/** 画布上出现的形象 id 去重（同一模型的多块画布只加载一次）。 */
+function uniqIds(canvases) {
+  const set = [];
+  for (const c of canvases) {
+    const id = c.dataset.mascot || DEFAULT_ID;
+    if (!set.includes(id)) set.push(id);
+  }
+  return set;
+}
+
+/** 等这些形象就位。默认小熊也一起等 —— 某只加载失败时回退要用它。 */
+function ensureIds(ids) {
+  const all = ids.includes(DEFAULT_ID) ? ids : ids.concat(DEFAULT_ID);
+  return Promise.all(all.map(loadAppearance));
+}
+
+function initOne(T, canvas, view) {
   try {
     const size = parseInt(canvas.getAttribute('width')) || 56;
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(size, size);
     renderer.setClearColor(0x000000, 0);
-    renderers.push({ renderer, canvas });
-  } catch { fallback2d(canvas); }
+    renderer.render(view.scene, view.camera);
+    renderers.push({ renderer, canvas, view });
+    return true;
+  } catch { fallback2d(canvas); return false; }
 }
 
-/** WebGL 不可用 / Three.js 加载失败时，把画布换回 2D SVG 小熊。 */
+/** WebGL 不可用 / Three.js 加载失败 / 建模失败时，把画布换回该形象的 2D SVG。 */
 function fallback2d(canvas) {
   const size = parseInt(canvas.getAttribute('width')) || 56;
   const parent = canvas.parentElement;
   if (!parent) return;
+  /* 找不到该形象（存档里是被删掉的旧 id 之类）时用默认小熊，绝不画空白。 */
+  const a = getAppearance(canvas.dataset.mascot) || getAppearance(DEFAULT_ID);
+  const draw = a && a.full;
+  if (!draw) return;
   const wrap = document.createElement('span');
-  wrap.innerHTML = bearFull(size);
+  wrap.innerHTML = draw(size);
   const svg = wrap.firstChild;
   if (svg) { svg.style.display = 'block'; parent.replaceChild(svg, canvas); }
 }
@@ -156,5 +217,5 @@ function fallback2d(canvas) {
 /* 标签页隐藏时暂停循环，省 CPU。 */
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = null; }
-  else if (!document.hidden && !rafId && renderers.length && !reducedMotion && THREE) startLoop(THREE);
+  else if (!document.hidden && !rafId && renderers.length && !reducedMotion && THREE) startLoop();
 });

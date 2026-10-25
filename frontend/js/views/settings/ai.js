@@ -13,12 +13,13 @@ import { $, escapeHtml } from '../../core/dom.js';
 import { handleError, toast } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
 import { DB } from '../../core/store.js';
-import { refreshAiAppearance } from '../../core/ai-assistant.js';
+import { refreshAiAppearance, previewFabSize } from '../../core/ai-assistant.js';
 import {
   getAppearances, getActiveAppearanceId, setActiveAppearance,
-  renderAppearance,
+  renderAppearance, loadAllAppearances,
+  ASSISTANT_SIZE, getAssistantSizePx, setAssistantSizePx,
 } from '../../core/ai-mascots.js';
-import { initBear3D } from '../../core/ai-mascot3d.js';
+import { initMascot3D } from '../../core/ai-mascot3d.js';
 
 /* 后端 SettingsPatch 的字段名（camelCase）→ 本页输入控件的 id */
 const FIELD_ID = (key) => 'ai-f-' + key;
@@ -126,7 +127,13 @@ export async function mountSetAi(body) {
 
   /* ---- 助手形象（mascot / icon 注册表，见 core/ai-mascots.js）----
      形象是全局 UI 偏好（localStorage），不走后端 API —— 与悬浮球位置 / 面板尺寸同类。
-     选中即写键 + refreshAiAppearance() 重画悬浮球与消息头像，无需 reload。 */
+     选中即写键 + refreshAiAppearance() 重画悬浮球与消息头像，无需 reload。
+
+     🚨 形象文件是**懒加载**的：首屏只下载了当前选中的那只，另外五只
+        要等本页打开（或面板内选择器打开）才 `import()`。所以卡片清单必须
+        **先 await 再渲染** —— 反过来写，六张卡会拿到六块空画布
+        （卡片在、名字在，就是没图，且不报任何错）。 */
+  await loadAllAppearances();
   const apList = getAppearances();
   const apActive = getActiveAppearanceId();
   const apCards = apList.map(a => {
@@ -139,11 +146,38 @@ export async function mountSetAi(body) {
       + '</button>';
   }).join('');
 
+  /* ---- 助手大小（悬浮球尺寸，滑轨，2026-10-25）----
+     一个滑轨直接把像素从 44 拖到 104，右边跟着显示当前 px。
+     预览里画的是**当前形象按真实像素**的样子（所以拖到多大就看到多大），
+     拖动时只改尺寸、不重画悬浮球；松手（change）才落盘 + 重画一次。 */
+  const szPx = getAssistantSizePx();
+  const szSlider =
+    '<div class="ai-sz-wrap">' +
+    '<div class="ai-sz-head">' +
+    '<span class="ai-sz-title">助手大小</span>' +
+    '<span class="ai-sz-readout"><b id="ai-sz-num">' + szPx + '</b> px' +
+    '<span class="muted small"> · 只影响右下角悬浮球</span></span>' +
+    '</div>' +
+    '<div class="ai-sz-row">' +
+    '<span class="ai-sz-end">小</span>' +
+    '<input type="range" class="ai-sz-range" id="ai-sz-range" min="' + ASSISTANT_SIZE.min
+    + '" max="' + ASSISTANT_SIZE.max + '" step="' + ASSISTANT_SIZE.step
+    + '" value="' + szPx + '" aria-label="助手大小（像素）">' +
+    '<span class="ai-sz-end">大</span>' +
+    '</div>' +
+    '<div class="ai-sz-live">' +
+    '<span class="ai-sz-pv" id="ai-sz-pv">'
+    + renderAppearance(apActive, szPx, { flat: true }) + '</span>' +
+    '<span class="muted small">拖动即时预览</span>' +
+    '</div>' +
+    '</div>';
+
   body.innerHTML =
     '<div class="card" style="margin-bottom:14px">' +
     '<div class="card-h"><h3>助手形象</h3><span class="muted small">悬浮球 · 消息头像 · 欢迎页共用</span></div>' +
-    '<div class="muted small" style="margin-bottom:12px">选择 AI 助手的长相。会动的吉祥物在悬浮球上轻轻呼吸、摇耳朵；经典图标沿用线条 / emoji 风格。</div>' +
+    '<div class="muted small" style="margin-bottom:12px">选择 AI 助手的长相。六只吉祥物都会动：在悬浮球上轻轻呼吸、摇耳朵、眨眼、追着指针看。</div>' +
     '<div class="ai-ap-list">' + apCards + '</div>' +
+    szSlider +
     '</div>' +
 
     '<div class="card" style="margin-bottom:14px">' +
@@ -203,8 +237,8 @@ export async function mountSetAi(body) {
     }).join('');
   }
 
-  /* 形象卡里的 3D 小熊画布需要 DOM 就位后初始化（经典图标无画布时 no-op）。 */
-  initBear3D(body);
+  /* 形象卡里的 3D 吉祥物画布需要 DOM 就位后初始化（当前六张卡全是吉祥物，都有画布）。 */
+  initMascot3D(body);
 
   renderFrameFields();
 
@@ -215,10 +249,37 @@ export async function mountSetAi(body) {
       setActiveAppearance(id);
       body.querySelectorAll('.ai-ap-card').forEach(b => b.classList.toggle('selected', b.dataset.ap === id));
       refreshAiAppearance();
+      /* 大小预览里画的是「当前形象 × 当前像素」，换形象也要重画这一格。
+         同样走 flat（静态 2D），不建画布。 */
+      const szPv = $('#ai-sz-pv');
+      if (szPv) szPv.innerHTML = renderAppearance(id, getAssistantSizePx(), { flat: true });
       const a = apList.find(x => x.id === id);
       toast('已切换为' + (a ? a.label : id), 'success');
     });
   });
+
+  /* 助手大小滑轨。
+     input：读值 → 落盘 → 改数字与预览 → **轻量**跟手（previewFabSize 只改尺寸）；
+     change：松手才 refreshAiAppearance() —— 它会重写悬浮球 innerHTML，拖动中每格
+     都来一次等于每格新建一个 WebGL 上下文，滑一趟就顶爆上限。 */
+  const szRange = $('#ai-sz-range');
+  if (szRange) {
+    const paint = (px) => {
+      const num = $('#ai-sz-num');
+      if (num) num.textContent = px;
+      const pvBox = $('#ai-sz-pv');
+      if (pvBox) pvBox.innerHTML = renderAppearance(getActiveAppearanceId(), px, { flat: true });
+      previewFabSize(px);
+    };
+    szRange.addEventListener('input', () => {
+      const px = parseInt(szRange.value, 10) || ASSISTANT_SIZE.def;
+      setAssistantSizePx(px);
+      paint(px);
+    });
+    szRange.addEventListener('change', () => {
+      refreshAiAppearance();
+    });
+  }
 
   // 框架切换
   body.querySelectorAll('.ai-fw-card').forEach(btn => {
