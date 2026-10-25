@@ -276,7 +276,7 @@ function bindToolbarEvents(view) {
           ...currentPanel,
           ...(mobile ? { mobileLayout: [] } : { layout: [], widgets: [] }),
         };
-        clearGrid();
+        clearGrid(mobile);
         /* 清空手机布局 ≠ 手机上没东西看：立刻从桌面布局派生一份新的单列默认 */
         if (mobile) rebuildGrid();
       } catch (err) {

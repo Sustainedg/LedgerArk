@@ -2356,6 +2356,34 @@ html.boot-auth #boot{
   font-size: 12px;
   color: var(--muted);
 }
+
+/* ---- KPI 说明行 · 编辑模式（2026-10-25） ------------------------------
+ * 视图模式：空说明行不占位（.is-empty 由 grid.js::applyEditableState 维护）；
+ * 编辑模式：说明行变成可点击输入的输入框，观感与标题 .editable-title 同一套
+ * （accent-soft 底 + focus 描边），空时给「点击填写说明」占位提示。 */
+.reports-widget .kpi-subtitle.is-empty { display: none; }
+
+.reports-widget .kpi-subtitle.editable-subtitle {
+  cursor: text;
+  background: var(--accent-soft);
+  border-radius: 6px;
+  padding: 2px 6px;
+  outline: none;
+  flex: 1;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
+}
+
+.reports-widget .kpi-subtitle.editable-subtitle:focus {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.reports-widget .kpi-subtitle.editable-subtitle:empty::before {
+  content: '点击填写说明';
+  opacity: 0.55;
+}
 .kpi-trend {
   flex: none;
   margin-left: auto;

@@ -3637,9 +3637,18 @@ def main() -> None:
     _p1 = ((_panels1 or {}).get("panels") or [{}])[0]
     check("手机保存(mobile=true)写入 mobileLayout（探针坐标出现在手机布局里）",
           _p1.get("mobileLayout") == _MOBILE_POS, str(_p1.get("mobileLayout")))
-    check("手机保存不碰桌面布局（layout 逐字节原样）",
-          _p1.get("layout") == _desk0,
-          f"桌面布局变了：{_desk0[:2]} → {(_p1.get('layout') or [])[:2]}")
+    # 修复后：手机保存会同步组件增删到桌面 layout（新组件追加默认坐标），
+    # 但已有组件的坐标不动 —— 这才是「排版布局互不影响」的正确口径。
+    _desk1 = _p1.get("layout") or []
+    _desk0_ids = {n.get("id") for n in _desk0}
+    _desk1_ids = {n.get("id") for n in _desk1}
+    _probe_ids = {w.get("id") for w in (p1.get("widgets") or [])} - _desk0_ids
+    # 已有组件的坐标逐字节不变
+    _desk0_map = {n.get("id"): n for n in _desk0}
+    _unchanged = all(_desk0_map.get(n.get("id")) == n for n in _desk1 if n.get("id") in _desk0_ids)
+    check("手机保存不改变桌面已有组件坐标（新组件同步追加，旧组件不动）",
+          _unchanged and _probe_ids <= _desk1_ids,
+          f"旧组件坐标变了 或 新组件未同步：desk0_ids={list(_desk0_ids)[:3]} desk1_ids={list(_desk1_ids)[:3]}")
     if _mobi0 and _desk0:
         _want_ids = [n["id"] for n in sorted(_desk0, key=lambda n: ((n.get("y") or 0), (n.get("x") or 0)))]
         check("派生规则：初始 mobileLayout 是桌面组件的单列重排（按 y→x 排序）",
@@ -3649,9 +3658,13 @@ def main() -> None:
     call("DELETE", f"/api/reports/panels/{_p1['id']}/layout", {"mobile": True}, expect=200)
     _st, _panels2 = call("GET", "/api/reports", expect=200)
     _p2 = ((_panels2 or {}).get("panels") or [{}])[0]
+    # 修复后：手机清空只清 mobileLayout，桌面 layout 保留（含同步追加的组件）
+    _desk2_ids = {n.get("id") for n in (_p2.get("layout") or [])}
+    _wid2_ids = {w.get("id") for w in (_p2.get("widgets") or [])}
     check("手机清空(mobile=true)只清 mobileLayout，桌面布局仍在",
-          _p2.get("mobileLayout") == [] and _p2.get("layout") == _desk0,
-          f"mobile={_p2.get('mobileLayout')} desktop_unchanged={_p2.get('layout') == _desk0}")
+          _p2.get("mobileLayout") == [] and len(_p2.get("layout") or []) > 0
+          and _desk2_ids == _wid2_ids,
+          f"mobile={_p2.get('mobileLayout')} desk_ids={list(_desk2_ids)[:3]} wid_ids={list(_wid2_ids)[:3]}")
 
 
     # ==================================================================

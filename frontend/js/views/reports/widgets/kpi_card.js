@@ -5,7 +5,7 @@
  * 语义色的口径也照抄总览页：**只有收支有颜色**（`.kpi.inc` / `.kpi.exp`），
  * 净资产 / 账户数 / 储蓄率一律走主文本色 —— 全都染色反而看不出重点。
  */
-import { num } from '../../../core/dom.js';
+import { escapeHtml, num } from '../../../core/dom.js';
 
 /* 指标 → 图标 path（与总览页 `.kpi .label svg` 同一套 14px 线性图标画法）。
  * 由 `grid.js` 取用后插在标题**前面**（在 `.widget-title` 之外 —— 编辑模式下标题是
@@ -57,7 +57,11 @@ export function renderKpiCard(item) {
   const unit = settings.unit ?? '';
 
   const value = data.value ?? '—';
-  const subtitle = data.subtitle || item.subtitle || '';
+  /* 说明行：用户手写的 item.subtitle 优先（编辑模式下可改，2026-10-25），
+   * 后端 data.subtitle 只在取数失败时才有值（“数据加载失败”）—— 只做兜底展示。
+   * span 一律渲染（空也渲染）：编辑模式要靠它当输入框挂点，
+   * 视图模式下空行由 CSS（.is-empty）隐藏。 */
+  const subtitle = item.subtitle || data.subtitle || '';
   const trend = showTrend ? (data.trend ?? item.trend) : undefined;
   const tone = pickTone(item);
 
@@ -70,10 +74,10 @@ export function renderKpiCard(item) {
   return `
     <div class="kpi-card-content${tone ? ` tone-${tone}` : ''}">
       <div class="kpi-value">${displayValue}${unit ? `<span class="kpi-unit">${unit}</span>` : ''}</div>
-      ${subtitle || trendHtml ? `<div class="kpi-foot">
-        ${subtitle ? `<span class="kpi-subtitle">${subtitle}</span>` : ''}
+      <div class="kpi-foot">
+        <span class="kpi-subtitle${subtitle ? '' : ' is-empty'}" data-wid="${item.id || ''}">${escapeHtml(subtitle)}</span>
         ${trendHtml}
-      </div>` : ''}
+      </div>
     </div>
   `;
 }

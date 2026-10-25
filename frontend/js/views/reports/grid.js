@@ -87,11 +87,31 @@ const WIDGET_SETTINGS_SCHEMA = {
   text_summary: [],
 };
 
+/* 布局/组件数组按 id 去重（保留最后一份）。
+ * 后端读取路径已自愈，这里是前端侧的防御 —— 两道闸的原因：
+ * 老库的污染数据可能经任何一条没走 get_panels 的路径进来（备份回灌 /
+ * 缓存），渲染几百个 Chart 实例会把页面直接冻死。 */
+function dedupById(arr) {
+  if (!Array.isArray(arr)) return arr;
+  const seen = new Set();
+  const kept = [];
+  for (let i = arr.length - 1; i >= 0; i--) {
+    const n = arr[i];
+    if (!n || typeof n !== 'object') continue;
+    const id = n.id;
+    if (id == null || !seen.has(id)) {
+      if (id != null) seen.add(id);
+      kept.push(n);
+    }
+  }
+  return kept.reverse();
+}
+
 export function initGrid(layout, widgets, timeRange, panelId, mobileLayout) {
   /* 参数 mobileLayout 与 widgets 一样是「面板数据的平行视图」：桌面 / 手机
    * 两套坐标都在手上，模式切换（预览开关 / 视口变化）时不用重新拉接口。 */
-  mobileLayoutData = Array.isArray(mobileLayout) ? mobileLayout : [];
-  widgetData = widgets || [];
+  mobileLayoutData = dedupById(mobileLayout);
+  widgetData = dedupById(widgets);
   globalTimeRange = timeRange || '6m';
   currentPanelId = panelId || null;
 
@@ -103,11 +123,29 @@ export function initGrid(layout, widgets, timeRange, panelId, mobileLayout) {
     return;
   }
 
+  /* 上一个面板渲染残留的 chart 实例先安全销毁（含热力图的 { applySize } 对象）。
+   * 🚨 不清掉的话：切面板后旧 canvas 上还挂着 Chart，resize 事件继续往已不存在的
+   * DOM 上画 —— 泄漏 + 控制台报错；而 heatmap 对象没有 destroy()，裸调会抛
+   * TypeError（老代码 initGrid 重渲染就会炸）。 */
+  destroyAllCharts();
+
+  /* 上一个 GridStack 实例若还在（视图重渲染时 #reports-grid 被 innerHTML 换过内容，
+   * 但容器元素本身可能复用），先拆掉再重建 —— destroy(false) 会留残留 DOM，
+   * GridStack.init 的 auto 路径会把它们重新收编成「空白组件」（同 id 重复渲染）。 */
+  if (grid) {
+    grid.destroy(false);
+    grid = null;
+  }
+  container.querySelectorAll('.grid-stack-item').forEach(el => el.remove());
+  container.classList.remove('grid-stack-instance-regenerate');
+
   /* 真机窄屏自动进手机模式；桌面预览则由 setPanelMode() 显式切。
    * initGrid 每次渲染面板都会跑，这里以当前视口为准（预览开关在视图层管）。 */
   panelMode = window.matchMedia(MOBILE_QUERY).matches ? 'mobile' : 'desktop';
-  desktopLayoutBackup = layout || [];
-  layoutData = panelMode === 'mobile' ? resolveMobileLayout({ layout, mobileLayout: mobileLayoutData }) : (layout || []);
+  desktopLayoutBackup = dedupById(layout);
+  layoutData = panelMode === 'mobile'
+    ? resolveMobileLayout({ layout: desktopLayoutBackup, mobileLayout: mobileLayoutData })
+    : desktopLayoutBackup;
 
   GridStack.renderCB = (el, w) => {
     if (el && w?.content) el.innerHTML = w.content;
@@ -166,17 +204,35 @@ export function setEditMode(enabled) {
   grid.setStatic(!enabled);
 
   const gridEl = $('#reports-grid');
-  if (gridEl) {
-    gridEl.querySelectorAll('.widget-title').forEach(el => {
-      if (enabled) {
-        el.setAttribute('contenteditable', 'true');
-        el.classList.add('editable-title');
-      } else {
-        el.removeAttribute('contenteditable');
-        el.classList.remove('editable-title');
-      }
-    });
-  }
+  if (gridEl) applyEditableState(gridEl);
+}
+
+/* 编辑态的可编辑元素统一在这里挂/摘：标题（.widget-title）与 KPI 说明行
+ * （.kpi-subtitle）。单独抽出来是因为组件内容会被重渲染（数据刷新 / 设置
+ * 变更都会重建 .widget-body）—— 重建后 contenteditable 会丢，渲染完必须
+ * 重挂一次，否则「编辑模式下刷个数据就再也点不进说明行」。 */
+function applyEditableState(scope) {
+  scope.querySelectorAll('.widget-title').forEach(el => {
+    if (editMode) {
+      el.setAttribute('contenteditable', 'true');
+      el.classList.add('editable-title');
+    } else {
+      el.removeAttribute('contenteditable');
+      el.classList.remove('editable-title');
+    }
+  });
+  scope.querySelectorAll('.kpi-subtitle').forEach(el => {
+    if (editMode) {
+      el.setAttribute('contenteditable', 'true');
+      el.classList.add('editable-subtitle');
+      el.classList.remove('is-empty');
+    } else {
+      el.removeAttribute('contenteditable');
+      el.classList.remove('editable-subtitle');
+      /* 退出编辑后按实际内容恢复空标记（CSS 靠它隐藏空行） */
+      if (!el.textContent.trim()) el.classList.add('is-empty');
+    }
+  });
 }
 
 /* ---- 模式切换：桌面 ⇄ 手机（真机视口或预览开关触发） ----
@@ -196,13 +252,22 @@ export function setPanelMode(mode) {
   const container = $('#reports-grid');
   if (!container) return;
 
-  /* 图表实例挂在 canvas 上，重建 DOM 前必须 destroy，否则 Chart.js 泄漏 + resize 报错 */
-  chartInstances.forEach(chart => chart.destroy());
-  chartInstances.clear();
+  /* 图表实例挂在 canvas 上，重建 DOM 前必须 destroy，否则 Chart.js 泄漏 + resize 报错。
+   * 🚨 destroyAllCharts 用安全销毁：chartInstances 里不只有 Chart.js 实例 ——
+   * calendar_heatmap 的 init 返回 { applySize } 这种普通对象，直接 .destroy()
+   * 会抛 TypeError 把整个切换回调炸掉（「点手机预览没反应」的事故形态）。 */
+  destroyAllCharts();
 
   if (grid) {
-    grid.destroy(false);   // false：只拆实例，保留容器 DOM 由下面重建
+    /* 🚨 destroy(false) 只拆引擎节点，.grid-stack-item DOM 会**原样残留**在容器里
+     * （gs-id / gs-x / gs-y / gs-w / gs-h 属性都还在）。而 GridStack.init 的 auto
+     * 路径会把残留 DOM 重新收编成组件（_readAttr 读回 gs-id）—— 于是同一份
+     * layoutData 被渲染两遍：残留卡 + 新添加卡，Chart 已销毁所以残留卡是空白。
+     * 所以这里必须亲手把残留 DOM 清干净，再重建。 */
+    grid.destroy(false);
     grid = null;
+    container.querySelectorAll('.grid-stack-item').forEach(el => el.remove());
+    container.classList.remove('grid-stack-instance-regenerate');
   }
 
   layoutData = panelMode === 'mobile'
@@ -353,7 +418,35 @@ function addWidgetToGrid(item) {
       });
     }
 
+    /* KPI 说明行：编辑模式下点进去直接改文字（与标题同一套 contenteditable
+     * 交互）。与标题的差异：允许清空（空串是合法值 —— 用户删掉说明），
+     * blur 即保存，Enter 收起键盘。 */
+    const subtitleEl = gridItem.querySelector('.kpi-subtitle');
+    if (subtitleEl) {
+      subtitleEl.addEventListener('blur', () => {
+        const wid = subtitleEl.dataset.wid;
+        const newSubtitle = subtitleEl.textContent.trim();
+        if (wid) {
+          updateWidgetSubtitle(wid, newSubtitle);
+        }
+      });
+      subtitleEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          subtitleEl.blur();
+        }
+      });
+      subtitleEl.addEventListener('mousedown', (e) => {
+        /* 编辑模式点说明行不应触发 GridStack 拖拽 */
+        if (editMode) e.stopPropagation();
+      });
+    }
+
     initChartForWidget(gridItem, item);
+
+    /* 编辑模式下新加的组件直接带上可编辑态（标题 / KPI 说明行），
+     * 不然要退出再进一次编辑模式才点得进去。 */
+    if (editMode) applyEditableState(gridItem);
   }
 }
 
@@ -364,12 +457,25 @@ function initChartForWidget(gridItem, item) {
   }
 }
 
+/* 安全销毁：chartInstances 里 chartInstances.get(wid) 可能是 Chart.js 实例，
+ * 也可能是 calendar_heatmap 的 { applySize } 普通对象 —— 只有 Chart.js 实例
+ * 才有 destroy()。不分青红皂白调 .destroy() 会抛 TypeError，把点击回调
+ * 整个炸掉（表现为「点了没反应」，且组件永远删不掉）。 */
 function destroyChart(wid) {
   const chart = chartInstances.get(wid);
   if (chart) {
-    chart.destroy();
+    try {
+      if (typeof chart.destroy === 'function') chart.destroy();
+    } catch (e) {
+      console.warn('chart destroy 失败:', e);
+    }
     chartInstances.delete(wid);
   }
+}
+
+function destroyAllCharts() {
+  chartInstances.forEach((chart, wid) => destroyChart(wid));
+  chartInstances.clear();
 }
 
 function updateWidgetTitle(wid, newTitle) {
@@ -385,6 +491,18 @@ function updateWidgetTitle(wid, newTitle) {
   const other = (panelMode === 'mobile' ? desktopLayoutBackup : mobileLayoutData)
     .find(l => l.id === wid);
   if (other) other.title = newTitle;
+  saveLayoutData();
+}
+
+/* KPI 说明行（subtitle）：编辑模式下用户手写的指标说明。
+ * 与 title 同为「共享非坐标字段」—— syncSharedFields 会把它同步进三处
+ * （当前布局 / 桌面备份 / 手机布局），后端 _sync_widget_ids 落库时同样
+ * 带上，切端 / 刷新都不丢。空串合法（清空说明）。 */
+function updateWidgetSubtitle(wid, newSubtitle) {
+  const dataIdx = widgetData.findIndex(w => w.id === wid);
+  if (dataIdx < 0) return;
+  widgetData[dataIdx].subtitle = newSubtitle;
+  syncSharedFields(wid, { subtitle: newSubtitle });
   saveLayoutData();
 }
 
@@ -493,6 +611,8 @@ function applyWidgetSettings(wid, settings) {
       const body = gridEl.querySelector('.widget-body');
       if (body) body.innerHTML = renderWidgetContent(widgetData[dataIdx]);
       initChartForWidget(gridEl, widgetData[dataIdx]);
+      /* 设置弹窗改完重渲染 —— 同 refreshWidgetData：重挂可编辑态 */
+      if (editMode) applyEditableState(gridEl);
       break;
     }
   }
@@ -532,6 +652,9 @@ async function refreshWidgetData(wid, timeRange) {
         const body = gridEl.querySelector('.widget-body');
         if (body) body.innerHTML = renderWidgetContent(newWidget);
         initChartForWidget(gridEl, newWidget);
+        /* 重渲染换掉了整个 body —— KPI 说明行的 contenteditable 随旧 DOM 丢了，
+         * 编辑模式下重挂一次（标题在 header 里不受影响，一起挂也无妨）。 */
+        if (editMode) applyEditableState(gridEl);
         break;
       }
     }
@@ -599,21 +722,25 @@ export function removeWidget(wid) {
   saveLayout();
 }
 
-export function clearGrid() {
-  chartInstances.forEach(chart => chart.destroy());
-  chartInstances.clear();
+export function clearGrid(mobileOnly = false) {
+  destroyAllCharts();
   if (grid) grid.removeAll();
-  layoutData = [];
-  mobileLayoutData = [];
-  widgetData = [];
+  if (mobileOnly) {
+    /* 只清手机布局：组件清单 / 桌面布局不动（清空手机布局后由 rebuildGrid 派生新默认） */
+    mobileLayoutData = [];
+  } else {
+    layoutData = [];
+    mobileLayoutData = [];
+    widgetData = [];
+    desktopLayoutBackup = [];
+  }
 }
 
 /* 按当前模式与内存数据原地重建网格（清空手机布局后派生新默认时用）。
  * 与 setPanelMode 的区别：不切换模式，只把「当前模式应显示的布局」重新挂上。 */
 export function rebuildGrid() {
   if (!grid) return;
-  chartInstances.forEach(chart => chart.destroy());
-  chartInstances.clear();
+  destroyAllCharts();
   grid.removeAll();
 
   layoutData = panelMode === 'mobile'

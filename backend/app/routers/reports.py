@@ -155,6 +155,80 @@ def _ensure_widget_ids(panels: list[dict]) -> bool:
 
 
 # ------------------------------------------------------------------
+
+
+def _sync_widget_ids(panel: dict, widgets: list[dict]) -> None:
+    """组件增删全局同步：确保 layout / mobileLayout 的 id 集合与 widgets 一致。
+
+    核心需求：桌面端 / 移动端添加了组件，两端都要有；删除了组件，两端都要删。
+    两者的不匹配只限于排版布局（x/y/w/h 坐标），组件清单（id 集合）必须一致。
+
+    - widgets 里没有的 id：从 layout / mobileLayout 里删掉（否则切个模式出现空组件）
+    - widgets 里有、但 layout / mobileLayout 里没有的 id：补一条默认坐标的条目
+    - 已有条目：用 widget 的非坐标字段补齐缺失的 data / data_source / metric /
+      time_range / settings / content 等，否则刷新后另一端渲染出空白组件。
+    """
+    # widgets 自身先去重：同一 id 出现多份时只留最后一份（谁在后面谁最新）。
+    # 🚨 历史事故形态：前端 setPanelMode 重建网格时把残留 DOM 收编 + 重添组件，
+    # 同 id 出现两份落库。这里不让重复 id 进任何一处存储。
+    widget_map = {}
+    for w in widgets:
+        if isinstance(w, dict) and w.get("id"):
+            widget_map[w["id"]] = w
+    widget_ids = set(widget_map.keys())
+    if not widget_ids:
+        panel["layout"] = []
+        panel["mobileLayout"] = []
+        return
+
+    # 坐标字段归布局管（两套各自独立），非坐标字段归 widget 管（共享）
+    _COORD_KEYS = {"x", "y", "w", "h"}
+
+    for group in ("layout", "mobileLayout"):
+        existing = panel.get(group) or []
+        existing_ids = {n.get("id") for n in existing if isinstance(n, dict)}
+
+        # 删掉 widgets 里已经不存在的；对保留的条目用 widget 非坐标字段补齐；
+        # 同 id 出现多份时只留最后一份（去重 —— 修「空白组件翻倍」的存量脏数据）
+        kept = []
+        seen_ids = set()
+        for n in existing:
+            if not isinstance(n, dict) or n.get("id") not in widget_ids:
+                continue
+            wid = n.get("id")
+            if wid in seen_ids:
+                continue
+            seen_ids.add(wid)
+            w = widget_map.get(wid, {})
+            # 用 widget 的非坐标字段覆盖 / 补齐（坐标不动）
+            synced = dict(n)
+            for k, v in w.items():
+                if k not in _COORD_KEYS and k != "id":
+                    synced[k] = v
+            kept.append(synced)
+
+        # 补上 widgets 里有但布局里没有的
+        missing_ids = widget_ids - existing_ids
+        if missing_ids:
+            is_mobile = group == "mobileLayout"
+            for mid in sorted(missing_ids):
+                w = widget_map.get(mid, {})
+                entry = {k: v for k, v in w.items() if k not in _COORD_KEYS}
+                entry["id"] = mid
+                if is_mobile:
+                    entry["x"] = 0
+                    entry["y"] = len(kept)
+                    entry["w"] = 1
+                    entry["h"] = w.get("h", 2)
+                else:
+                    entry["x"] = 0
+                    entry["y"] = len(kept) * 2
+                    entry["w"] = 4
+                    entry["h"] = w.get("h", 2)
+                kept.append(entry)
+
+        panel[group] = kept
+
 # DataResolver 实现（router 层可自由 import personal 模块）
 # ------------------------------------------------------------------
 def _rate_map_safe(repos: Repositories) -> dict:
@@ -574,10 +648,51 @@ def get_panels(repos: Repositories = Depends(get_repos)) -> dict:
         if "mobileLayout" not in p:
             p["mobileLayout"] = _derive_mobile_layout(p.get("layout") or [])
             patched = True
+        # 🚨 重复 id 自愈（2026-10-25）：「组件翻倍」事故期间落库的脏数据 ——
+        # 同一 id 在 layout / mobileLayout / widgets 里各躺几百份。读取路径
+        # 不去重的话，后端每次原样吐回、前端要渲染几百个 Chart 实例，
+        # 页面直接冻死（「清空面板后无响应、刷新一直转圈」的事故形态）。
+        # 保存路径的 _sync_widget_ids 永远等不到执行 —— 页面先卡死了。
+        # 这里读一次修一次并落库（幂等），与 _ensure_widget_ids 同款模式。
+        if _dedup_panel_ids(p):
+            patched = True
     if patched and s.reports_panels:
         _save_panels(repos, s, panels)
 
     return {"panels": panels}
+
+def _dedup_panel_ids(panel: dict) -> bool:
+    """面板内 layout / mobileLayout / widgets 按 id 去重（各自独立）。
+
+    返回「是否改动过」。同 id 多份时**保留最后一份**（谁在后面谁最新 ——
+    与 _sync_widget_ids 的口径一致）。缺 id 的条目原样保留（归
+    _ensure_widget_ids 管，它在调用顺序上先行）。
+    """
+    changed = False
+    for group in ("layout", "mobileLayout", "widgets"):
+        arr = panel.get(group)
+        if not isinstance(arr, list) or not arr:
+            continue
+        seen: set[str] = set()
+        kept = []
+        for n in arr:
+            if not isinstance(n, dict):
+                changed = True
+                continue
+            nid = n.get("id")
+            if nid is None:
+                kept.append(n)   # 缺 id 的留给 _ensure_widget_ids
+                continue
+            if nid in seen:
+                changed = True
+                continue          # 重复：丢弃旧份（保留后面那份）
+            seen.add(nid)
+            kept.append(n)
+        if changed or len(kept) != len(arr):
+            panel[group] = kept
+            if len(kept) != len(arr):
+                changed = True
+    return changed
 
 
 @router.post("/panels", summary="创建新面板")
@@ -647,13 +762,15 @@ def save_panel_layout(panel_id: str, req: LayoutSaveRequest, repos: Repositories
 
     if req.mobile:
         panel["mobileLayout"] = req.layout
-        # widgets 是「组件清单」（类型 / 标题 / 数据源），两套布局共享同一份 ——
-        # 只在桌面保存时更新，免得手机上一次保存把桌面刚改的标题冲回去。
         if req.widgets:
             panel["widgets"] = req.widgets
+            # 组件增删全局同步：手机端删了/加了组件，桌面 layout 也要同步
+            _sync_widget_ids(panel, req.widgets)
     else:
         panel["layout"] = req.layout
         panel["widgets"] = req.widgets
+        # 组件增删全局同步：桌面端删了/加了组件，手机 mobileLayout 也要同步
+        _sync_widget_ids(panel, req.widgets)
     _save_panels(repos, s, panels)
     return {"ok": True}
 
@@ -672,6 +789,8 @@ def clear_panel_layout(panel_id: str, req_body: ClearLayoutRequest | None = None
     else:
         panel["layout"] = []
         panel["widgets"] = []
+        # 清空是全局语义：桌面清空时手机布局也要清（否则手机端残留空组件）
+        panel["mobileLayout"] = []
     _save_panels(repos, s, panels)
     return {"ok": True}
 
