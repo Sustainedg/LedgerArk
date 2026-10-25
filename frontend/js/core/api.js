@@ -177,6 +177,9 @@ export const API = (() => {
     versionHistory: () => get('/api/meta/version-history'),
     /* 数据库设定总览：当前后端 / 待生效驱动 / 可切换项（设置页「数据库」标签） */
     dbInfo: () => get('/api/db/info'),
+    /* 系统更新：检测远程是否有新版本 + 一键更新（管理员） */
+    checkUpdate: () => get('/api/system/check-update'),
+    performUpdate: (confirm = true) => post('/api/system/update', { confirm }),
     /* 切换驱动只写 config.yaml，重启后才生效；不换当前进程的库 */
     dbSwitchDriver: (driver) => request('PUT', '/api/db/driver', { driver }),
     /* 探测目标库连通性（只读） */

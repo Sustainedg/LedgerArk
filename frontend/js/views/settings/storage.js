@@ -235,6 +235,14 @@ export function mountSetStorage(body) {
         这一行是当前库记录的结构版本，与上面的应用版本是两回事：
         应用出新功能不一定要改结构，改结构也不一定意味着应用变了。
       </div>
+      <div class="sep"></div>
+      <div id="update-section">
+        <div class="row" style="gap:8px;align-items:center;margin-bottom:8px">
+          <button class="btn sm" data-act="check-update">检查更新</button>
+          <span class="muted small" id="update-status"></span>
+        </div>
+        <div id="update-detail"></div>
+      </div>
     </div>
 
     <div class="grid grid-2">

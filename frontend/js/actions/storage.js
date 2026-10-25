@@ -2,9 +2,10 @@
  * 动作分片 · 数据管理、数据库设定、存储配置、存储文件操作。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { $ } from '../core/dom.js';
+import { $, escapeHtml } from '../core/dom.js';
 import { todayStr } from '../core/format.js';
 import { handleError, toast } from '../core/notify.js';
+import { openModal, closeModal } from '../core/modal.js';
 import { requestRender } from '../core/render-hook.js';
 import { reload } from '../core/session.js';
 import { DBINFO } from '../core/store.js';
@@ -195,5 +196,124 @@ export function buildStorageActions({ act, id, guard }) {
     'drive-upload-cancel': async () => handleDriveAction(act, id),
     'drive-upload-toggle': async () => handleDriveAction(act, id),
     'drive-upload-close': async () => handleDriveAction(act, id),
+
+    /* ---------- 系统更新（设置页「系统信息」卡片） ---------- */
+    'check-update': async () => {
+      const btn = act;
+      const statusEl = document.getElementById('update-status');
+      const detailEl = document.getElementById('update-detail');
+      if (btn) { btn.disabled = true; }
+      if (statusEl) { statusEl.textContent = '正在检查…'; }
+      if (detailEl) { detailEl.innerHTML = ''; }
+      try {
+        const r = await API.checkUpdate();
+        if (!r.available) {
+          if (statusEl) { statusEl.textContent = r.reason || '无法检查更新'; }
+          if (btn) { btn.disabled = false; }
+          return;
+        }
+        if (!r.hasUpdate) {
+          if (statusEl) { statusEl.textContent = `已是最新版本（${r.currentLabel || r.currentVersion}）`; }
+          if (btn) { btn.disabled = false; }
+          return;
+        }
+        // 有更新
+        if (statusEl) { statusEl.textContent = `发现新版本，落后 ${r.behind} 个提交`; }
+        if (detailEl) {
+          const commits = (r.commits || []).map(c =>
+            `<div class="row" style="gap:8px;align-items:flex-start;margin-bottom:4px">
+              <code class="muted small" style="flex-shrink:0">${escapeHtml(c.hash)}</code>
+              <span class="small">${escapeHtml(c.message)}</span>
+            </div>`
+          ).join('');
+          detailEl.innerHTML = `
+            <div class="notice" style="margin-bottom:10px;padding:8px 12px">
+              <div class="small"><strong>当前：</strong>${escapeHtml(r.currentLabel || r.currentVersion)}（${escapeHtml(r.currentCommit || '')}）</div>
+              <div class="small"><strong>远程：</strong>${escapeHtml(r.remoteCommit || '')}</div>
+            </div>
+            <div class="muted small" style="margin-bottom:6px">更新内容：</div>
+            <div style="margin-bottom:10px;max-height:200px;overflow-y:auto">${commits}</div>
+            <button class="btn primary sm" data-act="perform-update">立即更新</button>
+          `;
+        }
+        if (btn) { btn.disabled = false; }
+      } catch (err) {
+        if (statusEl) { statusEl.textContent = '检查失败'; }
+        if (btn) { btn.disabled = false; }
+        handleError(err);
+      }
+    },
+    'perform-update': async () => {
+      openModal({
+        title: '确认更新',
+        body: `
+          <div class="notice warn">
+            <strong>更新将执行以下操作：</strong>
+            <ol style="margin:6px 0 0 16px;padding:0">
+              <li>备份当前数据库到 data/backups/</li>
+              <li>从远程仓库拉取最新代码（git pull）</li>
+              <li>安装 / 更新 Python 依赖</li>
+              <li>重启后端服务（systemd 自动重启）</li>
+            </ol>
+          </div>
+          <div class="muted small" style="margin-top:10px">
+            更新期间服务会短暂不可用（通常几秒），完成后请刷新页面。
+            数据库结构由 Alembic 自动迁移，无需手动操作。
+          </div>
+          <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
+            <input type="checkbox" id="update-ack" style="margin-top:2px">
+            <span>我已了解更新过程，并确认执行。</span>
+          </label>`,
+        footer: `<button class="btn" data-close>取消</button>
+                 <button class="btn primary" id="update-go" disabled>确认更新</button>`,
+        onMount(bg) {
+          const ack = bg.querySelector('#update-ack');
+          const go = bg.querySelector('#update-go');
+          ack.addEventListener('change', () => { go.disabled = !ack.checked; });
+          go.addEventListener('click', async () => {
+            closeModal();
+            const statusEl = document.getElementById('update-status');
+            const detailEl = document.getElementById('update-detail');
+            if (statusEl) { statusEl.textContent = '正在更新…'; }
+            if (detailEl) {
+              detailEl.innerHTML = '<div class="notice" style="padding:8px 12px"><span class="small">正在更新，请稍候…</span></div>';
+            }
+            try {
+              const r = await API.performUpdate(true);
+              if (r.ok) {
+                if (detailEl) {
+                  detailEl.innerHTML = `
+                    <div class="notice" style="padding:8px 12px;border-color:var(--accent)">
+                      <strong>更新完成！</strong> 服务正在重启，请稍后刷新页面。
+                    </div>
+                  `;
+                }
+                if (statusEl) { statusEl.textContent = '更新完成，等待重启…'; }
+                // 5 秒后自动刷新
+                setTimeout(() => window.location.reload(), 5000);
+              } else {
+                const steps = (r.steps || []).map(s =>
+                  `<div class="small">${s.status === 'ok' ? '✅' : s.status === 'fail' ? '❌' : s.status === 'warn' ? '⚠️' : '⏭️'} ${escapeHtml(s.name)}：${escapeHtml(s.detail || '')}</div>`
+                ).join('');
+                if (detailEl) {
+                  detailEl.innerHTML = `
+                    <div class="notice danger" style="padding:8px 12px;margin-bottom:8px">
+                      <strong>更新失败：</strong>${escapeHtml(r.error || '未知错误')}
+                    </div>
+                    ${steps}
+                  `;
+                }
+                if (statusEl) { statusEl.textContent = '更新失败'; }
+              }
+            } catch (err) {
+              if (statusEl) { statusEl.textContent = '更新请求失败'; }
+              if (detailEl) {
+                detailEl.innerHTML = `<div class="notice danger" style="padding:8px 12px"><strong>请求失败：</strong>${escapeHtml(err.message || '未知错误')}</div>`;
+              }
+            }
+          });
+        },
+      });
+    },
   };
 }

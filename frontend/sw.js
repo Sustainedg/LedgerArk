@@ -97,6 +97,9 @@
  *   按钮。`style.css` 加 `.btn.sm.icon` / `.token-ico` 一小段（结构性变更，按纪律加一）；
  *   `profile.js` 是**懒加载**视图，不在 `app.js` 静态 import 图里 ⇒ `index.html` 的 `?v` 不动。
  *   2026-10-24 v32：**AI 弹窗不再刷新自动弹出** + **AI 回复 Markdown 渲染**。
+ *   2026-10-25 v33：系统更新功能 —— 设置→系统设置→系统信息卡片新增「检查更新」
+ *   与「立即更新」按钮（后端 /api/system/check-update + /api/system/update），
+ *   `actions/storage.js` + `views/settings/storage.js` + `core/api.js` 结构变更，按纪律加一。
  *   ① `restoreActiveConversation` 去掉 `openPanel()`（成功 / 失败两处）—— 只恢复
  *     会话到内存，面板等用户点悬浮球才开（用户要求）。
  *   ② 助手消息从 `escapeHtml` 改走 `core/ai-render.js` 的 `renderAiContent`（Markdown
@@ -106,7 +109,7 @@
  *   `index.html` 的 `?v` 23→24。
  * ============================================================ */
 
-const VERSION = 'v32';
+const VERSION = 'v33';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。
