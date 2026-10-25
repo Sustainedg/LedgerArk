@@ -203,7 +203,6 @@ export const SETTINGS_TABS = [
      旧链接 `#/settings/storage` 全部失效（见下方 TAB_ALIASES 的说明）。 */
   { t: 'storage', lbl: '系统设置', grp: 'config' },
   { t: 'modules', lbl: '模块管理', grp: 'config' },
-  { t: 'ai', lbl: 'AI 助手', grp: 'config' },
 ];
 
 export const settingsTabLabel = t => (SETTINGS_TABS.find(x => x.t === t) || {}).lbl || '';
@@ -220,6 +219,9 @@ export const TAB_ALIASES = {
   /* 「报表中心」2026-10-20 由「分析报表」更名 ⇒ 老链接 `#/settings/ai_panel`
      归一到模块管理（它的设置齿轮还在那里）。 */
   reports: 'modules',
+  /* 「AI 助手」设置标签 2026-10-25 从设置中心移到模块管理的齿轮弹窗 ⇒
+     老链接 `#/settings/ai` 归一到模块管理（AI 助手模块卡上有设置齿轮）。 */
+  ai: 'modules',
   /* 「用户管理」2026-10-14 并入「用户资料」（现名「用户」）⇒ 老链接
      `#/settings/users` 必须归一过来，否则收藏夹点开会落到第一个标签（外观），
      表现为「收藏突然跳到了别的页面」而代码里没有任何报错。 */

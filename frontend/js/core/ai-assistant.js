@@ -1273,11 +1273,9 @@ function createPanel() {
   panelEl.querySelector('#ai-settings').addEventListener('click', async () => {
     closePanel();
     /* ⚠️ 必须用 navTo（改内存状态 + 重绘 + 写规范 hash）。
-       早先写成 setUrl('settings/ai') 是错的：setUrl 直接把参数交给
-       history.pushState，它要的是**完整 hash**（'#/settings/ai'）；
-       少了 '#/' 会被当成相对路径，地址栏变成 http://host/settings/ai
-       （整页 404），而且 pushState 不派发 hashchange ⇒ 视图也不会切。 */
-    await navTo('settings', { tab: 'ai' });
+       AI 助手设置已从设置中心移到模块管理的齿轮弹窗（2026-10-25），
+       这里导航到模块管理标签，用户可点 AI 助手模块卡上的齿轮进设置。 */
+    await navTo('settings', { tab: 'modules' });
   });
   // 图标样式选择器
   panelEl.querySelector('#ai-icon-picker').addEventListener('click', (e) => {

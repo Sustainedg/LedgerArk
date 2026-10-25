@@ -28,10 +28,12 @@ import { openModal } from '../../core/modal.js';
 import { MODULES } from '../../core/store.js';
 import { mountSetInvestment } from '../../views/investment/settings.js';
 import { mountSetReports } from '../../views/settings/reports.js';
+import { mountSetAi } from '../../views/settings/ai.js';
 
 const MODULE_SETTINGS = {
   investment: { label: '投资设置', mount: mountSetInvestment },
   reports: { label: '报表中心设置', mount: mountSetReports },
+  ai_assistant: { label: 'AI 助手设置', mount: mountSetAi },
 };
 
 /**

@@ -4899,10 +4899,7 @@ html.boot-auth #boot{
 .ai-ap-desc{font-size:11.5px;color:var(--text-2);line-height:1.4;min-height:1.4em}
 
 /* 助手大小滑轨（2026-10-25；同日由「四档卡片」改成滑轨）。
-   预览画的是**当前形象按真实像素**的样子（走 renderAppearance(..., {flat:true})，
-   静态 2D、不建 WebGL 上下文），所以「拖到多大就看到多大」，不用脑补。
-   🚨 .ai-sz-pv 的 min-width / min-height 要 ≥ 滑轨上限（200），否则拖到最大时
-   预览会把卡片顶得跳一下。改 ASSISTANT_SIZE.max 必须同步改这两个数。 */
+   拖动即时预览已于 2026-10-25 移除，只保留滑轨与数字读数。 */
 .ai-sz-wrap{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .ai-sz-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
 .ai-sz-title{font-weight:600;font-size:13px;color:var(--text)}
@@ -4924,9 +4921,6 @@ html.boot-auth #boot{
   width:16px;height:16px;border-radius:50%;background:var(--accent);
   border:2px solid var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.22);
 }
-.ai-sz-live{display:flex;align-items:flex-end;gap:12px;margin-top:10px;min-height:116px}
-.ai-sz-pv{display:flex;align-items:flex-end;justify-content:center;min-width:210px;min-height:210px}
-.ai-sz-pv svg,.ai-sz-pv canvas{display:block}
 
 /* ---- AI：等待/思考提示（三个跳动圆点 + 阶段文案）---- */
 .ai-msg-pending .ai-msg-bubble{

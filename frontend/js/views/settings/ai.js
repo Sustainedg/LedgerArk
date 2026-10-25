@@ -13,7 +13,7 @@ import { $, escapeHtml } from '../../core/dom.js';
 import { handleError, toast } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
 import { DB } from '../../core/store.js';
-import { refreshAiAppearance, previewFabSize } from '../../core/ai-assistant.js';
+import { refreshAiAppearance } from '../../core/ai-assistant.js';
 import {
   getAppearances, getActiveAppearanceId, setActiveAppearance,
   renderAppearance, loadAllAppearances,
@@ -148,8 +148,7 @@ export async function mountSetAi(body) {
 
   /* ---- 助手大小（悬浮球尺寸，滑轨，2026-10-25）----
      一个滑轨直接把像素从 44 拖到 104，右边跟着显示当前 px。
-     预览里画的是**当前形象按真实像素**的样子（所以拖到多大就看到多大），
-     拖动时只改尺寸、不重画悬浮球；松手（change）才落盘 + 重画一次。 */
+     拖动时只改数字读数；松手（change）才落盘 + 重画悬浮球。 */
   const szPx = getAssistantSizePx();
   const szSlider =
     '<div class="ai-sz-wrap">' +
@@ -164,11 +163,6 @@ export async function mountSetAi(body) {
     + '" max="' + ASSISTANT_SIZE.max + '" step="' + ASSISTANT_SIZE.step
     + '" value="' + szPx + '" aria-label="助手大小（像素）">' +
     '<span class="ai-sz-end">大</span>' +
-    '</div>' +
-    '<div class="ai-sz-live">' +
-    '<span class="ai-sz-pv" id="ai-sz-pv">'
-    + renderAppearance(apActive, szPx, { flat: true }) + '</span>' +
-    '<span class="muted small">拖动即时预览</span>' +
     '</div>' +
     '</div>';
 
@@ -249,17 +243,13 @@ export async function mountSetAi(body) {
       setActiveAppearance(id);
       body.querySelectorAll('.ai-ap-card').forEach(b => b.classList.toggle('selected', b.dataset.ap === id));
       refreshAiAppearance();
-      /* 大小预览里画的是「当前形象 × 当前像素」，换形象也要重画这一格。
-         同样走 flat（静态 2D），不建画布。 */
-      const szPv = $('#ai-sz-pv');
-      if (szPv) szPv.innerHTML = renderAppearance(id, getAssistantSizePx(), { flat: true });
       const a = apList.find(x => x.id === id);
       toast('已切换为' + (a ? a.label : id), 'success');
     });
   });
 
   /* 助手大小滑轨。
-     input：读值 → 落盘 → 改数字与预览 → **轻量**跟手（previewFabSize 只改尺寸）；
+     input：读值 → 落盘 → 改数字；
      change：松手才 refreshAiAppearance() —— 它会重写悬浮球 innerHTML，拖动中每格
      都来一次等于每格新建一个 WebGL 上下文，滑一趟就顶爆上限。 */
   const szRange = $('#ai-sz-range');
@@ -267,9 +257,6 @@ export async function mountSetAi(body) {
     const paint = (px) => {
       const num = $('#ai-sz-num');
       if (num) num.textContent = px;
-      const pvBox = $('#ai-sz-pv');
-      if (pvBox) pvBox.innerHTML = renderAppearance(getActiveAppearanceId(), px, { flat: true });
-      previewFabSize(px);
     };
     szRange.addEventListener('input', () => {
       const px = parseInt(szRange.value, 10) || ASSISTANT_SIZE.def;

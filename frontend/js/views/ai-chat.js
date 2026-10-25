@@ -348,8 +348,9 @@ function bindChrome(root) {
     on('#ai-chat-mini', 'click', () => backToPanel());
     on('#ai-chat-settings', 'click', () => {
         /* 与弹窗头部的齿轮同一个去处。⚠️ 必须 navTo（改内存状态 + 写规范 hash + 重绘）：
-           直接改 location.hash 不会派发 hashchange（pushState 静默），页面不会切。 */
-        navTo('settings', { tab: 'ai' });
+           直接改 location.hash 不会派发 hashchange（pushState 静默），页面不会切。
+           AI 助手设置已移到模块管理的齿轮弹窗（2026-10-25）。 */
+        navTo('settings', { tab: 'modules' });
     });
 
     /* 会话列表用**事件委托**：列表会被 paintSessions 反复重建，
