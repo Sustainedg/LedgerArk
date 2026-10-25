@@ -142,10 +142,10 @@
 > 两个筛选参数的解析））。
 > 复核走 `tests/check_doc_counts.py`（它显式排除 `def` 与 import 行，且按
 > `line.count("parse_date(")` 数同一行里的多次调用）；
-> **裸 `grep -rn "parse_date(" app/ --include="*.py"` 合计会数到 14 行** —— 它数的是**行**而非调用点：
-> 这 14 行里有 1 行是 `deps.py` 的**定义行**（`def parse_date(value…` 自己带括号），
+> **裸 `grep -rn "parse_date(" app/ --include="*.py"` 合计会数到 20 行** —— 它数的是**行**而非调用点：
+> 这 20 行里有 1 行是 `deps.py` 的**定义行**（`def parse_date(value…` 自己带括号），
 > 而 `journal.py` / `settings_stats.py` / `financial_statements.py` 又各有 1 行写了两次调用
-> ⇒ 14 行 ≠ **16 个调用点**（14 − 1 行定义 + 3 处同行的第二次调用 = 16），别被它带走。
+> ⇒ 20 行 ≠ **22 个调用点**（20 − 1 行定义 + 3 处同行的第二次调用 = 22），别被它带走。
 > **例外**：`services/ledger.py::_to_date(value, strict=False)` 只服务
 > `import_state` 的脏日期（宽松解析），不要拿它做接口入参校验。
 

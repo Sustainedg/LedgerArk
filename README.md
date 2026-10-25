@@ -151,7 +151,7 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 （菜单名逐字取自 `frontend/js/core/catalog.js` 的 `VIEWS`：`VIEWS` 共 **27 项** = 18 项固定菜单
 + 3 项底部（API 测试 / MCP 配置 / 设置）+ 6 项 `hidden`（对账 / 账户详情 / 版本历史 / 报表中心 / 回收站 / AI 全屏聊天页）；固定菜单还会**按账本类型过滤** —— 负债管理 / 电子衣柜仅个人账本，
 收入分摊 / 财务报表仅企业账本，所以个人账本实际渲染 **16 个固定项 + 报表中心 1 项 = 17 项**。
-拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **8 个标签**。
+拖动菜单项即可自定义顺序，顺序存在设置里的 `navOrder`；侧栏可折叠，折叠状态存 `sidebarCollapsed`），设置页 **7 个标签**。
 > 「证券投资」取代了原来的「持仓」页：按**设置里选中的分组**圈定范围，
 > 内含 持仓数据 / 现金 / 投资分析 / 收益率统计 / 年度分析 / 已实现损益 / 待实现损益 七个子标签。
 > **可关停模块共 10 个**：「证券投资」「分期交易」「资产折旧」「定期交易」「收入分摊」「报表中心」「待办提醒」「电子衣柜」「资产管理」「AI 助手」都是**可关停模块**（设置页「模块管理」热切换，
@@ -170,7 +170,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 170 路径 / 248 操作
+│   │   ├── routers/        HTTP 边界        → 172 路径 / 250 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -189,6 +189,7 @@ LedgerArk/
 │   │       ├── todo/       待办与提醒（可关停；任务状态机 + 规则引擎 + 站内信）
 │   │       ├── wardrobe/   电子衣柜（可关停；衣物 + 季节标签，**与账本脱钩**）
 │   │       ├── assets/     资产管理（可关停；家当登记 + 可自定义分类，**与账本脱钩**）
+│   │       ├── ai_assistant/ AI 助手（可关停；会话管理 + SSE 流式聊天 + 多框架接入）
 │   │       └── financial_statements/ 财务报表（**系统级**：资产负债 + 利润表，只读，仅企业账本，不可禁用）
 │   ├── alembic.ini         Alembic 配置（`script_location` 指向 alembic/）
 │   ├── alembic/            数据库版本控制：env.py · versions/ · README.md（**必须随代码一起发布**）
@@ -205,7 +206,7 @@ LedgerArk/
 │   ├── css/
 │   ├── js/                 134 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（386 行）
-│   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
+│   │   ├── actions.js      动作表（161 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，477 项）
 ├── config/                 配置（跑的东西与配的东西分开）

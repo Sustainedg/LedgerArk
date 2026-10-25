@@ -61,6 +61,10 @@ app/
     │   ├── README.md  # 家当登记 / 自定义分类 / 附件分组 / 流水关联与规则
     │   ├── domain/    # catalog（状态与枚举字典）
     │   └── services/  # items / categories / albums / links / rules
+    ├── ai_assistant/  # AI 助手模块（**可关停**：`modules.ai_assistant`）
+    │   ├── README.md  # 会话管理 / SSE 流式聊天 / 多框架接入 / 模块设置弹窗
+    │   ├── domain/    # 会话与消息的领域模型
+    │   └── services/  # chat（SSE 流式）、sessions、frameworks（框架注册表）
     └── financial_statements/  # 财务报表模块（**系统级**：`MODULES` 里 `system: true`，不可禁用）
         ├── README.md  # 只读不写 / 与试算平衡表的唯一差别 / 企业账本限定
         ├── domain/    # statements（余额 → 报表行的纯函数）
@@ -68,10 +72,10 @@ app/
 ```
 
 > **对账 / 统计的路由在核心 `app/routers/`**（`reconciliations.py` / `settings_stats.py`）。
-> 经 `module_runtime` 注册的模块路由文件共 **10 个**：
-> `routers/{investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets,financial_statements}.py`
+> 经 `module_runtime` 注册的模块路由文件共 **11 个**：
+> `routers/{investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets,ai_assistant,financial_statements}.py`
 > —— 其中 `financial_statements` 是 `MODULES` 里 `system: true` 的**系统级**模块（不可禁用），
-> 另外 9 个才是可关停模块。它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），
+> 另外 10 个才是可关停模块。它们都是**模块路由**、经 `module_runtime` 注册（见下方装配片段），
 > **不在核心路由元组里**。
 > `modules/installment/` 与 `modules/depreciation/` 2026-09-30 已拆完：**专属**写操作
 > 各自住自己的 `services/plans.py`，两家**共用**的计划 CRUD（`prepare_plan` /
@@ -90,7 +94,8 @@ app/
 > [modules/todo/README.md](modules/todo/README.md)、
 > [modules/reports/README.md](modules/reports/README.md)、
 > [modules/wardrobe/README.md](modules/wardrobe/README.md)、
-> [modules/assets/README.md](modules/assets/README.md) 与
+> [modules/assets/README.md](modules/assets/README.md)、
+> [modules/ai_assistant/README.md](modules/ai_assistant/README.md) 与
 > [modules/financial_statements/README.md](modules/financial_statements/README.md)。
 >
 > ⚠️ 功能模块之间**两两不许互相 import**（`setup.cfg` 的 `modules-no-cross` 契约，
@@ -124,7 +129,7 @@ for router_module in (meta, state, accounts, transactions, vouchers,
     app.include_router(router_module.router)
 
 # 功能模块：经 module_runtime 注册，开关在 config.yaml 的 modules 段
-# ⚠️ 经 module_runtime 注册的 **10 个**模块都要在这里登记 —— 漏一个，那个模块的开关
+# ⚠️ 经 module_runtime 注册的 **11 个**模块都要在这里登记 —— 漏一个，那个模块的开关
 #    就点了没反应（`core/config.py::MODULES` 有它、前端有菜单，但路由从没被 bind 进去）。
 #    `financial_statements` 是 `system: true` 的**系统级**模块（不可禁用），同样登记。
 _MODULE_ROUTERS = {
@@ -137,6 +142,7 @@ _MODULE_ROUTERS = {
     "todo": todo.router,
     "wardrobe": wardrobe.router,
     "assets": assets.router,
+    "ai_assistant": ai_assistant.router,
     "financial_statements": financial_statements.router,
 }
 module_runtime.bind(

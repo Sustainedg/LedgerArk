@@ -80,12 +80,12 @@ Alembic 会自动把这些操作翻译成「建新表 → 拷数据 → 换名�
 * **baseline 固定叫 `0001`**（`alembic/versions/0001_baseline.py`）。
   它是人工基线、不是「某次模型差异的产物」，用可读的编号比哈希哈希更清楚。
   🚨 一旦有别的迁移引用了它，就**不能再改**（改了等于改历史）。
-* 后续迁移沿用**四位顺序号**（`0002` / `0003` … 现在到 `0032_drop_settings_accounting_standard.py`），
+* 后续迁移沿用**四位顺序号**（`0002` / `0003` … 现在到 `0037_api_token_encrypted.py`），
   文件名形如 `<rev>_<slug>.py`（`alembic.ini` 里用的是默认 `file_template`）。
   ⚠️ **不是** Alembic 默认的 12 位十六进制 id —— 本项目从 baseline 起一直手写顺序号，
   新增迁移请接着最后一个号往下排，别让两种风格混在 `versions/` 里。
-* **当前共 30 个迁移**（2026-10-20 实测：`ls backend/alembic/versions/*.py | wc -l` = 30，
-  最新一个就是 `0032_drop_settings_accounting_standard.py`）。
+* **当前共 37 个迁移**（2026-10-25 实测：`ls backend/alembic/versions/*.py | wc -l` = 37，
+  最新一个就是 `0037_api_token_encrypted.py`）。
 
 ### 迁移清单
 
@@ -119,6 +119,11 @@ Alembic 会自动把这些操作翻译成「建新表 → 拷数据 → 换名�
 | `0030_reports_rename.py` | 报表中心化：`ai_panel` → `reports` 改名 + 去 AI 化，`settings` 上 AI 时代的 13 列收敛到 2 列（`reports_name` / `reports_panels`） |
 | `0031_ledger_module_settings.py` | **模块设置搬到账本级**：`ledger_settings` 加 `module_settings`（JSON，20 个键），把 20 列从**用户级** `settings` 回填进**每个用户拥有的每一本账本**后 DROP。与 0028 同源 —— 一个用户的多本账共享同一份模块配置必然串台（「在 A 账本设的投资范围跑到 B 账本去」，且不报错） |
 | `0032_drop_settings_accounting_standard.py` | **清理 `settings` 的两个残留列**：`accounting_standard`（准则镜像，`upgrade()` 把**非缺省**值回填给还是 `general` 的账本）与 `ledger_id`（`a3e21b5` 批量加列的残留，从未被读写）。删 `ledger_id` 让 `routers/ledgers.py` 的 `LEDGER_CASCADE_SKIP` 豁免名单得以清空 —— 不再是「记得维护名单」，而是名单不需要存在 |
+| `0033_nav_groups.py` | 侧栏导航分组：`ledger_settings` 加 `nav_groups`（JSON，自定义菜单分组） |
+| `0034_nav_to_ledger_settings.py` | 导航顺序从用户级 `settings` 搬到账本级 `ledger_settings`（`navOrder` / `sidebarCollapsed` 等） |
+| `0035_theme_auto.py` | 主题自动切换：`ledger_settings` 加 `theme_auto` 相关字段 |
+| `0036_user_api_token.py` | `users` 加 `api_token_hash` / `api_token_encrypted`（个人 API Token：SHA-256 哈希鉴权 + Fernet 可逆密文供明文找回） |
+| `0037_api_token_encrypted.py` | API Token 密文列改用 Fernet 加密（`api_token_encrypted` 存可逆密文，`GET` 能再给出明文） |
 
 > 📌 `0028` / `0029` 这两条**老库升级路径**有专项测试：`backend/tests/migration_0028_test.py`
 > 与 `migration_0029_test.py`（smoke / multi_ledger / enterprise 全是**全新库**，

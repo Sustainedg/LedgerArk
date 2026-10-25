@@ -2,7 +2,7 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录 15 个脚本（`ls tests/*.py`，2026-10-20 实测），职责不同：
+本目录 25 个脚本（`ls tests/*.py`，2026-10-20 实测），职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 **14** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+> 真测试必须叫 `*_test.py`（本目录 **21** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
 > 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `enterprise_test.py` /
 > `audit_test.py` / `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起
@@ -49,9 +49,9 @@
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 **170/248**、冒烟 **1305**、前端 e2e **477**、
-js 模块 **121**、动作表 **159**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
-`get_singleton()` **39** 处、`parse_date` **22** 处……）。
+各层 README 里有一批「写死的数字」（接口 **172/250**、冒烟 **1305**、前端 e2e **477**、
+js 模块 **121**、动作表 **161**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
+`get_singleton()` **26** 处、`parse_date` **22** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -60,7 +60,7 @@ js 模块 **121**、动作表 **159**、业务表 **36**（+7 张关联表 = 43�
 
 ```bash
 cd backend
-python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 170/248，需 fastapi 依赖）
+python tests/check_doc_counts.py            # 全部检查（含 OpenAPI 172/250，需 fastapi 依赖）
 python tests/check_doc_counts.py --no-api   # 只查静态计数，不导入应用
 ```
 

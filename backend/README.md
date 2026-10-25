@@ -108,6 +108,7 @@ backend/
 │       ├── todo/          #   待办与提醒（**可关停**）：任务 / 规则 / 站内信 + 后台调度
 │       ├── wardrobe/      #   电子衣柜（**可关停**）：衣物 / 类型目录 / 搭配 + 照片统一规格，**与账本脱钩**
 │       ├── assets/        #   资产管理（**可关停**）：家当登记 + 可自定义分类目录，**与账本脱钩**
+│       ├── ai_assistant/  #   AI 助手（**可关停**）：会话管理 + SSE 流式聊天 + 多框架接入
 │       └── financial_statements/  # 财务报表（**系统级**：`MODULES` 里 `system: true`，不可禁用）
 ├── setup.cfg              # import-linter 依赖方向契约（两条：核心层不得 import modules；
 │                          #   功能模块之间不得互相 import）
@@ -128,8 +129,8 @@ backend/
 > 迁移怎么写见 [`alembic/README.md`](alembic/README.md)。
 
 每个目录都有独立 README，说明该层职责与改动指引。功能模块层虽然不在核心分层序列里，
-同样是「加东西改哪里」的入口 —— 12 个模块目录**各自一份**：
-`app/modules/{personal,enterprise,investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets,financial_statements}/README.md`。
+同样是「加东西改哪里」的入口 —— 13 个模块目录**各自一份**：
+`app/modules/{personal,enterprise,investment,installment,depreciation,recurring,income_share,reports,todo,wardrobe,assets,ai_assistant,financial_statements}/README.md`。
 
 > 📁 **配置不在 `backend/`**：运行配置在**仓库根的 `config/`**
 > （`config.yaml` = 本机真实值且不入库，`config.example.yaml` = 模板）。

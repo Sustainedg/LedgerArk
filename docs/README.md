@@ -236,7 +236,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/financial_statements?period=month\|3m\|year\|all` | **财务报表**（**仅企业 / 团队账本**：资产负债表 + 利润表；只读不写、**系统级模块不可禁用**，个人账本 404） |
 | `#/trash` | 回收站（`hidden`，不进侧栏；入口是凭证明细页内的回收站图标；老地址 `#/settings/trash` 自动重定向过来） |
 | `#/ai_chat` | **AI 助手全屏聊天页**（`hidden`，不进侧栏；入口是 AI 弹窗头部的「全屏」按钮，`#ai-fullscreen`）：左栏历史会话列表（切换 / 删除 / 清空）+ 右栏消息与输入，与弹窗共用 `core/ai-assistant.js` 的**模块级单例控制器**。**模块可关停**，关停时退总览 |
-| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 8 个**；`journal` / `trash` 已提升为独立视图，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
+| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 7 个**；`journal` / `trash` 已提升为独立视图，`ai` 已移至模块管理弹窗，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
 
 约定（改前端导航时务必遵守）：
 
@@ -403,7 +403,7 @@ git archive c9ae2df legacy/ | tar -x -C /tmp/lark  # 或解到临时目录对照
 
 > ⚠️ **判据 1 的 137 是 2026-09-29 那天的快照，不是当前值**，且它的口径与文档别处的
 > 「动作表 N 条」**不是一回事** —— 那是「模板里出现过的 `data-act` **去重值个数**」，
-> 而动作表数（当前 **159**）是「`js/actions/*.js` 里注册的**处理函数键数**」。
+> 而动作表数（当前 **161**）是「`js/actions/*.js` 里注册的**处理函数键数**」。
 > 两个数不相等是正常的：有些动作由模块自己处理（不进全局动作表），
 > 也有同一动作在多个视图复用（去重后只算一次）。
 > **要引用当前动作表条数请用 `frontend/README.md` 的那个数，别用这里的 137。**

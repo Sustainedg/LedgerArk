@@ -47,7 +47,7 @@
 | `assets` | 资产管理 | 通用 | 9 py / 1268 行 | [资产管理模块.md](资产管理模块.md) |
 | `financial_statements` | 财务报表 | **系统级 + 企业专属** | 5 py / 420 行 | [财务报表模块.md](财务报表模块.md) |
 | `enterprise` | 企业记账 | **常驻**（企业账本语境） | 6 py / 640 行 | [企业记账模块.md](企业记账模块.md) |
-| `ai_assistant` | AI 助手 | 通用 | 13 py / 2825 行 | [../modules/ai_assistant/README.md](../modules/ai_assistant/README.md) |
+| `ai_assistant` | AI 助手 | 通用 | 13 py / 2825 行 | [../../backend/app/modules/ai_assistant/README.md](../../backend/app/modules/ai_assistant/README.md) |
 
 > 📌 `enterprise` 与 `personal` 同为常驻但**不是同一层意义的常驻**：它不在
 > `core/config.py::MODULES` 的可关停清单里（没有开关卡片），路由常驻注册、
@@ -151,7 +151,7 @@
 | ai_assistant | 5 | 7 | `/api/ai-assistant` |
 | **十二模块合计** | **75** | **119** | — |
 
-**全站 170 路径 / 248 操作**（2026-10-21 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
+**全站 172 路径 / 250 操作**（2026-10-25 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
 
 `personal` **不在这个表里** —— 它的接口**分散在多个核心路由**（`settings_stats` /
 `transactions` / `accounts` / `reconciliations`），不是一个独立前缀，
