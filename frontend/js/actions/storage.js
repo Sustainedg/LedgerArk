@@ -238,7 +238,8 @@ export function buildStorageActions({ act, id, guard }) {
         }
         if (btn) { btn.disabled = false; }
       } catch (err) {
-        if (statusEl) { statusEl.textContent = '检查失败'; }
+        const msg = err?.message || String(err);
+        if (statusEl) { statusEl.textContent = `检查失败：${msg}`; }
         if (btn) { btn.disabled = false; }
         handleError(err);
       }

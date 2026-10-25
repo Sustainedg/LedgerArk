@@ -54,6 +54,10 @@ def _git(args: list[str], *, cwd: Path, timeout: int = 30) -> subprocess.Complet
     刻意不 shell=True：git 的参数里不会有用户输入（分支名固定 origin/main），
     shell=True 只会多一个注入面、零收益。
     """
+    # GIT_TERMINAL_PROMPT=0：git 需要凭据时**直接失败**而不是挂起等待输入。
+    # 挂起会让 HTTP 请求超时，前端报「检查失败」—— 用户看到的不是「没配凭据」
+    # 而是「功能坏了」，体验极差。
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     return subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -61,17 +65,23 @@ def _git(args: list[str], *, cwd: Path, timeout: int = 30) -> subprocess.Complet
         text=True,
         timeout=timeout,
         check=True,
+        env=env,
     )
 
 
 def _git_ok(args: list[str], *, cwd: Path, timeout: int = 30) -> tuple[bool, str]:
-    """跑一条 git 命令，不抛异常，返回 (ok, output)。"""
+    """跑一条 git 命令，不抛异常，返回 (ok, output)。
+
+    捕获**所有**异常：git 可能抛 CalledProcessError（非 0 退出）、
+    TimeoutExpired（超时）、FileNotFoundError（没装 git）、PermissionError
+    （没权限）等。任何一个都不该让接口 500 —— 返回 (False, 错误描述) 即可。
+    """
     try:
         r = _git(args, cwd=cwd, timeout=timeout)
         return True, r.stdout.strip()
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
+    except Exception as exc:  # noqa: BLE001
         err = getattr(exc, "stderr", "") or str(exc)
-        return False, err.strip()
+        return False, err.strip()[:500]
 
 
 @router.get("/check-update", summary="检测是否有新版本")
@@ -106,7 +116,7 @@ def check_update() -> dict:
         }
 
     # fetch 远程（可能失败：离线 / 无 remote）
-    fetch_ok, fetch_err = _git_ok(["fetch", "origin"], cwd=PROJECT_DIR, timeout=60)
+    fetch_ok, fetch_err = _git_ok(["fetch", "origin"], cwd=PROJECT_DIR, timeout=30)
     if not fetch_ok:
         return {
             "hasUpdate": False,
