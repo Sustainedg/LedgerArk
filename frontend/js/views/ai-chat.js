@@ -105,6 +105,7 @@ const ICON = {
     shrink: '<path d="M9 3v6H3M15 21v-6h6"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+    mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/>',
 };
 const icon = (body, size = 16) =>
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="' + size + '" height="' + size + '">' + body + '</svg>';
@@ -144,7 +145,8 @@ function pageHtml() {
        id 必须另起（见抬头说明）。 */
     +     '<div class="ai-messages" id="ai-chat-messages"></div>'
     +     '<div class="ai-input-area">'
-    +       '<textarea class="ai-input" id="ai-chat-input" placeholder="输入消息，按 Enter 发送…" rows="1"></textarea>'
+    +       '<textarea class="ai-input" id="ai-chat-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行…" rows="1"></textarea>'
+    +       '<button class="ai-mic-btn" id="ai-chat-mic" title="语音输入">' + icon(ICON.mic, 18) + '</button>'
     +       '<button class="ai-send-btn" id="ai-chat-send" title="发送">' + icon(ICON.send, 18) + '</button>'
     +     '</div>'
     +   '</main>'
@@ -401,6 +403,7 @@ export function renderAiChat(view) {
             messagesEl: root.querySelector('#ai-chat-messages'),
             inputEl: root.querySelector('#ai-chat-input'),
             sendBtnEl: root.querySelector('#ai-chat-send'),
+            micBtnEl: root.querySelector('#ai-chat-mic'),
             /* 只收会话列表与标题：其余状态统一走 subscribe（一条通道，
                免得 onState 与 subscribe 同时回调把同一帧画两遍）。 */
             onSessions: (list) => paintSessions(root, list),

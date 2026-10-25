@@ -4561,28 +4561,41 @@ html.boot-auth #boot{
   border-radius:16px;box-shadow:0 8px 40px rgba(0,0,0,0.15);
   z-index:10000;overflow:hidden;pointer-events:auto;
 }
-/* 拖动改尺寸时的把手（2026-10-24）。
-   ⚠️ 只在**左上 / 上 / 左**三个方向：面板贴在视口右下角（bottom/right:20px），
-   往右下没有可生长的空间 —— 放一个「经典右下角」把手只会变成拖了不动。
-   命中区做得比看得见的图形大（角 18px、边 6px），否则那么细一条很难抓住。 */
+/* 拖动改尺寸时的把手（八方向，2026-10-25 扩展）。
+   面板可拖动到屏幕任意位置后，八个方向都需要把手 —— 往哪边拖就往哪边长。
+   命中区做得比看得见的图形大（角 18px、边 6px），否则那么细一条很难抓住。
+   只有左上角有可见的折角标记，其余边 / 角悬停时淡淡显一下提示。 */
 .ai-panel-rs{position:absolute;z-index:2;touch-action:none;-webkit-user-select:none;user-select:none}
+/* 四个角 */
 .ai-panel-rs-nw{top:0;left:0;width:18px;height:18px;cursor:nwse-resize}
-/* 左上角那个看得见的折角（两条短线）；上/左边只有命中区，悬停时才淡淡显一下 */
+.ai-panel-rs-ne{top:0;right:0;width:18px;height:18px;cursor:nesw-resize}
+.ai-panel-rs-sw{bottom:0;left:0;width:18px;height:18px;cursor:nesw-resize}
+.ai-panel-rs-se{bottom:0;right:0;width:18px;height:18px;cursor:nwse-resize}
+/* 四条边 */
+.ai-panel-rs-n{top:0;left:18px;right:18px;height:6px;cursor:ns-resize}
+.ai-panel-rs-s{bottom:0;left:18px;right:18px;height:6px;cursor:ns-resize}
+.ai-panel-rs-w{top:18px;left:0;bottom:18px;width:6px;cursor:ew-resize}
+.ai-panel-rs-e{top:18px;right:0;bottom:18px;width:6px;cursor:ew-resize}
+/* 左上角那个看得见的折角（两条短线）；其余边 / 角只有命中区，悬停时才淡淡显一下 */
 .ai-panel-rs-nw::before{
   content:'';position:absolute;top:5px;left:5px;width:8px;height:8px;
   border-top:2px solid var(--border-strong);border-left:2px solid var(--border-strong);
   border-radius:4px 0 0 0;opacity:.5;transition:opacity .15s,border-color .15s;
 }
 .ai-panel-rs-nw:hover::before{opacity:1;border-color:var(--accent)}
-.ai-panel-rs-n{top:0;left:18px;right:0;height:6px;cursor:ns-resize}
-.ai-panel-rs-w{top:18px;left:0;bottom:0;width:6px;cursor:ew-resize}
-.ai-panel-rs-n:hover,.ai-panel-rs-w:hover{background:var(--accent-soft)}
+.ai-panel-rs-n:hover,.ai-panel-rs-s:hover,.ai-panel-rs-w:hover,.ai-panel-rs-e:hover{background:var(--accent-soft)}
 .ai-panel.is-resizing{-webkit-user-select:none;user-select:none}
 .ai-panel-header{
   display:flex;align-items:center;justify-content:space-between;
   padding:12px 16px;border-bottom:1px solid var(--border);
   background:var(--bg-2);
+  /* 头部可拖动移动整个面板（桌面端）：grab 提示可拖、grabbing 表示正在拖。
+     touch-action:none 防止触摸拖动时页面跟着滚 —— 与把手 .ai-panel-rs 同口径。
+     按钮区域不继承 grab：.ai-icon-btn 自己写了 cursor:pointer，优先级更高。 */
+  cursor:grab;touch-action:none;
 }
+.ai-panel.is-dragging .ai-panel-header{cursor:grabbing}
+.ai-panel.is-dragging{-webkit-user-select:none;user-select:none}
 .ai-panel-title{font-weight:600;font-size:15px;color:var(--text)}
 .ai-panel-actions{display:flex;gap:4px}
 .ai-icon-btn{
@@ -4647,6 +4660,12 @@ html.boot-auth #boot{
 .ai-avatar--mascot .soot-mascot{display:block}
 .ai-avatar--mascot .toro-mascot{display:block}
 
+/* 用户头像：与 AI 头像同尺寸（26px 圆），但用不同底色区分。
+   有图片时直接显示；无图片时用首字母占位（与设置页 profile 同逻辑）。 */
+.ai-avatar--user{flex:0 0 auto;width:26px;height:26px;border-radius:50%;margin-top:3px;overflow:hidden;background:var(--bg-3)}
+.ai-avatar--user img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.ai-avatar--fallback{display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--text-2);background:var(--bg-3)}
+
 .ai-msg-bubble{
   padding:10px 14px;border-radius:12px;font-size:14px;line-height:1.5;
   word-break:break-word;white-space:pre-wrap;
@@ -4657,6 +4676,9 @@ html.boot-auth #boot{
   background:var(--accent);color:#fff;border-bottom-right-radius:4px;
   max-width:76%;box-shadow:0 1px 2px rgba(15,23,42,.12);
 }
+/* 用户头像在气泡右侧（与 AI 头像在左侧对称）：order 让头像排到气泡后面 */
+.ai-msg-user .ai-avatar--user{order:2;margin-left:0}
+.ai-msg-user .ai-msg-bubble{order:1}
 /* 助手正文：去底色、去内边距（留一点点贴着头像的呼吸位）。
    注意白底/深色都靠变量，别在这里写死颜色。 */
 .ai-msg-ai .ai-msg-bubble{
@@ -4731,6 +4753,8 @@ html.boot-auth #boot{
   padding:8px 12px;font-size:14px;font-family:inherit;
   background:var(--panel);color:var(--text);outline:none;
   transition:border-color .15s;
+  /* 多行换行时超出最大高度（JS 里夹到 160px）要能滚动，否则多出来的行被裁掉看不见 */
+  overflow-y:auto;min-height:38px;line-height:1.5;
 }
 .ai-input:focus{border-color:var(--accent)}
 .ai-send-btn{
@@ -4742,6 +4766,23 @@ html.boot-auth #boot{
 .ai-send-btn:hover{opacity:0.85}
 .ai-send-btn:disabled{opacity:0.5;cursor:not-allowed}
 .ai-send-btn.sending{background:var(--text-2)}
+/* 语音输入按钮：与发送按钮同尺寸，但用透明底 + 灰图标，不抢发送按钮的视觉焦点。
+   录音中 .recording：红色脉冲动画提示正在听。 */
+.ai-mic-btn{
+  width:38px;height:38px;border:none;border-radius:10px;cursor:pointer;
+  background:transparent;color:var(--text-2);flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  transition:background .15s,color .15s;
+}
+.ai-mic-btn:hover{background:var(--accent-soft);color:var(--accent)}
+.ai-mic-btn.recording{
+  background:var(--exp-soft,rgba(229,72,77,.12));color:var(--exp,#e5484d);
+  animation:ai-mic-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ai-mic-pulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.4)}
+  50%{box-shadow:0 0 0 6px rgba(229,72,77,0)}
+}
 
 /* 移动端：面板全屏。
    ⚠️ 用 inset:0（top/right/bottom/left 全 0）撑满视口，不用 height:100vh ——

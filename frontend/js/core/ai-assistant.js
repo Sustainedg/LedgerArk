@@ -92,6 +92,9 @@ const FAB_POS_KEY = 'ai_fab_pos';
 /* 面板的自定义尺寸（桌面端拖左上角把手改宽高）。与悬浮球位置一样是**全局**偏好：
    它描述的是「这个人的界面」，不随账本切换而变（对比 ai_active_conv:<ledgerId>）。 */
 const PANEL_SIZE_KEY = 'ai_panel_size';
+/* 面板的自定义位置（桌面端拖头部移动）。与尺寸一样是全局偏好，不随账本切换而变。
+   存 {x, y}（left / top）；没存过 ⇒ 退回 CSS 默认的 right:20px / bottom:20px。 */
+const PANEL_POS_KEY = 'ai_panel_pos';
 /* 面板最小尺寸与「贴边余量」：余量 40px 与 CSS 的 max-width:calc(100vw - 40px) 同口径
    （面板距视口右下角各 20px，两侧合计 40px）—— 两处必须一致，否则 JS 夹出来的尺寸
    会被 CSS 再夹一次，拖到边界时出现「拖了没反应」的错觉。 */
@@ -125,6 +128,19 @@ function avatarHtml() {
     return '<span class="ai-avatar ai-avatar--mascot">' + renderAppearance(id, 26, { compact: true }) + '</span>';
   }
   return '<span class="ai-avatar">' + renderAppearance(id, 22) + '</span>';
+}
+
+/** 用户头像 HTML：有 avatarUrl 就用图片，否则取用户名首字母做圆形占位。
+ *  与设置页 profile.js 的 avatarHTML() 同逻辑，但尺寸 / class 跟 AI 头像对齐
+ *  （.ai-avatar 26px 圆），保证两侧头像视觉一致。 */
+function userAvatarHtml() {
+  const u = getUser();
+  if (!u) return '';
+  if (u.avatarUrl) {
+    return '<span class="ai-avatar ai-avatar--user"><img src="' + escapeHtml(u.avatarUrl) + '" alt="我"></span>';
+  }
+  const ch = (u.username || u.displayName || '?').charAt(0).toUpperCase();
+  return '<span class="ai-avatar ai-avatar--user ai-avatar--fallback">' + escapeHtml(ch) + '</span>';
 }
 
 /* ============================================================
@@ -272,6 +288,7 @@ function attach(host) {
     messagesEl: h.messagesEl,
     inputEl: h.inputEl || null,
     sendBtnEl: h.sendBtnEl || null,
+    micBtnEl: h.micBtnEl || null,
     onState: typeof h.onState === 'function' ? h.onState : null,
     onSessions: typeof h.onSessions === 'function' ? h.onSessions : null,
     onTitle: typeof h.onTitle === 'function' ? h.onTitle : null,
@@ -305,15 +322,19 @@ function bindHostInput(m) {
   const btn = m.sendBtnEl;
 
   if (input) {
+    /* Enter 发送，Shift+Enter 换行（textarea 默认行为，不 preventDefault 即可）。
+       占位符也提示了 Shift+Enter。 */
     const onKey = (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         send(input.value);
       }
     };
+    /* 自适应高度：单行时一行高，多行时跟着长，最高 160px 后出滚动条。
+       120→160：换行写多行指令（如记账备注）时能多看到两行，不至于刚换行就滚动。 */
     const onInput = () => {
       input.style.height = 'auto';
-      input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+      input.style.height = Math.min(input.scrollHeight, 160) + 'px';
     };
     input.addEventListener('keydown', onKey);
     input.addEventListener('input', onInput);
@@ -331,6 +352,109 @@ function bindHostInput(m) {
     btn.addEventListener('click', onClick);
     m._cleanup.push(() => btn.removeEventListener('click', onClick));
   }
+
+  /* 语音输入（Web Speech API）：浏览器不支持时按钮自动隐藏。 */
+  if (input && m.micBtnEl) {
+    const unbindVoice = bindVoiceInput(input, m.micBtnEl);
+    m._cleanup.push(unbindVoice);
+  }
+}
+
+/* ---------- 语音输入（Web Speech API） ----------
+ * 用 window.SpeechRecognition / webkitSpeechRecognition 做语音转文字。
+ * · 点麦克风按钮开始听，再点一次停止；
+ * · 听的过程中 interim（临时）结果实时填进输入框，final 结果追加到基础文本；
+ * · continuous + 自动重启：浏览器在一段静默后会主动 end，onend 里若仍在录音就重启，
+ *   否则用户说一句停一下就要反复点按钮；
+ * · 不支持 SpeechRecognition 的浏览器（如 Firefox）⇒ 按钮隐藏，不报错。
+ * · 语言取浏览器语言，回退 zh-CN（本项目主要中文用户）。 */
+function bindVoiceInput(inputEl, micBtnEl) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    micBtnEl.style.display = 'none';
+    return () => {};
+  }
+
+  let recognition = null;
+  let recording = false;
+  let baseText = '';       // 录音前输入框已有的文字（final 结果追加在这后面）
+
+  const setRecording = (on) => {
+    recording = on;
+    micBtnEl.classList.toggle('recording', on);
+    micBtnEl.title = on ? '停止语音输入' : '语音输入';
+  };
+
+  const stop = () => {
+    setRecording(false);
+    if (recognition) {
+      try { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; } catch {}
+      try { recognition.stop(); } catch {}
+      recognition = null;
+    }
+  };
+
+  const start = () => {
+    recognition = new SR();
+    recognition.lang = (navigator.language || 'zh-CN').replace('_', '-');
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    baseText = inputEl.value;
+    if (baseText && !baseText.endsWith(' ') && !baseText.endsWith('\n')) baseText += ' ';
+
+    recognition.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) {
+          baseText += r[0].transcript;
+          if (!baseText.endsWith(' ')) baseText += ' ';
+        } else {
+          interim += r[0].transcript;
+        }
+      }
+      inputEl.value = baseText + interim;
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    recognition.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        toast('麦克风权限被拒绝，请在浏览器设置中允许后重试', 'error');
+        stop();
+      } else if (e.error === 'no-speech') {
+        /* 没检测到语音是正常的（用户还没开口），不报错 —— onend 会自动重启 */
+      } else {
+        stop();
+      }
+    };
+
+    recognition.onend = () => {
+      /* 仍在录音状态 ⇒ 浏览器因静默主动结束了，重启继续听 */
+      if (recording) {
+        try { recognition.start(); } catch { stop(); }
+      }
+    };
+
+    try {
+      recognition.start();
+      setRecording(true);
+    } catch (err) {
+      toast('无法启动语音输入：' + (err.message || err), 'error');
+      stop();
+    }
+  };
+
+  const onClick = () => {
+    if (recording) stop();
+    else start();
+  };
+
+  micBtnEl.addEventListener('click', onClick);
+  return () => {
+    stop();
+    micBtnEl.removeEventListener('click', onClick);
+  };
 }
 
 /** 清空所有挂载点的输入框（发出去之后不能留在屏幕上）。 */
@@ -412,7 +536,8 @@ function renderMessage(m) {
   if (m.role === 'user') {
     /* 用户消息保持纯文本（pre-wrap）：用户在输入框里敲的换行要原样显示，
        不该被 Markdown 解释成段落 / 列表（否则「1. 」开头的记账指令会被吃成列表项）。 */
-    return '<div class="ai-msg ai-msg-user"><div class="ai-msg-bubble">' + escapeHtml(m.content) + '</div></div>';
+    return '<div class="ai-msg ai-msg-user">' + userAvatarHtml()
+      + '<div class="ai-msg-bubble">' + escapeHtml(m.content) + '</div></div>';
   }
   if (m.role === 'assistant') {
     const content = m.content || '';
@@ -476,6 +601,8 @@ function renderMount(m) {
    这样不占额外空间，也让「生成中」这件事在按钮上一眼可见。 */
 const SEND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>';
 const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+/* 语音输入按钮图标（麦克风）。 */
+const MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg>';
 
 function updateSendButtons() {
   mounts.forEach(m => {
@@ -1080,6 +1207,7 @@ function openPanel() {
   /* 复用同一次创建的面板时（关闭再打开）这里再套一次：窗口可能在这期间变小了，
      记下的尺寸要按当前视口重新夹一遍。 */
   applyPanelSize();
+  applyPanelPos();
   renderMount(panelMount);
   setTimeout(() => {
     const input = panelEl.querySelector('#ai-input');
@@ -1171,14 +1299,135 @@ function applyPanelSize() {
     panelEl.style.height = clampNum(s.h, b.minH, b.maxH) + 'px';
 }
 
-/** 装把手。用 Pointer Events + setPointerCapture（与悬浮球拖动同一套）：
- *  不捕获的话指针一移出那 16px 的小把手，pointermove/pointerup 就收不到了。 */
+/* ------------------------------------------------------------
+ * 面板自定义位置（2026-10-25）：桌面端拖**面板头部**移动整个面板。
+ * ------------------------------------------------------------
+ * 与悬浮球拖动同理：Pointer Events + setPointerCapture，位置存 localStorage。
+ * 拖动把手是 .ai-panel-header，但头部里的按钮（关闭 / 新对话 / 全屏 / 设置 / 图标）
+ * 不该触发拖动 —— pointerdown 时用 e.target.closest('button') 排除。
+ *
+ * 位置落 localStorage（全局偏好），开面板时套用；移动端不参与 ——
+ * ≤680px 时面板是 inset:0 全屏，位置由布局定。
+ * ------------------------------------------------------------ */
+
+function getSavedPanelPos() {
+    try {
+        const s = localStorage.getItem(PANEL_POS_KEY);
+        if (!s) return null;
+        const v = JSON.parse(s);
+        if (v && typeof v.x === 'number' && typeof v.y === 'number' && v.x >= 0 && v.y >= 0) return v;
+        localStorage.removeItem(PANEL_POS_KEY);
+    } catch {}
+    return null;
+}
+
+function savePanelPos(x, y) {
+    try { localStorage.setItem(PANEL_POS_KEY, JSON.stringify({ x: Math.round(x), y: Math.round(y) })); } catch {}
+}
+
+/** 开面板时套用记下的位置。没存过就**清掉内联 left/top**，退回 CSS 默认的 right/bottom。 */
+function applyPanelPos() {
+    if (!panelEl) return;
+    /* 移动端面板是 inset:0 全屏，位置交给布局 —— 清掉内联 left/top/right/bottom，
+       否则内联样式优先级高于 CSS，全屏规则会静默失效。 */
+    if (isMobileViewport()) {
+        panelEl.style.left = ''; panelEl.style.top = '';
+        panelEl.style.right = ''; panelEl.style.bottom = '';
+        return;
+    }
+    const p = getSavedPanelPos();
+    if (!p) {
+        /* 没存过位置 ⇒ 清掉内联定位，退回 CSS 的 right:20px / bottom:20px */
+        panelEl.style.left = ''; panelEl.style.top = '';
+        panelEl.style.right = ''; panelEl.style.bottom = '';
+        return;
+    }
+    /* 按当前面板尺寸与视口夹取，防止窗口缩小后面板跑到视口外 */
+    const bw = panelEl.offsetWidth || 400, bh = panelEl.offsetHeight || 600;
+    const x = clampNum(p.x, 0, Math.max(0, window.innerWidth - bw));
+    const y = clampNum(p.y, 0, Math.max(0, window.innerHeight - bh));
+    panelEl.style.left = x + 'px';
+    panelEl.style.top = y + 'px';
+    panelEl.style.right = 'auto';
+    panelEl.style.bottom = 'auto';
+}
+
+/** 拖面板头部移动整个面板。用 Pointer Events + setPointerCapture（与悬浮球 / 把手同一套）。 */
+function bindPanelDrag(panel) {
+    const header = panel.querySelector('.ai-panel-header');
+    if (!header) return;
+    let drag = null;
+    header.addEventListener('pointerdown', (e) => {
+        /* 头部里的按钮不触发拖动（关闭 / 新对话 / 全屏 / 设置 / 图标选择器） */
+        if (e.target.closest('button')) return;
+        if (isMobileViewport()) return;       // 移动端面板全屏，拖动无意义
+        const rect = panel.getBoundingClientRect();
+        drag = {
+            id: e.pointerId,
+            offsetX: e.clientX - rect.left,   // 指针相对面板左上角的偏移
+            offsetY: e.clientY - rect.top,
+            downX: e.clientX,                  // 用于判断「拖动 vs 点击」
+            downY: e.clientY,
+            moved: false,
+        };
+        try { header.setPointerCapture(e.pointerId); } catch {}
+    });
+    header.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = Math.abs(e.clientX - drag.downX);
+        const dy = Math.abs(e.clientY - drag.downY);
+        if (dx > 4 || dy > 4) drag.moved = true;
+        if (!drag.moved) return;
+        const bw = panel.offsetWidth || 400, bh = panel.offsetHeight || 600;
+        const x = clampNum(e.clientX - drag.offsetX, 0, Math.max(0, window.innerWidth - bw));
+        const y = clampNum(e.clientY - drag.offsetY, 0, Math.max(0, window.innerHeight - bh));
+        panel.style.left = x + 'px';
+        panel.style.top = y + 'px';
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+        panel.classList.add('is-dragging');
+    });
+    const endDrag = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        if (drag.moved) {
+            savePanelPos(parseFloat(panel.style.left) || 0, parseFloat(panel.style.top) || 0);
+        }
+        panel.classList.remove('is-dragging');
+        try { header.releasePointerCapture(e.pointerId); } catch {}
+        drag = null;
+    };
+    header.addEventListener('pointerup', endDrag);
+    header.addEventListener('pointercancel', endDrag);
+}
+
+/** 装把手（八方向）。用 Pointer Events + setPointerCapture（与悬浮球拖动同一套）：
+ *  不捕获的话指针一移出那 16px 的小把手，pointermove/pointerup 就收不到了。
+ *
+ *  八个方向：n（上）/ s（下）/ w（左）/ e（右）/ + 四个角。
+ *  · w / n 方向：拖动侧的**对边**不动 —— 要同步改 left / top，否则面板会往
+ *    错误的方向长（面板被移动到屏幕中间后，只改宽高、不改 left/top 会让它
+ *    始终往右下扩张，而不是往拖动的方向扩张）。
+ *  · e / s 方向：左 / 上不动，只改宽 / 高。
+ *  开始拖动时先把面板从 right/bottom 锚定切换成 left/top 定位（读 getBoundingClientRect），
+ *  这样不管面板在默认位置还是被拖动过，resize 逻辑都统一。 */
 function bindPanelResize(panel) {
     let drag = null;
     const onDown = (axes) => (e) => {
         if (isMobileViewport()) return;      // 移动端面板是全屏，尺寸由 CSS inset:0 定
         const rect = panel.getBoundingClientRect();
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, w: rect.width, h: rect.height, axes };
+        /* 统一切到 left/top 定位：否则 right/bottom 锚定时改 width 会让面板
+           往左长（right 不动），与 e / s 方向的预期相反。 */
+        panel.style.left = rect.left + 'px';
+        panel.style.top = rect.top + 'px';
+        panel.style.right = 'auto';
+        panel.style.bottom = 'auto';
+        drag = {
+            id: e.pointerId,
+            x: e.clientX, y: e.clientY,     // 指针起始位置
+            w: rect.width, h: rect.height,   // 面板起始尺寸
+            left: rect.left, top: rect.top,  // 面板起始位置
+            axes,
+        };
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
         panel.classList.add('is-resizing');
         e.preventDefault();                  // 别让拖动变成选中文字
@@ -1187,11 +1436,27 @@ function bindPanelResize(panel) {
     const onMove = (e) => {
         if (!drag || e.pointerId !== drag.id) return;
         const b = panelSizeBounds();
-        let w = drag.w, h = drag.h;
-        if (drag.axes.indexOf('w') >= 0) w = drag.w - (e.clientX - drag.x);   // 往左拖 ⇒ 变宽
-        if (drag.axes.indexOf('n') >= 0) h = drag.h - (e.clientY - drag.y);   // 往上拖 ⇒ 变高
-        panel.style.width = clampNum(w, b.minW, b.maxW) + 'px';
-        panel.style.height = clampNum(h, b.minH, b.maxH) + 'px';
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        let w = drag.w, h = drag.h, left = drag.left, top = drag.top;
+        const hasW = drag.axes.indexOf('w') >= 0;
+        const hasN = drag.axes.indexOf('n') >= 0;
+        const hasE = drag.axes.indexOf('e') >= 0;
+        const hasS = drag.axes.indexOf('s') >= 0;
+        if (hasW) { w = drag.w - dx; left = drag.left + dx; }   // 往左拖 ⇒ 变宽，左边跟着指针
+        if (hasN) { h = drag.h - dy; top = drag.top + dy; }     // 往上拖 ⇒ 变高，上边跟着指针
+        if (hasE) { w = drag.w + dx; }                          // 往右拖 ⇒ 变宽，左边不动
+        if (hasS) { h = drag.h + dy; }                          // 往下拖 ⇒ 变高，上边不动
+        /* 夹取尺寸到上下限 */
+        w = clampNum(w, b.minW, b.maxW);
+        h = clampNum(h, b.minH, b.maxH);
+        /* w / n 方向夹取后要回补 left / top，防止面板超出视口 */
+        if (hasW) left = Math.max(0, drag.left + (drag.w - w));
+        if (hasN) top  = Math.max(0, drag.top + (drag.h - h));
+        panel.style.width = w + 'px';
+        panel.style.height = h + 'px';
+        panel.style.left = left + 'px';
+        panel.style.top = top + 'px';
     };
     const onUp = (e) => {
         if (!drag || e.pointerId !== drag.id) return;
@@ -1199,12 +1464,18 @@ function bindPanelResize(panel) {
         try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
         const rect = panel.getBoundingClientRect();
         savePanelSize(rect.width, rect.height);
+        savePanelPos(rect.left, rect.top);   // resize 也会改位置，一并存
         drag = null;
     };
     [
-        [panel.querySelector('#ai-panel-rs-nw'), ['n', 'w']],   // 左上角：宽高一起改
-        [panel.querySelector('#ai-panel-rs-n') , ['n']],          // 上边：只改高
-        [panel.querySelector('#ai-panel-rs-w') , ['w']],          // 左边：只改宽
+        [panel.querySelector('#ai-panel-rs-nw'), ['n', 'w']],   // 左上角
+        [panel.querySelector('#ai-panel-rs-n') , ['n']],          // 上边
+        [panel.querySelector('#ai-panel-rs-ne'), ['n', 'e']],   // 右上角
+        [panel.querySelector('#ai-panel-rs-w') , ['w']],          // 左边
+        [panel.querySelector('#ai-panel-rs-e') , ['e']],          // 右边
+        [panel.querySelector('#ai-panel-rs-sw'), ['s', 'w']],   // 左下角
+        [panel.querySelector('#ai-panel-rs-s') , ['s']],          // 下边
+        [panel.querySelector('#ai-panel-rs-se'), ['s', 'e']],   // 右下角
     ].forEach(([el, axes]) => {
         if (!el) return;
         el.addEventListener('pointerdown', onDown(axes));
@@ -1222,7 +1493,7 @@ function bindPanelBreakpoint() {
     if (panelBreakpointBound || !window.matchMedia) return;
     panelBreakpointBound = true;
     const mq = window.matchMedia('(max-width: 680px)');
-    const sync = () => { if (panelEl) applyPanelSize(); };
+    const sync = () => { if (panelEl) { applyPanelSize(); applyPanelPos(); } };
     if (mq.addEventListener) mq.addEventListener('change', sync);
     else if (mq.addListener) mq.addListener(sync);   // 老 Safari 只有 addListener
 }
@@ -1250,19 +1521,26 @@ function createPanel() {
     '<div class="ai-icon-picker-popup" id="ai-icon-picker-popup" style="display:none"></div>' +
     '<div class="ai-messages" id="ai-messages"></div>' +
     '<div class="ai-input-area">' +
-    '<textarea class="ai-input" id="ai-input" placeholder="输入消息，按 Enter 发送…" rows="1"></textarea>' +
+    '<textarea class="ai-input" id="ai-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行…" rows="1"></textarea>' +
+    '<button class="ai-mic-btn" id="ai-mic" title="语音输入">' + MIC_ICON + '</button>' +
     '<button class="ai-send-btn" id="ai-send" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg></button>' +
     '</div>' +
-    /* 拖拽改尺寸的三个把手（左上角 / 上边 / 左边）。为什么没有右下角那个「经典位置」：
-       面板贴在视口右下角，往右下没有可生长的空间（见 bindPanelResize 抬头）。 */
+    /* 拖拽改尺寸的八个把手（四边 + 四角）。面板可拖动到任意位置后全方向都可调整。 */
     '<div class="ai-panel-rs ai-panel-rs-nw" id="ai-panel-rs-nw" title="拖动调整窗口大小"></div>' +
-    '<div class="ai-panel-rs ai-panel-rs-n" id="ai-panel-rs-n"></div>' +
-    '<div class="ai-panel-rs ai-panel-rs-w" id="ai-panel-rs-w"></div>';
+    '<div class="ai-panel-rs ai-panel-rs-n"  id="ai-panel-rs-n"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-ne" id="ai-panel-rs-ne"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-w"  id="ai-panel-rs-w"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-e"  id="ai-panel-rs-e"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-sw" id="ai-panel-rs-sw"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-s"  id="ai-panel-rs-s"></div>' +
+    '<div class="ai-panel-rs ai-panel-rs-se" id="ai-panel-rs-se"></div>';
   root.appendChild(panelDiv);
   panelEl = panelDiv;
   bindPanelResize(panelDiv);   // 先把把手接上，再套用记下的尺寸（首帧就是用户调过的大小）
+  bindPanelDrag(panelDiv);      // 头部拖动移动面板（与把手同一套 Pointer Events）
   bindPanelBreakpoint();
   applyPanelSize();
+  applyPanelPos();
 
   panelEl.querySelector('#ai-close').addEventListener('click', closePanel);
   panelEl.querySelector('#ai-new-chat').addEventListener('click', () => newSession());
@@ -1289,6 +1567,7 @@ function createPanel() {
     messagesEl: panelEl.querySelector('#ai-messages'),
     inputEl: panelEl.querySelector('#ai-input'),
     sendBtnEl: panelEl.querySelector('#ai-send'),
+    micBtnEl: panelEl.querySelector('#ai-mic'),
   };
   mountPanel();
 }
