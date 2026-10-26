@@ -1055,9 +1055,9 @@ CHECKS = [
     # （六层合计 23122 → 23197）。文件级：models 1855 → 1837、contracts 1447 → 1451、
     # ledger 1664 → 1693、ledger_maintenance 573 → 583、backup 683 → 685、
     # serializers 1032 → 1035、module_settings 275 → 282。
-    ("核心六层合计行数", 23559, truth_core_layers_total,
+    ("核心六层合计行数", 23605, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
-    ("core/ 行数", 2077, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数", 2123, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
     ("db/ 行数", 2586, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
@@ -1073,7 +1073,7 @@ CHECKS = [
     # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
     # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
-    ("core/ 行数（实测基线表）", 2077, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数（实测基线表）", 2123, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
     ("db/ 行数（实测基线表）", 2586, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
@@ -1081,7 +1081,7 @@ CHECKS = [
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
     ("services/ 行数（实测基线表）", 11205, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 23559, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 23605, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,

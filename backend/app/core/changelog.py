@@ -61,6 +61,46 @@ CHANGE_TYPE_LABELS: dict[str, str] = dict(CHANGE_TYPES)
 #:   ``changes`` 变更条目 ``{"type": <CHANGE_TYPES 里的键>, "text": "..."}``
 RELEASES: list[dict] = [
     {
+        "version": "0.05",
+        "date": "2026-10-26",
+        "title": "AI 助手 · MCP 接入 · 个人 API Token · Docker 部署 · 检测更新",
+        "summary": (
+            "本轮主线是 AI 助手：可插拔 Agent 框架（查账 / 记账 / 改设置 / 操作报表中心），"
+            "走 ACP over WebSocket 接远端 DeepSeek Harness，回复 Markdown 渲染 + 可扩展组件架构，"
+            "吉祥物改 3D 会动小熊，面板可拖拽移动 / 全方向调整大小 / 语音输入 / Shift+Enter 换行。"
+            "同时后端自身成为 MCP Server（/api/mcp，Streamable HTTP），同一套 Bearer 凭证读账本；"
+            "新增用户个人 API Token 与 API 测试页；报表中心加收支日历图；"
+            "设置页加「检测更新 / 一键更新」；新增 Docker 容器化部署。"
+        ),
+        "changes": [
+            # ---- AI 助手（用户可见）----
+            {"type": "feat", "text": "AI 助手（可插拔 Agent 框架）：查账 / 记账 / 改设置 / 操作报表中心，走 ACP over WebSocket 跨机器接远端 DeepSeek Harness"},
+            {"type": "feat", "text": "AI 回复 Markdown 渲染 + 可扩展组件架构（fenced code block 按注册表分发 chart/map 等组件，未注册回退 pre）"},
+            {"type": "feat", "text": "助手形象改 3D 会动小熊（MeshToonMaterial + cel 渲染 + 呼吸 / 摇耳 / 转身动画），多形象注册表，WebGL 不可用时回退 2D SVG"},
+            {"type": "feat", "text": "AI 面板拖拽移动 + 全方向（8 把手）调整大小 + 用户头像 + Shift+Enter 换行 + 语音输入（Web Speech API）"},
+            {"type": "feat", "text": "弹窗刷新保持对话 + 全屏聊天页与会话列表；站内提醒并入 + 会话超时自动新开"},
+            {"type": "improve", "text": "聊天页消息与历史列表重做；AI 设置移至模块管理弹窗（与投资 / 报表设置同套机制）；吉祥物按「一只一文件」拆分首屏只加载选中的那只"},
+            {"type": "fix", "text": "移动端 AI 悬浮球可拖动 + 对话三处体验修复；AI 弹窗不再刷新自动弹出"},
+            # ---- MCP 接入（用户可见）----
+            {"type": "feat", "text": "MCP 服务端（/api/mcp，Streamable HTTP）：同一套 Bearer 凭证（lat_ 个人 Token / 登录 JWT）读账本，X-Ledger-Id 选账本；前端 MCP 配置页按客户端（DSH / Claude Code / Cursor / VS Code / Codex / Gemini）复制接入片段"},
+            {"type": "improve", "text": "MCP 页面重构：接入配置段并入各客户端 + DSH 配置加 X-Ledger-Id"},
+            # ---- 个人 API Token + API 测试页 ----
+            {"type": "feat", "text": "用户个人 API Token（加密落库 + 眼睛图标显隐 / 复制）+ API 测试页（运行时读 /openapi.json 列接口，点一行即填请求，左右分栏）"},
+            # ---- 报表中心 ----
+            {"type": "feat", "text": "报表中心新增收支日历图组件（日历图模式只显示当月 + 热力图格子随组件缩放）"},
+            {"type": "fix", "text": "热力图格子用 JS 按容器实际尺寸计算像素（修复缩放不生效）；双布局组件增删全局同步 + 重复 id 自愈 + KPI 说明行可编辑"},
+            # ---- 系统更新检测 ----
+            {"type": "feat", "text": "设置 · 系统设置加「检测更新 / 一键更新」（走 git pull）；修复 git fetch 挂起导致检查更新失败"},
+            # ---- Docker 部署 ----
+            {"type": "feat", "text": "Docker 容器化部署：单容器单体镜像（API + 前端静态资源同源，非 root 运行）+ compose 编排（两个固定名命名卷 + 健康检查）+ entrypoint 首次启动生成 config.yaml（随机 JWT 密钥随卷持久化）"},
+            {"type": "docs", "text": "README 补「Docker 部署」章节（三步起 + 数据卷说明 + 备份恢复 + 踩坑）；deploy/README.md 加 Docker 附录"},
+            # ---- 依赖与体验 ----
+            {"type": "fix", "text": "requirements.txt 补登记 pytest>=8.0（可选「开发与测试」一节；tests/ 一直 import 却从未登记）+ 更正 starlette / mcp 版本注释"},
+            {"type": "fix", "text": "主题切换三态（自动 / 浅色 / 深色）+ 顶栏图标修正 + 移动端溢出修复；电子衣柜移动端优化"},
+            {"type": "docs", "text": "全量文档审查与修复（26 文件 / ~50 处错误）；全库文档计数对齐 + ai_assistant 补入 modules-no-cross 契约"},
+        ],
+    },
+    {
         "version": "0.04",
         "date": "2026-10-20",
         "title": "负债管理 · 报表中心化 · 菜单分组 · 模块设置搬账本级 · 交易类型统一",

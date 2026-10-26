@@ -29,7 +29,13 @@ from __future__ import annotations
 #:   分析面板移动端双布局、左侧菜单分组（per-ledger 独立）、
 #:   模块开关/设置搬账本级（根治跨账本串台）、交易类型唯一真相源、
 #:   全库文档对齐。
-VERSION = "0.04"
+#: 2026-10-26：V0.04 → V0.05 正式发布。覆盖自 V0.04 以来全部 29 个提交：
+#:   AI 助手（可插拔 Agent 框架 + ACP over WebSocket + Markdown 渲染 + 3D 小熊）、
+#:   MCP 服务端（/api/mcp Streamable HTTP）+ 前端 MCP 配置页、
+#:   用户个人 API Token + API 测试页、报表中心收支日历图、
+#:   检测更新 / 一键更新、Docker 容器化部署、主题三态 + 移动端优化、
+#:   全库文档对齐。
+VERSION = "0.05"
 
 #: 版本号的展示前缀。刻意留空调用处的拼装空间 —— 界面里通常写「V0.03」。
 VERSION_PREFIX = "V"
