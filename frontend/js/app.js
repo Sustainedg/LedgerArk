@@ -104,6 +104,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+  /* AI 助手消费站内提醒（标记已读）后，铃铛角标要同步刷新 —— 两处同源，
+     不能一边清了另一边还挂着红点。事件由 ai-assistant.js 在 ack / 刷新时派出。 */
+  window.addEventListener('ledger:notifications-changed', () => { refreshBellBadge(); });
 
   bind('#btn-sidebar-toggle', 'click', async () => {
     const collapsed = !document.getElementById('app').classList.contains('sidebar-collapsed');

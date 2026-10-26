@@ -102,9 +102,9 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 134 个模块、**665** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
-📌 2026-10-25 又用 acorn 复算一次：`ImportDeclaration 665` + `ExportFrom 0` = **665**（`frontend/js` 134 个文件全部解析通过）。其中 +13 条来自新目录 `mascots/` 的九个文件；形象改成懒加载后 `core/ai-mascots.js` 对六只形象的 6 条静态 import 被删掉 —— 本行的 665 就是**删掉之后**的数。
-⚠️ 复算不通就别照抄：这个数**必须用 acorn 按 AST 数**，用正则数会漏掉 `import './actions.js'` 这种没有 `from` 的副作用导入（正则口径 664，acorn 口径 665，差的就是它）。），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 134 个模块、**667** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
+📌 2026-10-26 又用 acorn 复算一次：`ImportDeclaration 667` + `ExportFrom 0` = **667**（`frontend/js` 134 个文件全部解析通过）。其中 +13 条来自新目录 `mascots/` 的九个文件；形象改成懒加载后 `core/ai-mascots.js` 对六只形象的 6 条静态 import 被删掉；2026-10-26 AI 助手并入站内提醒新增 `core/ai-assistant.js → core/format.js` 一条 —— 本行的 667 就是这些之后的数。
+⚠️ 复算不通就别照抄：这个数**必须用 acorn 按 AST 数**，用正则数会漏掉 `import './actions.js'` 这种没有 `from` 的副作用导入（正则口径 666，acorn 口径 667，差的就是它）。），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 
@@ -519,7 +519,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 （附件图那几条**不真上传**：那会往配置的云盘写文件；改成从页面往缓存里塞一条假响应再离线取回。）
 
-预期输出结尾：**全部修好时**是 `通过 477 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：**全部修好时**是 `通过 496 项 / 失败 0 项` → `全部通过 ✅`。
 
 > ✅ **2026-10-07 实测：全绿，零失败**（具体数字见上方「预期输出」）。
 >

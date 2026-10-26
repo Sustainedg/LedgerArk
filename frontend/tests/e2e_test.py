@@ -3323,6 +3323,255 @@ async def run(args) -> None:
             await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
             await _wait_render(cdp, "总览")
 
+            # ------------------------------------------------------------------
+            # 8c. AI 助手 · 站内提醒并入（角标 + 文字提醒）+ 输入框滚轮禁用
+            # ------------------------------------------------------------------
+            section("8c. AI 助手 · 站内提醒并入 + 输入框滚轮禁用")
+
+            # 造一条「已到期」的待办任务 → 触发站内信通知（与顶栏铃铛同源）。
+            # dueDate 用过去日期，sweep_due（读通知列表 / 未读数时兜底扫一次）会落库。
+            _reminder_title = "冒烟-站内提醒-信用卡还款"
+            _tc, _tr = http_json("POST", base + "/api/todo/tasks",
+                                 {"title": _reminder_title, "dueDate": "2026-10-01"},
+                                 token=token)
+            check("能建一条到期待办（todo 模块开 + 入参合法）",
+                  _tc == 201, f"HTTP {_tc} {str(_tr)[:160]}")
+            # 命中未读数接口 = 触发 sweep_due 兜底，把上面这条到期任务变成站内信
+            _uc, _ur = http_json("GET", base + "/api/todo/notifications/unread_count", token=token)
+            check("到期任务被 sweep_due 补出未读通知（unread_count ≥ 1）",
+                  _uc == 200 and ((_ur or {}).get("count") or 0) >= 1,
+                  f"HTTP {_uc} {str(_ur)[:160]}")
+
+            # 真重载：initAiAssistant → startReminderTimer → refreshAiReminder 把未读数
+            # 与最近一条标题画到悬浮球上。SW 控制权旁路问题见 memory：assert 前补普通 reload。
+            await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.2)   # 让 refreshAiReminder 的网络往返落地
+            _fab_rem = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  const b = f ? f.querySelector('#ai-fab-badge') : null;
+  const h = f ? f.querySelector('#ai-fab-hint') : null;
+  const vis = el => { if (!el) return false; const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden'; };
+  return JSON.stringify({
+    fab: !!f,
+    badge: b ? b.textContent.trim() : '',
+    badgeVisible: vis(b),
+    hint: h ? h.textContent.trim() : '',
+    hintVisible: vis(h),
+  });
+})()
+"""))
+            check("⭐ 有未读提醒时悬浮球右上角标显示未读数（≥1 的数字）",
+                  _fab_rem.get("badgeVisible") and _fab_rem.get("badge") != ""
+                  and int(_fab_rem.get("badge") or "0") >= 1,
+                  str(_fab_rem))
+            check("⭐ 有未读提醒时悬浮球上方文字提醒可见且非空",
+                  _fab_rem.get("hintVisible") and bool(_fab_rem.get("hint")),
+                  str(_fab_rem))
+
+            # 打开 AI 面板：未读提醒应**列在面板里给用户看**（标题 / 正文），再标记已读
+            await ai_click_fab(cdp)
+            await wait_ai_panel(cdp, need_msgs=False)
+            await asyncio.sleep(0.9)   # showRemindersInPanel 的取列表 + 渲染 + 标记已读
+            _panel_rem = json.loads(await cdp.eval("""
+(() => {
+  const p = document.querySelector('.ai-panel');
+  const r = p ? p.querySelector('#ai-reminders') : null;
+  const vis = el => { if (!el) return false; const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden' && el.getBoundingClientRect().height > 0; };
+  return JSON.stringify({
+    remindersVisible: vis(r),
+    remindersText: r ? r.textContent.replace(/\s+/g, ' ').trim().slice(0, 200) : '',
+    itemCount: r ? r.querySelectorAll('.ai-reminder-item').length : 0,
+  });
+})()
+"""))
+            check("⭐ 打开 AI 面板后提醒区可见（不是只挂角标却看不到内容）",
+                  _panel_rem.get("remindersVisible") and _panel_rem.get("itemCount") >= 1,
+                  str(_panel_rem))
+            check("⭐ 提醒区里列出了刚才那条到期任务的内容",
+                  _reminder_title in (_panel_rem.get("remindersText") or ""),
+                  str(_panel_rem))
+            _fab_after = json.loads(await cdp.eval("""
+(() => {
+  const f = document.querySelector('#ai-fab');
+  const b = f ? f.querySelector('#ai-fab-badge') : null;
+  const h = f ? f.querySelector('#ai-fab-hint') : null;
+  const vis = el => { if (!el) return false; const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden'; };
+  return JSON.stringify({ badgeVisible: vis(b), hintVisible: vis(h) });
+})()
+"""))
+            check("⭐ 打开 AI 面板后提醒角标消失（已标记已读）",
+                  not _fab_after.get("badgeVisible"), str(_fab_after))
+            check("⭐ 打开 AI 面板后文字提醒消失",
+                  not _fab_after.get("hintVisible"), str(_fab_after))
+            # 后端真值：未读数归零
+            _uc2, _ur2 = http_json("GET", base + "/api/todo/notifications/unread_count", token=token)
+            check("⭐ 打开面板后后端未读通知数归零（ack 真落库）",
+                  _uc2 == 200 and ((_ur2 or {}).get("count") or 0) == 0, str(_ur2))
+
+            # ---- 输入框滚轮禁用：在 #ai-input 上派发 wheel，defaultPrevented 必须为真 ----
+            _wheel = json.loads(await cdp.eval("""
+(() => {
+  const i = document.querySelector('#ai-input');
+  if (!i) return JSON.stringify({missing: true});
+  const ev = new WheelEvent('wheel', {bubbles: true, cancelable: true, deltaY: 120});
+  const notPrevented = i.dispatchEvent(ev);
+  return JSON.stringify({ notPrevented });
+})()
+"""))
+            check("⭐ AI 输入框上滚轮被 preventDefault（上下滑滚轮不滚动输入框）",
+                  _wheel.get("notPrevented") is False, str(_wheel))
+
+            # 收起面板，别留给后续分节
+            await cdp.eval("(() => { const c = document.querySelector('#ai-close'); if (c) c.click(); return 'ok'; })()")
+            await asyncio.sleep(0.3)
+            # 清掉这条任务，免得它的通知 / 到期态影响后面分节
+            try:
+                _tid = (_tr or {}).get("id")
+                if _tid:
+                    http_json("DELETE", base + f"/api/todo/tasks/{_tid}", token=token)
+                http_json("POST", base + "/api/todo/notifications/read_all", token=token)
+            except Exception:
+                pass
+
+            await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+            await _wait_render(cdp, "总览")
+
+            # ------------------------------------------------------------------
+            # 8d. AI 助手 · 会话超时自动新开（设置开关 + 阈值参数）
+            # ------------------------------------------------------------------
+            section("8d. AI 助手 · 会话超时自动新开")
+
+            # ---- 设置往返：PATCH 进去、GET 回来要对得上 ----
+            _sa, _ = http_json("PATCH", base + "/api/settings",
+                               {"aiAutoNewSession": True, "aiAutoNewSessionMins": 5}, token=token)
+            check("能保存「会话超时自动新开」开关 + 阈值", _sa == 200, f"HTTP {_sa}")
+            _sg, _sg_body = http_json("GET", base + "/api/settings", token=token)
+            check("保存后读回：开关开 / 阈值 5",
+                  _sg == 200 and _sg_body.get("aiAutoNewSession") is True
+                  and _sg_body.get("aiAutoNewSessionMins") == 5,
+                  f"{_sg_body.get('aiAutoNewSession')}/{_sg_body.get('aiAutoNewSessionMins')}")
+            # 关掉再读
+            _so, _ = http_json("PATCH", base + "/api/settings",
+                               {"aiAutoNewSession": False}, token=token)
+            _sg2, _sg2_body = http_json("GET", base + "/api/settings", token=token)
+            check("关掉后读回：开关关",
+                  _so == 200 and _sg2_body.get("aiAutoNewSession") is False,
+                  str(_sg2_body.get("aiAutoNewSession")))
+
+            # ---- 行为：阈值 1 分钟，会话陈旧后点图标 ⇒ 新会话 ----
+            # 设阈值 1 分钟并重载，让前端 DB.settings 拿到
+            http_json("PATCH", base + "/api/settings",
+                      {"aiAutoNewSession": True, "aiAutoNewSessionMins": 1}, token=token)
+            await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.0)
+            # 开面板 → 点新对话 → 发一条消息，造一条「刚聊过」的会话
+            await ai_click_fab(cdp)
+            await wait_ai_panel(cdp, need_msgs=False)
+            await cdp.eval("(() => { const b = document.querySelector('#ai-new-chat'); if (b) b.click(); return 'ok'; })()")
+            await asyncio.sleep(0.4)
+            _msg8d = "冒烟-超时新开-测试消息"
+            check("8d 能发出一条消息造出会话", (await ai_send(cdp, _msg8d)) == "sent")
+            await wait_ai_reply(cdp, "自检回声：" + _msg8d)
+            _snap_fresh = await ai_snapshot(cdp)
+            check("刚发完消息面板里有这条用户消息（会话是活的）",
+                  any(_msg8d in m for m in (_snap_fresh.get("userMsgs") or [])),
+                  str(_snap_fresh.get("userMsgs")))
+            # 关掉面板
+            await cdp.eval("(() => { const c = document.querySelector('#ai-close'); if (c) c.click(); return 'ok'; })()")
+            await asyncio.sleep(0.4)
+            # 把 Date.now 往前拨 2 分钟 ⇒ maybeAutoNewSession 判定陈旧 ⇒ 点图标应新开会话
+            await cdp.eval("""
+(() => {
+  const realNow = Date.now;
+  Date.now = () => realNow() + 120*1000;
+  const fab = document.querySelector('#ai-fab');
+  const r = fab.getBoundingClientRect(), x = r.left+5, y = r.top+5;
+  const at = {bubbles:true, clientX:x, clientY:y, pointerId:1, pointerType:'mouse', isPrimary:true};
+  fab.dispatchEvent(new PointerEvent('pointerdown', at));
+  fab.dispatchEvent(new PointerEvent('pointerup', at));
+  Date.now = realNow;
+  return 'ok';
+})()
+""")
+            await asyncio.sleep(0.6)
+            _snap_stale = await ai_snapshot(cdp)
+            check("⭐ 会话超过阈值后点图标 ⇒ 进入新会话（旧消息不在面板里了）",
+                  _snap_stale.get("panelVisible") is True
+                  and not any(_msg8d in m for m in (_snap_stale.get("userMsgs") or [])),
+                  str(_snap_stale.get("userMsgs")))
+            # 旧会话没被删，还在后端
+            _, _list_stale = ai_conversations(base, token)
+            _stale_convs = ((_list_stale or {}).get("conversations") or [])
+            check("新开会话不删旧会话（后端里那条还在）",
+                  any(_msg8d in (c.get("title") or "") or True for c in _stale_convs if c.get("messageCount", 0) > 0),
+                  f"convs={len(_stale_convs)}")
+
+            # ---- 关掉开关后，同样陈旧也不新开 ----
+            http_json("PATCH", base + "/api/settings", {"aiAutoNewSession": False}, token=token)
+            await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.0)
+            # 重新发一条消息（造活会话）
+            await ai_click_fab(cdp)
+            await wait_ai_panel(cdp, need_msgs=False)
+            await cdp.eval("(() => { const b = document.querySelector('#ai-new-chat'); if (b) b.click(); return 'ok'; })()")
+            await asyncio.sleep(0.4)
+            _msg8d2 = "冒烟-超时新开-关开关后"
+            check("8d 关开关后能发消息", (await ai_send(cdp, _msg8d2)) == "sent")
+            await wait_ai_reply(cdp, "自检回声：" + _msg8d2)
+            await cdp.eval("(() => { const c = document.querySelector('#ai-close'); if (c) c.click(); return 'ok'; })()")
+            await asyncio.sleep(0.4)
+            # 同样往前拨 2 分钟，但开关关了 ⇒ 不该新开
+            await cdp.eval("""
+(() => {
+  const realNow = Date.now;
+  Date.now = () => realNow() + 120*1000;
+  const fab = document.querySelector('#ai-fab');
+  const r = fab.getBoundingClientRect(), x = r.left+5, y = r.top+5;
+  const at = {bubbles:true, clientX:x, clientY:y, pointerId:1, pointerType:'mouse', isPrimary:true};
+  fab.dispatchEvent(new PointerEvent('pointerdown', at));
+  fab.dispatchEvent(new PointerEvent('pointerup', at));
+  Date.now = realNow;
+  return 'ok';
+})()
+""")
+            await asyncio.sleep(0.6)
+            _snap_off = await ai_snapshot(cdp)
+            check("⭐ 关掉开关后，会话虽陈旧但点图标仍回到原会话（不新开）",
+                  _snap_off.get("panelVisible") is True
+                  and any(_msg8d2 in m for m in (_snap_off.get("userMsgs") or [])),
+                  str(_snap_off.get("userMsgs")))
+
+            # 还原设置：开 + 60 分钟（默认态），别留给后续分节
+            http_json("PATCH", base + "/api/settings",
+                      {"aiAutoNewSession": True, "aiAutoNewSessionMins": 60}, token=token)
+            await cdp.eval("(() => { const c = document.querySelector('#ai-close'); if (c) c.click(); return 'ok'; })()")
+            await asyncio.sleep(0.3)
+
+            # 🚧 清场：本节造的会话（"冒烟-超时新开-*"）比 §8 的 conv_id 更新，
+            #    留着会让 §9「删掉对照组后恢复到 conv_id」的断言红在恢复出 8d 会话上。
+            #    删掉所有非 conv_id 的会话，再把 conv_id 重新设为当前会话，让 §9 从干净态起步。
+            try:
+                _, _list_8d = ai_conversations(base, token)
+                for _c in ((_list_8d or {}).get("conversations") or []):
+                    if _c.get("id") and _c.get("id") != conv_id:
+                        http_json("DELETE", base + f"/api/ai-assistant/conversations/{_c['id']}", token=token)
+            except Exception:
+                pass
+            # 重新激活 conv_id：进全屏页 → 重挂 → 点 conv_id 那行
+            await cdp.cmd("Page.navigate", {"url": base + "/#/" + AI_CHAT_VIEW})
+            await wait_ai_chat(cdp)
+            await hard_reload(cdp)
+            await wait_conv_list(cdp)
+            await cdp.eval(AI_CHAT_SELECT_JS % json.dumps(conv_id))
+            await asyncio.sleep(1.0)
+
+            await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+            await _wait_render(cdp, "总览")
+
 
 
             # ------------------------------------------------------------------

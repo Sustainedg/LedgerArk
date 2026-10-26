@@ -110,6 +110,9 @@ export async function mountSetAi(body) {
 
   const temp = s.aiTemperature != null ? s.aiTemperature : 0.7;
   const systemPrompt = s.aiSystemPrompt || '';
+  // 会话超时自动新开（默认开 / 60 分钟）
+  const autoNew = s.aiAutoNewSession !== false;
+  const autoNewMins = s.aiAutoNewSessionMins != null ? s.aiAutoNewSessionMins : 60;
 
   const frameCards = fwList.map(f => {
     const sel = f.id === current ? ' selected' : '';
@@ -203,6 +206,18 @@ export async function mountSetAi(body) {
     '<div class="muted small">覆盖 AI 助手的默认人设与规则。留空则使用内置默认。</div>' +
     '</div>' +
     '<div class="field"><button class="btn" id="ai-save-advanced-btn">保存高级设置</button></div>' +
+    '</div>' +
+
+    '<div class="card" style="margin-bottom:14px">' +
+    '<div class="card-h"><h3>会话超时自动新开</h3></div>' +
+    '<div class="field">' +
+    `<label><input type="checkbox" id="ai-auto-new"${autoNew ? ' checked' : ''}> 点击 AI 图标时，若当前会话已超过设定时间，自动开一条新会话</label>` +
+    '</div>' +
+    '<div class="field">' +
+    `<label>超时阈值（分钟）：<input class="input" type="number" id="ai-auto-new-mins" min="1" max="10080" step="1" value="${autoNewMins}" style="width:90px;margin-left:6px"></label>` +
+    '<div class="muted small">上次活动距今超过这个值就视为「旧会话」。默认 60 分钟。不影响待办提醒的展示。</div>' +
+    '</div>' +
+    '<div class="field"><button class="btn" id="ai-save-auto-new-btn">保存</button></div>' +
     '</div>' +
 
     '<div class="card">' +
@@ -330,6 +345,20 @@ export async function mountSetAi(body) {
         aiSystemPrompt: $('#ai-system-prompt').value,
       });
       toast('高级设置已保存', 'success');
+      await reload();
+    } catch (err) { handleError(err); }
+  });
+
+  // 保存「会话超时自动新开」
+  $('#ai-save-auto-new-btn').addEventListener('click', async () => {
+    try {
+      const mins = parseInt($('#ai-auto-new-mins').value, 10);
+      if (!(mins > 0)) { toast('超时阈值需为正整数（分钟）', 'error'); return; }
+      await API.updateSettings({
+        aiAutoNewSession: $('#ai-auto-new').checked,
+        aiAutoNewSessionMins: mins,
+      });
+      toast('已保存', 'success');
       await reload();
     } catch (err) { handleError(err); }
   });

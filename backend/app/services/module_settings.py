@@ -104,6 +104,11 @@ MODULE_SETTINGS_OWNERS: Mapping[str, tuple[str, ...]] = {
         "ai_acp_approval",
         # 会话历史 —— 账本级：每本账的 AI 对话独立，切账本不串。
         "ai_conversations",
+        # 会话超时自动新开（2026-10-26）：点击 AI 图标时，若当前会话的最后活动
+        # 距今超过阈值 ⇒ 自动开一条新会话，而不是接着旧会话聊。开关 + 分钟阈值，
+        # 账本级。默认开、60 分钟（前端按 None 兜底，不在这里写死）。
+        "ai_auto_new_session",
+        "ai_auto_new_session_mins",
     ),
 }
 

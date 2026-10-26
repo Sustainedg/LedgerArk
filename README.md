@@ -205,7 +205,7 @@ LedgerArk/
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
 │   ├── js/                 134 个模块（core / ui / views / forms / actions），按层依赖
-│   │   ├── app.js          入口（386 行）
+│   │   ├── app.js          入口（389 行）
 │   │   ├── actions.js      动作表（161 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，477 项）

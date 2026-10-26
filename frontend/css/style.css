@@ -4548,6 +4548,36 @@ html.boot-auth #boot{
 .ai-fab--mascot{width:64px;height:64px;background:transparent;border:none;border-radius:0;box-shadow:none}
 .ai-fab--mascot:hover{box-shadow:none}
 
+/* AI 悬浮球上的「未读提醒」角标 + 文字提醒（站内信并入 AI 助手，与顶栏铃铛同源）。
+   两个元素都由 JS 幂等追加到 #ai-fab 里，pointer-events:none 不抢按钮的拖拽 / 点击。
+   .ai-fab 显式 overflow:visible：按钮默认虽是 visible，但部分老内核会把 <button> 的
+   绝对定位溢出子元素裁掉 —— 角标贴在右上角、文字提醒在球上方，都要溢出按钮盒。 */
+.ai-fab{overflow:visible}
+.ai-fab-badge{
+  position:absolute;top:-4px;right:-4px;z-index:3;
+  background:var(--exp);color:#fff;font-size:11px;font-weight:600;
+  min-width:18px;height:18px;border-radius:9px;
+  display:flex;align-items:center;justify-content:center;padding:0 5px;
+  box-shadow:0 2px 6px rgba(0,0,0,.28);pointer-events:none;
+}
+/* 文字提醒卡片：贴在球正上方、右对齐，避免遮住球本身；max-width 防长标题撑满屏。
+   ::after 是指向球的小三角（与卡片同底色）。 */
+.ai-fab-hint{
+  position:absolute;bottom:calc(100% + 10px);right:0;z-index:3;
+  /* 显式 width（而非 max-width）：提示卡是 #ai-fab（64px）的绝对定位子元素，
+     不给 width 时可用宽度被按钮盒夹成 64px → 文字全挤在一列。给 width:200px
+     后，right:0 把右沿钉在按钮右沿，卡片向左溢出 200px（按钮 overflow:visible
+     不裁），正好浮在球的左上方。 */
+  width:200px;background:var(--panel);border:1px solid var(--border);
+  border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);
+  padding:8px 12px;font-size:12px;line-height:1.4;color:var(--text);
+  white-space:normal;word-break:break-word;pointer-events:none;
+}
+.ai-fab-hint::after{
+  content:'';position:absolute;top:100%;right:22px;
+  border:6px solid transparent;border-top-color:var(--panel);
+}
+
 /* 聊天面板 */
 .ai-panel{
   position:fixed;bottom:20px;right:20px;
@@ -4607,6 +4637,18 @@ html.boot-auth #boot{
 .ai-icon-btn:hover{background:var(--accent-soft);color:var(--accent)}
 
 .ai-messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+/* 站内提醒区（打开 AI 面板时列在这里给用户看）。独立于 .ai-messages ——
+   renderMount 只重写 #ai-messages，这块由 showRemindersInPanel 单独管，不会被冲掉。
+   flex:0 0 auto：不抢消息区的高度，内容多了自己滚（max-height 40%）。 */
+.ai-reminders{flex:0 0 auto;max-height:40%;overflow-y:auto;border-bottom:1px solid var(--border);background:var(--accent-soft);padding:8px 12px}
+.ai-reminders-h{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:8px}
+.ai-reminders-x{border:none;background:transparent;cursor:pointer;color:var(--text-2);padding:2px;display:flex;align-items:center;justify-content:center;border-radius:4px}
+.ai-reminders-x:hover{background:var(--panel-2);color:var(--text)}
+.ai-reminders-list{display:flex;flex-direction:column;gap:6px}
+.ai-reminder-item{padding:8px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--border)}
+.ai-reminder-item .ai-reminder-title{font-weight:600;font-size:13px;color:var(--text)}
+.ai-reminder-item .ai-reminder-body{color:var(--text-2);font-size:12px;margin-top:2px;white-space:pre-wrap;word-break:break-word}
+.ai-reminder-item .ai-reminder-time{color:var(--muted);font-size:11px;margin-top:4px}
 .ai-welcome{text-align:center;padding:40px 20px;color:var(--text-2)}
 .ai-welcome-icon{
   width:56px;height:56px;border-radius:50%;margin:0 auto 12px;

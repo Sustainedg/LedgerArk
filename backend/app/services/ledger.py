@@ -1452,6 +1452,8 @@ _AI_DEFAULT_LIMIT = 256
 #: AI 设置里**不是普通字符串**的键（各自有下面的专门归一）
 _AI_NON_STRING: frozenset[str] = frozenset({
     "ai_temperature", "ai_acp_timeout", "ai_conversations",
+    # 会话超时自动新开：bool 开关 + int 分钟阈值，不是字符串。
+    "ai_auto_new_session", "ai_auto_new_session_mins",
 })
 
 

@@ -76,7 +76,8 @@ import { API } from './api.js';
 import { isLoggedIn, getUser } from './auth.js';
 import { $, escapeHtml } from './dom.js';
 import { handleError, toast } from './notify.js';
-import { moduleEnabled, currentView } from './store.js';
+import { fmtDateTime } from './format.js';
+import { DB, moduleEnabled, currentView } from './store.js';
 import { navTo } from './router.js';
 import { addPreRenderHook } from './render-hook.js';
 import { renderAiContent, aiPostRender } from './ai-render.js';
@@ -151,6 +152,7 @@ function userAvatarHtml() {
  * ============================================================ */
 const state = {
   conversationId: null,   // 当前会话 id（后端给）
+  convUpdatedAt: null,    // 当前会话的最后活动时刻（ISO）—— 会话超时自动新开用它判陈旧
   title: '',              // 会话标题（后端自动命名后会回填）
   messages: [],           // 消息列表（内部对象可能带 _pending 等 UI 标记）
   sending: false,         // 是否正在生成
@@ -336,9 +338,15 @@ function bindHostInput(m) {
       input.style.height = 'auto';
       input.style.height = Math.min(input.scrollHeight, 160) + 'px';
     };
+    /* 禁用输入框上的滚轮滚动（用户反馈「输入框上下滑滚轮不需要」）：
+       多行内容仍可用方向键 / 拖滚动条查看，只拦滚轮，避免误触把输入框内容
+       滚走、或在与消息区交界处抢滚动。passive:false 才能 preventDefault。 */
+    const onWheel = (e) => { e.preventDefault(); };
+    input.addEventListener('wheel', onWheel, { passive: false });
     input.addEventListener('keydown', onKey);
     input.addEventListener('input', onInput);
     m._cleanup.push(() => {
+      input.removeEventListener('wheel', onWheel);
       input.removeEventListener('keydown', onKey);
       input.removeEventListener('input', onInput);
     });
@@ -715,6 +723,7 @@ async function openSession(id) {
   try {
     const conv = await API.aiGetConversation(id);
     state.conversationId = conv.id;
+    state.convUpdatedAt = conv.updatedAt || null;
     state.title = conv.title || '';
     state.messages = (conv.messages || []).map(m => Object.assign({}, m));
     state.loading = false;
@@ -741,6 +750,7 @@ function newSession() {
   state.suppressAutoLoad = false;
   state.lastRestoreId = '';   // 主动开新对话 ⇒ 不再有「等重试」的目标
   state.conversationId = null;
+  state.convUpdatedAt = null;
   state.title = '';
   state.messages = [];
   state.error = null;
@@ -760,6 +770,7 @@ async function deleteSession(id) {
   await API.aiDeleteConversation(id);
   if (id === state.conversationId) {
     state.conversationId = null;
+    state.convUpdatedAt = null;
     state.messages = [];
     state.title = '';
   }
@@ -779,6 +790,7 @@ async function clearSessions() {
   await API.aiClearConversations();
   state.lastRestoreId = '';
   state.conversationId = null;
+  state.convUpdatedAt = null;
   state.messages = [];
   state.title = '';
   state.error = null;
@@ -800,6 +812,7 @@ async function send(text) {
   clearInputs();
   appendMessage({ role: 'user', content: body });
   state.drafting = false;
+  state.convUpdatedAt = new Date().toISOString();   // 刚发过话 ⇒ 会)会话不陈旧
   state.error = null;
   state.sending = true;
   state.stage = '正在思考…';   // 立即给出等待反馈（不等第一个字节）
@@ -985,6 +998,7 @@ async function restoreActiveConversation() {
      * 也不要让他对着一份来历不明的对话继续提问（上下文还不是这一轮的）。 */
     state.messages = [];
     state.conversationId = null;
+    state.convUpdatedAt = null;
     state.title = '';
     state.suppressAutoLoad = true;   // 见 state 里对这个开关的说明
     /* 此刻 intentionally 清掉「记住的会话」：它已经不存在了，留着只会在下次启动时
@@ -1018,6 +1032,159 @@ async function restoreActiveConversation() {
 
 let fabEl = null;
 let panelEl = null;
+
+/* ---------- 站内提醒并入 AI 助手 ----------
+ * 待办到期的站内信通知（与顶栏铃铛同一数据源 /api/todo/notifications）现在也
+ * 在 AI 悬浮球上露出来：右上一个未读数角标 .ai-fab-badge，上方一条文字提醒
+ * .ai-fab-hint（最近一条未读通知的标题）。打开聊天面板即视为「已看到」，
+ * 全部标记已读并清掉角标（与铃铛同源，通过 ledger:notifications-changed 事件
+ * 让顶栏铃铛角标同步刷新）。
+ *
+ * 仅在 todo 模块开启时拉取（关了就不会有通知，也不必请求）。静默失败：网络
+ * 断了不该让悬浮球报错。
+ *
+ * 📌 模块独立性：这是**前端 REST 消费** todo 的已公开通知 API，不是后端 import
+ *    （后端 ai_assistant 模块没有 import todo，modules-no-cross 契约不红）。
+ *    与顶栏铃铛同源 —— AI 助手本就是集成入口（executor 已派发 personal/enterprise）。
+ *    关 todo ⇒ moduleEnabled('todo') 守住、不调不崩；关 ai_assistant ⇒ 球拆掉、提醒回铃铛。
+ *    详见 docs/模块/待办提醒模块.md §七「站内信的消费者」。 */
+let reminderState = { count: 0, title: '' };
+let reminderTimer = null;
+const REMINDER_INTERVAL_MS = 60000;
+
+/** 在悬浮球里幂等地补上「未读角标 + 文字提醒」两个装饰元素。
+ *  createFab / rebuildFabIcon 每次重写 innerHTML 后都要调一次 —— 它们把球
+ *  内容换成新形象时会把这两个元素一起冲掉。追加在吉祥物之后，保证
+ *  fabEl.firstElementChild 仍是吉祥物（previewFabSize 按它跟手缩放）。 */
+function ensureFabDecor() {
+  if (!fabEl) return;
+  if (!fabEl.querySelector('#ai-fab-badge')) {
+    const badge = document.createElement('span');
+    badge.className = 'ai-fab-badge';
+    badge.id = 'ai-fab-badge';
+    badge.style.display = 'none';
+    fabEl.appendChild(badge);
+  }
+  if (!fabEl.querySelector('#ai-fab-hint')) {
+    const hint = document.createElement('div');
+    hint.className = 'ai-fab-hint';
+    hint.id = 'ai-fab-hint';
+    hint.style.display = 'none';
+    fabEl.appendChild(hint);
+  }
+  applyFabReminder();
+}
+
+/** 把 reminderState 反映到角标 / 文字提醒的可见性与内容。 */
+function applyFabReminder() {
+  if (!fabEl) return;
+  const badge = fabEl.querySelector('#ai-fab-badge');
+  const hint = fabEl.querySelector('#ai-fab-hint');
+  const n = reminderState.count;
+  if (badge) {
+    if (n > 0) {
+      badge.textContent = n > 99 ? '99+' : String(n);
+      badge.style.display = '';
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+  if (hint) {
+    if (n > 0 && reminderState.title) {
+      hint.textContent = reminderState.title;
+      hint.style.display = '';
+    } else {
+      hint.style.display = 'none';
+    }
+  }
+}
+
+/** 拉一次未读数 + 最近一条未读通知标题，刷新悬浮球角标 / 文字提醒。
+ *  静默失败：网络断了不该让悬浮球报错。 */
+async function refreshAiReminder() {
+  if (!fabEl) return;
+  if (!moduleEnabled('todo')) {
+    if (reminderState.count || reminderState.title) {
+      reminderState = { count: 0, title: '' };
+      applyFabReminder();
+    }
+    return;
+  }
+  try {
+    const [unread, latest] = await Promise.all([
+      API.todoUnreadCount(),
+      API.todoNotifications({ unread_only: true, limit: 1 }),
+    ]);
+    const count = (unread && unread.count) || 0;
+    const list = latest || [];
+    const title = list.length ? (list[0].title || '') : '';
+    reminderState = { count, title };
+    applyFabReminder();
+    /* 同步顶栏铃铛角标（同一数据源，避免两边数字不一致）。 */
+    try { window.dispatchEvent(new CustomEvent('ledger:notifications-changed', { detail: { count } })); } catch {}
+  } catch { /* 静默 */ }
+}
+
+function onVisibilityForReminder() {
+  if (document.visibilityState === 'visible') refreshAiReminder();
+}
+
+function startReminderTimer() {
+  stopReminderTimer();
+  refreshAiReminder();
+  reminderTimer = setInterval(refreshAiReminder, REMINDER_INTERVAL_MS);
+  /* 标签页回到前台时立刻刷一次：用户切走再切回，期间可能新到了提醒。 */
+  document.addEventListener('visibilitychange', onVisibilityForReminder);
+}
+
+function stopReminderTimer() {
+  if (reminderTimer) { clearInterval(reminderTimer); reminderTimer = null; }
+  document.removeEventListener('visibilitychange', onVisibilityForReminder);
+}
+
+/** 打开面板即视为「已看到提醒」：全部标记已读，清角标 / 文字提醒。
+ *  与铃铛面板的「全部已读」同接口；铃铛角标由 ledger:notifications-changed 事件同步。
+ *  不 await：标记失败也不影响开面板聊天。 */
+/** 打开面板时把未读提醒**列出来给用户看**，再标记已读。
+ *  这是「站内提醒并入 AI 助手」的落点：光在悬浮球上挂角标 / 文字不够 ——
+ *  用户点开助手得看到提醒**内容**（标题 / 正文 / 时间），否则就是「有提醒却看不到」。
+ *  提醒区 #ai-reminders 是面板里独立于 #ai-messages 的一块，renderMount 不会冲掉它。
+ *
+ *  顺序：先取未读列表 → 渲染 → 再标记已读（先标记再取就空了）。标记失败不影响查看。
+ *  没有 #ai-reminders（全屏页没这块）或没有未读 ⇒ 静默跳过。 */
+function showRemindersInPanel() {
+  const box = panelEl ? panelEl.querySelector('#ai-reminders') : null;
+  if (!box) return;
+  if (!moduleEnabled('todo') || !reminderState.count) {
+    box.style.display = 'none';
+    return;
+  }
+  API.todoNotifications({ unread_only: true, limit: 20 }).then((list) => {
+    const items = (list || []).filter(n => n && n.title);
+    if (!items.length) { box.style.display = 'none'; return; }
+    box.innerHTML =
+      '<div class="ai-reminders-h"><span>待办提醒 · ' + items.length + ' 条未读</span>' +
+      '<button class="ai-reminders-x" id="ai-reminders-x" title="收起"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
+      '<div class="ai-reminders-list">' +
+      items.map(n =>
+        '<div class="ai-reminder-item">' +
+        '<div class="ai-reminder-title">' + escapeHtml(n.title) + '</div>' +
+        (n.body ? '<div class="ai-reminder-body">' + escapeHtml(n.body) + '</div>' : '') +
+        '<div class="ai-reminder-time">' + (n.createdAt ? fmtDateTime(n.createdAt) : '') + '</div>' +
+        '</div>'
+      ).join('') +
+      '</div>';
+    box.style.display = '';
+    const x = box.querySelector('#ai-reminders-x');
+    if (x) x.addEventListener('click', () => { box.style.display = 'none'; });
+    /* 看过了 ⇒ 全部标记已读，清角标 / 文字提醒（与铃铛同源，事件同步） */
+    API.markAllTodoNotificationsRead().then(() => {
+      reminderState = { count: 0, title: '' };
+      applyFabReminder();
+      try { window.dispatchEvent(new CustomEvent('ledger:notifications-changed', { detail: { count: 0 } })); } catch {}
+    }).catch(() => { /* 静默：标记失败不影响查看 */ });
+  }).catch(() => { box.style.display = 'none'; /* 静默 */ });
+}
 
 function getSavedPos() {
   try {
@@ -1091,6 +1258,7 @@ function createFab() {
     '</button>';
   fabEl = $('#ai-fab');
   if (mascot) initMascot3D(root);
+  ensureFabDecor();          // 站内提醒角标 + 文字提醒（见上方 reminder 段）
   // 只有用户拖动过才用 left/top 覆盖 CSS 默认的 right/bottom
   if (hasSavedPos) {
     fabEl.style.left = savedPos.x + 'px';
@@ -1164,6 +1332,23 @@ function isMobileViewport() {
   return !!(window.matchMedia && window.matchMedia('(max-width: 680px)').matches);
 }
 
+/** 会话超时自动新开（2026-10-26）：点 AI 图标打开前判一次 —— 当前会话的最后活动
+ *  距今超过阈值 ⇒ 主动 newSession()，用户看到的是一条新对话而不是接着旧会话。
+ *  · 只在「打开」时判（关闭 / 已在全屏页再点返回 不触发）。
+ *  · 不影响待办提醒：showRemindersInPanel 照常在 openPanel 里跑，两件事独立。
+ *  · 设置在「设置 · AI 助手 → 高级设置」里：aiAutoNewSession（默认开）+ aiAutoNewSessionMins（默认 60）。 */
+function maybeAutoNewSession() {
+  const s = (DB && DB.settings) || {};
+  if (s.aiAutoNewSession === false) return;          // 显式关
+  const mins = s.aiAutoNewSessionMins != null ? s.aiAutoNewSessionMins : 60;
+  if (!mins || mins <= 0) return;
+  if (!state.conversationId || !state.convUpdatedAt) return;
+  let ageMs;
+  try { ageMs = Date.now() - new Date(state.convUpdatedAt).getTime(); } catch { return; }
+  if (isNaN(ageMs)) return;
+  if (ageMs >= mins * 60 * 1000) newSession();
+}
+
 function togglePanel() {
   /* 移动端：点悬浮球直接进全屏聊天页（#/ai_chat），不开弹窗。
      弹窗在移动端虽已 inset:0 全屏，但它是浮在 #ai-fab-root 里的覆盖层 ——
@@ -1174,12 +1359,13 @@ function togglePanel() {
     if (currentView === 'ai_chat') {
       backFromFullscreen();
     } else {
+      maybeAutoNewSession();
       goToFullscreen();
     }
     return;
   }
   if (isPanelOpen()) closePanel();
-  else openPanel();
+  else { maybeAutoNewSession(); openPanel(); }
 }
 
 /** 进全屏聊天页：记住「从哪来」，再导航过去。
@@ -1204,6 +1390,9 @@ function openPanel() {
   if (!panelEl) createPanel();
   if (!panelEl) return;
   panelEl.style.display = 'flex';
+  /* 打开 AI 助手时把未读提醒**列在面板里给用户看**，看完再标记已读。
+     不 await —— 取 / 标记失败也不影响开面板聊天。 */
+  showRemindersInPanel();
   /* 复用同一次创建的面板时（关闭再打开）这里再套一次：窗口可能在这期间变小了，
      记下的尺寸要按当前视口重新夹一遍。 */
   applyPanelSize();
@@ -1519,6 +1708,9 @@ function createPanel() {
     '<button class="ai-icon-btn" id="ai-close" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M18 6L6 18M6 6l12 12"/></svg></button>' +
     '</div></div>' +
     '<div class="ai-icon-picker-popup" id="ai-icon-picker-popup" style="display:none"></div>' +
+    /* 站内提醒区：打开面板时有未读提醒就列在这里（标题 / 正文 / 时间），
+       独立于 #ai-messages —— 后者由 renderMount 重写，这里由 showRemindersInPanel 单独管。 */
+    '<div class="ai-reminders" id="ai-reminders" style="display:none"></div>' +
     '<div class="ai-messages" id="ai-messages"></div>' +
     '<div class="ai-input-area">' +
     '<textarea class="ai-input" id="ai-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行…" rows="1"></textarea>' +
@@ -1634,6 +1826,7 @@ function rebuildFabIcon() {
   fabEl.style.height = boxPx + 'px';
   fabEl.innerHTML = renderAppearance(id, innerPx);
   if (mascot) initMascot3D(fabEl);
+  ensureFabDecor();          // 换形象重写了 innerHTML，把角标 / 文字提醒补回来
 }
 
 /* ============================================================
@@ -1745,6 +1938,8 @@ export async function initAiAssistant() {
   } catch { /* 形象加载失败不该拖住悬浮球：占位 + 渲染器重试 */ }
   fabBooting = false;
   if (!fabMounted()) createFab();
+  /* 站内提醒角标 / 文字提醒：建好球就开始轮询未读数（60s 一次 + 回前台即刷）。 */
+  startReminderTimer();
 
   /* 刷新恢复：**不 await** —— 启动路径不该为一次网络往返停在半路。
      失败会在 restoreActiveConversation 里显式报出来（toast + 面板提示条）。 */
@@ -1759,6 +1954,8 @@ export async function initAiAssistant() {
 export function destroyAiAssistant() {
   if (abortController) abortController.abort();
   abortController = null;
+  stopReminderTimer();
+  reminderState = { count: 0, title: '' };
   unmountPanel();
   mounts.clear();
   subscribers.clear();
@@ -1767,6 +1964,7 @@ export function destroyAiAssistant() {
   fabEl = null;
   panelEl = null;
   state.conversationId = null;
+  state.convUpdatedAt = null;
   state.title = '';
   state.messages = [];
   state.sending = false;

@@ -835,6 +835,11 @@ class SettingsPatch(PatchModel):
     ai_acp_approval: str | None = Field(default=None, max_length=16)
     #: 会话历史列表。不传 = 不改；None = 清空所有会话；[...] = 有会话。
     ai_conversations: list | None = None
+    #: 会话超时自动新开（2026-10-26）。None = 不改；True/False = 开/关。
+    #: 默认开（前端按 None 兜底成开）—— 点 AI 图标时若当前会话超过阈值则新开一条。
+    ai_auto_new_session: bool | None = None
+    #: 自动新开的阈值（分钟）。None = 不改；默认 60。范围 1~10080（最长 7 天）。
+    ai_auto_new_session_mins: int | None = Field(default=None, ge=1, le=10080)
 
     #: —— 通知设置（设置页「系统设置 → 通知设置」卡片）——
     #: 站内信开关（todo 模块）。不传 = 不改。
