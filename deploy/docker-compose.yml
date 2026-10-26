@@ -1,0 +1,76 @@
+# ==============================================================
+# LedgerArk · Docker Compose（单容器单体形态）
+# --------------------------------------------------------------
+# 起法（在**仓库根**执行）：
+#     docker compose -f deploy/docker-compose.yml up -d --build
+#
+# 形态：一个容器同时提供 API 与前端静态资源。
+#   ⚠️ **不要**给它加 \`--workers\` / 多副本：后端的定时任务
+#   （APScheduler：定期交易 01:00 / 待办扫描 01:30 / 到期检查每 5 分钟）
+#   跑在**进程内**，多进程会各扫一遍 —— 定期交易会被重复执行。
+#   ⚠️ 公网部署时仍应在**前面**放一层 HTTPS 反代（见 deploy/nginx.conf）：
+#   Service Worker 只在安全上下文注册，用 http:// 打开公网域名时它静默失效。
+# ==============================================================
+# ⚠️ 顶层 name 是**刻意的**：compose 默认用「compose 文件所在目录名」当项目名，
+#    本文件在 deploy/ 下 ⇒ 默认会得到 "deploy"，卷名就变成 deploy_ledger-data，
+#    难记且随调用位置漂移。钉死成 ledgerark 之后，卷名在任何地方执行都一样。
+name: ledgerark
+
+services:
+  ledgerark:
+    build:
+      # ⚠️ 上下文必须是**仓库根**：镜像要同时拿 backend/ 与 frontend/。
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ledgerark:latest
+    container_name: ledgerark
+    restart: unless-stopped
+
+    # 容器里已经绑 0.0.0.0；默认只发布到宿主机回环，公网入口交给 nginx。
+    # 想直接暴露（本机试用）改成 "8000:8000"。
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    environment:
+      # 定时任务按本地时区算（见 Dockerfile 的 tzdata）。
+      TZ: Asia/Shanghai
+      # 也可在这里覆盖数据库，但更推荐直接编辑卷里的 config/config.yaml：
+      #   LEDGER_DB_URL: postgresql+psycopg://user:pass@db:5432/ledger
+      # 注意：一旦设了 LEDGER_DB_URL / LEDGER_DB_DRIVER，设置页的「切换数据库」
+      # 会被禁用（环境变量接管），这是刻意的行为。
+
+    volumes:
+      # 账本 + 附件 + 头像 + 备份 —— 唯一需要持久化的东西。
+      - ledger-data:/app/data
+      # 配置（首次启动自动生成，含随机 JWT 密钥）。
+      # 想自己维护配置，换成绑定挂载：../config:/app/config
+      # ⚠️ 相对路径的基准是**本 compose 文件所在的 deploy/**，不是仓库根 ——
+      #    所以是 ../config（仓库根的 config/）。写 ./config 会指到 deploy/config。
+      - ledger-config:/app/config
+
+    # 让 SQLite 的 WAL 收尾更干净：先给 SIGTERM 留 30 秒再 SIGKILL。
+    stop_grace_period: 30s
+
+    # 与镜像里的 HEALTHCHECK 同源，写在这里便于 \`docker compose ps\` 直接看状态。
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  # ⚠️ 显式 name = **全局固定卷名**（不带项目名前缀）。
+  #    目的是让「数据到底存在哪」在任何机器上都只对应一个名字，
+  #    备份/迁移脚本和本文档都能写死它。代价：同名卷全局唯一，
+  #    不要在同一个 docker 里跑第二套 LedgerArk（除非换名字）。
+  ledger-data:
+    name: ledgerark-data
+  ledger-config:
+    name: ledgerark-config

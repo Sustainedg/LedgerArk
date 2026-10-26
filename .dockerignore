@@ -1,0 +1,55 @@
+# ==============================================================
+# 构建上下文过滤器（放在**仓库根**，名字固定 .dockerignore）
+# --------------------------------------------------------------
+# 目的：别把 64MB 的 .git、24MB 的真实账本、4MB 的测试、1MB 的文档
+#       送进构建上下文 —— 既拖慢构建，也把真实账目与凭据带进镜像层。
+# ⚠️ 遗漏 data/ 的后果最严重：镜像里会带着用户的真实 ledger.db。
+# ==============================================================
+
+# ---- 版本控制 ----
+.git
+.gitignore
+
+# ---- 文档（运行时一个字都不读；注释里提到的 README 只是给开发者看的）----
+# ⚠️ Docker 的匹配是**递归**的：「README.md」会命中任意层级同名文件，
+#   连 backend/app/modules/*/README.md 一起挡掉 —— 这是有意为之
+#   （镜像不需要 33 份开发文档），不是漏写 'docs/' 造成的巧合。
+docs/
+README.md
+
+# ⚠️ deploy/ 整目录**不能**排除：Dockerfile 与 entrypoint.sh 都在里面。
+#    这里只挡掉纯文档那一份。
+deploy/README.md
+
+# ---- 真实数据（绝对不能进镜像）----
+data/
+config/config.yaml
+
+# ---- 测试（运行时不需要；COPY backend/ 会带上 backend/tests，这里挡掉）----
+backend/tests/
+backend/.pytest_cache/
+backend/.import_linter_cache/
+frontend/tests/
+
+# ---- Python 缓存 / 虚拟环境 ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# ---- 编辑器 / 系统 ----
+.idea/
+.vscode/
+.DS_Store
+
+# ---- 本地脚本（含本机绝对路径）----
+run_server.sh
+
+# ---- Agent / 运行时产物 ----
+.agent_history/
+.office-claw/
+coding_memory/
+context/
+prompt_attachment/
+BACKLOG.md

@@ -338,10 +338,12 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。
 
-> 🚨 **pytest 不在项目依赖里，需要先装**：`requirements.txt` 里**没有** pytest，
-> 装法是 `python3 -m pip install pytest`（项目里**没有** `bin/` 或 venv 目录，
-> 用你实际跑后端的那个解释器）。
-> 📌 **本机实测（2026-10-20 复核）**：系统 `python3` **有** pytest **9.1.1**，
+> 📌 **pytest 已登记为可选依赖**（2026-10-26 更正）：它就在 `requirements.txt` 的
+> 「开发与测试（可选）」一节 —— `pip install -r requirements.txt` 会连它一起装上。
+> 本文档此前写「`requirements.txt` 里**没有** pytest、要另外 `pip install pytest`」，
+> 那与文件内容不符（本仓库的测试本来就要用它，漏登记属于笔误）。
+> 「可选」的含义是**只跑服务**不需要它；只想跑后端的话可以把那一行删掉。
+> 📌 **本机实测（2026-10-20 复核）**：系统 `python3` 有 pytest **9.1.1**，
 > `which pytest` → `/usr/local/bin/pytest`（上一版文档写的「系统 python3 没有 pytest、
 > `which pytest` 是空的」**已被实测推翻** —— 那是另一台机器的观测，别照抄过来）。
 > **别把「跑不起来」和「静默空跑」混为一谈**：报 `No module named pytest` 是**环境缺依赖**，

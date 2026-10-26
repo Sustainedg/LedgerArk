@@ -90,8 +90,8 @@ from app.main import app                   # noqa: E402
 from app.services import bark as bark_service  # noqa: E402
 
 # ------------------------------------------------------------------
-# pytest 是**可选**的（不在 requirements.txt 里；本脚本正门是直接
-# `python tests/bark_test.py`）—— 下面这个 fixture 装不装都能跑。
+# pytest 是**可选**依赖（已在 requirements.txt 的「开发与测试」一节登记；
+# 本脚本正门是直接 `python tests/bark_test.py`）—— 下面这个 fixture 装不装都能跑。
 # `test_settings_api(c: TestClient)` 原先只由 `main()` 传一个 client 直调，
 # 被 pytest 收集时 `c` 会被当成 fixture 名 ⇒ `fixture 'c' not found`
 # （2026-10-20 实测：整目录 1 个 ERROR）。补上后两种跑法都成立。

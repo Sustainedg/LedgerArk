@@ -12,9 +12,13 @@ uvicorn[standard]>=0.32
 # multipart/form-data 解析。auth.py 的头像上传、attachments.py 的附件上传
 # 都用 UploadFile/File，缺它会在**导入路由时**直接抛 RuntimeError。
 python-multipart>=0.0.12
-# 说明：app/routers/attachments.py 直接 `from starlette.responses import Response`。
-# starlette 由 fastapi 强制带入且大版本锁死在 0.4x，**刻意不单独列出** ——
-# 单独钉版本反而容易和 fastapi 的约束打架。
+# 说明：app/mcp.py（Starlette Route / Request / JSONResponse · ASGI 类型）与
+# app/routers/attachments.py（starlette.responses.Response）都**直接 import** starlette。
+# 它由 fastapi（以及 mcp 2.x）强制带入，**刻意不单独列出** —— 单独钉版本反而容易
+# 和 fastapi / mcp 的约束打架。
+# 📌 2026-10-26 更正：此前这里写「starlette 大版本锁死在 0.4x」，与实测不符 ——
+#    本机装的是 fastapi 0.143.2 + **starlette 1.8.0**（mcp 2.3 允许 starlette>=0.27）。
+#    这条不影响装法（仍由 fastapi 带入），但别拿 0.4x 去推 starlette 的 API 面。
 
 # ---- ORM 与数据库驱动 ----
 sqlalchemy>=2.0
@@ -39,15 +43,21 @@ APScheduler>=3.10,<4
 # app/mcp.py 让后端自身成为一个 MCP Server：`/api/mcp`（Streamable HTTP），
 # 供 DSH 的 `dsh-mcp-client` 插件以 `transport: streamable-http` 直接挂载。
 # 缺它时 main.py **导入期**就炸（`app/main.py` 顶层 `from . import mcp`）⇒ 服务起不来。
-# ⚠️ 必须 2.x，三条理由（尤其别拿「钉旧版更稳」把上限改回 <2）：
-#   ① 类名：1.x 是 `FastMCP`，2.x 改名 `MCPServer`（`mcp.server.mcpserver`），
-#      app/mcp.py 用的是新名字；
+# ⚠️ 必须 2.x，两条理由（尤其别拿「钉旧版更稳」把上限改回 <2）：
+#   ① 【硬理由 · 唯一的】类名搬了家：1.x 是 `mcp.server.fastmcp.FastMCP`，
+#      2.x 改名 `MCPServer` 并挪到 `mcp.server.mcpserver`，而 app/mcp.py 顶层就是
+#      `from mcp.server.mcpserver import Context, MCPServer`。
+#      实测（2026-10-26 解包 1.30.0 / 1.26.0 的 wheel）：1.x 里只有
+#      `mcp/server/fastmcp.py`，**没有** `server/mcpserver` ⇒ 装 1.x 是
+#      **import 期直接炸**（服务起不来），不是功能降级。
 #   ② 协议：2.x 原生支持 **2026-07-28 现代线协议**。DSH 自带客户端
 #      （`@modelcontextprotocol/client` 2.2.0，`versionNegotiation: auto`）先发
 #      `server/discover` 探测，探测通过就直接走现代协议、连 initialize 握手都不做
-#      —— 这是实测的最佳路径（1.x 只能回落到旧握手）；
-#   ③ 反向理由：1.x 要求 starlette 0.4x，而本项目 fastapi>=0.115（实测 0.143.2
-#      装的是 starlette 1.8.0）—— 钉 <2 会在安装期直接冲突。
+#      —— 这是实测的最佳路径（1.x 只能回落到旧握手）。
+# 📌 2026-10-26 更正：此处曾写「③ 1.x 要求 starlette 0.4x，钉 <2 会在安装期冲突」
+#    —— **该结论经实测不成立**：对照 PyPI 元数据，mcp 1.9~1.26 全是 `starlette>=0.27`，
+#    1.28/1.30 是 `>=0.27`（3.14+ 为 `>=0.48`），与本项目的 starlette 1.8.0
+#    **不冲突**。所以「必须 2.x」只由上面 ①（import 期炸）支撑 —— 理由要换，结论不变。
 # 上限 <3：3.0 若再改类名 / 传输 API，本文件要按官方迁移指南跟着改，不能默默漂移。
 mcp>=2.3,<3
 
@@ -59,6 +69,10 @@ httpx>=0.27
 # （历史注：httpx 曾是分析报表调用 LLM 的硬依赖 —— ai_panel/services/llm.py
 #  顶层 import 它，2026-10-20「报表中心」化改造删除该文件后一并移除。
 #  2026-10-21 AI 助手模块重新引入，用途是 async + streaming。）
+# ⚠️ 别把 `httpx` 与 MCP 2.x 带进来的 `httpx2` 搞混：它们是**两个不同的顶层包**
+#    （`httpx` ↔ `httpx/`，`httpx2` ↔ `httpx2/`），装在一个环境里互不覆盖 ——
+#    2026-10-26 实测：`import mcp` 之后 `httpx.__version__` 仍是 0.28.1，
+#    而 mcp 自己用的是 `httpx2>=2.10`。**本行必须留着**，删掉它 AI 助手就没了客户端。
 
 # ---- WebSocket 客户端 ----
 # websockets：AI 助手的 DeepSeek Harness 框架走 ACP（Agent Client Protocol）
@@ -119,20 +133,51 @@ psycopg[binary]>=3.2
 # 生产部署不跑 lint-imports 的话，这一行可以删。
 import-linter>=2.0
 
+# ---- 开发与测试（可选，但「跑测试」这条路要求它）----
+# pytest：`backend/tests/bark_test.py:100` 与 `scheduler_test.py:128` 直接 import 它
+# （try/except 包着，缺它就是那几份 `test_*(c)` 用例报「缺 fixture c」）；
+# conftest.py 的临时库前置、以及 tests/ 里 200+ 个 `def test_*` 用例走的也是它。
+# 与 psycopg / import-linter 同档：**运行后端不需要它**，但本仓库的
+# 「一次跑完整回归」（check_doc_counts.py --suites / pytest tests/）需要。
+# 🚨 缺它的现象不是报错，而是**静默少跑**：`python tests/auth_guard_test.py`
+#    会导入成功、一条断言都不跑（它没有 main()）；那几份 `test_*(c)` 用例
+#    会被当成「缺 fixture c」整目录报 ERROR。只想跑服务的话这一行可以删。
+# 📌 别把 pytest 的范围写宽：`frontend/tests/*.py` 那几个场景脚本**不 import pytest**
+#    （它们只 import websockets，由 check_doc_counts --suites 用 `python` 直接跑）。
+# ⚠️ 本行**不显式登记 attrs** —— 但注意它**不是 pytest 带的**：
+#    2026-10-26 复核，pytest 9.1.1 的核心依赖是 colorama/exceptiongroup/iniconfig/
+#    packaging/pluggy/pygments/tomli，attrs 只出现在它的 `dev` extra 里。
+#    真正硬要求 attrs>=22.2 的是 **jsonschema**（以及它的依赖 referencing），
+#    而 jsonschema 是 MCP 2.3 的直接依赖 ⇒ 走 `mcp` 这条链必装。
+pytest>=8.0
+
 
 # ======================================================================
 # 怎么自查（改依赖后跑一遍，避免再次漏登记）
 # ======================================================================
 # 1) 列出代码真正 import 的第三方包，与本文件对账：
-#      cd backend && grep -rhoE "^(import|from) [a-zA-Z_][a-zA-Z0-9_]*" app/ \
-#        | awk '{print $2}' | sort -u
+#      cd backend && grep -rhoE "^[[:space:]]*(import|from)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*" \
+#          app/ tests/ alembic/ alembic_baseline.py run.py backfill_attachment_sha256.py \
+#          ../frontend/tests/ | awk '{print $2}' | sort -u
 #    这份清单里属于第三方、且本文件没有的，就是漏登记。
-#    ⚠️ 两类「看着像漏登记、其实不是」的例外，别误报：
-#      · starlette   —— fastapi 的传递依赖，刻意不单列（见上文 Web 框架一节）
-#      · psycopg     —— 代码里只出现字符串 "psycopg"，不会被上面这条 grep 抓到，
+#    ⚠️ 范围要扫全，别只扫 app/：2026-10-26 修正前这条命令只覆盖 app/ 且正则只认
+#       **行首** import —— 同时漏掉 (a) 缩进 / 函数体内的 import、(b) tests/、
+#       (c) alembic/（env.py + 37 个 versions）与 run.py / 两个顶层脚本。
+#       补齐后才查出「pytest 一直被 import、却从未登记」（今天已补登记）。
+#    ⚠️ 看着像漏登记、其实**刻意不列**的例外，别误报：
+#      · starlette   —— fastapi / mcp 2.x 的传递依赖，刻意不单列
+#                       （见上文 Web 框架一节）。app/mcp.py 与 routers/attachments.py
+#                       **确实直接 import 了它**，但那正是「传递依赖已必然存在」的情形。
+#      · anyio       —— 同上属传递依赖；README 未单列，注意**测试**里是直接 import 的
+#                       （tests/mcp_test.py 用 anyio 驱动 ASGI 探针），与 starlette 同处置。
+#      · psycopg     —— 代码里只出现字符串 "psycopg"，不会被这条 grep 抓到，
 #                       它是**配置驱动**的可选依赖，由 database.driver 决定装不装
+#      · attrs       —— 不是代码 import，是被 mcp → jsonschema → referencing 这条链
+#                       强制带入的（attrs>=22.2），**与 pytest 无关**（pytest 9.1.1
+#                       的核心依赖里没有它）。别写成「pytest 的元数据依赖」。
 #    另外顶层包名与 PyPI 名不一致的，对照关系是：
 #      PIL → Pillow · yaml → pyyaml · jose → python-jose · apscheduler → APScheduler
+#      （反向地，pytest 的顶层名与 PyPI 名相同，无需映射）
 #
 # 2) 验证整份文件语法合法（能挡住「注释忘了加空格」这类事故）：
 #      cd backend && python -m pip install --dry-run -r requirements.txt

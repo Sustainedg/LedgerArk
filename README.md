@@ -76,6 +76,166 @@ LEDGER_DB_DRIVER=postgresql LEDGER_DB_URL="postgresql+psycopg://user:pass@127.0.
 
 ---
 
+## 🐳 Docker 部署（不用装 Python，复制粘贴即可）
+
+> 这一节写给**完全没碰过 Docker**的人。全程只需要 3 条命令，不用装 Python、不用装数据库。
+> 已经会用 Python 的话，上面那节「快速开始」更轻量。
+
+### 第 1 步：装 Docker
+
+只需要装一样东西：**Docker Desktop**（Windows / macOS）或 **Docker Engine + compose 插件**（Linux）。
+装完打开终端，敲下面这条，**能打印出版本号**就说明好了：
+
+```bash
+docker compose version
+```
+
+### 第 2 步：一条命令启动
+
+先「cd」进**项目的根目录**（就是能看到「backend」「frontend」「deploy」这几个文件夹的那一层），
+然后执行：
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+第一次会花几分钟（下基础镜像 + 装 Python 依赖）。看到类似
+`Container ledgerark  Started` 的字样就成了，命令会立刻返回（`-d` 是后台运行的意思）。
+
+### 第 3 步：打开账本
+
+浏览器访问：
+
+| 地址 | 是什么 |
+| --- | --- |
+| <http://127.0.0.1:8000/> | 账本界面（第一次会让你**注册**） |
+| <http://127.0.0.1:8000/docs> | 接口文档（一般用不到） |
+
+> 💡 **第一个注册的账号会自动成为管理员**，不用单独设。
+
+### 先回答一个高频疑问：先「docker build」再 compose 是不是更方便？
+
+**结论：用 compose 就不用单独 build。** 上面那条命令里的 `--build` 已经把镜像构建好了。
+
+三个命令的分工：
+
+| 命令 | 它干了什么 | 什么时候用 |
+| --- | --- | --- |
+| `docker build` | **只**生成镜像（一个只读模板），**不**启动、**不**保留数据 | 想手动控制每一步；要把镜像分发出去 |
+| `docker run` | 拿镜像起容器，但端口 / 数据卷 / 重启策略都得手写一长串参数 | 一次性临时试用 |
+| `docker compose up -d --build` | **构建 + 起容器 + 挂数据卷 + 配端口 + 开机自启**，全部写在一个文件里 | 👈 **日常部署，推荐** |
+
+一句话：`docker build` 是「做菜」，`docker compose` 是「照着菜单端上桌，连碗放哪都记好了」。
+**先 build 再用 compose 也完全可以**（compose 会复用已有镜像），只是分两步没必要 ——
+所以对你来说，记住上面「第 2 步」那一条命令就够了。
+
+### ⭐ 数据存在哪（**最重要的一节，决定你会不会丢账本**）
+
+删掉容器**不会**丢数据，因为数据放在**数据卷（volume）**里，不是放在容器里。
+本项目只有两个卷：
+
+| 卷名（宿主机上的名字） | 容器里的位置 | 装的是什么 | 丢了会怎样 |
+| --- | --- | --- | --- |
+| `ledgerark-data` | `/app/data` | **账本数据库** + 附件 + 头像 + 备份 | 🔴 **账目全丢** |
+| `ledgerark-config` | `/app/config` | `config.yaml`（含登录密钥） | 🟡 账还在，但要重配；密钥变了所有人都得重新登录 |
+
+`ledgerark-data` 这个卷里面长这样（下面是**容器内**的路径）：
+
+```text
+/app/data/
+├── ledger.db             ← 你的账本（SQLite 数据库），最要命的就是它
+├── ledger.db-wal         ← 上面那个库的配套文件，别单独删
+├── ledger.db-shm
+├── attachments/          ← 你上传的附件
+├── avatars/              ← 用户头像
+├── attachments-cache/    ← 🔵 纯缓存，删掉只是下次预览变慢，不丢数据
+└── backups/              ← 「一键更新」等功能自动留的库快照
+```
+
+#### 那这些卷对应到宿主机的哪个文件夹？
+
+- **Linux**：通常在 `/var/lib/docker/volumes/ledgerark-data/_data`
+- **Windows / macOS（Docker Desktop）**：卷在 Docker 自己的虚拟机里，**用文件管理器是看不到的**
+- 想看准确位置，任何系统都用这条：
+
+```bash
+docker volume inspect ledgerark-data --format '{{ .Mountpoint }}'
+```
+
+> 📌 卷名之所以固定叫 `ledgerark-data`，是因为 compose 文件里写死了 `name:`（默认会带一层目录名前缀，难记且换目录就变）。固定名字之后，备份和迁移脚本才能写死它。
+
+#### 备份与恢复（两条命令）
+
+```bash
+# 备份：把整个数据卷打成一个压缩包放到当前目录
+docker run --rm -v ledgerark-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/ledgerark-data-$(date +%Y%m%d).tar.gz -C /data .
+
+# 恢复：先停服务，再解回去，最后重新启动
+docker compose -f deploy/docker-compose.yml down
+docker run --rm -v ledgerark-data:/data -v "$PWD":/backup alpine \
+  tar xzf /backup/ledgerark-data-20261026.tar.gz -C /data
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+#### 想直接在项目目录里看到账本文件？（改用「绑定挂载」）
+
+默认用的是**命名卷**（名字好记、不用管权限，最不容易出错）。
+如果你更习惯在项目目录里直接看到 `data/ledger.db`，可以把 compose 里的 volumes 换成：
+
+```yaml
+    volumes:
+      - ../data:/app/data        # 路径是相对 deploy/ 目录写的
+      - ../config:/app/config
+```
+
+⚠️ 换成绑定挂载后**必须处理权限**：容器里以 uid **10001** 运行，宿主机目录要给它写权限，
+否则一启动就是 `Permission denied`。**回到项目根目录**执行（不是 deploy/）：
+
+```bash
+cd <项目根目录>          # 能看到 data/ config/ 的那一层
+sudo chown -R 10001:10001 ./data ./config
+```
+
+> 小白建议：**先用默认的命名卷**。等真想手动翻文件了，再换绑定挂载。
+
+### 常用命令（会这 5 条就够）
+
+```bash
+# 看有没有在跑：STATUS 显示 healthy 就正常
+docker compose -f deploy/docker-compose.yml ps
+
+# 看日志（出问题第一个看这里）
+docker compose -f deploy/docker-compose.yml logs -f
+
+# 停掉（数据卷保留，随时能再起来）
+docker compose -f deploy/docker-compose.yml down
+
+# 升级到新版本：拉代码后重建
+git pull
+docker compose -f deploy/docker-compose.yml up -d --build
+
+# ⚠️⚠️ 连数据一起删（会清空账本！除非你确认已备份）
+docker compose -f deploy/docker-compose.yml down -v
+```
+
+### 三个最容易踩的坑
+
+1. **一定要在项目根目录执行命令**。compose 文件里的构建上下文指向仓库根，镜像要同时拿到
+   `backend/` 和 `frontend/`。跑到别处执行会报找不到上下文。
+2. **不要给它加多副本 / 多进程**。定时任务（定期交易、待办扫描）跑在**进程内**，多开会把
+   定期交易**重复记好几遍**。镜像里已经固定单进程，别加 `--workers`。
+3. **要挂公网就自己加一层 HTTPS 反代**。容器默认只监听宿主机的 `127.0.0.1`；
+   用「http://公网域名」打开时，浏览器的离线缓存（Service Worker）会**一声不响地失效**。
+   完整步骤见 [deploy/README.md](deploy/README.md) —— 里面有现成的 nginx 配置。
+
+> 📌 如实说明：本仓库所在的开发环境**没有 docker**，所以镜像**未经真实构建验证**；
+> 但等价的宿主机布局已经实测跑通（建库 + 迁移到最新版 + 首页/静态资源 200 + 重启后数据仍在）。
+> 构建时若报错，优先检查：基础镜像能否拉取、pip 源是否可达、绑定挂载的目录属主。
+
+
+---
+
 ## 🏗️ 架构一图流
 
 ```
@@ -217,9 +377,13 @@ LedgerArk/
 │   ├── attachments/        本地存储引擎的附件落盘目录
 │   ├── attachments-cache/  后端附件读缓存（P1 落盘的运行期目录；纯派生数据，可整个删掉）
 │   └── avatars/
-├── deploy/                 部署样例（nginx 反代配置 + 上线手册，见 deploy/README.md）
-│   ├── nginx.conf
+├── deploy/                 部署样例（nginx 反代配置 + 上线手册 + Docker，见 deploy/README.md）
+│   ├── nginx.conf          裸机形态：HTTPS + HTTP/2 反代
+│   ├── Dockerfile          容器镜像（单进程：API + 前端静态资源同源托管）
+│   ├── docker-compose.yml  容器编排（两个固定名数据卷 + 健康检查）
+│   ├── entrypoint.sh       容器入口：首次启动生成 config.yaml（含随机 JWT 密钥）
 │   └── README.md
+├── .dockerignore           构建上下文过滤（挡掉 .git / 真实账本 data/ / 测试 / 文档）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
 │   ├── 架构/                架构设计 + 可视化架构图

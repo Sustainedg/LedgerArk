@@ -170,3 +170,80 @@ ls -la <部署目录>/data/attachments-cache/ | head
    `js/` 下子模块的 URL 恒定（只有 `js/app.js?v=N` 一个缓存闸），
    挂上 `immutable` 会让改完的代码永远推不到用户那里。
    需要长缓存的第三方库已经在 `frontend/vendor/`，由后端单独发 `immutable`。
+
+---
+
+## 附：Docker 部署（可选形态）
+
+上面那套是**裸机**形态（systemd + nginx）。若你更想用容器，仓库里另有一套：
+
+| 文件 | 作用 |
+| --- | --- |
+| [Dockerfile](Dockerfile) | 单容器镜像：一个进程同时提供 API 与前端静态资源 |
+| [docker-compose.yml](docker-compose.yml) | 起容器 + 两个命名卷（数据 / 配置）+ 健康检查 |
+| [entrypoint.sh](entrypoint.sh) | 首次启动生成 config.yaml（含**随机 JWT 密钥**）后 exec uvicorn |
+| [../.dockerignore](../.dockerignore) | 构建上下文过滤（挡掉 .git、真实账本、测试、文档） |
+
+### 起法
+
+```bash
+# 在**仓库根**执行（构建上下文必须是根：镜像要同时拿 backend/ 与 frontend/）
+docker compose -f deploy/docker-compose.yml up -d --build
+
+# 看状态 / 日志
+docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml logs -f
+```
+
+起来后容器只发布到**宿主机回环** `127.0.0.1:8000`。公网入口仍然要自己加一层
+HTTPS 反代 —— 与裸机形态同理（Service Worker 只在安全上下文注册，见本文开头）。
+把前面的 nginx 配置对着 `127.0.0.1:8000` 用即可。
+
+想先本机试用，把 compose 里的 ports 改成 `"8000:8000"`（或直接
+「docker run -p 8000:8000」），然后访问 `http://127.0.0.1:8000`。
+
+### 四个与裸机不同的点
+
+1. **必须单进程**。定时任务（APScheduler：定期交易 01:00 / 待办扫描 01:30 /
+   到期检查每 5 分钟）跑在**进程内**，多 worker / 多副本会各扫一遍
+   ⇒ **定期交易被重复记账**。镜像里没有 `--workers`，也**不要**加。
+2. **基础镜像不能换 alpine**。本项目带 C 扩展的依赖（cryptography / Pillow /
+   SQLAlchemy / psycopg）实测 wheel 都是 `manylinux_2_34`（要 glibc ≥ 2.34），
+   musl 装不上，换 alpine 会整批退回源码编译。
+3. **时区要显式给**。slim 镜像不带时区库；`TZ=Asia/Shanghai` + 镜像里装的
+   `tzdata` 才能让上面的定时任务按本地时间跑，否则静默按 UTC。
+4. **权限**。容器以 uid **10001** 非 root 运行。compose 用的两个**命名卷**由 Docker
+   按镜像内属主创建，不用管；若你改成**绑定挂载**（如 `../data:/app/data` ——
+   相对路径基准是**本目录 deploy/**，`../data` 才是仓库根的 `data/`），
+   要先在宿主机 `sudo chown -R 10001:10001 ./data ./config`，否则启动即
+   `Permission denied`（entrypoint 会明确报出来，不会闷着）。
+
+### 数据放在哪
+
+只持久化两个卷，删容器不丢数据：
+
+* `ledger-data` → 容器的 `/app/data`（ledger.db + 附件 + 头像 + 附件缓存 + 备份）
+* `ledger-config` → 容器的 `/app/config`（首次启动由模板生成，JWT 密钥随机生成并**随卷持久化**）
+
+⚠️ 想看 / 改配置：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec ledgerark cat /app/config/config.yaml
+```
+
+**别把它改成每次启动都重新生成** —— 密钥一变，所有登录令牌立即失效（表现为「总被踢下线」）。
+
+### 一个会静默失效的功能
+
+应用里的「**设置 → 系统设置 → 检测更新 / 一键更新**」走 `git pull`
+（`backend/app/routers/system.py`）。镜像**不包含 .git**（见 `.dockerignore`），
+所以该功能会返回「部署目录不是 git 仓库，无法检测更新」—— 这是**预期行为**，
+不是 bug。容器里的升级方式就是 `docker compose ... up -d --build` 重建镜像。
+
+### 关于本套配置的验证程度（如实标注）
+
+本机**没有 docker**，所以 `Dockerfile` / `compose` **未经真实构建验证**。
+已验证的是**等价的宿主机推演**：按镜像布局（`/app/{backend,frontend,config,data}`、
+去掉 `tests/` 与 `__pycache__`）真起了一次服务 —— 能建库并迁移到 `schema=0037`、
+`/` 与 `/sw.js` 返回 200、`/api/mcp` 无令牌返回 401、重启后密钥与账本库都还在。
+构建镜像时若遇到问题，优先怀疑：基础镜像 tag、pip 源可达性、卷属主。

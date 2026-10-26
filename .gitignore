@@ -76,3 +76,6 @@ server_log*.txt
 test_*.py
 test_*.txt
 .trash/
+
+# ---- 构建产物（部署传输用压缩包，不入库）----
+backend.zip
