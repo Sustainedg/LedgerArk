@@ -5,6 +5,8 @@
  * 点击展开聊天面板：消息列表 + 输入框 + 流式渲染。
  * 未配置 LLM 时提示去设置页配置。
  * 模块关停时不渲染（由 initAiAssistant 判 moduleEnabled）。
+ * 2026-10-27 起：当前账本**没配好 AI 框架**时也不渲染（判据 DB.settings.aiConfigured，
+ * 与后端 POST /chat 的守卫同源）—— 形象是「配好了才出现」的入口，不是常驻装饰。
  *
  * ════════════════════════════════════════════════════════════
  * 2026-10-21 重构（用户报告：「刷新时正在进行的对话历史就没了」）
@@ -1894,7 +1896,7 @@ export function openAiChat() { return openPanel(); }
 export function openAiPanel() { return openPanel(); }
 
 /* ============================================================
- * 十、初始化 / 随模块开关的启停
+ * 十、初始化 / 随模块开关与配置状态的启停
  * ------------------------------------------------------------
  * 用户报告（verifier §9b 实测报红）：在「设置 → 模块管理」里**热关停** AI 助手后，
  * 悬浮球照旧留在页面上 —— 而后端 MODULES 的 impact 文案承诺的是
@@ -1905,8 +1907,16 @@ export function openAiPanel() { return openPanel(); }
  * 不会重跑 app.js 的启动流程）；destroyAiAssistant 虽然早就导出，却**没有任何调用点**。
  *
  * 现在补一个「按当前模块状态对齐 DOM」的收口：syncAiAssistant()。
- * 它读的是 moduleEnabled('ai_assistant')（唯一判据，与菜单/路由 guard 同源），
  * 开着就保证有悬浮球、关了就保证 DOM 里没有 #ai-fab。
+ *
+ * 2026-10-27 起判据从一道变两道（都是「该不该有悬浮球」的硬条件）：
+ *   ① moduleEnabled('ai_assistant') —— 与菜单 / 路由 guard 同源；
+ *   ② aiConfigured —— 当前账本的 AI 框架**配好了没有**（后端
+ *      GET /api/state.settings.aiConfigured 下发，判据与 POST /chat 的守卫
+ *      同源：按框架各判各的）。没配就别把形象摆出来 —— 点开也只有一句
+ *      「尚未配置」，对还没接 AI 的用户来说那个球只是噪音（用户需求）。
+ *      两条判据都过 syncAiAssistant() 收口，所以「在设置里配好 / 清空
+ *      凭据 + reload」之后球会跟着出现 / 消失，与模块开关同一条路。
  * ============================================================ */
 
 /** 悬浮球是否已经渲染在 DOM 里。
@@ -1916,6 +1926,22 @@ export function openAiPanel() { return openPanel(); }
  *  还没进文档，或者浏览器把面板整块换掉），只有看 DOM 才判得准。 */
 function fabMounted() {
   return !!$('#ai-fab');
+}
+
+/** 当前账本的 AI 框架配好了没（「该不该有悬浮球」的第二道判据）。
+ *
+ *  读 DB.settings.aiConfigured —— 后端 settings_out 下发，判据与 POST /chat
+ *  的守卫同源（llm.is_configured → frameworks.is_configured，按框架各判各的）。
+ *
+ *  ⚠️ **不要**改拿 aiApiKeyConfigured 判：那只看 api_key 一个键，echo 框架
+ *     （零配置自检）与 ACP 框架（看 WebSocket 端点）都会被错判成「未配置」。
+ *     同理不要在这里复制判据逻辑 —— 两边各写一份迟早分叉。
+ *
+ *  DB 还没拉到（null / undefined）时按「未配置」处理（fail-closed）：
+ *  宁可球晚一拍出现（loadState 完成后 sync 会补上），也不要给没配 AI 的
+ *  用户闪一个随即消失的球。 */
+function aiConfigured() {
+  return !!(DB && DB.settings && DB.settings.aiConfigured);
 }
 
 /* 形象代码还在路上的那一段时间。
@@ -1928,6 +1954,7 @@ let fabBooting = false;
 export async function initAiAssistant() {
   if (!isLoggedIn()) return;
   if (!moduleEnabled('ai_assistant')) return;
+  if (!aiConfigured()) return;      // 没配框架：形象不出现（见上方分节注释）
   if (fabMounted()) return;        // 幂等：重复 init 不会叠出第二个悬浮球
   if (fabBooting) return;
   fabBooting = true;
@@ -1980,19 +2007,21 @@ export function destroyAiAssistant() {
 }
 
 /**
- * 按当前模块状态对齐 AI 助手的 DOM。**模块开关那种「切一下」之后调用它。**
+ * 按当前模块与配置状态对齐 AI 助手的 DOM。**模块开关 / 配置变化之后调用它。**
  *
  * 它的存在是为了让「关停 = 真的不见了」有一个**幂等的单一出口**，
  * 而不是把 init / destroy 的判断散落到每个调用点上 —— 散着写，早晚会出现
  * 「关的时候忘了拆」「开的时候忘了建」，而两种都只表现为界面不对劲、不报错
  * （这次的 bug 就是后一种：destroy 一直躺在导出里，没人调）。
  *
- * 判据一律走 moduleEnabled('ai_assistant')，与菜单过滤 / 路由 guard 同源 ——
- * 三个地方若各判各的，就会冒出「菜单没了、悬浮球还在」这类半关停。
+ * 两道判据都在这里收口：
+ *   moduleEnabled('ai_assistant') —— 与菜单过滤 / 路由 guard 同源；
+ *   aiConfigured() —— 本账框架配好了没（见上）。
+ * 各处若各判各的，就会冒出「菜单没了、悬浮球还在」这类半关停。
  */
 export function syncAiAssistant() {
   if (!isLoggedIn()) { destroyAiAssistant(); return; }
-  if (moduleEnabled('ai_assistant')) initAiAssistant();
+  if (moduleEnabled('ai_assistant') && aiConfigured()) initAiAssistant();
   else destroyAiAssistant();
 }
 

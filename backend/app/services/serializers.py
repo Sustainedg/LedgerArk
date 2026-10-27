@@ -219,9 +219,42 @@ def settings_out(row) -> dict:
         #   服务端的凭据，明文出现在浏览器网络面板里就等于把连接权限交出去。
         #   （正因如此它也在 _AI_SPECIAL 里被排除出通用下发，否则会明文回填。）
         "aiAcpToken": _mask_secret(row.ai_acp_token),
+        # 「当前所选框架配好了没」：与 POST /chat 的守卫**同一判据**（llm.is_configured
+        # → frameworks.is_configured，按框架各判各的）。前端用它决定要不要渲染 AI
+        # 悬浮球 —— 没配框架时球整个不出现（2026-10-27 用户需求），而不是点了才
+        # 报「尚未配置」。🚨 判据必须与 chat 入口同源：前端自己拿 aiApiKeyConfigured
+        # 判的话，echo / ACP 框架会被错判成「未配置」（它们不看 api_key）。
+        "aiConfigured": _ai_configured(row),
     }
     _emit_ai_keys(out, row)
     return out
+
+
+def _ai_configured(row) -> bool:
+    """当前账本的 AI 助手是否**配好了**（能不能真的跑起来）。
+
+    判据收口在 modules/ai_assistant 的 llm.is_configured —— 与 POST
+    /api/ai-assistant/chat、POST /test 的守卫**同一条路**（按当前所选框架
+    各判各的：openai 看 api_key、ACP 看 WebSocket 端点、echo 恒真）。
+
+    两个刻意决定：
+
+    * **函数体内延迟导入**（与 executor 工具派发器同一姿势）：serializers 属
+      services 层，import 期引用 app.modules 会撞 core-no-modules 契约；
+      豁免已显式登记在 setup.cfg。调用期导入不构成层级依赖。
+    * **出错一律按「未配置」下发**：frameworks.is_configured 内部已吞掉判据
+      自身的异常，这里再兜一层 —— GET /api/state 是首屏请求，不该被 AI
+      配置读取打爆；「球暂时不出现」远好于「整屏 500」。
+    """
+    repos = getattr(row, "_repos", None)
+    if repos is None:
+        return False
+    try:
+        from ..modules.ai_assistant.services import llm  # 调用期导入（见 docstring）
+
+        return bool(llm.is_configured(repos))
+    except Exception:  # noqa: BLE001 —— 出参兜底：宁可报「未配置」也不挡首屏
+        return False
 
 
 #: AI 设置里**不下发**给前端的键（会话历史体积大，页面用不到）。

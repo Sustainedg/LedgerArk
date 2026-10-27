@@ -12,7 +12,8 @@ import { initPWA } from './core/pwa.js';
 import { requestRender, setRenderer } from './core/render-hook.js';
 import { applyRoute, onRouteEvent, setUrl } from './core/router.js';
 import { loadState, reload, syncAuthUser, switchLedger } from './core/session.js';
-import { DB, META, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
+import { showLedgerSwitching, hideLedgerSwitching } from './core/ledger-switch.js';
+import { DB, LEDGERS, META, ROUTE_HASH, setMETA, setROUTE_HASH, MODULES } from './core/store.js';
 import { applyTheme, bindSystemThemeListener } from './core/theme.js';
 import { fmtDateTime } from './core/format.js';
 import { openTxForm } from './forms/tx-form.js';
@@ -49,11 +50,22 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   bind('#ledger-switcher', 'change', async e => {
+    const targetId = e.target.value;
+    // 过渡层把「旧账本菜单还没拆 / 新数据还没画」的中间态盖住（2026-10-27
+    // 用户需求：切换过程要可感知）。从 LEDGERS 里查目标账本的名字与类型，
+    // 查不到（列表未加载）也照常切换 —— 层只是增强，不是前置条件。
+    const target = (LEDGERS || []).find(l => l.id === targetId);
+    if (target) showLedgerSwitching(target.name, target.kind);
     try {
-      await switchLedger(e.target.value);
+      await switchLedger(targetId);
       await reload();
-      toast('已切换账本', 'success');
-    } catch (err) { handleError(err); }
+      toast(`已切换到《${target ? target.name : '账本'}》`, 'success');
+    } catch (err) {
+      handleError(err);
+    } finally {
+      // 成败都收：失败时不能让遮罩一直盖着错误提示。
+      hideLedgerSwitching();
+    }
   });
 
   /* 明暗模式三态切换：auto → light → dark → auto。

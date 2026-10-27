@@ -22,7 +22,6 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
-    Float,
     ForeignKey,
     Index,
     Integer,
@@ -367,29 +366,17 @@ class Setting(TimestampMixin, Base):
         String(32), ForeignKey("users.id"), nullable=True, index=True
     )
     base_currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
-    theme: Mapped[str] = mapped_column(String(8), nullable=False, default="auto")
-    accent: Mapped[str] = mapped_column(String(16), nullable=False, default="indigo")
     #: 结算汇率来源：mid（中间价），预留后续扩展（如 bank 牌价 / manual）
     settlement_rate_source: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
     #: 持仓成本结转方法（``domain.cost_basis.METHODS`` 的键）。
     #: 默认移动加权平均；改它必须重建分录，否则历史卖出的结转成本还停在旧方法上。
     cost_method: Mapped[str] = mapped_column(String(16), nullable=False, default="wavg")
-    wallpaper_id: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
-    wallpaper_custom: Mapped[str | None] = mapped_column(Text, nullable=True)
-    wallpaper_opacity: Mapped[float] = mapped_column(Float, nullable=False, default=0.78)
-    wallpaper_blur: Mapped[int] = mapped_column(Integer, nullable=False, default=16)
-    #: 涨跌颜色方案：``green`` = 绿涨红跌（西方惯例，默认），``red`` = 红涨绿跌（中国/亚洲惯例）
-    gain_color: Mapped[str] = mapped_column(String(8), nullable=False, default="green")
-    #: 收入 / 支出颜色方案（**记账语义**，与涨跌无关）：``green`` = 绿收入 / 红支出
-    #: （西方记账惯例，默认），``red`` = 红收入 / 绿支出（中国 / 亚洲记账惯例）。
-    #:
-    #: ⚠️ 与 ``gain_color`` **刻意分开、互不派生**：后者管投资页的涨跌盈亏
-    #: （CSS 变量 ``--gain`` / ``--loss``），本字段管收支金额（``--amt-inc`` /
-    #: ``--amt-exp``）。用户要「中国式记账」时不该顺带把投资页的盈亏也翻过来 ——
-    #: 那两件事各有各的设置项，绑在一起就会让其中一个无法单独调。
-    income_expense_color: Mapped[str] = mapped_column(
-        String(8), nullable=False, default="green"
-    )
+    #: 🚨 **外观 8 键不在本表**（0038 迁移起）：主题 / 强调色 / 壁纸×4 /
+    #: 涨跌色 / 收支色是「这本账的观感」（用户需求：外观设置只作用于当前账本），
+    #: 住在 :attr:`LedgerSetting.module_settings` 的 ``appearance`` 名下。
+    #: 读取走 ``services/module_settings.view(repos)``，属性名与旧列逐字相同；
+    #: 缺省值由读取点兜底表达（``theme or "auto"`` / ``accent or "indigo"`` …），
+    #: 与其它模块键同一口径。
     #: 🚨 **会计准则不在这里**（0032 迁移起）：它是**账本的固有属性**，
     #: 权威只有一处 —— :attr:`Ledger.accounting_standard`（创建时选定，不可变更）。
     #: 本表曾有一份同名镜像列，是 a3e21b5 批量加列时顺带加的：
@@ -424,13 +411,11 @@ class Setting(TimestampMixin, Base):
     def defaults(cls) -> dict:
         return {
             "base_currency": "CNY",
-            "theme": "auto",
-            "accent": "indigo",
             "settlement_rate_source": "mid",
             "cost_method": "wavg",
             "sidebar_collapsed": False,
-            # ⚠️ 模块设置键（投资 / 衣柜 / 报表 / 提醒与推送）**不在本表** ——
-            #    0031 迁移起它们住在 ``LedgerSetting.module_settings``（账本级），
+            # ⚠️ 模块设置键（投资 / 衣柜 / 报表 / 提醒与推送 / 外观）**不在本表** ——
+            #    0031 / 0038 迁移起它们住在 ``LedgerSetting.module_settings``（账本级），
             #    缺省值由各读取点的兜底表达（如 ``reports_name or "分析报表"``）。
         }
 
@@ -472,12 +457,15 @@ class LedgerSetting(TimestampMixin, UserLedgerScopeMixin, Base):
 
     #: **per-ledger 模块设置**：``{module_id: {列名: 值}}``（2026-10-21）。
     #:
-    #: 20 个原本住在**用户级** ``settings`` 单行表上的模块配置搬到这里 ——
+    #: 原本住在**用户级** ``settings`` 单行表上的模块配置陆续搬到这里 ——
     #: 理由与 :attr:`module_overrides` 完全同源（就是本类上面那段 0028 的故事）：
     #: 模块设置是**这本账**的配置 —— 投资范围引用的是**本账**的账户分组 id、
     #: 报表面板看的是**本账**的数据、衣柜照片规格属于**本账**的衣柜。
     #: 住在用户级表上，一个用户的多本账共享同一份：症状是「在 A 账本设的投资
     #: 范围跑到 B 账本去」，而且**不报错**。
+    #: 2026-10-27（0038 迁移）外观 8 键（主题 / 强调色 / 壁纸×4 / 涨跌色 /
+    #: 收支色）以同一理由搬来 —— 外观是「这本账的观感」（用户需求：外观设置
+    #: 只作用于当前账本），企业账本深色、个人账本亮色，切账本整套跟着切。
     #:
     #: 键一律用**原列名**（``investment_group_ids`` / ``reports_panels`` /
     #: ``notify_bark_key`` …），这样读取点把一个对象换成

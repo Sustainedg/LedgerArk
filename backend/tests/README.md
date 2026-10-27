@@ -16,8 +16,8 @@
 | `enterprise_test.py` | **默认可直接跑**（`python tests/enterprise_test.py`，自带 `__main__`，自起临时实例） | 企业账本端到端（2026-10-19）：建企业账本 → 科目表按会计准则播种（`e1_*` 骨架 + 五个根 + 系统科目）、记 N 借 M 贷借贷凭证（流水 / `voucher_lines` / 分录三层自洽）、借贷不平被拒（422 / 400 挡在落库之前）、试算平衡、科目余额从分录反推、结账分派损益科目。共 **51 项** |
 | `migration_0028_test.py` | **默认可直接跑**（`python tests/migration_0028_test.py`，自带 `__main__`；**造一个只升到 0027 的老库**，不起服务） | 0028 迁移的**老库升级路径**：老 `settings.module_overrides` JSON → 两本账本各一行 `ledger_settings` 且内容逐字一致；旧列被 DROP。smoke / multi_ledger / enterprise 全是全新库（迁移链从头跑到 head），0028 的回填分支天然空转，只有本测试走得到 |
 | `migration_0029_test.py` | **默认可直接跑**（`python tests/migration_0029_test.py`，自带 `__main__`；**造一个只升到 0028 的老库**，不起服务） | 0029 迁移的**老库升级路径**：老 transfer 流水升级后 `transfer_type` 落在 `internal`（NOT NULL DEFAULT，非 NULL 非空串）；downgrade 真删列（batch 模式建新表拷数据那条路）；再 upgrade 幂等 |
+| `migration_0038_test.py` | **默认可直接跑**（`python tests/migration_0038_test.py`，自带 `__main__`；**造一个只升到 0037 的老库**，不起服务） | 0038 迁移的**老库升级路径**：老 `settings` 上的外观 8 列（theme / accent / 壁纸×4 / 涨跌色 / 收支色）→ 每本账的 `module_settings.appearance` 段；**只搬显式设过的键**（值 == 列默认不搬、`wallpaper_custom` NULL 不搬 —— 三态语义保持）；旧列被 DROP；downgrade 用第一本账的值还原；再 upgrade 幂等。smoke / e2e 全是全新库（回填分支空转），只有本测试走得到。共 **6 项** |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
-| `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
 | `tx_types_test.py` | **默认可直接跑**（纯静态 + AST，**不起服务、不碰数据库**；也可被 pytest 收集） | **交易类型单一真相源的护栏**（2026-10-20，随 `domain/tx_types.py` 落地）：①`schemas.TxType` 契约 ↔ `USER_TX_TYPES` ↔ 个人 / 企业两侧 `TRANSACTION_TYPES` 逐字互校；②`TX_SEMANTICS` 逐型事实齐备、谓词与语义集合自洽、`domain.balances` / `cost_basis` / `double_entry` 的常量是**同一对象**（不是各自又抄一份字面量）；③**AST 扫描全后端，禁止 `tx.type == "expense"` 这类字面量比较**（注释与文档字符串不算）；④前端 `forms/tx-form.js` 与 `views/tx.js` 必须覆盖全部用户可建类型；⑤**不许「加载了 tx_types 的符号却从没绑定」** —— 这条是被真实事故逼出来的：漏 `import EXPENSE` 时 **import 不报错**（名字只在函数体内用），要到 `POST /api/transactions` 才 500。共 **21 项** |
 | `module_settings_test.py` | **默认可直接跑**（读 ORM 元数据 + 扫全仓文本，**不起服务、不碰数据库**） | **模块设置 / `settings` 的边界护栏**（2026-10-20 建，2026-10-21 随搬迁升级）：40 个模块键住在**账本级** `ledger_settings.module_settings`（0031 迁移搬来 20 + nav 3 键（0034）+ AI 助手 17 键直加），断言 `settings` 上**不许**再有模块键（多账本共享配置的 bug 不许复活）、其列**恰好等于**核心 16 列、核心与模块键不相交、登记表与 0031 迁移的 `MOVED_COLUMNS` 逐字一致、键数逐模块冻结（investment 3 / wardrobe 3 / reports 2 / todo 12 / nav 3 / ai_assistant 17）。<br>🚨 **第 5 节是本仓库第一个「文档侧语义护栏」**：全库 `.md`/`.py` 里凡把模块键说成住在用户级 `settings` ⇒ 报错（原有护栏只管计数与清单完整性，**管不到「这一列住在哪张表」这类叙述性事实** —— 2026-10-21 那次手工反查在护栏全绿的前提下抓出 14 处过时文档）。豁免仅两种且**必须本行可见**：迁移目录（历史快照）、或本行含历史/强信号词（账本级 / 迁移搬走…）。**豁免刻意不放宽到相邻行**（±1 行实测会让注入的违规漏掉 ⇒ 护栏没牙齿）。共 **14 项** |
 | `ai_acp_runner_test.py` | **pytest 风格 + 自带 `main()`**（内存里回放 ACP 帧，**不起服务、不碰数据库、不碰网络**；`cd backend && python3 tests/ai_acp_runner_test.py` 亦可） | **ACP over WebSocket 协议翻译层回归**（对应 `app/modules/ai_assistant/services/acp.py`）：把唯一碰网络的 `acp._connect` 换成假的 async context manager，用**真实形状**的 ACP 帧（`_REAL_*` 常量是 2026-10-21 对着 `ws://127.0.0.1:3079/acp` 原样抄回的线上帧）驱动、按方法名反应式回放。守的全是**静默**错法：`sessionUpdate` 名映射错 ⇒ 那一类内容整段消失；`toolCallId` 与 `tool_call_update` 对不上 ⇒ 工具结果显示成「工具」；`session/request_permission` 没应答 ⇒ 静默挂死；`session/resume` 失败没兜回 `session/new` ⇒ Agent 空白。⚠️ conftest 按依赖自动打标 → **static**（只 import 被检的 `app.modules.ai_assistant` 子模块，不 boot `app.main`） |
@@ -119,7 +119,7 @@ cd backend && pytest        # 唯一入口；pythonpath=. 由 pytest.ini 提供
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 **172/250**、冒烟 **1305**、前端 e2e **496**、
+各层 README 里有一批「写死的数字」（接口 **172/250**、冒烟 **1305**、前端 e2e **511**、
 js 模块 **121**、动作表 **161**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
 `get_singleton()` **26** 处、`parse_date` **22** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
@@ -403,7 +403,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `frontend/tests/e2e_test.py` 是**自起临时实例**的独立脚本（前两者已被闸门挡在 pytest 之外），
 > 它们之间**不得并行** —— 撞在一起就是「90 秒内没起来」的假红。
 > 一次跑完整回归用：`python tests/check_doc_counts.py --suites`
-> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 496）。
+> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 511）。
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。

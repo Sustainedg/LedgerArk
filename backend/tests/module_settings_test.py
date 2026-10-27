@@ -117,21 +117,28 @@ def main() -> int:
     #    + 分钟阈值，全链路接线：``SettingsPatch`` 契约 → ``_AI_NON_STRING``
     #    归一 → 前端设置页）。落地提交当时没回来改本冻结值 —— 2026-10-27 按
     #    护栏自己的规矩**显式认下**这次增长（不是回退：功能已上线、有覆盖）。
-    check("核心列 = 16（用户级 settings 只剩「这个人的界面」）",
-          len(M.CORE_SETTINGS_COLUMNS) == 16, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
-    check("模块键 = 40（3 + 3 + 2 + 12 + 3 + 17）", len(M.MODULE_SETTINGS_COLUMNS) == 40,
+    # —— 外观侧的一笔（2026-10-27，用户需求「外观设置只作用于当前账本」）：
+    #    40 → 48 / 16 → 8：**appearance 8 键**（主题 / 强调色 / 壁纸×4 / 涨跌色 /
+    #    收支色）随 0038 迁移从用户级 settings 搬到账本级 —— 与 nav 3 键（0034）
+    #    同一理由：外观是「这本账的观感」，多本账共享一套必然串台。
+    #    这是一次**显式决定**（认增长），不是顺手塞键：迁移回填 + 读取点兜底
+    #    + reset_to_demo 保留口径 + 本冻结值 + check_doc_counts 全套同步。
+    check("核心列 = 8（用户级 settings 只剩「与账本无关的个人偏好」）",
+          len(M.CORE_SETTINGS_COLUMNS) == 8, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
+    check("模块键 = 48（3 + 3 + 2 + 12 + 3 + 8 + 17）", len(M.MODULE_SETTINGS_COLUMNS) == 48,
           f"实测 {len(M.MODULE_SETTINGS_COLUMNS)}："
           + ", ".join(f"{m}={len(k)}" for m, k in M.MODULE_SETTINGS_OWNERS.items()))
     check("逐模块键数冻结",
           {m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}
-          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3, "ai_assistant": 17},
+          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3,
+              "appearance": 8, "ai_assistant": 17},
           str({m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}))
-    check("占了模块设置的模块 = 6 个", M.MODULE_SETTINGS_MODULES
-          == ("investment", "wardrobe", "reports", "todo", "nav", "ai_assistant"),
+    check("占了模块设置的模块 = 7 个", M.MODULE_SETTINGS_MODULES
+          == ("investment", "wardrobe", "reports", "todo", "nav", "appearance", "ai_assistant"),
           str(M.MODULE_SETTINGS_MODULES))
 
     section("4. 账本级语义：外观按账本取模块键")
-    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ AI 助手 17 键（含 ACP 7 键）
+    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ 外观 8 键（0038）+ AI 助手 17 键（含 ACP 7 键）
     MOVED_KEYS = frozenset({
         "return_method", "investment_group_ids", "investment_include_ungrouped",
         "wardrobe_photo_size", "wardrobe_photo_matting", "wardrobe_outfit_order",
@@ -141,6 +148,10 @@ def main() -> int:
         "notify_bark_level", "notify_bark_crypto", "notify_bark_crypto_key",
         "notify_bark_crypto_algo", "notify_bark_crypto_mode"})
     NAV_KEYS = frozenset({"nav_order", "nav_hidden", "nav_groups"})
+    #: 外观 8 键（0038 迁移从用户级 settings 搬来；键名 = 原列名）
+    APPEARANCE_KEYS = frozenset({
+        "theme", "accent", "wallpaper_id", "wallpaper_custom",
+        "wallpaper_opacity", "wallpaper_blur", "gain_color", "income_expense_color"})
     #: AI 助手 17 键：LLM 7 键 + 会话 1 键 + ACP 驱动 7 键 + 会话超时自动新开 2 键
     #: （2026-10-21 起驱动方式是 ACP over WebSocket，旧的 dsh 4 键已退役；
     #:  同日桥插件升级后又多了 connection 级路由 2 键；
@@ -152,8 +163,8 @@ def main() -> int:
         "ai_acp_approval",
         "ai_temperature", "ai_system_prompt", "ai_conversations",
         "ai_auto_new_session", "ai_auto_new_session_mins"})
-    check("登记表 = 迁移 20 + nav 3 + AI 17（共 40，键名 = 原列名）",
-          M.MODULE_SETTINGS_COLUMNS == (MOVED_KEYS | NAV_KEYS | AI_KEYS),
+    check("登记表 = 迁移 20 + nav 3 + 外观 8 + AI 17（共 48，键名 = 原列名）",
+          M.MODULE_SETTINGS_COLUMNS == (MOVED_KEYS | NAV_KEYS | APPEARANCE_KEYS | AI_KEYS),
           "键名必须与原列名逐字一致 —— 读取点靠这个「一字不改」")
     # 迁移文件里那 20 个键必须与登记表一致（防两处各写一份）
     mig = (BACKEND / "alembic/versions/0031_ledger_module_settings.py").read_text(encoding="utf-8")

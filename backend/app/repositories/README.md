@@ -41,7 +41,7 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **26 处调用**；2026-10-21 从 39 降下来 —— 模块读取点改走 `module_settings.view(repos)`）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **25 处调用**；2026-10-21 从 39 降下来 —— 模块读取点改走 `module_settings.view(repos)`）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
 | `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
 | `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
@@ -77,14 +77,15 @@
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
 > **本文档自身那几处字面出现**、以及**注释 / docstring 里的提及**一起算进去。
-> 真实调用点是 **26 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
+> 真实调用点是 **25 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
 > `truth_get_singleton` 就是这个口径）。分布：
 > `app/services/` **17**（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
-> `journaling` 1 / `state` 1）、
+> `journaling` 1 / `ledger_maintenance` 1；2026-10-27 外观 8 键搬账本级后，
+> `reset_to_demo` 的读取合并进 view、只留写侧那一次）、
 > `app/modules/enterprise/services/` **3**（`seed` 1 / `vouchers` 2）、
 > `app/modules/personal/services/` **3**（`seed` 2 / `state` 1）、
 > `app/routers/` **1**（`taxonomy`；`settings_stats` 与 `state` 现改走模块设置外观）。
-> 逐项相加 = 17 + 3 + 3 + 1 + 1 + 1 = **26**。
+> 逐项相加 = 17 + 3 + 3 + 1 + 1 = **25**。
 >
 > 📌 **2026-10-21 从 39 降到 26**，降的全是**真改进**不是漏数：模块设置
 > （投资范围 / 报表面板 / 衣柜规格 / 提醒与推送）搬到账本级后，读取点改走

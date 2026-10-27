@@ -75,31 +75,33 @@ def reset_to_demo(repos: Repositories) -> dict:
         seed_personal_reference_data,
     )
 
-    setting = repos.settings.get_singleton()
-    # 菜单顺序 / 隐藏项 / 分组是账本级配置（0034 迁移起住在 ledger_settings.module_settings），
-    # 重置账本数据时一并保留 —— 从 module_settings.view 读，属性名与旧列逐字相同。
+    # 菜单顺序 / 隐藏项 / 分组（0034 起）与外观 8 键（0038 起）都是账本级配置
+    # （住在 ledger_settings.module_settings），重置账本数据时一并保留 ——
+    # 从 module_settings.view 读，属性名与旧列逐字相同。
+    # 外观键走 module_settings.patch 回写：_wipe_ledger 不清 ledger_settings，
+    # 但显式回写一次能把「view 合成」与「落库」对齐，且与其它模块键同一条路。
     from . import module_settings as _ms
     _view = _ms.view(repos)
-    preserved = {
-        "base_currency": setting.base_currency,
-        "theme": setting.theme,
-        "accent": setting.accent,
-        "wallpaper_id": setting.wallpaper_id,
-        "wallpaper_custom": setting.wallpaper_custom,
-        "wallpaper_opacity": setting.wallpaper_opacity,
-        "wallpaper_blur": setting.wallpaper_blur,
-        # 两套颜色方案都是**纯外观偏好**，跟着账本数据一起被重置没有任何理由：
-        # 用户点了「重置为示例数据」，发现自己的红收绿支 / 红涨绿跌悄悄变回默认，
-        # 只会以为是设置没保存上。`gain_color` 此前一直漏在这里（同批修掉）。
-        "gain_color": setting.gain_color,
-        "income_expense_color": setting.income_expense_color,
-        "sidebar_collapsed": setting.sidebar_collapsed,
+    _APPEARANCE_KEYS = _ms.columns_of("appearance")
+    preserved_core = {
+        "base_currency": _view.base_currency,
+        "sidebar_collapsed": _view.sidebar_collapsed,
+    }
+    # 外观与菜单布局都是**纯偏好**，跟着账本数据一起被重置没有任何理由：
+    # 用户点了「重置为示例数据」，发现自己的深色主题 / 红收绿支 / 拖好的菜单
+    # 悄悄变回默认，只会以为是设置没保存上。
+    preserved_ledger = {
         "nav_order": _view.nav_order,
         "nav_hidden": _view.nav_hidden,
         "nav_groups": _view.nav_groups,
+        # 只回写**已显式配置过**的键（None = 从未配置，写进去会把三态抹掉）：
+        # blob 里已有的值本来就没被 _wipe_ledger 动过，这一步只为对齐语义。
+        **{k: v for k in _APPEARANCE_KEYS
+           if (v := getattr(_view, k)) is not None},
     }
     _wipe_ledger(repos)
-    repos.settings.update(repos.settings.get_singleton(), preserved)
+    repos.settings.update(repos.settings.get_singleton(), preserved_core)
+    _ms.patch(repos, preserved_ledger)
     seed_reference_data(repos)
     seed_personal_reference_data(repos)
     seed_demo_ledger(repos)
@@ -286,8 +288,9 @@ def export_state(repos: Repositories) -> dict:
 
     state = build_state(repos)
     # 备份文件会离开本机（发给人 / 传网盘 / 进 git），**LLM 凭据不跟着走**：
-    # `settings` 段里那 6 个键一律剔掉。导入侧本来也只读 baseCurrency / theme /
-    # accent / navOrder / wallpaper（见 import_state），剔掉不影响导出→导入往返。
+    # `settings` 段里那 6 个键一律剔掉。导入侧本来也只读 baseCurrency /
+    # theme（0038 起账本级）/ accent / navOrder / wallpaper（见 import_state），
+    # 剔掉不影响导出→导入往返。
     # ⚠️ 别改成「导出时打码」：带 `sk-***` 的备份导回来会把真 key 覆盖成掩码，
     # 而掩码是没法再变回 key 的 —— 那是不可逆的静默破坏，比不导出更糟。
     for _k in ("aiPanelOpenaiApiKey", "aiPanelOpenaiModel", "aiPanelOpenaiBaseUrl",

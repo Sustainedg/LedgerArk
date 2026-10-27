@@ -10,6 +10,7 @@ import { VIEWS, settingsTabLabel, panelIconSvg, isPanelView, viewAllowedForLedge
 import { $, escapeHtml } from './core/dom.js';
 import { handleError, toast } from './core/notify.js';
 import { syncRoute, viewHref } from './core/router.js';
+import { renderLedgerSwitcher } from './core/ledger-switch.js';   // 顶栏账本切换器（自绘，2026-10-27）
 import { wardrobeQuery } from './core/wardrobe.js';   // 衣柜取数条件（2026-10-11 自 views 下沉）
 import {
     DB,
@@ -339,19 +340,10 @@ export function renderShell() {
     .map(c => `<option value="${c.code}" ${c.code === DB.settings.baseCurrency ? 'selected' : ''}>${c.name}</option>`)
     .join('');
 
-  const switcher = $('#ledger-switcher');
-  if (switcher && LEDGERS) {
-    const currentId = getUser()?.defaultLedgerId || '';
-    const KIND_LABELS = { personal: '个人', enterprise: '企业', team: '团队' };
-    switcher.innerHTML = LEDGERS
-      .filter(l => !l.isArchived)
-      .map(l => {
-        const kindLbl = KIND_LABELS[l.kind] || '';
-        const prefix = kindLbl ? `[${kindLbl}] ` : '';
-        return `<option value="${l.id}" ${l.id === currentId ? 'selected' : ''}>${prefix}${escapeHtml(l.name)}</option>`;
-      })
-      .join('');
-  }
+  // 顶栏账本切换器：自绘「按钮 + 下拉面板」（2026-10-27，core/ledger-switch.js）。
+  // 原生 select 只在移动端（≤680px）露面 —— 桌面端那格从一眼单调的下拉框
+  // 变成带类型徽标的切换器，展开是账本卡片列表。
+  renderLedgerSwitcher();
 }
 
 /* ------------------------------------------------------------

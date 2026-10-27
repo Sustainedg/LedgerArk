@@ -5310,3 +5310,123 @@ html.boot-auth #boot{
   .ai-chat-full.side-open .ai-chat-backdrop{animation:none}
 }
 
+/* ============================================================
+ * 账本切换器（lsw = ledger switcher）+ 全屏切换过渡层
+ * ------------------------------------------------------------
+ * 2026-10-27：用户需求「账本切换要有更丰富的样式、能感知到切换过程」。
+ * 组件结构见 core/ledger-switch.js 的文件头注释。桌面端用自绘切换器，
+ * 移动端（≤680px）退回原生 select —— 顶栏空间容不下卡片式下拉。
+ * ============================================================ */
+.lsw{position:relative;display:inline-flex;align-items:center}
+/* 自绘皮肤容器：按钮 + 下拉面板（select 是 wrap 的另一个直接子元素） */
+.lsw-skin{display:inline-flex;align-items:center;position:relative}
+.lsw-native{display:none}
+
+/* 触发按钮：顶栏一格里放「类型徽标 + 账本名 + 下拉箭头」 */
+.lsw-btn{
+  display:inline-flex;align-items:center;gap:7px;
+  min-width:0;max-width:200px;
+  padding:6px 10px;border-radius:10px;
+  border:1px solid var(--border);background:var(--panel-2);
+  color:var(--text);font-size:13px;font-weight:600;
+  cursor:pointer;user-select:none;
+  transition:border-color .15s,background .15s;
+}
+.lsw-btn:hover{border-color:var(--accent);background:var(--panel-3)}
+.lsw-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lsw-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lsw-caret{flex:none;width:14px;height:14px;color:var(--muted);transition:transform .18s}
+.lsw-btn[aria-expanded="true"] .lsw-caret{transform:rotate(180deg)}
+
+/* 类型徽标：三种账本类型各有底色，切到哪本一眼可辨 */
+.lsw-badge{
+  flex:none;display:inline-flex;align-items:center;
+  padding:1px 7px;border-radius:999px;
+  font-size:11px;font-weight:700;letter-spacing:.5px;
+}
+.lsw-badge--personal{background:rgba(79,110,247,.16);color:var(--accent)}
+.lsw-badge--enterprise{background:rgba(234,151,54,.18);color:#c77f2c}
+.lsw-badge--team{background:rgba(37,166,104,.18);color:#1f9d63}
+
+/* 下拉面板：账本卡片列表（类型徽标 + 名称 + 基准币 + 当前勾）—— 挂在皮肤容器上 */
+.lsw-skin .lsw-pop{
+  position:absolute;top:calc(100% + 8px);right:0;z-index:60;
+  min-width:240px;max-width:300px;max-height:320px;overflow:auto;
+  padding:6px;border-radius:14px;
+  border:1px solid var(--border-strong);
+  background:var(--panel);box-shadow:0 12px 40px rgba(0,0,0,.18);
+  opacity:0;transform:translateY(-6px) scale(.98);
+  pointer-events:none;
+  transition:opacity .16s ease,transform .16s ease;
+}
+.lsw-pop.open{opacity:1;transform:none;pointer-events:auto}
+.lsw-item{
+  display:flex;align-items:center;gap:9px;width:100%;
+  padding:8px 10px;border:none;border-radius:10px;
+  background:transparent;color:var(--text);
+  font-size:13px;font-weight:600;text-align:left;cursor:pointer;
+  transition:background .12s;
+}
+.lsw-item:hover,.lsw-item:focus-visible{background:var(--panel-3);outline:none}
+.lsw-item-main{display:flex;flex-direction:column;min-width:0;flex:1}
+.lsw-item-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lsw-item-meta{font-size:11px;font-weight:500;color:var(--muted)}
+.lsw-check{
+  flex:none;width:15px;height:15px;color:var(--accent);
+  opacity:0;transform:scale(.5);transition:opacity .15s,transform .15s;
+}
+.lsw-item.is-active .lsw-check{opacity:1;transform:none}
+.lsw-item.is-active{background:var(--panel-3)}
+
+/* ---------- 全屏切换过渡层 ---------- */
+.lsw-overlay{
+  position:fixed;inset:0;z-index:9997;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(var(--glass-rgb),.72);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  opacity:0;transition:opacity .28s ease;
+  pointer-events:none;
+}
+.lsw-overlay.show{opacity:1;pointer-events:auto}
+.lsw-card{
+  display:flex;flex-direction:column;align-items:center;gap:14px;
+  padding:34px 46px;border-radius:20px;
+  border:1px solid var(--border);
+  background:var(--panel);box-shadow:0 18px 60px rgba(0,0,0,.25);
+  transform:translateY(8px);transition:transform .28s ease;
+}
+.lsw-overlay.show .lsw-card{transform:none}
+.lsw-title{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:2px}
+.lsw-target{display:flex;align-items:center;gap:9px;max-width:320px}
+.lsw-target-name{
+  font-size:19px;font-weight:800;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+/* 轨道式进度动画：三个小球绕圈 —— 比一根进度条更像「在忙」而不是「装到几成」 */
+.lsw-orbit{position:relative;width:44px;height:44px}
+.lsw-orbit span{
+  position:absolute;top:50%;left:50%;
+  width:8px;height:8px;border-radius:50%;
+  background:var(--accent);
+  animation:lsw-orbit-spin 1.2s cubic-bezier(.5,.1,.5,.9) infinite;
+}
+.lsw-orbit span:nth-child(1){animation-delay:0s;opacity:1}
+.lsw-orbit span:nth-child(2){animation-delay:.15s;opacity:.65}
+.lsw-orbit span:nth-child(3){animation-delay:.3s;opacity:.35}
+@keyframes lsw-orbit-spin{
+  0%{transform:rotate(0deg) translateX(18px) rotate(0deg)}
+  100%{transform:rotate(360deg) translateX(18px) rotate(-360deg)}
+}
+
+/* 移动端：顶栏容不下卡片式下拉 —— 自绘隐藏、原生 select 回归；过渡层保留 */
+@media (max-width:680px){
+  .lsw-btn,.lsw-pop{display:none}
+  .lsw-native{display:block;width:104px;max-width:30vw}
+}
+/* 无障碍：用户关掉了动画就把轨道转圈一并停掉（层本身仍显示，只去运动） */
+@media (prefers-reduced-motion:reduce){
+  .lsw-orbit span{animation:none}
+  .lsw-pop,.lsw-overlay,.lsw-card{transition:none}
+}
+

@@ -221,7 +221,7 @@ start_temp_backend / 断言层 Checker / 用例层），`cd backend && pytest` �
   必须在该断言前补一次**普通** reload。
 - 同 hash 的 `Page.navigate` 是**同文档导航**（视图不重挂）：断言列表 / 视图重建前先
   `hard_reload()`，否则「看不到新条目」和「渲染失败」无法区分。
-- e2e 断言数（当前 496）在文档 **11 处** + check_doc_counts 6 个 expected 同步——
+- e2e 断言数（当前 511）在文档 **11 处** + check_doc_counts 6 个 expected 同步——
   加断言后复算并全部更新，`check_doc_counts.py --no-api` 会核对。
 - 测 AI 链路可切 echo 自检框架（`PATCH /api/settings {aiFramework:'echo'}`），
   零外部依赖跑通发送 / SSE / 落库。
@@ -235,9 +235,9 @@ start_temp_backend / 断言层 Checker / 用例层），`cd backend && pytest` �
 | 改动 | 必跑 | 预期（2026-10-27 基线） |
 | --- | --- | --- |
 | 任何后端代码 | `cd backend && env -u PYTHONPATH python3 -m pytest tests -q` | **215 passed**（5 deselected 是 instance） |
-| 接口面 / 计数 / 文档 | `cd backend && python3 tests/check_doc_counts.py` | 全绿（`--no-api` 当前 578 项） |
+| 接口面 / 计数 / 文档 | `cd backend && python3 tests/check_doc_counts.py` | 全绿（`--no-api` 当前 585 项） |
 | 模块关停 / 路由 | `cd backend && python3 tests/smoke_test.py` | 通过 1305 项 / 失败 0 项 |
-| 前端行为 | `env -u PYTHONPATH python3 frontend/tests/e2e_test.py` | 通过 496 项 / 失败 0 项 |
+| 前端行为 | `env -u PYTHONPATH python3 frontend/tests/e2e_test.py` | 通过 511 项 / 失败 0 项 |
 | import 结构 | `cd backend && lint-imports` | 2 contracts kept |
 | instance 族 | `cd backend && python3 -m pytest tests -m instance -q` | 5 passed（串行，约 1.5 分钟） |
 
@@ -267,6 +267,6 @@ AI 助手：站内提醒并入 + 输入框滚轮禁用 + 会话超时自动新�
 
 ---
 
-> 这份规范本身也受文档纪律约束：其中的实测数字（215 / 578 / 1305 / 496 / 5）会随代码
+> 这份规范本身也受文档纪律约束：其中的实测数字（215 / 585 / 1305 / 511 / 5）会随代码
 > 演进漂移，引用时以 `check_doc_counts.py` 与各测试的实际输出为准。发现规范与现实
 > 冲突时，**以护栏和实跑为准，然后回来改这份文档**。

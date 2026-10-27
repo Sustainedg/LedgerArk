@@ -2305,8 +2305,12 @@ def main() -> None:
     # ==================================================================
     section("12. 设置")
     # ==================================================================
-    _, s1 = call("PATCH", "/api/settings", {"theme": "dark", "accent": "forest"}, expect=200)
-    check("主题更新", s1["theme"] == "dark" and s1["accent"] == "forest")
+    # theme / accent 0038 起是账本级模块键：PATCH 仍走 /api/settings（服务层按
+    # 归属自动分流到 ledger_settings.module_settings），出参同一段。
+    # 出参里主题键来自账本级 module_settings 的 appearance 段。
+    _, s1 = call("PATCH", "/api/settings",
+                 {"theme": "dark", "accent": "forest"}, expect=200)
+    check("主题更新（账本级）", s1["theme"] == "dark" and s1["accent"] == "forest")
     _, s2 = call("PATCH", "/api/settings",
                  {"wallpaper": {"id": "aurora", "opacity": 0.6, "blur": 20}}, expect=200)
     check("壁纸设置更新", s2["wallpaper"]["id"] == "aurora" and s2["wallpaper"]["blur"] == 20)

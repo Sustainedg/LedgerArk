@@ -1851,7 +1851,9 @@ async def run(args) -> None:
             # 这里显式把宿主偏好设成 dark 来复现那个条件，再读**计算样式**。
             #
             # 🚨 **前置条件：应用主题必须是显式 `light`。**
-            #    临时实例里用户的主题是 `auto`（`DB.settings.theme || 'auto'`），
+            #    临时实例里当前账本的主题是 `auto`（读取口径
+            #    `DB.settings.theme || 'auto'`；0038 起 theme 是账本级键，
+            #    但仍走同一段 settings 出参），
             #    而 `auto` 在下面模拟出的 dark 偏好里会解析成 **dark** ⇒ 探针读到的
             #    `data-theme` 是 dark，断言便在**它并不想测的那个条件**下判红：
             #    页面没坏，是尺子没架对（这条在本次改动前一直是红的，就是这么来的）。
@@ -1904,8 +1906,10 @@ async def run(args) -> None:
             # 不重读的话内存里还是 light，§5 点顶栏主题按钮就会从 light 出发
             # （本该从 auto 出发），把后面几个用例的主题状态悄悄改掉。
             # 整页重载是最省事也最如实的还原方式 —— 它走的正是用户刷新这条真实路径。
+            # （theme 是账本级键：PATCH 仍走 /api/settings，服务层按归属分流。）
             await cdp.cmd("Emulation.setEmulatedMedia", {"features": []})
-            http_json("PATCH", base + "/api/settings", {"theme": _prev_theme}, token=token)
+            http_json("PATCH", base + "/api/settings",
+                      {"theme": _prev_theme}, token=token)
             await hard_reload(cdp, "设置")
 
             section("5. 关键交互")
@@ -3189,6 +3193,16 @@ async def run(args) -> None:
             # ------------------------------------------------------------------
             section("8. AI 助手弹窗 · 刷新恢复")
 
+            # ---- 8-0. 未配置框架时悬浮球整个不出现（2026-10-27 用户需求）----
+            # 判据是 GET /api/state.settings.aiConfigured（后端与 POST /chat 守卫同源：
+            # 按当前框架各判各的）。默认框架 openai 且没填 API Key ⇒ False ⇒ 球不渲染。
+            # 先整页刷新一次：上一节结束时页面内存里的 META/DB 还是旧状态，
+            # initAiAssistant 只在启动 / sync 钩子里跑，不刷新就断言不到「启动期」。
+            await hard_reload(cdp, "总览")
+            _pre = await ai_snapshot(cdp)
+            check("⭐ 未配置 AI 框架（openai 无 Key）时悬浮球不出现 —— 形象是「配好了才出现」的入口",
+                  _pre.get("fab") is False, str(_pre))
+
             _, set_now = http_json("GET", base + "/api/settings", token=token)
             _fw_old = (set_now or {}).get("aiFramework")
             st_fw, _r_fw = http_json("PATCH", base + "/api/settings",
@@ -3202,13 +3216,26 @@ async def run(args) -> None:
             check("读到了当前账本设置（aiFramework 可以是 None = 用全局默认框架）",
                   isinstance(set_now, dict), str(set_now)[:160])
 
+            # ⚠️ 必须真·整页刷新：aiConfigured 藏在 GET /api/state 的 settings 段里，
+            #    前端的 initAiAssistant 在**启动时**读一次 DB；同 hash 的 Page.navigate
+            #    是同文档导航，DB 还是旧快照（aiConfigured=False）⇒ 球不会出现。
+            #    这与 8-0 那条正好构成一对：刷新前不出现、刷新后出现。
+            # ⚠️ 先把地址导回 #/dashboard 再刷：hard_reload 保留当前 hash，上一节
+            #    （6e 资产规则编辑器）结束时停在 #/assets，刷新后标题就是「资产管理」。
             await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
+            await hard_reload(cdp, "总览")
             dash = await _wait_render(cdp, "总览")
             check("回到总览页准备测弹窗（悬浮球在）", "总览" in dash.get("title", ""),
                   str(dash.get("title")))
 
             fab_snap = await ai_snapshot(cdp)
-            check("AI 悬浮球已渲染（模块开启态）", fab_snap.get("fab") is True, str(fab_snap))
+            check("AI 悬浮球已渲染（模块开启 + 框架 echo 自检通过）", fab_snap.get("fab") is True, str(fab_snap))
+            # aiConfigured 判据双保险：前端「球在」之外，后端出参里的标志也要真的翻成 True
+            # （前端若只判 aiApiKeyConfigured，echo 框架会被错判 —— 这条当场红）。
+            _, _st_cfg = http_json("GET", base + "/api/settings", token=token)
+            check("⭐ settings 出参带 aiConfigured=true（echo 框架零配置即可用）",
+                  (_st_cfg or {}).get("aiConfigured") is True,
+                  f"aiConfigured={(_st_cfg or {}).get('aiConfigured')}")
 
             await ai_click_fab(cdp)
             opened = await wait_ai_panel(cdp, need_msgs=False)
@@ -3294,8 +3321,14 @@ async def run(args) -> None:
             #    节流窗口，才刷新。
             MSG_MID = "冒烟-流式中刷新-晚餐50元"
             check("能发出第二条消息", (await ai_send(cdp, MSG_MID)) == "sent")
-            streamed = await wait_ai_streaming(cdp)
-            rendered_mid = ((streamed.get("aiMsgs") or [""])[-1] or "").strip()
+            # 🚨 采样基准必须锚定**本轮**的回复：消息区里还留着上一轮（午餐）的
+            #    echo 回复，wait_ai_streaming 的「msgs[-1] 非空」在旧消息存在时
+            #    立即为真 —— 单看它会把基准错抓成上一轮（实测假红：屏幕上是晚餐、
+            #    基准却停在午餐）。这里等「晚餐这条回复出现」再取它当基准。
+            await wait_ai_reply(cdp, MSG_MID)
+            streamed = await ai_snapshot(cdp)
+            _mid_msgs = [m for m in (streamed.get("aiMsgs") or []) if MSG_MID in m]
+            rendered_mid = (_mid_msgs[-1] if _mid_msgs else "").strip()
             check("流式正文已经渲染出来（采样基准：此刻刷新才有「在途正文」可丢）",
                   bool(rendered_mid), str(streamed.get("aiMsgs")))
             await asyncio.sleep(0.35)     # 越过一次节流提交窗口（0.25s）
@@ -3311,9 +3344,27 @@ async def run(args) -> None:
                   str(mid.get("userMsgs")))
             _mid_ai = [m for m in (mid.get("aiMsgs") or []) if m]
             restored_mid = (_mid_ai[-1] if _mid_ai else "").strip()
+            # 【尽力承诺】本身允许「最后一次节流提交之后的那 <0.25s 增量」被丢，
+            # 但**恢复出的必须是本轮流出的正文**。恢复是一条异步往返（列会话 →
+            # 取单会话 → 重绘），AI 消息可能比面板晚到 —— 单点采样会拿到
+            # 「上一轮的回复还在最底下」的中间态（基线 HEAD 实测偶发假红）。
+            # 轮询到稳定：以 wait_ai_panel 已等到的快照为起点，再等消息条数
+            # 不变两拍；轮询期间一旦满足前缀关系即命中。
+            _deadline = time.time() + 8
+            _ok_mid = False
+            while time.time() < _deadline:
+                _mid_ai = [m for m in (mid.get("aiMsgs") or []) if m]
+                restored_mid = (_mid_ai[-1] if _mid_ai else "").strip()
+                if restored_mid and rendered_mid.startswith(restored_mid):
+                    _ok_mid = True
+                    break
+                if MSG_MID not in ((mid.get("userMsgs") or [""])[-1] or ""):
+                    break   # 会话又变了，别再等
+                await asyncio.sleep(0.4)
+                mid = await ai_snapshot(cdp)
             check("⭐ 流式中刷新【尽力承诺】：已流出的正文保留到最近一次节流提交"
                   "（恢复出的必须非空，且是刷新前屏幕上正文的**前缀** —— 不能比屏幕上还多）",
-                  bool(restored_mid) and rendered_mid.startswith(restored_mid),
+                  _ok_mid,
                   f"刷新前屏幕上={rendered_mid[:80]!r} 恢复后={restored_mid[:80]!r}")
             _, list_mid = ai_conversations(base, token)
             convs_mid = (list_mid or {}).get("conversations") or []
@@ -3572,6 +3623,176 @@ async def run(args) -> None:
             await cdp.cmd("Page.navigate", {"url": base + "/#/dashboard"})
             await _wait_render(cdp, "总览")
 
+            # ------------------------------------------------------------------
+            # 8z. 外观设置账本化 + 账本切换感知（2026-10-27 用户需求）
+            # ------------------------------------------------------------------
+            # 两件事一起测（它们共享「建第二本账 → 切过去 → 切回来」这条链）：
+            #   A. 外观 8 键（主题 / 强调色 / 壁纸 / 配色）0038 起住账本级 ——
+            #      在 A 账设深色 + 强调色 forest，切到 B 账必须是默认值，切回 A 又
+            #      回来。用「后端真值（GET /api/settings 出参，0038 起为账本级）+
+            #      前端 data-theme 属性」两个口径各验一遍。
+            #   B. 切换过程可感知：自绘切换器在顶栏（带类型徽标），切换期间全屏
+            #      过渡层 #ledger-switching 出现（含目标账本名），完成后收起。
+            # ------------------------------------------------------------------
+            section("8z. 外观设置账本化 + 账本切换感知")
+
+            # 记住当前（默认演示）账本 id 与主题，收尾时还原 —— 本节不该给后续
+            # 分节留下「深色主题 / 第二本账」的持久状态。
+            _, _led_now = http_json("GET", base + "/api/ledgers", token=token)
+            _led_list = (_led_now or {}).get("ledgers") or []
+            _led_a = next((l["id"] for l in _led_list if not l.get("isArchived")), "")
+            _, _set_a0 = http_json("GET", base + "/api/settings", token=token)
+            _theme_a0 = (_set_a0 or {}).get("theme") or "auto"
+
+            # 建第二本个人账本。
+            _st_b, _led_b = http_json("POST", base + "/api/ledgers",
+                                      {"name": "e2e-外观隔离-B账", "kind": "personal"},
+                                      token=token)
+            _led_b_id = ((_led_b or {}).get("ledger") or {}).get("id", "")
+            check("建出第二本账本（外观隔离的 B 侧）", _st_b in (200, 201) and bool(_led_b_id),
+                  f"HTTP {_st_b} {str(_led_b)[:120]}")
+
+            # ---- A 侧：设一个显眼的组合（深色 + forest 强调色）----
+            http_json("PATCH", base + "/api/settings",
+                      {"theme": "dark", "accent": "forest"}, token=token)
+            _, _set_a1 = http_json("GET", base + "/api/settings", token=token)
+            check("A 账设置深色主题 + forest 强调色（后端往返）",
+                  (_set_a1 or {}).get("theme") == "dark"
+                  and (_set_a1 or {}).get("accent") == "forest",
+                  f"theme={(_set_a1 or {}).get('theme')} accent={(_set_a1 or {}).get('accent')}")
+
+            # ---- B 侧：切过去，读到的应是默认（auto / indigo），不是 A 的值 ----
+            http_json("PUT", base + f"/api/ledgers/default/{_led_b_id}", token=token)
+            _, _set_b1 = http_json("GET", base + "/api/settings", token=token)
+            check("⭐ 切到 B 账后设置读数回到默认（外观是账本级，不串台）",
+                  (_set_b1 or {}).get("theme") != "dark"
+                  and (_set_b1 or {}).get("accent") != "forest",
+                  f"theme={(_set_b1 or {}).get('theme')} accent={(_set_b1 or {}).get('accent')}")
+            # B 账自己设一个不同的主题（theme 是账本级键，写的是 B 自己的值）
+            http_json("PATCH", base + "/api/settings",
+                      {"theme": "light"}, token=token)
+            _, _set_b2 = http_json("GET", base + "/api/settings", token=token)
+            check("B 账设置自己的浅色主题（后端往返）",
+                  (_set_b2 or {}).get("theme") == "light", str(_set_b2)[:120])
+
+            # ---- 切回 A：A 的深色还在（没被 B 的写入覆盖）----
+            http_json("PUT", base + f"/api/ledgers/default/{_led_a}", token=token)
+            _, _set_a2 = http_json("GET", base + "/api/settings", token=token)
+            check("⭐ 切回 A 账仍是深色 + forest（B 账的写入没有串过来）",
+                  (_set_a2 or {}).get("theme") == "dark"
+                  and (_set_a2 or {}).get("accent") == "forest",
+                  f"theme={(_set_a2 or {}).get('theme')} accent={(_set_a2 or {}).get('accent')}")
+
+            # ---- 前端口径：整页刷新后 data-theme / data-accent 跟账本走 ----
+            await hard_reload(cdp, "总览")
+            _dom_a = json.loads(await cdp.eval("""JSON.stringify({
+              theme: document.documentElement.getAttribute('data-theme') || '',
+              accent: document.documentElement.getAttribute('data-accent') || '',
+            })"""))
+            check("⭐ A 账刷新后 DOM 上是 dark / forest（前端读的是账本级外观）",
+                  _dom_a.get("theme") == "dark" and _dom_a.get("accent") == "forest",
+                  str(_dom_a))
+
+            # ---- 切换感知：自绘切换器 + 过渡层 ----
+            # 刷新后的顶栏应有自绘切换器（桌面端视口）：按钮带 A 账名 + 展开面板
+            # 列出两本账。原生 select 仍在 DOM（移动端回退），只是被 CSS 藏起来。
+            _lsw = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const btn = document.querySelector('#lsw-btn');
+              const pop = document.querySelector('#lsw-pop');
+              return {
+                btn: !!btn,
+                name: btn ? (btn.querySelector('.lsw-name') || {}).textContent : '',
+                badge: btn ? !!btn.querySelector('.lsw-badge--personal') : false,
+                items: pop ? Array.from(pop.querySelectorAll('.lsw-item')).map(
+                  i => i.dataset.lswId) : [],
+              };
+            })())"""))
+            check("⭐ 顶栏是自绘账本切换器（按钮带名称 + 个人徽标）",
+                  _lsw.get("btn") and _lsw.get("name") and _lsw.get("badge"), str(_lsw))
+            check("⭐ 切换器下拉列出两本账（含 B 账）",
+                  _led_b_id in (_lsw.get("items") or [])
+                  and len(_lsw.get("items") or []) >= 2, str(_lsw))
+
+            # 点 B 账：过渡层要**在切换进行中出现**（点击后立即采样 —— reload
+            # 完成后它就收了，晚一步就错过）。层上要能看到目标账本名。
+            await cdp.eval("""(() => {
+              const item = document.querySelector('.lsw-item[data-lsw-id="%s"]');
+              if (item) item.click();
+              return item ? 'ok' : 'no-item';
+            })()""" % _led_b_id)
+            # 过渡层出现是**转瞬即逝**的窗口（reload 完成即收）。轮询而非单点采样：
+            # 层出现（DOM 存在 + 已加 .show 类）就算命中，期间顺便记下目标账本名。
+            # ⚠️ 不看 opacity 数值 —— .show 类的 transition 还在 0 → 1 的路上时
+            #    opacity 可能仍接近 0，单点采样会假红；类标记才是「已展示」的稳定判据。
+            _deadline = time.time() + 5
+            _ov = {"shown": False}
+            while time.time() < _deadline:
+              _ov = json.loads(await cdp.eval("""JSON.stringify((() => {
+                const o = document.getElementById('ledger-switching');
+                if (!o || !o.classList.contains('show')) return {shown: false};
+                return {
+                  shown: true,
+                  name: (o.querySelector('.lsw-target-name') || {}).textContent || '',
+                  orbit: !!o.querySelector('.lsw-orbit'),
+                };
+              })())"""))
+              if _ov.get("shown"):
+                break
+              await asyncio.sleep(0.05)
+            check("⭐ 切换进行中全屏过渡层出现，且带着目标账本名与进度动画",
+                  _ov.get("shown") and "B账" in (_ov.get("name") or "")
+                  and _ov.get("orbit"), str(_ov))
+
+            # 等切换收尾：过渡层必须被收起（4s 强制兜底，正常几十毫秒）。
+            _deadline = time.time() + 6
+            _gone = False
+            _left = {"on": True}
+            while time.time() < _deadline:
+              _left = json.loads(await cdp.eval(
+                "JSON.stringify({on: !!document.getElementById('ledger-switching')})"))
+              if not _left.get("on"):
+                _gone = True
+                break
+              await asyncio.sleep(0.2)
+            check("⭐ 切换完成后过渡层收起（不把用户留在遮罩后）", _gone, str(_left))
+
+            # 切换完成后：顶栏切换器显示 B 账名；DOM 主题变成 B 的 light。
+            # ⚠️ renderShell 在 reload 后重画切换器 —— 等一小拍再采样，避免抢在
+            #    renderShell 之前读到 A 账的旧按钮。
+            await asyncio.sleep(0.8)
+            _after = json.loads(await cdp.eval("""JSON.stringify({
+              theme: document.documentElement.getAttribute('data-theme') || '',
+              name: (document.querySelector('#lsw-btn .lsw-name') || {}).textContent || '',
+            })"""))
+            check("⭐ 切到 B 账后顶栏显示 B 账名、DOM 主题变成 light（界面跟着账本走）",
+                  "B账" in (_after.get("name") or "") and _after.get("theme") == "light",
+                  str(_after))
+
+            # ---- 收尾还原：切回 A、还原主题、删 B 账 ----
+            # ⚠️ 顺序要紧：先切回 A **再**删 B —— default_ledger_id 若指着 B 时删它，
+            #    后端会把它清空（delete_ledger 的收尾），下一次请求的账本上下文
+            #    就要靠「第一个成员账本」兜底，随机性大；先切回 A 一切确定。
+            http_json("PUT", base + f"/api/ledgers/default/{_led_a}", token=token)
+            # theme 是账本级键：此时默认账本已切回 A，这条 PATCH 写的是 A 的主题
+            http_json("PATCH", base + "/api/settings",
+                      {"theme": _theme_a0}, token=token)
+            http_json("DELETE", base + f"/api/ledgers/{_led_b_id}", token=token)
+            await hard_reload(cdp, "总览")
+            await asyncio.sleep(1.0)   # 启动链（meta→state→render→AI sync）落地
+            _restored = json.loads(await cdp.eval("""JSON.stringify({
+              theme: document.documentElement.getAttribute('data-theme') || '',
+              fab: !!document.querySelector('#ai-fab'),
+            })"""))
+            # ⚠️ 判据是与**进入本节时的 A 账主题**一致（_theme_a0），不是「非 light」：
+            # §5 点过一次顶栏主题按钮（auto→light）、4c 也临时改过主题 —— A 账
+            # 合法地可能是 light。要验的是「B 的写入没有留在 A」这一件事本身；
+            # auto 的 DOM 值取决于系统偏好，所以直接对后端真值。
+            _, _set_restored = http_json("GET", base + "/api/settings", token=token)
+            check("还原：A 账主题回到进入本节时的值（B 的写入没有留在 A）",
+                  (_set_restored or {}).get("theme") == _theme_a0,
+                  f"want={_theme_a0} got={(_set_restored or {}).get('theme')}")
+            check("还原：AI 悬浮球仍在（echo 框架下 A 账可用）",
+                  _restored.get("fab") is True, str(_restored))
 
 
             # ------------------------------------------------------------------
@@ -3774,8 +3995,16 @@ async def run(args) -> None:
                   and _lz.get("nLoaded") == 1
                   and _lz.get("loaded") == _lz.get("active"), str(_lz))
 
-            await visit(cdp, base, "#/settings/ai", "设置")
-            await asyncio.sleep(0.9)
+            # ⚠️ AI 设置页 2026-10-25 起不再是独立标签：#/settings/ai 会被别名归一到
+            # 「模块管理」，真正的入口是 AI 助手模块卡上的齿轮弹窗（挂在 #modal-root）。
+            # 这里先开弹窗再断言 —— 与 §3d ⑤ 投资设置齿轮同一套手法。
+            await visit(cdp, base, "#/settings/modules", "设置")
+            await cdp.eval("""(() => {
+              const gear = document.querySelector('[data-act="module-settings"][data-module="ai_assistant"]');
+              if (gear) gear.click();
+              return gear ? 'ok' : 'no-gear';
+            })()""")
+            await asyncio.sleep(0.9)   # mountSetAi 是 async（拉框架清单 + 懒加载六只形象）
             _ap = json.loads(await cdp.eval("""
 (() => {
   const list = document.querySelector('.ai-ap-list');
@@ -3968,10 +4197,12 @@ async def run(args) -> None:
                          pv: document.querySelectorAll('#ai-sz-pv svg,#ai-sz-pv canvas').length});
 })()
 """))
-            check("设置 · AI 页有「助手大小」滑轨（44~200px / 步进 2），默认 64 且带 px 读数与预览图",
+            # 📌 6349db5 起滑轨的「拖动即时预览」（ai-sz-pv）已随「移除拖动即时预览」
+            # 删除 —— 拖动直接看悬浮球本体，卡里不再放第二张预览图。
+            check("设置 · AI 页有「助手大小」滑轨（44~200px / 步进 2），默认 64 且带 px 读数",
                   not _sz.get("missing") and _sz.get("min") == "44" and _sz.get("max") == "200"
                   and _sz.get("step") == "2" and _sz.get("value") == "64"
-                  and _sz.get("num") == "64" and _sz.get("pv", 0) >= 1, str(_sz))
+                  and _sz.get("num") == "64", str(_sz))
 
             await cdp.eval("""
 (() => {
@@ -4083,6 +4314,10 @@ async def run(args) -> None:
                   and not _fab_back.get("toro") and not _fab_back.get("witch")
                   and not _fab_back.get("soot"),
                   str(_fab_back))
+
+            # 关掉 AI 设置弹窗：它挂在 #modal-root，不关会盖住后续页面的点击。
+            # （9b 起要回到模块管理页点「停用」，弹窗开着就点不到开关。）
+            await cdp.eval("document.querySelector('#modal-root').innerHTML=''; 1")
 
             # ---- 9b. 模块关停：回退总览 ----
             await visit(cdp, base, "#/settings/modules", "设置")

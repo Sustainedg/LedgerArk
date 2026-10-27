@@ -147,7 +147,9 @@ def main() -> int:
           "module_overrides" not in cols_after, str(sorted(cols_after)))
     check("§4 users.module_permissions 未被误伤",
           "module_permissions" in {c["name"] for c in inspect(engine).get_columns("users")})
-    check("§4 settings 其它列未动（theme / accent 都在）",
+    # theme / accent 当时还在 settings 上（0038 迁移才搬到账本级）—— 这里钉的
+    # 是 0028 自己不动它们，不是「它们永远住在 settings」。
+    check("§4 settings 其它列未动（theme / accent 在 0027→0028 时点仍在 settings）",
           {"theme", "accent"} <= cols_after)
 
     # ---- 5. downgrade → 再 upgrade（幂等 + 可逆）----

@@ -77,6 +77,23 @@ MODULE_SETTINGS_OWNERS: Mapping[str, tuple[str, ...]] = {
         "nav_hidden",
         "nav_groups",
     ),
+    # 外观（2026-10-27，用户需求「外观设置只作用于当前账本」）：主题 / 强调色 /
+    # 壁纸 / 涨跌色 / 收支色都是「这本账的观感」，与左侧菜单布局（nav 三键）
+    # 同属账本级 —— 企业账本可以用沉稳的深色 + 蓝色强调，个人账本保持亮色，
+    # 切账本时整套外观跟着切。侧栏折叠（sidebar_collapsed）刻意**不**在这里：
+    # 它是「这个人的界面偏好」（窄屏 / 宽屏习惯），与账本内容无关。
+    # ⚠️ 这 8 个键原先是 settings 表的真实列（0038 迁移把值回填进每本账后
+    #    DROP 了列）—— 键名与原列名逐字一致，读取点走 view() 零改写。
+    "appearance": (
+        "theme",
+        "accent",
+        "wallpaper_id",
+        "wallpaper_custom",
+        "wallpaper_opacity",
+        "wallpaper_blur",
+        "gain_color",
+        "income_expense_color",
+    ),
     "ai_assistant": (
         # 用哪个 Agent 框架（openai / deepseek_harness …，见
         # modules/ai_assistant/services/frameworks.py 的注册表）。
@@ -121,18 +138,17 @@ MODULE_SETTINGS_COLUMNS: frozenset[str] = frozenset(
 MODULE_SETTINGS_MODULES: tuple[str, ...] = tuple(MODULE_SETTINGS_OWNERS)
 
 #: **核心设置** —— 仍然住在用户级 ``settings`` 单行表上的那些列
-#: （「这个人的界面」：主题 / 壁纸 / 基准币 / 菜单顺序…）。
+#: （「这个人的界面」：基准币 / 会计口径 / 侧栏折叠…）。
 #: 2026-10-21 之后 ``settings`` 恰好只有这些列（模块列已全部搬走），
 #: ``module_settings_test.py`` 会**逐列**核对。
+#: 2026-10-27 外观 8 列（主题 / 强调色 / 壁纸×4 / 涨跌色 / 收支色）随 0038
+#: 迁移搬去账本级后，这里只剩「与账本内容无关的个人偏好」。
 CORE_SETTINGS_COLUMNS: frozenset[str] = frozenset({
     # 主键与作用域（**只有 user_id**：0032 迁移删掉了残留的 ledger_id，
     # 见 Setting 的类注释 —— 那个列从未被读写，却会让删账本级联删到用户设置）
     "id", "user_id", "created_at", "updated_at",
     # 会计口径
     "base_currency", "settlement_rate_source", "cost_method",
-    # 外观 / 界面
-    "theme", "accent", "wallpaper_id", "wallpaper_custom", "wallpaper_opacity",
-    "wallpaper_blur", "gain_color", "income_expense_color",
     # 侧栏折叠是「这个人的界面偏好」（切账本不变），留在用户级。
     "sidebar_collapsed",
 })
