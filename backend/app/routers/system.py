@@ -22,7 +22,8 @@ git pull 是最自然的更新方式：增量、可回滚（reset --hard <old>�
 
 ⚠️ 更新接口会**杀掉当前进程**（os._exit(0)），靠 systemd Restart=always 拉起。
    不是后端自己 spawn 新进程 —— 那需要处理 PID 继承、文件描述符、信号等一整套
-   问题，而 systemd 已经把这些都做好了。前提是部署时用了 systemd（见 deploy/README.md）。
+   问题，而 systemd 已经把这些都做好了。前提是部署时用了 systemd（Restart=always）
+   或 Docker（restart: unless-stopped + 绑定挂载模式，见 deploy/README.md「更新机制」）。
 """
 from __future__ import annotations
 
@@ -183,8 +184,9 @@ def perform_update(
     """执行更新：备份数据库 → git pull → pip install → 退出进程。
 
     ⚠️ 仅管理员可调。需要 confirm=true 显式确认。
-    ⚠️ 更新完成后后端进程会 os._exit(0)，由 systemd Restart=always 自动重启。
-    ⚠️ 如果不是 systemd 部署（如直接 python run.py），进程退出后需要手动重启。
+    ⚠️ 更新完成后后端进程会 os._exit(0)，由 systemd Restart=always 或 Docker
+    restart: unless-stopped 自动重启。
+    ⚠️ 如果是裸跑（直接 python run.py 无进程管理器），进程退出后需要手动重启。
 
     失败处理：
     - git pull 失败 → 尝试 git reset --hard <old_commit> 回滚，返回错误

@@ -54,6 +54,7 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [核心/记一笔附件功能设计.md](核心/记一笔附件功能设计.md) | 附件机制设计（方案 A：统一后端中转）与上传链路；含 2026-10-08 随 Cloudreve 移除的历史设计段落 |
 | [核心/WebDAV协议集成与附件内容去重.md](核心/WebDAV协议集成与附件内容去重.md) | **WebDAV 协议适配**（RFC 4918 全套方法、Basic Auth、file_key 相对路径、预览流式代理、云盘管理页）+ **附件内容去重**（SHA-256 内容寻址：同内容只物理存一份、多记录引用、存量回填脚本） |
 | [核心/Cloudreve网盘API集成.md](核心/Cloudreve网盘API集成.md) | Cloudreve v4 接口契约、鉴权、出网代理踩坑 —— **历史存档**：适配器已于 2026-10-08 移除，代码里已无对应实现 |
+| [核心/系统更新机制.md](核心/系统更新机制.md) | **系统更新**：应用内「检测更新 / 一键更新」两个接口、更新流程（git pull → pip install → 重启）、三种部署形态能不能用、Docker 绑定挂载模式的 4 处改动与两个坑、两条更新路径、安全考量、故障排查 |
 
 ## 过程留档（`docs/` 根下）
 
@@ -301,7 +302,7 @@ LedgerArk/
    | 18 | [`模块/README.md`](模块/README.md) | **功能模块数 / 可关停模块数 / 接口口径对照表**（2026-10-15 补：`income_share` 落地时这几个数在全库漂了几周，而脚本当时 415 项全绿 —— 尤其是那张接口表，连 `installment` 都停在 5/8、`income_share` 整行缺失，而全站 160/232 一直是对的） |
 
    > ⚠️ **「18 个文件」不等于「全部 65 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
-   > （三档之和 = 版本库跟踪的 **65** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
+   > （三档之和 = 版本库跟踪的 **66** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
    > 📌 **2026-10-21 实测重算** —— 含与本轮同一提交入库的 [`核心/MCP 接入.md`](<核心/MCP 接入.md>)；
    > 入库前实测为 **64** = 18 + 20 + 26。与上一版（**62** / 24）相比，多出来的三份是
    > `backend/app/modules/ai_assistant/README.md` 与 [`架构/新增模块清单.md`](架构/新增模块清单.md)
@@ -321,12 +322,12 @@ LedgerArk/
    >   `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
    >   `frontend/vendor/README.md`。
    >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
-   > - **27 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   > - **28 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
    >   `backend/alembic/README.md`、
    >   `backend/app/modules/{ai_assistant, personal, investment, installment, depreciation, todo, assets, enterprise, financial_statements}/README.md`、
    >   `deploy/README.md`、
    >   `docs/架构/新增模块清单.md`、
-   >   `docs/核心/{MCP 接入, 多用户, 标的与持仓模型, 记一笔附件功能设计, 多账本与企业级用户体系设计, 操作日志, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重}.md`、
+   >   `docs/核心/{MCP 接入, 多用户, 标的与持仓模型, 记一笔附件功能设计, 多账本与企业级用户体系设计, 操作日志, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重, 系统更新机制}.md`、
    >   `docs/模块/{收入分摊模块, 财务报表模块, 企业记账模块}.md`、`docs/测试修复记录.md`、
    >   `docs/评估/{AI能力下沉核心层可行性分析, AI能力分层重构方案评估, 图片缓存与本地同步方案评估}.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。

@@ -233,12 +233,49 @@ docker compose -f deploy/docker-compose.yml exec ledgerark cat /app/config/confi
 
 **别把它改成每次启动都重新生成** —— 密钥一变，所有登录令牌立即失效（表现为「总被踢下线」）。
 
-### 一个会静默失效的功能
+### 更新机制
 
 应用里的「**设置 → 系统设置 → 检测更新 / 一键更新**」走 `git pull`
-（`backend/app/routers/system.py`）。镜像**不包含 .git**（见 `.dockerignore`），
-所以该功能会返回「部署目录不是 git 仓库，无法检测更新」—— 这是**预期行为**，
-不是 bug。容器里的升级方式就是 `docker compose ... up -d --build` 重建镜像。
+（`backend/app/routers/system.py`：`git fetch` 对比远端 → `git pull` → `pip install`
+→ `os._exit(0)` 靠重启拉起）。能不能在 Docker 下用，取决于**部署模式**。
+
+#### 模式一：代码烤进镜像（本文件默认的 compose）
+
+用 `deploy/docker-compose.yml` + 命名卷，代码由 Dockerfile `COPY` 进镜像。
+镜像**不包含 .git**（见 `.dockerignore`），按钮会返回
+「部署目录不是 git 仓库，无法检测更新」—— 这是**预期行为**，不是 bug。
+升级方式：在宿主机拉代码后重建镜像。
+
+```bash
+git pull
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+#### 模式二：代码从宿主机绑定挂载（让按钮可用）
+
+把宿主机的 git 仓库挂载成容器的 `/app`，容器里的代码和 `.git` 就是宿主机那份，
+`git pull` 直接更新宿主机代码。Docker 容器 **restart（非 recreate）时文件系统改动保留**，
+所以 `git pull → pip install → os._exit(0) → restart` 这条链路在容器里跑得通，
+**不用改应用一行代码**。需要改 4 处：
+
+| # | 改什么 | 内容 |
+|---|---|---|
+| 1 | `Dockerfile` | pip 层**之后**单独加 `RUN apt-get install -y --no-install-recommends git`（不击穿 pip 缓存层）；`USER ledgerark` 后加 `RUN git config --global credential.helper '!f() { echo username=oauth2; echo "password=$GIT_TOKEN"; }; f'` |
+| 2 | `docker-compose.yml` | volumes 加代码目录挂载成 `/app`（如 `- ./main:/app`，含 `.git`）+ `- ./config/config.example.yaml:/app/config.example.yaml:ro`（entrypoint 首启要模板）；environment 加 `GIT_TOKEN`（PAT，从 `.env` 读）+ `PIP_INDEX_URL`（运行时 pip 走国内源） |
+| 3 | 宿主机 | 部署目录是 `git clone` 出来的仓库；`chown -R 10001:10001`（容器 uid 10001 要能写才能 git pull）；`.env` 放 `GIT_TOKEN=<PAT>`（chmod 600） |
+| 4 | 宿主机 git | `git config core.fileMode false`——防止 `git pull` 把 `entrypoint.sh` 执行位重置成 100644 导致容器起不来 |
+
+> ⚠️ `GIT_TOKEN` 是 codeup 个人访问令牌，格式 `oauth2:<token>`（token 作 password、username=oauth2）。
+> ⚠️ 绑定挂载后镜像里的 `chmod +x entrypoint.sh` 被宿主机文件权限盖掉，必须靠第 4 步的 `core.fileMode false` + 手动 `chmod +x entrypoint.sh` 保住执行位。
+
+#### 两条更新路径
+
+| 路径 | 管什么 | 怎么触发 |
+|---|---|---|
+| **应用内按钮**（模式二） | 代码 + Python 依赖 | 网页「设置 → 系统设置 → 检测更新 / 一键更新」 |
+| **宿主机 `docker compose up -d --build`** | 一切（含系统包 / Python 版本 / Dockerfile） | SSH 命令行 |
+
+按钮搞不定的（系统包、Python 版本、Dockerfile 本身）仍需重建镜像。
 
 ### 关于本套配置的验证程度（如实标注）
 

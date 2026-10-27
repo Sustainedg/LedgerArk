@@ -214,6 +214,7 @@ docker compose -f deploy/docker-compose.yml down
 # 升级到新版本：拉代码后重建
 git pull
 docker compose -f deploy/docker-compose.yml up -d --build
+# （绑定挂载模式也可在应用内「设置→系统设置→一键更新」直接更新，见 deploy/README.md「更新机制」）
 
 # ⚠️⚠️ 连数据一起删（会清空账本！除非你确认已备份）
 docker compose -f deploy/docker-compose.yml down -v
