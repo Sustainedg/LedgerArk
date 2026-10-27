@@ -9,7 +9,7 @@
 2. **登记表里不许有幽灵列**：反过来，登记表里的每一列都必须在模型上真实存在
    （防「列已删、登记表停在旧值」）。
 3. **归属互斥 + 规模冻结**：同一列不许被两个模块同时认领；模块专属列数与逐模块
-   列数冻结（20 = 3 + 3 + 2 + 12）—— 任何增长都必须是一次**显式决定**。
+   列数冻结（40 = 3 + 3 + 2 + 12 + 3 + 17）—— 任何增长都必须是一次**显式决定**。
 
 为什么值得占一个测试：`settings` 是 2026-10-20 自检里「数据层边界最弱」的一处 ——
 40 列里 20 列属于 4 个功能模块（investment 3 / wardrobe 3 / reports 2 / todo 12），
@@ -112,21 +112,26 @@ def main() -> int:
     #    36 → 38（2026-10-21，桥插件升级）：ACP 桥新增**连接级模型路由**
     #    ``?provider=&model=``，于是多出 provider / model 两键 —— 同样是「对端
     #    能力变了，配置面跟着变」，不是模块自己长功能。
+    #    38 → 40（2026-10-26，5e01c83「会话超时自动新开」）：ai_assistant 多
+    #    ``ai_auto_new_session`` / ``ai_auto_new_session_mins`` 两键（bool 开关
+    #    + 分钟阈值，全链路接线：``SettingsPatch`` 契约 → ``_AI_NON_STRING``
+    #    归一 → 前端设置页）。落地提交当时没回来改本冻结值 —— 2026-10-27 按
+    #    护栏自己的规矩**显式认下**这次增长（不是回退：功能已上线、有覆盖）。
     check("核心列 = 16（用户级 settings 只剩「这个人的界面」）",
           len(M.CORE_SETTINGS_COLUMNS) == 16, f"实测 {len(M.CORE_SETTINGS_COLUMNS)}")
-    check("模块键 = 38（3 + 3 + 2 + 12 + 3 + 15）", len(M.MODULE_SETTINGS_COLUMNS) == 38,
+    check("模块键 = 40（3 + 3 + 2 + 12 + 3 + 17）", len(M.MODULE_SETTINGS_COLUMNS) == 40,
           f"实测 {len(M.MODULE_SETTINGS_COLUMNS)}："
           + ", ".join(f"{m}={len(k)}" for m, k in M.MODULE_SETTINGS_OWNERS.items()))
     check("逐模块键数冻结",
           {m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}
-          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3, "ai_assistant": 15},
+          == {"investment": 3, "wardrobe": 3, "reports": 2, "todo": 12, "nav": 3, "ai_assistant": 17},
           str({m: len(k) for m, k in M.MODULE_SETTINGS_OWNERS.items()}))
     check("占了模块设置的模块 = 6 个", M.MODULE_SETTINGS_MODULES
           == ("investment", "wardrobe", "reports", "todo", "nav", "ai_assistant"),
           str(M.MODULE_SETTINGS_MODULES))
 
     section("4. 账本级语义：外观按账本取模块键")
-    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ AI 助手 15 键（含 ACP 7 键）
+    # 迁移搬走的 20 个键（0031）+ nav 3 键（0034）+ AI 助手 17 键（含 ACP 7 键）
     MOVED_KEYS = frozenset({
         "return_method", "investment_group_ids", "investment_include_ungrouped",
         "wardrobe_photo_size", "wardrobe_photo_matting", "wardrobe_outfit_order",
@@ -136,16 +141,18 @@ def main() -> int:
         "notify_bark_level", "notify_bark_crypto", "notify_bark_crypto_key",
         "notify_bark_crypto_algo", "notify_bark_crypto_mode"})
     NAV_KEYS = frozenset({"nav_order", "nav_hidden", "nav_groups"})
-    #: AI 助手 15 键：LLM 7 键 + 会话 1 键 + ACP 驱动 7 键
+    #: AI 助手 17 键：LLM 7 键 + 会话 1 键 + ACP 驱动 7 键 + 会话超时自动新开 2 键
     #: （2026-10-21 起驱动方式是 ACP over WebSocket，旧的 dsh 4 键已退役；
-    #:  同日桥插件升级后又多了 connection 级路由 2 键）
+    #:  同日桥插件升级后又多了 connection 级路由 2 键；
+    #:  2026-10-26 再加 ai_auto_new_session / ai_auto_new_session_mins）
     AI_KEYS = frozenset({
         "ai_framework", "ai_provider", "ai_model", "ai_api_key", "ai_base_url",
         "ai_acp_url", "ai_acp_token", "ai_acp_provider", "ai_acp_model",
         "ai_acp_cwd", "ai_acp_timeout",
         "ai_acp_approval",
-        "ai_temperature", "ai_system_prompt", "ai_conversations"})
-    check("登记表 = 迁移 20 + nav 3 + AI 15（共 38，键名 = 原列名）",
+        "ai_temperature", "ai_system_prompt", "ai_conversations",
+        "ai_auto_new_session", "ai_auto_new_session_mins"})
+    check("登记表 = 迁移 20 + nav 3 + AI 17（共 40，键名 = 原列名）",
           M.MODULE_SETTINGS_COLUMNS == (MOVED_KEYS | NAV_KEYS | AI_KEYS),
           "键名必须与原列名逐字一致 —— 读取点靠这个「一字不改」")
     # 迁移文件里那 20 个键必须与登记表一致（防两处各写一份）

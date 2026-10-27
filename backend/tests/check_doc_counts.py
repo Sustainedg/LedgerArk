@@ -34,10 +34,10 @@
       `docs/模块/{投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 报表中心模块, 电子衣柜模块, 资产管理模块}.md`、
       `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
       `frontend/vendor/README.md`。
-    - 另有 **27 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
+    - 另有 **28 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
       逐份清单见 `docs/README.md` 的「文档纪律」一节。
       📌 2026-10-21 实测重算（此前长期写 17 / 12 / 20，2026-10-20 改成 18 / 20 / 24）：
-      三档由 18 + 20 + 27 = **65** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`；
+      三档由 18 + 20 + 28 = **66** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`；
       其中 `backend/app/modules/{enterprise, financial_statements}/README.md` 是本轮新补的两份），
       算法 = `CHECKS` 的 `doc_single` 文档参数 ∪ `FORBIDDEN` 目标文件，再与
       `git ls-files '*.md' '*.html'` 求差（改动脚本后**必须重算并同步两处**：
@@ -492,6 +492,29 @@ def doc_core_ignores() -> int:
     if not m:
         raise ValueError("模块化架构.md 里找不到 §6.1 的 ```ini 片段（写法变了？）")
     return len(re.findall(r"app\.services\.\w+ -> app\.modules\.\w+\.\w+", m.group(1)))
+
+
+def truth_module_keys() -> int:
+    """``MODULE_SETTINGS_OWNERS`` 登记的模块键总数（module_settings_test.py 冻结值的同源事实）。
+
+    数法：登记表字典块里 **8 空格缩进**的 ``"键名",`` 行 —— 模块 id 是 4 空格缩进
+    且后跟 ``:``，天然不计。读源码而不是 import：本脚本刻意只做静态检查
+    （不拉 app 依赖链）。
+    """
+    src = read("backend/app/services/module_settings.py")
+    m = re.search(r"^MODULE_SETTINGS_OWNERS[^=]*=\s*\{(.*?)^\}", src, re.S | re.M)
+    if not m:
+        raise ValueError("module_settings.py 里找不到 MODULE_SETTINGS_OWNERS 字典块")
+    return len(re.findall(r'^\s{8}"([a-z_0-9]+)",\s*$', m.group(1), re.M))
+
+
+def truth_core_settings() -> int:
+    """``CORE_SETTINGS_COLUMNS``（仍住用户级 ``settings`` 的核心列）的真实列数。"""
+    src = read("backend/app/services/module_settings.py")
+    m = re.search(r"^CORE_SETTINGS_COLUMNS[^=]*=\s*frozenset\(\{(.*?)\n\}\)", src, re.S | re.M)
+    if not m:
+        raise ValueError("module_settings.py 里找不到 CORE_SETTINGS_COLUMNS")
+    return len(re.findall(r'"([a-z_0-9]+)"', m.group(1)))
 
 
 def truth_app_js_lines() -> int:
@@ -997,6 +1020,30 @@ CHECKS = [
     # 实际上是被测对象没了。**这就是「半同步状态比全错更坏」的实例。**
     ("冒烟断言数（核心账务系统实测表）", 1305, None,
      doc_single("docs/核心/核心账务系统.md", r"\| 后端冒烟断言 \| \*\*(\d+)\*\*", "冒烟（实测表）")),
+    # 📌 2026-10-27 分层：三份 report_* 从「孤儿脚本」迁到 _harness 并补进测试 README 表
+    #   （此前它们零文档、且在 import 期执行整套用例 ⇒ pytest tests 直接 INTERNALERROR）。
+    #   这三个数与 smoke / e2e 同性质：**只有跑一遍才知道**，所以 truth_fn 仍是 None；
+    #   代码侧真值由 `--suites` 提供（已把三份脚本加进 check_suites 的 targets）。
+    #   ⚠️ 正则必须**锚定脚本名**：`共 **34 项**` 在 README 里出现两次（multi_ledger 与
+    #   report_dual_layout），不锚定就会命中 2 处 ⇒ doc_single 直接报「写法变了」。
+    ("report_blank_widget 断言数", 21, None,
+     doc_single("backend/tests/README.md",
+                r"report_blank_widget_test\.py.*?共 \*\*(\d+) 项\*\*", "report_blank_widget 项数")),
+    ("report_dual_layout 断言数", 34, None,
+     doc_single("backend/tests/README.md",
+                r"report_dual_layout_test\.py.*?共 \*\*(\d+) 项\*\*", "report_dual_layout 项数")),
+    # 📌 2026-10-27：tx_types 是**可实跑的静态护栏**（纯 AST，秒级、不碰库），所以它比
+    #   smoke/e2e 强一档：两只抄写点都登记，代码侧真值交给 --suites（已加进 targets）。
+    #   实测发现文档两处都写 19、实际跑出 21 项 —— 与 e2e 的 477 同一个洞：护栏自己的数没人守。
+    ("tx_types 断言数", 21, None,
+     doc_single("backend/tests/README.md",
+                r"tx_types_test\.py.*?共 \*\*(\d+) 项\*\*", "tx_types 项数（tests README）")),
+    ("tx_types 断言数（核心账务系统实测表）", 21, None,
+     doc_single("docs/核心/核心账务系统.md",
+                r"交易类型分派护栏 \| \*\*(\d+) 项\*\*", "tx_types 项数（实测表）")),
+    ("report_heatmap_dup 断言数", 12, None,
+     doc_single("backend/tests/README.md",
+                r"report_heatmap_dup_test\.py.*?共 \*\*(\d+) 项\*\*", "report_heatmap_dup 项数")),
 
     # ------------------------------------------------------------------
     # 2026-10-07 新增：核心六层行数。
@@ -1133,6 +1180,40 @@ CHECKS = [
     ("系统科目数", 3, truth_system_accounts,
      doc_single("backend/app/services/README.md",
                 r"`SYSTEM_ACCOUNTS` 里的 \*\*(\d+) 个系统科目", "系统科目数")),
+    # 📌 2026-10-27：模块设置「规模冻结」进本护栏。起因：5e01c83（2026-10-26
+    #   「会话超时自动新开」）给 ai_assistant 加 2 键（38→40），module_settings_test
+    #   当场红，而文档抄写点漂着旧口径（20 键 / 核心 18 列 / 护栏 12 项）时本护栏
+    #   照样全绿 —— 这组数此前只有那一个测试钉，文档侧零保护。truth 从
+    #   services/module_settings.py 现算（登记表长一格这里先红），同一事实的全部
+    #   抄写点都登记；断言数（14）与 smoke/e2e 同性质（只有跑一遍才知道），
+    #   truth_fn=None、代码侧真值交给 --suites（已加 target）。
+    ("模块设置键总数", 40, truth_module_keys,
+     doc_single("backend/app/services/README.md",
+                r"ai_assistant 17，共 (\d+)）", "模块键总数（services README）")),
+    ("核心设置列数", 16, truth_core_settings,
+     doc_single("backend/app/services/README.md",
+                r"仍住用户级 `settings` 的 \*\*(\d+)\*\* 列", "核心列数（services README）")),
+    ("模块设置键总数（db README）", 40, truth_module_keys,
+     doc_single("backend/app/db/README.md",
+                r"per-ledger 模块设置，(\d+) 个键", "模块键总数（db README）")),
+    ("核心设置列数（db README）", 16, truth_core_settings,
+     doc_single("backend/app/db/README.md",
+                r"迁移后本表只剩 (\d+) 列", "核心列数（db README）")),
+    ("模块设置键总数（模块化架构）", 40, truth_module_keys,
+     doc_single("docs/架构/模块化架构.md",
+                r"，(\d+) 个键 = investment", "模块键总数（模块化架构 §二）")),
+    ("模块设置键总数（模块化架构 §7）", 40, truth_module_keys,
+     doc_single("docs/架构/模块化架构.md",
+                r"module_settings`（JSON，(\d+) 个键）", "模块键总数（模块化架构 §7）")),
+    ("module_settings 断言数", 14, None,
+     doc_single("backend/tests/README.md",
+                r"module_settings_test\.py.*?共 \*\*(\d+) 项\*\*", "module_settings 项数（tests README）")),
+    ("module_settings 断言数（services README）", 14, None,
+     doc_single("backend/app/services/README.md",
+                r"module_settings_test\.py`（\*\*(\d+) 项\*\*）钉住", "module_settings 项数（services README）")),
+    ("module_settings 断言数（核心账务系统实测表）", 14, None,
+     doc_single("docs/核心/核心账务系统.md",
+                r"模块设置护栏 \| \*\*(\d+) 项\*\*", "module_settings 项数（实测表）")),
     ("import-linter 包数", 6, truth_contract_packages,
      doc_single("docs/架构/模块化架构.md", r"这 (\d+) 个包", "契约包数")),
     ("core-no-modules 豁免条数", 6, truth_core_ignores, doc_core_ignores),
@@ -2290,6 +2371,22 @@ FORBIDDEN = [
      "旧 e2e 断言数 476（架构图三处抄写点）"),
     ("docs/核心/核心账务系统.md", r"前端 e2e 断言 \| \*\*476\*\*", "旧 e2e 断言数 476（实测表）"),
     ("backend/tests/README.md", r"前端 e2e \*\*476\*\*|断言数 1305 / 476", "旧 e2e 断言数 476（后端测试 README）"),
+    # 📌 2026-10-26 第十三轮：AI 助手 / MCP / API Token / 部署那一批一起涨 ⇒ 477 → **496**。
+    #   🚨 这一轮的旧值禁令**当时漏登记了 477**（474 / 475 / 476 都登记了）—— 后果是根 README
+    #     的 3 处（:13 / :372 / :430）与 backend/tests/README.md 的 2 处（:52 / :336）一直停在
+    #     477，而脚本 546 项**全绿**：那几处既没有 current-value CHECKS 条目，也没有旧值禁令
+    #     ⇒ 零覆盖。2026-10-27 分层审查实测发现，同日补齐禁令 + 改掉那 5 处。
+    #   ⚠️ 写法**必须限定在这五种形状**：裸 \b477\b 会误伤 docs/模块/投资模块.md 的「477 行」
+    #     （domain/returns.py 的文件行数）与 docs/评估/AI能力分层重构方案评估.md:321。
+    ("README.md", r"前端 477 断言|通过 477 项|（无头浏览器，477 项）",
+     "旧 e2e 断言数 477（根 README 抄写点）"),
+    ("frontend/README.md", r"通过 477 项", "旧 e2e 断言数 477（frontend README）"),
+    ("docs/README.md", r"\*\*477 项断言\*\*", "旧 e2e 断言数 477（docs 索引）"),
+    ("docs/架构/前端架构.md", r"\*\*477 项断言\*\*", "旧 e2e 断言数 477（前端架构）"),
+    ("docs/架构/前后端架构图.html", r"无头浏览器，477 项断言|>477</span>|前端 e2e <strong>477 项",
+     "旧 e2e 断言数 477（架构图三处抄写点）"),
+    ("docs/核心/核心账务系统.md", r"前端 e2e 断言 \| \*\*477\*\*", "旧 e2e 断言数 477（实测表）"),
+    ("backend/tests/README.md", r"前端 e2e \*\*477\*\*|断言数 1305 / 477", "旧 e2e 断言数 477（后端测试 README）"),
     ("docs/核心/PWA 与离线策略.md",
      r"三条分支|三类请求|三种做法|也不进 SW|全静态引入|全量预热|93 个模块|"
      r"经 CDN 引入|不在离线缓存内|一百来行|ledgerark-shell-v1(?![0-9])",
@@ -2505,6 +2602,25 @@ FORBIDDEN = [
     ("frontend/vendor/README.md",
      r"VENDOR_CACHE_MAXAGE",
      "失效符号（main.py 里真身是 IMMUTABLE_DIRS / IMMUTABLE_CACHE_CONTROL）"),
+    # 📌 2026-10-27：模块设置 38→40 解冻（ai_assistant +2 键）同步登记的旧值禁令 ——
+    #   全是本轮实测漂移过的口径（20 键 / 核心 18 列 / 护栏 12 项），改回必须当场红。
+    #   五个目标文件都已在 CHECKS 文档清单里，不影响三档分布（18 / 20 / 28）。
+    ("backend/tests/README.md",
+     r"module_settings_test\.py.*?20 个模块键已搬到|module_settings_test\.py.*?核心 18 列|"
+     r"键数逐模块冻结（investment 3 / wardrobe 3 / reports 2 / todo 12）",
+     "旧模块键口径（20 键 / 核心 18 列 / 冻结清单停在 todo 12）"),
+    ("backend/app/services/README.md",
+     r"todo 12，共 20）|的 \*\*18\*\* 列|（12 项）钉住|恰好等于\*\*核心 18 列",
+     "旧模块键口径（共 20 / 核心 18 列 / 护栏 12 项，services README）"),
+    ("backend/app/db/README.md",
+     r"后本表只剩 18 列|模块设置，20 个键|20 个模块键搬去",
+     "旧模块键口径（20 键 / 核心 18 列，db README）"),
+    ("docs/架构/模块化架构.md",
+     r"，20 个键 = investment|（JSON，20 个键）",
+     "旧模块键总数 20（模块化架构两处）"),
+    ("docs/核心/核心账务系统.md",
+     r"模块设置护栏 \| \*\*12 项\*\*",
+     "旧护栏断言数 12（实测表）"),
 ]
 
 
@@ -2632,28 +2748,55 @@ def check_forbidden() -> None:
               f"命中 {len(hits)} 处：{hits[:5]}")
 
 
-def check_suites() -> None:
-    """`--suites`：**真跑**两个套件，把「断言数」的代码侧事实补上。
+def check_suites(targets: tuple | None = None) -> None:
+    """`--suites`：**真跑**套件，把「断言数」的代码侧事实补上。
 
     为什么需要（这是 `CHECKS` 里唯一一处「文档 ↔ 文档互抄」的窟窿）：
-    「后端冒烟断言数 1305」与「前端 e2e 断言数 463」的 `truth_fn` 是 `None` ——
-    这两个数**只有跑一遍才知道**，静态数不出来。于是它们此前只能做
-    「两处文档抄写点互相一致」的比对：**代码真的少了几条断言，护栏是瞎的**
-    （2026-10-20 自检实测确认：那两条的「代码事实」栏就是 `None`）。
+    「后端冒烟断言数 1305」「前端 e2e 断言数 496」以及三份 report_* 的断言数的
+    `truth_fn` 都是 `None` —— 这些数**只有跑一遍才知道**，静态数不出来。于是它们
+    此前只能做「文档抄写点互相一致」的比对：**代码真的少了几条断言，护栏是瞎的**
+    （2026-10-20 自检实测确认：那两条的「代码事实」栏就是 `None`；
+    2026-10-27 又实测到 e2e 的 477 在 5 处文档里漂了很久而护栏全绿 —— 同一个洞）。
 
-    本模式从两个套件的**实际输出**里抠出「通过 N 项 / 失败 M 项」，与同一个
-    `expected` 对撞。⚠️ 套件**没跑起来**（未找到 Chrome、临时后端起不来）时输出里
-    没有结果行 —— 那按**失败**报，绝不当作通过（e2e 文档里明写「以未找到 Chrome
-    退出（0 项断言），从外观上看和测试通过很难区分」，这里就是那道闸）。
+    每个 target 自带**结果行正则**（smoke / e2e 是「通过 N 项 / 失败 M 项」，三份
+    report_* 走 _harness 的 summary()，是「（测试）汇总：N 通过 / M 失败」），抠出来的
+    N / M 与同一个 `expected` 对撞。⚠️ 套件**没跑起来**（未找到 Chrome、临时后端起不来）
+    时输出里没有结果行 —— 那按**失败**报，绝不当作通过（e2e 文档里明写「以未找到
+    Chrome 退出（0 项断言），从外观上看和测试通过很难区分」，这里就是那道闸）。
     """
     print("\n" + "=" * 62)
     print("  --suites：实跑套件（每个都会起临时实例，请勿与其它测试并行）")
     print("=" * 62)
-    targets = (
-        ("后端冒烟断言数", 1305, ROOT / "backend/tests/smoke_test.py", ROOT / "backend"),
-        ("前端 e2e 断言数", 496, ROOT / "frontend/tests/e2e_test.py", ROOT),
-    )
-    for title, expected, script, cwd in targets:
+    #: (标题, 期望值, 脚本, cwd, 结果行正则)。⚠️ 每份脚本的**输出形状不同**：smoke / e2e
+    #: 打印「通过 N 项 / 失败 M 项」，三份 report_* 走 _harness 的 summary() 打印
+    #: 「（测试）汇总：N 通过 / M 失败」—— 所以正则是**每个 target 自带**的，不能共用一条。
+    if targets is None:
+        targets = (
+            ("后端冒烟断言数", 1305, ROOT / "backend/tests/smoke_test.py", ROOT / "backend",
+             r"通过 (\d+) 项 / 失败 (\d+) 项"),
+            ("前端 e2e 断言数", 496, ROOT / "frontend/tests/e2e_test.py", ROOT,
+             r"通过 (\d+) 项 / 失败 (\d+) 项"),
+            ("report_blank_widget 断言数", 21,
+             ROOT / "backend/tests/report_blank_widget_test.py", ROOT / "backend",
+             r"汇总：(\d+) 通过 / (\d+) 失败"),
+            ("report_dual_layout 断言数", 34,
+             ROOT / "backend/tests/report_dual_layout_test.py", ROOT / "backend",
+             r"汇总：(\d+) 通过 / (\d+) 失败"),
+            ("report_heatmap_dup 断言数", 12,
+             ROOT / "backend/tests/report_heatmap_dup_test.py", ROOT / "backend",
+             r"汇总：(\d+) 通过 / (\d+) 失败"),
+            # 纯静态护栏（秒级、不起实例），顺手也纳入实跑核对。
+            ("tx_types 断言数", 21, ROOT / "backend/tests/tx_types_test.py", ROOT / "backend",
+             r"通过 (\d+) 项 / 失败 (\d+) 项"),
+            # 纯静态护栏（秒级、不起实例），顺手也纳入实跑核对。
+            ("tx_types 断言数", 21, ROOT / "backend/tests/tx_types_test.py", ROOT / "backend",
+             r"通过 (\d+) 项 / 失败 (\d+) 项"),
+            # 同上：module_settings 断言数（静态、秒级，真值与上面 CHECKS 的 14 对撞）。
+            ("module_settings 断言数", 14,
+             ROOT / "backend/tests/module_settings_test.py", ROOT / "backend",
+             r"通过 (\d+) 项 / 失败 (\d+) 项"),
+        )
+    for title, expected, script, cwd, result_re in targets:
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         if not env.get("CHROME_PATH"):
             for cand in ("chromium", "chromium-browser", "google-chrome"):
@@ -2668,7 +2811,7 @@ def check_suites() -> None:
             check(f"{title}（--suites 实跑）", False, f"{script.name} 超时（1800s）未跑完")
             continue
         out = (proc.stdout or "") + (proc.stderr or "")
-        m = re.search(r"通过 (\d+) 项 / 失败 (\d+) 项", out)
+        m = re.search(result_re, out)
         if not m:
             check(f"{title}（--suites 实跑）", False,
                   f"{script.name} 没有输出结果行（没跑起来？退出码 {proc.returncode}）")
@@ -2682,8 +2825,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="文档计数断言")
     ap.add_argument("--no-api", action="store_true", help="跳过 OpenAPI（需要 fastapi 依赖）")
     ap.add_argument("--suites", action="store_true",
-                    help="重度：真跑 smoke_test.py 与 frontend e2e，把「断言数」的代码侧事实补上"
-                         "（各起一个临时后端 / 无头 Chrome，合计约数分钟；不得与其它自起实例并行）")
+                    help="重度：真跑 smoke_test.py、frontend e2e、三份 report_* 与静态护栏"
+                         "（tx_types / module_settings），把「断言数」的代码侧事实补上"
+                         "（e2e 与 report_* 各起临时实例 / 无头 Chrome，合计约数分钟；"
+                         "不得与其它自起实例并行）")
     args = ap.parse_args()
 
     for title, expected, truth_fn, doc_fn in CHECKS:
