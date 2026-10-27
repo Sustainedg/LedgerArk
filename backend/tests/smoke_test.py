@@ -29,10 +29,8 @@ import os
 import pathlib
 import re
 import shutil
-import socket
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -70,37 +68,12 @@ _TEMP_DB = False
 _KEEP = False
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _make_config(tmp: pathlib.Path, port: int) -> pathlib.Path:
-    """复制一份 config.yaml，只改 sqlite 路径与端口。
-
-    用 ``LEDGER_CONFIG_PATH`` 而不是 ``LEDGER_DB_URL``：后者会「接管驱动选择」，
-    让 §16 的「切换数据库」被设置页禁用 —— 而那一节正是要测切换。
-    """
-    out: list[str] = []
-    for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
-        if line.startswith("    path: ../data/ledger.db"):
-            out.append(f"    path: {(tmp / 'smoke.db').as_posix()}")
-        elif line == "  port: 8000":
-            out.append(f"  port: {port}")
-        else:
-            out.append(line)
-    cfg = tmp / "config.yaml"
-    cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-    # 抄写静默失效的话，临时实例会连回真实库 —— 这条自检是整段代码的兜底。
-    # 用「新路径在不在」判定，不要去找 "data/ledger.db"：那串在上方的注释里就有，
-    # 拿它当哨兵会永远命中。
-    text = cfg.read_text(encoding="utf-8")
-    if (tmp / "smoke.db").as_posix() not in text:
-        raise SystemExit("临时配置没写进 sqlite 路径（config.yaml 的 database.sqlite.path 变了？）")
-    if f"  port: {port}" not in text:
-        raise SystemExit("临时配置没写进端口（config.yaml 的 server.port 变了？）")
-    return cfg
+#: 2026-10-27 迁 _harness：``_free_port`` / ``_make_config`` / 起进程+等健康
+#: 三件本地实现删除，改调 ``_harness.start_temp_backend``（sys.executable、
+#: 剥 PYTHONPATH、ProxyHandler 直连、90 秒健康轮询与日志尾巴，判据同源）。
+#: 本文件的 ``check`` **刻意不迁**：它 FAIL 存的是 label|detail 合并串、返回值
+#: 被 750 处调用点当条件用，与 _harness.check（分离存储 + 打印）语义不同。
+from _harness import start_temp_backend
 
 
 def _throwaway_target(dbinfo: dict) -> tuple[bool, str]:
@@ -166,37 +139,18 @@ def _cleanup() -> None:
 
 
 def _start_temp_backend() -> None:
-    """起一个临时实例，把 BASE 指过去。"""
+    """起一个临时实例，把 BASE 指过去（2026-10-27 起走 _harness 实例层）。
+
+    本函数保留：它是 smoke 的「附加模式 vs 自起模式」分叉点，argparse 在
+    _bootstrap 里。实现换成 _harness.start_temp_backend —— 建目录 / 选端口 /
+    复制 config 改写 sqlite.path 与端口（带回读校验）/ 起进程（sys.executable、
+    剥 PYTHONPATH）/ 90 秒健康轮询，与原实现判据同源。
+    """
     global BASE, _TMP, _PROC
-    _TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-smoke-"))
-    port = _free_port()
-    BASE = f"http://127.0.0.1:{port}"
-    cfg = _make_config(_TMP, port)
-    env = os.environ.copy()
-    env["LEDGER_CONFIG_PATH"] = str(cfg)
-    # 环境变量优先级高于配置文件：留着会覆盖掉我们刚写进去的临时路径 / 驱动
-    for key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
-        env.pop(key, None)
-    log = (_TMP / "backend.log").open("w", encoding="utf-8")  # noqa: SIM115
-    _PROC = subprocess.Popen(
-        [sys.executable, "run.py"], cwd=str(BACKEND_DIR), env=env,
-        stdout=log, stderr=subprocess.STDOUT,
-    )
-    deadline = time.time() + 90
-    while time.time() < deadline:
-        if _PROC.poll() is not None:
-            raise SystemExit(
-                f"临时后端已退出（code={_PROC.returncode}）：\n"
-                + (_TMP / "backend.log").read_text(encoding="utf-8")[-3000:]
-            )
-        try:
-            with _OPENER.open(BASE + "/api/health", timeout=3) as resp:
-                if resp.status == 200:
-                    return
-        except Exception:  # noqa: BLE001
-            time.sleep(0.5)
-    raise SystemExit("临时后端 90 秒内没起来：\n"
-                     + (_TMP / "backend.log").read_text(encoding="utf-8")[-3000:])
+    backend = start_temp_backend(db_name="smoke.db")
+    _TMP = pathlib.Path(backend.log_path.parent)
+    BASE = backend.base
+    _PROC = backend.proc
 
 
 def _bootstrap() -> None:
@@ -3642,7 +3596,7 @@ def main() -> None:
     _desk1 = _p1.get("layout") or []
     _desk0_ids = {n.get("id") for n in _desk0}
     _desk1_ids = {n.get("id") for n in _desk1}
-    _probe_ids = {w.get("id") for w in (p1.get("widgets") or [])} - _desk0_ids
+    _probe_ids = {w.get("id") for w in (_p1.get("widgets") or [])} - _desk0_ids
     # 已有组件的坐标逐字节不变
     _desk0_map = {n.get("id"): n for n in _desk0}
     _unchanged = all(_desk0_map.get(n.get("id")) == n for n in _desk1 if n.get("id") in _desk0_ids)
@@ -4656,3 +4610,29 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ==================================================================
+# pytest 薄包装（2026-10-27）：instance 族原本没有 def test_，pytest 收集不到
+# ⇒ -m instance 选不出它们、「彼此不得并行」只能写在散文里。加一层
+# test_main 后：pytest -m instance 可选（默认经 addopts deselect，见
+# pytest.ini），运行时真正执行整份脚本（断言数 / 输出形状 / 退出码与直接跑
+# 完全一致 —— SystemExit(0/1) 由 pytest 转成 passed/failed）。
+# ==================================================================
+def test_main() -> None:
+    """整份脚本作为一条用例（instance：自起临时实例，勿并行）。
+
+    SystemExit(0)（全部通过）转成正常返回；非零才重抛 —— 否则 pytest 会把
+    「脚本成功跑完」也判成 FAILED（实测：SystemExit: 0 = 1 failed）。
+    ⚠️ main() 里的 argparse 会吃 pytest 的 argv（--collect-only 之类直接
+    SystemExit(2)，正是本文件 docstring 预言过的坑）—— 进来先把 sys.argv
+    收窄成只剩程序名。
+    """
+    argv_backup = sys.argv
+    sys.argv = [sys.argv[0]]
+    try:
+        code = main()
+        if code not in (0, None):
+            raise SystemExit(code)
+    finally:
+        sys.argv = argv_backup

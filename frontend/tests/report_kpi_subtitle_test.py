@@ -5,8 +5,10 @@ from __future__ import annotations
 import json, os, pathlib, socket, subprocess, sys, tempfile, time
 import urllib.request, urllib.error
 
-BACKEND_DIR = pathlib.Path("/code/项目/LedgerArk/backend")
-CONFIG_SRC = BACKEND_DIR.parent / "config" / "config.yaml"
+import _harness
+from _harness import free_port, start_temp_backend
+# BACKEND_DIR 由 _harness shim 相对推导（修掉写死的 /code/... 机器路径）
+BACKEND_DIR = _harness.BACKEND_DIR
 CHROME = "/usr/bin/chromium"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 PASS, FAIL = [], []
@@ -15,33 +17,16 @@ def check(label, ok, detail=""):
     if ok: PASS.append(label); print(f"  ✅ {label}")
     else: FAIL.append((label, detail)); print(f"  ❌ {label}"); print(f"     {detail}" if detail else "")
 
-def _free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
-
-TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-subtitle-"))
-bport = _free_port()
-BASE = f"http://127.0.0.1:{bport}"
-out = []
-for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
-    if line.startswith("    path: ../data/ledger.db"):
-        out.append(f"    path: {(TMP / 'test.db').as_posix()}")
-    elif line == "  port: 8000":
-        out.append(f"  port: {bport}")
-    else: out.append(line)
-cfg = TMP / "config.yaml"; cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-env = os.environ.copy(); env["LEDGER_CONFIG_PATH"] = str(cfg)
-for key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"): env.pop(key, None)
-blog = (TMP / "backend.log").open("w", encoding="utf-8")
-bproc = subprocess.Popen(["python3", "run.py"], cwd=str(BACKEND_DIR), env=env,
-                         stdout=blog, stderr=subprocess.STDOUT)
-deadline = time.time() + 90
-while time.time() < deadline:
-    try:
-        with _OPENER.open(BASE + "/api/health", timeout=3) as r:
-            if r.status == 200: break
-    except: time.sleep(0.5)
-else: print("后端没起来"); sys.exit(1)
+# ---- start backend（2026-10-27 迁 _harness.start_temp_backend）----
+# 原先这段是各写一份的 _free_port + 复制 config + Popen(python3) + 健康轮询，
+# 还写死 /code/... 绝对路径 —— 换机器即废。现在走共享层（sys.executable、
+# 剥 PYTHONPATH、ProxyHandler 直连、90s 健康等待、日志尾巴判据同源）。
+# TMP / bproc / BASE / blog 等名字保持绑定：后文 Chrome 启动与收尾清理要用。
+_backend = start_temp_backend(db_name='test.db')
+TMP = pathlib.Path(_backend.log_path.parent)
+bport = _backend.port
+BASE = _backend.base
+bproc = _backend.proc
 print(f"后端：{BASE}")
 
 import uuid
@@ -75,7 +60,7 @@ call("PUT", "/api/reports/panels/default/layout", {
 }, TOKEN)
 print("seeded KPI card")
 
-cport = _free_port()
+cport = free_port()
 cargs = [CHROME, "--headless=new", f"--remote-debugging-port={cport}",
          f"--user-data-dir={TMP / 'chrome'}", "--no-first-run", "--disable-gpu",
          "--no-sandbox", "--window-size=1400,900", "about:blank"]

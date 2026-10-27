@@ -18,8 +18,15 @@
 | `migration_0029_test.py` | **默认可直接跑**（`python tests/migration_0029_test.py`，自带 `__main__`；**造一个只升到 0028 的老库**，不起服务） | 0029 迁移的**老库升级路径**：老 transfer 流水升级后 `transfer_type` 落在 `internal`（NOT NULL DEFAULT，非 NULL 非空串）；downgrade 真删列（batch 模式建新表拷数据那条路）；再 upgrade 幂等 |
 | `check_doc_counts.py` | **不需要起服务**，`python tests/check_doc_counts.py` | 断言文档里写死的计数与代码一致 |
 | `auth_guard_test.py` | **pytest 风格**，`cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` | 遍历 `app.routes`，钉死「每条路由要么有 `get_current_user` 鉴权、要么在白名单里」。**必须 `cd backend` 且带 `PYTHONPATH=.`** —— 直接 `python tests/auth_guard_test.py` 会 `ModuleNotFoundError: No module named 'app'` |
-| `tx_types_test.py` | **默认可直接跑**（纯静态 + AST，**不起服务、不碰数据库**；也可被 pytest 收集） | **交易类型单一真相源的护栏**（2026-10-20，随 `domain/tx_types.py` 落地）：①`schemas.TxType` 契约 ↔ `USER_TX_TYPES` ↔ 个人 / 企业两侧 `TRANSACTION_TYPES` 逐字互校；②`TX_SEMANTICS` 逐型事实齐备、谓词与语义集合自洽、`domain.balances` / `cost_basis` / `double_entry` 的常量是**同一对象**（不是各自又抄一份字面量）；③**AST 扫描全后端，禁止 `tx.type == "expense"` 这类字面量比较**（注释与文档字符串不算）；④前端 `forms/tx-form.js` 与 `views/tx.js` 必须覆盖全部用户可建类型；⑤**不许「加载了 tx_types 的符号却从没绑定」** —— 这条是被真实事故逼出来的：漏 `import EXPENSE` 时 **import 不报错**（名字只在函数体内用），要到 `POST /api/transactions` 才 500。共 **19 项** |
+| `tx_types_test.py` | **默认可直接跑**（纯静态 + AST，**不起服务、不碰数据库**；也可被 pytest 收集） | **交易类型单一真相源的护栏**（2026-10-20，随 `domain/tx_types.py` 落地）：①`schemas.TxType` 契约 ↔ `USER_TX_TYPES` ↔ 个人 / 企业两侧 `TRANSACTION_TYPES` 逐字互校；②`TX_SEMANTICS` 逐型事实齐备、谓词与语义集合自洽、`domain.balances` / `cost_basis` / `double_entry` 的常量是**同一对象**（不是各自又抄一份字面量）；③**AST 扫描全后端，禁止 `tx.type == "expense"` 这类字面量比较**（注释与文档字符串不算）；④前端 `forms/tx-form.js` 与 `views/tx.js` 必须覆盖全部用户可建类型；⑤**不许「加载了 tx_types 的符号却从没绑定」** —— 这条是被真实事故逼出来的：漏 `import EXPENSE` 时 **import 不报错**（名字只在函数体内用），要到 `POST /api/transactions` 才 500。共 **21 项** |
 | `module_settings_test.py` | **默认可直接跑**（读 ORM 元数据 + 扫全仓文本，**不起服务、不碰数据库**） | **模块设置 / `settings` 的边界护栏**（2026-10-20 建，2026-10-21 随搬迁升级）：20 个模块键已搬到**账本级** `ledger_settings.module_settings`（0031 迁移），断言 `settings` 上**不许**再有模块键（多账本共享配置的 bug 不许复活）、其列**恰好等于**核心 18 列、核心与模块键不相交、登记表与 0031 迁移的 `MOVED_COLUMNS` 逐字一致、键数逐模块冻结（investment 3 / wardrobe 3 / reports 2 / todo 12）。<br>🚨 **第 5 节是本仓库第一个「文档侧语义护栏」**：全库 `.md`/`.py` 里凡把模块键说成住在用户级 `settings` ⇒ 报错（原有护栏只管计数与清单完整性，**管不到「这一列住在哪张表」这类叙述性事实** —— 2026-10-21 那次手工反查在护栏全绿的前提下抓出 14 处过时文档）。豁免仅两种且**必须本行可见**：迁移目录（历史快照）、或本行含历史/强信号词（账本级 / 迁移搬走…）。**豁免刻意不放宽到相邻行**（±1 行实测会让注入的违规漏掉 ⇒ 护栏没牙齿）。共 **14 项** |
+| `ai_acp_runner_test.py` | **pytest 风格 + 自带 `main()`**（内存里回放 ACP 帧，**不起服务、不碰数据库、不碰网络**；`cd backend && python3 tests/ai_acp_runner_test.py` 亦可） | **ACP over WebSocket 协议翻译层回归**（对应 `app/modules/ai_assistant/services/acp.py`）：把唯一碰网络的 `acp._connect` 换成假的 async context manager，用**真实形状**的 ACP 帧（`_REAL_*` 常量是 2026-10-21 对着 `ws://127.0.0.1:3079/acp` 原样抄回的线上帧）驱动、按方法名反应式回放。守的全是**静默**错法：`sessionUpdate` 名映射错 ⇒ 那一类内容整段消失；`toolCallId` 与 `tool_call_update` 对不上 ⇒ 工具结果显示成「工具」；`session/request_permission` 没应答 ⇒ 静默挂死；`session/resume` 失败没兜回 `session/new` ⇒ Agent 空白。⚠️ conftest 按依赖自动打标 → **static**（只 import 被检的 `app.modules.ai_assistant` 子模块，不 boot `app.main`） |
+| `ai_framework_test.py` | **pytest 风格 + 自带 `main()`**（纯静态护栏 + 临时库归零，**不起服务**） | **AI 框架可扩展性护栏**（对应 `.../ai_assistant/services/frameworks.py`）：加一个 Agent 框架时，同一个设置键要在 `SettingsPatch` / 归一表 / 序列化下发 / `MODULE_SETTINGS_OWNERS` 各处登记一遍，**漏一处的表现全是静默**（422 / 落进用户级设置 / 空串没归一 / 输入框回填空白）。本测试把「注册表声明了哪些字段，其余几处就必须都有」互相钉住，并指名说漏了哪个键。⚠️ 它的导入链会带出 `app.core.config` → `app.db.engine`，所以**必须在 import `app.*` 之前**走 `_tmpdb.ensure_temp_db_env()` —— 本文件按字母序排在前面，漏了会把夹具写进真实库（实测一次塞进了一批账号而断言全绿）。conftest 自动打标 → **static**（不 boot `app.main`） |
+| `api_token_test.py` | **默认可直接跑**（`TestClient` + 临时库，**不起真实端口、不起服务**；也可被 pytest 收集） | 个人 API Token 回归：生成 → 返回 `lat_` 前缀明文 → 明文可调 `GET /api/auth/me`；`GET /api/auth/api-token` 返回 prefix / hasToken 并**再给出明文**（`readable=true`，与生成时逐字一致）；重置 ⇒ 旧 token 立即 401、新 token 可用且明文可读；撤销 ⇒ 旧 token 401；`X-Ledger-Id` 指定另一本有权限账本 ⇒ 读那本数据，指向无权限账本 ⇒ 403。2026-10-27 已迁 `_harness`（`bootstrap_temp_db` + `check`/`summary`，输出形状 `plain` 保持原样）。conftest 自动打标 → **inproc**（`from fastapi.testclient` + `from app.main import app`） |
+| `mcp_test.py` | **默认可直接跑**（`TestClient` + 临时库，**不起真实端口**；`cd backend && python3 tests/mcp_test.py`；也可被 pytest 收集） | `/api/mcp`（Streamable HTTP）服务端回归（对应 `app/mcp.py`）：①**装配约束** —— 不新增 OpenAPI 路径 / 不是 `APIRoute`；②**鉴权与 web 登录完全同源** —— 无令牌 / 坏令牌 401、JWT 与个人 `lat_` 可用、**撤销后立刻** 401、缺权限账本 403；③**协议** —— 旧线 `initialize` 回的 `protocolVersion` 必须落在 DSH 客户端支持列表里、不 initialize 也能 `tools/list`、现代线（2026-07-28）`server/discover` 与带信封的 `tools/list` 回 JSON；④**工具集** —— **23 个工具**逐个真调通（读工具断言关键字段）、写工具只有 `create_transaction` 且真写入后能在流水列表查到；⑤**账本隔离** —— 头部 `X-Ledger-Id` 与工具参数 `ledgerId` 都必须有权限；⑥**反代不缓冲** —— `/api/mcp` 每条响应（旧线 SSE / 现代线 JSON / 长连 GET / 失败 401）都带 `X-Accel-Buffering: no`，而普通接口与静态资源**不带**（对照断言，防「顺手做成全局中间件」）。2026-10-27 已迁 `_harness`（`bootstrap_temp_db(minimal=True)` 最小配置口径 —— 测协议面与工具集，不复制真实 config 以免模块开关把 `module_states` 带偏）。conftest 自动打标 → **inproc** |
+| `report_blank_widget_test.py` | **自起临时实例的独立脚本**（走 `_harness`：`start_temp_backend` + `Checker`/`summary`；2026-10-27 加 `test_main` 薄包装 —— `pytest -m instance` 可选、默认 deselect，需串行） | 报表中心专项：桌面端添加柱状图后，移动端预览**不应出现空白组件**。共 **21 项** |
+| `report_dual_layout_test.py` | **自起临时实例的独立脚本**（走 `_harness`；2026-10-27 加 `test_main` 薄包装（同上）；输出保留「测试汇总：」前缀） | 报表中心双布局回归：模拟前端 `addWidget` / `removeWidget` / `clearGrid` 的 API 调用序列，验证桌面端与移动端组件的增删同步 —— **排版坐标（x/y/w/h）两端独立、互不影响，但增 / 删是全局语义：两端都要动**。共 **34 项** |
+| `report_heatmap_dup_test.py` | **自起临时实例的独立脚本**（走 `_harness`；2026-10-27 加 `test_main` 薄包装（同上）） | 报表中心专项三场景：①加 `calendar_heatmap` 后各端到端操作不 500；②桌面加柱状图 → 手机保存 → 桌面再保存 ⇒ 三处 id 无重复；③库里已有重复 id 脏数据时，一次保存把去重修复。共 **12 项** |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
@@ -47,9 +54,72 @@
 
 ---
 
+## 测试分层 · `_harness.py`
+
+本目录的测试按**依赖**分成四层，职责单一、逐层可单独复用。四个层的实现只有一份 ——
+`tests/_harness.py`（`tests/_tmpdb.py` 是环境层的轻量变体）。此前脚本各自复制
+`_make_config` / `_cleanup` / `_free_port` / `check()`，改一条临时库判据要人肉同步多个文件；
+现在全部收口到这里。
+
+| 层 | 实现 | 职责 |
+| --- | --- | --- |
+| **环境层** | `bootstrap_temp_db()`（轻量变体 `_tmpdb.ensure_temp_db_env()`） | 把本进程的库指到临时处。必须在 `import app.*` **之前**调用；已有 `LEDGER_CONFIG_PATH` 就原样沿用（与既有 `setdefault` 纪律一致）。 |
+| **实例层** | `start_temp_backend()` / `wait_health()`（`TempBackend`） | 真起 `run.py` 的临时实例（真实端口 + 真实配置落盘），轮询 `/api/health`。只有「必须走真实 HTTP / 真实落盘配置」的脚本才用。 |
+| **断言层** | `Checker` / `check()` / `section()` / `summary()` | 通过 / 失败计数、分节打印、退出码。用例只说「断言什么」，怎么记 / 怎么报 / 退几由这里决定。 |
+| **用例层** | 各 `*_test.py` 自己 | 业务场景与断言内容。 |
+
+`_harness.py` 里的函数各司其职：
+
+| 函数 / 类 | 层 | 职责 |
+| --- | --- | --- |
+| `BACKEND_DIR` / `REPO_ROOT` / `CONFIG_SRC` | — | 后端目录、仓库根、真实 `config.yaml` 的位置（脚本不再写死绝对路径）。 |
+| `make_temp_config()` | 环境 | 复制真实 `config.yaml`，只改 `sqlite.path`（与可选 `port`），并**回读校验** —— 缩进一改就静默失配，宁可启动前炸。 |
+| `TempDb` / `bootstrap_temp_db()` | 环境 | 建临时目录与配置、设 `LEDGER_CONFIG_PATH`、让开 `LEDGER_DB_URL` / `LEDGER_DB_DRIVER` 两个接管变量；返回 `TempDb`（`owns=False` 表示沿用别人配好的）。 |
+| `instance_env()` | 环境 | 给被测进程的环境：临时配置 + 让开接管变量 + 剥掉 `PYTHONPATH`（见上文那条实测坑）。 |
+| `free_port()` | 环境 | 取一个空闲本地端口。 |
+| `ensure_backend_on_path()` | 环境 | 幂等地把 `backend/` 放进 `sys.path`（替换各脚本的 `sys.path.insert`）。 |
+| `TempBackend` | 实例 | 一个真起着的后端进程：`url()` / `tail()` / `terminate()`（幂等）。 |
+| `wait_health()` | 实例 | 轮询 `/api/health` 到 200；进程提前退出 / 超时都抛 `HarnessError`（带日志尾巴）。 |
+| `start_temp_backend()` | 实例 | 起临时实例并等健康；用 `sys.executable`（不是写死 `python3`）。 |
+| `Checker.check / section / summary` | 断言 | `summary` 的四种输出口径：`slash`「通过 N 项 / 失败 M 项」、`cn`「通过 N 项，失败 M 项」、`sum`「汇总：N 通过 / M 失败」、`plain`「通过 N / 失败 M」（api_token 等老脚本的原始形状，2026-10-27 补）。 |
+| 模块级 `check / section / summary` 与 `PASS` / `FAIL` | 断言 | 兼容仓库既有的「模块级 PASS/FAIL 列表」写法，底层是同一个 `Checker`。 |
+
+`_harness.py` 的三条硬约束（改它之前先读模块说明）：①**只用标准库** —— 脚本必须能在没装
+pytest 的环境直接 `python tests/xxx.py` 跑；②**import 时零副作用** —— `settings` / `engine` 是
+import 时载入的模块级单例，环境改动只能发生在显式调用里；③**不改变既有脚本的行为** ——
+迁移过来的脚本保持「同断言数、同退出码、同输出形状」。
+
+### 跑法：`pytest.ini` 是唯一入口
+
+```bash
+cd backend && pytest        # 唯一入口；pythonpath=. 由 pytest.ini 提供
+```
+
+`backend/pytest.ini` 把入口、搜索路径、分层标记写在一处：`testpaths = tests`、
+`pythonpath = .`、`addopts = -ra -m "not instance"`（2026-10-27 起默认 deselect instance
+族 —— 每条用例 = 整份脚本真起临时实例，几十秒到几分钟，且**彼此不得并行**；命令行
+`-m instance` 覆盖之即可选出五份串行跑：smoke / enterprise / report_* ×3 —— 五份各有
+一个 `test_main` 薄包装，`SystemExit(0)` 转通过、smoke 的 wrapper 先把 `sys.argv`
+收窄成程序名），以及 `static` / `inproc` / `instance` 三个 marker。
+`pytest tests` 因此恒为 **215 条**（static + inproc），instance 五份默认被 deselect。
+`backend/tests/conftest.py` 在收集期做两件事：①`ensure_temp_db_env()` 兜底把库指到临时处；
+②`pytest_collection_modifyitems` 按**源码依赖**给每个用例自动打标，规则只有一份实现 ——
+`_harness.classify_for_pytest`（每个文件只读一次）：
+
+| 标记 | 判据 | 含义 |
+| --- | --- | --- |
+| `instance` | 源码里有 `subprocess.Popen(` 或 `start_temp_backend(` | 真起进程（自起临时实例）—— **彼此不得并行** |
+| `inproc` | 源码里 `from` / `import app.main` 或 `from` / `import fastapi.testclient` | boot 了 `app.main` / 用 `TestClient`（临时库，不起真实端口） |
+| `static` | 其余（只 import 被检子模块、不 boot `app.main`） | 纯源码 / AST 护栏 / 进程内不 boot 应用的单测，不起进程、不碰数据库 |
+
+因为规则按依赖现算，**不维护名单**（名单一定会漏）。「谁必须串行」因此从散文变成机器可读：
+`cd backend && pytest -m instance` 就是那一组，**这一组不得并行**。
+
+---
+
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 **172/250**、冒烟 **1305**、前端 e2e **477**、
+各层 README 里有一批「写死的数字」（接口 **172/250**、冒烟 **1305**、前端 e2e **496**、
 js 模块 **121**、动作表 **161**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
 `get_singleton()` **26** 处、`parse_date` **22** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
@@ -333,7 +403,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `frontend/tests/e2e_test.py` 是**自起临时实例**的独立脚本（前两者已被闸门挡在 pytest 之外），
 > 它们之间**不得并行** —— 撞在一起就是「90 秒内没起来」的假红。
 > 一次跑完整回归用：`python tests/check_doc_counts.py --suites`
-> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 477）。
+> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 496）。
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。

@@ -36,79 +36,25 @@
 **绝不碰 ``data/ledger.db``** —— 复制 ``config.yaml`` 到临时目录、改写其中的
 ``sqlite.path``，用 ``LEDGER_CONFIG_PATH`` 指过去，跑完删掉临时目录。
 
-为什么用 ``setdefault`` 而不是无条件覆盖 ``LEDGER_CONFIG_PATH``：``settings`` 是
-**import 时载入的快照**，同一进程里第二个这么写的测试模块只会改变量、改不动已经
-建好的引擎 —— 那样两边的测试会各以为自己在用自己的临时库，实际共用同一个。
-``attachment_cache_test`` 已经先设过就沿用它（本来就是临时库），否则自己建一个。
+临时库 / 断言计数一律走 ``_harness``（共享层唯一实现）：``bootstrap_temp_db``
+内部就是原来的 setdefault 纪律 + 复制 config 改写 sqlite.path + 回读校验，
+``check`` / ``summary`` 就是原来的计数与输出。本文件只留用例。
 """
 from __future__ import annotations
 
-import atexit
-import os
-import pathlib
-import shutil
 import sys
-import tempfile
 import uuid
 
-BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
-CONFIG_SRC = BACKEND_DIR.parent / "config" / "config.yaml"
+from _harness import bootstrap_temp_db, check, ensure_backend_on_path, summary
 
-# ==================================================================
-# 临时实例（这一段存在的唯一理由是「别把真实账本卷进来」）
-# ==================================================================
-_TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-multi-"))
-_KEEP = "--keep" in sys.argv
-
-
-def _make_config(tmp: pathlib.Path) -> pathlib.Path:
-    """复制 config.yaml，只改 sqlite.path 指向临时库（判据同 smoke_test）。"""
-    out: list[str] = []
-    for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
-        if line.startswith("    path: ../data/ledger.db"):
-            out.append(f"    path: {(tmp / 'multi.db').as_posix()}")
-        else:
-            out.append(line)
-    cfg = tmp / "config.yaml"
-    cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-    if (tmp / "multi.db").as_posix() not in cfg.read_text(encoding="utf-8"):
-        raise SystemExit(
-            "临时配置没写进 sqlite 路径（config.yaml 的 database.sqlite.path 变了？）"
-        )
-    return cfg
-
-
-if "LEDGER_CONFIG_PATH" not in os.environ:
-    os.environ["LEDGER_CONFIG_PATH"] = str(_make_config(_TMP))
-    for _key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
-        os.environ.pop(_key, None)
-    _OWNS_TMP = True
-else:
-    # 同进程里已经有测试模块配过临时库，沿用它 —— 别改（见模块文档）
-    _OWNS_TMP = False
-sys.path.insert(0, str(BACKEND_DIR))
+# 临时库必须在 import app.* 之前备好：``settings`` 是 import 时载入的快照。
+# （同进程里已有别的测试模块配过就沿用 —— 见 _harness.bootstrap_temp_db。）
+_TMPDB = bootstrap_temp_db(prefix="ledger-multi-", db_name="multi.db")
+ensure_backend_on_path()
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-
-PASS, FAIL = [], []
-
-
-def check(name: str, cond: bool, detail: str = "") -> None:
-    (PASS if cond else FAIL).append(name)
-    print(f"  {'✅' if cond else '❌'} {name}"
-          + (f" —— {detail}" if detail and not cond else ""))
-
-
-def _cleanup() -> None:
-    if _OWNS_TMP and _TMP.exists() and not _KEEP:
-        shutil.rmtree(_TMP, ignore_errors=True)
-    if _OWNS_TMP:
-        print(f"  临时目录：{_TMP}（{'保留（--keep）' if _KEEP else '已删除'}）")
-
-
-atexit.register(_cleanup)
 
 
 # ==================================================================
@@ -405,12 +351,7 @@ def _main() -> int:
     test_multi_ledger_skeleton_and_scope()
     test_ensure_ledger_skeletons_is_idempotent()
     test_module_overrides_are_per_ledger()
-    print(f"\n通过 {len(PASS)} 项，失败 {len(FAIL)} 项")
-    if FAIL:
-        print("失败项：", *FAIL, sep="\n  - ")
-        return 1
-    print("全部通过 ✅")
-    return 0
+    return summary(style="cn")
 
 
 if __name__ == "__main__":

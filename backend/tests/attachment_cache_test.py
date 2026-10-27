@@ -34,49 +34,15 @@ settings 是 import 时载入的快照）。跑完删掉整个临时目录。缓
 """
 from __future__ import annotations
 
-import atexit
 import os
 import pathlib
-import shutil
 import sys
-import tempfile
 import time
 from urllib.parse import quote
 
+from _harness import bootstrap_temp_db, check, ensure_backend_on_path, summary
+
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
-CONFIG_SRC = BACKEND_DIR.parent / "config" / "config.yaml"
-
-def _make_config(tmp: pathlib.Path) -> pathlib.Path:
-    """复制 config.yaml，只改 sqlite.path 指向临时库。
-
-    与 ``smoke_test._make_config`` 同一判据：用「新路径在不在」回读校验 ——
-    抄写静默失效会让临时实例连回真实库，而本脚本虽不写业务数据，
-    「连到真实库」这件事本身就不该发生。
-    """
-    out: list[str] = []
-    for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
-        if line.startswith("    path: ../data/ledger.db"):
-            out.append(f"    path: {(tmp / 'attcache.db').as_posix()}")
-        else:
-            out.append(line)
-    cfg = tmp / "config.yaml"
-    cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-    text = cfg.read_text(encoding="utf-8")
-    if (tmp / "attcache.db").as_posix() not in text:
-        raise SystemExit(
-            "临时配置没写进 sqlite 路径（config.yaml 的 database.sqlite.path 变了？）"
-        )
-    return cfg
-
-def check(name: str, cond: bool, detail: str = "") -> None:
-    (PASS if cond else FAIL).append(name)
-    mark = "✅" if cond else "❌"
-    print(f"  {mark} {name}" + (f" —— {detail}" if detail and not cond else ""))
-
-def _cleanup() -> None:
-    if _TMP.exists() and not _KEEP:
-        shutil.rmtree(_TMP, ignore_errors=True)
-    print(f"  临时目录：{_TMP}（{'保留（--keep）' if _KEEP else '已删除'}）")
 
 def _fake_stream(self, file_key: str):
     _stream_calls["n"] += 1
@@ -102,17 +68,13 @@ def main() -> None:
     global saved_store, select, session, settings, sp, stale, static_url, token, up_key, user_id
     # ==================================================================
     # 临时实例（这一段存在的唯一理由是「别把真实账本卷进来」）
+    # 2026-10-27 迁 _harness：bootstrap_temp_db = 复制 config 改写 sqlite.path
+    # + 回读校验 + atexit 清理，原 main 内四行引导与 _make_config 一并删除。
     # ==================================================================
-    _TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-attcache-"))
-    _KEEP = "--keep" in sys.argv
-
-
-
-
-    os.environ["LEDGER_CONFIG_PATH"] = str(_make_config(_TMP))
-    for _key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
-        os.environ.pop(_key, None)
-    sys.path.insert(0, str(BACKEND_DIR))
+    _TMPDB = bootstrap_temp_db(prefix="ledger-attcache-", db_name="attcache.db")
+    _TMP = _TMPDB.tmp
+    _KEEP = _TMPDB.keep
+    ensure_backend_on_path()
 
     from fastapi.testclient import TestClient  # noqa: E402
     from sqlalchemy import select  # noqa: E402
@@ -124,13 +86,6 @@ def main() -> None:
     from app.services import storage_providers as sp  # noqa: E402
 
     PASS, FAIL = [], []
-
-
-
-
-
-
-    atexit.register(_cleanup)
 
 
     # ==================================================================
@@ -474,12 +429,8 @@ def main() -> None:
         check("0 = 不限量", settings.storage_cache_max_bytes == 0)
         settings.raw["storage"].pop("cache_max_bytes", None)
 
-    print(f"\n通过 {len(PASS)} 项 / 失败 {len(FAIL)} 项")
-    if FAIL:
-        for name in FAIL:
-            print(f"  ❌ {name}")
+    if summary(style="slash"):
         raise SystemExit(1)
-    print("全部通过 ✅")
 
 
 if __name__ == "__main__":

@@ -329,3 +329,23 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ==================================================================
+# pytest 薄包装（2026-10-27）：instance 族原本没有 def test_，pytest 收集不到
+# ⇒ -m instance 选不出它们、「彼此不得并行」只能写在散文里。加一层
+# test_main 后：pytest -m instance 可选（默认经 addopts deselect，见
+# pytest.ini），运行时真正执行整份脚本（断言数 / 输出形状 / 退出码与直接跑
+# 完全一致 —— SystemExit(0/1) 由 pytest 转成 passed/failed）。
+# ==================================================================
+def test_main() -> None:
+    """整份脚本作为一条用例（instance：自起临时实例，勿并行）。
+
+    SystemExit(0)（全部通过）转成正常返回；非零才重抛 —— 否则 pytest 会把
+    「脚本成功跑完」也判成 FAILED（实测：SystemExit: 0 = 1 failed）。
+    """
+    try:
+        raise SystemExit(main())
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            raise

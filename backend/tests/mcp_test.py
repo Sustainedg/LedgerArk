@@ -35,9 +35,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import shutil
 import sys
-import tempfile
 import uuid
 
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -45,33 +43,12 @@ BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
 # ==================================================================
 # 临时实例（与 api_token_test / audit_test 同一套纪律）
 # ==================================================================
-_TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-mcp-"))
-_KEEP = "--keep" in sys.argv
+from _harness import bootstrap_temp_db, check, ensure_backend_on_path, summary
 
-
-def _make_config(tmp: pathlib.Path) -> pathlib.Path:
-    """最小配置：只把 sqlite 指到临时库，其余走 ``Settings.load`` 的默认深合并。"""
-    cfg = tmp / "config.yaml"
-    cfg.write_text(
-        "database:\n"
-        "  driver: sqlite\n"
-        "  echo: false\n"
-        "  sqlite:\n"
-        f"    path: {tmp / 'mcp.db'}\n"
-        "    wal: true\n",
-        encoding="utf-8",
-    )
-    return cfg
-
-
-if "LEDGER_CONFIG_PATH" not in os.environ:
-    os.environ["LEDGER_CONFIG_PATH"] = str(_make_config(_TMP))
-    for _key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
-        os.environ.pop(_key, None)
-    _OWNS_TMP = True
-else:
-    _OWNS_TMP = False
-sys.path.insert(0, str(BACKEND_DIR))
+# 临时库必须在 import app.* 之前备好：settings 是 import 时载入的快照。
+# （同进程里已有别的测试模块配过就沿用 —— 见 _harness.bootstrap_temp_db。）
+_TMPDB = bootstrap_temp_db(prefix="ledger-mcp-", db_name="mcp.db", minimal=True)
+ensure_backend_on_path()
 
 from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -80,8 +57,6 @@ from app.main import app  # noqa: E402
 # `_NoProxyBuffering` 是私有类，这里刻意直取：§7 有一条断言测的就是它「不覆盖
 # 上游已有的同名头」，而那个分支只能靠一个自带该头的替身应用才走得到。
 from app.mcp import MCP_PATH, _NoProxyBuffering, mcp_asgi_app  # noqa: E402
-
-PASS, FAIL = [], []
 
 #: 工具集真值。**加删工具时必须同步这里**（tests/README.md 也登记了同一个数）。
 TOOL_COUNT = 23
@@ -104,16 +79,6 @@ _META_KEYS = (
     "io.modelcontextprotocol/clientInfo",
     "io.modelcontextprotocol/clientCapabilities",
 )
-
-
-def check(name: str, cond: bool, detail: str = "") -> None:
-    (PASS if cond else FAIL).append(name)
-    print(f"  {'✅' if cond else '❌'} {name}" + (f" —— {detail}" if detail and not cond else ""))
-
-
-def _cleanup() -> None:
-    if _OWNS_TMP and _TMP.exists() and not _KEEP:
-        shutil.rmtree(_TMP, ignore_errors=True)
 
 
 # ------------------------------------------------------------------
@@ -765,16 +730,8 @@ def _main() -> int:
     test_ledger_scoping()
     print("-- §7 反代不缓冲（X-Accel-Buffering）--")
     test_no_proxy_buffering()
-    print(f"\n通过 {len(PASS)} 项，失败 {len(FAIL)} 项")
-    if FAIL:
-        print("失败项：", *FAIL, sep="\n  - ")
-        return 1
-    print("全部通过 ✅")
-    return 0
+    return summary(style="cn")
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(_main())
-    finally:
-        _cleanup()
+    sys.exit(_main())

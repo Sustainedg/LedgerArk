@@ -16,70 +16,27 @@
     cd backend && python tests/api_token_test.py --keep
 
 与 ``multi_ledger_test.py`` 同一套临时库纪律：绝不碰 ``data/ledger.db``。
+
+临时库 / 断言计数一律走 ``_harness``（共享层唯一实现，2026-10-27 迁入）：
+``bootstrap_temp_db`` 内部就是原来的复制 config 改写 sqlite.path + setdefault
+纪律 + 回读校验 + atexit 清理，``check`` / ``summary`` 就是原来的计数与输出。
+本文件只留用例。
 """
 from __future__ import annotations
 
-import atexit
-import os
-import pathlib
-import shutil
 import sys
-import tempfile
 import uuid
 
-BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
-CONFIG_SRC = BACKEND_DIR.parent / "config" / "config.yaml"
+from _harness import bootstrap_temp_db, check, ensure_backend_on_path, summary
 
-# ==================================================================
-# 临时实例（这一段存在的唯一理由是「别把真实账本卷进来」）
-# ==================================================================
-_TMP = pathlib.Path(tempfile.mkdtemp(prefix="ledger-api-token-"))
-_KEEP = "--keep" in sys.argv
-
-
-def _make_config(tmp: pathlib.Path) -> pathlib.Path:
-    """复制 config.yaml，只改 sqlite.path 指向临时库。"""
-    out: list[str] = []
-    for line in CONFIG_SRC.read_text(encoding="utf-8").splitlines():
-        if line.startswith("    path: ../data/ledger.db"):
-            out.append(f"    path: {(tmp / 'api_token.db').as_posix()}")
-        else:
-            out.append(line)
-    cfg = tmp / "config.yaml"
-    cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-    return cfg
-
-
-if "LEDGER_CONFIG_PATH" not in os.environ:
-    os.environ["LEDGER_CONFIG_PATH"] = str(_make_config(_TMP))
-    for _key in ("LEDGER_DB_URL", "LEDGER_DB_DRIVER"):
-        os.environ.pop(_key, None)
-    _OWNS_TMP = True
-else:
-    _OWNS_TMP = False
-sys.path.insert(0, str(BACKEND_DIR))
+# 临时库必须在 import app.* 之前备好：settings 是 import 时载入的快照。
+# （同进程里已有别的测试模块配过就沿用 —— 见 _harness.bootstrap_temp_db。）
+_TMPDB = bootstrap_temp_db(prefix="ledger-api-token-", db_name="api_token.db")
+ensure_backend_on_path()
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-
-PASS, FAIL = [], []
-
-
-def check(name: str, cond: bool, detail: str = "") -> None:
-    (PASS if cond else FAIL).append(name)
-    print(f"  {'✅' if cond else '❌'} {name}"
-          + (f" —— {detail}" if detail and not cond else ""))
-
-
-def _cleanup() -> None:
-    if _OWNS_TMP and _TMP.exists() and not _KEEP:
-        shutil.rmtree(_TMP, ignore_errors=True)
-    if _OWNS_TMP:
-        print(f"  临时目录：{_TMP}（{'保留（--keep）' if _KEEP else '已删除'}）")
-
-
-atexit.register(_cleanup)
 
 
 def test_api_token_lifecycle() -> None:
@@ -215,8 +172,5 @@ if __name__ == "__main__":
     print()
     test_api_token_x_ledger_id()
     print()
-    print(f"{'=' * 50}")
-    print(f"通过 {len(PASS)} / 失败 {len(FAIL)}")
-    if FAIL:
-        print(f"失败项：{FAIL}")
-        sys.exit(1)
+    print("=" * 50)
+    sys.exit(summary(style="plain"))
