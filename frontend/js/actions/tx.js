@@ -8,7 +8,7 @@ import { API } from '../core/api.js';
 import { $ } from '../core/dom.js';
 import { handleError, toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
-import { TRASH, TRASH_SEL, TX_SEL } from '../core/store.js';
+import { DB, TRASH, TRASH_SEL, TX_SEL } from '../core/store.js';
 import { syncSelUi } from '../ui/selection.js';
 import { openTxForm } from '../forms/tx-form.js';
 import { openVoucherForm } from '../forms/voucher-form.js';
