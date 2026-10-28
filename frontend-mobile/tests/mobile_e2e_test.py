@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""移动端 e2e 冒烟测试（Vue 3 + Vant 版本）。
+
+先 ``npm run build`` 再跑本测试。
+用文本内容检测代替 CSS 类名检测（更鲁棒，不依赖 Vant 内部类名）。
+"""
+from __future__ import annotations
+
+import argparse, asyncio, json, os, pathlib, shutil, subprocess, sys, time, urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+BACKEND = ROOT / "backend"
+
+_HARNESS_PATH = BACKEND / "tests" / "_harness.py"
+import importlib.util
+_spec = importlib.util.spec_from_file_location("backend_test_harness", _HARNESS_PATH)
+_h = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_h)
+start_temp_backend = _h.start_temp_backend
+free_port = _h.free_port
+
+def _find_chrome():
+    env = os.environ.get("CHROME_PATH", "").strip()
+    if env: return env
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
+        found = shutil.which(name)
+        if found: return found
+    raise RuntimeError("未找到 Chrome")
+
+CHROME = _find_chrome()
+PASS = 0
+FAIL = []
+
+def check(label, ok, detail=""):
+    global PASS
+    if ok: PASS += 1
+    else: FAIL.append(f"{label} | {detail}")
+
+HOOK = """
+window.__feErrs = [];
+window.addEventListener('error', e => window.__feErrs.push('error: ' + (e.message || e)));
+window.addEventListener('unhandledrejection', e => window.__feErrs.push('rejection: ' + e.reason));
+(function(){const o=console.error;console.error=function(...a){window.__feErrs.push('console.error: '+a.map(String).join(' '));o.apply(console,a);};})();
+"""
+
+class Cdp:
+    def __init__(self, ws): self.ws = ws; self._id = 0
+    async def cmd(self, method, params=None):
+        self._id += 1; mid = self._id
+        await self.ws.send(json.dumps({"id": mid, "method": method, "params": params or {}}))
+        while True:
+            msg = json.loads(await self.ws.recv())
+            if msg.get("id") == mid: return msg
+    async def eval(self, expr):
+        res = await self.cmd("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True})
+        return res.get("result", {}).get("result", {}).get("value")
+
+async def page_ws(port):
+    import websockets
+    deadline = time.time() + 20
+    url = None
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=3) as r:
+                for t in json.loads(r.read().decode()):
+                    if t.get("type") == "page": url = t["webSocketDebuggerUrl"]; break
+            if url: break
+        except: time.sleep(0.4)
+    return await websockets.connect(url) if url else None
+
+def start_chrome(tmp, port):
+    args = [CHROME, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={tmp/'chrome'}",
+            "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--no-sandbox",
+            "--disable-dev-shm-usage", "--window-size=390,844", "about:blank"]
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        if proc.poll() not in (None, 0): return proc, False
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=3) as r:
+                if r.status == 200: return proc, True
+        except: time.sleep(0.4)
+    return proc, False
+
+async def get_text(cdp):
+    """获取页面文本 + 错误"""
+    raw = await cdp.eval("""
+    JSON.stringify({
+      errs: (window.__feErrs || []).slice(),
+      title: document.title,
+      text: (document.body || {}).textContent?.trim().replace(/\\s+/g, ' ') || '',
+      len: (document.body || {}).innerHTML?.length || 0,
+    })
+    """)
+    return json.loads(raw) if raw else {"errs": ["eval失败"], "text": "", "len": 0}
+
+async def wait_for(cdp, predicate, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        s = await get_text(cdp)
+        if predicate(s): return s
+        await asyncio.sleep(0.5)
+    return await get_text(cdp)
+
+async def run_tests(base):
+    import tempfile
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="mobile-e2e-"))
+    try:
+        cdp_port = free_port()
+        chrome_proc, ok = start_chrome(tmp, cdp_port)
+        if not ok: FAIL.append("Chrome 启动"); return
+        ws = await page_ws(cdp_port)
+        if ws is None: FAIL.append("CDP 连接"); return
+
+        async with ws:
+            cdp = Cdp(ws)
+            await cdp.cmd("Page.enable")
+            await cdp.cmd("Runtime.enable")
+            await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK})
+
+            # 1. 未登录 → 登录页
+            await cdp.cmd("Page.navigate", {"url": base + "/m/"})
+            s = await wait_for(cdp, lambda x: "LedgerArk" in x.get("text", "") or x.get("len", 0) > 50, timeout=15)
+            check("页面加载无 JS 异常", not s.get("errs"), str(s.get("errs", [])[:3]))
+            check("页面标题是 LedgerArk", s.get("title") == "LedgerArk", f"实际 {s.get('title')!r}")
+            check("未登录显示登录表单", "登录" in s.get("text", "") or "初始化" in s.get("text", ""), f"text={s.get('text')[:80]!r}")
+
+            # 2. 注册 + 登录 + 注入 auth
+            def api_post(path, body):
+                data = json.dumps(body).encode()
+                req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req) as r: return json.loads(r.read())
+            def api_get(path, token=None):
+                headers = {}
+                if token: headers["Authorization"] = f"Bearer {token}"
+                req = urllib.request.Request(base + path, headers=headers)
+                with urllib.request.urlopen(req) as r: return json.loads(r.read())
+
+            api_post("/api/auth/register", {"username": "admin", "password": "admin123", "displayName": "管理员"})
+            auth = api_post("/api/auth/login", {"username": "admin", "password": "admin123"})
+            token = auth["token"]; user = auth["user"]
+            req = urllib.request.Request(base + "/api/state/reset-demo", method="POST",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req) as r: json.loads(r.read())
+
+            auth_seed = f"localStorage.setItem('ledger_token',{json.dumps(token)});localStorage.setItem('ledger_user',{json.dumps(json.dumps(user))});"
+            await cdp.cmd("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK + auth_seed})
+
+            # 3. 已登录 → 账户列表
+            # 先在当前页面（同源）设 localStorage，再 reload 强制新文档
+            await cdp.eval(auth_seed)
+            await cdp.cmd("Page.reload")
+            await asyncio.sleep(1)
+            await cdp.cmd("Page.navigate", {"url": base + "/m/#/accounts"})
+            s = await wait_for(cdp, lambda x: "净资产" in x.get("text", "") and "账户" in x.get("text", ""), timeout=20)
+
+            check("已登录无 JS 异常", not s.get("errs"), str(s.get("errs", [])[:3]))
+            text = s.get("text", "")
+            check("底部 tab bar 渲染（文本含 账户/报表/设置）",
+                  "账户" in text and "报表" in text and "设置" in text,
+                  f"text={text[:100]!r}")
+            check("净资产卡片渲染", "净资产" in text, f"text={text[:80]!r}")
+            check("账户列表有内容（含 ¥ 或余额）", "¥" in text or "0.00" in text, f"text={text[:100]!r}")
+
+            # 4. 点第一个有 ¥ 的 cell 进详情
+            clicked = await cdp.eval("""
+            (()=>{
+              const cells = document.querySelectorAll('.van-cell');
+              for (const c of cells) {
+                const t = c.textContent || '';
+                if (t.includes('¥') && !t.includes('净资产')) {
+                  if (c.querySelector('.van-icon-arrow-right, .van-icon-arrow-down')) continue;
+                  c.click(); return true;
+                }
+              }
+              return false;
+            })()
+            """)
+            check("点击第一个账户进详情", clicked, "未找到可点击账户")
+
+            s = await wait_for(cdp, lambda x: "记一笔" in x.get("text", "") or "流水" in x.get("text", ""), timeout=15)
+            check("账户详情无 JS 异常", not s.get("errs"), str(s.get("errs", [])[:3]))
+            check("账户详情有记一笔按钮", "记一笔" in s.get("text", ""), f"text={s.get('text')[:80]!r}")
+
+            # 5. 记一笔表单
+            await cdp.cmd("Page.navigate", {"url": base + "/m/#/tx/new"})
+            s = await wait_for(cdp, lambda x: "支出" in x.get("text", "") and "保存" in x.get("text", ""), timeout=15)
+            check("记一笔表单无 JS 异常", not s.get("errs"), str(s.get("errs", [])[:3]))
+            text = s.get("text", "")
+            check("表单有支出/收入/转账", "支出" in text and "收入" in text and "转账" in text, f"text={text[:80]!r}")
+            check("表单有保存按钮", "保存" in text, f"text={text[:80]!r}")
+
+            # 6. 报表 tab
+            await cdp.cmd("Page.navigate", {"url": base + "/m/#/reports"})
+            s = await wait_for(cdp, lambda x: "报表" in x.get("text", ""), timeout=15)
+            check("报表页无 JS 异常", not s.get("errs"), str(s.get("errs", [])[:3]))
+            check("报表页有内容", "报表" in s.get("text", ""), f"text={s.get('text')[:80]!r}")
+
+            # 7. 设置 tab
+            await cdp.cmd("Page.navigate", {"url": base + "/m/#/settings"})
+            s = await wait_for(cdp, lambda x: "退出登录" in x.get("text", "") or "外观" in x.get("text", "") or "本位币" in x.get("text", ""), timeout=15)
+            check("设置页无 JS 异常", not s.get("errs"), str(s.get("errs", [])[:3]))
+            text = s.get("text", "")
+            check("设置页有退出按钮", "退出" in text, f"text={text[:80]!r}")
+            check("设置页有账务/外观设置", "外观" in text or "账务" in text or "本位币" in text, f"text={text[:100]!r}")
+
+            # 8. 企业账本提示
+            ledgers = api_get("/api/ledgers", token)
+            ent = next((l for l in ledgers.get("ledgers", []) if l.get("kind") == "enterprise"), None)
+            if ent:
+                req = urllib.request.Request(base + f"/api/ledgers/default/{ent['id']}", method="PUT",
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+                with urllib.request.urlopen(req) as r: json.loads(r.read())
+                await cdp.eval(auth_seed)
+                await cdp.cmd("Page.reload")
+                await asyncio.sleep(1)
+                await cdp.cmd("Page.navigate", {"url": base + "/m/#/accounts"})
+                s = await wait_for(cdp, lambda x: "暂不支持" in x.get("text", "") or "净资产" in x.get("text", ""), timeout=15)
+                check("企业账本显示暂不支持", "暂不支持" in s.get("text", ""), f"text={s.get('text')[:80]!r}")
+
+            chrome_proc.terminate()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", default="")
+    args = parser.parse_args()
+    if args.base:
+        asyncio.run(run_tests(args.base.rstrip("/")))
+    else:
+        backend = start_temp_backend()
+        try: asyncio.run(run_tests(backend.base))
+        finally: backend.terminate()
+    print(f"\n{'='*62}\n  通过 {PASS} 项 / 失败 {len(FAIL)} 项\n{'='*62}")
+    if FAIL:
+        print("\n失败明细：")
+        for f in FAIL: print(f"  ✗ {f}")
+    sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    main()

@@ -544,6 +544,24 @@ if settings.serve_static and settings.frontend_dir.exists():
             {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
         )
 
+# ------------------------------------------------------------------
+# 移动端 PWA（``/m`` 路径下独立前端，全新设计）
+# ------------------------------------------------------------------
+# ⚠️ 必须在根 ``app.mount("/")`` **之前** 注册：Starlette 按注册顺序匹配，
+#    挂在根上的 StaticFiles 会把后注册的路径整段吞掉（与上面 PWA 路由、
+#    MCP 同一条理由）。
+# 与桌面端同源托管：共享 localStorage（ledger_token / ledger_user），
+# 用户在桌面登录后同设备打开移动版直接是已登录状态。
+# nginx 按 User-Agent 把移动设备 rewrite 到 ``/m/``；桌面端直接命中 ``/``。
+# 目录不存在时跳过挂载（fail-safe，不阻塞启动）。
+    if settings.frontend_mobile_dir.exists():
+        app.mount(
+            "/m",
+            StaticFiles(directory=str(settings.frontend_mobile_dir), html=True),
+            name="frontend-mobile",
+        )
+        log.info("已托管移动端静态资源：%s", settings.frontend_mobile_dir)
+
     app.mount(
         "/",
         StaticFiles(directory=str(settings.frontend_dir), html=True),

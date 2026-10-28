@@ -578,6 +578,16 @@ class Settings:
         return PROJECT_DIR / "frontend"
 
     @property
+    def frontend_mobile_dir(self) -> Path:
+        """移动端 PWA 静态资源目录（``frontend-mobile/dist/``）。
+
+        Vue 3 + Vite 构建产物在 ``dist/``。后端在 ``/m`` 路径下挂载这个目录，
+        nginx 按 User-Agent 把移动设备分发到 ``/m/``。目录不存在时
+        ``main.py`` 会跳过挂载（与桌面端同口径的 fail-safe）。
+        """
+        return PROJECT_DIR / "frontend-mobile" / "dist"
+
+    @property
     def avatar_storage_dir(self) -> Path:
         raw = self.raw.get("avatar", {}).get("storage_dir", "../data/avatars")
         p = Path(raw)

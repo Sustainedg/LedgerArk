@@ -1,0 +1,140 @@
+/* AI生成 — 全局样式 + CSS 变量 + Vant 主题定制 */
+:root {
+  --accent: #4f6ef7;
+  --accent-soft: #eef2ff;
+  --bg: #f4f6fb;
+  --panel: #ffffff;
+  --panel-2: #f8fafc;
+  --text: #1e293b;
+  --muted: #94a3b8;
+  --border: #e2e8f0;
+  --radius: 12px;
+  --inc: #22c55e;
+  --exp: #ef4444;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Vant 主题定制 */
+  --van-primary-color: var(--accent);
+  --van-tabbar-item-active-color: var(--accent);
+  --van-cell-background: var(--panel);
+  --van-cell-border-color: var(--border);
+  --van-background: var(--bg);
+  --van-background-2: var(--panel);
+  --van-text-color: var(--text);
+  --van-gray-6: var(--muted);
+}
+
+[data-theme="dark"] {
+  --accent: #6b8aff;
+  --accent-soft: #1e2540;
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --panel-2: #16213a;
+  --text: #e2e8f0;
+  --muted: #64748b;
+  --border: #334155;
+  --inc: #4ade80;
+  --exp: #f87171;
+  --van-background: var(--bg);
+  --van-background-2: var(--panel);
+  --van-text-color: var(--text);
+  --van-cell-background: var(--panel);
+  --van-cell-border-color: var(--border);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* 页面容器：给 tabbar 留空间 */
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: calc(50px + var(--safe-bottom));
+}
+
+/* 顶栏 */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(12px + var(--safe-top)) 16px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.topbar .tb-back, .topbar .tb-ledger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.topbar .tb-ledger span {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+.topbar .tb-title {
+  font-size: 17px;
+  font-weight: 600;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 净资产卡片 */
+.net-worth-card {
+  background: linear-gradient(135deg, var(--accent), #7c3aed);
+  border-radius: var(--radius);
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #fff;
+  margin: 16px;
+}
+.net-worth-card .nw-label { font-size: 13px; opacity: .85; }
+.net-worth-card .nw-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* 账本切换过渡动画 */
+.ledger-transition-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  animation: ltFadeIn .3s ease;
+}
+@keyframes ltFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.lt-spinner {
+  width: 40px; height: 40px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: ltSpin .8s linear infinite;
+}
+@keyframes ltSpin { to { transform: rotate(360deg); } }
+.lt-text { font-size: 15px; color: var(--muted); font-weight: 500; }
