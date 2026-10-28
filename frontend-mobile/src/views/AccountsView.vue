@@ -7,6 +7,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { fmtBase, isDisplayableAccount } from '@/utils/format'
+import { haptic } from '@/utils/haptic'
 import LedgerSwitcher from '@/components/LedgerSwitcher.vue'
 import GroupEditDialog from '@/components/GroupEditDialog.vue'
 import AccountAddDialog from '@/components/AccountAddDialog.vue'
@@ -24,8 +25,8 @@ const editingGroup = ref(null)
 const showMoveSheet = ref(false)
 const movingAccountId = ref('')
 
-// 默认全部折叠
-const collapsedGroups = ref(new Set())
+// 默认全部折叠：只记「已展开」的分组，空集合 = 全部收起（新建的分组也自动收起）
+const expandedGroups = ref(new Set())
 
 const ledgerName = computed(() => {
   const l = app.ledgers.find(x => x.id === auth.defaultLedgerId)
@@ -91,10 +92,11 @@ const maxAmountWidth = computed(() => {
 })
 
 function toggleGroup(id) {
-  const s = new Set(collapsedGroups.value)
+  const s = new Set(expandedGroups.value)
   if (s.has(id)) s.delete(id)
   else s.add(id)
-  collapsedGroups.value = s
+  expandedGroups.value = s
+  haptic() // 展开 / 收起给一次短触感；iOS 无振动能力时静默降级
 }
 
 function goAccount(id) {
@@ -243,11 +245,11 @@ async function saveAccount(body) {
     <!-- 分组列表 -->
     <van-cell-group v-for="g in app.groups" :key="g.id" inset style="margin-bottom: 12px;">
       <!-- 分组头 -->
-      <van-cell @click="editMode ? openGroupEdit(g) : toggleGroup(g.id)">
+      <van-cell class="group-head" @click="editMode ? openGroupEdit(g) : toggleGroup(g.id)">
         <template #title>
           <span v-if="editMode" class="del-circle" @click.stop="deleteGroup(g.id)"></span>
-          <!-- 折叠/展开图标：两种状态都有 -->
-          <van-icon :name="collapsedGroups.has(g.id) ? 'arrow' : 'arrow-down'" />
+          <!-- 折叠/展开图标：两种状态都有（收起→右箭头，展开→下箭头） -->
+          <van-icon :name="expandedGroups.has(g.id) ? 'arrow-down' : 'arrow'" />
           <span style="margin-left: 8px; font-weight: 600;">{{ g.name }}</span>
         </template>
         <template #value>
@@ -267,7 +269,7 @@ async function saveAccount(body) {
         </template>
       </van-cell>
       <!-- 分组内账户 -->
-      <template v-if="!collapsedGroups.has(g.id)">
+      <template v-if="expandedGroups.has(g.id)">
         <van-cell v-for="a in (grouped.map[g.id] || [])" :key="a.id"
           @click="goAccount(a.id)" clickable>
           <template #title>
@@ -288,9 +290,9 @@ async function saveAccount(body) {
 
     <!-- 未分组 -->
     <van-cell-group v-if="grouped.ungrouped.length" inset>
-      <van-cell @click="toggleGroup('_ungrouped')">
+      <van-cell class="group-head" @click="toggleGroup('_ungrouped')">
         <template #title>
-          <van-icon :name="collapsedGroups.has('_ungrouped') ? 'arrow' : 'arrow-down'" />
+          <van-icon :name="expandedGroups.has('_ungrouped') ? 'arrow-down' : 'arrow'" />
           <span style="margin-left: 8px; font-weight: 600;">未分组</span>
         </template>
         <template #value>
@@ -307,7 +309,7 @@ async function saveAccount(body) {
           </span>
         </template>
       </van-cell>
-      <template v-if="!collapsedGroups.has('_ungrouped')">
+      <template v-if="expandedGroups.has('_ungrouped')">
         <van-cell v-for="a in grouped.ungrouped" :key="a.id"
           @click="goAccount(a.id)" clickable>
           <template #title>
@@ -412,12 +414,12 @@ async function saveAccount(body) {
   flex-shrink: 0;
 }
 
-/* 净资产卡片 */
+/* 净资产卡片 · 资产/负债行：间距跟随 --nw-scale，字号跟随 --nw-font-scale */
 .nw-sub {
   display: flex;
-  gap: 16px;
-  margin-top: 6px;
-  font-size: 12px;
+  gap: calc(16px * var(--nw-scale, .7));
+  margin-top: calc(6px * var(--nw-scale, .7));
+  font-size: calc(12px * var(--nw-font-scale, .8));
   opacity: .8;
 }
 .nw-sub-item { white-space: nowrap; }
@@ -431,7 +433,7 @@ async function saveAccount(body) {
 .group-total {
   padding: 1px 14px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: calc(14px * .8); /* 分组金额汇总字体较原 14px 缩小 20% */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -451,6 +453,10 @@ async function saveAccount(body) {
 .group-total-default {
   background: var(--panel-2);
 }
+
+/* 分组头按压反馈：没有振动能力（如 iOS Safari）时也留一点「触感」 */
+.group-head { transition: background-color .12s ease; }
+.group-head:active { background: var(--accent-soft); }
 
 /* 删除图标：红色小圆圈 + 白色横线 */
 .del-circle {

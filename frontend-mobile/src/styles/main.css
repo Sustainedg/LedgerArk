@@ -101,19 +101,23 @@ body {
   white-space: nowrap;
 }
 
-/* 净资产卡片 */
+/* 净资产卡片：布局（内边距 / 间距 / 外边距）按 0.7 缩放 ≈ 缩小 30%。
+   字号单独用 --nw-font-scale（0.8）—— 比布局大一档，保证小卡片里文字仍可读。
+   两个变量都定义在卡片上，卡片内的 .nw-sub 等子元素按继承取用，改一处即可整体调档。 */
 .net-worth-card {
+  --nw-scale: .7;
+  --nw-font-scale: .8;
   background: linear-gradient(135deg, var(--accent), #7c3aed);
   border-radius: var(--radius);
-  padding: 20px 18px;
+  padding: calc(20px * var(--nw-scale)) calc(18px * var(--nw-scale));
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: calc(4px * var(--nw-scale));
   color: #fff;
-  margin: 16px;
+  margin: 12px;
 }
-.net-worth-card .nw-label { font-size: 13px; opacity: .85; }
-.net-worth-card .nw-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.net-worth-card .nw-label { font-size: calc(13px * var(--nw-font-scale)); opacity: .85; }
+.net-worth-card .nw-value { font-size: calc(26px * var(--nw-font-scale)); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* 账本切换过渡动画 */
 .ledger-transition-overlay {

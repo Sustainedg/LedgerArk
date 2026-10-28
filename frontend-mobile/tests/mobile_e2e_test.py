@@ -41,6 +41,11 @@ window.__feErrs = [];
 window.addEventListener('error', e => window.__feErrs.push('error: ' + (e.message || e)));
 window.addEventListener('unhandledrejection', e => window.__feErrs.push('rejection: ' + e.reason));
 (function(){const o=console.error;console.error=function(...a){window.__feErrs.push('console.error: '+a.map(String).join(' '));o.apply(console,a);};})();
+// 触感反馈探针：包一层 navigator.vibrate（headless 无振动硬件，也要能断言「确实调用了」）
+window.__vibes = [];
+(function(){const fake=function(v){window.__vibes.push(v);return true;};
+  try{Object.defineProperty(navigator,'vibrate',{value:fake,configurable:true,writable:true});}
+  catch(e){try{navigator.vibrate=fake;}catch(e2){}}})();
 """
 
 class Cdp:
@@ -162,16 +167,58 @@ async def run_tests(base):
             check("净资产卡片渲染", "净资产" in text, f"text={text[:80]!r}")
             check("账户列表有内容（含 ¥ 或余额）", "¥" in text or "0.00" in text, f"text={text[:100]!r}")
 
-            # 4. 点第一个有 ¥ 的 cell 进详情
+            # 3b. 分组默认折叠 + 点击展开 + 触感反馈
+            raw = await cdp.eval("""
+            (()=>{
+              const cells=[...document.querySelectorAll('.van-cell')];
+              const heads=cells.filter(c=>c.querySelector('.van-icon-arrow, .van-icon-arrow-down'));
+              return JSON.stringify({heads:heads.length, rows:cells.length-heads.length});
+            })()
+            """)
+            lay = json.loads(raw) if raw else {"heads": 0, "rows": 0}
+            check("账户页默认折叠（有分组头、无账户行）",
+                  lay["heads"] > 0 and lay["rows"] == 0, f"{lay}")
+
+            expanded_ok = await cdp.eval("""
+            (async()=>{
+              const h=[...document.querySelectorAll('.van-cell')].find(c=>c.querySelector('.van-icon-arrow'));
+              if (!h) return false;
+              h.click();
+              await new Promise(r=>setTimeout(r,400));
+              const cells=[...document.querySelectorAll('.van-cell')];
+              const rows=cells.filter(c=>!c.querySelector('.van-icon-arrow, .van-icon-arrow-down'));
+              return rows.length>0;
+            })()
+            """)
+            check("点击分组头可展开账户", expanded_ok, "展开后仍无账户行")
+
+            # 再点一次收起，然后重新展开（供第 4 步点击账户），并确认两个方向都发了触感
+            toggle_ok = await cdp.eval("""
+            (async()=>{
+              const rowsNow=()=>[...document.querySelectorAll('.van-cell')]
+                .filter(c=>!c.querySelector('.van-icon-arrow, .van-icon-arrow-down')).length;
+              const open=[...document.querySelectorAll('.van-cell')].find(c=>c.querySelector('.van-icon-arrow-down'));
+              if(!open) return false;
+              open.click(); await new Promise(r=>setTimeout(r,350));
+              if(rowsNow()!==0) return false;           // 收起成功
+              const shut=[...document.querySelectorAll('.van-cell')].find(c=>c.querySelector('.van-icon-arrow'));
+              shut.click(); await new Promise(r=>setTimeout(r,350));
+              return rowsNow()>0;                        // 重新展开成功
+            })()
+            """)
+            check("再次点击分组头可收起（并可重新展开）", toggle_ok, "收起 / 再展开失败")
+
+            vibes = await cdp.eval("(window.__vibes||[]).length")
+            check("展开/折叠触发触感反馈（navigator.vibrate）", (vibes or 0) > 0, f"vibrate 调用数={vibes}")
+
+            # 4. 点第一个有 ¥ 的账户 cell 进详情（跳过分组头：分组头带折叠箭头）
             clicked = await cdp.eval("""
             (()=>{
               const cells = document.querySelectorAll('.van-cell');
               for (const c of cells) {
+                if (c.querySelector('.van-icon-arrow, .van-icon-arrow-down')) continue; // 跳过分组头
                 const t = c.textContent || '';
-                if (t.includes('¥') && !t.includes('净资产')) {
-                  if (c.querySelector('.van-icon-arrow-right, .van-icon-arrow-down')) continue;
-                  c.click(); return true;
-                }
+                if (t.includes('¥') && !t.includes('净资产')) { c.click(); return true; }
               }
               return false;
             })()

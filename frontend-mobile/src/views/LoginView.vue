@@ -15,9 +15,23 @@ const mode = ref('login') // 'login' | 'setup'
 const username = ref('')
 const password = ref('')
 const displayName = ref('')
+const showPassword = ref(false)
 const loading = ref(false)
 
 onMounted(async () => {
+  /* 登录页拿不到后端用户设置，主题按「上次选择 → 系统偏好」兜底，
+     避免深色用户首屏闪一块纯白（与桌面端 auth-view.js 同策略）。
+     SettingsView 登录后会读后端设置接管 data-theme，两者互不干扰。 */
+  const html = document.documentElement
+  if (!html.getAttribute('data-theme')) {
+    let theme = ''
+    try { theme = localStorage.getItem('ledger_auth_theme') || '' } catch { /* 隐私模式 */ }
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light'
+    }
+    html.setAttribute('data-theme', theme)
+  }
+
   try {
     const status = await api.setupStatus()
     if (status.needsSetup) mode.value = 'setup'
@@ -25,6 +39,7 @@ onMounted(async () => {
 })
 
 async function submit() {
+  if (loading.value) return
   if (!username.value || !password.value) {
     showFailToast('请输入用户名和密码')
     return
@@ -50,51 +65,219 @@ async function submit() {
 
 <template>
   <div class="auth-page">
-    <div class="auth-card">
-      <div class="auth-logo">记</div>
-      <h1>{{ mode === 'setup' ? '初始化 LedgerArk' : 'LedgerArk' }}</h1>
-      <van-cell-group inset>
-        <van-field v-model="username" label="用户名" placeholder="请输入用户名" />
-        <van-field v-if="mode === 'setup'" v-model="displayName" label="显示名称" placeholder="可选" />
-        <van-field v-model="password" type="password" label="密码" placeholder="请输入密码"
-          @keyup.enter="submit" />
-      </van-cell-group>
-      <van-button type="primary" block :loading="loading" @click="submit" style="margin-top: 16px;">
+    <div class="auth-glow" aria-hidden="true"></div>
+
+    <form class="auth-card" novalidate @submit.prevent="submit">
+      <header class="auth-brand">
+        <div class="auth-logo">记</div>
+        <h1 class="auth-title">{{ mode === 'setup' ? '初始化 LedgerArk' : 'LedgerArk' }}</h1>
+        <p class="auth-sub">
+          {{ mode === 'setup' ? '首次使用 · 创建管理员账户' : '多币种 · 分期 · 对账' }}
+        </p>
+      </header>
+
+      <div class="auth-fields">
+        <div class="auth-field">
+          <label class="auth-label" for="auth-username">用户名</label>
+          <input id="auth-username" v-model="username" class="auth-input" type="text" name="username"
+                 autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"
+                 placeholder="请输入用户名">
+        </div>
+
+        <div v-if="mode === 'setup'" class="auth-field">
+          <label class="auth-label" for="auth-display-name">
+            显示名称<span class="auth-optional">可选</span>
+          </label>
+          <input id="auth-display-name" v-model="displayName" class="auth-input" type="text" name="displayName"
+                 autocomplete="nickname" placeholder="留空则用用户名">
+        </div>
+
+        <div class="auth-field">
+          <label class="auth-label" for="auth-password">密码</label>
+          <div class="auth-pw">
+            <input id="auth-password" v-model="password" class="auth-input"
+                   :type="showPassword ? 'text' : 'password'" name="password"
+                   :autocomplete="mode === 'setup' ? 'new-password' : 'current-password'"
+                   placeholder="请输入密码">
+            <button type="button" class="auth-pw-toggle" :class="{ shown: showPassword }"
+                    :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                    :title="showPassword ? '隐藏密码' : '显示密码'"
+                    @click="showPassword = !showPassword">
+              <svg class="ico-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="ico-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="auth-submit" :disabled="loading">
+        <span v-if="loading" class="auth-spinner" aria-hidden="true"></span>
         {{ mode === 'setup' ? '创建管理员' : '登录' }}
-      </van-button>
-    </div>
+      </button>
+    </form>
   </div>
 </template>
 
 <style scoped>
+/* 整页：卡片、输入框、按钮全部对齐到同一条内边距，避免「输入框缩进、按钮通栏」的割裂感 */
 .auth-page {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: 24px;
+  padding: calc(28px + var(--safe-top)) 20px calc(28px + var(--safe-bottom));
   background: var(--bg);
+  overflow-y: auto;
+}
+/* 顶部品牌色柔光：让居中卡片不再「浮」在纯灰底上 */
+.auth-glow {
+  position: fixed;
+  top: -160px;
+  left: 50%;
+  width: min(440px, 120vw);
+  height: 440px;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, var(--accent), transparent 72%);
+  opacity: .16;
+  pointer-events: none;
+  z-index: 0;
 }
 .auth-card {
-  background: var(--panel);
-  border-radius: 20px;
-  padding: 32px 0;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  max-width: 340px;
-  box-shadow: 0 4px 24px rgba(0,0,0,.08);
+  max-width: 360px;
+  margin: auto;
+  padding: 28px 24px 26px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: 0 18px 40px -22px rgba(15, 23, 42, .5), 0 2px 10px -6px rgba(15, 23, 42, .16);
 }
+
+.auth-brand { text-align: center; margin-bottom: 24px; }
 .auth-logo {
-  width: 56px; height: 56px;
-  border-radius: 16px;
+  width: 60px;
+  height: 60px;
+  margin: 0 auto 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
   background: linear-gradient(135deg, var(--accent), #7c3aed);
   color: #fff;
   font-size: 28px;
   font-weight: 700;
+  box-shadow: 0 12px 24px -12px var(--accent);
+}
+.auth-title { font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: .01em; }
+.auth-sub { margin-top: 6px; font-size: 13px; color: var(--text); opacity: .68; }
+
+.auth-fields { display: flex; flex-direction: column; gap: 16px; }
+.auth-field { display: flex; flex-direction: column; gap: 7px; }
+.auth-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.auth-optional { font-weight: 500; font-size: 12px; color: var(--text); opacity: .68; }
+.auth-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  font-size: 16px; /* ≥16px：iOS 聚焦不触发自动缩放 */
+  font-family: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  outline: none;
+  -webkit-appearance: none;
+  transition: background-color .16s, border-color .16s, box-shadow .16s;
+}
+.auth-input::placeholder { color: var(--muted); opacity: 1; }
+/* 占位符比正文浅、又比原本的浅灰可读：70% 正文色 ≈ 5.4:1（浅色） */
+@supports (color: color-mix(in srgb, black 50%, white)) {
+  .auth-input::placeholder { color: color-mix(in srgb, var(--text) 70%, var(--panel-2)); }
+}
+.auth-input:focus {
+  background: var(--panel);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.auth-pw { position: relative; display: flex; }
+.auth-pw .auth-input { padding-right: 52px; }
+.auth-pw-toggle {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto 8px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: color .16s, background-color .16s;
 }
-.auth-card h1 { text-align: center; font-size: 22px; margin-bottom: 20px; }
+.auth-pw-toggle:active { background: var(--accent-soft); }
+.auth-pw-toggle.shown { color: var(--accent); }
+.auth-pw-toggle svg { width: 20px; height: 20px; }
+.auth-pw-toggle .ico-eye-off { display: none; }
+.auth-pw-toggle.shown .ico-eye { display: none; }
+.auth-pw-toggle.shown .ico-eye-off { display: block; }
+
+.auth-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 50px;
+  margin-top: 22px;
+  font-size: 16px;
+  font-weight: 600;
+  font-family: inherit;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), #7c3aed);
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+  box-shadow: 0 12px 22px -12px var(--accent);
+  transition: transform .12s, opacity .16s, box-shadow .16s;
+}
+.auth-submit:active:not(:disabled) { transform: scale(.98); }
+.auth-submit:disabled { opacity: .72; cursor: default; }
+.auth-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, .45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: authSpin .7s linear infinite;
+}
+@keyframes authSpin { to { transform: rotate(360deg); } }
+
+/* 深色底下柔和阴影不可见，改为更亮的边框勾勒卡片 */
+:global([data-theme="dark"]) .auth-card {
+  border-color: rgba(148, 163, 184, .22);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .8);
+}
+:global([data-theme="dark"]) .auth-glow { opacity: .22; }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-submit { transition: none; }
+  .auth-spinner { animation-duration: 1.4s; }
+}
 </style>
