@@ -13,9 +13,10 @@
 ``update``、筛选下拉里只有『修改』选项却匹配不上」这类安静的不一致 ——
 与本项目其它「唯一出口」是同一条纪律。
 
-判别是**纯词法**的（只看 method 与 path），刻意不去读响应体：
-读响应体要么把已发出的流吃掉，要么得再解析一遍 JSON，而日志的价值在于
-「谁在什么时候动了什么」，不在于把每个字段都抄一份进日志表。
+判别是**纯词法**的（只看 method 与 path）—— ``action_of`` / ``resource_of`` /
+``target_id_of`` / ``is_recordable`` 刻意不读响应体：判据只看 method + path 就够。
+**业务详情的丰富**（流水备注 / 凭证摘要）在 ``services/audit.py::record()`` 里做 ——
+中间件缓冲响应体传给它，但**判据本身不依赖响应体**，保持纯词法、可单测。
 """
 from __future__ import annotations
 
@@ -273,11 +274,24 @@ def target_id_of(path: str) -> str | None:
     return None
 
 
-def summarize(action: str, target_type: str, target_id: str | None) -> str:
-    """人话摘要：``删除流水（t_ab12cdxyz）``。"""
+def summarize(action: str, target_type: str, target_id: str | None, *, detail: str = "") -> str:
+    """人话摘要：``删除流水（t_ab12cdxyz）``。
+
+    :param detail: 业务详情（如 ``支出 · ¥35.50 · 交通 · 现金 · 午餐``），
+        追加在基础摘要之后。由 ``services/audit.py::record()`` 在写库时从
+        数据库查得后传入 —— domain 层不碰数据库，只负责拼字符串。
+
+    ⚠️ 落库的 ``summary`` 是「基础摘要 · detail」的拼接，但**detail 本身也
+    会单独存进 ``detail`` 列**（见 ``models.OperationLog.detail``）：展示层按
+    结构化字段渲染，不靠拆 ``summary`` —— 账户名里可以合法地含有 ``·``
+    （币种子账户名如 ``余额宝 · 人民币``），按分隔符拆会把它们拆断。
+    """
     text = f"{ACTION_LABELS.get(action, ACTION_LABELS['other'])}" \
            f"{TARGET_LABELS.get(target_type, TARGET_LABELS['other'])}"
-    return f"{text}（{target_id}）" if target_id else text
+    base = f"{text}（{target_id}）" if target_id else text
+    if detail:
+        return f"{base} · {detail}"
+    return base
 
 
 def is_recordable(method: str, path: str) -> bool:

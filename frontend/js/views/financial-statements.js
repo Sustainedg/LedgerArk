@@ -15,7 +15,7 @@
  *   · 利润表     —— 收入 − 支出 = 净利润（期间报表，有 period 筛选）
  * ============================================================ */
 import { fmtBase, fmtDate } from '../core/format.js';
-import { FS_BALANCE_SHEET, FS_INCOME_STATEMENT, FS_FILTER, LEDGERS, DB } from '../core/store.js';
+import { FS_BALANCE_SHEET, FS_INCOME_STATEMENT, FS_CASH_FLOW, FS_FILTER, LEDGERS, DB } from '../core/store.js';
 import { syncRoute } from '../core/router.js';
 import { PERIODS } from '../core/catalog.js';
 import { API } from '../core/api.js';
@@ -30,7 +30,7 @@ const STANDARD_LABELS = {
 };
 
 /* ---- 子标签 ---- */
-let tab = 'balance';   // 'balance' | 'income'
+let tab = 'balance';   // 'balance' | 'income' | 'cashflow'
 export function setFSTab(v) { tab = v; }
 
 /* ---- 渲染辅助 ---- */
@@ -213,6 +213,65 @@ function renderIncomeStatement() {
   `;
 }
 
+/* ---- 现金流量表 ---- */
+function renderCashFlowStatement() {
+  const cf = FS_CASH_FLOW;
+  if (!cf) return '<div class="muted center" style="padding:40px">加载中…</div>';
+
+  const range = cf.range || {};
+  const stdDesc = cf.standardLabel || currentStandardLabel();
+
+  const activityBlock = (act, label, tone) => {
+    if (!act) return '';
+    const inflows = act.inflows || [];
+    const outflows = act.outflows || [];
+    const rows = [
+      ...inflows.map(r => `<div class="row2" style="padding-left:20px">
+        <div class="meta">${escapeHtml(r.note || '流入')}</div>
+        <div class="amt tone-inc">+${fmtBase(r.amount)}</div>
+      </div>`),
+      ...outflows.map(r => `<div class="row2" style="padding-left:20px">
+        <div class="meta">${escapeHtml(r.note || '流出')}</div>
+        <div class="amt tone-exp">−${fmtBase(r.amount)}</div>
+      </div>`),
+    ];
+    return `
+      <div class="fs-section" data-collapsed="1">
+        <div class="row2 fs-sec-h fs-toggle" role="button" tabindex="0" aria-expanded="false">
+          <div class="meta"><span class="fs-caret">▸</span>${escapeHtml(label)}</div>
+          <div class="amt ${tone}">${fmtBase(act.net)}</div>
+        </div>
+        <div class="fs-rows">${rows.join('')}</div>
+      </div>
+    `;
+  };
+
+  return `
+    <div class="fs-desc muted small">
+      <b>现金流量表</b>（直接法）反映一定期间内现金的流入与流出，
+      按经营活动 / 投资活动 / 筹资活动三大类分类。
+      ${range.from ? `区间：${fmtDate(range.from)} ~ ${range.to ? fmtDate(range.to) : '至今'}` : '从建账起累计'}
+      · 准则：<b>${escapeHtml(stdDesc)}</b>
+    </div>
+
+    <div class="card" style="max-width:560px">
+      <div class="card-h">
+        <h3>现金流量表</h3>
+        <span class="muted small">${PERIOD_LABELS[FS_FILTER.period] || ''}</span>
+      </div>
+      <div class="list-card">
+        ${activityBlock(cf.operating, '经营活动现金流', cf.operating && cf.operating.net >= 0 ? 'tone-inc' : 'tone-exp')}
+        ${activityBlock(cf.investing, '投资活动现金流', cf.investing && cf.investing.net >= 0 ? 'tone-inc' : 'tone-exp')}
+        ${activityBlock(cf.financing, '筹资活动现金流', cf.financing && cf.financing.net >= 0 ? 'tone-inc' : 'tone-exp')}
+        <div class="row2 fs-grand" style="margin-top:8px">
+          <div class="meta">现金净增加额</div>
+          <div class="amt ${cf.netChange >= 0 ? 'tone-inc' : 'tone-exp'}">${fmtBase(cf.netChange)}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /* ---- 区间切换 ---- */
 function periodButtons() {
   return PERIODS.map(p => `
@@ -228,13 +287,14 @@ export function renderFinancialStatements(view) {
     <div class="fs-tabs">
       <button class="chip ${tab === 'balance' ? 'on' : ''}" data-tab="balance">资产负债表</button>
       <button class="chip ${tab === 'income' ? 'on' : ''}" data-tab="income">利润表</button>
-      ${tab === 'income' ? `<span class="fs-periods">${periodButtons()}</span>` : ''}
+      <button class="chip ${tab === 'cashflow' ? 'on' : ''}" data-tab="cashflow">现金流量表</button>
+      ${(tab === 'income' || tab === 'cashflow') ? `<span class="fs-periods">${periodButtons()}</span>` : ''}
       <span class="fs-toolbar-right">
         <button class="chip" data-fs-expand-all="1">展开全部</button>
         <span class="muted small fs-std">准则：${escapeHtml(currentStandardLabel())}</span>
       </span>
     </div>
-    ${tab === 'balance' ? renderBalanceSheet() : renderIncomeStatement()}
+    ${tab === 'balance' ? renderBalanceSheet() : tab === 'income' ? renderIncomeStatement() : renderCashFlowStatement()}
   `;
 
   // tab 切换
@@ -245,13 +305,14 @@ export function renderFinancialStatements(view) {
     });
   });
 
-  // 区间切换（利润表）
+  // 区间切换（利润表 / 现金流量表）
   view.querySelectorAll('[data-period]').forEach(btn => {
     btn.addEventListener('click', async () => {
       FS_FILTER.period = btn.dataset.period;
       syncRoute();
-      const { setFS_INCOME_STATEMENT } = await import('../core/store.js');
+      const { setFS_INCOME_STATEMENT, setFS_CASH_FLOW } = await import('../core/store.js');
       setFS_INCOME_STATEMENT(await API.incomeStatement(FS_FILTER));
+      setFS_CASH_FLOW(await API.cashFlow(FS_FILTER));
       renderFinancialStatements(view);
     });
   });

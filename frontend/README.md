@@ -108,7 +108,7 @@ app → registry / actions → views → forms → ui → core
 
 ## 状态
 
-**45 个可变全局 + 9 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**46 个可变全局 + 9 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -134,7 +134,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 45 个可变全局只有 **42 个 setter**，差额正是 `JR_FILTER` / `FS_FILTER` / `FX_FILTER` 这类就地改写的筛选对象（**这 3 个无 setter**）：
+实测 46 个可变全局只有 **43 个 setter**，差额正是 `JR_FILTER` / `FS_FILTER` / `FX_FILTER` 这类就地改写的筛选对象（**这 3 个无 setter**）：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。

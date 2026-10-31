@@ -325,7 +325,7 @@
     ├── registry.js       视图注册表：取数 + 渲染（含侧栏分组与拖动排序）
     ├── core/             基础设施（不懂业务，22 个）
     │   ├── api.js        ★ 唯一数据出入口
-    │   ├── store.js      ★ 运行期状态（45 个可变全局 + 9 个可变容器）
+    │   ├── store.js      ★ 运行期状态（46 个可变全局 + 9 个可变容器）
     │   ├── session.js      会话加载：取数 → 应用主题 → 重绘
     │   ├── catalog.js     视图目录（纯数据：菜单与标签）
     │   ├── router.js      hash 路由 + 视图路由表
@@ -413,7 +413,7 @@
 
     <div class="card">
       <h3>状态管理：为什么必须写 <code>setXxx()</code></h3>
-      <p style="margin:0 0 8px;font-size:13.5px"><span class="num">45</span> 个可变全局 + <span class="num">9</span> 个可变容器（<code>TX_SEL</code> / <code>TRASH_SEL</code> / <code>RECON_SEL</code> 三个 <code>Set</code>，加 <code>PAGE_IDS</code> 与 <code>INVEST_KIND_FILTER</code> / <code>TX_FILTER</code> 两个筛选对象，加流水页折叠用的 <code>ASSET_MONTH_OPEN</code> 与 <code>ASSET_TX_SEARCH</code>，加操作日志的 <code>AUDIT_FILTER</code>）全部收在 <code>core/store.js</code>，配套 <span class="num">42</span> 个 setter。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
+      <p style="margin:0 0 8px;font-size:13.5px"><span class="num">46</span> 个可变全局 + <span class="num">9</span> 个可变容器（<code>TX_SEL</code> / <code>TRASH_SEL</code> / <code>RECON_SEL</code> 三个 <code>Set</code>，加 <code>PAGE_IDS</code> 与 <code>INVEST_KIND_FILTER</code> / <code>TX_FILTER</code> 两个筛选对象，加流水页折叠用的 <code>ASSET_MONTH_OPEN</code> 与 <code>ASSET_TX_SEARCH</code>，加操作日志的 <code>AUDIT_FILTER</code>）全部收在 <code>core/store.js</code>，配套 <span class="num">43</span> 个 setter。别的模块<strong>不能</strong>直接写 <code>DB = ...</code>，必须走 <code>setDB(...)</code>。</p>
       <div class="plain"><b class="lab">原因</b>ESM（浏览器原生模块）的 <code>import</code> 绑定是<strong>只读</strong>的——别的模块拿到的是一扇只能看不能改的窗户。这不是我们定的规矩，是<strong>语言本身强制的</strong>。所以新增状态时，变量和 setter 必须成对出现。</div>
       <div class="plain tip"><b class="lab">例外</b>有 4 个筛选对象<strong>刻意不给 setter</strong>：<code>JR_FILTER</code> / <code>FX_FILTER</code> / <code>TX_FILTER</code> / <code>AUDIT_FILTER</code>。它们走<strong>就地改属性</strong>（<code>TX_FILTER.period = …</code>）而不是整体重新赋值——因为重设会连带清掉分页、重绘成本高，而筛选条件本来就是「往同一个对象上打补丁」。<strong>唯一要求：调用方记得 <code>requestRender()</code></strong>。</div>
       <p style="font-size:12.8px;color:var(--muted);margin:10px 0 0">⚠️ 踩过的坑：赋值<strong>不能</strong>写成 <code>if (x) FOO = 1;</code> 这种行内形式。批量替换会漏掉它，而 ESM 只在<strong>运行到那一行</strong>时才报错，静态检查抓不到——曾经有 4 处这样的漏网，全靠补了真实点击的测试才揪出来。</p>

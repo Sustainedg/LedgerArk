@@ -192,7 +192,7 @@ PREFIX_EXPECT: dict[str, tuple[int, int]] = {
     "/api/depreciations": (4, 7),
     "/api/recurring": (5, 8),
     "/api/investment": (2, 2),
-    "/api/financial_statements": (2, 2),
+    "/api/financial_statements": (3, 3),
     # 操作日志：两个端点都是**只读**（列表 + 概览），写路径由中间件自动落库，
     # 不经 HTTP 边界 ⇒ 这里只该有 GET。
     "/api/audit": (2, 2),
@@ -965,15 +965,15 @@ CHECKS = [
     # 复核命令见各 truth_ 函数的 docstring；接口面用
     #   python -c "from app.main import app; s=app.openapi()['paths']; print(len(s), ...)"
     # ==================================================================
-    ("接口路径数", 172, None,
+    ("接口路径数", 175, None,
      doc_single("backend/app/routers/README.md", r"接口总览（路径 (\d+) 条", "routers 路径数")),
-    ("接口操作数", 250, None,
+    ("接口操作数", 256, None,
      doc_single("backend/app/routers/README.md", r"/ 操作 (\d+) 个）", "routers 操作数")),
     # 同一文件的「最近复核」行也写了一遍这两个数，且**形状与上面的标题行不同** ⇒
     # 上面两条 regex 抓不到它，它曾长期停在 124 / 171（衣柜 / 资产两次都没改到它）。
-    ("接口路径数（最近复核行）", 172, None,
+    ("接口路径数（最近复核行）", 175, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 (\d+)", "routers 最近复核路径数")),
-    ("接口操作数（最近复核行）", 250, None,
+    ("接口操作数（最近复核行）", 256, None,
      doc_single("backend/app/routers/README.md", r"最近复核：\d{4}-\d{2}-\d{2}，实测 \d+ / (\d+)", "routers 最近复核操作数")),
     # 🚨 下面两条「断言数」是 `CHECKS` 里**唯一两处没有代码侧真值**（`truth_fn=None`）：
     # 断言数只有**跑一遍**才知道，静态数不出来。所以默认模式下它们只做「两处文档
@@ -1102,33 +1102,33 @@ CHECKS = [
     # （六层合计 23122 → 23197）。文件级：models 1855 → 1837、contracts 1447 → 1451、
     # ledger 1664 → 1693、ledger_maintenance 573 → 583、backup 683 → 685、
     # serializers 1032 → 1035、module_settings 275 → 282。
-    ("核心六层合计行数", 23989, truth_core_layers_total,
+    ("核心六层合计行数", 24295, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
-    ("core/ 行数", 2133, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数", 2147, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2655, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2661, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
     ("schemas/ 行数", 1777, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 11412, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 11684, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
-    ("domain/ 行数（实测基线表）", 3562, lambda: truth_core_layer_lines("domain"),
+    ("domain/ 行数（实测基线表）", 3576, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
     ("repositories/ 行数（实测基线表）", 2450, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
     # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
     # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
-    ("core/ 行数（实测基线表）", 2133, lambda: truth_core_layer_lines("core"),
+    ("core/ 行数（实测基线表）", 2147, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2655, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2661, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
     ("schemas/ 行数（实测基线表）", 1777, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 11412, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 11684, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 23989, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 24295, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
@@ -1138,7 +1138,7 @@ CHECKS = [
     ("ledger.py 行数", 962,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1923,
+    ("models.py 行数", 1929,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
     ("contracts.py 行数", 1553,
@@ -1157,11 +1157,11 @@ CHECKS = [
     ("动作表条目数（frontend）", 161, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
-    ("store 可变全局数", 45, truth_store_globals,
+    ("store 可变全局数", 46, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "frontend store 全局")),
     ("store 可变容器数", 9, truth_store_containers,
      doc_single("frontend/README.md", r"\d+ 个可变全局 \+ (\d+) 个可变容器", "frontend store 容器")),
-    ("store setter 数", 42, truth_store_setters,
+    ("store setter 数", 43, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter", "frontend store setter")),
 
     ("数据表数", 37, truth_tables,
@@ -1172,7 +1172,7 @@ CHECKS = [
      doc_single("backend/app/repositories/README.md", r"\*\*(\d+) 个具体仓储", "仓储数")),
     ("get_singleton 调用点", 25, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"真实调用点是 \*\*(\d+) 处", "get_singleton")),
-    ("parse_date 调用点", 22, truth_parse_date,
+    ("parse_date 调用点", 24, truth_parse_date,
      doc_single("backend/app/core/README.md", r"\*\*(\d+) 处调用\*\*", "parse_date")),
     ("根科目数", 5, truth_root_accounts,
      doc_single("backend/app/services/README.md",
@@ -1235,7 +1235,7 @@ CHECKS = [
      doc_single("docs/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
-    ("store 可变全局数（前端架构）", 45, truth_store_globals,
+    ("store 可变全局数（前端架构）", 46, truth_store_globals,
      doc_single("docs/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 9, truth_store_containers,
@@ -1332,7 +1332,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
     ("动作表条数（架构图 · 目录树）", 161, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
-    ("store 可变全局数（架构图 · 目录树）", 45, truth_store_globals,
+    ("store 可变全局数（架构图 · 目录树）", 46, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
     ("store 可变容器数（架构图 · 目录树）", 9, truth_store_containers,
      doc_single("docs/架构/前后端架构图.html",
@@ -1351,7 +1351,7 @@ CHECKS = [
     # 于是「全局数」一改，容器那条的正则就**再也匹配不上**（报「命中 0 处」而不是数字不符）——
     # 一条断言因为另一条断言的改动而失效，比没有断言更坏。改成两个位置都用 `\d+`，
     # 只靠「哪个数字带捕获组」区分，两条互不牵连。
-    ("store 可变全局数（架构图 · 状态卡）", 45, truth_store_globals,
+    ("store 可变全局数（架构图 · 状态卡）", 46, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个可变全局 \+ <span class="num">\d+</span> 个可变容器',
                 "架构图全局 2")),
@@ -1359,7 +1359,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">\d+</span> 个可变全局 \+ <span class="num">(\d+)</span> 个可变容器',
                 "架构图容器 2")),
-    ("store setter 数（架构图 · 状态卡）", 42, truth_store_setters,
+    ("store setter 数（架构图 · 状态卡）", 43, truth_store_setters,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个 setter', "架构图 setter")),
 
@@ -2679,8 +2679,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 174, f"实测 {paths}，文档写 172")
-    check("OpenAPI 操作数", ops == 255, f"实测 {ops}，文档写 250")
+    check("OpenAPI 路径数", paths == 175, f"实测 {paths}，文档写 175")
+    check("OpenAPI 操作数", ops == 256, f"实测 {ops}，文档写 256")
 
     # ── 按前缀拆分：总数对 ≠ 每个模块都对 ──────────────────────────────
     # `routers/README.md` 开头那张路由表里逐个模块写着「N 条路径 / M 个操作」，

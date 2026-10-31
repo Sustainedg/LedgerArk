@@ -53,6 +53,8 @@ export let FS_BALANCE_SHEET = null;  // GET /api/financial_statements/balance-sh
 
 export let FS_INCOME_STATEMENT = null;  // GET /api/financial_statements/income-statement  利润表
 
+export let FS_CASH_FLOW = null;  // GET /api/financial_statements/cash-flow  现金流量表
+
 export let FX_FILTER = { period: 'all' };
 
 export let RECON_BOARD = null; // GET /api/accounts/{id}/recon-board  账户对账面板（当期汇总 + 逐笔清单）
@@ -497,6 +499,7 @@ export function setJRPAGE(v) { JRPAGE = v; }
 export function setJRTRIAL(v) { JRTRIAL = v; }
 export function setFS_BALANCE_SHEET(v) { FS_BALANCE_SHEET = v; }
 export function setFS_INCOME_STATEMENT(v) { FS_INCOME_STATEMENT = v; }
+export function setFS_CASH_FLOW(v) { FS_CASH_FLOW = v; }
 export function setRECON_BOARD(v) { RECON_BOARD = v; }
 export function setACCOUNT_OV(v) { ACCOUNT_OV = v; }
 export function setRECONS(v) { RECONS = v; }

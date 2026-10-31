@@ -49,6 +49,7 @@ import {
     setLIABPAGE,
     setFS_BALANCE_SHEET,
     setFS_INCOME_STATEMENT,
+    setFS_CASH_FLOW,
     FS_FILTER,
     setTRASH,
 } from './core/store.js';
@@ -660,6 +661,7 @@ export const VIEW_RENDERERS = {
     load: async () => {
       setFS_BALANCE_SHEET(await API.balanceSheet({}));
       setFS_INCOME_STATEMENT(await API.incomeStatement(FS_FILTER));
+      setFS_CASH_FLOW(await API.cashFlow(FS_FILTER));
     },
     render: async (v) => (await loadFinancialStatements()).renderFinancialStatements(v),
   },

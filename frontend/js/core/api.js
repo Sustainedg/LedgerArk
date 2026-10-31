@@ -367,6 +367,8 @@ export const API = (() => {
     balanceSheet: (params) => get('/api/financial_statements/balance-sheet', params),
     /* 利润表：收入 − 支出 = 本期净利润。支持 period / from / to 区间。 */
     incomeStatement: (params) => get('/api/financial_statements/income-statement', params),
+    /* 现金流量表（直接法）：经营活动 / 投资活动 / 筹资活动。支持 period / from / to 区间。 */
+    cashFlow: (params) => get('/api/financial_statements/cash-flow', params),
 
     /* ---------- 账户 ---------- */
     accounts: (params) => get('/api/accounts', params),

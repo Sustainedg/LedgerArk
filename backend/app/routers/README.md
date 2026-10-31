@@ -39,7 +39,7 @@
 | `settings_stats.py` | **`settings_router` / `analytics_router` / `closing_router`**（3 个） | `/api/settings`、`/api`（analytics）、`/api/closings` |
 | `fx_rates.py` | `router` | `/api/fx-rates` · fx-rates |
 | `journal.py` | `router` | `/api/journal` · journal（**只读**：试算平衡 + 凭证明细） |
-| `financial_statements.py` | `router` | `/api/financial_statements` · financial_statements（**财务报表**：`GET /balance-sheet` 资产负债表 + `GET /income-statement` 利润表，共 **2 条路径 / 2 个操作**；**系统级模块**（不可关停），仅企业 / 团队账本可用（个人账本 404）。只读不写，余额与估值一律回 `services/balances.py` 取） |
+| `financial_statements.py` | `router` | `/api/financial_statements` · financial_statements（**财务报表**：`GET /balance-sheet` 资产负债表 + `GET /income-statement` 利润表 + `GET /cash-flow` 现金流量表，共 **3 条路径 / 3 个操作**；**系统级模块**（不可关停），仅企业 / 团队账本可用（个人账本 404）。只读不写，余额与估值一律回 `services/balances.py` 取） |
 | `database.py` | `router` | `/api/db` · database（**设置 · 系统设置**：切换驱动 / 试连 / 清除账本数据） |
 | `modules.py` | `router` | `/api/modules` · modules（**设置 · 模块管理**：模块清单 + 启用 / 停用。⚠️ 与 `database.py` 相反 —— 它**本进程立刻生效**） |
 | `positions.py` | `router` | `/api/positions` · positions（**只读**持仓读模型：数量 / 成本 / 市值 / 已实现与未实现损益） |
@@ -63,11 +63,11 @@
 
 ---
 
-## 接口总览（路径 172 条 / 操作 250 个）
+## 接口总览（路径 175 条 / 操作 256 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-25，实测 172 / 250**。这一段的**逐轮账**（每一行是当轮写进文档、
+> **最近复核：2026-10-31，实测 175 / 256**。这一段的**逐轮账**（每一行是当轮写进文档、
 > 登记进 `check_doc_counts.py` 的那个数；其中 163 / 236 那一行是**修正**，见该行说明）：
 >
 > | 轮次 | 全站接口面 | 变量 |
@@ -203,7 +203,7 @@
 > | AI 助手（5 条 / 7 个） | 167 / 243 |
 > | **十个全关** | 101 / 136 |
 >
-> 📌 **口径**：上表 = 2026-10-25 的全开态 **172 / 250** 减去该模块的自述计数
+> 📌 **口径**：上表 = 2026-10-31 的全开态 **175 / 256** 减去该模块的自述计数
 > （模块计数见文件清单，十个可关停模块合计 71 条路径 / 114 个操作）。
 > ⚠️ 它是**推算值，不是逐组合重测值** —— 本轮没有逐组合起实例；上一次逐组合实测
 > 是 **2026-10-17**，那一列以 160 / 232 为基准，已随报表中心化整列失效。
@@ -716,6 +716,7 @@
 | --- | --- | --- |
 | GET | `/api/financial_statements/balance-sheet` | 资产负债表：`asOf` 截至日（含）；资产按市值、备抵科目作减项、未实现损益单列 |
 | GET | `/api/financial_statements/income-statement` | 利润表：`period`（`month` / `3m` / `year` / `custom` / `all`，缺省 `all`）+ `from` / `to` |
+| GET | `/api/financial_statements/cash-flow` | 现金流量表（直接法）：`period` + `from` / `to`；经营活动 / 投资活动 / 筹资活动 |
 
 > ⚠️ 资产负债表的「资产按市值」与试算平衡表的「按成本」是**唯一差别**；
 > 两处口径都从 `services/balances.py` 取，别各算一份。

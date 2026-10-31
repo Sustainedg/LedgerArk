@@ -1822,6 +1822,12 @@ class OperationLog(Base):
     #: 与 ``Transaction.note`` 同一条理由：摘要的措辞会随版本演进，
     #: 落库才能保证「今天看到的日志」与「三个月前那一条」口径一致。
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: 业务详情（``支出 · ¥35.50 · 交通 · 现金 · 午餐`` / ``改了：主题、强调色``）。
+    #: ``summary`` = 基础摘要 + `` · `` + detail 的拼接，但 detail **单独存一列**：
+    #: 展示层按结构化字段渲染，不靠拆 ``summary`` —— 账户名可以合法地含 ``·``
+    #: （币种子账户名如 ``余额宝 · 人民币``），按分隔符拆会把名字拆断。
+    #: 老行（0041 迁移前）没有这列的值，出参兜底空串。
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
     method: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     #: 请求路径（不含查询串）。**只留路径不留参数** —— 查询串里可能有筛选条件，
     #: 对「谁改了什么」没有价值，却是最容易顺手夹带用户数据的地方。

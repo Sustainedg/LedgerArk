@@ -45,7 +45,7 @@
 | `todo` | 待办提醒 | 通用 | 9 py / 1162 行 | [待办提醒模块.md](待办提醒模块.md) |
 | `wardrobe` | 电子衣柜 | **个人专属** | 10 py / 951 行 | [电子衣柜模块.md](电子衣柜模块.md) |
 | `assets` | 资产管理 | 通用 | 9 py / 1268 行 | [资产管理模块.md](资产管理模块.md) |
-| `financial_statements` | 财务报表 | **系统级 + 企业专属** | 5 py / 420 行 | [财务报表模块.md](财务报表模块.md) |
+| `financial_statements` | 财务报表 | **系统级 + 企业专属** | 5 py / 621 行 | [财务报表模块.md](财务报表模块.md) |
 | `enterprise` | 企业记账 | **常驻**（企业账本语境） | 6 py / 640 行 | [企业记账模块.md](企业记账模块.md) |
 | `ai_assistant` | AI 助手 | 通用 | 13 py / 2825 行 | [../../backend/app/modules/ai_assistant/README.md](../../backend/app/modules/ai_assistant/README.md) |
 
@@ -146,10 +146,10 @@
 | todo | 14 | 19 | `/api/todo` |
 | wardrobe | 9 | 18 | `/api/wardrobe` |
 | assets | 15 | 26 | `/api/assets` |
-| financial_statements | 2 | 2 | `/api/financial_statements` |
+| financial_statements | 3 | 3 | `/api/financial_statements` |
 | enterprise（vouchers） | 2 | 3 | `/api/vouchers` |
 | ai_assistant | 5 | 7 | `/api/ai-assistant` |
-| **十二模块合计** | **75** | **119** | — |
+| **十二模块合计** | **76** | **120** | — |
 
 **全站 174 路径 / 255 操作**（2026-10-25 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
 

@@ -184,6 +184,27 @@ def test_domain_vocabulary() -> None:
           == "删除流水（t_ab12cdxyz）")
     check("§1 摘要无目标 id 时不带括号",
           D.summarize("clear", "state", None) == "清空账本数据")
+    check("§1 摘要带业务详情",
+          D.summarize("create", "transaction", "t_abc", detail="购买原材料")
+          == "新增流水（t_abc） · 购买原材料")
+    check("§1 摘要带业务详情但无目标 id",
+          D.summarize("create", "transaction", None, detail="购买原材料")
+          == "新增流水 · 购买原材料")
+    check("§1 摘要无业务详情时向后兼容（不追加 · ）",
+          D.summarize("update", "account", "a_x1", detail="")
+          == "修改科目（a_x1）")
+
+    # ---- 设置键标签表必须与 SettingsPatch 契约闭合（2026-10-31 增）----
+    # 契约加 / 删字段而漏改 _SETTINGS_KEY_LABELS 时，日志里该键显示成裸英文 ——
+    # 静默不报错，所以这里必须红。与上面 ACTIONS / TARGET_TYPES 两张表同一纪律。
+    from app.schemas.contracts import SettingsPatch
+    from app.services.audit import _SETTINGS_KEY_LABELS
+    contract_keys = set(SettingsPatch.model_fields)
+    check("§1 设置标签表与 SettingsPatch 闭合（契约侧无多余键）",
+          contract_keys == set(_SETTINGS_KEY_LABELS),
+          f"差集 {sorted(contract_keys ^ set(_SETTINGS_KEY_LABELS))}")
+    check("§1 设置标签表无空标签（每个键都有非空中文名）",
+          all(label.strip() for label in _SETTINGS_KEY_LABELS.values()))
 
     # ---- 两张表必须闭合（前端下拉直接照 ACTIONS 渲染）----
     check("§1 ACTIONS 12 种", len(D.ACTIONS) == 12, f"实际 {len(D.ACTIONS)}")
@@ -217,9 +238,11 @@ def test_table_shape() -> None:
     t = OperationLog.__table__
     cols = {c.name for c in t.columns}
     want = {"id", "user_id", "ledger_id", "action", "target_type", "target_id",
-            "summary", "method", "path", "status", "ip", "affected", "created_at"}
+            "summary", "detail", "method", "path", "status", "ip", "affected",
+            "created_at"}
     check("§1b 表名 operation_logs", t.name == "operation_logs")
-    check("§1b 13 列", len(cols) == 13, f"实际 {len(cols)}：{sorted(cols)}")
+    check("§1b 14 列（0041 加 detail：业务详情单独存列，不靠拆 summary）",
+          len(cols) == 14, f"实际 {len(cols)}：{sorted(cols)}")
     check("§1b 列名与设计一致", cols == want, f"差集 {sorted(cols ^ want)}")
     check("§1b 刻意不建外键（日志要比被记录的东西活得久）",
           len(t.foreign_keys) == 0, f"实际 {len(t.foreign_keys)} 个外键")
@@ -264,8 +287,10 @@ def test_middleware_records_success() -> None:
         check("§2 动作 / 资源正确",
               row["action"] == "create" and row["targetType"] == "ledger",
               f"{row['action']}/{row['targetType']}")
-        check("§2 集合级新建的 targetId 为 NULL（路径里没有 id）",
-              row["targetId"] is None, f"实际 {row['targetId']!r}")
+        check("§2 创建操作的 targetId 从响应体回填（2026-10-31 改：路径里没有 id，"
+              "但响应体 ledger.id 里有 —— 不回填的话日志追不到账本）",
+              row["targetId"] == new_ledger,
+              f"实际 {row['targetId']!r} / 期望 {new_ledger!r}")
         check("§2 HTTP 三要素原样记下",
               row["method"] == "POST" and row["path"] == "/api/ledgers"
               and row["status"] == 200,
@@ -814,6 +839,96 @@ def test_actor_filter_and_export() -> None:
               f"实际 {((row or {}).get('recurringId'), (row or {}).get('installmentId'))!r}")
 
 
+def test_business_detail_richness() -> None:
+    """§5 业务详情丰富（2026-10-31）：记一笔 / 改设置后，日志行答得出「动了什么」。
+
+    钉四件事：
+    * 创建操作的 ``targetId`` 从**响应体**里解析回填（路径里没有 id）——
+      没有它，「凭流水号追一条记录」就断了；
+    * 流水的 ``detail`` = 类型+金额+分类+账户+备注（凭证再加首行摘要）；
+    * 设置的 ``detail`` 从**请求体**提取改了哪几项（响应体是全量快照，分不出）；
+    * ``summary`` = 基础摘要 + `` · `` + detail，两处口径由同一个函数保证。
+    """
+    with TestClient(app) as c:
+        c.follow_redirects = False
+        H, _ = _register(c, "det")
+
+        # ---- 记一笔支出（带备注 / 分类 / 账户）----
+        accs = c.get("/api/accounts", headers=H).json()
+        fund_leaf = _leaf(accs, "asset")
+        cat_leaf = _leaf(accs, "expense")
+        check("§5 播种账本里有资金叶子 + 支出分类叶子（前提）",
+              bool(fund_leaf) and bool(cat_leaf),
+              f"fund={fund_leaf} cat={cat_leaf}")
+        if not (fund_leaf and cat_leaf):
+            return
+
+        r = c.post("/api/transactions", headers=H,
+                   json={"type": "expense", "accountId": fund_leaf,
+                         "amount": 35.5, "currency": "CNY",
+                         "category": cat_leaf, "note": "公司楼下午餐"})
+        check("§5 记一笔支出成功", r.status_code in (200, 201),
+              f"{r.status_code} {r.text[:200]}")
+        tx_id = r.json().get("id")
+
+        # ---- 改一次设置（两个键）----
+        r2 = c.patch("/api/settings", headers=H,
+                     json={"theme": "dark", "accent": "red"})
+        check("§5 改设置成功", r2.status_code == 200,
+              f"{r2.status_code} {r2.text[:200]}")
+
+        # ---- 断言日志行 ----
+        logs = c.get("/api/audit/logs", headers=H,
+                     params={"scope": "mine", "size": 200}).json()
+        tx_rows = [x for x in logs["items"]
+                   if x["targetType"] == "transaction" and x["action"] == "create"]
+        row = tx_rows[0] if tx_rows else None
+        check("§5 新增流水落了一条日志", bool(row),
+              f"本页 {len(logs['items'])} 条")
+        if row is None:
+            return
+
+        check("§5 创建操作的 targetId 从响应体回填（凭流水号可追）",
+              row["targetId"] == tx_id,
+              f"实际 {row['targetId']!r} / 期望 {tx_id!r}")
+
+        detail = row.get("detail") or ""
+        check("§5 detail 含类型 / 金额 / 备注",
+              detail.startswith("支出") and "¥35.50" in detail
+              and "公司楼下午餐" in detail,
+              f"实际 {detail!r}")
+        check("§5 detail 单独下发（不靠前端拆 summary）",
+              "detail" in row and isinstance(row.get("detail"), str))
+        check("§5 summary = 基础摘要 + 分隔符 + detail（同一函数拼出）",
+              row["summary"] == f"新增流水（{tx_id}） · {detail}",
+              f"summary={row['summary']!r}")
+
+        # 分类 / 账户名也该出现（叶子账户名可能自带 ·，整体匹配即可）
+        wanted = [a["name"] for a in accs if a["id"] in (fund_leaf, cat_leaf)]
+        check("§5 detail 含分类与账户名",
+              all(name in detail for name in wanted if name),
+              f"期望包含 {wanted} / detail={detail!r}")
+
+        # ---- 设置那条日志 ----
+        set_rows = [x for x in logs["items"]
+                    if x["targetType"] == "settings" and x["action"] == "update"]
+        srow = set_rows[0] if set_rows else None
+        check("§5 改设置落了一条日志", bool(srow))
+        if srow is not None:
+            sdetail = srow.get("detail") or ""
+            check("§5 设置 detail 从请求体精确提取（改了哪几项）",
+                  "主题" in sdetail and "强调色" in sdetail,
+                  f"实际 {sdetail!r}")
+
+        # ---- 读请求不落日志（详情丰富没破坏三道闸）----
+        before = c.get("/api/audit/overview", headers=H).json()["total"]
+        c.get("/api/transactions", headers=H)
+        c.get("/api/audit/logs", headers=H)
+        after = c.get("/api/audit/overview", headers=H).json()["total"]
+        check("§5 详情丰富不改变「读请求不记」的闸", before == after,
+              f"{before} → {after}")
+
+
 def _main() -> int:
     print("=== §操作日志（审计）回归 ===")
     print("-- §1 纯词法判据 --")
@@ -830,6 +945,8 @@ def _main() -> int:
     test_transaction_actor_chain()
     print("-- §4c 按记账人筛选 + 导出列 --")
     test_actor_filter_and_export()
+    print("-- §5 业务详情丰富（记一笔 / 改设置后答得出动了什么）--")
+    test_business_detail_richness()
     return summary(style="cn")
 
 

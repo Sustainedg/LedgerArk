@@ -10,7 +10,7 @@ import datetime as dt
 
 from ....repositories.repos import Repositories
 from ....services import balances as balances_service
-from ..domain.statements import build_balance_sheet, build_income_statement
+from ..domain.statements import build_balance_sheet, build_cash_flow_statement, build_income_statement
 
 
 def balance_sheet(
@@ -77,6 +77,38 @@ def income_statement(
         accounts, end_balances, prev_balances_minor=prev_balances,
         standard=standard,
     )
+    stmt["from"] = date_from
+    stmt["to"] = date_to
+    stmt["standard"] = standard
+    return stmt
+
+
+def cash_flow_statement(
+    repos: Repositories,
+    *,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    standard: str = "general",
+) -> dict:
+    """现金流量表（直接法）。
+
+    :param date_from: 期初（不含）；``None`` 表示从建账起
+    :param date_to: 期末（含）；``None`` 表示至今
+    :param standard: 会计准则
+
+    逐笔流水按类型与涉及科目归入经营活动 / 投资活动 / 筹资活动三大类，
+    每类分流入与流出。
+    """
+    accounts = repos.accounts.list()
+    txs = repos.transactions.list()
+
+    # 按日期过滤
+    if date_from is not None:
+        txs = [t for t in txs if t.date >= date_from]
+    if date_to is not None:
+        txs = [t for t in txs if t.date <= date_to]
+
+    stmt = build_cash_flow_statement(txs, accounts, standard=standard)
     stmt["from"] = date_from
     stmt["to"] = date_to
     stmt["standard"] = standard

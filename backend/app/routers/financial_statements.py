@@ -84,3 +84,28 @@ def income_statement(
         "to": end.isoformat() if end else None,
     }
     return decimal_payload(payload)
+
+
+@router.get("/cash-flow", summary="现金流量表")
+def cash_flow(
+    period: str = Query("all", description="month / 3m / year / custom / all"),
+    date_from: str | None = Query(None, alias="from"),
+    date_to: str | None = Query(None, alias="to"),
+    repos: Repositories = Depends(get_repos),
+) -> dict:
+    """现金流量表（直接法）：经营活动 / 投资活动 / 筹资活动。
+
+    逐笔流水按类型与涉及科目归入三大类，每类分流入与流出。
+    ``period=all`` 或不传 ``from`` / ``to`` 时为累计（从建账起）。
+    """
+    standard = _require_enterprise_ledger(repos)
+    start, end = resolve_period(period, parse_date(date_from), parse_date(date_to))
+    payload = reports.cash_flow_statement(
+        repos, date_from=start, date_to=end, standard=standard,
+    )
+    payload["range"] = {
+        "period": period,
+        "from": start.isoformat() if start else None,
+        "to": end.isoformat() if end else None,
+    }
+    return decimal_payload(payload)

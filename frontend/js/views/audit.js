@@ -92,18 +92,23 @@ export function auditQuery() {
 }
 
 /** 单条日志行。
- *  列表里只显示「动作 + 资源名」与「时间 · 操作人」—— 端点、目标 id、IP 等
- *  细节收到点击展开的详情弹窗里（见 `openDetail`），避免列表信息过载。 */
+ *  列表里显示「动作 + 资源名」与「时间 · 操作人」—— 端点、目标 id、IP 等
+ *  细节收到点击展开的详情弹窗里（见 `openDetail`），避免列表信息过载。
+ *  业务详情由后端**单独下发**（`detail` 字段），在标题下方显示 ——
+ *  ⚠️ 不靠拆 `summary` 的 `·` 分隔符：账户名可以合法地含 `·`
+ *  （币种子账户名如「余额宝 · 人民币」），拆开会把它拆断。 */
 function logRow(r, idx) {
   const actor = r.actor || {};
   const who = actor.displayName || actor.username || r.userId || '系统';
   const title = (r.actionLabel || r.action) + (r.targetLabel || r.targetType || '其他');
+  const detail = r.detail || '';
   return `<div class="row2 audit-row" data-idx="${idx}">
     <div style="min-width:0;flex:1">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <strong style="font-size:13.5px">${escapeHtml(title)}</strong>
         <span class="badge ${ACTION_BADGE[r.action] || ''}">${escapeHtml(r.actionLabel || r.action)}</span>
       </div>
+      ${detail ? `<div class="muted small" style="margin-top:1px">${escapeHtml(detail)}</div>` : ''}
       <div class="muted small" style="margin-top:2px">${escapeHtml(fmtDateTime(r.createdAt))} · 记账人 ${escapeHtml(who)}</div>
     </div>
     <span class="badge ${r.status >= 400 ? 'warn' : 'success'}">${r.status}</span>
@@ -116,6 +121,8 @@ function openDetail(r) {
   const who = actor.displayName || actor.username || r.userId || '系统';
   const title = (r.actionLabel || r.action) + (r.targetLabel || r.targetType || '其他');
   const endpoint = r.method && r.path ? `${r.method} ${r.path}` : '';
+  /* 业务详情由后端单独下发（`detail`），不拆 summary —— 账户名可含 `·`。 */
+  const detail = r.detail || '';
   const dlRow = (label, value) => {
     if (value === null || value === undefined || value === '') return '';
     return `<div class="audit-dl-row"><span class="audit-dl-label">${escapeHtml(label)}</span><span class="audit-dl-value">${escapeHtml(String(value))}</span></div>`;
@@ -129,6 +136,7 @@ function openDetail(r) {
         <span class="badge ${r.status >= 400 ? 'warn' : 'success'}">${r.status}</span>
       </div>
       <div class="audit-dl">
+        ${dlRow('业务详情', detail)}
         ${dlRow('完整摘要', r.summary)}
         ${dlRow('操作人', who)}
         ${dlRow('时间', fmtDateTime(r.createdAt))}

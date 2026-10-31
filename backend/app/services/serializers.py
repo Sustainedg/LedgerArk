@@ -705,6 +705,7 @@ def operation_log_out(row) -> dict:
         "targetLabel": TARGET_LABELS.get(row.target_type, TARGET_LABELS["other"]),
         "targetId": row.target_id,
         "summary": row.summary,
+        "detail": getattr(row, "detail", "") or "",
         "method": row.method,
         "path": row.path,
         "status": row.status,
