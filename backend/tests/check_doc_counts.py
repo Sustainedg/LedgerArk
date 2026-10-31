@@ -1221,7 +1221,7 @@ CHECKS = [
     # ---- 根 README：同一批事实的第二处抄写点 ----
     ("前端 js 模块数（根 README）", 137, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
-    ("app.js 行数（根 README）", 401, truth_app_js_lines,
+    ("app.js 行数（根 README）", 405, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
     ("接口路径数（根 README）", 172, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
@@ -1301,7 +1301,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
     ("设置页标签数（架构图 · 前端层）", 8, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
-    ("app.js 行数（架构图 · 前端层）", 401, truth_app_js_lines,
+    ("app.js 行数（架构图 · 前端层）", 405, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html",
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
@@ -1326,7 +1326,7 @@ CHECKS = [
     # ---- ③ 前端目录树 ----
     ("前端 e2e 断言数（架构图 · 目录树）", 511, None,
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
-    ("app.js 行数（架构图 · 目录树）", 401, truth_app_js_lines,
+    ("app.js 行数（架构图 · 目录树）", 405, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 65, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
@@ -1370,7 +1370,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
     ("前端 js 模块数（架构图 · 页脚）", 137, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
-    ("app.js 行数（架构图 · 页脚）", 401, truth_app_js_lines,
+    ("app.js 行数（架构图 · 页脚）", 405, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
     ("动作表条数（架构图 · 页脚）", 161, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),

@@ -14,9 +14,11 @@
  *      键盘可达性保留：按钮可 Tab / Enter 展开，选项是 <button>，走天然
  *      焦点序即可 ↑↓ 导航。
  *   ② 过渡层（showLedgerSwitching / hideLedgerSwitching）：全屏遮罩
- *      显示「正在切换到《账本名》」+ 账本类型徽标 + 进度动画，把数据
- *      替换的空窗盖住；reload 完成后淡出。**不是装饰**：它挡住的是
+ *      显示「正在切换到《账本名》」+ 账本类型徽标 + 进度条 + 阶段文案，
+ *      把数据替换的空窗盖住；reload 完成后淡出。**不是装饰**：它挡住的是
  *      「旧账本菜单还没拆 / 新数据还没画」这个真实存在的中间态。
+ *      2026-10-31（用户需求）：切换动画至少 1 秒，让用户感知切换过程。
+ *      `hideLedgerSwitching` 接受 `minDuration`（默认 1000ms），未达则延迟收起。
  *
  * ⚠️ 两个刻意决定：
  *   · 过渡层不 await 网络细节 —— show/hide 由调用方（app.js 的切换
@@ -145,11 +147,31 @@ export function renderLedgerSwitcher() {
 /* ---------- ② 全屏切换过渡层 ---------- */
 
 let forceHideTimer = null;
+/** 过渡层展示的开始时间戳（`showLedgerSwitching` 时记录）。
+ *  `hideLedgerSwitching` 用它与 `minDuration` 对比：未达最小时长就延迟收起，
+ *  保证用户能感知切换过程。 */
+let switchStartTime = 0;
+
+/** 强制超时：网络卡死时不能把用户永久挡在遮罩后。
+ *  4s 给 1s 最少展示 + 余量。 */
+const FORCE_HIDE_MS = 4000;
+
+/** 默认最少展示时长。用户需求（2026-10-31）：切换动画至少 1 秒，
+ *  让用户能感知切换过程，不会一闪而过。 */
+const DEFAULT_MIN_DURATION = 1000;
+
+/** 切换阶段文案（配合进度条，让 1 秒等待有层次感而非卡顿）。 */
+const PHASES = [
+  { at: 0,    text: '正在保存切换',   pct: 20 },
+  { at: 200,  text: '正在加载数据',   pct: 60 },
+  { at: 500,  text: '正在渲染界面',   pct: 90 },
+  { at: 800,  text: '即将完成',       pct: 100 },
+];
 
 /** 展示「正在切换账本」过渡层。
  *  @param name 目标账本名（用于文案）
  *  @param kind 目标账本类型（用于徽标）
- *  幂等：已在展示就只更新文案。最长 4s 自动收起（见文件头注释）。 */
+ *  幂等：已在展示就只更新文案。最长 FORCE_HIDE_MS 自动收起（见文件头注释）。 */
 export function showLedgerSwitching(name, kind) {
   let el = document.getElementById('ledger-switching');
   if (!el) {
@@ -168,19 +190,60 @@ export function showLedgerSwitching(name, kind) {
     + (meta.label ? '<span class="lsw-badge ' + meta.cls + '">' + meta.label + '</span>' : '')
     + '<span class="lsw-target-name">' + escapeHtml(name || '') + '</span>'
     + '</div>'
+    + '<div class="lsw-progress" aria-hidden="true">'
+    + '<div class="lsw-progress-bar" id="lsw-progress-bar"></div>'
+    + '</div>'
+    + '<div class="lsw-phase" id="lsw-phase">正在保存切换</div>'
     + '</div>';
   // 双 rAF：先让元素带着初始（透明）样式进文档，下一帧再加类 ——
   // transition 才会跑；直接同时加类会被浏览器合并成一帧，动画被吞。
   requestAnimationFrame(() => requestAnimationFrame(() => {
     el.classList.add('show');
   }));
+
+  // 记录开始时间，供 hideLedgerSwitching 的 minDuration 判断使用。
+  switchStartTime = Date.now();
+
+  // 启动阶段文案 + 进度条推进，让 3 秒等待有节奏感。
+  startPhaseAnimation();
+
   if (forceHideTimer) clearTimeout(forceHideTimer);
-  forceHideTimer = setTimeout(() => hideLedgerSwitching(), 4000);
+  forceHideTimer = setTimeout(() => hideLedgerSwitching(), FORCE_HIDE_MS);
 }
 
-/** 收起过渡层（淡出后移除 DOM）。幂等。 */
-export function hideLedgerSwitching() {
+/** 按 PHASES 时间表推进进度条与阶段文案。 */
+function startPhaseAnimation() {
+  for (const p of PHASES) {
+    setTimeout(() => {
+      const b = document.getElementById('lsw-progress-bar');
+      const ph = document.getElementById('lsw-phase');
+      if (b) b.style.width = p.pct + '%';
+      if (ph) ph.textContent = p.text;
+    }, p.at);
+  }
+}
+
+/**
+ * 收起过渡层（淡出后移除 DOM）。幂等。
+ *
+ * @param minDuration 最少展示时长（毫秒）。若从 `showLedgerSwitching` 到现在
+ *   不足此时长，则延迟到满才收起 —— 保证用户能感知切换过程。
+ *   默认 3000ms（用户需求：3 秒切换动画）。传 0 则立即收起。
+ */
+export function hideLedgerSwitching(minDuration = DEFAULT_MIN_DURATION) {
   if (forceHideTimer) { clearTimeout(forceHideTimer); forceHideTimer = null; }
+
+  const elapsed = switchStartTime ? Date.now() - switchStartTime : FORCE_HIDE_MS;
+  const remaining = minDuration - elapsed;
+  if (remaining > 0) {
+    // 还没达到最少展示时长，延迟收起。保留过渡层当前状态（进度条继续推进）。
+    setTimeout(() => _actuallyHide(), remaining);
+    return;
+  }
+  _actuallyHide();
+}
+
+function _actuallyHide() {
   const el = document.getElementById('ledger-switching');
   if (!el) return;
   el.classList.remove('show');

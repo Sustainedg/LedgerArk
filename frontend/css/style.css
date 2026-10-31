@@ -5428,6 +5428,21 @@ html.boot-auth #boot{
   100%{transform:rotate(360deg) translateX(18px) rotate(-360deg)}
 }
 
+/* 进度条 + 阶段文案（2026-10-31：3 秒切换动画的节奏感来源） */
+.lsw-progress{
+  width:200px;height:4px;border-radius:2px;
+  background:var(--panel-3);overflow:hidden;
+}
+.lsw-progress-bar{
+  height:100%;width:0;border-radius:2px;
+  background:var(--accent-grad);
+  transition:width .5s cubic-bezier(.4,.2,.2,1);
+}
+.lsw-phase{
+  font-size:12px;font-weight:500;color:var(--muted);
+  letter-spacing:.5px;transition:opacity .3s ease;
+}
+
 /* 移动端：顶栏容不下卡片式下拉 —— 自绘隐藏、原生 select 回归；过渡层保留 */
 @media (max-width:680px){
   .lsw-btn,.lsw-pop{display:none}
@@ -5437,5 +5452,6 @@ html.boot-auth #boot{
 @media (prefers-reduced-motion:reduce){
   .lsw-orbit span{animation:none}
   .lsw-pop,.lsw-overlay,.lsw-card{transition:none}
+  .lsw-progress-bar{transition:none}
 }
 

@@ -277,7 +277,7 @@
       <div class="box">
         <span class="tag" style="background:var(--fe-views)">前端 · 121 模块</span>
         <h4>浏览器（纯渲染）</h4>
-        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 28 项（18 项进侧栏、3 项 <code>bottom</code>（API 测试 / MCP 配置 / 设置）、6 项 <code>hidden</code>），侧栏实际渲染 <strong>18 个固定一级菜单</strong>（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 负债管理 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志 / 凭证明细 / 试算平衡 / 财务报表）<strong>+ 报表中心 1 项</strong>（由 <code>registry.js</code> 依据 <code>reportsPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）。固定菜单还会按账本类型过滤（负债管理 / 电子衣柜仅个人账本，收入分摊 / 财务报表仅企业账本）⇒ <strong>个人账本实际 16 固定项 + 1 动态项 = 17 项</strong>；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 8 个标签。入口 <code>app.js</code> 仅 <span class="num">401</span> 行。</p>
+        <p><code>frontend/</code> 零构建、原生 ESM。<code>VIEWS</code> 声明 28 项（18 项进侧栏、3 项 <code>bottom</code>（API 测试 / MCP 配置 / 设置）、6 项 <code>hidden</code>），侧栏实际渲染 <strong>18 个固定一级菜单</strong>（总览 / 账户管理 / 证券投资 / 流水明细 / 汇兑损益 / 负债管理 / 分期交易 / 资产折旧 / 定期交易 / 待办提醒 / 收入分摊 / 附件存储 / 电子衣柜 / 资产管理 / 操作日志 / 凭证明细 / 试算平衡 / 财务报表）<strong>+ 报表中心 1 项</strong>（由 <code>registry.js</code> 依据 <code>reportsPanels</code> <strong>动态生成</strong>，多面板就多几项，未加载时兜底 1 项）。固定菜单还会按账本类型过滤（负债管理 / 电子衣柜仅个人账本，收入分摊 / 财务报表仅企业账本）⇒ <strong>个人账本实际 16 固定项 + 1 动态项 = 17 项</strong>；另有底部独立一组「设置」（拖动可自定义顺序）+ 设置页 8 个标签。入口 <code>app.js</code> 仅 <span class="num">405</span> 行。</p>
       </div>
       <div class="box">
         <span class="tag" style="background:var(--routers)">后端 · 172 路径</span>
@@ -307,7 +307,7 @@
           <tr><td class="k">不做字段映射</td><td>后端字段名本来就是 camelCase，前端直接拿来用，不写转换层。</td></tr>
         </tbody>
       </table>
-      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 137 个模块，入口只剩 401 行。分层违规 0、依赖环 0。</div>
+      <div class="plain"><b class="lab">背景</b>这一层曾经是<strong>一个 2598 行的 <code>app.js</code></strong>，加一个功能要在四个地方改代码。现在拆成了 137 个模块，入口只剩 405 行。分层违规 0、依赖环 0。</div>
     </div>
 
     <div class="card">
@@ -317,7 +317,7 @@
 ├── css/style.css         样式
 ├── tests/e2e_test.py     渲染冒烟测试（无头浏览器，511 项断言）
 └── js/  ← 137 个模块
-    ├── app.js            入口：启动、顶栏交互（401 行）
+    ├── app.js            入口：启动、顶栏交互（405 行）
     ├── actions.js        动作表：data-act → 处理函数（161 条）。入口只挂委托与合并，实体在下面 12 个分片
 │  └── actions/       动作按域拆分：tx 12 · account 13 · plan 19 · recon 8 · todo 15
 │                     taxonomy 13 · storage 20 · appearance 8 · investment 3 · wardrobe 18 ·
@@ -356,7 +356,7 @@
     </div>
 
     <div class="layer fe-app">
-      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 401 行</span></div>
+      <div class="lname">app.js <span style="font-weight:400;font-size:12px;opacity:.85">· 入口 · 405 行</span></div>
       <div class="lresp">启动应用、顶栏交互、全局事件委托。<strong>它知道所有层，但没有人知道它</strong>——所以放最上面。</div>
     </div>
     <div class="dep"><span class="ln"></span>依赖（单向向下）<span class="ln"></span></div>
@@ -981,7 +981,7 @@
 </main>
 
 <footer class="wrap">
-  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-27 复核：后端 <strong>172 路径 / 250 操作</strong>（<code>MODULES</code> 11 个模块全开 —— 10 个可关停 + 1 个系统级），前端 <strong>137 个 JS 模块</strong> / 入口 401 行 / 动作表 161 条，功能模块 13 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻）——按账本分层：通用 8 / 个人专属 2 / 企业专属 3，数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关 + 外观账本级化已落地）。<br>
+  LedgerArk · 前后端架构图 — 依据 <code>backend/app/</code> 与 <code>frontend/js/</code> 真实源码生成（2026-10-18 实测，2026-10-27 复核：后端 <strong>172 路径 / 250 操作</strong>（<code>MODULES</code> 11 个模块全开 —— 10 个可关停 + 1 个系统级），前端 <strong>137 个 JS 模块</strong> / 入口 405 行 / 动作表 161 条，功能模块 13 个（10 个可关停 + 1 系统级 + personal/enterprise 两个常驻）——按账本分层：通用 8 / 个人专属 2 / 企业专属 3，数据表 36 张业务 + 7 张关联 = 43 张，多账本隔离 + per-ledger 模块开关 + 外观账本级化已落地）。<br>
   前端单向依赖：app → registry/actions → views → forms → ui → core　｜　后端单向依赖：routers → services → domain → repositories → db　｜　模块边界：功能模块 → 核心六层（单向）；模块之间零横穿（<code>lint-imports</code> 强校验）
 </footer>
 

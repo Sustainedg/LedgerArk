@@ -161,16 +161,52 @@ export const PERSONAL_ONLY_VIEWS = new Set(['wardrobe', 'liabilities', 'accounts
  *  科目管理（chart）是企业账本的专属页面，替代个人账本的「账户管理」+「分类与标签」。 */
 export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share', 'chart']);
 
+/* ------------------------------------------------------------
+ * 企业账本菜单白名单（2026-10-31）
+ * ------------------------------------------------------------
+ * 企业账本的侧栏只保留「总览、科目管理、财务报表、收入分摊、报表中心、
+ * 凭证明细、试算平衡、操作日志」这几项主菜单，外加底部「设置 / API 测试 /
+ * MCP 配置」。其余视图（证券投资、流水明细、汇兑损益、分期交易、资产折旧、
+ * 定期交易、待办提醒、附件存储、资产管理）对企业账本无意义，一律不渲染。
+ *
+ * 报表中心的动态面板视图 id 形如 `reports_<panelId>`，按前缀放行。
+ *
+ * 这份白名单被 `viewAllowedForLedgerKind` 消费 —— 它是侧栏
+ * (`registry.js::visibleViews`) 与设置 · 外观菜单管理器
+ * (`views/settings/appearance.js`) 共用的唯一判据，改这一处两边同时生效。
+ * ------------------------------------------------------------ */
+export const ENTERPRISE_ALLOWED_VIEWS = new Set([
+  'dashboard', 'chart', 'financial_statements', 'income_share',
+  'journal', 'trial_balance', 'audit',
+  'settings', 'api_test', 'mcp',
+]);
+
+/** 报表中心动态面板视图 id 前缀（`reports_<panelId>`）。 */
+const REPORTS_PANEL_PREFIX = 'reports_';
+
 /**
  * 这个视图对给定账本类型（`kind`）是否可用。
  *
  * `kind` 取 `''`（账本未加载 / 未知）时，专属视图一律视为**不可用** ——
  * 与 `registry.js::visibleViews()` 的历史口径一致（fail-closed）：
  * 菜单管理宁可比侧栏少列一项，也不能多列一个侧栏没有的入口。
+ *
+ * **企业 / 团队账本额外受白名单约束**：即使不是 personal_only，只要不在
+ * `ENTERPRISE_ALLOWED_VIEWS` 里、也不是报表中心动态面板，一律视为不可用。
+ * 个人账本不受此约束（保留全部视图）。
  */
 export const viewAllowedForLedgerKind = (v, kind) => {
   if (ENTERPRISE_ONLY_VIEWS.has(v)) return kind === 'enterprise' || kind === 'team';
   if (PERSONAL_ONLY_VIEWS.has(v)) return kind === 'personal';
+  /* 企业 / 团队账本白名单：只放行白名单内的视图 + reports_* 动态面板。
+     kind 为空（账本未加载）时放行，避免首屏白屏 —— 与上方 fail-closed 口径
+     仅对「专属视图」生效，普通视图在账本未加载时仍可进菜单（registry 会用
+     LEDGERS 的 kind 判断，切账本后立即重过滤）。 */
+  if (kind === 'enterprise' || kind === 'team') {
+    if (ENTERPRISE_ALLOWED_VIEWS.has(v)) return true;
+    if (typeof v === 'string' && v.startsWith(REPORTS_PANEL_PREFIX) && v !== 'reports') return true;
+    return false;
+  }
   return true;
 };
 

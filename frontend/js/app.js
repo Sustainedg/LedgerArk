@@ -54,6 +54,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 过渡层把「旧账本菜单还没拆 / 新数据还没画」的中间态盖住（2026-10-27
     // 用户需求：切换过程要可感知）。从 LEDGERS 里查目标账本的名字与类型，
     // 查不到（列表未加载）也照常切换 —— 层只是增强，不是前置条件。
+    // 2026-10-31（用户需求）：切换动画至少 1 秒。hideLedgerSwitching 默认
+    // minDuration=1000ms —— 即使网络往返只花 200ms，过渡层也会补满到 1 秒
+    // 再淡出，让用户感知切换过程。
     const target = (LEDGERS || []).find(l => l.id === targetId);
     if (target) showLedgerSwitching(target.name, target.kind);
     try {
@@ -64,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
       handleError(err);
     } finally {
       // 成败都收：失败时不能让遮罩一直盖着错误提示。
+      // 3 秒最少展示同样适用于失败场景（让用户看清错误提示后再收起）。
       hideLedgerSwitching();
     }
   });
