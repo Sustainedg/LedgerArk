@@ -109,6 +109,8 @@ class PatchModel(CamelModel):
 # ==================================================================
 class AccountIn(CamelModel):
     name: str = Field(min_length=1, max_length=64)
+    #: 科目编码（企业账本用，如 1001 / 1122）。个人账本可留空。
+    code: str = Field(default="", max_length=32)
     type: str = Field(default="debit", max_length=16)
     currency: CurrencyCode = "CNY"
     group_id: OptionalId = None
@@ -141,6 +143,8 @@ class AccountIn(CamelModel):
 
 class AccountPatch(PatchModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
+    #: 科目编码（企业账本用）。改编码不影响已有流水（流水挂的是 id 不是 code）。
+    code: str | None = Field(default=None, max_length=32)
     type: str | None = Field(default=None, max_length=16)
     currency: CurrencyCode | None = None
     group_id: OptionalId = None

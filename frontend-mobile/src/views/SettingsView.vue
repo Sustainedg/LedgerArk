@@ -18,7 +18,9 @@ const settings = computed(() => app.db?.settings || {})
 const currencies = computed(() => app.currencies)
 const user = computed(() => auth.user)
 const currentLedger = computed(() => app.ledgers.find(l => l.id === auth.defaultLedgerId))
-const version = computed(() => app.meta?.version || '—')
+/** 移动端独立版本号（与桌面端分开演进，不读后端 STATE_VERSION）。 */
+const MOBILE_VERSION = 'V0.01'
+const version = computed(() => MOBILE_VERSION)
 
 onMounted(() => {
   theme.value = settings.value.theme || 'auto'

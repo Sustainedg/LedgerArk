@@ -85,6 +85,7 @@ const lazy = (path) => {
 };
 
 const loadAccounts = lazy('./views/accounts.js');
+const loadChart = lazy('./views/chart.js');
 const loadAccount = lazy('./views/account.js');
 const loadFx = lazy('./views/fx.js');
 const loadInstallments = lazy('./views/installments.js');
@@ -541,6 +542,19 @@ export const VIEW_RENDERERS = {
   },
   accounts: {
     render: async (v) => (await loadAccounts()).renderAccounts(v),
+  },
+  /* 科目管理（企业账本专属）：五要素科目树管理 —— 改名 / 编码 / 加子科目 /
+     删除 / 归档。与个人账本的「账户管理」+「分类与标签」对位。
+     guard 判账本类型，企业 / 团队以外的账本粘老链接 #/chart 直接退回总览。 */
+  chart: {
+    guard: () => {
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      const kind = ledger?.kind || '';
+      return kind === 'enterprise' || kind === 'team';
+    },
+    fallback: 'dashboard',
+    render: async (v) => (await loadChart()).renderChart(v),
   },
   investment: {
     /* 关停闸第三道：**路由进不来**。

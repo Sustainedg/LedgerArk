@@ -81,12 +81,14 @@ NATURES: list[dict] = [
 ]
 
 #: 五个根科目（科目树的顶层，parent_id 为 NULL）。
+#: ``code`` 是科目编码（资产=1000、负债=2000、权益=4000、收入=6000、支出=5000），
+#: 企业账本凭证录入时按编码检索展示。个人账本播种时也带上但前端不展示。
 ROOT_ACCOUNTS: list[dict] = [
-    {"id": "root_asset", "name": "资产", "nature": "asset", "ic": "💰", "sort": 1},
-    {"id": "root_liability", "name": "负债", "nature": "liability", "ic": "🧾", "sort": 2},
-    {"id": "root_equity", "name": "权益", "nature": "equity", "ic": "⚖", "sort": 3},
-    {"id": "root_income", "name": "收入", "nature": "income", "ic": "📥", "sort": 4},
-    {"id": "root_expense", "name": "支出", "nature": "expense", "ic": "📤", "sort": 5},
+    {"id": "root_asset", "name": "资产", "nature": "asset", "code": "1000", "ic": "💰", "sort": 1},
+    {"id": "root_liability", "name": "负债", "nature": "liability", "code": "2000", "ic": "🧾", "sort": 2},
+    {"id": "root_equity", "name": "权益", "nature": "equity", "code": "4000", "ic": "⚖", "sort": 3},
+    {"id": "root_income", "name": "收入", "nature": "income", "code": "6000", "ic": "📥", "sort": 4},
+    {"id": "root_expense", "name": "支出", "nature": "expense", "code": "5000", "ic": "📤", "sort": 5},
 ]
 
 #: 根科目 id 常量
@@ -227,7 +229,7 @@ def resolve_root_id_for(nature: str | None, existing: Collection[str],
 
 #: 系统科目（复式记账的分录专属科目），随启动自动补齐。
 SYSTEM_ACCOUNTS: list[dict] = [
-    {"id": "gl_fx", "name": "汇兑损益", "nature": "fx", "type": "system"},
-    {"id": "gl_equity", "name": "期初权益", "nature": "equity", "type": "system"},
-    {"id": "gl_closing", "name": "结转损益", "nature": "equity", "type": "system"},
+    {"id": "gl_fx", "name": "汇兑损益", "nature": "fx", "type": "system", "code": "6701"},
+    {"id": "gl_equity", "name": "期初权益", "nature": "equity", "type": "system", "code": "4002"},
+    {"id": "gl_closing", "name": "结转损益", "nature": "equity", "type": "system", "code": "4003"},
 ]

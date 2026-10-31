@@ -16,6 +16,10 @@ import {
 export const optSecurityKinds = selected => (META.securityKinds || [])
   .map(k => `<option value="${k.v}" ${k.v === selected ? 'selected' : ''}>${k.lbl}</option>`).join('');
 
+/** 科目展示标签：有编码时带编码前缀（如「1001 库存现金」），否则只显示名称。
+ *  企业账本的凭证录入与科目选择都用它，个人账本科目无编码则原样返回名称。 */
+export const accountLabel = a => a.code ? `${a.code} ${a.name}` : a.name;
+
 export const securityKindLabel = v => ((META.securityKinds || []).find(k => k.v === v) || {}).lbl || v;
 /** 任意标的类型（**含现金**）的中文名。选项由后端 `META.instrumentKinds` 下发
  *  （= 现金 + `instrument_kinds` 目录），因此设置页与流水页都不必再维护一张
@@ -68,7 +72,7 @@ export function optAccounts(selectedId, opts = {}) {
     body += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
       if (opts.skipLiab && isLiability(a)) return;
-      body += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      body += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(accountLabel(a))} (${curByCode(a.currency).symbol})</option>`;
       used.add(a.id);
     });
     body += `</optgroup>`;
@@ -77,7 +81,7 @@ export function optAccounts(selectedId, opts = {}) {
   if (others.length) {
     body += `<optgroup label="未分组">`;
     others.forEach(a => {
-      body += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      body += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(accountLabel(a))} (${curByCode(a.currency).symbol})</option>`;
     });
     body += `</optgroup>`;
   }
@@ -226,7 +230,7 @@ export function optNonFundingAccounts(selectedId) {
     if (!accs.length) return;
     html += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(accountLabel(a))} (${curByCode(a.currency).symbol})</option>`;
       used.add(a.id);
     });
     html += `</optgroup>`;
@@ -236,7 +240,7 @@ export function optNonFundingAccounts(selectedId) {
   if (others.length) {
     html += `<optgroup label="未分组">`;
     others.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(accountLabel(a))} (${curByCode(a.currency).symbol})</option>`;
     });
     html += `</optgroup>`;
   }
@@ -252,7 +256,7 @@ export function optContraAccounts(selectedId) {
     if (!accs.length) return;
     html += `<optgroup label="${escapeHtml(g.name)}">`;
     accs.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(accountLabel(a))} (${curByCode(a.currency).symbol})</option>`;
       used.add(a.id);
     });
     html += `</optgroup>`;
@@ -261,7 +265,7 @@ export function optContraAccounts(selectedId) {
   if (others.length) {
     html += `<optgroup label="未分组">`;
     others.forEach(a => {
-      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(a.name)} (${curByCode(a.currency).symbol})</option>`;
+      html += `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${escapeHtml(accountLabel(a))} (${curByCode(a.currency).symbol})</option>`;
     });
     html += `</optgroup>`;
   }

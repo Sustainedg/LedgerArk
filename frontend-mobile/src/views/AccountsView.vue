@@ -192,10 +192,14 @@ async function saveAccount(body) {
 
 <template>
   <div class="page">
-    <!-- 企业账本不支持 -->
+    <!-- 企业账本不支持（通常已被 App.vue 自动切换到个人账本，此处仅兜底） -->
     <template v-if="app.ledgerKind === 'enterprise' || app.ledgerKind === 'team'">
       <header class="topbar"><h1 class="tb-title">账户</h1></header>
-      <van-empty description="移动端暂不支持企业账本，请在桌面端使用" />
+      <van-empty description="移动端暂不支持企业账本，请在桌面端使用">
+        <van-button round type="primary" size="small" @click="location.href = '/'">
+          切换到桌面版
+        </van-button>
+      </van-empty>
     </template>
 
     <template v-else>
@@ -277,7 +281,7 @@ async function saveAccount(body) {
             <van-icon v-if="editMode" name="exchange" :size="16"
               style="margin-right: 4px;" @click.stop="openMoveSheet(a.id)" />
             <span style="margin-right: 8px;">{{ accIcon(a.type) }}</span>
-            <span>{{ a.name }}</span>
+            <span>{{ a.code ? a.code + ' ' : '' }}{{ a.name }}</span>
           </template>
           <template #value>
             <span :style="{ color: a.balance < 0 ? 'var(--exp)' : '', fontWeight: 600 }">
@@ -317,7 +321,7 @@ async function saveAccount(body) {
             <van-icon v-if="editMode" name="exchange" :size="16"
               style="margin-right: 4px;" @click.stop="openMoveSheet(a.id)" />
             <span style="margin-right: 8px;">{{ accIcon(a.type) }}</span>
-            <span>{{ a.name }}</span>
+            <span>{{ a.code ? a.code + ' ' : '' }}{{ a.name }}</span>
           </template>
           <template #value>
             <span :style="{ color: a.balance < 0 ? 'var(--exp)' : '', fontWeight: 600 }">

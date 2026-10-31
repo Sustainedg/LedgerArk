@@ -119,6 +119,25 @@ def _guard_no_postings(repos: Repositories, parent) -> None:
         )
 
 
+def _guard_code_unique(repos: Repositories, code: str, *, exclude_id: str | None = None) -> None:
+    """同一账本内，科目编码不能重复（空串豁免）。
+
+    企业账本里编码是凭证录入的检索键，重复了会让用户分不清选的是哪条科目。
+    个人账本的 code 全是空串，自然全部豁免。根科目与系统科目在播种时各持唯一
+    编码，用户新建科目若填了已有编码会被这里拦住。
+    """
+    code = (code or "").strip()
+    if not code:
+        return
+    for acc in repos.accounts.list():
+        if exclude_id and acc.id == exclude_id:
+            continue
+        if (acc.code or "") == code:
+            raise RepositoryError(
+                f"科目编码「{code}」已被「{acc.name}」占用", 400
+            )
+
+
 def _guard_move(repos: Repositories, account, target: str | None,
                 nature: str | None = None) -> None:
     """移动子树的合法性：不能成环，也不能把整棵子树挪到异类树上。
@@ -184,8 +203,10 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         # 却照样按叶子口径参与净资产 —— 「资产根 = 各资产之和」这条恒等式
         # 因此静默失效（不报错，只是数字对不上）。
         parent_id = _ensure_parent(repos, _existing_root(repos, nature))
+    _guard_code_unique(repos, payload.get("code") or "")
     account = repos.accounts.create({
         "name": payload["name"],
+        "code": payload.get("code") or "",
         "type": account_type,
         "nature": nature,
         "currency": payload.get("currency") or "CNY",
@@ -320,12 +341,15 @@ def create_wallet(repos: Repositories, payload: dict) -> dict:
     # 钱包一律挂在它所属性质的根科目下——「挂到哪棵树」由性质决定，
     # 让用户再选一次父科目等于让他回答一个后端已经知道答案的问题。
     parent_id = _ensure_parent(repos, _existing_root(repos, nature))
+    account_code = (payload.get("code") or "").strip()
+    _guard_code_unique(repos, account_code)
     meta = dict(payload.get("meta_data") or {})
     meta[WALLET_FLAG] = True
     initials = _initials_of(payload, codes)
 
     wallet = repos.accounts.create({
         "name": name[:WALLET_NAME_LIMIT],
+        "code": account_code,
         "type": account_type,
         "nature": nature,
         "currency": codes[0],
@@ -505,6 +529,8 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         data["cycle_end_day"] = _clamp(data["cycle_end_day"], 1, 31, 31)
     if "archived" in data:
         data["archived"] = bool(data["archived"])
+    if "code" in data:
+        _guard_code_unique(repos, data["code"] or "", exclude_id=account.id)
 
     account = repos.accounts.update(account, data)
 
@@ -512,7 +538,7 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
         # 母账户只是个壳：这些「整户共享」的属性必须顺着落给每个币种科目，
         # 否则会出现「在列表里归了档、下拉里还选得到」这种半生效状态。
         shared = {k: v for k, v in data.items()
-                  if k in ("group_id", "icon", "archived", "nature",
+                  if k in ("group_id", "icon", "archived", "nature", "code",
                            "cycle_start_day", "cycle_end_day")}
         if shared:
             for kid in kids:

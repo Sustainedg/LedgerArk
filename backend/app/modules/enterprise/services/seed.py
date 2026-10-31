@@ -55,6 +55,7 @@ def seed_enterprise_chart(repos: Repositories, standard: str | None = None) -> N
             "name": item["name"],
             "type": item.get("type") or "none",
             "nature": nature,
+            "code": item.get("code", ""),
             "is_system": False,
             "currency": base,
             "parent_id": parent_id,

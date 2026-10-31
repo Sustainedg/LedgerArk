@@ -9,6 +9,7 @@ const emit = defineEmits(['update:show', 'save'])
 const app = useAppStore()
 
 const name = ref('')
+const code = ref('')
 const currency = ref('CNY')
 const groupId = ref('')
 const accType = ref('wallet')
@@ -27,6 +28,7 @@ const currencies = computed(() => app.currencies)
 watch(() => props.show, (v) => {
   if (v) {
     name.value = ''
+    code.value = ''
     currency.value = app.baseCurrency || 'CNY'
     groupId.value = app.groups[0]?.id || ''
     accType.value = 'wallet'
@@ -37,6 +39,7 @@ function onSave() {
   if (!name.value.trim()) return
   emit('save', {
     name: name.value.trim(),
+    code: code.value.trim(),
     currency: currency.value,
     groupId: groupId.value || null,
     type: accType.value,
@@ -56,6 +59,7 @@ function onSave() {
   >
     <div style="padding: 16px;">
       <van-field v-model="name" label="名称" placeholder="账户名称" />
+      <van-field v-model="code" label="编码" placeholder="科目编码（如 1001）" />
       <van-field label="类型">
         <template #input>
           <select v-model="accType" class="van-select">

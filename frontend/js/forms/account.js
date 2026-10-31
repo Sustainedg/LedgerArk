@@ -103,7 +103,7 @@ export function openAccountForm(id, preset = {}) {
   kids.forEach(k => { initVals[k.currency] = num(k.initialBalance); });
 
   const data = a ? { ...a } : {
-    name: '', type: defaultTypeFor('asset'), groupId: DB.groups[0]?.id || '',
+    name: '', code: '', type: defaultTypeFor('asset'), groupId: DB.groups[0]?.id || '',
     icon: '', note: '', archived: false, cycleStartDay: 1, cycleEndDay: 31, sort: 0,
   };
 
@@ -136,6 +136,9 @@ export function openAccountForm(id, preset = {}) {
         <div class="field"><label id="ac-name-lbl">账户名称</label>
           <input class="input" id="ac-name" value="${escapeHtml(data.name)}"
             placeholder="例如：招商银行"></div>
+        <div class="field" id="ac-code-wrap"><label>科目编码</label>
+          <input class="input" id="ac-code" value="${escapeHtml(data.code || '')}"
+            placeholder="如：1001（同一账本内唯一）" maxlength="32"></div>
         <div class="field" id="ac-type-wrap"><label>账户类型</label><select class="select" id="ac-type"></select></div>
         <div class="field" id="ac-grp-wrap"><label>所属分组</label>
           <select class="select" id="ac-grp"><option value="">— 未分组 —</option>${optGroups(data.groupId)}</select></div>
@@ -217,9 +220,11 @@ export function openAccountForm(id, preset = {}) {
       };
 
       /* 换树 = 换表单：资金字段与分类字段互斥，标题、名称标签、期初措辞都跟着换。 */
+      const isEnterprise = META && (META.ledgerKind === 'enterprise' || META.ledgerKind === 'team');
       const applyMode = () => {
         const funding = isFundingNature(curNature);
         const show = (sel, on) => { const el = $(sel); if (el) el.style.display = on ? '' : 'none'; };
+        show('#ac-code-wrap', isEnterprise);
         show('#ac-type-wrap', funding);
         show('#ac-grp-wrap', funding);
         show('#ac-cur-wrap', funding && managesCurrencies);
@@ -321,6 +326,7 @@ export function openAccountForm(id, preset = {}) {
       $('#ac-save').addEventListener('click', async () => {
         const v = {
           name: $('#ac-name').value.trim(),
+          code: ($('#ac-code') ? $('#ac-code').value.trim() : '') || (a && a.code) || '',
           icon: $('#ac-icon').value.trim(),
           note: $('#ac-note').value,
           archived: $('#ac-arch').checked,

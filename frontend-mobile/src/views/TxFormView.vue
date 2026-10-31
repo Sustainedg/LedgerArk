@@ -134,7 +134,7 @@ onMounted(() => {
           <template #input>
             <select v-model="accountId" class="van-select">
               <option v-for="a in fundingAccounts" :key="a.id" :value="a.id">
-                {{ a.name }} · {{ a.currency }}
+                {{ a.code ? a.code + ' ' : '' }}{{ a.name }} · {{ a.currency }}
               </option>
             </select>
           </template>
@@ -144,7 +144,7 @@ onMounted(() => {
           <template #input>
             <select v-model="toAccountId" class="van-select">
               <option v-for="a in fundingAccounts" :key="a.id" :value="a.id">
-                {{ a.name }} · {{ a.currency }}
+                {{ a.code ? a.code + ' ' : '' }}{{ a.name }} · {{ a.currency }}
               </option>
             </select>
           </template>

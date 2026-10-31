@@ -6,7 +6,7 @@ import { SETTINGS_TABS } from '../../core/catalog.js';
 import { $ } from '../../core/dom.js';
 
 import { syncRoute, tabHref } from '../../core/router.js';
-import { SET_TAB, moduleEnabled, setSET_TAB } from '../../core/store.js';
+import { SET_TAB, LEDGERS, moduleEnabled, setSET_TAB } from '../../core/store.js';
 import { mountSetAppearance } from '../../views/settings/appearance.js';
 
 import { mountSetCurrency } from '../../views/settings/currency.js';
@@ -15,6 +15,7 @@ import { mountSetModules } from '../../views/settings/modules.js';
 import { mountSetProfile } from '../../views/settings/profile.js';
 import { mountSetStorage } from '../../views/settings/storage.js';
 import { mountSetTaxonomy } from '../../views/settings/taxonomy.js';
+import { mountSetChart } from '../../views/settings/chart.js';
 
 /* ============================================================
  * 十六、视图：设置（多标签）
@@ -33,21 +34,23 @@ import { mountSetTaxonomy } from '../../views/settings/taxonomy.js';
 /**
  * 当前**可见**的设置标签。
  *
- * 这里的 `module` 过滤是为**将来的模块设置标签**留的闸：一旦某个模块把设置做成
- * `SETTINGS_TABS` 里的独立标签，关停它就必须让那个标签一起消失（否则用户还能进去
- * 改一堆配置，改完回头发现模块页根本不存在，会以为配置没保存上）。
- *
- * ⚠️ 但当前 `SETTINGS_TABS` 里**没有任何一项带 `module`** —— 8 个可关停模块
- * （investment / installment / depreciation / recurring / reports / todo / wardrobe / assets）的设置都已收进「模块管理」弹窗，
- * 那道闸的实际落点是 `views/settings/modules.js::moduleHTML` 的齿轮渲染条件
- * （`m.running && MODULE_SETTINGS[m.id]`）。所以下面这个分支现在是**无数据可命中**的
- * 保留分支：别拿它去数「有几道闸」，也别删 —— 将来加模块标签时要靠它。
+ * 标签可带两个账本类型标记：
+ *   · `personalOnly` —— 仅个人账本显示（如「分类与标签」）
+ *   · `enterpriseOnly` —— 仅企业/团队账本显示（如「科目管理」）
+ * 判据来自账本列表（LEDGERS）的 kind 字段，与 `viewAllowedForLedgerKind` 同一思路。
  */
-export const visibleTabs = () => SETTINGS_TABS.filter(x => {
-  if (x.module && !moduleEnabled(x.module)) return false;
-  if (x.adminOnly && !(getUser()?.isAdmin)) return false;
-  return true;
-});
+export const visibleTabs = () => {
+  const lid = getUser()?.defaultLedgerId || '';
+  const ledger = (LEDGERS || []).find(l => l.id === lid);
+  const kind = ledger?.kind || 'personal';
+  return SETTINGS_TABS.filter(x => {
+    if (x.module && !moduleEnabled(x.module)) return false;
+    if (x.adminOnly && !(getUser()?.isAdmin)) return false;
+    if (x.personalOnly && kind !== 'personal') return false;
+    if (x.enterpriseOnly && kind !== 'enterprise' && kind !== 'team') return false;
+    return true;
+  });
+};
 
 /** 标签上的计数徽标。0 / 空值不显示 —— 常驻红点会变成噪音。
  *  回收站徽标已随回收站视图一起搬到 `registry.js::navBadge`。 */
@@ -93,6 +96,7 @@ export function mountSettingsTab() {
     case 'appearance': return mountSetAppearance(body);
     case 'currency': return mountSetCurrency(body);
     case 'taxonomy': return mountSetTaxonomy(body);
+    case 'chart': return mountSetChart(body);
     case 'storage': return mountSetStorage(body);
     case 'modules': return mountSetModules(body);
     default: body.innerHTML = '<div class="empty">未实现的设置项</div>';

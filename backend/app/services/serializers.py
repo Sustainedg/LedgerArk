@@ -322,6 +322,7 @@ def account_out(row: Account, *, balance: Decimal | None = None,
     data = {
         "id": row.id,
         "name": row.name,
+        "code": row.code or "",
         "type": row.type,
         "nature": row.nature,
         "currency": row.currency,

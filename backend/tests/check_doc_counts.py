@@ -1102,18 +1102,18 @@ CHECKS = [
     # （六层合计 23122 → 23197）。文件级：models 1855 → 1837、contracts 1447 → 1451、
     # ledger 1664 → 1693、ledger_maintenance 573 → 583、backup 683 → 685、
     # serializers 1032 → 1035、module_settings 275 → 282。
-    ("核心六层合计行数", 23781, truth_core_layers_total,
+    ("核心六层合计行数", 23819, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 2133, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2574, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2577, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1714, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1718, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
-    ("services/ 行数", 11383, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数", 11412, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
-    ("domain/ 行数（实测基线表）", 3560, lambda: truth_core_layer_lines("domain"),
+    ("domain/ 行数（实测基线表）", 3562, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
     ("repositories/ 行数（实测基线表）", 2417, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
@@ -1122,34 +1122,34 @@ CHECKS = [
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 2133, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2574, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2577, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
-    ("schemas/ 行数（实测基线表）", 1714, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数（实测基线表）", 1718, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
-    ("services/ 行数（实测基线表）", 11383, lambda: truth_core_layer_lines("services"),
+    ("services/ 行数（实测基线表）", 11412, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 23781, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 23819, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
      lambda: _one_file_lines("backend/app/services/storage_providers.py"),
      doc_single("docs/核心/核心账务系统.md",
                 r"storage_providers\.py\s+#\s+(\d+) 行", "storage_providers 行数")),
-    ("ledger.py 行数", 936,
+    ("ledger.py 行数", 962,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1842,
+    ("models.py 行数", 1845,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1495,
+    ("contracts.py 行数", 1499,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
-    ("前端 js 模块数（frontend）", 135, truth_js_modules,
+    ("前端 js 模块数（frontend）", 137, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 135, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 137, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 135, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 137, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 161, truth_actions,
@@ -1219,7 +1219,7 @@ CHECKS = [
     ("core-no-modules 豁免条数", 8, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
-    ("前端 js 模块数（根 README）", 135, truth_js_modules,
+    ("前端 js 模块数（根 README）", 137, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
     ("app.js 行数（根 README）", 401, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
@@ -1251,18 +1251,18 @@ CHECKS = [
     # `3f3d8b1 perf(frontend): 首屏瘦身`（视图改 `registry.js` 懒加载）之后就**已经是假的**，
     # 而那次提交没同步任何文档。改写时把 regex 一起换掉 —— 否则脚本会红在「文档写法变了」，
     # 看起来像文档漂移，实际是断言自己过期了。
-    ("视图数（PWA 文档）", 27, truth_views,
+    ("视图数（PWA 文档）", 28, truth_views,
      doc_single("docs/核心/PWA 与离线策略.md",
                 r"静态表列了 (\d+) 个视图", "PWA 视图数")),
 
     # ---- 设置页标签数（SETTINGS_TABS）----
-    ("设置页标签数（frontend）", 7, truth_settings_tabs,
+    ("设置页标签数（frontend）", 8, truth_settings_tabs,
      doc_single("frontend/README.md",
                 r"(\d+) 个设置标签", "frontend 标签数")),
-    ("设置页标签数（前端架构）", 7, truth_settings_tabs,
+    ("设置页标签数（前端架构）", 8, truth_settings_tabs,
      doc_single("docs/架构/前端架构.md",
                 r"\+ (\d+) 个设置标签", "前端架构标签数")),
-    ("设置页标签数（后端架构）", 7, truth_settings_tabs,
+    ("设置页标签数（后端架构）", 8, truth_settings_tabs,
      doc_single("docs/架构/后端架构.md",
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
@@ -1281,7 +1281,7 @@ CHECKS = [
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 135, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 137, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ==================================================================
@@ -1297,16 +1297,16 @@ CHECKS = [
     # 那是提示「写法变了，请人工核对后同步本处」，不是脚本坏了。
     # ==================================================================
     # ---- ③ 前端层概述段（L265 那一句挤了 VIEWS / 菜单 / 设置标签 / app.js 四个数）----
-    ("视图数（架构图 · 前端层）", 27, truth_views,
+    ("视图数（架构图 · 前端层）", 28, truth_views,
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
-    ("设置页标签数（架构图 · 前端层）", 7, truth_settings_tabs,
+    ("设置页标签数（架构图 · 前端层）", 8, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
     ("app.js 行数（架构图 · 前端层）", 401, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html",
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
     # ---- 顶栏 chips ----
-    ("前端 js 模块数（架构图 · 顶栏）", 135, truth_js_modules,
+    ("前端 js 模块数（架构图 · 顶栏）", 137, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
     ("接口路径数（架构图 · 顶栏）", 172, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
@@ -1328,7 +1328,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 401, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
-    ("视图文件数（架构图 · 目录树）", 63, truth_view_files,
+    ("视图文件数（架构图 · 目录树）", 65, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
     ("动作表条数（架构图 · 目录树）", 161, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
@@ -1368,7 +1368,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
     ("接口操作数（架构图 · 页脚）", 250, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
-    ("前端 js 模块数（架构图 · 页脚）", 135, truth_js_modules,
+    ("前端 js 模块数（架构图 · 页脚）", 137, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 401, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
@@ -1505,12 +1505,12 @@ FORBIDDEN = [
     ("docs/README.md", r"183 项", "旧 e2e 断言数 183"),
     ("docs/架构/前端架构.md", r"183 项", "旧 e2e 断言数 183"),
     ("backend/tests/README.md", r"前端 183|183、", "旧 e2e 断言数 183"),
-    ("frontend/README.md", r"69 个动作|\*\*8 个设置标签\*\*", "旧动作表 69 / 旧设置标签数 8（2026-10-25 AI 标签移至模块管理后 8 不再合法）"),
-    ("docs/架构/前端架构.md", r"= 44|\+ 8 个设置标签", "旧模块数 44 / 旧设置标签数 8（2026-10-25 AI 标签移至模块管理后 8 不再合法）"),
-    ("docs/架构/后端架构.md", r"声明（现 10 个|声明（现 8 个", "旧设置标签数 10 / 8（2026-10-25 AI 标签移至模块管理后 8 不再合法）"),
-    ("docs/README.md", r"\*\*现 8 个\*\*", "旧设置标签数 8（2026-10-25 AI 标签移至模块管理后 8 不再合法）"),
-    ("README.md", r"设置页 \*\*8 个标签\*\*", "旧设置标签数 8（2026-10-25 AI 标签移至模块管理后 8 不再合法）"),
-    ("docs/架构/前后端架构图.html", r"设置页 8 个标签|8 个设置标签中的", "旧设置标签数 8（2026-10-25 AI 标签移至模块管理后 8 不再合法）"),
+    ("frontend/README.md", r"69 个动作|\*\*7 个设置标签\*\*", "旧动作表 69 / 旧设置标签数 7（2026-10-31 加科目管理标签后 7 不再合法）"),
+    ("docs/架构/前端架构.md", r"= 44|\+ 7 个设置标签", "旧模块数 44 / 旧设置标签数 7（2026-10-31 加科目管理标签后 7 不再合法）"),
+    ("docs/架构/后端架构.md", r"声明（现 10 个|声明（现 7 个", "旧设置标签数 10 / 7（2026-10-31 加科目管理标签后 7 不再合法）"),
+    ("docs/README.md", r"\*\*现 7 个\*\*", "旧设置标签数 7（2026-10-31 加科目管理标签后 7 不再合法）"),
+    ("README.md", r"设置页 \*\*7 个标签\*\*", "旧设置标签数 7（2026-10-31 加科目管理标签后 7 不再合法）"),
+    ("docs/架构/前后端架构图.html", r"设置页 7 个标签|7 个设置标签中的", "旧设置标签数 7（2026-10-31 加科目管理标签后 7 不再合法）"),
     ("docs/核心/PWA 与离线策略.md", r"44 个模块|11 个视图|57 条|82 个",
      "旧模块数 44 / 旧视图数 11 / 旧接口计数 57-82"),
     ("backend/tests/README.md", r"57/82", "旧接口计数 57/82"),

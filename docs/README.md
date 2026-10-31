@@ -190,7 +190,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（135 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（137 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |
@@ -237,7 +237,7 @@ Service Worker 自己发的请求，那样写出来的是假测试。
 | `#/financial_statements?period=month\|3m\|year\|all` | **财务报表**（**仅企业 / 团队账本**：资产负债表 + 利润表；只读不写、**系统级模块不可禁用**，个人账本 404） |
 | `#/trash` | 回收站（`hidden`，不进侧栏；入口是凭证明细页内的回收站图标；老地址 `#/settings/trash` 自动重定向过来） |
 | `#/ai_chat` | **AI 助手全屏聊天页**（`hidden`，不进侧栏；入口是 AI 弹窗头部的「全屏」按钮，`#ai-fullscreen`）：左栏历史会话列表（切换 / 删除 / 清空）+ 右栏消息与输入，与弹窗共用 `core/ai-assistant.js` 的**模块级单例控制器**。**模块可关停**，关停时退总览 |
-| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 7 个**；`journal` / `trash` 已提升为独立视图，`ai` 已移至模块管理弹窗，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
+| `#/settings/<标签>` | 设置（`bottom`，渲染进侧栏底部独立一组），标签见 `SETTINGS_TABS`（**现 8 个**；`journal` / `trash` 已提升为独立视图，`ai` 已移至模块管理弹窗，由 `VIEW_ROUTES.settings` 的 decode 重定向出去） |
 
 约定（改前端导航时务必遵守）：
 

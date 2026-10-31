@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 135 个模块
+js/                   共 137 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（161 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -56,7 +56,7 @@ js/                   共 135 个模块
   mascots/            六只 AI 助手形象，**一只一个文件**（2D 几何 + 画法 + 3D 建模同源）
     bear.js starkid.js starbaby.js totoro.js witch.js soot.js
     kitgeo.js kit2d.js kit3d.js   共享几何 / 2D 工具 / 3D 工具（依赖树的根）
-  views/              一个视图一个文件；investment/ · settings/ · income_share/ 按子标签、reports/ 按面板与组件（widgets/）分子目录；顶层另有 `liabilities.js`（负债管理）/ `financial-statements.js`（财务报表）/ `changelog.js`（版本历史）等，共 27 个顶层 .js
+  views/              一个视图一个文件；investment/ · settings/ · income_share/ 按子标签、reports/ 按面板与组件（widgets/）分子目录；顶层另有 `liabilities.js`（负债管理）/ `financial-statements.js`（财务报表）/ `changelog.js`（版本历史）等，共 28 个顶层 .js
   forms/              模态表单（attachments.js 为 todo / wardrobe 共享的附件挂载 helper）
 ```
 
@@ -102,7 +102,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 135 个模块、**672** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 137 个模块、**672** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
 📌 2026-10-27 再复算一次：`ImportDeclaration 672` + `ExportFrom 0` = **672**（`frontend/js` 135 个文件全部解析通过；本轮 +5 来自新模块 `core/ledger-switch.js` 的 3 条 import 与 `registry.js` / `app.js` 各 1 条新接线）。其中 +13 条来自新目录 `mascots/` 的九个文件；形象改成懒加载后 `core/ai-mascots.js` 对六只形象的 6 条静态 import 被删掉；2026-10-26 AI 助手并入站内提醒新增 `core/ai-assistant.js → core/format.js` 一条 —— 本行的 672 就是这些之后的数。
 ⚠️ 复算不通就别照抄：这个数**必须用 acorn 按 AST 数**，用正则数会漏掉 `import './actions.js'` 这种没有 `from` 的副作用导入（正则口径 671，acorn 口径 672，差的就是它）。），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
@@ -491,7 +491,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 > （macOS / Windows / Linux 都覆盖）。探测失败时脚本会打印该平台的 `CHROME_PATH` 写法，
 > 直接照抄即可 —— **不要改脚本里的路径**。
 
-覆盖：27 个视图（`VIEWS` 声明 18 项进侧栏 + 3 项底部（API 测试 / MCP 配置 / 设置）+ 6 项 `hidden`（对账 / 账户详情 / 版本历史 / 报表中心 / 回收站 / AI 全屏聊天页）；进侧栏的 18 项按账本类型过滤，个人账本实渲染 16 静态项 + 报表中心 1 项按面板动态生成 = **17 项**）、**7 个设置标签**（e2e 逐个遍历其中 **6** 个 —— `TABS` 未含 `ledgers` 账本管理，见 `e2e_test.py`）、深链刷新、**侧栏结构与拖动排序**（个人账本 **17 个主菜单项** + 底部独立一组
+覆盖：28 个视图（`VIEWS` 声明 18 项进侧栏 + 3 项底部（API 测试 / MCP 配置 / 设置）+ 6 项 `hidden`（对账 / 账户详情 / 版本历史 / 报表中心 / 回收站 / AI 全屏聊天页）；进侧栏的 18 项按账本类型过滤，个人账本实渲染 16 静态项 + 报表中心 1 项按面板动态生成 = **17 项**）、**8 个设置标签**（e2e 逐个遍历其中 **6** 个 —— `TABS` 未含 `ledgers` 账本管理，见 `e2e_test.py`）、深链刷新、**侧栏结构与拖动排序**（个人账本 **17 个主菜单项** + 底部独立一组
 「设置」、底部那几行状态信息确已移除、合成 DragEvent 拖动后顺序变化 → 落库 `settings.navOrder`
 → **整页刷新后仍是新顺序**、`navOrder` 只含部分 id 时未排过的视图补在后面、清空后回落默认顺序）、
 **侧栏折叠**（点击折叠按钮 → 侧栏缩为图标-only → 刷新后仍保持折叠状态）、

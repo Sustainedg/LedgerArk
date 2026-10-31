@@ -7,6 +7,11 @@
 export const VIEWS = [
   { v: 'dashboard', lbl: '总览', svg: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
   { v: 'accounts', lbl: '账户管理', svg: '<path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.11-.9-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>' },
+  /* 科目管理（企业账本专属）：企业账本不使用「账户管理」概念，改为科目管理。
+     支持修改科目名称、编码、设置子科目、删除科目、归档（禁用/启用）。
+     与「分类与标签」设置标签平级：个人账本用 taxonomy（分类+标签+交易对象），
+     企业账本用 chart（五要素科目树管理）。 */
+  { v: 'chart', lbl: '科目管理', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
   /* 投资：**取代**原来的「持仓」页。差别不只是改名 —— 它按「设置里选中的分组」
      圈定一个范围，只有范围内的账户与经由它们买入的标的才进来，并在这一个页面里
      同时给出 持仓数据 / 现金 / 投资分析 / 收益率 / 年度分析 / 已实现 / 待实现 七个视角。
@@ -148,11 +153,13 @@ export const VIEWS = [
  * catalog.js 是两边都已依赖的纯数据层。
  * ------------------------------------------------------------ */
 
-/** 仅个人账本可见的视图 id（与 config.py 的 `personal_only` 口径一致）。 */
-export const PERSONAL_ONLY_VIEWS = new Set(['wardrobe', 'liabilities']);
+/** 仅个人账本可见的视图 id（与 config.py 的 `personal_only` 口径一致）。
+ *  账户管理（accounts）是企业账本不需要的概念（企业用科目管理替代），归入此列。 */
+export const PERSONAL_ONLY_VIEWS = new Set(['wardrobe', 'liabilities', 'accounts']);
 
-/** 仅企业 / 团队账本可见的视图 id（与 config.py 的 `enterprise_only` 口径一致）。 */
-export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share']);
+/** 仅企业 / 团队账本可见的视图 id（与 config.py 的 `enterprise_only` 口径一致）。
+ *  科目管理（chart）是企业账本的专属页面，替代个人账本的「账户管理」+「分类与标签」。 */
+export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share', 'chart']);
 
 /**
  * 这个视图对给定账本类型（`kind`）是否可用。
@@ -195,7 +202,12 @@ export const SETTINGS_TABS = [
   { t: 'ledgers', lbl: '账本管理', grp: 'config' },
   { t: 'appearance', lbl: '外观', grp: 'config' },
   { t: 'currency', lbl: '币种与汇率', grp: 'config' },
-  { t: 'taxonomy', lbl: '分类与标签', grp: 'config' },
+  /* 分类与标签：个人账本专属。企业账本用「科目管理」标签（chart）替代。
+     标签 / 交易对象管理在企业账本里暂不需要独立入口。 */
+  { t: 'taxonomy', lbl: '分类与标签', grp: 'config', personalOnly: true },
+  /* 科目管理标签：企业账本专属。与左侧菜单的 chart 视图同一页面，
+     但作为设置标签的入口让用户在设置页里也能到达。 */
+  { t: 'chart', lbl: '科目管理', grp: 'config', enterpriseOnly: true },
   /* 「系统设置」= 原「存储与数据」。改名是因为这一页如今不止讲存储：
      它同时是数据库切换、对象存储配置、**系统信息（版本号）**与危险操作的入口，
      叫「存储与数据」已经框不住「系统信息」那块内容。

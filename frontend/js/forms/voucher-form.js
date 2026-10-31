@@ -16,15 +16,20 @@ import { openModal, closeModal } from '../core/modal.js';
 import { handleError, toast } from '../core/notify.js';
 import { reload } from '../core/session.js';
 import { DB, accById } from '../core/store.js';
-import { optAccounts } from '../ui/form-controls.js';
+import { optAccounts, accountLabel } from '../ui/form-controls.js';
 
 /* 可选作凭证行的科目：全部叶子科目（含资金 / 应收应付 / 损益）。
- * 根科目与中间层不出现 —— 往它们身上记账没有会计意义。 */
+ * 根科目与中间层不出现 —— 往它们身上记账没有会计意义。
+ * label 带编码前缀（如「1001 库存现金」），按编码排序方便查找。 */
 const voucherAccountOptions = () => {
   const parents = new Set(DB.accounts.filter(a => !a.archived).map(a => a.parentId).filter(Boolean));
   return DB.accounts
     .filter(a => !a.archived && !a.isSystem && !parents.has(a.id))
-    .map(a => ({ v: a.id, lbl: a.name }));
+    .map(a => ({
+      v: a.id,
+      lbl: accountLabel(a),
+    }))
+    .sort((a, b) => a.lbl.localeCompare(b.lbl, 'zh'));
 };
 
 /** 空行模板（direction 由按钮组给）。 */

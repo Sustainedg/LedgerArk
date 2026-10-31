@@ -596,6 +596,9 @@ class Account(TimestampMixin, UserLedgerScopeMixin, Base):
 
     id: Mapped[str] = StrId("a_")
     name: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: 科目编码（企业账本用，如 1001 / 1002 / 1122）。个人账本恒为空串。
+    #: 企业账本里同一账本内编码唯一，用于凭证录入时的科目检索与展示。
+    code: Mapped[str] = mapped_column(String(32), nullable=False, default="", index=True)
     #: 【维度一】财务元类别：决定数学口径（净资产怎么算），见类文档
     nature: Mapped[str] = mapped_column(String(16), nullable=False, default="asset", index=True)
     #: 【维度二】业务子类型：服务层分支用，不参与负债判定；收支科目为 "none"
