@@ -85,7 +85,7 @@
 <div id="app">
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-logo">记</div>
+      <div class="brand-logo"></div>
       <div class="brand-text">
         <div class="brand-name">LedgerArk</div>
         <div class="brand-sub">多币种 · 分期 · 对账</div>
@@ -141,7 +141,7 @@
      所以登录卡片就位时看起来是「卡片出现」，而不是「换了一屏」。 -->
 <div id="boot">
   <div class="boot-brand">
-    <div class="brand-logo">记</div>
+    <div class="brand-logo"></div>
     <div class="boot-name">LedgerArk</div>
   </div>
 </div>
@@ -160,7 +160,8 @@
      吉祥物形象 2026-10-25 起同理：六只 `js/mascots/<id>.js` 由 `core/ai-mascots.js`
      动态 import（首屏只拉选中的那只），也不在这个图里。
      v25 = 2026-10-25：AI 助手形象按「一只一文件」拆分 + 改成按需加载，
-     `js/core/ai-mascots.js` / `ai-mascot3d.js` / `ai-assistant.js` 结构性变更。 -->
-<script type="module" src="js/app.js?v=26"></script>
+     `js/core/ai-mascots.js` / `ai-mascot3d.js` / `ai-assistant.js` 结构性变更。
+      v27 = 2026-10-30：品牌 Logo 重新设计，`css/style.css` `.brand-logo` 改 `::before` data URI 图形 + `js/core/auth-view.js` 6 处 brand-logo 文字清空。 -->
+<script type="module" src="js/app.js?v=27"></script>
 </body>
 </html>

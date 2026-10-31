@@ -156,7 +156,7 @@ async function showLedgerPicker() {
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
-          <div class="brand-logo">记</div>
+          <div class="brand-logo"></div>
           <div class="brand-name">选择账本</div>
           <div class="brand-sub">选择一个账本开始记账</div>
         </div>
@@ -208,7 +208,7 @@ function renderSetupAdmin(app) {
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
-          <div class="brand-logo">记</div>
+          <div class="brand-logo"></div>
           <div class="brand-name">LedgerArk · 初始化</div>
           <div class="brand-sub">第 1 步 / 共 3 步 · 创建管理员账户</div>
         </div>
@@ -279,7 +279,7 @@ async function renderSetupDatabase(app) {
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
-          <div class="brand-logo">记</div>
+          <div class="brand-logo"></div>
           <div class="brand-name">LedgerArk · 初始化</div>
           <div class="brand-sub">第 2 步 / 共 3 步 · 数据库配置</div>
         </div>
@@ -399,7 +399,7 @@ async function renderSetupPickLedger(app) {
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
-          <div class="brand-logo">记</div>
+          <div class="brand-logo"></div>
           <div class="brand-name">LedgerArk · 初始化</div>
           <div class="brand-sub">第 3 步 / 共 3 步 · 选择账本</div>
         </div>
@@ -428,7 +428,7 @@ function renderSetupNewLedger(app) {
     <div class="auth-page">
       <div class="auth-card auth-card-wide">
         <div class="auth-brand">
-          <div class="brand-logo">记</div>
+          <div class="brand-logo"></div>
           <div class="brand-name">LedgerArk · 初始化</div>
           <div class="brand-sub">第 3 步 / 共 3 步 · 新建账本</div>
         </div>
@@ -523,7 +523,7 @@ function render() {
     <div class="auth-page">
       <div class="auth-card">
         <div class="auth-brand">
-          <div class="brand-logo">记</div>
+          <div class="brand-logo"></div>
           <div class="brand-name">LedgerArk</div>
           <div class="brand-sub">多币种 · 分期 · 对账</div>
         </div>

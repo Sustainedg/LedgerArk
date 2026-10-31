@@ -1,9 +1,7 @@
 <!-- LedgerArk 图标源文件（PWA "maskable" + iOS apple-touch-icon）。
-     与 icon.svg 的差别只有两处，都是为了「被系统裁切」这件事：
-       1. 底色铺满整块方形（没有圆角、没有透明像素）：裁切形状由系统决定；
-          iOS 的 apple-touch-icon 也不认透明，透明区会被合成成黑底。
-       2. 字缩到 42%，落在「安全区」内（直径 80% 的居中圆），
-          这样无论被裁成圆形、方形还是水滴形，字都不会被切到。
+     与 icon.svg 的差别：底色铺满整块方形（无圆角、无透明像素），
+     图形整体缩小并居中，落在「安全区」内（直径 80% 的居中圆），
+     这样无论被系统裁成圆形、方形还是水滴形都不会被切到。
      同样注意：XML 注释里不能出现连续两个减号。 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -15,10 +13,41 @@
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="coin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd97e"/>
+      <stop offset="1" stop-color="#e8a93c"/>
+    </linearGradient>
   </defs>
+
+  <!-- maskable：铺满无圆角 -->
   <rect width="512" height="512" fill="url(#brand)"/>
   <rect width="512" height="512" fill="url(#gloss)"/>
-  <text x="256" y="256" text-anchor="middle" dominant-baseline="central"
-        font-family="'Microsoft YaHei','PingFang SC','Hiragino Sans GB','Noto Sans CJK SC',sans-serif"
-        font-size="216" font-weight="800" fill="#ffffff">记</text>
+
+  <!-- 图形整体向中心收缩约 18%，落入安全区 -->
+  <g transform="translate(256 256) scale(0.82) translate(-256 -256)">
+    <!-- 方舟/账本主体 -->
+    <path d="M 100 360 L 256 300 L 412 360 L 412 388 L 100 388 Z"
+          fill="#ffffff" fill-opacity="0.95"/>
+    <path d="M 256 300 L 256 388" stroke="#4f6ef7" stroke-opacity="0.25" stroke-width="3"/>
+    <path d="M 100 360 L 256 318 L 256 388 L 100 388 Z"
+          fill="#4f6ef7" fill-opacity="0.08"/>
+    <path d="M 412 360 L 256 318 L 256 388 L 412 388 Z"
+          fill="#7e51e8" fill-opacity="0.08"/>
+    <g stroke="#4f6ef7" stroke-opacity="0.3" stroke-width="2.5" stroke-linecap="round">
+      <line x1="135" y1="345" x2="230" y2="333"/>
+      <line x1="135" y1="358" x2="230" y2="346"/>
+      <line x1="135" y1="371" x2="230" y2="359"/>
+      <line x1="282" y1="333" x2="377" y2="345"/>
+      <line x1="282" y1="346" x2="377" y2="358"/>
+      <line x1="282" y1="359" x2="377" y2="371"/>
+    </g>
+
+    <!-- 硬币 -->
+    <circle cx="256" cy="200" r="62" fill="url(#coin)"/>
+    <circle cx="256" cy="200" r="62" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2.5"/>
+    <text x="256" y="200" text-anchor="middle" dominant-baseline="central"
+          font-family="'PingFang SC','Microsoft YaHei','Hiragino Sans GB','Noto Sans CJK SC',sans-serif"
+          font-size="58" font-weight="700" fill="#7e51e8">¥</text>
+    <ellipse cx="240" cy="180" rx="18" ry="12" fill="#ffffff" fill-opacity="0.35"/>
+  </g>
 </svg>

@@ -203,7 +203,7 @@ async function saveAccount(body) {
     <header class="topbar topbar-double">
       <!-- 第一行：logo + 工具按钮 -->
       <div class="tb-row-1">
-        <div class="tb-logo">记</div>
+        <div class="tb-logo"></div>
         <div class="tb-spacer"></div>
         <template v-if="editMode">
           <van-button type="primary" size="small" @click="exitEdit">完成</van-button>
@@ -373,13 +373,14 @@ async function saveAccount(body) {
   width: 32px; height: 32px;
   border-radius: 10px;
   background: linear-gradient(135deg, var(--accent), #7c3aed);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
   flex-shrink: 0;
+}
+.tb-logo::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  background: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M20 68 L50 56 L80 68 L80 74 L20 74 Z' fill='%23fff' fill-opacity='.92'/%3E%3Cpath d='M50 56 L50 74' stroke='%23fff' stroke-opacity='.3' stroke-width='1.2'/%3E%3Cpath d='M20 68 L50 60 L50 74 L20 74 Z' fill='%23000' fill-opacity='.06'/%3E%3Cpath d='M80 68 L50 60 L50 74 L80 74 Z' fill='%23000' fill-opacity='.06'/%3E%3Cg stroke='%23fff' stroke-opacity='.35' stroke-width='1' stroke-linecap='round'%3E%3Cline x1='27' y1='66' x2='45' y2='63'/%3E%3Cline x1='27' y1='69' x2='45' y2='66'/%3E%3Cline x1='55' y1='63' x2='73' y2='66'/%3E%3Cline x1='55' y1='66' x2='73' y2='69'/%3E%3C/g%3E%3Ccircle cx='50' cy='36' r='13' fill='%23ffd97e'/%3E%3Ccircle cx='50' cy='36' r='13' fill='none' stroke='%23fff' stroke-opacity='.5' stroke-width='.6'/%3E%3Ctext x='50' y='36' text-anchor='middle' dominant-baseline='central' font-family='sans-serif' font-size='13' font-weight='700' fill='%237e51e8'%3E%C2%A5%3C/text%3E%3Cellipse cx='46' cy='32' rx='4' ry='2.5' fill='%23fff' fill-opacity='.35'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 .tb-ledger {
   display: flex;

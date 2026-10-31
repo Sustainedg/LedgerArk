@@ -107,9 +107,14 @@
  *     加 GFM 表格。`style.css` 加 `.ai-md` 作用域 + `.md-table` + `.ai-component`。
  *   `ai-render.js` 是新文件、在 `app.js` 静态 import 图里（经 ai-assistant.js），
  *   `index.html` 的 `?v` 23→24。
+ *   2026-10-30 v34：品牌 Logo 重新设计 —— 账本+方舟+硬币图形替代纯「记」字。
+ *   `style.css` `.brand-logo` 改 `::before` data URI 图形；`icon.svg` /
+ *   `icon-maskable.svg` 及衍生 PNG 全部重绘。SHELL 里 6 个文件被改过，按纪律加一。
+ *   `core/auth-view.js` 6 处 brand-logo 文字清空（在 app.js 静态 import 图里），
+ *   `index.html` 的 `?v` 26→27。
  * ============================================================ */
 
-const VERSION = 'v33';
+const VERSION = 'v34';
 const CACHE = `ledgerark-shell-${VERSION}`;
 
 /* 预缓存清单：只为「离线首屏」服务，**不追求列全所有模块**。

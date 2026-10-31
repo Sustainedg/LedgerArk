@@ -3,6 +3,10 @@
      也是「按视口大小光栅化出 192/512 PNG」的渲染源（见 docs/核心/PWA 与离线策略.md）。
      配色与 frontend/css/style.css 里 .brand-logo 用的那条渐变同源：#4f6ef7 → #7e51e8。
 
+     设计意象：LedgerArk = Ledger（账本）+ Ark（方舟/庇护所）。
+     一本打开的书（账本），书页上缘连成方舟/盾牌轮廓，中央一枚硬币
+     代表「多币种记账」，底部水平线呼应「方舟浮于水面」。
+
      注意：XML 注释里不能出现连续两个减号（连 CSS 变量名都要写成 accent-grad 这样），
      否则 Chrome 不报错、直接把整页换成解析错误提示 —— 光栅化出来的「图标」就是那张错误页。 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -16,12 +20,53 @@
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
+    <!-- 硬币渐变：金色调，与品牌紫蓝形成冷暖对比，让硬币从背景中跳出来 -->
+    <linearGradient id="coin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd97e"/>
+      <stop offset="1" stop-color="#e8a93c"/>
+    </linearGradient>
   </defs>
+
+  <!-- 圆角方块底 -->
   <rect width="512" height="512" rx="120" fill="url(#brand)"/>
   <rect width="512" height="512" rx="120" fill="url(#gloss)"/>
   <rect x="3" y="3" width="506" height="506" rx="118" fill="none"
         stroke="#ffffff" stroke-opacity="0.22" stroke-width="6"/>
-  <text x="256" y="256" text-anchor="middle" dominant-baseline="central"
-        font-family="'Microsoft YaHei','PingFang SC','Hiragino Sans GB','Noto Sans CJK SC',sans-serif"
-        font-size="258" font-weight="800" fill="#ffffff">记</text>
+
+  <!-- 方舟/账本主体：底部是一条水平基线（方舟的吃水线），
+       两侧向上扬起形成船头/船尾，整体轮廓也像一面盾牌。
+       内部用 V 形折线把「书脊」画出来 —— 打开的书，中间脊线向下凹。 -->
+  <!-- 外轮廓：左船头 100,360 → 中脊 256,300 → 右船尾 412,360 → 底边右 412,388 → 底边左 100,388 -->
+  <path d="M 100 360 L 256 300 L 412 360 L 412 388 L 100 388 Z"
+        fill="#ffffff" fill-opacity="0.95"/>
+
+  <!-- 书页脊线：从中脊底部向两侧展开，表现「打开的账本」 -->
+  <path d="M 256 300 L 256 388" stroke="#4f6ef7" stroke-opacity="0.25" stroke-width="3"/>
+  <!-- 左页折线 -->
+  <path d="M 100 360 L 256 318 L 256 388 L 100 388 Z"
+        fill="#4f6ef7" fill-opacity="0.08"/>
+  <!-- 右页折线 -->
+  <path d="M 412 360 L 256 318 L 256 388 L 412 388 Z"
+        fill="#7e51e8" fill-opacity="0.08"/>
+
+  <!-- 账本上的横线（账目行）：左右各三条，暗示「分录/流水」 -->
+  <g stroke="#4f6ef7" stroke-opacity="0.3" stroke-width="2.5" stroke-linecap="round">
+    <line x1="135" y1="345" x2="230" y2="333"/>
+    <line x1="135" y1="358" x2="230" y2="346"/>
+    <line x1="135" y1="371" x2="230" y2="359"/>
+    <line x1="282" y1="333" x2="377" y2="345"/>
+    <line x1="282" y1="346" x2="377" y2="358"/>
+    <line x1="282" y1="359" x2="377" y2="371"/>
+  </g>
+
+  <!-- 硬币：浮在账本上方中央，代表「多币种」核心卖点 -->
+  <circle cx="256" cy="200" r="62" fill="url(#coin)"/>
+  <circle cx="256" cy="200" r="62" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2.5"/>
+  <!-- 硬币内符号：记账/货币的通用符号，用简洁的「¥」兼暗示 ledger 的 L -->
+  <text x="256" y="200" text-anchor="middle" dominant-baseline="central"
+        font-family="'PingFang SC','Microsoft YaHei','Hiragino Sans GB','Noto Sans CJK SC',sans-serif"
+        font-size="58" font-weight="700" fill="#7e51e8">¥</text>
+
+  <!-- 硬币高光：左上小白弧，增加金属质感 -->
+  <ellipse cx="240" cy="180" rx="18" ry="12" fill="#ffffff" fill-opacity="0.35"/>
 </svg>
