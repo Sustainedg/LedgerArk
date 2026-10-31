@@ -167,13 +167,21 @@ async function submit() {
   position: relative;
   border-radius: 18px;
   background: linear-gradient(135deg, var(--accent), #7c3aed);
-  box-shadow: 0 12px 24px -12px var(--accent);
+  box-shadow: 0 12px 24px -12px var(--accent), inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 .auth-logo::before {
   content: "";
   position: absolute;
   inset: 8px;
   background: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M20 68 L50 56 L80 68 L80 74 L20 74 Z' fill='%23fff' fill-opacity='.92'/%3E%3Cpath d='M50 56 L50 74' stroke='%23fff' stroke-opacity='.3' stroke-width='1.2'/%3E%3Cpath d='M20 68 L50 60 L50 74 L20 74 Z' fill='%23000' fill-opacity='.06'/%3E%3Cpath d='M80 68 L50 60 L50 74 L80 74 Z' fill='%23000' fill-opacity='.06'/%3E%3Cg stroke='%23fff' stroke-opacity='.35' stroke-width='1' stroke-linecap='round'%3E%3Cline x1='27' y1='66' x2='45' y2='63'/%3E%3Cline x1='27' y1='69' x2='45' y2='66'/%3E%3Cline x1='55' y1='63' x2='73' y2='66'/%3E%3Cline x1='55' y1='66' x2='73' y2='69'/%3E%3C/g%3E%3Ccircle cx='50' cy='36' r='13' fill='%23ffd97e'/%3E%3Ccircle cx='50' cy='36' r='13' fill='none' stroke='%23fff' stroke-opacity='.5' stroke-width='.6'/%3E%3Ctext x='50' y='36' text-anchor='middle' dominant-baseline='central' font-family='sans-serif' font-size='13' font-weight='700' fill='%237e51e8'%3E%C2%A5%3C/text%3E%3Cellipse cx='46' cy='32' rx='4' ry='2.5' fill='%23fff' fill-opacity='.35'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.auth-logo::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 17px;
+  background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, .4), transparent 60%);
+  pointer-events: none;
 }
 .auth-title { font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: .01em; }
 .auth-sub { margin-top: 6px; font-size: 13px; color: var(--text); opacity: .68; }
