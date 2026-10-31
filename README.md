@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 137 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 511 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 139 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 511 断言 |
 
 <br>
 
@@ -243,7 +243,7 @@ docker compose -f deploy/docker-compose.yml down -v
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 137 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 139 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -331,7 +331,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 172 路径 / 250 操作
+│   │   ├── routers/        HTTP 边界        → 174 路径 / 255 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -365,7 +365,7 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 137 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 139 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（405 行）
 │   │   ├── actions.js      动作表（161 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表

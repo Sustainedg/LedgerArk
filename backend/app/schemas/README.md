@@ -81,6 +81,8 @@
 | 流水批量 / 回收站 | `TransactionFilterIn`（按条件整批，与 GET 查询参数同构，`extra="ignore"`）、`TransactionBatchIn`（`ids` 或 `filter` 二选一，`filter` 优先）、`TransactionIdsIn`（只按 ID）、`TransactionPurgeIn`（`ids` 或 `all=true`） | — |
 | `VoucherLineIn` | 凭证的一行（企业模块）：`accountId` / `direction`(debit\|credit) / `amount`(>0，方向由借贷表达) / `currency`+`rate`(外币行可选，缺省当日中间价) / `summary` |
 | `VoucherIn` | 借贷记账凭证（企业模块「记一笔」）：`lines`(≥2 且两侧都有) + `date`/`time` + `note` + `partyId` + `tagIds`。借贷合计按本位币相等在服务层校验 |
+| `InvoiceIn` | 发票录入（企业模块）：`kind`(sales\|purchase\|expense) + `invoiceNumber`/`invoiceCode` + `issueDate` + `partyId` + 金额三段式(`amount`+`taxAmount`=`totalAmount`，给了`taxRate`自动算) + `accountId`/`transactionId`(可选关联) + `category` + `status` + `note` |
+| `InvoicePatch` | 发票编辑（企业模块）：所有字段可选的部分更新 |
 | 对账 | `ReconciliationIn`、`ReconciliationCompleteIn`（账户对账页的提交体：`accountId` + `cycleStart`/`cycleEnd` + `transactionIds` **全量**已勾选 + 可选 `statementBalance`；`cycleEnd` 早于 `cycleStart` 由 `field_validator` 拦成 422） | `ReconciliationPatch` |
 | 分期 | `InstallmentIn`、**`PayPeriodIn`**（**记一期 / 计提一期共用同一个契约** —— 只有一个 `period` 字段：要记第几期。⚠️ **不要**在它里面找金额 / 日期，金额与日期来自 `InstallmentIn` 那一侧的计划数据。2026-10-10 起多两个**可选**字段 `principal` / `fee` = 按银行账单填的**实际金额覆盖**（`ge=0`，不传就用计划值）；负数在契约层就 422，服务层只管「本金不得超额」这类业务越界） | `InstallmentPatch`、**`PeriodAmountIn`**（单期金额：`principal` / `fee` 都可选，**不传的腿沿用推算值**。同一个端点按「该期有没有流水」分流 —— 已记账改流水、未记账写覆盖值）、**`CalibrationIn`**（口径校准：`periods` 选拟合依据的期号 + `dryRun` 只试算不落库）、**`SettleIn`**（提前结清：`amount` = 银行实际结清金额，`gt=0` 可选，不传按计划余额算。结清额与计划余额差几分到几元是常态 —— 违约金 / 结算日利息，所以必须能填真值） |
 | 定期交易（可关停） | `RecurringIn`（`txType` 三选一 + `amountMinor` + `interval`（多出 `weekly` / `yearly`）+ `nextDate` + **`periods`（0 = 无限期）**） | `RecurringPatch` |

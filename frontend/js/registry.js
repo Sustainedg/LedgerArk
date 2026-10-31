@@ -92,6 +92,7 @@ const loadInstallments = lazy('./views/installments.js');
 const loadDepreciations = lazy('./views/depreciations.js');
 const loadRecurring = lazy('./views/recurring.js');
 const loadIncomeShare = lazy('./views/income_share/index.js');
+const loadInvoices = lazy('./views/invoices.js');
 const loadTodo = lazy('./views/todo.js');
 const loadWardrobe = lazy('./views/wardrobe.js');
 const loadAssetDetail = lazy('./views/asset-detail.js');
@@ -714,6 +715,18 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setINCOMESHARES(await API.incomeShares()),
     render: async (v) => (await loadIncomeShare()).renderIncomeShare(v),
+  },
+  invoices: {
+    /* 发票管理（企业账本专属）：销项 / 进项 / 费用小票。
+       仅企业 / 团队账本可见 —— guard 判账本类型，与 income_share 同款。
+       不是可关停模块 —— 发票是企业账本的基础功能，路由常驻注册。 */
+    guard: () => {
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      return !ledger || ledger.kind === 'enterprise' || ledger.kind === 'team';
+    },
+    fallback: 'dashboard',
+    render: async (v) => (await loadInvoices()).renderInvoices(v),
   },
   todo: {
     guard: () => moduleEnabled('todo'),

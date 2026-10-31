@@ -28,7 +28,8 @@
 | `state.py` | `router` | `/api/state` · state |
 | `accounts.py` | `router` | `/api/accounts` · accounts |
 | `transactions.py` | `router` | `/api/transactions` · transactions |
-| `vouchers.py` | `router` | `/api/vouchers` · vouchers（**借贷记账凭证（企业模块）**：`POST` 记凭证 + `PATCH /{tx_id}` 改凭证 + `DELETE /{tx_id}` 删凭证（软删进回收站），共 **2 条路径 / 3 个操作**。凭证头 = 一条 `type="voucher"` 的流水（读取复用 `/api/transactions?type=voucher`，行在 `lines` 子表）；借贷平衡由服务层按本位币校验（跨币种行只有后端知道汇率）；**仅企业 / 团队账本可用**（个人账本 400）。服务层在 `modules/enterprise/services/vouchers`） |
+| `vouchers.py` | `router` | `/api/vouchers` · vouchers（**借贷记账凭证（企业模块）**,共 **2 条路径 / 3 个操作**。**仅企业 / 团队账本可用**。服务层在 `modules/enterprise/services/vouchers`） |
+| `invoices.py` | `router` | `/api/invoices` · invoices（**发票管理（企业模块）**：`GET` 列表 + `POST` 录入 + `GET` 详情 + `PATCH` 编辑 + `DELETE` 删除（软删），共 **2 条路径 / 5 个操作**。销项 / 进项 / 费用小票，金额三段式；**仅企业 / 团队账本可用**（个人 400）。服务层在 `modules/enterprise/services/invoices`） |
 | `installment.py` | `router` | `/api/installments` · installments（**分期模块**：计划 CRUD 6 + 校准口径 2 + 单期改金额 2 + 还本付息 / 结清 / 启停 3，共 **7 条路径 / 12 个操作**。**可关停** —— `config.yaml` 的 `modules.installment`，经 `module_runtime` 注册） |
 | `depreciation.py` | `router` | `/api/depreciations` · depreciations（**折旧摊销模块**，共 **4 条路径 / 7 个操作**。**可关停** —— `config.yaml` 的 `modules.depreciation`） |
 | `recurring.py` | `router` | `/api/recurring` · recurring（**定期交易模块**：CRUD 5 + 切换 / 立即执行 / 跳过 3，共 **5 条路径 / 8 个操作**。**可关停** —— `config.yaml` 的 `modules.recurring`，经 `module_runtime` 注册） |

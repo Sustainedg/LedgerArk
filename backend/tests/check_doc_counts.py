@@ -1102,33 +1102,33 @@ CHECKS = [
     # （六层合计 23122 → 23197）。文件级：models 1855 → 1837、contracts 1447 → 1451、
     # ledger 1664 → 1693、ledger_maintenance 573 → 583、backup 683 → 685、
     # serializers 1032 → 1035、module_settings 275 → 282。
-    ("核心六层合计行数", 23819, truth_core_layers_total,
+    ("核心六层合计行数", 23989, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\*\*合计 (\d+) 行\*\*", "六层合计")),
     ("core/ 行数", 2133, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"^├── core/\s+#\s+(\d+) 行", "core 行数")),
-    ("db/ 行数", 2577, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数", 2655, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"^├── db/\s+#\s+(\d+) 行", "db 行数")),
-    ("schemas/ 行数", 1718, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数", 1777, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"^├── schemas/\s+#\s+(\d+) 行", "schemas 行数")),
     ("services/ 行数", 11412, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"^└── services/\s+#\s+(\d+) 行", "services 行数")),
     # `domain/` 与 `repositories/` 文档里没单独强调层合计，只在实测基线表里 —— 同样钉住。
     ("domain/ 行数（实测基线表）", 3562, lambda: truth_core_layer_lines("domain"),
      doc_single("docs/核心/核心账务系统.md", r"\| `domain/` \| (\d+) 行", "domain 行数")),
-    ("repositories/ 行数（实测基线表）", 2417, lambda: truth_core_layer_lines("repositories"),
+    ("repositories/ 行数（实测基线表）", 2450, lambda: truth_core_layer_lines("repositories"),
      doc_single("docs/核心/核心账务系统.md", r"\| `repositories/` \| (\d+) 行", "repositories 行数")),
     # 🚨 2026-10-13 补齐：§十二「实测基线」表里 `core/` / `db/` / `schemas/` / `services/`
     # 四行与同表的总计**从来没被断言过**，实测已漂移（1473/2295/1411/8673 vs 真值
     # 1534/2479/1558/9177，总计 18489 vs 19674）。判据同前：改回旧值必须立刻变红。
     ("core/ 行数（实测基线表）", 2133, lambda: truth_core_layer_lines("core"),
      doc_single("docs/核心/核心账务系统.md", r"\| `core/` \| (\d+) 行", "core 行数")),
-    ("db/ 行数（实测基线表）", 2577, lambda: truth_core_layer_lines("db"),
+    ("db/ 行数（实测基线表）", 2655, lambda: truth_core_layer_lines("db"),
      doc_single("docs/核心/核心账务系统.md", r"\| `db/` \| (\d+) 行", "db 行数")),
-    ("schemas/ 行数（实测基线表）", 1718, lambda: truth_core_layer_lines("schemas"),
+    ("schemas/ 行数（实测基线表）", 1777, lambda: truth_core_layer_lines("schemas"),
      doc_single("docs/核心/核心账务系统.md", r"\| `schemas/` \| (\d+) 行", "schemas 行数")),
     ("services/ 行数（实测基线表）", 11412, lambda: truth_core_layer_lines("services"),
      doc_single("docs/核心/核心账务系统.md", r"\| `services/` \| (\d+) 行", "services 行数")),
-    ("核心六层合计行数（实测基线表）", 23819, truth_core_layers_total,
+    ("核心六层合计行数（实测基线表）", 23989, truth_core_layers_total,
      doc_single("docs/核心/核心账务系统.md", r"\| 核心六层代码行数 \| \*\*(\d+)\*\*", "六层合计（表）")),
     # 目录树里逐个文件也钉住（`storage_providers.py` 是漂移最大的那个）
     ("storage_providers.py 行数", 829,
@@ -1138,18 +1138,18 @@ CHECKS = [
     ("ledger.py 行数", 962,
      lambda: _one_file_lines("backend/app/services/ledger.py"),
      doc_single("docs/核心/核心账务系统.md", r"ledger\.py\s+#\s+(\d+) 行", "ledger 行数")),
-    ("models.py 行数", 1845,
+    ("models.py 行数", 1923,
      lambda: _one_file_lines("backend/app/db/models.py"),
      doc_single("docs/核心/核心账务系统.md", r"models\.py\s+#\s+(\d+) 行", "models 行数")),
-    ("contracts.py 行数", 1499,
+    ("contracts.py 行数", 1553,
      lambda: _one_file_lines("backend/app/schemas/contracts.py"),
      doc_single("docs/核心/核心账务系统.md", r"contracts\.py\s+#\s+(\d+) 行", "contracts 行数")),
 
-    ("前端 js 模块数（frontend）", 137, truth_js_modules,
+    ("前端 js 模块数（frontend）", 139, truth_js_modules,
      doc_single("frontend/README.md", r"^js/\s+共 (\d+) 个模块", "frontend js 模块数")),
-    ("前端 js 模块数（docs 索引）", 137, truth_js_modules,
+    ("前端 js 模块数（docs 索引）", 139, truth_js_modules,
      doc_single("docs/README.md", r"（(\d+) 个模块", "docs 索引模块数")),
-    ("前端 js 模块数（docs 架构）", 137, truth_js_modules,
+    ("前端 js 模块数（docs 架构）", 139, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
     ("动作表条目数（根 README）", 161, truth_actions,
@@ -1157,18 +1157,18 @@ CHECKS = [
     ("动作表条目数（frontend）", 161, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
-    ("store 可变全局数", 44, truth_store_globals,
+    ("store 可变全局数", 45, truth_store_globals,
      doc_single("frontend/README.md", r"\*\*(\d+) 个可变全局", "frontend store 全局")),
     ("store 可变容器数", 9, truth_store_containers,
      doc_single("frontend/README.md", r"\d+ 个可变全局 \+ (\d+) 个可变容器", "frontend store 容器")),
-    ("store setter 数", 41, truth_store_setters,
+    ("store setter 数", 42, truth_store_setters,
      doc_single("frontend/README.md", r"只有 \*\*(\d+) 个 setter", "frontend store setter")),
 
-    ("数据表数", 36, truth_tables,
+    ("数据表数", 37, truth_tables,
      doc_single("backend/app/db/README.md", r"\*\*(\d+) 张业务表\*\*", "db 表数")),
     ("方言能力位字段数", 6, truth_capability_fields,
      doc_single("backend/app/db/README.md", r"能力位\*\*共 (\d+) 个字段\*\*", "方言能力位")),
-    ("仓储数", 32, truth_repositories,
+    ("仓储数", 33, truth_repositories,
      doc_single("backend/app/repositories/README.md", r"\*\*(\d+) 个具体仓储", "仓储数")),
     ("get_singleton 调用点", 25, truth_get_singleton,
      doc_single("backend/app/repositories/README.md", r"真实调用点是 \*\*(\d+) 处", "get_singleton")),
@@ -1219,13 +1219,13 @@ CHECKS = [
     ("core-no-modules 豁免条数", 8, truth_core_ignores, doc_core_ignores),
 
     # ---- 根 README：同一批事实的第二处抄写点 ----
-    ("前端 js 模块数（根 README）", 137, truth_js_modules,
+    ("前端 js 模块数（根 README）", 139, truth_js_modules,
      doc_single("README.md", r"零构建 · (\d+) 个模块", "根 README 模块数")),
     ("app.js 行数（根 README）", 405, truth_app_js_lines,
      doc_single("README.md", r"app\.js\s+入口（(\d+) 行）", "根 README app.js 行数")),
-    ("接口路径数（根 README）", 172, None,
+    ("接口路径数（根 README）", 174, None,
      doc_single("README.md", r"HTTP 边界\s+→ (\d+) 路径", "根 README 路径数")),
-    ("接口操作数（根 README）", 250, None,
+    ("接口操作数（根 README）", 255, None,
      doc_single("README.md", r"路径 / (\d+) 操作", "根 README 操作数")),
 
     # ---- 分层 / 目录数 ----
@@ -1235,7 +1235,7 @@ CHECKS = [
      doc_single("docs/架构/后端架构.md", r"九个单元：\*\*(\d+) 个功能层", "功能层数")),
 
     # ---- 前端架构.md 里的 store 计数（与 frontend/README.md 是同一组事实，两处都得对）----
-    ("store 可变全局数（前端架构）", 44, truth_store_globals,
+    ("store 可变全局数（前端架构）", 45, truth_store_globals,
      doc_single("docs/架构/前端架构.md",
                 r"(\d+) 个可变全局 \+ \d+ 个可变容器", "前端架构可变全局")),
     ("store 可变容器数（前端架构）", 9, truth_store_containers,
@@ -1251,7 +1251,7 @@ CHECKS = [
     # `3f3d8b1 perf(frontend): 首屏瘦身`（视图改 `registry.js` 懒加载）之后就**已经是假的**，
     # 而那次提交没同步任何文档。改写时把 regex 一起换掉 —— 否则脚本会红在「文档写法变了」，
     # 看起来像文档漂移，实际是断言自己过期了。
-    ("视图数（PWA 文档）", 28, truth_views,
+    ("视图数（PWA 文档）", 29, truth_views,
      doc_single("docs/核心/PWA 与离线策略.md",
                 r"静态表列了 (\d+) 个视图", "PWA 视图数")),
 
@@ -1281,7 +1281,7 @@ CHECKS = [
      doc_single("docs/架构/前端架构.md", r"\*\*(\d+) 项断言\*\*", "前端架构 e2e 数")),
 
     # ---- 前端 js 模块数：前端架构.md 里的「find 结果」也是抄写点 ----
-    ("前端 js 模块数（前端架构 · find 结果）", 137, truth_js_modules,
+    ("前端 js 模块数（前端架构 · find 结果）", 139, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"wc -l` = (\d+)", "前端架构 find 数")),
 
     # ==================================================================
@@ -1297,7 +1297,7 @@ CHECKS = [
     # 那是提示「写法变了，请人工核对后同步本处」，不是脚本坏了。
     # ==================================================================
     # ---- ③ 前端层概述段（L265 那一句挤了 VIEWS / 菜单 / 设置标签 / app.js 四个数）----
-    ("视图数（架构图 · 前端层）", 28, truth_views,
+    ("视图数（架构图 · 前端层）", 29, truth_views,
      doc_single("docs/架构/前后端架构图.html", r"<code>VIEWS</code> 声明 (\d+) 项", "架构图 VIEWS 数")),
     ("设置页标签数（架构图 · 前端层）", 8, truth_settings_tabs,
      doc_single("docs/架构/前后端架构图.html", r"设置页 (\d+) 个标签", "架构图标签数")),
@@ -1306,11 +1306,11 @@ CHECKS = [
                 r'入口 <code>app\.js</code> 仅 <span class="num">(\d+)</span> 行', "架构图 app.js 行数 1")),
 
     # ---- 顶栏 chips ----
-    ("前端 js 模块数（架构图 · 顶栏）", 137, truth_js_modules,
+    ("前端 js 模块数（架构图 · 顶栏）", 139, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 (\d+) 个 JS 模块 · 零构建", "架构图模块数 1")),
-    ("接口路径数（架构图 · 顶栏）", 172, None,
+    ("接口路径数（架构图 · 顶栏）", 174, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 (\d+) 接口路径 · \d+ 操作", "架构图路径数 1")),
-    ("接口操作数（架构图 · 顶栏）", 250, None,
+    ("接口操作数（架构图 · 顶栏）", 255, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 \d+ 接口路径 · (\d+) 操作", "架构图操作数 1")),
     ("功能模块数（架构图 · 顶栏）", 13, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"核心层 \+ (\d+) 个功能模块 · \d+ 个可关停", "架构图模块数 2")),
@@ -1318,9 +1318,9 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"核心层 \+ \d+ 个功能模块 · (\d+) 个可关停", "架构图可关停数 1")),
 
     # ---- ② 后端层段（用 <span class="num"> 写法）----
-    ("接口路径数（架构图 · 后端层）", 172, None,
+    ("接口路径数（架构图 · 后端层）", 174, None,
      doc_single("docs/架构/前后端架构图.html", r'<span class="num">(\d+)</span> 个接口路径', "架构图路径数 2")),
-    ("接口操作数（架构图 · 后端层）", 250, None,
+    ("接口操作数（架构图 · 后端层）", 255, None,
      doc_single("docs/架构/前后端架构图.html", r'个接口路径 / <span class="num">(\d+)</span> 个操作', "架构图操作数 2")),
 
     # ---- ③ 前端目录树 ----
@@ -1328,11 +1328,11 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"无头浏览器，(\d+) 项断言", "架构图 e2e 数")),
     ("app.js 行数（架构图 · 目录树）", 405, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
-    ("视图文件数（架构图 · 目录树）", 65, truth_view_files,
+    ("视图文件数（架构图 · 目录树）", 66, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
     ("动作表条数（架构图 · 目录树）", 161, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
-    ("store 可变全局数（架构图 · 目录树）", 44, truth_store_globals,
+    ("store 可变全局数（架构图 · 目录树）", 45, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
     ("store 可变容器数（架构图 · 目录树）", 9, truth_store_containers,
      doc_single("docs/架构/前后端架构图.html",
@@ -1351,7 +1351,7 @@ CHECKS = [
     # 于是「全局数」一改，容器那条的正则就**再也匹配不上**（报「命中 0 处」而不是数字不符）——
     # 一条断言因为另一条断言的改动而失效，比没有断言更坏。改成两个位置都用 `\d+`，
     # 只靠「哪个数字带捕获组」区分，两条互不牵连。
-    ("store 可变全局数（架构图 · 状态卡）", 44, truth_store_globals,
+    ("store 可变全局数（架构图 · 状态卡）", 45, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个可变全局 \+ <span class="num">\d+</span> 个可变容器',
                 "架构图全局 2")),
@@ -1359,16 +1359,16 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">\d+</span> 个可变全局 \+ <span class="num">(\d+)</span> 个可变容器',
                 "架构图容器 2")),
-    ("store setter 数（架构图 · 状态卡）", 41, truth_store_setters,
+    ("store setter 数（架构图 · 状态卡）", 42, truth_store_setters,
      doc_single("docs/架构/前后端架构图.html",
                 r'<span class="num">(\d+)</span> 个 setter', "架构图 setter")),
 
     # ---- 页脚「依据实测」行：6 个事实挤在一句里，最易腐烂 ----
-    ("接口路径数（架构图 · 页脚）", 172, None,
+    ("接口路径数（架构图 · 页脚）", 174, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>(\d+) 路径 / \d+ 操作</strong>", "架构图路径数 3")),
-    ("接口操作数（架构图 · 页脚）", 250, None,
+    ("接口操作数（架构图 · 页脚）", 255, None,
      doc_single("docs/架构/前后端架构图.html", r"后端 <strong>\d+ 路径 / (\d+) 操作</strong>", "架构图操作数 3")),
-    ("前端 js 模块数（架构图 · 页脚）", 137, truth_js_modules,
+    ("前端 js 模块数（架构图 · 页脚）", 139, truth_js_modules,
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 405, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
@@ -1380,7 +1380,7 @@ CHECKS = [
      doc_single("docs/模块/README.md", r"共 \*\*(\d+) 个\*\*功能模块", "模块索引模块数")),
     ("可关停模块数（模块索引）", 10, truth_stoppable_modules,
      doc_single("docs/模块/README.md", r"\*\*2 个常驻\*\* \+ \*\*(\d+) 个可关停\*\*", "模块索引可关停数")),
-    ("数据表数（架构图 · 页脚）", 36, truth_tables,
+    ("数据表数（架构图 · 页脚）", 37, truth_tables,
      doc_single("docs/架构/前后端架构图.html", r"数据表 (\d+) 张", "架构图表数")),
 ]
 
@@ -2679,8 +2679,8 @@ def check_openapi() -> None:
     except ValueError:
         check("OpenAPI 路径/操作数", False, f"无法解析输出：{out.stdout!r}")
         return
-    check("OpenAPI 路径数", paths == 172, f"实测 {paths}，文档写 172")
-    check("OpenAPI 操作数", ops == 250, f"实测 {ops}，文档写 250")
+    check("OpenAPI 路径数", paths == 174, f"实测 {paths}，文档写 172")
+    check("OpenAPI 操作数", ops == 255, f"实测 {ops}，文档写 250")
 
     # ── 按前缀拆分：总数对 ≠ 每个模块都对 ──────────────────────────────
     # `routers/README.md` 开头那张路由表里逐个模块写着「N 条路径 / M 个操作」，

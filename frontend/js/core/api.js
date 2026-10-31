@@ -390,6 +390,12 @@ export const API = (() => {
     createVoucher: (body) => post('/api/vouchers', body),
     updateVoucher: (id, body) => patch(`/api/vouchers/${id}`, body),
     deleteVoucher: (id) => del(`/api/vouchers/${id}`),
+    /* 发票管理（企业账本专属）：销项 / 进项 / 费用小票 */
+    invoices: (params) => get('/api/invoices', params),
+    createInvoice: (body) => post('/api/invoices', body),
+    getInvoice: (id) => get(`/api/invoices/${id}`),
+    updateInvoice: (id, body) => patch(`/api/invoices/${id}`, body),
+    deleteInvoice: (id) => del(`/api/invoices/${id}`),
     /* 批量删除 = 软删除，进回收站，可恢复。传 { ids } 或 { filter }（filter 优先） */
     batchDeleteTransactions: (body) => post('/api/transactions/batch-delete', body),
     /* 回收站 */

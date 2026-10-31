@@ -24,6 +24,7 @@ from ..db.models import (
     FxRate,
     Installment,
     IncomeShare,
+    Invoice,
     InstrumentKind,
     JournalEntry,
     JournalLine,
@@ -2025,6 +2026,37 @@ class AssetLinkRuleRepository(BaseRepository):
         return self.list(filters=[AssetLinkRule.asset_id == asset_id])
 
 
+class InvoiceRepository(SoftDeleteRepository):
+    """发票管理仓储（企业账本专属，软删除）。
+
+    查询按 ``ledger_id`` 走基类作用域；``deleted_at`` 由 ``SoftDeleteRepository``
+    自动过滤。列表默认按开票日期降序。
+    """
+    model = Invoice
+    default_order = "issue_date"
+    default_order_desc = True
+
+    def soft_delete(self, ids: list[str]) -> int:
+        """软删除：置 ``deleted_at``，不物理删除。"""
+        if not ids:
+            return 0
+        now = dt.datetime.now()
+        rows = self.session.execute(
+            update(Invoice)
+            .where(
+                Invoice.id.in_(ids),
+                Invoice.deleted_at.is_(None),
+                *self.scope(),
+            )
+            .values(deleted_at=now)
+        )
+        self.session.flush()
+        return rows.rowcount or 0
+
+
+# ------------------------------------------------------------------
+# 仓储集合
+# ------------------------------------------------------------------
 class Repositories:
     """把全部仓储打包，方便按依赖注入传递。"""
 
@@ -2043,6 +2075,7 @@ class Repositories:
         self.parties = PartyRepository(session, database, user_id, ledger_id)
         self.transactions = TransactionRepository(session, database, user_id, ledger_id)
         self.voucher_lines = VoucherLineRepository(session, database, user_id, ledger_id)
+        self.invoices = InvoiceRepository(session, database, user_id, ledger_id)
         self.reconciliations = ReconciliationRepository(session, database, user_id, ledger_id)
         self.installments = InstallmentRepository(session, database, user_id, ledger_id)
         self.recurring = RecurringPlanRepository(session, database, user_id, ledger_id)

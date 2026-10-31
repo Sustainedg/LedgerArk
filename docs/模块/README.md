@@ -151,7 +151,7 @@
 | ai_assistant | 5 | 7 | `/api/ai-assistant` |
 | **十二模块合计** | **75** | **119** | — |
 
-**全站 172 路径 / 250 操作**（2026-10-25 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
+**全站 174 路径 / 255 操作**（2026-10-25 实测；与 [`backend/app/routers/README.md`](../../backend/app/routers/README.md) 的「最近复核」行一致）。
 
 `personal` **不在这个表里** —— 它的接口**分散在多个核心路由**（`settings_stats` /
 `transactions` / `accounts` / `reconciliations`），不是一个独立前缀，

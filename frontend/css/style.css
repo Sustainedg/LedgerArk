@@ -5455,3 +5455,45 @@ html.boot-auth #boot{
   .lsw-progress-bar{transition:none}
 }
 
+
+/* ============================================================
+ * 发票管理（企业账本专属）
+ * ============================================================ */
+.invoices-page { display:flex; flex-direction:column; gap:16px; }
+.inv-toolbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.inv-tabs { display:flex; gap:4px; }
+.inv-tab { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border:1px solid var(--border,#e2e4ea); border-radius:8px; background:transparent; cursor:pointer; font-size:14px; color:var(--text-secondary,#737b95); transition:all .15s; }
+.inv-tab:hover { border-color:var(--accent,#4f6ef7); color:var(--accent,#4f6ef7); }
+.inv-tab.active { background:var(--accent,#4f6ef7); color:#fff; border-color:var(--accent,#4f6ef7); }
+.inv-actions { display:flex; gap:8px; align-items:center; }
+.inv-select { padding:6px 12px; border:1px solid var(--border,#e2e4ea); border-radius:6px; background:var(--bg-secondary,#f5f6f8); color:var(--text-primary,#222); font-size:14px; }
+.inv-summary { display:flex; gap:24px; padding:16px; background:var(--bg-secondary,#f5f6f8); border-radius:10px; flex-wrap:wrap; }
+.inv-stat { display:flex; flex-direction:column; gap:4px; }
+.inv-stat .lbl { font-size:12px; color:var(--text-secondary,#737b95); }
+.inv-stat .val { font-size:18px; font-weight:600; }
+.inv-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:12px; }
+.inv-card { border:1px solid var(--border,#e2e4ea); border-radius:10px; padding:14px; background:var(--bg-card,var(--bg-primary,#fff)); display:flex; flex-direction:column; gap:10px; }
+.inv-card-h { display:flex; justify-content:space-between; align-items:flex-start; }
+.inv-card-title { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.inv-num { font-weight:600; font-size:14px; }
+.inv-code { font-size:12px; color:var(--text-secondary,#737b95); }
+.inv-card-date { font-size:13px; color:var(--text-secondary,#737b95); white-space:nowrap; }
+.inv-status { padding:2px 8px; border-radius:4px; font-size:12px; font-weight:500; }
+.inv-status.tag-draft { background:#e8eaf0; color:#737b95; }
+.inv-status.tag-verified { background:#e0f2e9; color:#1bb99a; }
+.inv-status.tag-void { background:#fce0e0; color:#e04a4a; }
+.inv-card-body { display:flex; flex-direction:column; gap:8px; }
+.inv-card-party { font-size:14px; }
+.inv-cat { display:inline-block; padding:2px 8px; background:var(--bg-secondary,#f5f6f8); border-radius:4px; font-size:12px; color:var(--text-secondary,#737b95); }
+.inv-card-amts { display:flex; flex-direction:column; gap:2px; }
+.inv-card-amts .row2 { display:flex; justify-content:space-between; font-size:13px; }
+.inv-card-amts .meta { color:var(--text-secondary,#737b95); }
+.inv-card-amts .inv-total { font-weight:600; border-top:1px solid var(--border,#e2e4ea); padding-top:4px; margin-top:2px; }
+.inv-note { font-size:13px; color:var(--text-secondary,#737b95); font-style:italic; }
+.inv-card-f { display:flex; gap:8px; justify-content:flex-end; }
+.inv-card-f .btn-sm { padding:4px 12px; font-size:13px; border:1px solid var(--border,#e2e4ea); border-radius:6px; background:transparent; cursor:pointer; color:var(--text-primary,#222); }
+.inv-card-f .btn-sm:hover { border-color:var(--accent,#4f6ef7); color:var(--accent,#4f6ef7); }
+.inv-card-f .btn-danger:hover { border-color:#e04a4a; color:#e04a4a; }
+.inv-form .form-row { display:flex; flex-direction:column; gap:4px; margin-bottom:12px; }
+.inv-form .form-row label { font-size:13px; color:var(--text-secondary,#737b95); }
+.inv-form .form-input { padding:8px 10px; border:1px solid var(--border,#e2e4ea); border-radius:6px; background:var(--bg-primary,#fff); color:var(--text-primary,#222); font-size:14px; }

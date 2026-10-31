@@ -1843,3 +1843,81 @@ class OperationLog(Base):
         Index("ix_operation_logs_user_created", "user_id", "created_at"),
         Index("ix_operation_logs_target", "target_type", "target_id"),
     )
+
+
+# ------------------------------------------------------------------
+# 发票管理（企业账本专属）
+# ------------------------------------------------------------------
+class Invoice(TimestampMixin, UserLedgerScopeMixin, Base):
+    """发票（企业账本专属模块 ``modules/enterprise`` 的业务数据）。
+
+    三种发票类型：
+      * ``sales``   —— 销项发票（我方开给客户的增值税发票）
+      * ``purchase`` —— 进项发票（供应商开给我方的增值税发票）
+      * ``expense`` —— 费用小票（日常消费 / 出差等报销凭证）
+
+    与借贷凭证（``VoucherLine``）不同，发票是**独立的业务登记**，
+    不直接写流水 / 分录 —— 它是原始凭证的数字化归档，可关联到已记账的
+    流水（``transaction_id``），也可以独立存在（先录发票、后据以记账）。
+
+    金额结构：
+      * ``amount_minor``      —— 不含税金额（最小单位）
+      * ``tax_amount_minor``  —— 税额（最小单位）
+      * ``total_amount_minor`` —— 价税合计（最小单位 = amount + tax）
+      * ``tax_rate_micro``    —— 税率（×1e6，如 13% = 130000）
+
+    状态机：``draft``（草稿）→ ``verified``（已验证/已入账）→ ``void``（作废）。
+    """
+    __tablename__ = "invoices"
+
+    id: Mapped[str] = StrId("inv_")
+    #: sales | purchase | expense
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    #: 发票号码（增值税发票的号码，费用小票可留空）
+    invoice_number: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    #: 发票代码（增值税发票的代码，费用小票可留空）
+    invoice_code: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    #: 开票日期 / 发生日期
+    issue_date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    #: 交易对象（购方 / 销方 / 收款方）。可空 —— 费用小票不一定有交易对象。
+    party_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("parties.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 不含税金额（最小单位）
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 税额（最小单位）
+    tax_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 价税合计（最小单位 = amount + tax）
+    total_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 税率（×1e6，如 13% = 130000；费用小票通常为 0）
+    tax_rate_micro: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 币种
+    currency: Mapped[str] = mapped_column(String(24), nullable=False, default="CNY")
+    #: 关联科目（可选 —— 发票对应的费用科目 / 收入科目）
+    account_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 关联流水（可选 —— 发票已据以记账时指向那条流水）
+    transaction_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    #: 发票分类 / 用途说明（如「差旅费」「办公用品」「咨询服务」）
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    #: draft | verified | void
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", index=True)
+    #: 备注
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: 附件 ID（发票图片 / PDF 的附件引用，可空）
+    attachment_id: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, default=None
+    )
+    #: 软删除时间戳（NULL = 正常）
+    deleted_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
+
+    __table_args__ = (
+        Index("ix_invoices_kind_date", "kind", "issue_date"),
+        Index("ix_invoices_status", "status"),
+        Index("ix_invoices_party", "party_id"),
+    )

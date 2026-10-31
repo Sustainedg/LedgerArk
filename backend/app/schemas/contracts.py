@@ -354,6 +354,60 @@ class VoucherIn(CamelModel):
         return value
 
 
+# ------------------------------------------------------------------
+# 发票管理（企业账本专属）
+# ------------------------------------------------------------------
+#: 发票类型：销项 / 进项 / 费用小票。
+InvoiceKind = Literal["sales", "purchase", "expense"]
+#: 发票状态：草稿 / 已验证 / 作废。
+InvoiceStatus = Literal["draft", "verified", "void"]
+
+
+class InvoiceIn(CamelModel):
+    """发票录入：销项 / 进项 / 费用小票。
+
+    金额三段式：``amount``（不含税）+ ``tax_amount``（税额）= ``total_amount``
+    （价税合计）。服务层会校验三者一致性 —— 给了 ``amount`` + ``tax_rate``
+    时自动算 ``tax_amount`` 与 ``total_amount``，也接受三者全给但校验和。
+    """
+    kind: InvoiceKind
+    invoice_number: str = Field(default="", max_length=64)
+    invoice_code: str = Field(default="", max_length=64)
+    issue_date: dt.date | None = None
+    party_id: OptionalId = None
+    amount: Decimal = Field(default=Decimal("0"), ge=0)
+    tax_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    total_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    tax_rate: Decimal | None = None
+    currency: CurrencyCode = "CNY"
+    account_id: OptionalId = None
+    transaction_id: OptionalId = None
+    category: str = Field(default="", max_length=64)
+    status: InvoiceStatus = "draft"
+    note: str = ""
+    attachment_id: OptionalId = None
+
+
+class InvoicePatch(PatchModel):
+    """发票编辑：所有字段可选。"""
+    kind: InvoiceKind | None = None
+    invoice_number: str | None = Field(default=None, max_length=64)
+    invoice_code: str | None = Field(default=None, max_length=64)
+    issue_date: dt.date | None = None
+    party_id: OptionalId = None
+    amount: Decimal | None = None
+    tax_amount: Decimal | None = None
+    total_amount: Decimal | None = None
+    tax_rate: Decimal | None = None
+    currency: CurrencyCode | None = None
+    account_id: OptionalId = None
+    transaction_id: OptionalId = None
+    category: str | None = Field(default=None, max_length=64)
+    status: InvoiceStatus | None = None
+    note: str | None = None
+    attachment_id: OptionalId = None
+
+
 class TransactionPatch(PatchModel):
     date: dt.date | None = None
     time: dt.time | None = None

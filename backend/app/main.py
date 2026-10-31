@@ -50,6 +50,7 @@ from .routers import (
     fx_rates,
     income_share,
     installment,
+    invoices,
     investment,
     journal,
     ledgers,
@@ -371,7 +372,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 # ------------------------------------------------------------------
 # 路由装配
 # ------------------------------------------------------------------
-for router_module in (meta, state, accounts, transactions, vouchers,
+for router_module in (meta, state, accounts, transactions, vouchers, invoices,
                       reconciliations, fx_rates, journal, database, modules,
                       positions, auth, api_tokens, users, attachments, ledgers, audit, system):
     app.include_router(router_module.router)

@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 137 个模块
+js/                   共 139 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（161 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -102,13 +102,13 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 137 个模块、**672** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 139 个模块、**672** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
 📌 2026-10-27 再复算一次：`ImportDeclaration 672` + `ExportFrom 0` = **672**（`frontend/js` 135 个文件全部解析通过；本轮 +5 来自新模块 `core/ledger-switch.js` 的 3 条 import 与 `registry.js` / `app.js` 各 1 条新接线）。其中 +13 条来自新目录 `mascots/` 的九个文件；形象改成懒加载后 `core/ai-mascots.js` 对六只形象的 6 条静态 import 被删掉；2026-10-26 AI 助手并入站内提醒新增 `core/ai-assistant.js → core/format.js` 一条 —— 本行的 672 就是这些之后的数。
 ⚠️ 复算不通就别照抄：这个数**必须用 acorn 按 AST 数**，用正则数会漏掉 `import './actions.js'` 这种没有 `from` 的副作用导入（正则口径 671，acorn 口径 672，差的就是它）。），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
 ## 状态
 
-**44 个可变全局 + 9 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
+**45 个可变全局 + 9 个可变容器**全部收在 `core/store.js`。ESM 的 import 绑定是**只读**的，
 所以别的模块写不了 `DB = ...` —— 必须走 `setDB(...)`。这层约束由语言保证，不是靠约定。
 
 > **硬规则：新增可变状态时，setter 也要一并加**，并且赋值不能写成 `if (x) FOO = 1;`
@@ -134,7 +134,7 @@ app → registry / actions → views → forms → ui → core
 原因是 ESM 只把**绑定本身**设成只读，不改对象内部的可见性 —— 就地改属性从头到尾
 不涉及重新赋值，语言层面根本拦不到，也不需要拦。
 
-实测 44 个可变全局只有 **41 个 setter**，差额正是 `JR_FILTER` / `FS_FILTER` / `FX_FILTER` 这类就地改写的筛选对象（**这 3 个无 setter**）：
+实测 45 个可变全局只有 **42 个 setter**，差额正是 `JR_FILTER` / `FS_FILTER` / `FX_FILTER` 这类就地改写的筛选对象（**这 3 个无 setter**）：
 它们被 `core/router.js` / `views/fx.js` / `views/journal.js` 用 `.period = …` 就地改属性。
 **看到「变量比 setter 多」时先按这张表对一遍**，不要急着补 setter ——
 补了不会错，但会让人误以为这两个是历史遗漏。

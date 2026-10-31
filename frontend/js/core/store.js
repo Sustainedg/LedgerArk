@@ -75,6 +75,8 @@ export let RECURRING = null; // GET /api/recurring       定期交易计划列�
  *  那个数必须与合同负债科目的余额一致，只有后端算得出这个一致性。 */
 export let INCOMESHARES = null;
 
+export let INVOICES = null; // GET /api/invoices  发票列表（企业账本专属）
+
 export let TODO_TASKS = null; // GET /api/todo/tasks    待办任务列表
 export let TODO_RULES = null; // GET /api/todo/rules    待办规则列表
 
@@ -502,6 +504,7 @@ export function setINSTS(v) { INSTS = v; }
 export function setDEPRS(v) { DEPRS = v; }
 export function setRECURRING(v) { RECURRING = v; }
 export function setINCOMESHARES(v) { INCOMESHARES = v; }
+export function setINVOICES(v) { INVOICES = v; }
 export function setTODO_TASKS(v) { TODO_TASKS = v; }
 export function setTODO_RULES(v) { TODO_RULES = v; }
 export function setWARDROBE(v) { WARDROBE = v; }

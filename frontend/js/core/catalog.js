@@ -58,6 +58,10 @@ export const VIEWS = [
      ⚠️ 与电子衣柜 / 资产管理不同，它**真的写账**：关掉后已记账的流水与凭证
      全部保留（它们是已经发生的账），只是不再自动摊销。 */
   { v: 'income_share', lbl: '收入分摊', module: 'income_share', svg: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm0-4H7V7h3v2zm7 8h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4h-5V7h5v2z"/>' },
+  /* 发票管理（企业账本专属）：销项发票 / 进项发票 / 费用小票的录入与管理。
+     独立业务登记，不直接写流水 / 分录 —— 原始凭证的数字化归档。
+     仅企业 / 团队账本可见（与收入分摊 / 财务报表同一套过滤）。 */
+  { v: 'invoices', lbl: '发票管理', svg: '<path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>' },
   /* 「统计」一级菜单已于 2026-10-14 **整页移除**：它的内容（收支趋势、分类 /
      标签 / 交易对象排行、账户结构、币种分布）与总览页、投资页大量重合，
      常驻一个人人都会点、点完发现「跟总览差不多」的入口，只会稀释导航。
@@ -159,7 +163,7 @@ export const PERSONAL_ONLY_VIEWS = new Set(['wardrobe', 'liabilities', 'accounts
 
 /** 仅企业 / 团队账本可见的视图 id（与 config.py 的 `enterprise_only` 口径一致）。
  *  科目管理（chart）是企业账本的专属页面，替代个人账本的「账户管理」+「分类与标签」。 */
-export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share', 'chart']);
+export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share', 'chart', 'invoices']);
 
 /* ------------------------------------------------------------
  * 企业账本菜单白名单（2026-10-31）
@@ -176,7 +180,7 @@ export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_sh
  * (`views/settings/appearance.js`) 共用的唯一判据，改这一处两边同时生效。
  * ------------------------------------------------------------ */
 export const ENTERPRISE_ALLOWED_VIEWS = new Set([
-  'dashboard', 'chart', 'financial_statements', 'income_share',
+  'dashboard', 'chart', 'financial_statements', 'income_share', 'invoices',
   'journal', 'trial_balance', 'audit',
   'settings', 'api_test', 'mcp',
 ]);
