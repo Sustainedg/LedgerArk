@@ -228,7 +228,7 @@ def unpriced_security_codes(repos: Repositories) -> frozenset[str]:
     注意语义：这些标的**不再是「按单价 1 估值」**，而是由
     :func:`valuation_price_map` 取**持仓成本均价**兜底 —— 未实现损益为 0。
     返回给接口仍然必要：界面上要标一句「按成本价估值」，
-    用户才知道该去「设置 · 币种与汇率」补一个真实行情。
+    用户才知道这些标的的市值目前只是成本价估算。
     """
     today = dt.date.today()
     kinds = security_kinds(repos)

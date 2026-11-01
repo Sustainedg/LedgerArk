@@ -43,7 +43,7 @@ export function renderInvestPositions(body) {
 
     ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
       以下标的还没有行情价，市值暂按<b>持仓成本价</b>估算（未实现损益因此为 0）。
-      到「设置 · 币种与汇率」填一个单价，就会改按行情估值：
+      当前界面无录入入口，经 API 写入日价后即按行情估值：
       ${unpriced.map(c => escapeHtml(c)).join('、')}
     </div>` : ''}
 

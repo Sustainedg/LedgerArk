@@ -5,7 +5,7 @@
 > 动手后必查」的清单。每条规则背后都标注了出处（文件 / 事故），**不要凭通用直觉覆盖它们**。
 >
 > 项目速览：多币种 · 复式记账 · 自托管个人财务系统。FastAPI + SQLAlchemy 2.0 后端 +
-> 原生 ESM 零构建前端（137 个 js 模块）+ SQLite ⇄ PostgreSQL。`app/modules/` 下
+> 原生 ESM 零构建前端（139 个 js 模块）+ SQLite ⇄ PostgreSQL。`app/modules/` 下
 > 14 个功能模块（personal / enterprise 常驻 + 12 个可关停）。
 
 ---
@@ -73,13 +73,13 @@
 > 「找已有 router 文件加，不要新建」不是风格偏好：路由文件数、模块清单、接口前缀都被
 > check_doc_counts / 模块索引钉着，新建文件的抄写成本是成对的。
 
-### 前端分层（零构建 ESM，137 个模块）
+### 前端分层（零构建 ESM，139 个模块）
 
 | 目录 | 职责 |
 | --- | --- |
-| `core/`（21） | 基建：`store`（唯一可变状态）、`catalog`（视图/账本类型判据）、`registry`（注册表）、`api`、`router` |
-| `views/（28） | 视图模块：挂载 / 渲染 / 事件 |
-| `forms/`（19） | 表单模块 |
+| `core/`（22） | 基建：`store`（唯一可变状态）、`catalog`（视图/账本类型判据）、`registry`（注册表）、`api`、`router` |
+| `views/`（29） | 视图模块：挂载 / 渲染 / 事件 |
+| `forms/`（20） | 表单模块 |
 | `actions/`（13） | `data-act` 动作分片（注册表冻结每分片键数） |
 | `ui/`（6） | 通用组件 |
 
@@ -234,8 +234,8 @@ start_temp_backend / 断言层 Checker / 用例层），`cd backend && pytest` �
 
 | 改动 | 必跑 | 预期（2026-10-27 基线） |
 | --- | --- | --- |
-| 任何后端代码 | `cd backend && env -u PYTHONPATH python3 -m pytest tests -q` | **215 passed**（5 deselected 是 instance） |
-| 接口面 / 计数 / 文档 | `cd backend && python3 tests/check_doc_counts.py` | 全绿（`--no-api` 当前 585 项） |
+| 任何后端代码 | `cd backend && env -u PYTHONPATH python3 -m pytest tests -q` | **216 passed**（5 deselected 是 instance） |
+| 接口面 / 计数 / 文档 | `cd backend && python3 tests/check_doc_counts.py` | 全绿（`--no-api` 当前 583 项） |
 | 模块关停 / 路由 | `cd backend && python3 tests/smoke_test.py` | 通过 1305 项 / 失败 0 项 |
 | 前端行为 | `env -u PYTHONPATH python3 frontend/tests/e2e_test.py` | 通过 511 项 / 失败 0 项 |
 | import 结构 | `cd backend && lint-imports` | 2 contracts kept |
@@ -267,6 +267,6 @@ AI 助手：站内提醒并入 + 输入框滚轮禁用 + 会话超时自动新�
 
 ---
 
-> 这份规范本身也受文档纪律约束：其中的实测数字（215 / 585 / 1305 / 511 / 5）会随代码
+> 这份规范本身也受文档纪律约束：其中的实测数字（216 / 583 / 1305 / 511 / 5）会随代码
 > 演进漂移，引用时以 `check_doc_counts.py` 与各测试的实际输出为准。发现规范与现实
 > 冲突时，**以护栏和实跑为准，然后回来改这份文档**。

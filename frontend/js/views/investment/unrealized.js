@@ -37,7 +37,7 @@ export function renderInvestUnrealized(body) {
     ${unpriced.length ? `<div class="notice warn" style="margin-bottom:14px">
       以下标的还没有行情价，市值按<b>持仓成本价</b>估算，因此它们的待实现损益显示为 0：
       ${unpriced.map(c => escapeHtml(c)).join('、')}。
-      到「设置 · 币种与汇率」填一个单价即可。
+      当前界面无录入入口，经 API 写入日价后即可按行情估值。
     </div>` : ''}
 
     ${items.length ? `<div class="card"><table class="tbl"><thead><tr>

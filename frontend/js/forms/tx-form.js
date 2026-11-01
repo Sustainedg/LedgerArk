@@ -270,12 +270,12 @@ function txFieldsHtml(data, x) {
           <div class="row" style="gap:8px">
             <input class="input" id="tx-instrument" list="tx-ins-list" style="flex:1"
                    value="${escapeHtml(x.tradeInstrumentVal)}" placeholder="如 600519 / SH.600519 / AAPL" autocomplete="off">
-            <button class="btn" type="button" id="tx-add-instrument" title="去设置里新增标的">+ 新增</button>
+            <button class="btn" type="button" id="tx-add-instrument" title="就地新建标的（不必先去设置）">+ 新增</button>
           </div>
           ${insCodeDatalist(x.tradeKindVal, 'tx-ins-list')}
         </div>
         <div class="field">
-          <label>标的名称 <span class="muted small" id="tx-ins-name-hint">${x.tradeInsNameLocked ? '（跟随标的，去设置里改）' : '（新标的需填写）'}</span></label>
+          <label>标的名称 <span class="muted small" id="tx-ins-name-hint">${x.tradeInsNameLocked ? '（跟随已有标的，不可改）' : '（新标的需填写）'}</span></label>
           <input class="input" id="tx-instrument-name" value="${escapeHtml(x.tradeInsNameVal)}"
                  placeholder="如 贵州茅台" maxlength="32" ${x.tradeInsNameLocked ? 'readonly' : ''}>
         </div>
@@ -743,7 +743,7 @@ export function openTxForm(id, preset = {}, onSaved = null) {
             if (registered && insNameEl.value !== row.name) insNameEl.value = row.name;
             insNameEl.readOnly = registered;
             if (insHintEl) {
-              insHintEl.textContent = registered ? '（跟随标的，去设置里改）' : '（新标的需填写）';
+              insHintEl.textContent = registered ? '（跟随已有标的，不可改）' : '（新标的需填写）';
             }
           }
 

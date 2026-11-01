@@ -15,7 +15,7 @@
 | JS 模块总数 | **112 个**，约 **22,600 行** |
 | 视图 / 表单 / 动作文件 | 86 个（views 56 + forms 17 + actions 13） |
 | 状态管理 | `core/store.js`：40 个可变全局 + 9 个可变容器 + 38 个 setter |
-| 动作表 | `actions/` 12 个域分片（+ `ctx.js` 公共），159 条 `data-act`，全站唯一 click 委托 |
+| 动作表 | `actions/` 12 个域分片（+ `ctx.js` 公共），158 条 `data-act`，全站唯一 click 委托 |
 | 渲染模型 | 视图注册表 + 整页重绘（`requestRender()` 重写 `#view`）+ 懒加载 `import()` |
 | 构建 | **无构建步骤**，浏览器原生 ES Module，后端同源托管 |
 | 第三方库 | 仅 Chart.js、Gridstack（AI 面板用，vendor/ 内置） |

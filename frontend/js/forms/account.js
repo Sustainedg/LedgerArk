@@ -151,7 +151,7 @@ export function openAccountForm(id, preset = {}) {
         <div class="row" style="gap:6px;flex-wrap:wrap" id="ac-cur-chips"></div>
         <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">
           <button type="button" class="btn sm" id="ac-cur-toggle">+ 新建币种</button>
-          <span class="muted small">没有想要的币种时在这里直接建，不用先去汇率设置页</span>
+          <span class="muted small">没有想要的币种时在这里直接建</span>
         </div>
         <div id="ac-cur-new" style="display:none;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
           <div class="grid grid-2">

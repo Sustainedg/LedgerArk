@@ -2,11 +2,11 @@
  * 设置 · 币种与汇率
  * ============================================================ */
 import { API } from '../../core/api.js';
-import { $, $$, escapeHtml, num } from '../../core/dom.js';
+import { $, escapeHtml } from '../../core/dom.js';
 import { handleError, toast } from '../../core/notify.js';
 import { reload } from '../../core/session.js';
 import { DB, META } from '../../core/store.js';
-import { instrumentKindLabel, kindBadge, optFiatCurrencies } from '../../ui/form-controls.js';
+import { optFiatCurrencies } from '../../ui/form-controls.js';
 
 export function mountSetCurrency(body) {
   const methods = (META && META.costMethods) || [];
@@ -52,24 +52,6 @@ export function mountSetCurrency(body) {
     }).join('')}</tbody>
       </table></div>
     </div>
-
-    <div class="card">
-      <div class="card-h"><h3>标的与汇率管理</h3><button class="btn sm" data-act="add-instrument">+ 添加标的</button></div>
-      <div class="muted small" style="margin-bottom:8px">货币标的的汇率相对基准币种；证券标的的「汇率」即单价（1 份 = N 元）。</div>
-      <div class="table-wrap"><table class="table" id="cur-table">
-        <thead><tr><th>代码</th><th>名称</th><th>符号</th><th>类型</th><th>汇率/单价 (→${DB.settings.baseCurrency})</th><th></th></tr></thead>
-        <tbody>${DB.currencies.map(c => `<tr>
-          <td><strong>${c.code}</strong></td>
-          <td>${escapeHtml(c.name)}</td>
-          <td>${c.symbol}</td>
-          <td><span class="badge ${kindBadge(c.kind)}">${escapeHtml(instrumentKindLabel(c.kind))}</span></td>
-          <td><input class="input num" type="number" step="0.0001" data-cur-rate="${c.code}" value="${c.rate}" ${c.code === DB.settings.baseCurrency ? 'disabled' : ''}></td>
-          <td>${c.code === DB.settings.baseCurrency
-      ? '<span class="badge accent">基准</span>'
-      : `<button class="iconbtn" data-act="del-cur" data-code="${c.code}" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>`}</td>
-        </tr>`).join('')}</tbody>
-      </table></div>
-    </div>
   `;
 
   $('#set-base').addEventListener('change', async e => {
@@ -88,13 +70,6 @@ export function mountSetCurrency(body) {
       toast('成本结转方法已更新，分录已重建', 'success');
       await reload();
     } catch (err) { handleError(err); }
-  });
-
-  $$('#cur-table [data-cur-rate]').forEach(inp => {
-    inp.addEventListener('change', async e => {
-      try { await API.updateCurrency(e.target.dataset.curRate, { rate: num(e.target.value) || 1 }); await reload(); }
-      catch (err) { handleError(err); }
-    });
   });
 }
 

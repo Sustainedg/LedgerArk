@@ -6,7 +6,6 @@
  * 子分类误改成资产。
  * ============================================================ */
 import { API } from '../core/api.js';
-import { $ } from '../core/dom.js';
 import { toast } from '../core/notify.js';
 import { navTo } from '../core/router.js';
 import { reload } from '../core/session.js';
@@ -83,11 +82,8 @@ export function buildAccountActions({ act, id, guard }) {
     },
     /* 「管理分组」原先是「跳到设置 → 分类与标签」的中转，2026-10-14 分组管理
        整体搬到账户页（新建在工具栏、编辑 / 删除在分组行上），那个中转连同
-       它跳过去的那张卡片一起去掉了。 */
-    'manage-currencies': async () => {
-      await navTo('settings', { tab: 'currency' });
-      setTimeout(() => $('#cur-table')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
-      return;
-    },
+       它跳过去的那张卡片一起去掉了。
+       「汇率设置」中转（跳设置 · 币种与汇率并滚到 `#cur-table`）也随那张
+       「标的与汇率管理」卡片一起退役：卡片没了，跳过去只会落到页顶。 */
   };
 }

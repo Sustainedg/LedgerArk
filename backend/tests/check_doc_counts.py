@@ -1152,9 +1152,9 @@ CHECKS = [
     ("前端 js 模块数（docs 架构）", 139, truth_js_modules,
      doc_single("docs/架构/前端架构.md", r"共 (\d+) 个模块", "前端架构模块数")),
 
-    ("动作表条目数（根 README）", 161, truth_actions,
+    ("动作表条目数（根 README）", 158, truth_actions,
      doc_single("README.md", r"动作表（(\d+) 条）", "根 README 动作表")),
-    ("动作表条目数（frontend）", 161, truth_actions,
+    ("动作表条目数（frontend）", 158, truth_actions,
      doc_single("frontend/README.md", r"处理函数（(\d+) 条）", "frontend 动作表")),
 
     ("store 可变全局数", 46, truth_store_globals,
@@ -1267,10 +1267,10 @@ CHECKS = [
                 r"`SETTINGS_TABS` 声明（现 (\d+) 个", "后端架构标签数")),
 
     # ---- 动作表条数 ----
-    ("动作表条数（前端架构）", 161, truth_actions,
+    ("动作表条数（前端架构）", 158, truth_actions,
      doc_single("docs/架构/前端架构.md",
                 r"动作表：(\d+) 条动作", "前端架构动作表")),
-    ("动作表条数（frontend 兜底句）", 161, truth_actions,
+    ("动作表条数（frontend 兜底句）", 158, truth_actions,
      doc_single("frontend/README.md",
                 r"点不到全部 (\d+) 个动作", "frontend 动作表兜底")),
 
@@ -1330,7 +1330,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"入口：启动、顶栏交互（(\d+) 行）", "架构图 app.js 行数 2")),
     ("视图文件数（架构图 · 目录树）", 66, truth_view_files,
      doc_single("docs/架构/前后端架构图.html", r"一个视图一个文件（(\d+) 个 =", "架构图视图文件数")),
-    ("动作表条数（架构图 · 目录树）", 161, truth_actions,
+    ("动作表条数（架构图 · 目录树）", 158, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"动作表：data-act → 处理函数（(\d+) 条）", "架构图动作表 1")),
     ("store 可变全局数（架构图 · 目录树）", 46, truth_store_globals,
      doc_single("docs/架构/前后端架构图.html", r"运行期状态（(\d+) 个可变全局", "架构图全局 1")),
@@ -1339,11 +1339,11 @@ CHECKS = [
                 r"运行期状态（\d+ 个可变全局 \+ (\d+) 个可变容器", "架构图容器 1")),
 
     # ---- ③ 前端层说明：动作表的另外三个抄写点 ----
-    ("动作表条数（架构图 · 层级说明）", 161, truth_actions,
+    ("动作表条数（架构图 · 层级说明）", 158, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"actions 是 (\d+) 条按钮动作表", "架构图动作表 2")),
-    ("动作表条数（架构图 · 模块卡）", 161, truth_actions,
+    ("动作表条数（架构图 · 模块卡）", 158, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r'<span class="mod">(\d+) 条动作表</span>', "架构图动作表 3")),
-    ("动作表条数（架构图 · 表格）", 161, truth_actions,
+    ("动作表条数（架构图 · 表格）", 158, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"由一张 (\d+) 条的表决定点它执行什么", "架构图动作表 4")),
 
     # ---- ④ 前端状态卡 ----
@@ -1372,7 +1372,7 @@ CHECKS = [
      doc_single("docs/架构/前后端架构图.html", r"前端 <strong>(\d+) 个 JS 模块</strong>", "架构图模块数 3")),
     ("app.js 行数（架构图 · 页脚）", 405, truth_app_js_lines,
      doc_single("docs/架构/前后端架构图.html", r"入口 (\d+) 行 / 动作表", "架构图 app.js 行数 3")),
-    ("动作表条数（架构图 · 页脚）", 161, truth_actions,
+    ("动作表条数（架构图 · 页脚）", 158, truth_actions,
      doc_single("docs/架构/前后端架构图.html", r"入口 \d+ 行 / 动作表 (\d+) 条", "架构图动作表 5")),
     ("功能模块数（架构图 · 页脚）", 13, truth_modules,
      doc_single("docs/架构/前后端架构图.html", r"功能模块 (\d+) 个（\d+ 个可关停 \+ 1 系统级 \+ personal/enterprise 两个常驻）", "架构图模块数 4")),
@@ -2083,22 +2083,18 @@ FORBIDDEN = [
      r"接口总览（路径 155 条|/ 操作 226 个）|最近复核：2026-10-10，实测 155 / 226",
      "旧接口面 155 / 226（routers）"),
     ("README.md",
-     r"→ 155 路径 / 226 操作|动作表（158 条）",
-     "旧接口面 155/226 / 旧动作表 158（根 README）"),
+     r"→ 155 路径 / 226 操作",
+     "旧接口面 155/226（根 README）"),
+    # 📌 2026-10-31：动作表 161 → **158**（删 `add-instrument` / `del-cur` /
+    # `manage-currencies` 三条，随「标的与汇率管理」卡片退役）。**158 于是变回真值**，
+    # 上面这批「旧动作表 158」禁令必须摘掉，否则新文档会被自己的守卫判红。
     ("frontend/README.md",
-     r"处理函数（158 条）|全部 158 个动作|点不到全部 158 个动作|wardrobe\.js\s+电子衣柜 16",
-     "旧动作表 158 / 旧 wardrobe 分片 16（frontend）"),
-    ("docs/架构/前端架构.md",
-     r"动作表：158 条动作",
-     "旧动作表 158（前端架构）"),
+     r"wardrobe\.js\s+电子衣柜 16",
+     "旧 wardrobe 分片 16（frontend）"),
     ("docs/架构/前后端架构图.html",
-     r"后端 155 接口路径|155 路径 / 226 操作|（158 条）|158 条动作表|"
-     r"158 条按钮动作表|158 条的表|<span class=\"mod\">158 条动作表|"
+     r"后端 155 接口路径|155 路径 / 226 操作|"
      r"<span class=\"num\">155</span> 个接口路径|<span class=\"num\">226</span> 个操作",
-     "旧接口面 / 旧动作表 158（架构图）"),
-    ("docs/评估/前端引入Vue可行性分析.md",
-     r"158 条 `data-act`",
-     "旧动作表 158（Vue 评估）"),
+     "旧接口面 155/226（架构图）"),
     ("docs/评估/后端引入全局缓存机制可行性分析.md",
      r"全项目 \*\*37 处调用\*\*",
      "旧 get_singleton 调用点 37（缓存评估）"),
