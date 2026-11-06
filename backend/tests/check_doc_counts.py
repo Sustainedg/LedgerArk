@@ -27,15 +27,19 @@
       `docs/模块/README.md`（2026-10-15 补：功能模块数 / 可关停模块数 / **接口口径对照表**）、
       `frontend/README.md`、`backend/tests/README.md`、`backend/app/README.md`、
       `backend/app/{core, db, repositories, routers, services}/README.md`。
-    - 只受 `FORBIDDEN` 保护（**20 个**，旧值会被拦、新数字无人校对）：`backend/README.md`、
+    - 只受 `FORBIDDEN` 保护（**22 个**，旧值会被拦、新数字无人校对）：`backend/README.md`、
       `backend/app/{domain, schemas}/README.md`、
       `backend/app/modules/{reports, income_share, recurring, wardrobe}/README.md`、
       `docs/核心/README.md`、
       `docs/模块/{投资模块, 个人记账模块, 分期模块, 折旧模块, 定期交易模块, 待办提醒模块, 报表中心模块, 电子衣柜模块, 资产管理模块}.md`、
       `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
       `frontend/vendor/README.md`。
-    - 另有 **28 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
+    - 另有 **33 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
       逐份清单见 `docs/README.md` 的「文档纪律」一节。
+      📌 2026-11-06 实测重算（增量重算三件套入库后）：三档由 18 + 22 + 33 = **73** 份。
+      相对上一版（18 + 20 + 28 = 66）的差额 = 新增的三件套（`system-architecture.md` /
+      `coding-standards.md` / `增量重算任务拆解.md`，全落零覆盖）+ 此前遗留漏统计的
+      `ai编码规范.md` 与 `frontend-mobile/{index.html, ai编码规范.md}`。
       📌 2026-10-21 实测重算（此前长期写 17 / 12 / 20，2026-10-20 改成 18 / 20 / 24）：
       三档由 18 + 20 + 28 = **66** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`；
       其中 `backend/app/modules/{enterprise, financial_statements}/README.md` 是本轮新补的两份），

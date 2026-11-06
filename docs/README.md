@@ -38,6 +38,15 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | [架构/新增模块清单.md](架构/新增模块清单.md) | **新增一个功能模块的落点 checklist**：后端 ≥6 处中心文件 + 数据层 8~11 处 + 前端 5 文件 7~9 处 + 文档/护栏同步点，标明哪些漏改会被机器拦住、哪些只能靠人 |
 | [../backend/README.md](../backend/README.md) | 后端运行手册：启动、配置、测试、数据安全 |
 
+## 工程与规范（仓库根）
+
+| 文档 | 内容 |
+| --- | --- |
+| [../coding-standards.md](../coding-standards.md) | **编码规范（工程级法则）**：功能分层（Controller / Service / Repository / Domain）、扩展点与抽象、DRY / 单一真相源、API 与 Schema 防腐、事务与一致性、禁止清单 |
+| [../system-architecture.md](../system-architecture.md) | **系统架构 · 增量重算**：触发条件、影响范围判定、边界快照、段重放、一致性校验、失败回退、已结账保护、范围提示、API / Schema 契约。⚠️ **设计基线（尚未落地）**——落地前照本文找代码会扑空 |
+| [../增量重算任务拆解.md](../增量重算任务拆解.md) | **任务拆解（交付 SDE）**：依赖顺序 + 每个任务的**可验证完成标准**。⚠️ 同上，设计阶段产物 |
+| [../ai编码规范.md](../ai编码规范.md) | 面向 AI 编码代理的仓库级守则：机器护栏（`check_doc_counts` / `lint-imports` / 测试分层）与已发生事故的清单 |
+
 ## 核心（`核心/`）
 
 | 文档 | 内容 |
@@ -301,8 +310,13 @@ LedgerArk/
    | 12–17 | [`../backend/app/README.md`](../backend/app/README.md) + `../backend/app/{core, db, repositories, routers, services}/README.md` | app/ 目录数；`parse_date` / 表数 / 仓储数 / 接口路径与操作数 / 根科目数 |
    | 18 | [`模块/README.md`](模块/README.md) | **功能模块数 / 可关停模块数 / 接口口径对照表**（2026-10-15 补：`income_share` 落地时这几个数在全库漂了几周，而脚本当时 415 项全绿 —— 尤其是那张接口表，连 `installment` 都停在 5/8、`income_share` 整行缺失，而全站 160/232 一直是对的） |
 
-   > ⚠️ **「18 个文件」不等于「全部 65 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
-   > （三档之和 = 版本库跟踪的 **66** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
+   > ⚠️ **「18 个文件」不等于「全部 73 份文档都有人管」**。按「改代码后会不会有人替你报错」分三档
+   > （三档之和 = 版本库跟踪的 **73** 份 `.md`/`.html`，不含非文档的 `frontend/index.html`；
+   > 📌 **2026-11-06 实测重算**（按下方算法逐份重数）：三档为 18 + 22 + 33 = **73**。
+   > 相对上一版（18 + 20 + 28 = 66）的差额来自两类：① **本次新增的三件套**
+   > `system-architecture.md` / `coding-standards.md` / `增量重算任务拆解.md` 全落零覆盖；
+   > ② **此前遗留的漏统计** `ai编码规范.md` 与 `frontend-mobile/{index.html, ai编码规范.md}`
+   > （早于上一次重算入库，一直没进任何一档），本次一并纠正。
    > 📌 **2026-10-21 实测重算** —— 含与本轮同一提交入库的 [`核心/MCP 接入.md`](<核心/MCP 接入.md>)；
    > 入库前实测为 **64** = 18 + 20 + 26。与上一版（**62** / 24）相比，多出来的三份是
    > `backend/app/modules/ai_assistant/README.md` 与 [`架构/新增模块清单.md`](架构/新增模块清单.md)
@@ -313,7 +327,7 @@ LedgerArk/
    > 总数从 60 推到 62）：
    >
    > - **18 个进 `CHECKS`**（上表）—— 数字写错当场变红。
-   > - **20 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
+   > - **22 个只受 `FORBIDDEN` 保护、不进 `CHECKS`** —— 意思是「旧值回流会被拦，
    >   但没有任何人校对它的新数字」：`backend/README.md`、
    >   `backend/app/{domain, schemas}/README.md`、
    >   `backend/app/modules/{reports, income_share, recurring, wardrobe}/README.md`、
@@ -322,14 +336,15 @@ LedgerArk/
    >   `docs/评估/{前端引入Vue可行性分析, 后端引入全局缓存机制可行性分析}.md`、
    >   `frontend/vendor/README.md`。
    >   ⚠️ 后几份正是**同一批数字的第二、第三处抄写点**，最容易落单。
-   > - **28 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
+   > - **33 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`）—— 里的数字**只能靠人肉数**：
    >   `backend/alembic/README.md`、
    >   `backend/app/modules/{ai_assistant, personal, investment, installment, depreciation, todo, assets, enterprise, financial_statements}/README.md`、
    >   `deploy/README.md`、
    >   `docs/架构/新增模块清单.md`、
    >   `docs/核心/{MCP 接入, 多用户, 标的与持仓模型, 记一笔附件功能设计, 多账本与企业级用户体系设计, 操作日志, Cloudreve网盘API集成, WebDAV协议集成与附件内容去重, 系统更新机制}.md`、
    >   `docs/模块/{收入分摊模块, 财务报表模块, 企业记账模块}.md`、`docs/测试修复记录.md`、
-   >   `docs/评估/{AI能力下沉核心层可行性分析, AI能力分层重构方案评估, 图片缓存与本地同步方案评估}.md`。
+   >   `docs/评估/{AI能力下沉核心层可行性分析, AI能力分层重构方案评估, 图片缓存与本地同步方案评估}.md`、
+   >   **2026-11-06 新增**：`system-architecture.md`、`coding-standards.md`、`增量重算任务拆解.md`。
    >   **改完代码请顺手回读**；给某一份加断言（照 `CHECKS` 的写法三行）比事后满库找错更省。
    >   📌 **评估层的三份零覆盖是有意为之**：它们是**带写作日期的决策备忘**，不承诺与代码一致，
    >   给它们钉计数只会逼着人把「当时的盘子」改成「现在的盘子」，反而丢掉决策上下文。
