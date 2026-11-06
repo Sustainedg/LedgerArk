@@ -589,7 +589,11 @@ def import_state_zip(repos: Repositories, zip_bytes: bytes) -> dict:
     if include_journal and journal_rows:
         _load_journal_snapshot(repos, journal_rows)
     else:
-        _rebuild_journal(repos)
+        from . import recompute as recompute_service
+
+        # 备份恢复是整本替换 ⇒ 人工兜底全量（原因码 maintenance_forced）。
+        _rebuild_journal(
+            repos, recompute_service.maintenance_scope(repos, "backup.restore"))
 
     return {
         "imported": True,

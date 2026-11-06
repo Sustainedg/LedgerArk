@@ -363,10 +363,12 @@ app.add_middleware(StaticCacheControlMiddleware)
 # ------------------------------------------------------------------
 @app.exception_handler(RepositoryError)
 async def repository_error_handler(_request: Request, exc: RepositoryError):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": exc.message, "kind": type(exc).__name__},
-    )
+    content = {"detail": exc.message, "kind": type(exc).__name__}
+    # 结构化补充信息（可选）：增量重算校验失败时用它回填 ``recompute`` 信封，
+    # 让前端「失败也要能读出实际起止月份与原因」（架构 §7 / AC-8）。
+    if getattr(exc, "extra", None):
+        content.update(exc.extra)
+    return JSONResponse(status_code=exc.status_code, content=content)
 
 
 # ------------------------------------------------------------------

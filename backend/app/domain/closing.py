@@ -99,6 +99,49 @@ def _empty_bucket() -> dict:
     return {key: 0 for key in _BUCKETS}
 
 
+def empty_pending() -> dict:
+    """空白的「累计未结转损益桶」（含逐科目明细）。
+
+    增量重算的边界快照里就存这一份结构：它是 :func:`schedule` 里 ``pending``
+    的同一形状，因此「从快照继续累加」与「从账本首期累加」走的是同一段代码。
+    """
+    pending = _empty_bucket()
+    pending["accounts"] = {}
+    return pending
+
+
+def apply_flows(pending: dict, flows: Mapping[str, int] | None) -> dict:
+    """把一个期间的**发生额桶**并入累计未结转桶（原样返回同一个 dict）。
+
+    :param flows: ``schedule`` 项里的 ``flows``（含 ``accounts`` 逐科目明细）。
+        ``accounts`` 允许缺失 —— 早期调用方只关心四个金额桶。
+
+    🚨 这是全仓**唯一**的「累计未结转损益」推进实现：:func:`schedule` 的逐期循环
+    与增量重算的逐期前推都必须调它。另写一份累加（哪怕逐字抄）就会在
+    「漏结账期间顺带结转」这类分支上与这里分叉，而分叉表现为结账后损益科目
+    留下残额 —— 不报错。
+    """
+    flows = flows or {}
+    for key in _BUCKETS:
+        pending[key] = pending.get(key, 0) + int(flows.get(key, 0) or 0)
+    accounts = pending.setdefault("accounts", {})
+    for acc_id, signed in (flows.get("accounts") or {}).items():
+        accounts[acc_id] = accounts.get(acc_id, 0) + int(signed or 0)
+    return pending
+
+
+def pending_from(seed: Mapping[str, int] | None) -> dict:
+    """把快照里的 pending 归一成 :func:`empty_pending` 的形状（深拷贝，不改入参）。"""
+    pending = empty_pending()
+    if not seed:
+        return pending
+    for key in _BUCKETS:
+        pending[key] = int(seed.get(key, 0) or 0)
+    for acc_id, signed in (seed.get("accounts") or {}).items():
+        pending["accounts"][acc_id] = int(signed or 0)
+    return pending
+
+
 def _accumulate(bucket: dict, account_id: str, signed_minor: int) -> None:
     """往某个期间桶里累加**单个损益科目**的发生额。
 
@@ -120,6 +163,8 @@ def schedule(
     sell_costs: Mapping[str, int] | None = None,
     scope: str | None = None,
     voucher_lines_of: Callable[[str], list] | None = None,
+    seed_pending: Mapping[str, int] | None = None,
+    forced_periods: Iterable[str] = (),
 ) -> list[dict]:
     """按月生成结转计划：每期的损益发生额 + 本次实际结转额。
 
@@ -129,6 +174,11 @@ def schedule(
     :param sell_costs: 交易 id -> 该笔卖出的结转成本（本位币最小单位），
         由 ``domain/cost_basis`` 算出后注入。它的差额就是**已实现投资损益**，
         必须参与结转 —— 少了它，``inc_invest`` 在结账后会永久挂着余额。
+    :param seed_pending: **增量重算的起始累计未结转桶**（上期期末快照里的 ``pendingPnl``）。
+        缺省 ``None`` = 从零开始（全量口径，行为与历史一致）。传了它就等于「账本在这批
+        流水之前已经有这些未结转损益」，:func:`apply_flows` 会从这份状态继续推进。
+    :param forced_periods: 必须出现在计划里的期间（即使没有流水、也没结账）。
+        增量重算按 ``[from, to]`` 逐期推进时需要它来保证**连续不跳期**。
     :param scope: 系统科目 id 的**作用域 token**（``l_<账本id 短串>``；
         账本化之前的库是 ``u_<uid>``）。**兜底科目必须先按它加域**（见下方说明），
         不传就等于无认证场景（id 不加域）。由调用方从 ``Repositories.scope_token``
@@ -264,18 +314,16 @@ def schedule(
     # 已结账但一条流水都没有的期间也要出现在计划里（空凭证会跳过，但期间状态要可见）
     for period in closed:
         slot(period)
+    # 增量重算要求「连续不跳期」：区间内每个期间都要有项，否则余额与结转会断链
+    for period in forced_periods or ():
+        slot(period)
 
-    pending = _empty_bucket()
-    pending["accounts"] = {}
+    pending = pending_from(seed_pending)
     pending_periods: list[str] = []
     out: list[dict] = []
     for period in sorted(flows):
         bucket = flows[period]
-        for key in _BUCKETS:
-            pending[key] += bucket[key]
-        for acc_id, signed in bucket.get("accounts", {}).items():
-            accounts = pending.setdefault("accounts", {})
-            accounts[acc_id] = accounts.get(acc_id, 0) + signed
+        apply_flows(pending, bucket)
         if bucket["count"]:
             pending_periods.append(period)
         start, end = period_bounds(period)
@@ -286,6 +334,9 @@ def schedule(
             "end": end,
             "transactionCount": bucket["count"],
             "flows": {key: bucket[key] for key in _BUCKETS},
+            # 逐科目的原始符号发生额（:func:`apply_flows` 需要的第二半）；
+            # 与 ``flows`` 一起构成完整的期间发生额，缺它就无法逐期推进累计桶。
+            "flowAccounts": dict(bucket.get("accounts", {})),
             "closed": period in closed,
             "carry": None,
             "sweepsEarlier": False,
@@ -301,8 +352,7 @@ def schedule(
                 item["carry"][key] != bucket[key] for key in _BUCKETS
             )
             item["sweptPeriods"] = [p for p in pending_periods if p != period]
-            pending = _empty_bucket()
-            pending["accounts"] = {}
+            pending = empty_pending()
             pending_periods = []
         out.append(item)
     return out

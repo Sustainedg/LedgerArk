@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 from typing import Any, Sequence
 
 from sqlalchemy import and_, case, delete, false, func, or_, select, update
@@ -34,6 +36,7 @@ from ..db.models import (
     OperationLog,
     Party,
     PeriodClosing,
+    RecomputeCheckpoint,
     Reconciliation,
     RecurringPlan,
     Setting,
@@ -1092,6 +1095,89 @@ class JournalRepository(BaseRepository):
         self.session.execute(delete(JournalEntry).where(*entry_scope))
         self.session.flush()
 
+    def _scope_columns(self, model):
+        """把作用域条件绑到指定模型上（``clear_lines`` 的判据，供区间删除复用）。"""
+        if self.ledger_id:
+            return [model.ledger_id == self.ledger_id]
+        if self.user_id:
+            return [model.user_id == self.user_id]
+        raise RepositoryError(
+            "拒绝按区间删除分录：仓储的 ledger_id 与 user_id 都为空，"
+            "这会删掉所有用户所有账本的凭证。"
+            "跨账本调用方请用 Repositories.for_ledger(实体.ledger_id) 投作用域。",
+            500,
+        )
+
+    def delete_period_range(self, date_from: dt.date, date_to: dt.date) -> int:
+        """删除日期落在 ``[date_from, date_to]`` 内的凭证头与分录行。
+
+        增量重算只重写**受影响区间**的派生行，区间之外的凭证必须一个字节都不动 ——
+        这是「历史没有被这次重算意外改写」的直接保证（缝不变量 ②）。
+        作用域判据与 :meth:`clear_lines` 逐字一致（``ledger_id > user_id``，
+        并要求作用域存在），另附与它同源的历史空作用域行兜底。
+        """
+        head_scope = self._scope_columns(JournalEntry)
+        line_scope = self._scope_columns(JournalLine)
+        in_range = [JournalEntry.date >= date_from, JournalEntry.date <= date_to]
+        heads = select(JournalEntry.id).where(*head_scope, *in_range)
+        # 🚨 这里必须是 ``and_``（区间删除要删「本作用域 **且** 落在区间内」的行）。
+        # 抄 ``clear_lines`` 的 ``or_`` 会把条件松成「本作用域的全部行」 ——
+        # 结果是区间外的**分录行被清空、凭证头却留着**：余额静默归零、凭证页出现
+        # 一排空凭证，而接口 200、不报错。删除条件比删除动作危险得多。
+        deletes = [and_(*line_scope, JournalLine.entry_id.in_(heads))]
+        if self.ledger_id and self.user_id:
+            # 账本化之前的行 ``ledger_id`` 为空，只能在默认账本重建时顺手回收
+            legacy_heads = select(JournalEntry.id).where(
+                JournalEntry.ledger_id.is_(None),
+                JournalEntry.user_id == self.user_id,
+                *in_range,
+            )
+            deletes.append(and_(JournalLine.ledger_id.is_(None),
+                                JournalLine.user_id == self.user_id,
+                                JournalLine.entry_id.in_(legacy_heads)))
+        self.session.execute(delete(JournalLine).where(or_(*deletes)))
+        result = self.session.execute(delete(JournalEntry).where(*head_scope, *in_range))
+        self.session.flush()
+        return int(result.rowcount or 0)
+
+    def range_digest(self, date_from: dt.date, date_to: dt.date, *, inside: bool) -> str:
+        """区间内 / 区间外全部凭证行的内容摘要（缝不变量 ②③ 的比对证据）。
+
+        摘要只取**业务字段**（科目 / 方向 / 币种 / 金额 / 汇率 / 分类 / 日期 / 来源），
+        刻意不含 ``id`` —— 重建会生成新的随机主键，把 id 算进去就永远对不上，
+        而我们要证明的恰恰是「内容没变」。
+        """
+        stmt = (
+            select(
+                JournalEntry.date, JournalEntry.source_type, JournalEntry.source_id,
+                JournalLine.account_id, JournalLine.direction, JournalLine.currency,
+                JournalLine.amount_minor, JournalLine.base_amount_minor,
+                JournalLine.rate_micro, JournalLine.category,
+            )
+            .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        )
+        for column in (JournalEntry, JournalLine):
+            if self.ledger_id:
+                stmt = stmt.where(column.ledger_id == self.ledger_id)
+            elif self.user_id:
+                stmt = stmt.where(column.user_id == self.user_id)
+        if inside:
+            stmt = stmt.where(JournalEntry.date >= date_from, JournalEntry.date <= date_to)
+        else:
+            stmt = stmt.where(or_(JournalEntry.date < date_from, JournalEntry.date > date_to))
+            # 期初建账凭证的日期是哨兵值（1970-01-01），**不属于任何会计期间**：
+            # 它只在「从首期重建」时生成一次，把它算进「区间外」会让首次重建
+            # 必然报「区间外被改动了」——那是误报。真正的「区间外」是更早的真实期间。
+            stmt = stmt.where(JournalEntry.source_type != "initial")
+        rows = [
+            (str(day), str(source_type), str(source_id), str(account_id), str(direction),
+             str(currency), int(amount or 0), int(base or 0), int(rate or 0), str(category))
+            for day, source_type, source_id, account_id, direction, currency,
+                amount, base, rate, category in self.session.execute(stmt)
+        ]
+        payload = json.dumps(sorted(rows), ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
     def lines_by_account(
         self,
         account_id: str,
@@ -1323,6 +1409,65 @@ class PeriodClosingRepository(BaseRepository):
 
     def by_period(self, period: str) -> PeriodClosing | None:
         return self.get(period)
+
+
+# ------------------------------------------------------------------
+# 增量重算的边界快照
+# ------------------------------------------------------------------
+class RecomputeCheckpointRepository(BaseRepository):
+    """边界快照的唯一读写入口（声明账本 + 用户双重隔离）。
+
+    快照是**派生缓存**：读不到 / 失效就回退更早的有效快照，再不行就整体 ``GLOBAL``。
+    因此这里的任何一次查询失败都不该是致命的 —— 调用方（``services.recompute``）
+    负责把「没有可用快照」翻译成 ``checkpoint_invalid`` 的全量重算。
+    """
+
+    model = RecomputeCheckpoint
+    pk_field = "id"
+    #: 账本数据表：按 ledger_id 隔离（priority）并保留 user_id 行级隔离
+    user_scoped = True
+    ledger_scoped = True
+    default_order = "period"
+
+    def get_period(self, period: str) -> RecomputeCheckpoint | None:
+        return self.find_one(period=period)
+
+    def latest_at_or_before(self, period: str) -> RecomputeCheckpoint | None:
+        """取期间 ≤ ``period`` 的最近一条快照（主键前缀扫描，期间数是账本月份数量级）。"""
+        rows = self.list(
+            filters=[RecomputeCheckpoint.period <= period],
+            order_by=[RecomputeCheckpoint.period.desc()],
+            limit=1,
+        )
+        return rows[0] if rows else None
+
+    def upsert(
+        self,
+        period: str,
+        *,
+        alg_version: int,
+        fingerprint: str,
+        watermark: str,
+        payload: str,
+    ) -> RecomputeCheckpoint:
+        data = {
+            "alg_version": int(alg_version),
+            "fingerprint": fingerprint,
+            "watermark": watermark,
+            "payload": payload,
+        }
+        row = self.get_period(period)
+        if row is not None:
+            return self.update(row, data)
+        return self.create({"period": period, **data})
+
+    def delete_from(self, period: str) -> int:
+        """删除期间 ≥ ``period`` 的快照（重算区间内的快照一律重建）。"""
+        return self.delete_where(RecomputeCheckpoint.period >= period)
+
+    def delete_all(self) -> int:
+        """删除本作用域**全部**快照（全局口径变更后重建）。"""
+        return self.clear()
 
 
 # ------------------------------------------------------------------
@@ -2082,6 +2227,7 @@ class Repositories:
         self.income_shares = IncomeShareRepository(session, database, user_id, ledger_id)
         self.journal = JournalRepository(session, database, user_id, ledger_id)
         self.closings = PeriodClosingRepository(session, database, user_id, ledger_id)
+        self.recompute = RecomputeCheckpointRepository(session, database, user_id, ledger_id)
         self.fx_rates = FxRateRepository(session, database, user_id, ledger_id)
         self.todos = TodoRepository(session, database, user_id, ledger_id)
         self.notifications = NotificationRepository(session, database, user_id, ledger_id)

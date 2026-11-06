@@ -37,7 +37,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .base import Base, StrId, TimestampMixin, UserLedgerScopeMixin
+from .base import Base, StrId, TimestampMixin, UserLedgerScopeMixin, new_id
 
 # ------------------------------------------------------------------
 # 关联表
@@ -1141,6 +1141,50 @@ class PeriodClosing(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), nullable=False, index=True)
     ledger_id: Mapped[str] = mapped_column(String(32), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=False, primary_key=True, index=True)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+# ------------------------------------------------------------------
+# 增量重算的边界快照
+# ------------------------------------------------------------------
+class RecomputeCheckpoint(TimestampMixin, Base):
+    """增量重算的**边界快照**（可再生的派生缓存，不是第二真相源）。
+
+    一行 = 某个账本某个期间**期末**的累计状态，供重算自该期间之后恢复时使用
+    （见 ``system-architecture.md`` §5.1 / §11.1）。没有它，「从 6 月开始重算」
+    在数学上不成立 —— 中间期间的结果依赖它之前全部期间的累计量。
+
+    为什么它不会变成第二个真相源（与 ``PeriodClosing`` 同一哲学）：
+
+    * **可丢弃**：删光全部快照，系统仍能用 ``GLOBAL`` 算出完全正确的结果，只是慢；
+    * **可验证**：``fingerprint`` + ``alg_version`` + ``watermark`` 三者不匹配即作废；
+    * **只加速不权威**：读取路径的最终金额只来自 ``journal_*``，快照只在重算内部使用。
+
+    ``payload`` / ``watermark`` 是 JSON 文本，金额一律**最小单位整数**
+    （``_minor`` 口径），不得出现浮点。
+    """
+
+    __tablename__ = "recompute_checkpoints"
+
+    id: Mapped[str] = mapped_column(String(32), nullable=False, default=lambda: new_id("ck_"))
+    #: 行级隔离；与 ``ledger_id`` / ``period`` 一起构成主键（天然去重）
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id"), primary_key=True, nullable=False, index=True
+    )
+    #: 账本级隔离（删账本时连带清掉快照）
+    ledger_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("ledgers.id", ondelete="CASCADE"),
+        primary_key=True, nullable=False, index=True,
+    )
+    #: 边界期间（该期**期末**），``YYYY-MM``
+    period: Mapped[str] = mapped_column(String(7), primary_key=True)
+    #: 重算算法版本；纯函数逻辑变更即全部失效
+    alg_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    #: 口径指纹（sha256 hex）：基准币种 / 成本结转方法 / 科目集合 / 汇率数据
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    #: 截至该期期末的已结账期间集合（JSON 数组）
+    watermark: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    #: 累计状态（JSON 对象）：``lots`` / ``pendingPnl`` / ``balances``
+    payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
 
 
 # ------------------------------------------------------------------

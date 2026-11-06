@@ -19,6 +19,7 @@ from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import closing as closing_service
 from ....services import fx as fx_service
+from ....services import recompute as recompute_service
 from ....services import serializers as S
 from ....services.ledger import default_category
 from ....services.plans import (
@@ -72,11 +73,17 @@ def accrue_depreciation_period(repos: Repositories, inst_id: str, period: int) -
     if inst.paid_periods >= inst.periods:
         inst.status = "done"
     repos.session.flush()
-    rebuild_journal(repos)
+    # 折旧腿挂在同一个分期组键（installment_id）上：判定层回查整组取最早月份（AC-4）。
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="depreciation.accrue",
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = rebuild_journal(repos, scope)
 
     return {
         "transaction": S.transaction_out(tx),
         "installment": installment_with_summary(repos, inst),
+        **recompute_service.envelope(report),
     }
 
 

@@ -221,7 +221,7 @@ start_temp_backend / 断言层 Checker / 用例层），`cd backend && pytest` �
   必须在该断言前补一次**普通** reload。
 - 同 hash 的 `Page.navigate` 是**同文档导航**（视图不重挂）：断言列表 / 视图重建前先
   `hard_reload()`，否则「看不到新条目」和「渲染失败」无法区分。
-- e2e 断言数（当前 511）在文档 **11 处** + check_doc_counts 6 个 expected 同步——
+- e2e 断言数（当前 513）在文档 **11 处** + check_doc_counts 6 个 expected 同步——
   加断言后复算并全部更新，`check_doc_counts.py --no-api` 会核对。
 - 测 AI 链路可切 echo 自检框架（`PATCH /api/settings {aiFramework:'echo'}`），
   零外部依赖跑通发送 / SSE / 落库。

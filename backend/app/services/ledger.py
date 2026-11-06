@@ -44,6 +44,7 @@ from . import serializers as S
 from . import closing as closing_service
 from . import fx as fx_service
 from . import module_settings
+from . import recompute as recompute_service
 from .seed import (
     _ensure_system_accounts,
     retire_orphan_holdings,
@@ -221,10 +222,17 @@ def create_account(repos: Repositories, payload: dict) -> dict:
         "cycle_start_day": _clamp(payload.get("cycle_start_day"), 1, 28, 1),
         "cycle_end_day": _clamp(payload.get("cycle_end_day"), 1, 31, 31),
     })
-    _rebuild_journal(repos)
+    scope = _accounts_scope(
+        repos, trigger="account.create",
+        opening=int(account.initial_balance_minor or 0) != 0,
+    )
+    report = _rebuild_journal(repos, scope)
     accounts = repos.accounts.list()
-    return S.account_out(account, tree=S.tree_of(accounts),
-                         usage=repos.accounts.posting_counts())
+    return {
+        **S.account_out(account, tree=S.tree_of(accounts),
+                        usage=repos.accounts.posting_counts()),
+        **recompute_service.envelope(report),
+    }
 
 
 # ==================================================================
@@ -368,8 +376,12 @@ def create_wallet(repos: Repositories, payload: dict) -> dict:
     for index, code in enumerate(codes):
         _add_currency_child(repos, wallet, code, initials.get(code), labels, index)
 
-    _rebuild_journal(repos)
-    return wallet_out(repos, wallet)
+    scope = _accounts_scope(
+        repos, trigger="wallet.create",
+        opening=any(int(v or 0) != 0 for v in initials.values()),
+    )
+    report = _rebuild_journal(repos, scope)
+    return {**wallet_out(repos, wallet), **recompute_service.envelope(report)}
 
 
 def wallet_out(repos: Repositories, wallet) -> dict:
@@ -469,14 +481,21 @@ def delete_wallet(repos: Repositories, wallet) -> dict:
     for kid in kids:
         repos.accounts.delete(kid)
     repos.accounts.delete(wallet)
-    _rebuild_journal(repos)
-    return {"deleted": wallet.id, "children": len(kids)}
+    report = _rebuild_journal(
+        repos, _accounts_scope(repos, trigger="wallet.delete", opening=False))
+    return {
+        "deleted": wallet.id,
+        "children": len(kids),
+        **recompute_service.envelope(report),
+    }
 
 
 def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
     account = repos.accounts.get_or_404(account_id, "账户")
     data = dict(payload)
     wallet = is_wallet_account(account)
+    #: 本次是否动了期初余额 —— 决定全量的原因码（期初 vs 科目结构）。
+    opening = "initial_balance" in data or "initial_balances" in data
     #: 钱包专属的两项先摘出来：币种集合（差量）与按币种的期初，
     #: 它们都不落在母账户自己的列上。
     codes = data.pop("currencies", None)
@@ -547,13 +566,18 @@ def update_account(repos: Repositories, account_id: str, payload: dict) -> dict:
             _rename_wallet_children(repos, account, _currency_labels(repos))
         if codes is not None:
             sync_wallet_currencies(repos, account, codes, initials)
-        _rebuild_journal(repos)
-        return wallet_out(repos, account)
+        report = _rebuild_journal(
+            repos, _accounts_scope(repos, trigger="wallet.update", opening=opening))
+        return {**wallet_out(repos, account), **recompute_service.envelope(report)}
 
-    _rebuild_journal(repos)
+    report = _rebuild_journal(
+        repos, _accounts_scope(repos, trigger="account.update", opening=opening))
     accounts = repos.accounts.list()
-    return S.account_out(account, balance=_balance_of(repos, account.id),
-                         tree=S.tree_of(accounts), usage=repos.accounts.posting_counts())
+    return {
+        **S.account_out(account, balance=_balance_of(repos, account.id),
+                        tree=S.tree_of(accounts), usage=repos.accounts.posting_counts()),
+        **recompute_service.envelope(report),
+    }
 
 
 def delete_account(repos: Repositories, account_id: str) -> dict:
@@ -593,8 +617,13 @@ def delete_account(repos: Repositories, account_id: str) -> dict:
             tx.to_account_id = None
     repos.reconciliations.delete_where(Reconciliation.account_id == account_id)
     repos.accounts.delete(account)
-    _rebuild_journal(repos)
-    return {"id": account_id, "deleted": True}
+    report = _rebuild_journal(
+        repos, _accounts_scope(repos, trigger="account.delete", opening=False))
+    return {
+        "id": account_id,
+        "deleted": True,
+        **recompute_service.envelope(report),
+    }
 
 
 def toggle_account_archive(repos: Repositories, account_id: str) -> dict:
@@ -837,8 +866,19 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
     row = repos.settings.update(row, core_payload)
     if module_payload:
         module_settings.patch(repos, module_payload)
-    _rebuild_journal(repos)
-    return S.settings_out(module_settings.view(repos))
+    # 会计口径变更必然全量（架构 §3.2 / 4.5）：基准币种改了 ⇒ 全部历史折算基准变了；
+    # 成本结转方法改了 ⇒ 全体卖出损益变了。其余设置（主题 / 壁纸 / 通知…）与账务
+    # 无关，但它与老代码一样仍会重建一次分录 —— 只是不声称一个骗人的局部范围。
+    reason = None
+    if "base_currency" in payload:
+        reason = recompute_service.resolve_domain.BASE_CURRENCY_CHANGED
+    elif "cost_method" in payload:
+        reason = recompute_service.resolve_domain.COST_METHOD_CHANGED
+    scope = (recompute_service.scope_global(repos, reason, "settings.update")
+             if reason else None)
+    report = _rebuild_journal(repos, scope)
+    return {**S.settings_out(module_settings.view(repos)),
+            **recompute_service.envelope(report)}
 
 
 # ==================================================================
@@ -912,11 +952,28 @@ def _or_account_refs(account_id: str):
                Transaction.to_account_id == account_id)
 
 
-def _rebuild_journal(repos: Repositories) -> None:
-    """清空并全量重建会计分录（含汇兑损益）。"""
+def _rebuild_journal(repos: Repositories, scope=None) -> dict | None:
+    """重算会计分录（含汇兑损益）。
+
+    :param scope: ``domain.recompute.RecomputeScope``；不传 = 失败安全的全量重算。
+    :return: ``RecomputeReport``（dict）或 ``None``。
+    """
     from . import journaling
 
-    journaling.rebuild_journal(repos)
+    return journaling.rebuild_journal(repos, scope)
+
+
+def _accounts_scope(repos: Repositories, *, trigger: str, opening: bool):
+    """账户类写操作的影响范围：**必然是全局**（架构 §3.2 / 4.5）。
+
+    科目结构或期初余额一改，其后全部历史的余额承接都变 —— 判定层也写成
+    ``global`` 并带上原因码：期初变了报 ``opening_balance_changed``，
+    其余（科目树 / 父科目 / 科目性质）报 ``account_structure_changed``。
+    这里**不允许**降级成局部（AC-5 的反向用例会断言 kind 必为 global）。
+    """
+    reason = (recompute_service.resolve_domain.OPENING_BALANCE_CHANGED if opening
+              else recompute_service.resolve_domain.ACCOUNT_STRUCTURE_CHANGED)
+    return recompute_service.scope_global(repos, reason, trigger)
 
 
 # ==================================================================

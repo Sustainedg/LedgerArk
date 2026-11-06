@@ -16,6 +16,7 @@ from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import closing as closing_service
 from ....services import fx as fx_service
+from ....services import recompute as recompute_service
 from ....services import serializers as S
 from ....services.ledger import default_category
 from ....services.plans import (
@@ -94,11 +95,18 @@ def execute_recurring_period(repos: Repositories, plan_id: str) -> dict:
         plan.status = "done"
 
     repos.session.flush()
-    rebuild_journal(repos)
+    # 定期交易同一计划产生的多笔流水同组（recurring_id）：判定层回查整组取最早月份。
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="recurring.execute",
+        reason=recompute_service.resolve_domain.LINKAGE_CHANGED,
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = rebuild_journal(repos, scope)
 
     return {
         "transaction": S.transaction_out(tx),
         "recurring": recurring_with_summary(repos, plan),
+        **recompute_service.envelope(report),
     }
 
 

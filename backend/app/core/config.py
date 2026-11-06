@@ -266,6 +266,11 @@ _DEFAULTS: dict[str, Any] = {
     "avatar": {
         "storage_dir": "../data/avatars",
     },
+    #: 增量重算（见 ``system-architecture.md``）。``diagnostic`` 默认 False：
+    #: 打开只影响日志详细度，**不改变任何业务结果**；关着时写路径无额外开销。
+    "recompute": {
+        "diagnostic": False,
+    },
     #: 对象存储配置（附件机制，见 services/storage_providers.py）。
     #: ``engine`` 决定新上传走哪个 Provider；各 Provider 的专属配置放子段。
     #: 加新存储商时：① 新增 Provider 实现 ② 在此加子段 ③ 在 _PROVIDERS 注册。
@@ -397,6 +402,12 @@ class Settings:
             if flag is not None:
                 modules_cfg[name] = flag
 
+        # 增量重算诊断模式：``LEDGER_RECOMPUTE_DIAGNOSTIC=true``。
+        # 与模块开关同一套路 —— 起一个诊断实例不需要新的机制。
+        diag = _env_bool("LEDGER_RECOMPUTE_DIAGNOSTIC")
+        if diag is not None:
+            merged.setdefault("recompute", {})["diagnostic"] = diag
+
         return cls(
             raw=merged,
             db_url_override=os.getenv("LEDGER_DB_URL"),
@@ -517,6 +528,18 @@ class Settings:
     @property
     def serve_static(self) -> bool:
         return bool(self.server.get("serve_static", True))
+
+    # ---------- 增量重算 ----------
+    @property
+    def recompute_diagnostic(self) -> bool:
+        """增量重算诊断模式开关（**默认关**，见 ``system-architecture.md`` §6.3）。
+
+        关闭时写路径只在「校验失败」这一条异常分支上多打一行日志，成功路径
+        零额外开销；打开后额外输出快照比对明细，供排查「为什么这次重算算错了」
+        使用。可用 ``LEDGER_RECOMPUTE_DIAGNOSTIC=true`` 对单个临时实例打开。
+        """
+        raw = self.raw.get("recompute") or _DEFAULTS["recompute"]
+        return bool(raw.get("diagnostic", False))
 
     # ---------- AI 助手 ----------
     @property

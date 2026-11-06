@@ -2,7 +2,7 @@
 
 > 接口级冒烟测试：**对着真实运行的服务发 HTTP 请求**，覆盖读、写、校验、聚合、导入导出。
 
-本目录 25 个脚本（`ls tests/*.py`，2026-10-20 实测），职责不同：
+本目录 31 个脚本（`ls tests/*.py`，2026-11-06 实测），职责不同：
 
 | 脚本 | 跑法 | 作用 |
 | --- | --- | --- |
@@ -27,10 +27,13 @@
 | `report_blank_widget_test.py` | **自起临时实例的独立脚本**（走 `_harness`：`start_temp_backend` + `Checker`/`summary`；2026-10-27 加 `test_main` 薄包装 —— `pytest -m instance` 可选、默认 deselect，需串行） | 报表中心专项：桌面端添加柱状图后，移动端预览**不应出现空白组件**。共 **21 项** |
 | `report_dual_layout_test.py` | **自起临时实例的独立脚本**（走 `_harness`；2026-10-27 加 `test_main` 薄包装（同上）；输出保留「测试汇总：」前缀） | 报表中心双布局回归：模拟前端 `addWidget` / `removeWidget` / `clearGrid` 的 API 调用序列，验证桌面端与移动端组件的增删同步 —— **排版坐标（x/y/w/h）两端独立、互不影响，但增 / 删是全局语义：两端都要动**。共 **34 项** |
 | `report_heatmap_dup_test.py` | **自起临时实例的独立脚本**（走 `_harness`；2026-10-27 加 `test_main` 薄包装（同上）） | 报表中心专项三场景：①加 `calendar_heatmap` 后各端到端操作不 500；②桌面加柱状图 → 手机保存 → 桌面再保存 ⇒ 三处 id 无重复；③库里已有重复 id 脏数据时，一次保存把去重修复。共 **12 项** |
+| `recompute_diff_test.py` | **pytest 风格**（纯引擎 + 临时库，**不起服务**） | **T15 · AC-7 验收底线**：同一份数据分别跑 `LOCAL`（增量）与 `GLOBAL`（全量）重算，逐项 diff `journal_entries` / `journal_lines`（含 `account_id` / `direction` / `amount_minor` / `base_amount_minor` / `rate_micro` / `currency` / `category`）、逐科目余额、净资产序列、试算平衡、报表出口（`build_state`）—— **必须全部为空**。覆盖多币种 / 买卖 / 换汇 / 结账反结账 / 分期整组 / 批量跨月删除 / 基准币种变更；另含**反向验证**（故意跳过一次重算 ⇒ 差分必须当场变红）。**CI 必跑** |
+| `recompute_api_test.py` | **pytest 风格 + 自带 `main()`**（TestClient + 临时库，**不起服务**） | **T9–T13 · 写路径接入验证**：真实写接口是否把正确范围喂给引擎并回给前端 —— 流水增删改 / 日期移动 / 批量删除恢复 ⇒ `local` 且**起点之前的派生行一个字节未改**（digest 断言）；期初 / 科目结构 / 基准币种 / 成本方法 / 汇率 ⇒ `global` + 原因码；关联组整组范围；结账反结账 ⇒ 起点 = 目标期间、已结账月份改流水 400；失败出参 `failedAt.period` + 原因码且诊断默认关闭；§10.3 的 `POST/GET /api/ledgers/{id}/recompute[/preview]` |
+| `recompute_guard_test.py` | **pytest 风格 + 自带 `main()`**（纯静态 AST，**不起服务、不碰数据库**） | **T7 护栏**：全仓「清空 + 重建」只有 `JournalRepository.clear_lines()` 一个实现，且只允许出现在 `services/recompute.py` 与 `services/ledger_maintenance.py`；所有 `rebuild_journal(...)` 调用点必须显式传 `scope`（白名单为空）；`resolve_scope` 只在 `domain/recompute.py` 定义；另含**反向验证**（喂一份假的「第二处重算实现」必须被识别） |
 
 > ⚠️ **文件命名决定它能不能入库**：`.gitignore` 把 `test_*.py` 归在「临时测试」，
 > 所以叫 `test_xxx.py` 的测试**永远不会被 git 跟踪** —— 本机跑得好好的，clone 出来就没有。
-> 真测试必须叫 `*_test.py`（本目录 **21** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
+> 真测试必须叫 `*_test.py`（本目录 **26** 个真测试都遵循这条：`ls tests/*_test.py`）。写完任何测试先 `git check-ignore -v <file>`，**有输出 = 没入库**。
 >
 > 🚨 **别并行跑两个「自起临时后端」的测试** —— `smoke_test.py` / `enterprise_test.py` /
 > `audit_test.py` / `multi_ledger_test.py` / `scheduler_test.py` / `frontend/tests/e2e_test.py` 各自会拉起
@@ -119,9 +122,9 @@ cd backend && pytest        # 唯一入口；pythonpath=. 由 pytest.ini 提供
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 **172/250**、冒烟 **1305**、前端 e2e **511**、
-js 模块 **121**、动作表 **158**、业务表 **36**（+7 张关联表 = 43）、仓储 **32**、
-`get_singleton()` **26** 处、`parse_date` **22** 处……）。
+各层 README 里有一批「写死的数字」（接口 **177/258**、冒烟 **1305**、前端 e2e **513**、
+js 模块 **140**、动作表 **158**、业务表 **38**（+7 张关联表 = 45）、仓储 **34**、
+`get_singleton()` **26** 处、`parse_date` **24** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
 本仓库的计数类事实**全都因此栽过跟头**（288 / 276 / 470 / 501 / 110 / 38 / 64 / 16 都是错值）。
 
@@ -383,6 +386,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 | `multi_ledger_test.py` / `plans_schedule_test.py` / `audit_test.py` / `bark_test.py` / `scheduler_test.py` | 也是 pytest 风格（`def test_*` + `assert`），但**另有 `main()`** | 两种跑法都行：`cd backend && python tests/xxx.py`，或 `cd backend && PYTHONPATH=. python -m pytest tests/xxx.py -q`。⚠️ `bark_test.py` 的替身只拦 `requests.post`：**用 pytest 跑也不会发出真实推送**。⚠️ `bark_test.py` / `scheduler_test.py` 各有一个 `def test_*(c: TestClient)`，因此各自带一个 `c` fixture（`try: import pytest` 包住 —— **没装 pytest 时直接跑脚本照常可用**） |
 | `auth_guard_test.py` | pytest 风格（`def test_*` + `assert`，**没有 `main()`**） | 必须 `cd backend && PYTHONPATH=. python -m pytest tests/auth_guard_test.py -q` |
 | `financial_statements_test.py` | **pytest 风格 + 另带 `main()`**（TestClient + 临时库，**不起服务**） | 财务报表模块回归（2026-10-20 补，此前是**全仓唯一零覆盖模块**：所有测试脚本里 0 处 `/api/financial_statements`）：**①资产负债表恒等式** —— 企业账本下 `资产 = 负债 + 所有者权益`，`balanced` 为真、`diff` 为 0、两边合计逐分相等、每个小节合计 = 行之和，且 `asOf` 真的把区间外的凭证截掉（只到 10-02 时资产 = 111300）；**②利润表口径** —— `收入 − 费用 = 本期净利润`，并与 `/api/journal/trial-balance` 的**叶子科目**合计同口径（收入 10000 / 叶子费用 6000 / 利润 4000，TB 借贷各 119300）；**③准则 → 标签分派** —— `general` 出「权益合计 / 收入 / 支出」，`small_business` 出「所有者权益合计 / 营业收入 / 营业成本及费用」，换准则只改措辞不改数字；**④非企业账本的真实行为** —— 个人账本调这两个接口一律 **404** + `{"detail":"财务报表仅适用于企业 / 团队账本"}`（**不是**空表、**不是** 400），切回企业账本立刻恢复 200。⚠️ 顺带钉住一条**实测口径**：利润表只按**叶子科目**成表，记在**父科目**（如「管理费用」，下面挂着工资 / 房租 / 办公费）上的费用**不进利润表**、却照样出现在试算平衡表里（本文件把 2000 元这处口径差写成了断言）。临时库经 `LEDGER_CONFIG_PATH` 注入。共 **46 项** |
+| `recompute_diff_test.py` / `recompute_api_test.py` / `recompute_guard_test.py` | **pytest 风格 + 另带 `main()`**（`recompute_guard_test.py` 是纯静态 AST） | 两种跑法都行：`cd backend && PYTHONPATH=. python -m pytest tests/recompute_diff_test.py -q`，或 `cd backend && python tests/recompute_diff_test.py`。临时库经 `_harness.bootstrap_temp_db()` 注入；**三者都不起真实端口**。⚠️ `recompute_diff_test.py` 是 AC-7 的验收底线，**CI 必跑** |
 
 > ✅ **`pytest tests -q` 现在是绿的了**（2026-10-20 实测：**49 passed**，exit 0；
 > `--collect-only` 也 exit 0）。两步才做到 —— 两步都是「**让它不该被收集的部分别被收集**」：
@@ -403,7 +407,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `frontend/tests/e2e_test.py` 是**自起临时实例**的独立脚本（前两者已被闸门挡在 pytest 之外），
 > 它们之间**不得并行** —— 撞在一起就是「90 秒内没起来」的假红。
 > 一次跑完整回归用：`python tests/check_doc_counts.py --suites`
-> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 511）。
+> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 513）。
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。

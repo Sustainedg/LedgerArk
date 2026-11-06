@@ -53,7 +53,7 @@
 | `assets.py` | `router` | `/api/assets` · assets（**资产管理模块**：家当 6 + 分类 4 + 附件分组 4 + 换组 1 + 流水关联 3 + 关联规则 5 + 回收站 3，共 **15 条路径 / 26 个操作**。**可关停** —— `config.yaml` 的 `modules.assets`。🚨 **与账本完全脱钩**，与电子衣柜同理不产生流水；分类**可自定义**（真表非枚举）；附件分组归本模块、附件本体走核心接口。服务层在 `modules/assets/services/`） |
 | `ai_assistant.py` | `router` | `/api/ai-assistant` · ai-assistant（**AI 助手模块**：会话 CRUD 4（列表 GET/DELETE + 单会话 GET/DELETE）+ 框架清单 1 + 连接测试 1 + `POST /chat`（**SSE 流式**），共 **5 条路径 / 7 个操作**。**可关停** —— `modules.ai_assistant` 为假时不注册（拿到 404 而非 500）。⚠️ 路由**只认框架注册表**（`modules/ai_assistant/services/frameworks.py`），不写死任何框架名；会话历史存账本级 `module_settings.ai_conversations`。见 [modules/ai_assistant/README.md](../modules/ai_assistant/README.md)） |
 | `api_tokens.py` | `router` | `/api/auth/api-token` · auth（**个人 API Token**：`GET` 查询状态（含**明文找回**）/ `POST` 生成或重置 / `DELETE` 撤销，共 **1 条路径 / 3 个操作**。⚠️ 走 `require_admin`？不 —— 它按**当前登录用户**签发，`user_id` 取自令牌；除 SHA-256 哈希（鉴权唯一依据）外另存一份 Fernet **可逆密文**，故 `GET` 能再给出明文（`token` / `readable`；解不开时为 null，不 500），密文 `None` 时按未设置处理） |
-| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条（4 个操作），共 **6 条路径 / 11 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
+| `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条（4 个操作）+ 增量重算诊断 2 条（全量重算 / 范围预览），共 **8 条路径 / 13 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 | `audit.py` | `router` | `/api/audit` · audit（**操作日志（审计）**，共 **2 条路径 / 2 个操作**：`GET /api/audit/logs` 列表 + `GET /api/audit/overview` 概览。🚨 **全库唯一一组「只有读、没有写」的路由** —— 日志由 `services/audit.py::AuditMiddleware` 在每次成功的写请求之后自动落库，应用层**不提供**写入端点（那等于允许伪造审计记录）。**没有任何「账本 id」查询参数**：账本一律取自令牌的 `default_ledger_id`，跨账本读取只经 `scope=all` 且由服务层用 `is_admin` 把关（**日志页不发 `scope`**，只走缺省的「当前账本」；另两档留给 `?scope=` 直连排查）。**核心常驻、不可关停** —— 审计是基础设施，关掉投资模块操作照样要被记下来） |
 | `system.py` | `router` | `/api/system` · system（**系统更新**：`GET /check-update` 检测远程是否有新版本（任何登录用户可调）+ `POST /update` 执行一键更新（仅管理员），共 **2 条路径 / 2 个操作**。更新流程：备份数据库 → git pull → pip install → `os._exit(0)`（靠 systemd `Restart=always` 拉起）。⚠️ 与 `database.py` 分开 —— 后者讲「数据存在哪里」，本模块讲「代码本身怎么换新版本」） |
 
@@ -63,11 +63,11 @@
 
 ---
 
-## 接口总览（路径 175 条 / 操作 256 个）
+## 接口总览（路径 177 条 / 操作 258 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-10-31，实测 175 / 256**。这一段的**逐轮账**（每一行是当轮写进文档、
+> **最近复核：2026-11-06，实测 177 / 258**。这一段的**逐轮账**（每一行是当轮写进文档、
 > 登记进 `check_doc_counts.py` 的那个数；其中 163 / 236 那一行是**修正**，见该行说明）：
 >
 > | 轮次 | 全站接口面 | 变量 |
@@ -203,7 +203,7 @@
 > | AI 助手（5 条 / 7 个） | 167 / 243 |
 > | **十个全关** | 101 / 136 |
 >
-> 📌 **口径**：上表 = 2026-10-31 的全开态 **175 / 256** 减去该模块的自述计数
+> 📌 **口径**：上表 = 2026-10-31 的全开态 **177 / 258** 减去该模块的自述计数
 > （模块计数见文件清单，十个可关停模块合计 71 条路径 / 114 个操作）。
 > ⚠️ 它是**推算值，不是逐组合重测值** —— 本轮没有逐组合起实例；上一次逐组合实测
 > 是 **2026-10-17**，那一列以 160 / 232 为基准，已随报表中心化整列失效。
@@ -902,6 +902,8 @@
 | POST | `/api/ledgers/{id}/members` | 添加成员（`LedgerMemberAdd`） |
 | PATCH | `/api/ledgers/{id}/members/{user_id}` | 修改成员角色（`LedgerMemberPatch`） |
 | DELETE | `/api/ledgers/{id}/members/{user_id}` | 移除成员 |
+| POST | `/api/ledgers/{id}/recompute` | 人工触发**全量重算**（诊断 / 兜底修复，`maintenance_forced`）。返回 `RecomputeReport` 信封 |
+| GET | `/api/ledgers/{id}/recompute/preview` | 预览「本次变更将会重算的范围与原因」（不含具体流水时退化为 `global` 预览） |
 
 > 🚨 **这一组是核心层、不可关停** —— 账本表**就是**所有 per-ledger 表的隔离边界载体
 > （`base.py` 的 `before_create` 事件同时注入 `user_id` + `ledger_id`）。

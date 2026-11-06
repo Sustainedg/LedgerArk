@@ -29,9 +29,9 @@ from ....domain.catalog import scoped_id
 ADJ_TAG = "t_adj"
 
 
-def _rebuild_journal(repos: Repositories):
+def _rebuild_journal(repos: Repositories, scope=None):
     from ....services import journaling
-    journaling.rebuild_journal(repos)
+    return journaling.rebuild_journal(repos, scope)
 
 
 # ==================================================================
@@ -131,9 +131,20 @@ def adjust_reconciliation(repos: Repositories, recon_id: str) -> dict:
     })
     recon.status = "adjusted"
     repos.session.flush()
-    _rebuild_journal(repos)
+    # 对账调整只动这一笔流水 ⇒ 局部范围：从该笔所在月起承接（PRD AC-1/AC-2）。
+    from ....services import recompute as recompute_service
 
-    return {"reconciliation": S.reconciliation_out(recon), "transaction": S.transaction_out(tx)}
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="reconciliation.adjust",
+        kind=recompute_service.resolve_domain.UPDATE,
+    )
+    report = _rebuild_journal(repos, scope)
+
+    return {
+        "reconciliation": S.reconciliation_out(recon),
+        "transaction": S.transaction_out(tx),
+        **recompute_service.envelope(report),
+    }
 
 
 def complete_reconciliation(repos: Repositories, payload: dict) -> dict:

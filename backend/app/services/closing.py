@@ -29,6 +29,7 @@ from ..domain.money import from_minor
 from ..repositories.base import NotFound, RepositoryError
 from ..repositories.repos import Repositories
 from . import fx as fx_service
+from . import recompute as recompute_service
 from . import serializers as S
 
 
@@ -232,15 +233,23 @@ def close(repos: Repositories, period: str, note: str = "") -> dict:
         raise RepositoryError(f"{period} 尚未开始，不能对未来的期间结账")
 
     repos.closings.create({"period": period, "note": (note or "").strip()})
-    # 分录是全量派生物：新增一行结账记录后重建，结转凭证随之出现
-    journaling.rebuild_journal(repos)
+    # 分录是派生数据：新增一行结账记录后重算，结转凭证随之出现。
+    # 影响范围 = 该期间起至最新（PRD AC-6）：本期结转出现后，其后每一期的
+    # 余额承接都要跟着更新；它之前的期间一个字节都不动。
+    scope = recompute_service.scope_from_periods(
+        repos, (period,),
+        trigger="closing.close",
+        reason=recompute_service.resolve_domain.CLOSING_CHANGED,
+        kind=recompute_service.resolve_domain.CLOSE,
+    )
+    report = journaling.rebuild_journal(repos, scope)
 
     data = preview(repos, period)
     # preview 是按「调用后」的状态算的，此刻该期间必然已在已结账集合里，
     # 于是会报 alreadyClosed=True —— 读起来像「本次调用什么也没做」。
     # 结账结果里这个字段的语义必须是「调用**之前**就已结账」，故显式还原。
     data["alreadyClosed"] = False
-    return data
+    return {**data, **recompute_service.envelope(report)}
 
 
 def reopen(repos: Repositories, period: str) -> dict:
@@ -254,8 +263,21 @@ def reopen(repos: Repositories, period: str) -> dict:
     if row is None:
         raise NotFound(f"{period} 尚未结账，无法反结账")
     repos.closings.delete(row)
-    journaling.rebuild_journal(repos)
-    return {"period": period, "closed": False, "closedPeriods": sorted(closed_periods(repos))}
+    # 反结账 ⇒ fromPeriod = 被反结账期间（架构 §4.6）：该期结转凭证被撤销，
+    # 其后期间逐期承接（PRD AC-6）。
+    scope = recompute_service.scope_from_periods(
+        repos, (period,),
+        trigger="closing.reopen",
+        reason=recompute_service.resolve_domain.CLOSING_CHANGED,
+        kind=recompute_service.resolve_domain.REOPEN,
+    )
+    report = journaling.rebuild_journal(repos, scope)
+    return {
+        "period": period,
+        "closed": False,
+        "closedPeriods": sorted(closed_periods(repos)),
+        **recompute_service.envelope(report),
+    }
 
 
 # ------------------------------------------------------------------

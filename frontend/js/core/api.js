@@ -12,6 +12,7 @@
 'use strict';
 
 import { getToken } from './auth.js';
+import { announceRecompute } from './notify.js';
 
 export const API = (() => {
   /* 同源部署时留空；独立部署时改成后端地址，如 'http://127.0.0.1:8000' */
@@ -56,8 +57,16 @@ export const API = (() => {
       const message = typeof detail === 'string'
         ? detail
         : (Array.isArray(detail) ? detail.map(d => d.msg || JSON.stringify(d)).join('；') : JSON.stringify(detail));
-      throw new ApiError(message, resp.status, path);
+      const err = new ApiError(message, resp.status, path);
+      /* 重算校验失败的结构化原因（`recompute.failedAt` + 起止月份）挂在错误对象上，
+       * 交给 `notify.js::handleError` 渲染 —— 比只吐一句 detail 更可读（AC-8）。 */
+      if (data && data.recompute) err.recompute = data.recompute;
+      throw err;
     }
+    /* 所有写接口的出参都可能带 `recompute` 信封（架构 §10.1/§10.2）。
+     * 在这里**统一**播报，页面代码不必逐个接口处理 —— 「漏一个页面就看不到范围」
+     * 这条静默失效因此不可能发生。前端不自算范围，只用后端给的字段（§9.3）。 */
+    if (data && data.recompute) announceRecompute(data.recompute);
     return data;
   }
 

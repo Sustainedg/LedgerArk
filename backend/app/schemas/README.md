@@ -102,6 +102,8 @@
 | 模块管理 | `ModuleSwitchIn`（`name: str` + `enabled: bool`，`PUT /api/modules` 的入参） | — |
 | 账本导入 | `StateImportIn` | — |
 
+| 增量重算（**核心常驻**） | `RecomputeScope`（范围判定：`kind`（local / global）+ `fromPeriod` / `toPeriod` + `reason`（12 个原因码）+ `triggers` + `affectedPeriods` + `checkpoint`）、`RecomputeReport`（所有触发重算的写接口统一追加的出参信封，**不改变原有字段**）、`RecomputeFailedAt`（失败位置：`period` + `reason` + `seam`）、`RecomputeCheckpointRef`（本次实际使用的快照 `period` + `status`（valid / rebuilt / absent）） | — |
+
 ### 账户契约的两种姿势
 
 同一个 `AccountIn` 有两种写法，**带不带 `currencies` 决定走哪条路**：

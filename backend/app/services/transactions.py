@@ -20,6 +20,7 @@ from sqlalchemy import or_
 from ..db.models import Account, Transaction
 from ..domain.balances import compute_balances_minor, is_holding_account
 from ..domain.catalog import CURRENCY_KIND, HOLDING_FLAG
+from ..domain.closing import period_of as period_of_date
 from ..domain.double_entry import base_minor
 from ..domain.money import (
     from_micro,
@@ -34,6 +35,7 @@ from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import serializers as S
 from . import closing as closing_service
+from . import recompute as recompute_service
 from . import fx as fx_service
 from .ledger import (
     _existing_root,
@@ -50,8 +52,13 @@ def create_transaction(repos: Repositories, payload: dict) -> dict:
     data = _prepare_transaction(repos, payload)
     closing_service.assert_period_open(repos, data["date"])
     tx = repos.transactions.create(data)
-    _rebuild_journal(repos)
-    return S.transaction_out(tx)
+    # 显式传范围：新增一笔只影响「该笔所在月 → 最新期间」（PRD P0 / AC-1）
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="tx.create",
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = _rebuild_journal(repos, scope)
+    return {**S.transaction_out(tx), **recompute_service.envelope(report)}
 
 
 def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
@@ -88,9 +95,17 @@ def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:
     data = _prepare_transaction(repos, merged, exclude_tx_id=tx_id)
     # 原日期与新日期都要查：把流水「挪进」已结账的月份和「修改」已结账月份同样危险
     closing_service.assert_period_open(repos, tx.date, data["date"])
+    old_date = tx.date
     tx = repos.transactions.update(tx, data)
-    _rebuild_journal(repos)
-    return S.transaction_out(tx)
+    # 原日期与新日期**都算影响**，取更早的月份（PRD AC-2）：7 月改到 6 月要修 6、7 两月；
+    # 5 月改到 6 月要从 5 月开始。删除 / 恢复类没有另一侧，取存在的那一个。
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="tx.update",
+        before_periods=(period_of_date(old_date),),
+        after_periods=(period_of_date(data["date"]),),
+    )
+    report = _rebuild_journal(repos, scope)
+    return {**S.transaction_out(tx), **recompute_service.envelope(report)}
 
 
 def delete_transaction(repos: Repositories, tx_id: str) -> dict:
@@ -103,11 +118,17 @@ def delete_transaction(repos: Repositories, tx_id: str) -> dict:
     closing_service.assert_period_open(repos, tx.date)
     if repos.transactions.soft_delete([tx_id]) == 0:
         raise RepositoryError("该流水已不在正常流水中（可能已在回收站里）")
-    _rebuild_journal(repos)
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="tx.delete",
+        before_periods=(period_of_date(tx.date),),
+        kind=recompute_service.resolve_domain.DELETE,
+    )
+    report = _rebuild_journal(repos, scope)
     return {
         "id": tx_id,
         "deleted": True,
         "trashed": repos.transactions.trashed_count(),
+        **recompute_service.envelope(report),
     }
 
 
@@ -154,20 +175,27 @@ def batch_delete_transactions(repos: Repositories, payload: dict) -> dict:
     分录只在全部删除完成后重建一次；逐笔调用会做 N 次全量重建。
     """
     ids = _resolve_batch_ids(repos, payload.get("ids"), payload.get("filter"))
+    txs = repos.transactions.by_ids(ids)
     # 结账封存的期间必须先挡住：命中就整体拒绝，不做「删一半」的部分成功
-    closing_service.assert_period_open(
-        repos, *(t.date for t in repos.transactions.by_ids(ids))
-    )
+    closing_service.assert_period_open(repos, *(t.date for t in txs))
     deleted = repos.transactions.soft_delete(ids)
     if deleted == 0:
         # 传入的 id 全都已经不在「未删除」集合里。静默返回 0 会让用户以为删掉了，
         # 明确报错才能让前端把真实情况说清楚。
         raise RepositoryError("这些流水已不在正常流水中（可能已在回收站里）")
-    _rebuild_journal(repos)
+    # 批量操作的影响起点 = **整批取最小月份**（PRD AC-3），因此用整批期间参与判定
+    scope = recompute_service.scope_for_transactions(
+        repos, txs, trigger="tx.batch_delete",
+        reason=recompute_service.resolve_domain.BATCH_CHANGED,
+        kind=recompute_service.resolve_domain.DELETE,
+        before_periods=tuple(period_of_date(t.date) for t in txs),
+    )
+    report = _rebuild_journal(repos, scope)
     return {
         "deleted": deleted,
         "ids": ids,
         "trashed": repos.transactions.trashed_count(),
+        **recompute_service.envelope(report),
     }
 
 
@@ -183,11 +211,19 @@ def restore_transactions(repos: Repositories, ids: Sequence[str]) -> dict:
     restored = repos.transactions.restore(clean)
     if restored == 0:
         raise RepositoryError("这些流水已不在回收站中（可能已被恢复或彻底删除）")
-    _rebuild_journal(repos)
+    txs = repos.transactions.by_ids(clean)
+    scope = recompute_service.scope_for_transactions(
+        repos, txs, trigger="tx.restore",
+        reason=recompute_service.resolve_domain.BATCH_CHANGED,
+        kind=recompute_service.resolve_domain.RESTORE,
+        after_periods=tuple(period_of_date(t.date) for t in txs),
+    )
+    report = _rebuild_journal(repos, scope)
     return {
         "restored": restored,
         "ids": clean,
         "trashed": repos.transactions.trashed_count(),
+        **recompute_service.envelope(report),
     }
 
 

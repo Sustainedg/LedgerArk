@@ -24,7 +24,7 @@
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
 | `base.py` | `RepositoryError`、`NotFound`、`BaseRepository`、**`SoftDeleteRepository`** | 通用仓储基类与异常体系；`SoftDeleteRepository` 是**软删除子基类**（`scope()` 追加 `deleted_at IS NULL` + 作用域感知的 `get()`，见下文「软删除」） |
-| `repos.py` | **33 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
+| `repos.py` | **34 个具体仓储**（+ `TaggedRepository` 中间基类）+ `Repositories` 聚合门面 | 各资源的仓储实现 |
 | `__init__.py` | — | 层说明 |
 
 ### 异常体系
@@ -41,7 +41,7 @@
 
 | 类 | 对应表 | 备注 |
 | --- | --- | --- |
-| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **25 处调用**；2026-10-21 从 39 降下来 —— 模块读取点改走 `module_settings.view(repos)`）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
+| `SettingRepository` | `settings` | 单行表读写：`get_singleton()`（**唯一读取姿势**，无则建默认行，全项目 **26 处调用**；2026-10-21 从 39 降下来 —— 模块读取点改走 `module_settings.view(repos)`）。🚨 **没有请求人（系统路径）时取账本 owner 那一行**（`_ledger_owner_id()`）：设置是用户级的，而 job 里「这行属于谁」唯一答得出来的就是账本 owner。少这一步会掉到 `Setting.id == 1` —— 库里的第一行，多用户下是**别人的**基准币种 / 成本结转方法，于是定时任务算出来的本位币金额与你手记的悄悄不一致（不报错） |
 | `CurrencyRepository` | `currencies` | `ensure(code)`（存在即取、不存在即建，导入/初始化专用）、**`codes_in_use()`**（删除前的唯一判据：账户一侧**排除 `meta_data.holding` 持仓科目**，流水一侧 `currency` + `instrument` 都要数、**且不滤回收站里的软删流水** —— 口径与 `seed.retire_orphan_holdings` 同源） |
 | `InstrumentKindRepository` | `instrument_kinds` | 标的类型目录（`code` 是自然主键）：`exists(code)`、`usage_counts()`（每个类型被多少只标的引用 ⇒ 有引用就拒绝删） |
 | `AccountGroupRepository` | `account_groups` | |
@@ -74,19 +74,23 @@
 | `AssetAlbumRepository` | `asset_albums` | 资产附件分组（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，同名冲突只在**同一资产内**判定（「自住房」和「车」都可以有「合同」）。**硬删**，删前由服务层把附件 `album_id` 置空回落未分类 |
 | `AssetTxLinkRepository` | `asset_tx_links` | 资产 ↔ 流水关联（**资产管理模块**）：表里**只有两个 id**，不存流水字段。`list_by_assets()` 一次查询返回 `{asset_id: [...]}`（列表页用，避免 N+1）；`exclude_for_asset()` 带上 `asset_id` 一起过滤，防止端点动到别的资产的关联。🔄 解除关联是**打 `excluded` 标记（软删，2026-10-09 起，原硬删版 `delete_for_asset()` 已移除）**而不是删行：关联规则会自动补关联，墓碑行同时挡住「规则把用户解除过的流水加回来」与唯一索引重复插入。配套：`tx_ids_for_asset()`（该资产已有记录的全部流水 id，**含墓碑行**，规则应用时判「这笔要不要插」）、`revive_for_asset()`（用户重新手动关联同一笔时把墓碑行复活） |
 | `AssetLinkRuleRepository` | `asset_link_rules` | 流水关联规则（**资产管理模块**）：作用域是「当前用户 + 某一件资产」，`list_by_asset()` 一次取全（启用的与停用的都要——界面要能看见并改回来） |
+| `RecomputeCheckpointRepository` | `recompute_checkpoints` | 增量重算的**边界快照**读写（可再生的派生缓存，不是第二真相源）：`get_period(period)`、**`latest_at_or_before(period)`**（取期间 ≤ `period` 的最近一条，供「从某期之后恢复」）。快照三层校验 `alg_version` / `fingerprint` / `watermark` 任一不符即作废；查询失败**不致命**，由服务层回退更早快照、再不行整体重算 |
 | `Repositories` | — | **聚合门面**，按属性暴露上述仓储，共享同一个 Session；构造时收 `user_id`（多用户隔离），透传给每个子仓储 |
 
 > 数 `get_singleton()` 的调用点时注意：`grep -rn "get_singleton()" app/ | wc -l` 会把
 > **本文档自身那几处字面出现**、以及**注释 / docstring 里的提及**一起算进去。
-> 真实调用点是 **25 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
+> 真实调用点是 **26 处**（剥掉注释与字符串后逐行数；`check_doc_counts.py` 的
 > `truth_get_singleton` 就是这个口径）。分布：
-> `app/services/` **17**（`ledger` 6 / `seed` 4 / `fx` 3 / `balances` 1 / `closing` 1 /
-> `journaling` 1 / `ledger_maintenance` 1；2026-10-27 外观 8 键搬账本级后，
-> `reset_to_demo` 的读取合并进 view、只留写侧那一次）、
+> `app/services/` **17**（`seed` 4 / `fx` 3 / `ledger_maintenance` 2 / `recompute` 2 /
+> `balances` 1 / `closing` 1 / `ledger` 1 / `module_settings` 1 / `taxonomy` 1 /
+> `transactions` 1；2026-10-27 外观 8 键搬账本级后，`reset_to_demo` 的读取合并进 view、
+> 只留写侧那一次；`recompute` 的两处读的是结账水位与基准币种口径）、
 > `app/modules/enterprise/services/` **3**（`seed` 1 / `vouchers` 2）、
 > `app/modules/personal/services/` **3**（`seed` 2 / `state` 1）、
+> `app/modules/income_share/services/` **1**（`shared` 1）、
+> `app/modules/todo/services/` **1**（`notify` 1）、
 > `app/routers/` **1**（`taxonomy`；`settings_stats` 与 `state` 现改走模块设置外观）。
-> 逐项相加 = 17 + 3 + 3 + 1 + 1 = **25**。
+> 逐项相加 = 17 + 3 + 3 + 1 + 1 + 1 = **26**。
 >
 > 📌 **2026-10-21 从 39 降到 26**，降的全是**真改进**不是漏数：模块设置
 > （投资范围 / 报表面板 / 衣柜规格 / 提醒与推送）搬到账本级后，读取点改走

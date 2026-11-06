@@ -22,9 +22,22 @@ from ..domain.catalog import CURRENCY_KIND
 from ..domain.money import to_micro
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
+from . import recompute as recompute_service
 from . import serializers as S
 from .ledger import _rebuild_journal, _require
 from .seed import retire_orphan_holdings
+
+
+def _catalog_scope(repos: Repositories, trigger: str, *, rate: bool = False):
+    """目录类写操作的**全局**范围（架构 §3.2）。
+
+    改标高 / 历史汇率会重算全部历史折算与汇兑损益（``fx_rate_changed``）；
+    其余（新增 / 改标的与类型目录）改变归集口径（``account_structure_changed``）。
+    这里**不允许**降级成局部 —— 拿不准就全量。
+    """
+    reason = (recompute_service.resolve_domain.FX_RATE_CHANGED if rate
+              else recompute_service.resolve_domain.ACCOUNT_STRUCTURE_CHANGED)
+    return recompute_service.scope_global(repos, reason, trigger)
 
 # ==================================================================
 # 分组
@@ -148,8 +161,9 @@ def create_currency(repos: Repositories, payload: dict) -> dict:
         "rate_micro": to_micro(payload.get("rate") or 1),
         "kind": _assert_known_kind(repos, payload.get("kind") or CURRENCY_KIND),
     })
-    _rebuild_journal(repos)
-    return S.currency_out(row)
+    report = _rebuild_journal(
+        repos, _catalog_scope(repos, "currency.create"))
+    return {**S.currency_out(row), **recompute_service.envelope(report)}
 
 
 def update_currency(repos: Repositories, code: str, payload: dict) -> dict:
@@ -172,8 +186,9 @@ def update_currency(repos: Repositories, code: str, payload: dict) -> dict:
     # 改完名不再交易的话，历史凭证会一直挂着旧名。
     if "name" in data:
         _sync_holding_name(repos, row.code, row.name)
-    _rebuild_journal(repos)
-    return S.currency_out(row)
+    report = _rebuild_journal(
+        repos, _catalog_scope(repos, "currency.update", rate="rate" in data))
+    return {**S.currency_out(row), **recompute_service.envelope(report)}
 
 
 def delete_currency(repos: Repositories, code: str) -> dict:
@@ -234,10 +249,12 @@ def update_instrument_kind(repos: Repositories, code: str, payload: dict) -> dic
         data["sort"] = int(data["sort"] or 0)
     unit_changed = "unit" in data and data["unit"] != (row.unit or "")
     row = repos.instrument_kinds.update(row, data)
+    report = None
     if unit_changed:
         # 摘要里带着单位，必须重算已落库的那一份（与改成本结转方法同一理由）
-        _rebuild_journal(repos)
-    return S.instrument_kind_out(row)
+        report = _rebuild_journal(
+            repos, _catalog_scope(repos, "instrument_kind.update"))
+    return {**S.instrument_kind_out(row), **recompute_service.envelope(report)}
 
 
 def delete_instrument_kind(repos: Repositories, code: str) -> dict:

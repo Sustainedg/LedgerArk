@@ -795,6 +795,93 @@ def static_checks() -> None:
           not tk_reasons, "；".join(tk_reasons))
 
 
+    # ---- 增量重算「范围提示」：只读后端信封 / 原因码一一对应 / 无月份算术（T14）----
+    # 三条「错了就静默坏」的硬约束钉在这里：
+    #   ① 前端**不得自算范围** —— `core/recompute.js` 里只读 `fromPeriod` / `toPeriod`，
+    #      出现任何月份算术（`new Date(` / `Math.` / `parseInt(` / `.split('-')`）即判红；
+    #   ② 原因码中文表必须与后端闭集**一一对应**（`schemas.contracts.RecomputeReason`
+    #      + `domain.recompute.GLOBAL_REASONS`）—— 三处抄写点缺一即拒；
+    #   ③ 范围提示必须在**统一出口**（`core/api.js`）播报，页面漏接不会静默丢失。
+    # 文案本身用 node 真跑一遍（local / global / 失败三种），没有 node 时退化为模板断言。
+    rc_path = js / "core" / "recompute.js"
+    rc_src = rc_path.read_text(encoding="utf-8")
+    rc_code = _strip_js_comments(rc_src)
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    contracts_src = (repo_root / "backend" / "app" / "schemas" / "contracts.py").read_text(encoding="utf-8")
+    domain_src = (repo_root / "backend" / "app" / "domain" / "recompute.py").read_text(encoding="utf-8")
+    _m = re.search(r"RecomputeReason\s*=\s*Literal\[(.*?)\]", contracts_src, re.S)
+    backend_codes = set(re.findall(r'"([a-z_]+)"', _m.group(1))) if _m else set()
+    _g = re.search(r"GLOBAL_REASONS:\s*frozenset\[str\]\s*=\s*frozenset\((.*?)\)", domain_src, re.S)
+    global_codes = set(re.findall(r"\b([A-Z_]{3,})\b", _g.group(1))) if _g else set()
+    # 域层的常量名 -> 值（同文件里的 `NAME = "value"` 行）
+    global_values = {re.findall(r'"([a-z_]+)"', line)[0]
+                     for line in domain_src.splitlines()
+                     if re.match(r"^[A-Z_]+\s*=\s*\"[a-z_]+\"", line)} if _g else set()
+    js_codes = set(re.findall(r"^\s*([a-z_]+)\s*:\s*'", rc_src, re.M))
+    rc_reasons: list[str] = []
+    if not backend_codes:
+        rc_reasons.append("没能从 contracts.py 解析出 RecomputeReason 闭集")
+    if backend_codes != js_codes:
+        rc_reasons.append("原因码表与后端闭集不一致：后端多 " + str(sorted(backend_codes - js_codes))
+                          + "，前端多 " + str(sorted(js_codes - backend_codes)))
+    if _g and not (global_values & js_codes):
+        rc_reasons.append("GLOBAL_REASONS 与前端文案表没有交集（域层常量解析失败？）")
+    for needle in ("new Date(", "Math.", "parseInt(", ".split('-')"):
+        if needle in rc_code:
+            rc_reasons.append(f"recompute.js 出现月份算术（{needle}）—— 范围只能来自后端信封")
+    for field in ("fromPeriod", "toPeriod"):
+        if field not in rc_code:
+            rc_reasons.append(f"recompute.js 没有读取后端字段 {field}")
+    api_src_raw = (js / "core" / "api.js").read_text(encoding="utf-8")
+    if "announceRecompute(data.recompute)" not in api_src_raw:
+        rc_reasons.append("api.js 没有在统一出口播报 recompute 信封")
+    notify_raw = (js / "core" / "notify.js").read_text(encoding="utf-8")
+    if "export function announceRecompute" not in notify_raw:
+        rc_reasons.append("notify.js 没有导出 announceRecompute")
+    if "err.recompute" not in notify_raw:
+        rc_reasons.append("notify.js 的 handleError 没有渲染重算失败原因")
+    check("增量重算范围提示：只读后端信封 / 原因码一一对应 / 无月份算术 / 统一出口播报",
+          not rc_reasons, "；".join(rc_reasons))
+
+    # ---- 三种文案（local / global / 失败）：node 真跑一遍 ----
+    node = shutil.which("node")
+    text_reasons: list[str] = []
+    if node:
+        probe = None
+        try:
+            with tempfile.NamedTemporaryFile("w", suffix=".mjs", delete=False,
+                                             encoding="utf-8") as fh:
+                probe = fh.name
+                fh.write(f"import {{ formatRecompute }} from {json.dumps(rc_path.as_uri())};\n")
+                fh.write("console.log(JSON.stringify([\n")
+                fh.write("  formatRecompute({kind:'local',fromPeriod:'2026-06',toPeriod:'2026-11',reason:'tx_changed'}),\n")
+                fh.write("  formatRecompute({kind:'global',fromPeriod:'2026-01',toPeriod:'2026-11',reason:'base_currency_changed'}),\n")
+                fh.write("  formatRecompute({kind:'local',fromPeriod:'2026-06',toPeriod:'2026-09',reason:'tx_changed',failedAt:{period:'2026-06',reason:'checkpoint_invalid'}}),\n")
+                fh.write("]));\n")
+            proc = subprocess.run([node, probe], capture_output=True, text=True, timeout=30)
+            texts = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.returncode == 0 else []
+            expect = [
+                ("本次重算范围：2026-06 至 2026-11", "local"),
+                ("本次为全账重算（原因：基准币种变更）", "global"),
+                ("重算未完成（2026-06）", "失败"),
+            ]
+            for (want, label) in expect:
+                if not any(want in t for t in texts):
+                    text_reasons.append(f"{label} 文案不含「{want}」（实得 {texts}）")
+        except Exception as exc:  # noqa: BLE001 —— 探针失败必须报出来，不能静默跳过
+            text_reasons.append(f"node 探针执行失败：{exc}")
+        finally:
+            if probe:
+                try:
+                    os.unlink(probe)
+                except OSError:
+                    pass
+    else:
+        for needle in ("本次重算范围：", "本次为全账重算（原因：", "重算未完成（"):
+            if needle not in rc_code:
+                text_reasons.append(f"recompute.js 缺少文案模板「{needle}」")
+    check("增量重算三种文案（local / global / 失败）", not text_reasons, "；".join(text_reasons))
+
 async def run(args) -> None:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="ledger-fe-"))
     backend_proc = chrome_proc = log = None

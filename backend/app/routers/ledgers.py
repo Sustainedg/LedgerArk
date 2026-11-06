@@ -191,6 +191,7 @@ def create_ledger(
     from ..repositories.repos import Repositories
     from ..services.seed import seed_reference_data
     from ..services.journaling import rebuild_journal
+    from ..services import recompute as recompute_service
     from ..services.module_states import (
         default_overrides_for_new_ledger,
         write_ledger_overrides,
@@ -214,7 +215,8 @@ def create_ledger(
         )
     else:
         seed_personal_reference_data(repos)
-    rebuild_journal(repos)
+    # 新建账本：科目树播种完毕，首次生成分录（科目结构整体确定 ⇒ 全局）。
+    rebuild_journal(repos, recompute_service.seed_scope(repos, "ledger.create"))
     # 新账本默认所有非系统模块 OFF，保持纯净状态。
     # 用户按需在设置页启用。🚨 覆盖写**这本账自己的** ledger_settings 行 ——
     # 曾经写到用户级 settings 单行上，建一本新账会把用户其它账本刚开的
@@ -407,3 +409,53 @@ def remove_member(
         raise HTTPException(status_code=404, detail="成员不存在")
     session.flush()
     return {"deleted": True, "userId": user_id}
+
+# ------------------------------------------------------------------
+# 增量重算诊断（架构 §10.3）
+# ------------------------------------------------------------------
+def _scoped_repos(session: Session, user_id: str, ledger_id: str):
+    from ..repositories.repos import Repositories
+
+    return Repositories(session, user_id=user_id, ledger_id=ledger_id)
+
+
+@router.post("/{ledger_id}/recompute", summary="人工触发全量重算（诊断）")
+def trigger_recompute(
+    ledger_id: str,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """人工兜底：对本账本做一次**全量**重算，返回 ``RecomputeReport``。
+
+    用途（PRD P2）：怀疑派生结果与业务数据不一致时的一条修复路径 ——
+    ``GLOBAL`` + 原因码 ``maintenance_forced``，**不**试图界定更短的区间。
+    """
+    from ..services import recompute as recompute_service
+
+    _require_role(session, ledger_id, current_user.id, "admin")
+    repos = _scoped_repos(session, current_user.id, ledger_id)
+    scope = recompute_service.scope_global(
+        repos, recompute_service.resolve_domain.MAINTENANCE_FORCED, "recompute.manual")
+    report = recompute_service.recompute(repos, scope)
+    return {"recompute": report}
+
+
+@router.get("/{ledger_id}/recompute/preview", summary="预览本次变更将重算的范围")
+def preview_recompute(
+    ledger_id: str,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """预览范围与原因（执行前提示，架构 §9.2）。
+
+    调用方没有给出「具体动了哪几笔流水」时，判定层按失败安全把范围判成
+    ``global``（原因码 ``boundary_unresolvable``）—— 这正是架构 §10.3 描述的
+    「不含 local 的具体流水时会退化为 global 预览」。
+    """
+    from ..services import recompute as recompute_service
+
+    _require_role(session, ledger_id, current_user.id, "read")
+    repos = _scoped_repos(session, current_user.id, ledger_id)
+    scope = recompute_service.scope_for_changes(
+        repos, recompute_service.change_set(trigger="recompute.preview", registered=False))
+    return {"recompute": recompute_service.scope_out(scope)}

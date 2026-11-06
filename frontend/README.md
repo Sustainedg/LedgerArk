@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 139 个模块
+js/                   共 140 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（158 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -50,7 +50,7 @@ js/                   共 139 个模块
     router.js         hash 子链接路由（含视图路由表）
     render-hook.js    渲染钩子：打破「底层要触发重绘」的循环依赖
     pwa.js            注册 Service Worker / 更新与离线提示（只接线，不发请求）
-    dom.js format.js image.js markdown.js notify.js modal.js theme.js
+    dom.js format.js image.js markdown.js notify.js modal.js theme.js recompute.js
   ui/                 跨视图复用的展示片段
     charts.js tx-common.js form-controls.js selection.js combo.js gallery.js
   mascots/            六只 AI 助手形象，**一只一个文件**（2D 几何 + 画法 + 3D 建模同源）
@@ -519,7 +519,7 @@ python frontend/tests/e2e_test.py --base http://127.0.0.1:8877
 用 CDP 模拟断网骗不过 Service Worker 自己发的请求，写出来的会是假测试。
 （附件图那几条**不真上传**：那会往配置的云盘写文件；改成从页面往缓存里塞一条假响应再离线取回。）
 
-预期输出结尾：**全部修好时**是 `通过 511 项 / 失败 0 项` → `全部通过 ✅`。
+预期输出结尾：**全部修好时**是 `通过 513 项 / 失败 0 项` → `全部通过 ✅`。
 
 > ✅ **2026-10-07 实测：全绿，零失败**（具体数字见上方「预期输出」）。
 >

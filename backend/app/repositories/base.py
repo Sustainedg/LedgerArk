@@ -18,12 +18,25 @@ ModelT = TypeVar("ModelT")
 
 
 class RepositoryError(Exception):
-    """仓储层业务异常（会被接口层翻译成 400/404）。"""
+    """仓储层业务异常（会被接口层翻译成 400/404）。
 
-    def __init__(self, message: str, status_code: int = 400) -> None:
+    ``extra`` 是**可选的**结构化补充信息，由接口层的错误处理原样并入响应体
+    （见 ``main.py::repository_error_handler``）。它是给「失败也要让前端读到
+    结构化原因」这类场景留的口子 —— 例如增量重算校验失败时，出参要带上
+    ``recompute.failedAt``（架构 §7）。不传时行为与从前逐字相同。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        *,
+        extra: dict | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.extra = extra
 
 
 class NotFound(RepositoryError):

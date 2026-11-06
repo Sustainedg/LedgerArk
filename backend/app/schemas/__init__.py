@@ -108,6 +108,13 @@ from .contracts import (
     WardrobeOutfitIn,
     WardrobeOutfitPatch,
     WardrobeSettingsPatch,
+    # 增量重算：范围与报告信封
+    RecomputeCheckpointRef,
+    RecomputeFailedAt,
+    RecomputeKind,
+    RecomputeReason,
+    RecomputeReport,
+    RecomputeScope,
     # 资产管理（assets 模块）
     AssetStatus,
     AssetAlbumIn,
@@ -211,6 +218,13 @@ __all__ = [
     "WardrobeOutfitIn",
     "WardrobeOutfitPatch",
     "WardrobeSettingsPatch",
+    # 增量重算：范围与报告信封
+    "RecomputeKind",
+    "RecomputeReason",
+    "RecomputeCheckpointRef",
+    "RecomputeFailedAt",
+    "RecomputeScope",
+    "RecomputeReport",
     # 资产管理（assets 模块）
     "AssetStatus",
     "AssetAlbumIn",

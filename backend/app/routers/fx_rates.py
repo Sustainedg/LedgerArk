@@ -15,6 +15,8 @@ from ..db.models import FxRate
 from ..domain.money import to_micro
 from ..repositories.repos import Repositories
 from ..schemas import FxRateIn, FxRatePatch
+from ..services import recompute as recompute_service
+from ..services.journaling import rebuild_journal
 from ..services.serializers import fx_rate_out
 
 router = APIRouter(prefix="/api/fx-rates", tags=["fx-rates"])
@@ -51,7 +53,14 @@ def upsert_fx_rate(
     code = currency.strip().upper()
     rate_micro = to_micro(payload.rate)
     row = repos.fx_rates.upsert_rate(code, date, rate_micro)
-    return fx_rate_out(row)
+    # 历史中间价是**派生分录的输入**（跨币种折算 / 期初按当前中间价 / 汇兑损益），
+    # 改写它 ⇒ 全部历史折算结果改变 ⇒ 必然全量（架构 §3.2/4.5，原因码 fx_rate_changed）。
+    # 汇率是**全局表**：本账本当场重算，其它账本的边界快照因指纹（rates_digest）变化
+    # 失效，在它们下一次写操作时退化为 GLOBAL，仍然正确。
+    scope = recompute_service.scope_global(
+        repos, recompute_service.resolve_domain.FX_RATE_CHANGED, "fx_rate.upsert")
+    report = rebuild_journal(repos, scope)
+    return {**fx_rate_out(row), **recompute_service.envelope(report)}
 
 
 @router.post("", status_code=201, summary="批量写入中间价")
@@ -65,4 +74,7 @@ def batch_upsert_fx_rates(
         rate_micro = to_micro(item.rate)
         repos.fx_rates.upsert_rate(code, item.date, rate_micro)
         count += 1
-    return {"upserted": count}
+    scope = recompute_service.scope_global(
+        repos, recompute_service.resolve_domain.FX_RATE_CHANGED, "fx_rate.batch")
+    report = rebuild_journal(repos, scope)
+    return {"upserted": count, **recompute_service.envelope(report)}

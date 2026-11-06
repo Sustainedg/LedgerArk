@@ -55,6 +55,7 @@ from .seed import (
 )
 from ..domain.tx_types import BUY, EXCHANGE, EXPENSE, INCOME, SELL, TRANSFER, USER_TX_TYPES
 #: 从记账引擎取用的底层件（函数级拆分：本模块 → ``ledger.py`` 单向）。
+from . import recompute as recompute_service
 from .ledger import (  # noqa: F401
     _clamp,
     _existing_root,
@@ -109,7 +110,7 @@ def reset_to_demo(repos: Repositories) -> dict:
     # 否则重置出来的账本比首次启动的那份少一整层母账户（界面上就直接多了 N 张卡）。
     upgrade_accounts_to_wallets(repos)
     repos.session.flush()
-    _rebuild_journal(repos)
+    _rebuild_journal(repos, recompute_service.maintenance_scope(repos, "maintenance.reset"))
     return {"reset": True}
 
 
@@ -155,7 +156,7 @@ def clear_all(repos: Repositories) -> dict:
     seed_personal_category_tree(repos)  # 23 个收支分类预设（挂在那两棵树上）
 
     repos.session.flush()
-    _rebuild_journal(repos)
+    _rebuild_journal(repos, recompute_service.maintenance_scope(repos, "maintenance.clear"))
     return {"cleared": True, "kept": {
         "currencies": len(kept_currencies),
         "groups": len(kept_groups),
@@ -217,7 +218,7 @@ def purge_ledger(repos: Repositories) -> dict:
     if base_currency is not None:
         base_currency.rate_micro = 1_000_000    # 基准币种汇率恒为 1
     repos.session.flush()
-    _rebuild_journal(repos)
+    _rebuild_journal(repos, recompute_service.maintenance_scope(repos, "maintenance.purge"))
 
     return {
         "purged": True,
@@ -570,7 +571,7 @@ def import_state(repos: Repositories, payload: dict) -> dict:
             update_settings(repos, patch)
 
     repos.session.flush()
-    _rebuild_journal(repos)
+    _rebuild_journal(repos, recompute_service.maintenance_scope(repos, "maintenance.import"))
     return {
         "imported": True,
         "recovered": {

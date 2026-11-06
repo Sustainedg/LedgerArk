@@ -24,6 +24,17 @@ from ..repositories.repos import Repositories
 from ..domain.tx_types import BUY, SELL
 
 
+def _seed_scope(repos: Repositories, trigger: str = "seed"):
+    """播种建账 / 演示数据统一走「全局 + 科目结构变更」范围。
+
+    建账时科目树与期初是一起生成的，没有可界定的局部边界；判定层据此
+    报 ``global`` + ``account_structure_changed``，而不是留空让它去猜。
+    """
+    from . import recompute as _recompute
+
+    return _recompute.seed_scope(repos, trigger)
+
+
 def _security_kinds(repos: Repositories) -> frozenset[str]:
     """``services.balances.security_kinds`` 的本地别名（延迟导入避免循环依赖）。"""
     from .balances import security_kinds
@@ -410,7 +421,7 @@ def seed_user_data(session, user_id: str) -> None:
     if not _has_real_ledger(repos):
         seed_demo_ledger(repos)
     upgrade_accounts_to_wallets(repos)
-    rebuild_journal(repos)
+    rebuild_journal(repos, _seed_scope(repos, "seed.personal"))
     # 演示账本：所有模块开（让用户看到完整功能）。
     # 🚨 写**这本账自己的** ledger_settings 行 —— 演示账本的开关不再和
     # 用户其它账本共享一行（那是 0028 修掉的 bug）。
@@ -451,7 +462,7 @@ def seed_user_data(session, user_id: str) -> None:
     if not _has_real_ledger(ent_repos):
         seed_demo_enterprise_ledger(ent_repos)
     upgrade_accounts_to_wallets(ent_repos)
-    rebuild_journal(ent_repos)
+    rebuild_journal(ent_repos, _seed_scope(ent_repos, "seed.enterprise"))
     # 演示企业账本：所有模块开（同样只写这本账自己的行）
     write_ledger_overrides(ent_repos, demo_overrides)
     session.flush()
@@ -524,7 +535,7 @@ def ensure_ledger_skeletons(session) -> int:
             )
         else:
             seed_personal_reference_data(repos)
-        rebuild_journal(repos)
+        rebuild_journal(repos, _seed_scope(repos, "seed.backfill"))
         filled += 1
     if filled:
         session.flush()
@@ -701,7 +712,7 @@ def ensure_enterprise_demo_for_existing_users(session) -> int:
         if not _has_real_ledger(repos):
             seed_demo_enterprise_ledger(repos)
         upgrade_accounts_to_wallets(repos)
-        rebuild_journal(repos)
+        rebuild_journal(repos, _seed_scope(repos, "seed.enterprise"))
         # 演示账本：所有模块开（只写这本账自己的 ledger_settings 行）
         demo_overrides = {mid: True for mid in default_overrides_for_new_ledger()}
         from .module_states import write_ledger_overrides

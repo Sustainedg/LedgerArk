@@ -433,6 +433,7 @@ def build_journal(
     kind_units: Mapping[str, str] | None = None,
     scope: str | None = None,
     voucher_lines_of: Callable[[str], list] | None = None,
+    include_opening: bool = True,
 ) -> list[dict]:
     """按业务顺序生成全部凭证的分录行。
 
@@ -462,6 +463,9 @@ def build_journal(
              每行 ``{"account_id", "direction", "currency", "amount_minor",
                      "base_amount_minor"(有符号), "rate_micro", "category"}``。
              首个凭证可能是期初建账（``source_type="initial"``，日期为 :data:`OPENING_DATE`）
+    :param include_opening: 是否生成期初建账凭证。全量重建传 ``True``（默认，行为不变）；
+        **增量重算按期间切片时必须传 ``False``** —— 期初凭证的日期是哨兵值、落在
+        所有真实期间之前，重算区间的派生行删除不会碰到它，再生成一次就是重复凭证。
     """
     account_map = {a.id: a for a in accounts}
     account_ids = set(account_map)
@@ -473,7 +477,10 @@ def build_journal(
 
     ordered = sorted(transactions, key=lambda t: (t.date, t.id))
     # 期初建账必须排在流水之前：日期是哨兵值，任何「截至某日」的查询都不会漏掉它
-    entries: list[dict] = _opening_entries(accounts, base_currency, rate_for, scope)
+    entries: list[dict] = (
+        _opening_entries(accounts, base_currency, rate_for, scope)
+        if include_opening else []
+    )
 
     # 已实现投资损益的承接科目（收入树叶子「理财收益」）。种子树里本来就有；
     # 万一账本里被删干净了，退回收入根科目 —— 宁可挂在根上，也不能少一条腿。

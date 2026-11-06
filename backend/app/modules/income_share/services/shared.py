@@ -74,8 +74,8 @@ def nature_label(nature: str) -> str:
     return nature or "未知"
 
 
-def rebuild_journal(repos: Repositories) -> None:
-    """全量重建分录。
+def rebuild_journal(repos: Repositories, scope=None) -> dict | None:
+    """重算分录。
 
     转发核心层 ``services.plans.rebuild_journal`` 而不是直接 import
     ``services.journaling``：分录重建全项目**只有一份**，且是所有计划类模块
@@ -84,7 +84,7 @@ def rebuild_journal(repos: Repositories) -> None:
     """
     from ....services.plans import rebuild_journal as _rebuild
 
-    _rebuild(repos)
+    return _rebuild(repos, scope)
 
 
 # ------------------------------------------------------------------

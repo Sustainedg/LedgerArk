@@ -26,12 +26,14 @@ import datetime as dt
 from decimal import Decimal
 
 from ....db.models import Transaction, VoucherLine
+from ....domain.closing import period_of
 from ....domain.double_entry import VOUCHER, base_minor
 from ....domain.money import from_minor, from_micro, to_micro, to_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import closing as closing_service
 from ....services import fx as fx_service
+from ....services import recompute as recompute_service
 from ....services.journaling import rebuild_journal
 
 
@@ -187,8 +189,13 @@ def create_voucher(repos: Repositories, payload: dict) -> dict:
         for line in prepared
     ])
 
-    rebuild_journal(repos)
-    return voucher_out(repos, tx)
+    # 凭证的 N 借 M 贷全部腿挂在同一笔流水上，天然同组 ⇒ 从该笔所在月起算（架构 §4.4）。
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="voucher.create",
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = rebuild_journal(repos, scope)
+    return {**voucher_out(repos, tx), **recompute_service.envelope(report)}
 
 
 def update_voucher(repos: Repositories, tx_id: str, payload: dict) -> dict:
@@ -238,14 +245,21 @@ def update_voucher(repos: Repositories, tx_id: str, payload: dict) -> dict:
         "note": payload.get("note", tx.note or ""),
     })
 
+    old_date = tx.date
     if prepared is not None:
         repos.voucher_lines.replace_for(tx.id, [
             {**line, "user_id": repos.user_id, "ledger_id": repos.ledger_id}
             for line in prepared
         ])
 
-    rebuild_journal(repos)
-    return voucher_out(repos, tx)
+    # 原日期与新日期**都算影响**（PRD AC-2）：改日期要从更早的月份起重算。
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="voucher.update",
+        before_periods=(period_of(old_date),),
+        after_periods=(period_of(date_value),),
+    )
+    report = rebuild_journal(repos, scope)
+    return {**voucher_out(repos, tx), **recompute_service.envelope(report)}
 
 
 def delete_voucher(repos: Repositories, tx_id: str) -> dict:
@@ -257,11 +271,17 @@ def delete_voucher(repos: Repositories, tx_id: str) -> dict:
     closing_service.assert_period_open(repos, tx.date)
     if repos.transactions.soft_delete([tx_id]) == 0:
         raise RepositoryError("该凭证已不在正常流水中（可能已在回收站里）")
-    rebuild_journal(repos)
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="voucher.delete",
+        kind=recompute_service.resolve_domain.DELETE,
+        before_periods=(period_of(tx.date),),
+    )
+    report = rebuild_journal(repos, scope)
     return {
         "id": tx_id,
         "deleted": True,
         "trashed": repos.transactions.trashed_count(),
+        **recompute_service.envelope(report),
     }
 
 

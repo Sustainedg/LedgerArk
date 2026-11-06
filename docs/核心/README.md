@@ -105,6 +105,8 @@ cd backend
 pip install import-linter && lint-imports   # 期望 "Contracts: 2 kept, 0 broken"
 python tests/check_doc_counts.py            # 文档声明 vs 代码事实
 python tests/smoke_test.py                  # 临时库 + 独立端口
+python -m pytest tests/recompute_diff_test.py -q   # AC-7：LOCAL vs GLOBAL 逐项 diff（CI 必跑）
+python -m pytest tests/recompute_guard_test.py -q  # 重算唯一实现 + 调用点范围护栏
 ```
 
 > ⚠️ 跑 `lint-imports` 必须用

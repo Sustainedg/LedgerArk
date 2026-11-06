@@ -1551,3 +1551,80 @@ class AssetItemPatch(PatchModel):
     #:
     #: 🚨 只在 PATCH 上：新建资产时它还没有任何附件，没有可当封面的东西。
     cover_attachment_id: str | None = Field(default=None, max_length=32)
+
+
+# ==================================================================
+# 增量重算：范围与报告信封
+# ==================================================================
+#: 影响级别。``local`` = 一段连续期间；``global`` = 整本账，必须携带原因码。
+RecomputeKind = Literal["local", "global"]
+
+#: 全量重算的原因码**闭集**。与 ``domain.recompute.GLOBAL_REASONS``、前端文案表
+#: 一一对应 —— 三处缺一即拒绝合并（由护栏测试断言）。
+RecomputeReason = Literal[
+    # ---- 局部重算的业务码 ----
+    "tx_changed",          # 单笔流水新增 / 修改 / 删除 / 恢复
+    "batch_changed",       # 批量流水操作（取整批最小月份）
+    "linkage_changed",     # 关联业务（分期 / 收入分摊 / 定期 / 凭证）整组
+    "closing_changed",     # 结账 / 反结账（from = 目标期间）
+    # ---- 全量重算的原因码 ----
+    "base_currency_changed",
+    "cost_method_changed",
+    "opening_balance_changed",
+    "account_structure_changed",
+    "fx_rate_changed",
+    "boundary_unresolvable",   # 失败安全：无法可靠界定影响边界
+    "checkpoint_invalid",      # 无可用边界快照
+    "maintenance_forced",      # 人工全量重算
+]
+
+
+class RecomputeCheckpointRef(CamelModel):
+    """本次重算实际使用的边界快照与状态。"""
+
+    period: str | None = Field(default=None, max_length=7)
+    #: ``valid`` 命中既有快照 | ``rebuilt`` 从更早快照前推 / 重建 | ``absent`` 无快照
+    status: Literal["valid", "rebuilt", "absent"] = "absent"
+
+
+class RecomputeScope(CamelModel):
+    """影响范围判定结果 —— 重算的技术契约，后续所有代码只引用它，不各自造字段。"""
+
+    kind: RecomputeKind
+    from_period: str = Field(min_length=7, max_length=7)
+    to_period: str = Field(min_length=7, max_length=7)
+    reason: RecomputeReason
+    #: 命中的触发源（用于日志与诊断），如 ``tx.update``
+    triggers: list[str] = Field(default_factory=list)
+    #: 判定中直接命中的期间（供前端说明；不是区间本身）
+    affected_periods: list[str] = Field(default_factory=list)
+    checkpoint: RecomputeCheckpointRef = Field(default_factory=RecomputeCheckpointRef)
+
+
+class RecomputeFailedAt(CamelModel):
+    """失败位置：实际起止月份 + 原因码（PRD AC-8 要求可读出）。"""
+
+    period: str = Field(max_length=7)
+    reason: RecomputeReason
+    #: 缝编号（1..4），失败不变量
+    seam: str = ""
+
+
+class RecomputeReport(CamelModel):
+    """所有触发重算的写接口统一追加的出参信封（**不改变原有字段**）。
+
+    ``kind=local`` → 前端展示「本次重算范围：YYYY-MM 至 YYYY-MM」；
+    ``kind=global`` → 展示原因码对应的中文与「整本账重算」提示。
+    """
+
+    kind: RecomputeKind
+    from_period: str = Field(min_length=7, max_length=7)
+    to_period: str = Field(min_length=7, max_length=7)
+    reason: RecomputeReason
+    triggers: list[str] = Field(default_factory=list)
+    affected_periods: list[str] = Field(default_factory=list)
+    #: 实际重算的期间个数（``[from, to]`` 的闭区间长度）
+    recomputed_periods: int = 0
+    checkpoint: RecomputeCheckpointRef = Field(default_factory=RecomputeCheckpointRef)
+    #: 失败时才有值；成功为 ``None``
+    failed_at: RecomputeFailedAt | None = None

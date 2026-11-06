@@ -20,6 +20,7 @@ from ....domain.money import from_minor, to_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
 from ....services import closing as closing_service
+from ....services import recompute as recompute_service
 from .shared import (
     ACTIVE,
     DONE,
@@ -100,8 +101,15 @@ def create_plan(repos: Repositories, payload: dict) -> dict:
 
     plan.receipt_tx_id = write_receipt(repos, plan)
     repos.session.flush()
-    rebuild_journal(repos)
-    return plan_detail(repos, plan)
+    # 收款腿与后续的摊销 / 退款同属一个分摊组：判定层按 income_share_id 回查整组，
+    # 取组内最早月份（PRD AC-4：三型同组同范围）。
+    scope = recompute_service.scope_for_transactions(
+        repos, plan_txs(repos, plan.id), trigger="income_share.create",
+        reason=recompute_service.resolve_domain.LINKAGE_CHANGED,
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = rebuild_journal(repos, scope)
+    return {**plan_detail(repos, plan), **recompute_service.envelope(report)}
 
 
 def update_plan(repos: Repositories, plan_id: str, patch: dict) -> dict:
@@ -172,8 +180,13 @@ def execute_period(
         plan.status = DONE
 
     repos.session.flush()
-    rebuild_journal(repos)
-    return plan_detail(repos, plan)
+    scope = recompute_service.scope_for_transactions(
+        repos, plan_txs(repos, plan_id), trigger="income_share.execute",
+        reason=recompute_service.resolve_domain.LINKAGE_CHANGED,
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = rebuild_journal(repos, scope)
+    return {**plan_detail(repos, plan), **recompute_service.envelope(report)}
 
 
 def terminate_plan(repos: Repositories, plan_id: str, payload: dict) -> dict:
@@ -217,7 +230,12 @@ def terminate_plan(repos: Repositories, plan_id: str, payload: dict) -> dict:
     if note:
         plan.note = note
     repos.session.flush()
-    rebuild_journal(repos)
+    scope = recompute_service.scope_for_transactions(
+        repos, plan_txs(repos, plan_id), trigger="income_share.terminate",
+        reason=recompute_service.resolve_domain.LINKAGE_CHANGED,
+        kind=recompute_service.resolve_domain.UPDATE,
+    )
+    report = rebuild_journal(repos, scope)
 
     detail = plan_detail(repos, plan)
     detail["refundTxId"] = refund_tx_id
@@ -226,6 +244,7 @@ def terminate_plan(repos: Repositories, plan_id: str, payload: dict) -> dict:
         if refund_tx_id else ""
     )
     detail["refundedThisTime"] = from_minor(remain if refund_tx_id else 0)
+    detail.update(recompute_service.envelope(report))
     return detail
 
 

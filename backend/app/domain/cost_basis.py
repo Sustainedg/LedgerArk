@@ -153,14 +153,23 @@ def _order_key(tx) -> tuple:
     return (tx.date, created, tx.id)
 
 
-def _replay(transactions: Iterable, method: str) -> tuple[dict[str, int], dict[str, list], dict[str, int]]:
-    """按业务顺序回放全部买卖，返回 ``(每笔卖出的结转成本, 各账户持仓账本, 超卖数量)``。
+def _replay(
+    transactions: Iterable,
+    method: str,
+    books: dict[str, list[tuple[int, int]]] | None = None,
+) -> tuple[dict[str, int], dict[str, list], dict[str, int]]:
+    """按业务顺序回放买卖，返回 ``(每笔卖出的结转成本, 各账户持仓账本, 超卖数量)``。
 
     证券账户由交易结构本身确定，不需要再查标的类型：
     买入的**转入**方是证券账户（``to_account_id``），卖出的**转出**方是证券账户（``account_id``）。
+
+    :param books: 起始持仓账本（``账户 id -> [(数量, 成本)]``）。缺省 ``None`` = 从空仓开始
+        回放（全量口径）。**增量重算传入上期期末的持仓快照**，于是「从某期开始回放」
+        与「从账本首期回放到该期」得到同一份账本 —— 这是增量与全量逐项一致的结构保证，
+        而不是人工比对出来的约定。
     """
     costs: dict[str, int] = {}
-    books: dict[str, list[tuple[int, int]]] = {}
+    books = {account_id: list(lots) for account_id, lots in (books or {}).items()}
     oversold: dict[str, int] = {}
 
     for tx in sorted(transactions, key=_order_key):
@@ -212,6 +221,21 @@ def sell_costs(transactions: Iterable, *, method: str = DEFAULT_METHOD) -> dict[
     没有它就只能退回「按卖出价结转」的旧口径。
     """
     return _replay(transactions, normalize_method(method))[0]
+
+
+def replay(
+    transactions: Iterable,
+    *,
+    method: str = DEFAULT_METHOD,
+    books: dict[str, list[tuple[int, int]]] | None = None,
+) -> tuple[dict[str, int], dict[str, list], dict[str, int]]:
+    """带起始持仓的回放出口（增量重算用）。
+
+    返回 ``(每笔卖出的结转成本, 期末持仓账本, 超卖数量)``。与 :func:`sell_costs`
+    是**同一段实现**（:func:`_replay`），只是把期末账本也交出来 —— 重算引擎把这份
+    账本存进边界快照，供下一期作为起点。第二套成本算法在这里是不允许存在的。
+    """
+    return _replay(transactions, normalize_method(method), books)
 
 
 def positions(transactions: Iterable, *, method: str = DEFAULT_METHOD) -> dict[str, dict]:

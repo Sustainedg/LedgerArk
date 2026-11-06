@@ -63,9 +63,12 @@ from ..domain.tx_types import EXPENSE, TRANSFER
 # **不该 import 别包的私有名** —— 所以在核心层给一对公开入口，内部原样转发。
 # 这与 personal ``services/state.py`` 里 ``_attach_fx`` / ``_json_safe`` 的
 # 做法一致：转发，不是第二份实现。
-def rebuild_journal(repos: Repositories) -> None:
-    """落流水之后重建会计分录（含汇兑损益）。"""
-    _rebuild_journal(repos)
+def rebuild_journal(repos: Repositories, scope=None) -> dict | None:
+    """落流水之后重算会计分录（含汇兑损益）。
+
+    :param scope: ``domain.recompute.RecomputeScope``；不传 = 失败安全的全量重算。
+    """
+    return _rebuild_journal(repos, scope)
 
 
 def symbol_of(repos: Repositories, code: str) -> str:

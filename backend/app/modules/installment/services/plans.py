@@ -35,8 +35,10 @@ from ....domain.plans import (
 )
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
+from ....domain.closing import period_of
 from ....services import closing as closing_service
 from ....services import fx as fx_service
+from ....services import recompute as recompute_service
 from ....services import serializers as S
 from ....services.ledger import default_category
 from ....services.plans import (
@@ -169,12 +171,19 @@ def pay_installment_period(repos: Repositories, inst_id: str, period: int,
     #: 那是计数器语义，跳记会把前面未还的期一并标成已付、从而永久锁死。
     sync_paid_periods(repos, inst)
     repos.session.flush()
-    rebuild_journal(repos)
+    # 记一期的两腿（本金 / 利息）同属一个分期组 ⇒ 判定层回查整组，取组内最早月份
+    # （PRD AC-4）。只传本次动到的这一笔，组键负责把同组其余流水带进来。
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="installment.pay",
+        kind=recompute_service.resolve_domain.CREATE,
+    )
+    report = rebuild_journal(repos, scope)
 
     return {
         "transaction": S.transaction_out(tx),
         "installment": installment_with_summary(repos, inst),
         "actual": {"principal": float(real_p), "fee": float(real_f)},
+        **recompute_service.envelope(report),
     }
 
 
@@ -235,7 +244,11 @@ def settle_installment(repos: Repositories, inst_id: str,
     inst.paid_periods = inst.periods
     inst.status = "done"
     repos.session.flush()
-    rebuild_journal(repos)
+    scope = recompute_service.scope_for_transactions(
+        repos, [tx], trigger="installment.settle",
+        kind=recompute_service.resolve_domain.UPDATE,
+    )
+    report = rebuild_journal(repos, scope)
 
     return {
         "transaction": S.transaction_out(tx),
@@ -243,6 +256,7 @@ def settle_installment(repos: Repositories, inst_id: str,
         "settledPeriods": len(unpaid),
         "settledAmount": float(total),
         "plannedAmount": float(planned),
+        **recompute_service.envelope(report),
     }
 
 
@@ -332,12 +346,17 @@ def set_period_amount(repos: Repositories, inst_id: str, period: int,
             #: 单腿口径：那一笔是「本金 + 利息」合并的（与记一期的合并分支同源）
             _set_leg_amount(principal_leg, real_p + real_f, rate_micro)
         repos.session.flush()
-        rebuild_journal(repos)
+        scope = recompute_service.scope_for_transactions(
+            repos, txs, trigger="installment.amount",
+            kind=recompute_service.resolve_domain.UPDATE,
+        )
+        report = rebuild_journal(repos, scope)
         return {
             "installment": installment_with_summary(repos, inst),
             "period": period,
             "recorded": True,
             "actual": {"principal": float(real_p), "fee": float(real_f)},
+            **recompute_service.envelope(report),
         }
 
     #: 未记账 ⇒ 写覆盖值。**只写显式传了的腿**：不传的那一腿保持「沿用推算值」，
@@ -385,13 +404,21 @@ def clear_period(repos: Repositories, inst_id: str, period: int) -> dict:
 
     sync_paid_periods(repos, inst)
     repos.session.flush()
+    report = None
     if removed:
-        rebuild_journal(repos)
+        scope = recompute_service.scope_for_transactions(
+            repos, txs, trigger="installment.clear",
+            reason=recompute_service.resolve_domain.BATCH_CHANGED,
+            kind=recompute_service.resolve_domain.DELETE,
+            before_periods=tuple(period_of(t.date) for t in txs),
+        )
+        report = rebuild_journal(repos, scope)
     return {
         "installment": installment_with_summary(repos, inst),
         "period": period,
         "removedTransactions": removed,
         "removedOverride": had_override,
+        **recompute_service.envelope(report),
     }
 
 
