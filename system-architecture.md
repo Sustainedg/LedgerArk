@@ -1,19 +1,26 @@
-# 系统架构：历史流水变动后的增量重算
+# 系统架构：增量重算 + 企业账本月末结账 / 反结账
 
 | 项 | 内容 |
 | --- | --- |
 | 文档状态 | 已定稿（技术设计基线） |
-| 依据 | PRD《历史数据变动后的增量重算》v1.0（已确认，`prd.md`） |
-| 跟踪事项 | NIH-109（父）/ NIH-110（本设计） |
+| 依据 | PRD《历史数据变动后的增量重算》v1.0（`prd-增量重算-v1.0.md`）+ PRD《企业账本按月结账 / 反结账》v1.0（`prd.md`，2026-11-07 定稿） |
+| 跟踪事项 | NIH-109 / NIH-110（增量重算）；NIH-114 / NIH-115（月末结账 / 反结账） |
 | 负责 | 首席架构师（CTO） |
-| 更新日期 | 2026-11-06 |
-| 适用范围 | 后端账务内核（`backend/app/{core,db,domain,repositories,services,schemas,routers}`）与前端展示口径 |
+| 更新日期 | 2026-11-07 |
+| 适用范围 | 后端账务内核（`backend/app/{core,db,domain,repositories,services,schemas,routers}`）、企业账本前端入口与展示口径 |
 
 > **本文只做技术设计，不含业务代码。** 业务规则以已定稿 PRD 为准；本文任何一处与 PRD
 > 冲突，以 PRD 为准并回退本文。需要改动业务规则的，先反馈 CEO（coco-CEO）由老板拍板。
 >
-> **验收底线（不可协商）：** 同一份业务数据下，增量重算结果与全量重算结果**逐项一致**
-> —— 余额、损益、净资产、结账结果、试算平衡与各类报表。
+> **验收底线（不可协商）：**
+>
+> 1. 同一份业务数据下，增量重算结果与全量重算结果**逐项一致** —— 余额、损益、净资产、
+>    结账结果、试算平衡与各类报表；
+> 2. 同一份业务数据下，结账预览金额与实际结账金额**逐项一致**；
+> 3. 已结账月份没有任何绕过路径的流水写操作；反结账后自动重算该月及以后各月。
+>
+> **第 1–12 章是增量重算基线与既有账务内核；第 13 章是本轮企业账本月末结账 / 反结账的
+> 技术设计。两章共用同一条重算入口、同一个封存守卫，不新建第二套算法。**
 
 ---
 
@@ -53,7 +60,7 @@ personal）。这就是 PRD 里「改一笔很多年前的账 → 整本账从�
 
 - **派生逻辑已是纯函数、零 IO**：`build_journal` / `schedule` / `sell_costs` 只依赖入参，
   可单测、可重放。这是本方案能在不重写算法的前提下做增量化的前提。
-- **唯一的封存守卫**：`services/closing.py:42 assert_period_open`，是全项目「改动某一天账务」
+- **唯一的封存守卫**：`services/closing.py::assert_period_open`，是全项目「改动某一天账务」
   的统一闸门（实测 17 处调用）。已结账月份保护因此有现成的单一入口，不需要新建。
 
 ---
@@ -455,7 +462,7 @@ PRD P2「保留全量重算作为修复手段」因此是**免费**的：`GLOBAL
 
 ## 八、已结账月份保护
 
-1. **唯一守卫不变**：`services/closing.py:42 assert_period_open` 继续是全项目唯一闸门。
+1. **唯一守卫不变**：`services/closing.py::assert_period_open` 继续是全项目唯一闸门。
    任何会改动某天账务的写操作**必须先调它**，漏一处即视为严重缺陷（会导致结账单与流水
    悄悄分叉且不报错）。
 2. **不得绕过封存做局部重算**：`LOCAL` 重算不构成「绕过封存」的理由 —— 判定函数只在
@@ -464,6 +471,12 @@ PRD P2「保留全量重算作为修复手段」因此是**免费**的：`GLOBAL
    重新结账后结转金额与修改后的流水一致（PRD AC-6）。
 4. **空月份封存**：`closing.schedule` 支持「已结账但无流水」的期间；段重放必须为这类期间
    也生成其结转（`transactions=0` 时结转额可能非 0，取决于更早未结转的余额）。
+5. **整本账替换 / 批量导入不是旁路**：账本级导入、重置、清空会整体替换流水与结账记录，
+   在存在已结账期间时必须拒绝；流水批量导入必须先对整批日期做封存预检，任一命中即整批
+   拒绝（不得「导入一半」）。覆盖矩阵见 §13.7。
+6. **全局口径变更另列风险**：基准币种、成本结转方法、账户期初、科目结构、历史汇率等
+   `GLOBAL` 变更会改变已结账期间的结果，但它们是账户 / 设置写操作，不是本 PRD 定义的
+   「记账入口」。本期不改变其行为，风险与建议见 §13.14；SDE 不得借本期之名为它们开旁路。
 
 ---
 
@@ -614,11 +627,551 @@ PRD P2「保留全量重算作为修复手段」因此是**免费**的：`GLOBAL
 
 ---
 
-## 十三、变更记录
+## 十三、企业账本月末结账 / 反结账（NIH-115）
+
+> 本章只做技术设计，不含业务代码。业务规则以 `prd.md` v1.0 为准；本章与 PRD 冲突时以 PRD
+> 为准并回退本章。需要改动业务规则（入口、顺序、权限、空月份、未来月份）的，先反馈 CEO
+> （coco-CEO）由老板拍板，SDE 不得自行放宽。
+
+### 13.1 结论、范围与不可让步的底线
+
+本次**不新增任何账务算法**。企业账本已经具备的能力继续复用：
+
+- `domain/closing.py`：期间工具、结转计划 `schedule`、结转凭证 `entries_from_schedule`；
+- `services/closing.py`：列表 `list_closings`、预览 `preview`、结账 `close`、反结账 `reopen`；
+- `services/recompute.py`：结账 / 反结账已经通过 `scope_from_periods` 接入唯一重算入口；
+- `services/closing.py::assert_period_open`：期间封存的唯一守卫；
+- `period_closings` 表：只记录「哪个期间被结过账」，不存金额快照。
+
+本轮只补齐「入口 + 权限 + 顺序 + 一致性 + 封存覆盖面 + 留痕 + 前端闭环」。
+
+**三条不可让步的底线：**
+
+1. **预览金额 = 实际结账金额。** 服务端只认自己算出的结账单；预览与结账必须走同一段
+   计划 / 快照代码，前端不得传金额、不得自行推算。
+2. **已结账月份没有旁路。** 所有会新增 / 修改 / 删除 / 恢复流水的入口都必须在 service
+   层经过同一封存守卫；整本账替换、批量导入也必须先过封存预检。
+3. **反结账自动重算该月及以后。** 用户不手动触发；重算范围由既有 `recompute` 信封给出，
+   其他月份的结账状态不得被顺带改变。
+
+**适用范围：** 企业账本 `kind=enterprise` 与团队账本 `kind=team`；个人账本 `kind=personal`
+不渲染入口、后端直接拒绝。移动端、年度 / 季度 / 自定义期间、审批流、导出均不在本期。
+
+### 13.2 现状复用与缺口
+
+| 能力 | 现有落点 | 复用方式 | 本轮缺口 |
+| --- | --- | --- | --- |
+| 期间与结转算法 | `domain/closing.py` | **原样复用**，不新增第二套 | 无 |
+| 结账计划 / 快照 | `services/closing.py::_schedule` / `_snapshot` | 列表与预览继续共用 | 需补顺序、权限、预览令牌等**展示与判定字段** |
+| 结账 / 反结账 | `services/closing.py::close` / `reopen` | 保留签名主干，补前置判定与并发保护 | **未校验顺序、未校验账本角色** |
+| 重算联动 | `services/recompute.py::scope_from_periods` | 继续作为唯一重算入口 | 无；不得绕开它单独删凭证 |
+| 封存守卫 | `services/closing.py::assert_period_open` | 继续作为唯一守卫 | 批量导入整批预检、整本账替换拦截未覆盖 |
+| 结账持久化 | `period_closings` 表 | **不新增列、不新增表** | 无 schema 变更 |
+| 操作日志 | `services/audit.py::AuditMiddleware` | 沿用中间件自动留痕 | 结账的期间 / 备注未结构化提取 |
+| 前端入口 | 无 | 新增 `#/closings` 视图 | 菜单、路由、权限展示、确认闭环全部缺失 |
+
+**差异结论：**
+
+- 现有 `close` 只挡「重复结账」与「未来期间」，**没有挡更早未结账月份，也没有挡更晚已结账月份**；
+- 现有 `/api/closings` 只靠登录 + 账本作用域，**没有 owner / admin 校验**；
+- 现有前端没有任何结账入口，且 `ENTERPRISE_ALLOWED_VIEWS` 白名单里没有 `closings`；
+- 现有 `assert_period_open` 的提示仍指向「设置 · 月末结账」，与定稿后的侧栏一级入口不一致；
+- 现有 `transactions/import` 在 router 内逐行调用 `create_transaction` 并吞掉单行异常，
+  可能在命中已结账月份时返回「导入一半」；必须改成 service 层整批预检；
+- 现有账本级导入 / 重置 / 清空会整体替换 `transactions` 与 `period_closings`，构成封存旁路。
+
+### 13.3 分层落点与依赖方向
+
+| 层 | 落点 | 职责 | 硬规则 |
+| --- | --- | --- | --- |
+| Controller | `backend/app/routers/settings_stats.py::closing_router` | 4 个 HTTP 端点：列表 / 预览 / 结账 / 反结账 | **保持薄**；不写顺序、权限、金额判断；不新建第二组 closings 路由 |
+| Contract | `backend/app/schemas/contracts.py` | `PeriodClosingIn`（`period` + `note` + 可选 `previewToken`） | 备注最长 200 字；字段名 camelCase；新增字段只增不改 |
+| Service | `backend/app/services/closing.py` | 编排：账本类型 → 角色 → 锁 → 顺序 → 预览令牌 → 落库 → 重算 → 出参 | 单请求单事务；结账 / 反结账不得拆成两次提交 |
+| Domain | `backend/app/domain/closing.py` | 期间工具、计划、顺序判定、预览令牌的纯计算 | **零 IO、零框架**；顺序规则只允许在这里实现一次 |
+| 权限判据 | `backend/app/domain/ledger_roles.py`（新增） | `ROLE_RANK`、`role_at_least`、`can_manage_closing` | 全仓角色比较的唯一出口；禁止在 router / service 各写一份 `in ("owner","admin")` |
+| Repository | `backend/app/repositories/repos.py` | `PeriodClosingRepository` 现有读写；`LedgerMemberRepository.role_of`；`LedgerRepository.lock_for_closing` | 不手拼 `user_id` / `ledger_id` 隔离条件；锁只在这一层适配方言 |
+| 前端 | `frontend/js/core/{catalog,router,api}.js` + `frontend/js/registry.js` + `frontend/js/views/closings.js` | 菜单可见性、路由守卫、取数、渲染、确认弹层 | **不做金额 / 顺序计算**；按钮显隐只消费后端权限信封 |
+| 审计 | `backend/app/domain/audit.py` + `backend/app/services/audit.py` | 识别 `closing` 资源，提取期间与备注 | 沿用中间件唯一写入路径，不新增第二套审计写入口 |
+
+**依赖方向不变：** `router → service → repository → db`，`service → domain`；核心六层不得反向
+依赖 `modules/`。因此**不能**从 `services/closing.py` 直接 import
+`modules.enterprise.services.vouchers.require_enterprise_ledger`；企业账本判定必须落在核心层
+（服务 / 仓储）或纯 domain 判据。
+
+### 13.4 入口可见性与权限契约
+
+#### 13.4.1 前端可见性（唯一判据）
+
+1. 在 `frontend/js/core/catalog.js::VIEWS` 增加 `{ v: 'closings', lbl: '月末结账', svg: '<…>' }`；
+   它**不声明 `module` 字段**：月末结账是账务基础能力，不是可关停模块（PRD §6-7）。
+2. 同时把 `closings` 加入 `ENTERPRISE_ONLY_VIEWS`（个人账本不可见）与
+   `ENTERPRISE_ALLOWED_VIEWS`（企业账本白名单放行）。
+3. `registry.js::visibleViews()` 继续只调用 `viewAllowedForLedgerKind(v, kind)`，
+   **不得**在 registry 里再写一份 `kind === 'enterprise'` 判断。
+4. 路由守卫 `VIEW_RENDERERS.closings.guard`：仅 `enterprise` / `team` 放行；
+   否则 `fallback: 'dashboard'`，与 `chart` / `invoices` / `financial_statements` 同一套做法。
+5. 个人账本直接粘 `#/closings` 不得发起任何 closings 请求；由 guard 在取数前退回总览。
+
+#### 13.4.2 后端权限（权威）
+
+| 动作 | 允许角色 | 说明 |
+| --- | --- | --- |
+| 看列表 / 看预览 | 本账本任意成员（`read` 及以上） | 只读；仍受账本作用域与账本类型约束 |
+| 结账 / 反结账 | 仅 `owner` / `admin` | `write` / `read` 一律拒绝；按钮不显示 |
+| 系统管理员 `users.is_admin` | **不自动获得** | 系统管理员与账本角色正交；不因 `is_admin` 放行 |
+
+- 角色判据唯一出口：`domain/ledger_roles.py::role_at_least(role, "admin")`。
+- 角色读取唯一出口：`LedgerMemberRepository.role_of(ledger_id, user_id)`（owner 短路；
+  成员表兜底）。`routers/ledgers.py` 现有的 `_resolve_role` / `_ROLE_RANK` 应迁移到这两处，
+  不得留下第二份口径。
+- 服务端返回 `permissions`：`{role, canClose, canReopen}`；前端只据此**显示**按钮，
+  但最终以服务端 403 为准。禁止仅靠前端隐藏按钮实现权限。
+
+#### 13.4.3 账本类型校验
+
+- 后端每个 closings 端点先校验当前账本类型；`kind=personal` 返回
+  `404 closing_not_supported`（与「企业专属接口在个人账本 404」的既有口径一致），
+  不返回可被利用的能力信息。
+- 账本不存在 / 无权访问沿用 `get_repos` 的 403 / 404；closings 不另造隔离逻辑。
+- 入口不受模块开关影响：**不得**在 `config.yaml` 的 `modules` 段新增 `closings` 开关。
+
+### 13.5 账期状态与顺序规则
+
+#### 13.5.1 结账列表的期间集合（唯一定义）
+
+令 `P_visible` 为结账列表可见期间集合：
+
+```
+P_visible = {存在至少一笔未删除流水的自然月}
+          ∪ {period_closings 中已结账的月份（含无流水的空月份）}
+          \ {晚于当前自然月的未来月份}
+```
+
+- 不列出「既无流水又未结账」的空月份（PRD AC-2）。
+- 不列出未来月份；未来日期流水不构成可结账期间。
+- 前端月份选择器范围由后端 `selectableRange` 给出：`fromPeriod = 最早可见期间`，
+  `toPeriod = 当前自然月`。用户可通过选择器对**范围内、当前无流水的空月份**发起预览与结账，
+  以满足「空月份封存」；该月份结账后才进入列表（PRD AC-8）。
+- 结账目标本身允许是 `selectableRange` 内的空月份：它不在 `P_visible`，但顺序判定仍以
+  `P_visible` 中的更早未结账 / 更晚已结账期间为准；空月份不得成为跳过顺序的例外。
+
+> **顺序规则里的「更早未结账月份」只指 `P_visible` 中的期间。** 一个既无流水又未结账的空月份
+> 不会把损益带到后面，也不在列表出现；若强行拿「全部自然月」阻塞，会让用户面对一个列表里
+> 不存在、也无从结账的月份而卡死。将来若产品要求逐自然月强制，只需替换
+> `domain/closing.py` 的同一纯函数，接口与数据不变；本期按 PRD AC-2 / AC-8 的口径实现。
+
+#### 13.5.2 结账判定（纯函数）
+
+`domain/closing.py::evaluate_close_order(period, closed_periods, visible_periods, today)`
+返回以下判定之一：
+
+| 判定 | 条件 | 结果 |
+| --- | --- | --- |
+| `allowed` | 未结账、非未来、无更早未结账可见期间、无更晚已结账可见期间 | 允许 |
+| `already_closed` | `period ∈ closed_periods` | 拒绝 `period_already_closed` |
+| `future_period` | 期间起点晚于 `today` 所在自然月 | 拒绝 `period_not_started` |
+| `earlier_period_open` | 存在 `p < period` 且 `p ∈ visible_periods` 且 `p ∉ closed_periods` | 拒绝，`periods` 给出全部更早未结账期间 |
+| `later_period_closed` | 存在 `p > period` 且 `p ∈ closed_periods` | 拒绝，要求先按逆序反结账 |
+
+**为什么既要看「更早未结账」又要看「更晚已结账」：** 只挡前者，用户仍可在 9 月已结账后回头
+补结 8 月，形成「8 月后结、9 月先结」的倒序；只挡后者，用户可跳过 8 月直接结 9 月。
+两个方向都挡，才等价于「严格按月份顺序结账」。
+
+#### 13.5.3 反结账判定（纯函数）
+
+`domain/closing.py::evaluate_reopen_order(period, closed_periods, visible_periods)`
+返回：
+
+| 判定 | 条件 | 结果 |
+| --- | --- | --- |
+| `allowed` | 目标已结账，且不存在更晚已结账可见期间 | 允许 |
+| `not_closed` | `period ∉ closed_periods` | 拒绝 `period_not_closed` |
+| `later_period_closed` | 存在 `p > period` 且 `p ∈ closed_periods` | 拒绝，要求先反结账更晚期间 |
+
+反结账只允许撤销**最后一个已结账期间**，从而保证「先撤后面的封存，再动前面的账」。
+
+#### 13.5.4 建议结账与下一步可结期间
+
+列表返回两个不同语义的字段，前端不得混用：
+
+- `suggestedPeriod`：PRD P1 的「最近一个已结束但尚未结账的月份」，用于提示；
+- `nextClosablePeriod`：按 §13.5.2 判定后**真正可执行的第一个期间**（`P_visible` 中最早未结账、
+  且不受顺序阻塞）；没有则为 `null`。
+
+前端主按钮必须指向 `nextClosablePeriod`；若 `suggestedPeriod` 被更早期间阻塞，显示
+「请先结清 2026-09」而不是把按钮做成可点击后报错。
+
+#### 13.5.5 账期状态读取（唯一口径）
+
+- **已结账集合**只有一个读出口：`PeriodClosingRepository.periods()` / `list()`；不得在 service、
+  router 或前端另查一份 `period_closings`。
+- **可见期间与发生额**只有一个读出口：`services/closing.py::_schedule`（内部复用
+  `domain.closing.schedule`）；列表、预览、结账后的实际值都必须来自它。
+- 状态只有 `closed` / `open` 两态：`closed` 由 `period_closings` 行存在与否决定；
+  `closedAt` / `note` 来自同一行；「建议」「可结」「阻塞」是派生展示字段，**不是新状态**。
+- **不缓存跨请求状态**：页面每次加载、每次预览、每次结账都在服务端重新读取；
+  前端内存里的上一次列表不能作为结账依据；并发 / 陈旧确认由账本锁与 `previewToken` 兜底。
+
+### 13.6 预览与结账的一致性保证
+
+#### 13.6.1 一条代码路径
+
+- 预览：`preview(repos, period)` 临时把目标期间并入已结账集合，再走 `_schedule` + `_snapshot`；
+- 结账：`close(repos, period, note)` 校验通过后落一行 `period_closings`，**再调用同一段
+  `preview` 逻辑**生成实际结账单，并附上 `recompute` 信封；
+- 两者共用 `_schedule` / `_snapshot` / `domain/closing.py`，**不允许**在 `close` 里另写一份
+  「结账时金额」计算。
+- 落行后的重算会由 `domain/closing.py::closing_entries` 生成 `source_type="closing"` 的
+  「结转损益」凭证；它与普通凭证一样进入 `journal_*`，可在凭证明细中看到（PRD AC-3）。
+
+#### 13.6.2 服务端权威与客户端零金额
+
+- `PeriodClosingIn` 只有 `period`、`note`、可选 `previewToken`；
+  **不接受任何金额字段**。客户端提交的金额即使被伪造也不参与运算。
+- 内部金额全程最小单位整数 + `Decimal`；出参沿用现有「元」展示字段（float），
+  前端只格式化、不换算、不聚合。
+
+#### 13.6.3 预览令牌（阻止「确认了旧数据」）
+
+预览响应新增 `previewToken`：由**同一份预览快照**的 canonical JSON 计算 SHA-256，包含
+`period`、`periodStart`、`periodEnd`、`transactionCount`、`income`、`expense`、`net`、
+`fxGain`、`fxLoss`、`fxNet`、`carryIncome`、`carryExpense`、`carryNet`、
+`openingNetWorth`、`closingNetWorth`、`sweptPeriods`、`closedPeriods`。
+
+结账时：
+
+1. 前端把预览拿到的 `previewToken` 原样回传；
+2. 服务端在账本锁内**重新计算预览**并比较令牌；
+3. 不一致 ⇒ `409 preview_stale`，提示「账务数据已变化，请重新预览」，**不落库**；
+4. 未传 `previewToken` 的旧客户端允许继续（兼容），但新前端必须传。
+
+> 令牌只用于拒绝陈旧确认，不参与金额计算。它是「同一份数据」的护栏，不是第二个结账算法。
+
+### 13.7 封存保护覆盖矩阵（PRD AC-4）
+
+`assert_period_open(repos, *dates)` 仍是**唯一守卫**。新增写路径不得自己查
+`period_closings` 再写一份 `if`；必须调用它，并在 service 层、任何落库之前调用。
+
+| # | 写入口 | 现有落点 | 本轮要求 |
+| --- | --- | --- | --- |
+| 1 | 新增 / 修改 / 删除单笔流水 | `services/transactions.py` | 已调用；修改时同时传原日期与新日期 |
+| 2 | 批量删除 / 批量恢复 | `services/transactions.py` | 已调用；批量必须先整体预检，命中即整批拒绝 |
+| 3 | 借贷凭证新增 / 修改 / 删除 | `modules/enterprise/services/vouchers.py` | 已调用；修改时同时传原日期与新日期 |
+| 4 | 分期 / 折旧 / 定期 / 收入分摊的生成与撤销 | `modules/*/services/plans.py`、`shared.py` | 保持守卫；新增计划写操作不得绕过 |
+| 5 | 对账调整生成的流水 | 生成流水路径 | 必须走 `services/transactions.create_transaction`（或同一守卫），不得直接 `repos.transactions.create` |
+| 6 | 流水批量导入 `/api/transactions/import` | 当前在 router 内逐行调用 `create_transaction` 并吞单行异常 | **下沉到 service**；先解析整批日期 → `assert_period_open` 预检 → 全通过才写；任一行命中已结账即整批拒绝，不返回「部分成功」 |
+| 7 | 整本账导入 / 重置 / 清空 `/api/state/{import,import_json,reset-demo,clear}` | `services/ledger_maintenance.py` / `services/backup.py` | 存在任何已结账期间时拒绝 `409 ledger_has_closed_periods`，提示先按逆序反结账；不得用「整体覆盖」绕过封存 |
+| 8 | 回收站彻底删除 | `services/transactions.py::purge_transactions` | 软删除行不参与余额，无需封存守卫；但**恢复**仍必须守卫 |
+| 9 | 结账 / 反结账 | `services/closing.py` | 这是封存状态本身的写操作，受 §13.5 顺序与角色约束，不调用 `assert_period_open` |
+| 10 | MCP / AI 工具调用 | `backend/app/mcp.py` 等 | 只允许调用上述 service 端口，禁止直接 `repos.transactions.create/update`；调用方自动继承守卫 |
+| 11 | 账户期初 / 科目结构 / 基准币种 / 成本方法 / 历史汇率 | 账户与设置写入口 | **不属于 PRD AC-4 的流水入口**，本期不改变行为；见 §13.14 遗留风险 |
+
+**拒绝文案硬要求：**
+
+- 必须同时包含「该期间已结账」与「请先反结账」；
+- 必须指向新入口「月末结账」（`#/closings`），不得再写「设置 · 月末结账」；
+- 批量操作必须列出命中的期间，不得只说「操作失败」。
+
+---
+
+### 13.8 API 契约（技术防腐）
+
+#### 13.8.1 通用约定
+
+- 全部端点使用既有 `get_repos` 作用域：当前账本由 `X-Ledger-Id` 或用户默认账本决定；
+- 当前账本 `kind=personal` ⇒ `404 closing_not_supported`；
+- 业务错误统一走 `RepositoryError(message, status_code, extra={"code": …})`，由
+  `main.py::repository_error_handler` 输出 `{detail, kind, code, …}`；不得返回 `ok:false`；
+- 所有成功响应只增字段、不改既有字段名与语义；
+- 金额展示沿用现有结账单字段（元，float）；内部计算仍是最小单位整数。
+
+#### 13.8.2 端点
+
+| 方法 | 路径 | 用途 | 成功 | PRD |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/closings` | 结账列表 + 汇总 + 权限 + 下一步可结期间 | 200 | AC-1 / AC-2 / AC-6 / AC-8 |
+| `GET` | `/api/closings/preview?period=YYYY-MM` | 结账预览（不落库） | 200 | AC-3 |
+| `POST` | `/api/closings` | 执行结账 | 201 | AC-3 / AC-6 / AC-7 |
+| `DELETE` | `/api/closings/{period}` | 反结账 | 200 | AC-5 / AC-6 / AC-7 |
+
+> `/preview` 必须继续声明在 `/{period}` 之前；否则 `"preview"` 会被当成期间解析。
+
+#### 13.8.3 `GET /api/closings` 响应
+
+保留现有 `items[] / closedPeriods[] / suggestedPeriod / today / summary` 字段，新增
+`nextClosablePeriod / selectableRange / permissions`，以及每个 item 的
+`closeBlock / reopenBlock / canClose / canReopen`：
+
+```json
+{
+  "items": [
+    {
+      "period": "2026-11",
+      "transactionCount": 42,
+      "income": 1200.0,
+      "expense": 800.0,
+      "net": 400.0,
+      "fxGain": 0.0,
+      "fxLoss": 0.0,
+      "fxNet": 0.0,
+      "carryIncome": 1200.0,
+      "carryExpense": 800.0,
+      "carryNet": 400.0,
+      "openingNetWorth": 10000.0,
+      "closingNetWorth": 10400.0,
+      "closed": false,
+      "closedAt": null,
+      "note": "",
+      "closeBlock": {
+        "code": "earlier_period_open",
+        "message": "请先结账 2026-09",
+        "periods": ["2026-09"]
+      },
+      "reopenBlock": null,
+      "canClose": false,
+      "canReopen": false
+    }
+  ],
+  "closedPeriods": ["2026-08"],
+  "suggestedPeriod": "2026-10",
+  "nextClosablePeriod": "2026-09",
+  "selectableRange": {"fromPeriod": "2026-01", "toPeriod": "2026-11"},
+  "today": "2026-11-07",
+  "summary": {
+    "closedCount": 1,
+    "openCount": 2,
+    "lastClosedPeriod": "2026-08",
+    "carriedNet": 0.0,
+    "firstPeriod": "2026-01",
+    "lastPeriod": "2026-11"
+  },
+  "permissions": {"role": "admin", "canClose": true, "canReopen": true}
+}
+```
+
+字段语义：
+
+- `closeBlock` / `reopenBlock`：`null` 表示顺序 / 状态层面无阻塞；非空时 `code` 为
+  §13.8.5 的稳定错误码，`periods` 为阻塞期间。
+- `canClose` = `permissions.canClose && !closed && closeBlock === null`；
+  `canReopen` = `permissions.canReopen && closed && reopenBlock === null`。
+- `permissions` 是**权限真相**；`items[].canClose` 是**可执行性**，两者都要满足。
+- `suggestedPeriod` 与 `nextClosablePeriod` 按 §13.5.4 分开。
+- 未来月份不进入 `items`；`selectableRange.toPeriod` 不超过当前自然月。
+
+#### 13.8.4 `GET /api/closings/preview` 响应
+
+保留现有快照字段，新增：
+
+```json
+{
+  "period": "2026-11",
+  "alreadyClosed": false,
+  "closable": false,
+  "closeBlock": {"code": "earlier_period_open", "message": "请先结账 2026-09", "periods": ["2026-09"]},
+  "earlierOpenPeriods": ["2026-09"],
+  "permissions": {"role": "owner", "canClose": true, "canReopen": true},
+  "previewToken": "sha256:…"
+}
+```
+
+- `alreadyClosed=true` 时 `closable=false`、`closeBlock.code=period_already_closed`；
+- 未来期间 `closeBlock.code=period_not_started`；
+- `previewToken` 只对**当前可结期间**有意义；不可结时仍返回，但结账请求不得使用。
+
+#### 13.8.5 结账 / 反结账响应与错误码
+
+`POST /api/closings` 入参：
+
+```json
+{"period": "2026-11", "note": "11 月关账，凭证已复核", "previewToken": "sha256:…"}
+```
+
+- `note` 去首尾空白后最长 200 字；超长由 DTO 返回 422，service 再兜底一次；
+- `previewToken` 可选（兼容旧客户端），新前端必须传；
+- 成功响应 = 结账单快照 + `recompute` 信封（结构见 §9.1）+ `alreadyClosed:false`；
+- 必须返回**实际**结转额，客户端展示的这个值就是落库后的值。
+
+`DELETE /api/closings/{period}` 成功响应：
+
+```json
+{"period": "2026-11", "closed": false, "closedPeriods": ["2026-08"], "recompute": {"…": "…"}}
+```
+
+**稳定错误码闭集：**
+
+| HTTP | `code` | 触发 | 必含文案 |
+| --- | --- | --- | --- |
+| 400 | `invalid_period` | 期间格式不合法 | 期间格式 YYYY-MM |
+| 404 | `closing_not_supported` | 个人账本 | 仅企业账本可用 |
+| 403 | `closing_role_required` | 角色低于 `admin` | 仅账本 owner / admin 可结账 / 反结账 |
+| 404 | `period_not_closed` | 反结账目标未结账 | 该期间尚未结账 |
+| 409 | `period_already_closed` | 重复结账 | 已结账 |
+| 409 | `period_not_started` | 未来期间 | 尚未开始 |
+| 409 | `earlier_period_open` | 存在更早未结账可见期间 | 请先结账 + 期间列表 |
+| 409 | `later_period_closed` | 存在更晚已结账期间（结账补结 / 反结账越序） | 请先反结账 + 期间列表 |
+| 409 | `preview_stale` | 预览令牌与当前数据不一致 | 账务数据已变化，请重新预览 |
+| 409 | `ledger_has_closed_periods` | 整本账导入 / 重置 / 清空时存在已结账期间 | 请先按逆序反结账 |
+
+> 上述错误码是**闭集**：新增错误码必须同时改本文、`schemas/contracts.py` 的枚举（或集中常量）
+> 与前端文案映射，三处缺一即拒绝合并。前端不得靠匹配中文 `detail` 判断错误类型。
+
+### 13.9 数据库 Schema 契约
+
+**本轮不新增表、不新增列、不改既有列语义、不新增迁移。**
+
+`period_closings` 继续使用现有定义：
+
+| 列 | 类型 | 约束 | 语义 |
+| --- | --- | --- | --- |
+| `period` | `String(7)` | **复合主键之一** | 自然月 `YYYY-MM`，天然去重 |
+| `user_id` | `String(32)` | FK users，复合主键之一 | 行级隔离 |
+| `ledger_id` | `String(32)` | FK ledgers `ON DELETE CASCADE`，复合主键之一 | 账本隔离 |
+| `note` | `Text` | NOT NULL，默认空串 | 结账备注；长度 200 由 DTO / service 约束 |
+| `created_at` / `updated_at` | `DateTime` | 既有 mixin | `created_at` 即结账时间 |
+
+硬规则：
+
+- **禁止**在 `period_closings` 增加结转金额、收入、费用、净资产等可推导列 —— 那是第二个
+  真相源，反结账 / 改账后必然分叉（与现有表 docstring 同一哲学）。
+- **禁止**用新增 `closed_by` 列存操作人；谁、何时、备注由 `operation_logs` 留痕，避免两份真相。
+- `period` 的校验唯一出口：`PeriodCode`（`^\d{4}-(0[1-9]|1[0-2])$`）+ `domain.closing.parse_period`；
+  业务代码不得自己 `split("-")`。
+- 读路径唯一出口：`PeriodClosingRepository.periods / is_closed / by_period`；业务代码不得直接
+  `select(PeriodClosing)`。
+- 结账 / 反结账的并发串行化：在 `LedgerRepository.lock_for_closing(ledger_id)` 内实现
+  PostgreSQL `SELECT ... FOR UPDATE`、SQLite 数据库写锁；顺序判定必须在锁内读取已结账集合。
+  复合主键是最后一道唯一性防线；捕获 `IntegrityError` 归一为 `period_already_closed`，不得 500。
+
+### 13.10 反结账与后续期间重算
+
+1. **只删目标行**：`reopen` 删除目标期间的 `period_closings` 行，**不触碰其他期间**；
+   其他月份的结账状态保持不变（PRD AC-5）。
+2. **重算范围**：沿用 `scope_from_periods(repos, (period,), trigger="closing.reopen",
+   reason=CLOSING_CHANGED, kind=REOPEN)`；`recompute` 的 `fromPeriod = 目标期间`，
+   `toPeriod = 最新期间`。该期间结转凭证被撤销、损益余额恢复、后续各月余额承接更新。
+3. **唯一重算入口**：必须调用 `journaling.rebuild_journal(repos, scope)`（内部收口到
+   `services.recompute.recompute`）；**不得**只删除结转凭证或只改局部余额。
+4. **响应范围**：反结账响应必须带 `recompute` 信封；前端提示「本次重算范围：YYYY-MM 至
+   YYYY-MM」，文案来自后端，前端不得自行推算。
+5. **重新结账**：反结账 → 修改流水 → 重新结账后，结转额必须由同一 `_schedule` 重新计算；
+   不允许复用反结账前的金额。
+
+### 13.11 失败回退、幂等与并发
+
+| 风险 | 设计对策 | 验收证据 |
+| --- | --- | --- |
+| 结账落库后重算失败，出现「半结账」 | 结账行 + 重算在同一请求事务内；任一步异常整体回滚 | 注入重算异常，`period_closings` 与 `journal_*` 均回到操作前 |
+| 反结账删行后重算失败，出现「已解除封存但结转还在」 | 删除 + 重算同事务；异常整体回滚 | 注入异常后目标期间仍为已结账、结转凭证仍在 |
+| 两个请求同时结账同一期间 | 账本锁串行化 + 复合主键唯一约束；后到者归一为 `409 period_already_closed` | 并发用例只成功一次，另一次 409，无 500 |
+| 8 月与 9 月同时结账 | 锁内重新读取 `closed_periods` 后判定顺序；后到者 `409 earlier_period_open` | 并发用例不会出现「9 月先结」 |
+| 预览后数据被改，用户仍点确认 | `previewToken` 在锁内重算比对，不一致拒绝且不落库 | 改一笔预览期间流水后提交旧令牌 ⇒ 409，无状态变化 |
+| 客户端重复提交 | 已结账判定 + 唯一约束；重复请求不产生第二张凭证 | 同一请求重放两次，第二次 409，凭证数不变 |
+
+**绝对禁止：** 先返回成功、再异步重算；吞掉重算异常；在 service 里 `try/except` 后继续提交。
+
+### 13.12 操作日志留痕（PRD AC-7）
+
+沿用 `services/audit.py::AuditMiddleware` 作为**唯一**日志写入路径（不在 service 里再写一份）。
+为结账补结构化提取：
+
+| 字段 | 结账 / 反结账取值 |
+| --- | --- |
+| `action` | `create`（结账）/ `delete`（反结账） |
+| `target_type` | `closing`（沿用现有资源表） |
+| `target_id` | `YYYY-MM`（期间；从请求体或路径提取） |
+| `summary` / `detail` | `结账 · 2026-11 · 备注：11 月关账…` / 反结账同理，备注可空 |
+| `user_id` | 请求者（JWT / API Token 解析） |
+| `created_at` | 服务端时间；即「何时」 |
+| `status` | 成功响应码（现有中间件只记成功写请求） |
+
+规则：
+
+- 结账 POST 的路径没有期间段，必须从**请求体**提取 `period` 与 `note`；
+  反结账 DELETE 从路径提取期间；
+- `note` 即使为空也要在 detail 中明确「备注：（空）」，避免与「没提取到」混淆；
+- **不得**为审计另建业务表或第二套写入口；日志表已有的 `user_id` / `ledger_id` 快照语义不变；
+- 审计写入失败按既有中间件策略记应用日志、不阻断业务；这是全仓既有取舍，本期不改。
+
+---
+
+### 13.13 前端架构与交互闭环
+
+#### 13.13.1 文件与职责
+
+| 文件 | 改动 |
+| --- | --- |
+| `frontend/js/core/catalog.js` | `VIEWS` 增加 `closings`；加入 `ENTERPRISE_ONLY_VIEWS` 与 `ENTERPRISE_ALLOWED_VIEWS`；**不加 `module`** |
+| `frontend/js/core/router.js` | 无需新增带参路由（结账页筛选状态不进 URL；如后续要记选中月份，走查询参数并同步 encode/decode 同一对象） |
+| `frontend/js/core/api.js` | 新增 `closings()` / `closingPreview(period)` / `closePeriod(payload)` / `reopenPeriod(period)`，仅转发，不算金额 |
+| `frontend/js/registry.js` | 懒加载 `views/closings.js`；`VIEW_RENDERERS.closings.guard` 判 `enterprise|team`，`fallback:'dashboard'` |
+| `frontend/js/views/closings.js` | 列表、汇总、月份选择器、预览弹层、二次确认、结账 / 反结账、错误码映射、刷新 |
+| `frontend/js/core/recompute.js` | 复用现有范围提示；结账 / 反结账响应带 `recompute` 时按既有口径提示 |
+
+#### 13.13.2 页面行为（三次点击闭环）
+
+1. 侧栏「月末结账」→ 页面加载 `GET /api/closings`；
+2. 点「结账」→ 预览 `GET /api/closings/preview?period=…` → 弹出确认（金额、备注、影响期间）；
+3. 确认 → `POST /api/closings`（带 `previewToken`）→ 成功刷新列表并提示范围。
+
+反结账：列表行「反结账」→ 二次确认弹层（固定说明：撤销该月结转凭证 + 重算该月及以后）→
+`DELETE /api/closings/{period}` → 刷新并展示 `recompute` 范围。
+
+#### 13.13.3 硬规则
+
+- 金额、净利润、结转额、净资产一律**直接渲染后端字段**；前端不得相加、相减或自行判断盈亏。
+- 顺序建议、`nextClosablePeriod`、阻塞期间、权限全部消费后端字段；前端不得自己按日期算。
+- 无 `permissions.canClose` 时**不显示**结账按钮；无 `permissions.canReopen` 时不显示反结账按钮。
+- 错误按 `code` 映射文案：`preview_stale` 后自动重新拉预览；`earlier_period_open` /
+  `later_period_closed` 展示后端给出的期间列表；`closing_role_required` 提示联系 owner / admin。
+- 空月份：月份选择器允许选范围内空月份，预览显示 0，确认后可封存；成功后才出现在列表。
+- 个人账本：菜单不出现；`#/closings` guard 退回总览，且不得发出 closings 请求。
+- 移动端不提供入口（PRD 范围外）；不得在 `frontend-mobile/` 添加该视图。
+
+### 13.14 架构风险自评与 CTO 否决记录
+
+#### 13.14.1 被否决的实现路线
+
+| 路线 | 否决理由 |
+| --- | --- |
+| A. 前端计算顺序 / 预览金额 | 双口径必然漂移；违反「前端不做业务计算」与 AC-3 / AC-6。**否决。** |
+| B. 新增 `closing_snapshots` 或在 `period_closings` 存结转金额 | 第二个真相源；反结账 / 改账后静默分叉。**否决。** |
+| C. 允许任意月份结账并自动把更早月份标记为已结账 | PRD §3 / §6 明令禁止，会造成「显示未结账但损益已被结走」。**否决。** |
+| D. 只在 router 或只在前端做权限判断 | MCP / 调度器 / 直接 API 可绕过。**否决**（权限必须在 service 层）。 |
+| E. 反结账只删结转凭证、不重算后续期间 | 后续余额 / 报表残留旧值，违反 AC-5 / AC-6。**否决。** |
+| F. 批量导入「逐行成功多少算多少」 | 命中封存月份时出现「导入一半」，违反 AC-4 的不可绕过与失败安全。**否决。** |
+| G. 用系统管理员 `is_admin` 代替账本 owner / admin | 越权；`is_admin` 与账本角色正交。**否决。** |
+
+#### 13.14.2 遗留风险与边界（需单独决策，不得由 SDE 自行实现）
+
+| 风险 | 影响 | 本期处理 | 建议 |
+| --- | --- | --- | --- |
+| 全局口径变更（基准币种 / 成本方法 / 期初余额 / 科目结构 / 历史汇率）会改变已结账期间结果 | 已结账报表可能变化，但流水未动 | 不在 AC-4 的「记账入口」范围；保持现有 `GLOBAL` 重算行为 | 另开需求：存在已结账期间时，这类变更是否要求先全部反结账；由 CEO / 老板拍板后再加门槛 |
+| 账本级导入 / 重置 / 清空 | 会整体替换流水与结账记录 | 本期**直接拦截**（§13.7-7） | 若未来要允许「保留结账状态的导入」，必须先设计导入合并规则与冲突策略，不得直接解禁 |
+| 未来日期流水 | 可能出现在普通流水页，但不进入结账列表 | 本期按 AC-2 不列出、不可结账 | 后续如需「未来流水提醒」另开需求 |
+| 空月份顺序语义 | 空月份不在列表，顺序判定只针对 `P_visible` | 本期按 §13.5.1 明确 | 若产品要求逐自然月强制，替换纯函数即可，需 PM 确认 |
+
+### 13.15 PRD 验收标准 → 设计与机器验证映射
+
+| PRD | 设计落点 | 机器验证（最低要求） |
+| --- | --- | --- |
+| AC-1 入口只对企业账本可见 | `catalog.js` 白名单 / `registry.js` guard / 后端 `closing_not_supported` | 个人账本：菜单不渲染、`#/closings` 退总览、API 404；企业 / 团队：菜单可见、可进入 |
+| AC-2 结账列表准确 | `_schedule` + `P_visible` + 汇总 / 建议 | 列表只含有流水月份 + 已结账空月份；未来月份不出现；状态与 `period_closings` 一致 |
+| AC-3 结账操作正确 | 单一 `_schedule` / `_snapshot` + `previewToken` | 同数据下 preview 与 close 金额逐项相等；重复结账 409；未来期间 409；结转凭证生成、损益科目归零 |
+| AC-4 封存保护不可绕过 | `assert_period_open` + 覆盖矩阵 + 整批预检 + 整本账拦截 | 逐入口用例：单笔 / 批量 / 恢复 / 凭证 / 分期 / 折旧 / 定期 / 收入分摊 / 导入全部被拒；整本账导入 / 重置 / 清空 409；文案含两句关键词 |
+| AC-5 反结账正确 | `reopen` + `scope_from_periods` + 单事务 | 二次确认在前端；反结账后状态未结账、结转凭证消失、损益余额恢复、该月可记账、其他月状态不变 |
+| AC-6 顺序与一致性 | `evaluate_close_order` / `evaluate_reopen_order` + recompute | 乱序两种方向均 409；反结账 → 改流水 → 重新结账后金额一致、后续月份余额同步；结账页与试算平衡 / 报表一致 |
+| AC-7 留痕与失败安全 | `AuditMiddleware` 结构化 + 单事务回滚 | 日志含 user / time / period / note；注入重算异常后无「半结账」；并发只成功一次 |
+| AC-8 空月份与未来月份 | 月份选择器 + `P_visible` + `period_not_started` | 空月份可结账且金额为 0；结账后出现在列表；未来月份不可结账且提示明确 |
+
+---
+
+## 十四、变更记录
 
 | 日期 | 版本 | 变更 | 依据 |
 | --- | --- | --- | --- |
 | 2026-11-06 | v1.0 | 首版：增量重算的触发、影响范围判定、执行与一致性校验、失败回退、已结账保护、范围提示、API / Schema 契约与风险自评 | PRD v1.0（NIH-109 / NIH-110） |
+| 2026-11-07 | v1.1 | 新增 §13：企业账本月末结账 / 反结账 —— 可见性与权限、账期顺序、预览 / 结账一致性、封存覆盖矩阵、反结账重算、失败回退、审计留痕、API / Schema 契约与前端闭环 | PRD v1.0（NIH-113 / NIH-114 / NIH-115） |
 
 > 维护纪律：PM 每新增一条需求，**先改本文**再进入开发；改完必须回读 `prd.md` 确认业务规则
 > 未被改写。本文的数字类断言（函数行号、调用点数）以 `check_doc_counts.py` 与实测为准，

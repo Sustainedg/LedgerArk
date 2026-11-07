@@ -36,7 +36,8 @@
 | **`tx_types.py`** | **`TX_TYPES`**（全部已知类型，= 用户可建 + 引擎生成 + 企业专属）、**`USER_TX_TYPES`**（用户可建六型，与 `schemas.TxType` 契约**逐字互校**）、`ENGINE_TX_TYPES`、`ENTERPRISE_TX_TYPES`、逐型常量 `EXPENSE` / `INCOME` / `TRANSFER` / `EXCHANGE` / `BUY` / `SELL` / `SHARE_RECEIPT` / `SHARE_RELEASE` / `SHARE_REFUND` / `VOUCHER`、**`TX_SEMANTICS`**（逐型事实表，`TxSemantics`：`pnl` / `cash` / `security` / `engine_only` / `user_facing`）、语义集合 `SHARE_TYPES` / `ENGINE_ONLY_TYPES` / `SECURITY_TYPES` / `PNL_INCOME_TYPES` / `PNL_EXPENSE_TYPES` / `PNL_TYPES` / `CASH_INCOME_TYPES` / `CASH_EXPENSE_TYPES` / `FUND_MOVING_TYPES`、谓词 **`is_known`** / **`is_user_facing`** / **`is_engine_only`** / **`is_share`** / **`is_security_trade`** / **`is_income_pnl`** / **`is_expense_pnl`** / **`is_cash_income`** / **`is_fund_moving`** | **交易类型名与语义的唯一真相源**（见下文「交易类型（`tx_types.py`）」）。任何地方都不得再写 `tx.type == "expense"` 这类字面量比较 —— `backend/tests/tx_types_test.py` 用 AST 扫描冻结这一点 |
 | `hierarchy.py` | `index_by_id`、`children_map`、`parent_map`、`leaf_ids`、**`is_leaf`**、`rollup_balances`、`depth_map`、`descendants_of`、`cycle_error`、`same_class_error`、`can_delete`、`category_presets` | 科目树（邻接表）纯函数工具：索引、结构查询、余额上卷、合法性校验 |
 | `double_entry.py` | `DEBIT`、`CREDIT`、`GL_FX`、`GL_EQUITY`、`GL_CLOSING`、`FALLBACK_INCOME`、`FALLBACK_EXPENSE`、`INITIAL`、`CLOSING`、`CLOSING_PREFIX`、`OPENING_DATE`、`OPENING_PREFIX`、`DEBIT_BALANCE_NATURES`、`SUMMARY_VERBS`、`base_minor`、`balance_direction`、`quantity_text`、`entry_summary`、`line`、`exchange_gain_minor`、`pnl_account_id`、`build_journal`（收 `sell_costs` 与 `kind_units` 映射） | 复式记账分录生成（含**期初建账**）与汇兑损益演算；结转凭证由 `closing.py` 生成后并入。**凭证摘要的唯一出口** `entry_summary`：备注优先，没填就按业务形态生成（`买入 1000 股 贵州茅台` / `转账 A → B` / 收支退回分类名）—— 摘要为空在会计上不合格，而买卖自带全部信息 |
-| `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 、**`empty_pending` / `apply_flows` / `pending_from`**（结转累计额跨期状态机：空态 → 累加一期发生额 → 从封面额恢复，供 `schedule` 逐期结转复用）|
+| `closing.py` | `PERIOD_RE`、`parse_period`、`period_of`、`period_label`、`period_bounds`、**`CLOSING_ERROR_CODES`**、**`evaluate_close_order`**、**`evaluate_reopen_order`**、**`preview_token`**、`net_minor`、`schedule`（收 `sell_costs`）、`find`、`entries_from_schedule`、`closing_entries` | 会计期间工具 + **结账 / 反结账顺序判定** + **预览令牌**（canonical SHA-256）+ **结转计划**（逐期损益 / 结转额）+ **结转凭证**生成 、**`empty_pending` / `apply_flows` / `pending_from`**（结转累计额跨期状态机：空态 → 累加一期发生额 → 从封面额恢复，供 `schedule` 逐期结转复用）|
+| **`ledger_roles.py`** | **`ROLE_RANK`**、**`role_at_least(role, minimum)`**、**`can_manage_closing(role)`** | **账本角色判据的唯一出口**：`owner` / `admin` / `write` / `read` 的等级比较只在这里定义；月末结账只允许 owner / admin。系统管理员 `users.is_admin` 与账本角色正交，不参与本层判据 |
 | **`plans.py`** | **`schedule`**（各期之和**严格等于**总额：尾期用「总额 − 已分摊」兜底）、`_add_periods`、`MONTHLY` / `BIWEEKLY` / `QUARTERLY` / `WEEKLY` / `YEARLY`、`INTERVAL_LABELS` | **按期间循环记账的纯算法内核**：分期付款与折旧摊销共用「按期间排期 + 均摊推算」，算法与业务类型无关 —— 原 `modules/personal/domain/installments.py` 的 `schedule` 下沉到这里 |
 | **`audit.py`** | **`ACTIONS`**（12 种动作：create / update / delete / restore / purge / clear / import / export / execute / skip / archive / other）、**`ACTION_LABELS`**、**`TARGET_TYPES`**（35 种资源）、**`TARGET_LABELS`**、`_RESOURCE_PREFIXES`（路径前缀 → 资源，**长的排前面**）、`_PATH_ACTIONS`（路径尾段 → 动作的覆盖表）、`MUTATING_METHODS`、**`resource_of(path)`**、**`action_of(method, path)`**、**`target_id_of(path)`**、**`summarize(action, target_type, target_id)`**、**`is_recordable(method, path)`** | **操作日志的词汇表与判据**（纯函数、零 IO）：把一次 HTTP 请求压成 `(动作, 资源, 目标 id, 中文摘要)` 四元组，并判定「这次要不要记」。🚨 它是**中间件的唯一判据来源** —— `services/audit.py::AuditMiddleware` 只做「何时调用」，**不做任何字符串判断**；把这套 `if path.startswith(...)` 抄进服务层，两处就会各有一套口径，症状是「日志页里某些操作悄悄归到了 other」。⚠️ `MUTATING_METHODS` 只含 `POST/PUT/PATCH/DELETE`（读请求不记），`/api/auth/login` 在 `_SKIP_PATHS` 里被显式排除（**它不是「写数据」而是「发令牌」**，记下来只会在日志里堆一排登录记录；同一条理由下还排除了 `POST /api/attachments/storage-test` 与 `POST /api/attachments/drive/download-url` —— 两个「用 POST 表达的只读操作」，不排除就会在日志里长出「新增附件」而其实一个都没新增），`/api/audit` 整个前缀在 `_SKIP_PREFIXES` 里（**否则翻一页日志就多一条日志**）。设计与取舍见 [操作日志.md](../../../docs/核心/操作日志.md) |
 | `checkpoint.py` | `accounts_digest`、`rates_digest`、**`fingerprint`**、`empty_state`、`normalize_state`、`state_payload`、`lots_for_replay`、**`advance`**、`watermark_matches` | **边界快照**（纯函数）：口径指纹（科目集合 / 汇率数据摘要）、累计状态 JSON 的归一与序列化、`advance()` 把一期（转账 / 买卖 / 结转）推进一步、`watermark_matches()` 校验快照水位与当前结账状态一致 |
@@ -387,8 +388,16 @@
    全 0 的空期间只占用「已结账」状态、**不产生空凭证**（空凭证只会污染凭证明细页）。
    `closing_entries(...)` 是 `schedule + entries_from_schedule` 的便捷组合。
 
+**结账顺序与预览令牌也在这层。** `evaluate_close_order` 必须同时挡住「更早可见期间未结账」
+和「更晚期间已结账」，`evaluate_reopen_order` 只允许撤销最后一个已结账的可见期间；
+稳定错误码闭集是 `CLOSING_ERROR_CODES`。`preview_token` 把结账单的金额、期间与已结账集合
+做 canonical JSON 后取 SHA-256，供「预览后数据变了就不许确认」这一条使用。
+
 > 这一层**只算不落库**：`closed_periods` 由 `services/closing.py` 从库里读出来喂进来，
 > 生成的凭证再由 `services/journaling.py` 写进 `journal_lines`。
+> `schedule` 内部仍按「累计未结转额」推进，是为了让增量重算与空月份共用同一段算法；
+> **对外 API 已强制按月顺序**，正常路径不会跳结更早的可见期间，`sweepsEarlier` 不应被当成
+> 「允许跳月」的依据。
 
 ---
 

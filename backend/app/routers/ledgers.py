@@ -14,15 +14,13 @@ from sqlalchemy.orm import Session
 from ..core.deps import get_current_user, get_session
 from ..db.base import Base
 from ..db.models import Ledger, LedgerMember, User
+from ..domain.ledger_roles import role_at_least
+from ..repositories.repos import LedgerMemberRepository
 from ..schemas import LedgerCreateIn, LedgerPatch, LedgerMemberAdd, LedgerMemberPatch
 
 log = logging.getLogger("ledger.ledgers")
 
 router = APIRouter(prefix="/api/ledgers", tags=["ledgers"])
-
-#: 权限等级
-_ROLE_RANK = {"read": 0, "write": 1, "admin": 2, "owner": 3}
-
 
 # ------------------------------------------------------------------
 # 辅助
@@ -59,16 +57,8 @@ def _member_dict(member: LedgerMember, username: str | None = None) -> dict:
 
 
 def _resolve_role(session: Session, ledger: Ledger, user_id: str) -> str | None:
-    """解析用户在某账本中的角色（owner 短路）。"""
-    if ledger.owner_user_id == user_id:
-        return "owner"
-    member = session.execute(
-        select(LedgerMember).where(
-            LedgerMember.ledger_id == ledger.id,
-            LedgerMember.user_id == user_id,
-        )
-    ).scalar_one_or_none()
-    return member.role if member else None
+    """解析用户在某账本中的角色（薄适配，唯一判据在仓储层）。"""
+    return LedgerMemberRepository(session).role_of(ledger.id, user_id)
 
 
 def _require_role(session: Session, ledger_id: str, user_id: str, min_role: str) -> str:
@@ -77,7 +67,7 @@ def _require_role(session: Session, ledger_id: str, user_id: str, min_role: str)
     if ledger is None:
         raise HTTPException(status_code=404, detail="账本不存在")
     role = _resolve_role(session, ledger, user_id)
-    if role is None or _ROLE_RANK.get(role, -1) < _ROLE_RANK[min_role]:
+    if not role_at_least(role, min_role):
         raise HTTPException(status_code=403, detail=f"需要 {min_role} 权限")
     return role
 

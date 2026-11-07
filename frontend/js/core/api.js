@@ -58,6 +58,8 @@ export const API = (() => {
         ? detail
         : (Array.isArray(detail) ? detail.map(d => d.msg || JSON.stringify(d)).join('；') : JSON.stringify(detail));
       const err = new ApiError(message, resp.status, path);
+      /* 稳定业务错误码：前端按 code 映射文案，绝不匹配中文 detail。 */
+      if (data && data.code) err.code = data.code;
       /* 重算校验失败的结构化原因（`recompute.failedAt` + 起止月份）挂在错误对象上，
        * 交给 `notify.js::handleError` 渲染 —— 比只吐一句 detail 更可读（AC-8）。 */
       if (data && data.recompute) err.recompute = data.recompute;
@@ -403,6 +405,12 @@ export const API = (() => {
     deleteVoucher: (id) => del(`/api/vouchers/${id}`),
     /* 发票管理（企业账本专属）：销项 / 进项 / 费用小票 */
     invoices: (params) => get('/api/invoices', params),
+    /* 月末结账：列表 / 预览 / 结账 / 反结账。金额、顺序和权限全部由后端给出，
+       前端只转发与渲染。 */
+    closings: () => get('/api/closings'),
+    closingPreview: (period) => get('/api/closings/preview', { period }),
+    closePeriod: (body) => post('/api/closings', body),
+    reopenPeriod: (period) => del(`/api/closings/${encodeURIComponent(period)}`),
     createInvoice: (body) => post('/api/invoices', body),
     getInvoice: (id) => get(`/api/invoices/${id}`),
     updateInvoice: (id, body) => patch(`/api/invoices/${id}`, body),

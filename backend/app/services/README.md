@@ -55,7 +55,7 @@
 | `balances.py` | **算余额与估值的唯一出口**（收口了曾散在 4 个模块 8 处的重复实现） | `account_balances`（真实账户交易法 + 系统科目分录法，支持 `up_to`）、`balance_of`（单账户）、**`net_worth_series(repos, *, months=6, ref_date=None)`**（**逐月净资产时序**（存量，本位币），`net_worth` 的时间序列版本；每个月按 `up_to=月末` 重算一次，账户/流水/取价只读一次 —— 供报表中心的 `net_worth_trend` data_source 调，**别自己按月重算 `net_worth`**），`net_worth` / `net_worth_detail`（净资产，跳过系统科目）、**`security_kinds`**（「哪些类型算可交易标的」= `instrument_kinds` 表里的全部代码 —— 取代了写死的 frozenset）、**`security_codes`**（哪些标的是证券 —— 判定「余额是数量还是金额」的唯一判据，由 `security_kinds` 推出，收口了曾散在 7 处的同一判断）、**`account_value` / `account_values`**（账户展示口径：证券按「数量 × 单价」折算成金额、货币保持原币）、**`exclude_holdings`**（把持仓科目从「账户」口径里摘掉 —— 账户列表 / 账户下拉 / 侧栏计数都读它）、**`unpriced_security_codes`**（没手工配过价的证券标的，供前端提示）、**`valuation_price_map`**（**估值单价的唯一出口**：`fx_rates` 日价 → `currencies.rate_micro` 建档价 → **证券的持仓成本均价** → 1:1 兜底；「账户页 / 净资产 / 持仓页」三处口径都读它）、**`cost_price_map`**（标的代码 → 持仓成本均价，走 `domain.cost_basis`，与持仓页「持仓均价」同源）、**`cost_method`**（读 `settings.cost_method` 并归一化 —— 此前只定义在 `positions.py`，估值也要用，故上移到这里，`positions.cost_method` 保留为转发别名） |
 | **`positions.py`** | **持仓读模型 —— 持仓科目唯一的展示出口**（`/api/positions` 与统计聚合里投资损益的数据源） | `positions`（按标的聚合：数量 / 累计成本 / 现价 / 市值 / 未实现与已实现损益 / 超卖 / `priced`（该标的是否手工配过价 —— 否 = 市值按**成本价**兜底，界面提示「按成本价估算」））、`cost_method`（转发 `balances.cost_method`）、`sell_costs`（喂给 `double_entry` 与 `closing`）、`realized_pnl`（区间已实现损益，返回 `(gain, loss)` 两个正数）。**市价一列走 `balances.valuation_price_map`**，不自己取价。**「孤儿过滤」也在这里**：`positions()` 只保留**名下有流水**的持仓科目 —— 把某笔买入的 `instrument` 改成另一个代码后，原标的会整行消失（不留 `qty=0` 的「已清仓」幽灵），而真·清仓（`qty=0` 但有已实现损益）因为仍有买卖流水所以保留。**判据是「有没有流水」，不是「数量是不是 0」** |
 | `journal.py` | **分录的读取口径**（全账：科目余额、试算平衡、凭证明细） | `account_balances_minor`（由分录反推、已按余额方向摆正）、`nontransaction_balances_minor`（只要**不参与交易法**的科目：`is_system`，或 `nature ∈ JOURNAL_ONLY_NATURES` 的收入 / 支出 / 权益 / 汇兑科目）、`trial_balance`、`entries`、**`voucher_numbers`**（凭证号：按会计期间分组、期内「日期 → **单据创建时间** → 单据 id」升序编号，形如 `记-202608-0001`；前缀按来源分「字」，期初建账不带期间段。**派生不落库** —— 分录全量重建，而排序键取自**单据**（不是每次重建都换的凭证 id）所以是确定的）、**`_trade_leg_labels`**（买卖凭证两条腿的科目名：「资金账户·腿类型」，如 `现金钱包·股票` / `现金钱包·现金`；判据是「这张凭证里有没有持仓科目」，不是交易类型） |
-| `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫 | `closed_periods`、`assert_period_open`（期间封存的唯一入口）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单） |
+| `closing.py` | **月末结账**：结账计划读出口、结账 / 反结账、期间锁定守卫、账本级整本覆盖守卫 | `closed_periods`、**`assert_period_open`**（期间封存的唯一入口）、**`assert_ledger_open`**（整本账导入 / 重置 / 清空前拒绝已结账账本）、`list_closings`、`preview`、`close`、`reopen`、`_snapshot`（整形成结账单）。结账 / 反结账在账本锁内完成角色与双向顺序判定，并用 `previewToken` 拒绝陈旧确认；金额只走 `_schedule` / `_snapshot`，反结账通过 `scope_from_periods` 重算 |
 | `database.py` | **数据库设定**（设置页「系统设置」标签）：读总览、切驱动、试连目标库 | `snapshot`（`running`/`configured`/`restartRequired`/`envLock`/`options[]`）、`switch_driver`、`probe`、`DRIVERS`、`_fresh`（每次调用重读配置文件，不缓存）、`_module_available`（psycopg 是否装了）。⚠️ **切驱动需重启** |
 | `modules.py` | **模块管理**（设置页「模块管理」标签）：模块开关读 / 写 + 通知运行期即时生效 | `snapshot(settings, runtime)` → `{configPath, configWritable, envLockHint, count, enabledCount, modules[]}`，每张卡片 `{id, label, summary, entry, impact, running, configured, pending, envLock(Locked), locked, lockHint}`（`pending` = 运行期与配置文件不一致）、`set_enabled(settings, runtime, name, enabled)`（**先 `core.config.write_module` 落盘、后 `runtime.set_enabled` 生效**，顺序反了会出现「重启后自己回来了」；已达成目标态则 `changed:false` 不写盘）、`META_BY_ID`、`_fresh`（每次重读配置文件，读坏退回内存快照）、`_resolve`（未知模块 400）。⚠️ 与 `database.py` 相反：**本进程立刻生效、不必重启**（执行者是 `core/modules_runtime.py`） |
 | **`asset_mix.py`** | **资产构成的共享判定**（个人模块与投资模块共用一份） | `asset_type_of(row, kind_label)`（一行资产属于哪一类 —— **现金优先于一切**：货币就是「价格为 1 的标的」；「基准币」是折本位时的角色，不是资产类型，所以本位币那行仍归「现金」）、`build_asset_groups(...)`（明细行按资产类型归组 + 小计与占比）。**为什么在核心层**：投资模块不允许 import `modules/personal`（两个功能模块互不依赖，见 `setup.cfg`），留在 personal 里等于逼投资模块抄一份，**抄完两边必然分叉** —— 症状是「账户详情说股票占 60%、投资分析说 55%，两边都不报错」。`modules/personal/services/state.py` 保留**同名转发**，调用点一处没改 |
@@ -235,8 +235,11 @@
 
 1. **封存期间** —— 该月的流水不能再新增 / 修改 / 删除 / 恢复。守卫是
    `closing.assert_period_open(repos, *dates)`，它是**唯一入口**。所有会改动某一天账务的
-   写路径都得调它：新增 / 修改 / 删除 / 批量删除 / 恢复流水、对账生成调整流水、
-   分期记一笔 / 提前结清。**漏掉任一处，用户就能改到已封存的月份，结账单与分录静默分叉**。
+   写路径都得调它：新增 / 修改 / 删除 / 批量删除 / 恢复流水、批量导入、借贷凭证、
+   对账生成调整流水、分期 / 折旧 / 定期 / 收入分摊的生成与撤销。批量导入必须先整批预检，
+   任一行命中已结账期间即整批拒绝；整本账导入 / 重置 / 清空则走
+   `closing.assert_ledger_open(repos)`，存在任何已结账期间都返回 `409 ledger_has_closed_periods`。
+   **漏掉任一处，用户就能改到已封存的月份，结账单与分录静默分叉**。
 2. **结转损益** —— 把**全部损益类科目**（收入 / 支出两棵科目树的每个叶子 + `gl_fx`
    + `inc_invest`）的余额结到 `gl_closing`，使损益类科目在期末归零。
    （`gl_income` / `gl_expense` 已退役，不再是结转对象。）
@@ -246,7 +249,8 @@
 关键设计：**结转凭证不单独维护，而是分录全量重建的派生物**。
 `domain/closing.py` 读「哪些期间已结账」，据此在重建时追加 / 不追加结转凭证；
 于是 **反结账不需要任何补偿动作** —— 删掉一行 `period_closings`，重建后结转凭证自然消失。
-这也是为什么 `reopen` 里只有 `delete()` + `rebuild_journal()` 两行。
+`reopen` 仍必须走 `scope_from_periods` 重算后续期间，并只允许按逆序撤销最后一个已结账的
+可见期间；结账 / 反结账角色判据唯一出口是 `domain/ledger_roles.can_manage_closing`。
 
 两个必须记住的口径细节：
 

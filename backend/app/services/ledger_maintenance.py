@@ -251,6 +251,10 @@ def _wipe_ledger(repos: Repositories, *, keep_reference: bool = False) -> None:
     `recurring_plans` / `notifications`，并为老包保留向后兼容）；
     ② 再在这里补清。只做 ② 会丢数据。
     """
+    # 整本账替换 / 清空不是流水写操作，不能逐笔过 ``assert_period_open``；
+    # 它必须在动任何数据之前统一拒绝存在已结账期间的账本（§13.7-7）。
+    # 放在本函数而不是散落在各入口，才能同时覆盖 JSON / zip 导入与 reset / clear / purge。
+    closing_service.assert_ledger_open(repos)
     repos.closings.clear()
     repos.journal.clear_lines()
     repos.reconciliations.clear()

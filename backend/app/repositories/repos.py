@@ -1515,6 +1515,27 @@ class LedgerRepository(BaseRepository):
     user_scoped = False
     ledger_scoped = False
 
+    def lock_for_closing(self, ledger_id: str) -> Ledger:
+        """在结账 / 反结账期间锁住账本行（架构 §13.9 / §13.11）。
+
+        PostgreSQL 用 ``SELECT … FOR UPDATE``；SQLite 用一次同值 UPDATE 取得
+        写锁（WAL 下同值 UPDATE 仍会拿 RESERVED 锁，且不改变任何数据）。
+        锁只在这一层做方言适配，service 不感知数据库类型。
+        """
+        ledger = self.session.get(Ledger, ledger_id)
+        if ledger is None:
+            raise NotFound("账本不存在")
+        if self.db.backend.name == "sqlite":
+            self.session.execute(
+                update(Ledger).where(Ledger.id == ledger_id)
+                .values(is_active=Ledger.is_active)
+            )
+        else:
+            self.session.execute(
+                select(Ledger.id).where(Ledger.id == ledger_id).with_for_update()
+            ).scalar_one()
+        return ledger
+
 
 class LedgerMemberRepository(BaseRepository):
     """账本成员仓储。
@@ -1525,6 +1546,23 @@ class LedgerMemberRepository(BaseRepository):
     model = LedgerMember
     user_scoped = False
     ledger_scoped = False
+
+    def role_of(self, ledger_id: str, user_id: str | None) -> str | None:
+        """当前用户在账本中的角色（唯一读出口；owner 短路）。"""
+        if not ledger_id or not user_id:
+            return None
+        ledger = self.session.get(Ledger, ledger_id)
+        if ledger is None:
+            return None
+        if ledger.owner_user_id == user_id:
+            return "owner"
+        member = self.session.execute(
+            select(LedgerMember).where(
+                LedgerMember.ledger_id == ledger_id,
+                LedgerMember.user_id == user_id,
+            )
+        ).scalar_one_or_none()
+        return member.role if member else None
 
 
 class OperationLogRepository(BaseRepository):

@@ -17,7 +17,7 @@ from ..schemas import (
     TransactionPatch,
     TransactionPurgeIn,
 )
-from ..services import ledger, state
+from ..services import ledger, state, transactions as transaction_service
 from ..services.serializers import actor_label, actor_of, transaction_out, user_labels
 from ..modules.personal.services import state as personal_state
 
@@ -183,23 +183,7 @@ def import_transactions(
     format: str = Query("json", description="json | csv"),
     repos: Repositories = Depends(get_repos),
 ) -> dict:
-    raw_items = payload.get("items") if isinstance(payload, dict) else payload
-    if not isinstance(raw_items, list):
-        raise RepositoryError("导入数据应为数组格式", 400)
-
-    created = 0
-    errors: list[str] = []
-    for i, item in enumerate(raw_items):
-        try:
-            if format == "csv":
-                tag_ids_str = item.get("tagIds", "")
-                item["tagIds"] = [t for t in tag_ids_str.split(";") if t] if tag_ids_str else []
-            ledger.create_transaction(repos, item)
-            created += 1
-        except Exception as exc:
-            errors.append(f"第 {i + 1} 行：{exc}")
-
-    return {"created": created, "errors": errors}
+    return transaction_service.import_transactions(repos, payload, format=format)
 
 
 @router.get("/{tx_id}", summary="流水详情")

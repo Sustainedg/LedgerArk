@@ -42,6 +42,7 @@ from .ledger import (
     _ensure_currency,
     _rebuild_journal,
     _require,
+    _to_date,
 )
 from .taxonomy import _assert_known_kind, _security_kinds, _sync_holding_name
 
@@ -59,6 +60,46 @@ def create_transaction(repos: Repositories, payload: dict) -> dict:
     )
     report = _rebuild_journal(repos, scope)
     return {**S.transaction_out(tx), **recompute_service.envelope(report)}
+
+
+def import_transactions(repos: Repositories, payload: dict,
+                        format: str = "json") -> dict:
+    """批量导入流水：先整批预检，全部通过后才开始写入。
+
+    这是 ``/api/transactions/import`` 的唯一业务入口。历史实现把循环放在
+    router 里并吞掉单行异常，命中已结账期间时会返回「导入一半」。现在任何
+    一行校验失败（包括封存命中）都会抛错，由请求事务整体回滚。
+    """
+    raw_items = payload.get("items") if isinstance(payload, dict) else payload
+    if not isinstance(raw_items, list):
+        raise RepositoryError("导入数据应为数组格式", 400)
+
+    items: list[dict] = []
+    dates: list[dt.date] = []
+    for index, raw in enumerate(raw_items, start=1):
+        if not isinstance(raw, dict):
+            raise RepositoryError(f"第 {index} 行：应为对象", 400)
+        item = dict(raw)
+        if format == "csv":
+            tag_ids = item.get("tagIds", "")
+            item["tagIds"] = [t for t in tag_ids.split(";") if t] if tag_ids else []
+        try:
+            parsed = _to_date(item.get("date"))
+        except (TypeError, ValueError) as exc:
+            raise RepositoryError(f"第 {index} 行：日期格式不正确", 400) from exc
+        if parsed is None:
+            raise RepositoryError(f"第 {index} 行：缺少日期", 400)
+        items.append(item)
+        dates.append(parsed)
+
+    closing_service.assert_period_open(repos, *dates)
+
+    for index, item in enumerate(items, start=1):
+        try:
+            create_transaction(repos, item)
+        except RepositoryError as exc:
+            raise RepositoryError(f"第 {index} 行：{exc}") from exc
+    return {"created": len(items), "errors": []}
 
 
 def update_transaction(repos: Repositories, tx_id: str, payload: dict) -> dict:

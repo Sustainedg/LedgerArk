@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import calendar
+import datetime as dt
 import io
 import json
 import os
@@ -2768,9 +2769,67 @@ def main() -> None:
     # ② 把 gl_income / gl_expense / gl_fx 的余额结转到 gl_closing（结转损益）。
     # 最硬的断言是「结账后该期末损益类科目余额恒为 0」和「汇兑损益不被结转吃掉」——
     # 两条都曾是最容易静默写错的地方（结转额取错口径 / 读 gl_fx 时不排除结转凭证）。
+    # 结账只适用于企业 / 团队账本：个人账本必须先在这里钉住 404，再切到企业账本
+    # 播种跨月流水；本节收尾会切回个人账本，后续清空 / 导入仍跑在示例个人账本上。
+    _, _ledger_rows = call("GET", "/api/ledgers", expect=200)
+    _personal_ledger = next(x["id"] for x in _ledger_rows["ledgers"]
+                            if x["kind"] == "personal")
+    _company_ledger = next((x["id"] for x in _ledger_rows["ledgers"]
+                            if x["kind"] == "enterprise"), None)
+    if _company_ledger is None:
+        _, _created_company = call("POST", "/api/ledgers", {
+            "name": "冒烟结账企业账本", "kind": "enterprise", "baseCurrency": "CNY",
+        }, expect=201)
+        _company_ledger = _created_company["ledger"]["id"]
+    _personal_closing_status, _personal_closing_body = call("GET", "/api/closings")
+    check("个人账本不支持月末结账",
+          _personal_closing_status == 404
+          and (_personal_closing_body or {}).get("code") == "closing_not_supported",
+          f"HTTP {_personal_closing_status} / {str(_personal_closing_body)[:160]}")
+    call("PUT", f"/api/ledgers/default/{_company_ledger}", expect=200)
+
+    # 企业演示账本默认只有科目骨架 / 资金账户，没有流水。这里按原始（带作用域）
+    # 响应取账户与分类 id，播种三个月流水；不能走 call 的短 id 映射，否则会把
+    # 个人账本的 scoped id 写进企业账本。
+    _company_status, _company_state = _raw("GET", "/api/state")
+    check("企业账本快照可读", _company_status == 200, str(_company_state)[:160])
+    _parent_ids = {a.get("parentId") for a in _company_state["accounts"]
+                   if a.get("parentId")}
+    _company_funding = next(
+        a for a in _company_state["accounts"]
+        if a["id"] not in _parent_ids and a.get("nature") == "asset"
+        and not a.get("isSystem"))
+    _company_income = next(
+        a for a in _company_state["accounts"]
+        if a["id"] not in _parent_ids and a.get("nature") == "income"
+        and not a.get("isSystem"))
+    _company_expense = next(
+        a for a in _company_state["accounts"]
+        if a["id"] not in _parent_ids and a.get("nature") == "expense"
+        and not a.get("isSystem"))
+    _today = dt.date.today()
+    _seed_months = []
+    for _offset in (-2, -1, 0):
+        _total = _today.year * 12 + (_today.month - 1) + _offset
+        _year, _month0 = divmod(_total, 12)
+        _seed_months.append(f"{_year:04d}-{_month0 + 1:02d}")
+    for _index, _period in enumerate(_seed_months):
+        _is_income = _index != 1
+        _seed_status, _seed_body = _raw("POST", "/api/transactions", {
+            "date": f"{_period}-05",
+            "type": "income" if _is_income else "expense",
+            "accountId": _company_funding["id"],
+            "amount": 1000 + _index * 100 if _is_income else 250,
+            "category": (_company_income if _is_income else _company_expense)["id"],
+            "currency": "CNY",
+            "note": f"结账验收播种 {_period}",
+        })
+        check(f"企业账本播种 {_period} 流水", _seed_status == 201,
+              f"HTTP {_seed_status} / {str(_seed_body)[:160]}")
+
     _, st_c = call("GET", "/api/state", expect=200)
     check("结账前没有已结账期间", st_c["closedPeriods"] == [], str(st_c["closedPeriods"]))
-    target = sorted({t["date"][:7] for t in st_c["transactions"]})[-1]
+    target = _seed_months[-1]
     # 期末日不能硬编码成 "-31"：4/6/9/11 月没有 31 日，2 月更短，
     # 后端会按 YYYY-MM-DD 解析并对 "2026-09-31" 直接报 400。
     target_end = f"{target}-{calendar.monthrange(*map(int, target.split('-')))[1]:02d}"
@@ -2791,11 +2850,26 @@ def main() -> None:
           f"/ 结余 {plan_aug['net']} / 期末净资产 {plan_aug['closingNetWorth']}")
 
     # ---- 预览不落库 ----
-    _, pv = call("GET", f"/api/closings/preview?period={target}", expect=200)
-    check("预览可结账", pv["closable"] is True)
-    check("预览不落库", call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
-    check("预览含结转额字段", "carryIncome" in pv and "sweptPeriods" in pv)
+    # 强制按月顺序：目标期间之前所有可见期间必须已结账。先把「首个可结期间」
+    # 预览一次验证不落库，再逐月结账到 target。
+    first_p = plan.get("nextClosablePeriod")
+    check("结账计划给出首个可结期间", bool(first_p), str(first_p))
+    if first_p:
+        pv_first = call("GET", f"/api/closings/preview?period={first_p}", expect=200)[1]
+        check("首个可结期间预览可结账", pv_first["closable"] is True, str(pv_first.get("closeBlock")))
+        check("预览不落库", call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
+        check("预览含结转额字段", "carryIncome" in pv_first and "sweptPeriods" in pv_first)
     check("非法期间被拒", call("GET", "/api/closings/preview?period=2026-13")[0] == 400)
+
+    earlier_periods = [i["period"] for i in plan["items"]
+                       if i["period"] < target and i["period"] <= plan["selectableRange"]["toPeriod"]]
+    for _period in earlier_periods:
+        call("POST", "/api/closings", {"period": _period, "note": "顺序补结"},
+             expect=201)
+
+    _, pv = call("GET", f"/api/closings/preview?period={target}", expect=200)
+    check("补齐更早期间后目标期间可结账",
+          pv["closable"] is True, str(pv.get("closeBlock")))
 
     # ---- 执行结账 ----
     _, closed_res = call("POST", "/api/closings", {"period": target, "note": "冒烟结账"},
@@ -2804,28 +2878,41 @@ def main() -> None:
           closed_res.get("closed") is True and closed_res.get("alreadyClosed") is False,
           f"closed={closed_res.get('closed')} alreadyClosed={closed_res.get('alreadyClosed')}")
     _re_status, _re_body = call("POST", "/api/closings", {"period": target})
-    check("重复结账被拒", _re_status == 400,
+    check("重复结账被拒", _re_status == 409,
           f"实际 HTTP {_re_status} / {str(_re_body)[:160]}")
+    expected_closed = sorted(earlier_periods + [target])
     _, st_c2 = call("GET", "/api/state", expect=200)
-    check("快照下发已结账期间", st_c2["closedPeriods"] == [target], str(st_c2["closedPeriods"]))
-    check("counts.closings 计数", st_c2["counts"]["closings"] == 1, str(st_c2["counts"]["closings"]))
+    check("快照下发已结账期间", st_c2["closedPeriods"] == expected_closed,
+          str(st_c2["closedPeriods"]))
+    check("counts.closings 计数", st_c2["counts"]["closings"] == len(expected_closed),
+          str(st_c2["counts"]["closings"]))
 
     # ---- 期间锁定 ----
-    locked_tx = [t for t in st_c2["transactions"] if t["date"][:7] == target][0]
-    check("新增已结账期间的流水被拒", call("POST", "/api/transactions", {
-        "date": f"{target}-15", "type": "expense", "accountId": "a_cmb",
-        "amount": 10, "category": "exp_food_lunch",
-    }, expect=400)[0] == 400)
+    # 本节所有带 id 的请求都走 _raw：call() 会把响应里的 scoped id 去后缀，
+    # 再发回请求时按个人账本映射，跨账本会 404 而不是测到封存守卫。
+    _company_state_status, _company_state_locked = _raw("GET", "/api/state")
+    check("企业账本锁定前快照可读", _company_state_status == 200,
+          str(_company_state_locked)[:160])
+    locked_tx = [t for t in _company_state_locked["transactions"]
+                 if t["date"][:7] == target][0]
+    check("新增已结账期间的流水被拒", _raw("POST", "/api/transactions", {
+        "date": f"{target}-15", "type": "expense",
+        "accountId": _company_funding["id"], "amount": 10,
+        "category": _company_expense["id"],
+    })[0] == 400)
     check("修改已结账期间的流水被拒",
-          call("PATCH", f"/api/transactions/{locked_tx['id']}", {"note": "x"}, expect=400)[0] == 400)
+          _raw("PATCH", f"/api/transactions/{locked_tx['id']}",
+               {"note": "x"})[0] == 400)
     check("删除已结账期间的流水被拒",
-          call("DELETE", f"/api/transactions/{locked_tx['id']}", expect=400)[0] == 400)
-    check("批量删除已结账期间的流水被拒", call("POST", "/api/transactions/batch-delete",
-                                       {"ids": [locked_tx["id"]]}, expect=400)[0] == 400)
-    open_tx = call("POST", "/api/transactions", {
-        "date": f"{target}-01", "type": "expense", "accountId": "a_cmb",
-        "amount": 1, "category": "exp_food_lunch", "note": "不应被写入",
-    }, expect=400)
+          _raw("DELETE", f"/api/transactions/{locked_tx['id']}")[0] == 400)
+    check("批量删除已结账期间的流水被拒",
+          _raw("POST", "/api/transactions/batch-delete",
+               {"ids": [locked_tx["id"]]})[0] == 400)
+    open_tx = _raw("POST", "/api/transactions", {
+        "date": f"{target}-01", "type": "expense",
+        "accountId": _company_funding["id"], "amount": 1,
+        "category": _company_expense["id"], "note": "不应被写入",
+    })
     print(f"  锁定提示：{open_tx}")
 
     # ---- 结转分录：损益科目在该期末必须归零 ----
@@ -2845,7 +2932,9 @@ def main() -> None:
           f" / 结转损益 {closed_bal['gl_closing']}")
 
     _, jr_c = call("GET", "/api/journal/entries?pageSize=100", expect=200)
-    vouchers = [e for e in jr_c["items"] if e["sourceType"] == "closing"]
+    vouchers = [e for e in jr_c["items"]
+                if e["sourceType"] == "closing"
+                and e["voucherPeriod"] == target.replace("-", "")]
     check("凭证明细含结转凭证", len(vouchers) == 1, str(len(vouchers)))
     check("结转凭证借贷配平", all(e["balanced"] for e in vouchers))
     # 凭证号按来源分「字」：结转凭证不能被编成「记-...」，否则会被误读成业务流水
@@ -2871,9 +2960,17 @@ def main() -> None:
           abs(stats_c["fx"]["net"] - fx_after["net"]) < 0.02,
           f"{stats_c['fx']['net']} vs {fx_after['net']}")
 
-    # ---- 反结账留回头路 ----
+    # ---- 反结账留回头路：只允许从最晚已结期间开始逆序撤销 ----
+    if earlier_periods:
+        _blocked_reopen = call("DELETE", f"/api/closings/{earlier_periods[0]}")
+        check("存在更晚已结期间时，先反结账更早期间被拒",
+              _blocked_reopen[0] == 409
+              and (_blocked_reopen[1] or {}).get("code") == "later_period_closed",
+              str(_blocked_reopen))
+
     _, reopened = call("DELETE", f"/api/closings/{target}", expect=200)
-    check("反结账清空封存期间", reopened["closedPeriods"] == [], str(reopened["closedPeriods"]))
+    check("反结账后仅移除目标期间", reopened["closedPeriods"] == sorted(earlier_periods),
+          str(reopened["closedPeriods"]))
     check("重复反结账被拒", call("DELETE", f"/api/closings/{target}")[0] == 404)
     _, tb_back = call("GET", f"/api/journal/trial-balance?asOf={target_end}", expect=200)
     bal_back = {r["accountId"]: r["balance"] for r in tb_back["rows"]}
@@ -2882,43 +2979,57 @@ def main() -> None:
     check("反结账后损益科目余额恢复",
           any(abs(r["balance"]) > 0 for r in pnl_back),
           str({r["accountId"]: r["balance"] for r in pnl_back if abs(r["balance"]) > 0}))
-    check("反结账后结转凭证消失",
+    check("反结账后该期间结转凭证消失",
           not [e for e in call("GET", "/api/journal/entries?pageSize=100", expect=200)[1]["items"]
-               if e["sourceType"] == "closing"])
-    _, writable = call("POST", "/api/transactions", {
-        "date": f"{target}-20", "type": "expense", "accountId": "a_cmb",
-        "amount": 1, "category": "exp_food_lunch", "note": "反结账后可写",
-    }, expect=201)
+               if e["sourceType"] == "closing" and e["voucherPeriod"] == target.replace("-", "")])
+    _writable_status, writable = _raw("POST", "/api/transactions", {
+        "date": f"{target}-20", "type": "expense",
+        "accountId": _company_funding["id"], "amount": 1,
+        "category": _company_expense["id"], "note": "反结账后可写",
+    })
+    check("反结账后该期间可写请求成功", _writable_status == 201,
+          str(writable)[:160])
     check("反结账后该期间恢复可写", writable["id"] != "")
-    call("DELETE", f"/api/transactions/{writable['id']}", expect=200)
+    check("清理恢复可写样本", _raw("DELETE", f"/api/transactions/{writable['id']}")[0] == 200)
 
-    # ---- 跳月结账：结后面的月会把前面「未结账」期间的累计额一并结转 ----
-    # 这是最容易写错的一条：结转额不能只取本期发生额，否则漏结的月份永远平不掉。
+    for _period in reversed(earlier_periods):
+        call("DELETE", f"/api/closings/{_period}", expect=200)
+    check("逆序反结账后封存期间清空",
+          call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
+
+    # ---- 跳月结账必须被拒：前面的可见期间未结账时，不能直接结后面的月 ----
     _, st_skip = call("GET", "/api/state", expect=200)
+    _, plan_skip = call("GET", "/api/closings", expect=200)
+    visible_skip = [i["period"] for i in plan_skip["items"] if not i["closed"]]
     months = sorted({t["date"][:7] for t in st_skip["transactions"]})
-    if len(months) >= 3:
-        first_p, last_p = months[0], months[-1]
-        skipped = months[1:-1]
+    if len(visible_skip) >= 3:
+        first_p, last_p = visible_skip[0], visible_skip[-1]
+        skipped = visible_skip[1:-1]
         call("POST", "/api/closings", {"period": first_p}, expect=201)
-        _, skip = call("POST", "/api/closings", {"period": last_p}, expect=201)
-        check("跳月结账把中间未结期间一并结转",
-              skip.get("sweepsEarlier") is True
-              and set(skipped).issubset(set(skip.get("sweptPeriods") or [])),
-              f"swept={skip.get('sweptPeriods')}，期望含 {skipped}")
-        skip_end = f"{last_p}-{calendar.monthrange(*map(int, last_p.split('-')))[1]:02d}"
-        _, tb_skip = call("GET", f"/api/journal/trial-balance?asOf={skip_end}", expect=200)
-        skip_bal = {r["accountId"]: r["balance"] for r in tb_skip["rows"]}
-        pnl_skip = [r for r in tb_skip["rows"] if r["nature"] in ("income", "expense", "fx")]
-        stuck_skip = {r["accountId"]: r["balance"] for r in pnl_skip if abs(r["balance"]) >= 0.02}
-        check("跳月结账后损益类科目仍全部归零", not stuck_skip, str(stuck_skip))
-        print(f"  跳月结账：先结 {first_p} 再结 {last_p}，"
-              f"顺带结转 {skip.get('sweptPeriods')}，损益科目归零")
-        call("DELETE", f"/api/closings/{last_p}", expect=200)
+        before_skip = call("GET", "/api/state", expect=200)[1]["closedPeriods"]
+        _skip_status, _skip_body = call("POST", "/api/closings", {"period": last_p})
+        check("跳月结账被拒",
+              _skip_status == 409
+              and (_skip_body or {}).get("code") == "earlier_period_open",
+              f"实际 HTTP {_skip_status} / {str(_skip_body)[:160]}")
+        check("跳月结账失败不改变封存状态",
+              call("GET", "/api/state", expect=200)[1]["closedPeriods"] == before_skip,
+              f"before={before_skip}")
+        check("跳月提示列出未结账的更早期间",
+              set(skipped) & set((_skip_body or {}).get("periods") or []),
+              str(_skip_body))
+        print(f"  跳月结账被拦：先结 {first_p} 后直接结 {last_p}，"
+              f"未结期间 {skipped}")
         call("DELETE", f"/api/closings/{first_p}", expect=200)
         check("收尾：封存期间清空",
               call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
     else:
         print(f"  仅 {len(months)} 个月份数据，跳过跳月结账用例")
+
+    call("PUT", f"/api/ledgers/default/{_personal_ledger}", expect=200)
+    check("结账用例收尾后切回个人账本",
+          call("GET", "/api/closings")[0] == 404,
+          "个人账本应继续返回 404")
 
     # ==================================================================
     section("13. 导出 / 导入")
@@ -2991,24 +3102,52 @@ def main() -> None:
     # ==================================================================
     section("14. 清空与重置")
     # ==================================================================
+    # 封存期间只存在于企业账本，清空用例也必须在企业账本上做；清空验证完成后
+    # 切回个人账本再 reset-demo，否则 §15 之后会拿企业账本的账户数去比个人基线。
+    call("PUT", f"/api/ledgers/default/{_company_ledger}", expect=200)
+    for _code, _kind, _rate in (("SMOKES1", "stock", 10.0),
+                                ("SMOKEF1", "fund", 2.0),
+                                ("SMOKEU1", "future", 1.0)):
+        call("POST", "/api/currencies", {
+            "code": _code, "name": f"清空保留 {_kind}", "kind": _kind,
+            "rate": _rate,
+        }, expect=201)
     # 先真的封存一个期间：否则「清空会解除封存」这条断言打在空集合上，等于没测。
     # 留着的封存期间会让「清空后重记」直接写不进去，是最容易漏掉的收尾动作。
     #
     # 同时**先制造一条回收站记录**（软删一笔），否则下面那条「清空连回收站一起清」
     # 会打在空回收站上 —— 恒真，测不出任何东西。这两条都必须在封存之前做
     # （软删除在已结账期间会被 `assert_period_open` 挡住）。
-    _tr_seed = call("POST", "/api/transactions", {
-        "date": f"{target}-08", "type": "expense", "accountId": "a_cmb",
-        "amount": 2, "category": "exp_food_lunch", "note": "§14 回收站样本",
-    }, expect=201)[1]
-    call("DELETE", f"/api/transactions/{_tr_seed['id']}", expect=200)
+    _tr_seed_status, _tr_seed = _raw("POST", "/api/transactions", {
+        "date": f"{target}-08", "type": "expense",
+        "accountId": _company_funding["id"], "amount": 2,
+        "category": _company_expense["id"], "note": "§14 回收站样本",
+    })
+    check("清空前回收站样本创建成功", _tr_seed_status == 201,
+          str(_tr_seed)[:160])
+    check("清空前回收站样本软删除成功",
+          _raw("DELETE", f"/api/transactions/{_tr_seed['id']}")[0] == 200)
     check("清空前回收站非空（下面「清空也清回收站」那条才有意义）",
           call("GET", "/api/transactions/trash", expect=200)[1]["total"] >= 1,
           str(call("GET", "/api/transactions/trash", expect=200)[1]["total"]))
 
-    call("POST", "/api/closings", {"period": target}, expect=201)
-    check("清空前确有封存期间",
-          call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [target])
+    _, plan_clear = call("GET", "/api/closings", expect=200)
+    for _period in [i["period"] for i in plan_clear["items"]
+                    if i["period"] <= target and not i["closed"]]:
+        call("POST", "/api/closings", {"period": _period}, expect=201)
+    closed_before_clear = call("GET", "/api/state", expect=200)[1]["closedPeriods"]
+    check("清空前确有封存期间", target in closed_before_clear, str(closed_before_clear))
+    _clear_status, _clear_body = call("POST", "/api/state/clear")
+    check("有封存期间时清空被拒",
+          _clear_status == 409
+          and (_clear_body or {}).get("code") == "ledger_has_closed_periods",
+          f"HTTP {_clear_status} / {str(_clear_body)[:160]}")
+    check("被拒清空不改变封存期间",
+          call("GET", "/api/state", expect=200)[1]["closedPeriods"] == closed_before_clear)
+    for _period in reversed(closed_before_clear):
+        call("DELETE", f"/api/closings/{_period}", expect=200)
+    check("逆序反结账完成后封存期间清空",
+          call("GET", "/api/state", expect=200)[1]["closedPeriods"] == [])
     _, cleared = call("POST", "/api/state/clear", expect=200)
     check("清空成功", cleared.get("cleared") is True)
     _, empty = call("GET", "/api/state", expect=200)
@@ -3039,6 +3178,8 @@ def main() -> None:
     check("清空后保留的标的仍带着自己的类型（kind 不能被抹成现金）",
           {"stock", "fund", "future"} <= {c.get("kind") for c in empty["currencies"]},
           str(sorted({(c["code"], c.get("kind")) for c in empty["currencies"]})))
+    for _code in ("SMOKES1", "SMOKEF1", "SMOKEU1"):
+        call("DELETE", f"/api/currencies/{_code}", expect=200)
     check("清空后保留标的类型目录（用户自定义的类型不该被降级回预设）",
           {"bond", "fund", "stock", "future"} <= {k["code"] for k in empty.get("instrumentKinds", [])},
           str(empty.get("instrumentKinds")))
@@ -3057,6 +3198,10 @@ def main() -> None:
     print(f"  清空后：账户 {len(empty['accounts'])} / 流水 {len(empty['transactions'])} "
           f"/ 币种 {len(empty['currencies'])} / 分组 {len(empty['groups'])}")
 
+    call("PUT", f"/api/ledgers/default/{_personal_ledger}", expect=200)
+    check("清空用例收尾后切回个人账本",
+          call("GET", "/api/closings")[0] == 404,
+          "个人账本应继续返回 404")
     _, reset = call("POST", "/api/state/reset-demo", expect=200)
     check("重置为示例数据", reset.get("reset") is True)
     _, demo = call("GET", "/api/state", expect=200)

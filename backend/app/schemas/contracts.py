@@ -970,7 +970,15 @@ class PeriodClosingIn(CamelModel):
     """
 
     period: PeriodCode
-    note: str = ""
+    #: 结账备注：去首尾空白后最长 200 字（PRD §6-5）
+    note: str = Field(default="", max_length=200)
+    #: 预览令牌（可选，兼容旧客户端；新前端必须回传）。服务端在锁内重算比对。
+    preview_token: str | None = Field(default=None, max_length=128)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _strip_note(cls, value: Any) -> str:
+        return str(value or "").strip()
 
 
 # ==================================================================

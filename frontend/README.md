@@ -21,7 +21,7 @@ sw.js                 Service Worker：离线缓存策略只写在这一个文�
 icons/                图标：两个 SVG 源 + 光栅化脚本 + 四个尺寸的 PNG
 css/style.css         样式
 tests/e2e_test.py     前端渲染冒烟（无头 Chrome + CDP）
-js/                   共 140 个模块
+js/                   共 141 个模块
   app.js              入口：启动、顶栏交互
   actions.js          动作派发入口：动作表 data-act → 处理函数（158 条），实体按域拆进下面 12 个分片
     ctx.js            分片共享的纯函数（CSV 解析；根科目定位已迁到 ui/form-controls.js::catRootId）
@@ -102,7 +102,7 @@ app → registry / actions → views → forms → ui → core
    真正的 `render` 由 `app.js` 启动时注入。这是回调，不是事件总线。
 
 改完后值得跑一遍依赖检查：确认 `core/*` 没有 import `ui/`、`views/`、`registry.js`、
-`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 139 个模块、**672** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
+`actions/`，且 `forms/*` 没有 import `views/`。实测口径：`frontend/js` 共 141 个模块、**672** 条静态 `import` / `export … from` 语句（口径：去块注释与行注释后按**语句**计数，多行 `import { … } from` 拼成一条。📌 2026-10-21 用 acorn 逐文件复算：`ImportDeclaration 640` + `ExportFrom 0` = **640**；旧值 613 是 2026-10-20 的快照，此后 MCP 配置页 / API 测试页 / AI 助手（含新增 `core/ai-assistant.js` / `views/ai-chat.js`）等页面陆续新增，本次一并复算。
 📌 2026-10-27 再复算一次：`ImportDeclaration 672` + `ExportFrom 0` = **672**（`frontend/js` 135 个文件全部解析通过；本轮 +5 来自新模块 `core/ledger-switch.js` 的 3 条 import 与 `registry.js` / `app.js` 各 1 条新接线）。其中 +13 条来自新目录 `mascots/` 的九个文件；形象改成懒加载后 `core/ai-mascots.js` 对六只形象的 6 条静态 import 被删掉；2026-10-26 AI 助手并入站内提醒新增 `core/ai-assistant.js → core/format.js` 一条 —— 本行的 672 就是这些之后的数。
 ⚠️ 复算不通就别照抄：这个数**必须用 acorn 按 AST 数**，用正则数会漏掉 `import './actions.js'` 这种没有 `from` 的副作用导入（正则口径 671，acorn 口径 672，差的就是它）。），逆分层 0（最后一处 `forms/wardrobe.js → views/wardrobe.js` 已随 `core/wardrobe.js` 下沉收口）、依赖环 0。
 
@@ -623,4 +623,3 @@ export async function render() {
 实测（真实 `style.css` + 无头 Chrome）：短提示 220px、长报错 420×178px（换行 5 行、
 `scrollHeight == clientHeight` 未被裁切），浅色 `rgb(224,74,74)/rgb(253,236,236)`、
 深色 `rgb(255,123,123)/rgb(58,31,31)`，对比度均正常，页面无横向溢出。
-

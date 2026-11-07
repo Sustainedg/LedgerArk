@@ -54,7 +54,16 @@ def _enter(c: TestClient) -> tuple[dict, str, str]:
     body = r.json()
     headers = {"Authorization": f"Bearer {body.get('token') or body.get('accessToken')}"}
     user_id = c.get("/api/auth/me", headers=headers).json()["id"]
-    ledger_id = c.get("/api/ledgers", headers=headers).json()["ledgers"][0]["id"]
+    personal_id = c.get("/api/ledgers", headers=headers).json()["ledgers"][0]["id"]
+    # 月末结账只对企业 / 团队开放；本套件显式使用企业账本，避免把个人账本
+    # 的既有重算基线误当成结账授权。
+    created = c.post("/api/ledgers", headers=headers, json={
+        "name": f"重算企业 {tag}", "kind": "enterprise", "baseCurrency": "CNY",
+    })
+    assert created.status_code in (200, 201), created.text[:300]
+    ledger_id = created.json()["ledger"]["id"]
+    headers["X-Ledger-Id"] = ledger_id
+    assert personal_id != ledger_id
     return headers, user_id, ledger_id
 
 
@@ -226,9 +235,10 @@ def run_scenarios() -> int:
         _expect_env("T8 汇率改写", _env(r), kind="global", from_period="2026-01",
                     reason=resolve_domain.FX_RATE_CHANGED)
 
-        # ---- T12 / AC-6：结账 / 反结账 ----
-        r = c.post("/api/closings", headers=headers, json={"period": "2026-03"})
-        assert r.status_code in (200, 201), r.text[:300]
+        # ---- T12 / AC-6：结账 / 反结账（按自然月顺序先结 1、2 月）----
+        for period in ("2026-01", "2026-02", "2026-03"):
+            r = c.post("/api/closings", headers=headers, json={"period": period})
+            assert r.status_code in (200, 201), (period, r.text[:300])
         _expect_env("AC-6 结账 3 月", _env(r), kind="local", from_period="2026-03")
 
         r = c.patch(f"/api/transactions/{txs['income3']['id']}", headers=headers, json={

@@ -47,6 +47,7 @@ from ....domain.catalog import NATURES
 from ....domain.double_entry import base_minor
 from ....repositories.base import RepositoryError
 from ....repositories.repos import Repositories
+from ....services import closing as closing_service
 from ....services import journal as journal_service
 from ..domain import amortization as A
 
@@ -184,7 +185,11 @@ def write_tx(
     本模块所有写操作都收敛到这一个函数 —— 方向约定只在这里出现一次。三个
     调用点各写一遍，迟早有一个把借贷写反；而写反的后果不是凭证不平
     （两腿照样一借一贷），只是合同负债余额反号。
+
+    封存守卫也收在这里：它是本模块唯一写流水的出口，新增的收款 / 摊销 /
+    退款路径只要走 ``write_tx`` 就不可能绕过已结账期间。
     """
+    closing_service.assert_period_open(repos, date)
     tx = repos.transactions.create({
         "date": date,
         "type": tx_type,

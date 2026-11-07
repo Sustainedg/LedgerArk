@@ -96,7 +96,7 @@
 | 资产管理（可关停） | `AssetCategoryIn`（`name` / `icon` / `color` / `sort` —— **分类是可自建的真表**，同用户下重名 400）、`AssetItemIn`（**`categoryId` 必填** —— 服务层校验它属于当前作用域；另有 `status`（`in_use` / `idle` / **`disposed` 已处置**，与衣柜的 `retired` 刻意不同）/ `acquiredAt` / `price` / `location` / `identifier`） | `AssetCategoryPatch`、`AssetItemPatch`、`AssetLinkRuleIn` / `AssetLinkRulePatch` / `AssetLinkRuleCondition`（关联规则：**条件行** = 主体（标签 / 标题 / 分类 / 交易对象）· 操作符（包含 / 等于 / 不等于 / 不包含）· 值，行间由 `logic` 定「同时满足 / 满足一条」，且至少要有一个条件） |
 | 资产管理 · 附件分组 / 回收站 | `AssetAlbumIn`（新建分组：`name` / `icon` / `sort`；**仅新建资产时**多一个前端临时键 `tmpKey`，资产保存后再用 `/rebind` 换成真实分组 id）、`AssetAlbumPatch`（改名 / 改图标 / 改排序）、`AssetPurgeIn`（`ids` 或 `all=true`，彻底删除回收站资产） | — |
 | 设置 | `WallpaperIn` | `SettingsPatch`（**28 个可选字段**，覆盖核心设置与 4 个模块的设置：`settlementRateSource` / `costMethod` / `returnMethod` / `gainColor` / `incomeExpenseColor` / `investmentGroupIds` / `reportsPanels` / `notifyBark*` / `wardrobe*`…）。🚨 **一次 PATCH 会写向两张表、由服务层按归属分派**（2026-10-21 起）：核心字段 → 用户级 `settings`；模块键 → 本账的 `ledger_settings.module_settings`。见 `services/module_settings.py::owner_of`。⚠️ **不含 `accountingStandard`**：准则只能在建账本时经 `LedgerCreateIn` 选定，之后不可变更（0032 迁移删掉了原字段与它写向的那份镜像列） |
-| 月末结账 | `PeriodClosingIn`（`period` + 可选 `note`；**没有 Patch** —— 改备注属于反结账后重新结账） | — |
+| 月末结账 | `PeriodClosingIn`（`period` 校验 `YYYY-MM`；`note` 去首尾空白、最长 200 字；可选 `previewToken` 回传预览令牌，用于 `409 preview_stale`） | —（**没有 Patch**：改备注属于反结账后重新结账） |
 | 汇率中间价 | `FxRateIn` | `FxRatePatch` |
 | 数据库设定（系统设置） | `DatabaseSwitchIn`（`driver: DbDriver`，用于切驱动与试连两个接口）、`DatabasePurgeIn`（`confirm: bool = False`，**缺省即拒绝**） | — |
 | 模块管理 | `ModuleSwitchIn`（`name: str` + `enabled: bool`，`PUT /api/modules` 的入参） | — |

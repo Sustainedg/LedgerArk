@@ -50,6 +50,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -106,6 +107,34 @@ def _client_ip(scope: dict) -> str | None:
     return client[0] if client else None
 
 
+def _ledger_id_from_scope(scope: dict) -> str | None:
+    """取请求显式选择的账本；没有时交给 record() 回查用户默认账本。"""
+    for key, value in scope.get("headers") or ():
+        if key == b"x-ledger-id":
+            ledger_id = value.decode("latin-1", "ignore").strip()
+            return ledger_id or None
+    return None
+
+
+_CLOSING_PERIOD_RE = re.compile(r"/api/closings/(\d{4}-(?:0[1-9]|1[0-2]))(?:/|$)")
+
+
+def _closing_target_and_detail(method: str, path: str,
+                               request_body: bytes | None) -> tuple[str | None, str]:
+    """结账 POST 从请求体取期间 / 备注，DELETE 从路径取期间（§13.12）。"""
+    data = _json_or_none(request_body)
+    period = data.get("period") if isinstance(data, dict) else None
+    note = data.get("note") if isinstance(data, dict) else None
+    if not period:
+        matched = _CLOSING_PERIOD_RE.search(path)
+        period = matched.group(1) if matched else None
+    if not isinstance(period, str) or not period:
+        return None, ""
+    action = "反结账" if method.upper() == "DELETE" else "结账"
+    note_text = str(note or "").strip() or "（空）"
+    return period, f"{action} · {period} · 备注：{note_text}"
+
+
 def _extract_business_detail(
     repos: Repositories,
     method: str,
@@ -133,6 +162,11 @@ def _extract_business_detail(
     :param request_body: 请求体原始字节（中间件缓冲，写请求才有）。
     :param response_body: 响应体原始字节（中间件缓冲）。
     """
+    # 结账资源的期间不在主键路径里（POST 在请求体、DELETE 是 YYYY-MM），
+    # 必须在通用 target_id 解析之前结构化提取，否则日志只能落下空详情。
+    if target_type == "closing":
+        return _closing_target_and_detail(method, path, request_body)
+
     # 创建操作：target_id 在响应体里（POST /api/transactions 的 id 在响应 JSON 里）
     if not target_id and response_body:
         tid = _id_from_body(response_body)
@@ -439,9 +473,11 @@ class AuditMiddleware:
                         full_body = b"".join(body_chunks) if body_chunks else None
                         # 账本快照**由 record() 在自己的会话里取**（不在这里先开一个
                         # 会话查一次再写一次）：写一个日志行只该开一个会话。
-                        record(user_id=_bearer_user_id(scope), ledger_id=None, method=method,
-                               path=path, status=status, ip=_client_ip(scope),
-                               request_body=req_body, response_body=full_body)
+                        record(user_id=_bearer_user_id(scope),
+                               ledger_id=_ledger_id_from_scope(scope),
+                               method=method, path=path, status=status,
+                               ip=_client_ip(scope), request_body=req_body,
+                               response_body=full_body)
             await send(message)
 
         await self.app(scope, receive_wrapper, send_wrapper)

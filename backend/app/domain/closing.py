@@ -22,15 +22,18 @@
 不报错，只是试算平衡表里永远挂着余额。
 
 **② 结转额取「累计未结转额」，不是「本期发生额」。**
-计划按期间升序推进，每遇到一个已结账期间就把累计额结转掉并清零。
-连续逐月结账时两者等价；中间漏结了一个月，下一次结账会把漏掉的部分一并结转，
-而不是把它永久留在损益科目里。``sweepsEarlier`` 标记的就是这种情况。
+计划按期间升序推进，每遇到一个已结账期间就把累计额结转掉并清零。连续逐月结账时
+两者等价；``schedule`` 保留累计推进是为了让增量重算、空月份与历史数据共用同一段算法。
+**对外结账 API 已强制按月顺序**（``evaluate_close_order``），正常路径不会跳结更早的
+可见期间，``sweepsEarlier`` 不应被当成「允许跳月」的依据。
 
 金额一律用**最小单位整数**，与库内其它地方一致。
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 import re
 from collections.abc import Collection
 from typing import Callable, Iterable, Mapping, Sequence
@@ -56,6 +59,29 @@ from .double_entry import (
 
 #: 会计期间格式：自然月 ``YYYY-MM``
 PERIOD_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+#: 月末结账 API 的稳定错误码闭集（架构 §13.8.5）。
+#: 服务层只从这里取 code，禁止在 router / service 里手写字符串。
+CLOSING_ERROR_CODES: dict[str, int] = {
+    "invalid_period": 400,
+    "closing_not_supported": 404,
+    "closing_role_required": 403,
+    "period_not_closed": 404,
+    "period_already_closed": 409,
+    "period_not_started": 409,
+    "earlier_period_open": 409,
+    "later_period_closed": 409,
+    "preview_stale": 409,
+    "ledger_has_closed_periods": 409,
+}
+
+#: 预览令牌的摘要输入（顺序无关，canonical JSON 会排序）。
+PREVIEW_TOKEN_FIELDS: tuple[str, ...] = (
+    "period", "periodStart", "periodEnd", "transactionCount",
+    "income", "expense", "net", "fxGain", "fxLoss", "fxNet",
+    "carryIncome", "carryExpense", "carryNet",
+    "openingNetWorth", "closingNetWorth", "sweptPeriods",
+)
 
 #: 结账时用的本位币汇率（本位币折本位币恒为 1）
 BASE_RATE_MICRO = 1_000_000
@@ -90,6 +116,97 @@ def period_bounds(period: str) -> tuple[dt.date, dt.date]:
 def period_label(period: str) -> str:
     year, month = parse_period(period)
     return f"{year} 年 {month} 月"
+
+
+# ------------------------------------------------------------------
+# 结账 / 反结账顺序判定（纯函数，零 IO）
+# ------------------------------------------------------------------
+def _today_period(today: dt.date | dt.datetime | str) -> str:
+    if isinstance(today, (dt.date, dt.datetime)):
+        return period_of(today.date() if isinstance(today, dt.datetime) else today)
+    return str(today)[:7]
+
+
+def _decision(*, allowed: bool, reason: str, code: str | None,
+              periods: Collection[str] = (), message: str = "") -> dict:
+    return {
+        "allowed": allowed,
+        "reason": reason,
+        "code": code,
+        "periods": sorted({str(p) for p in periods}),
+        "message": message,
+    }
+
+
+def evaluate_close_order(period: str, closed_periods: Collection[str],
+                         visible_periods: Collection[str],
+                         today: dt.date | dt.datetime | str) -> dict:
+    """判定某期间能否结账（架构 §13.5.2）。
+
+    两个方向都必须挡：更早的可见期间未结账（跳月）与更晚的可见期间已结账
+    （补结倒序）。判定只依赖注入的集合与 ``today``，不读库、不读当前时间。
+    """
+    parse_period(period)
+    closed = {str(p) for p in (closed_periods or ())}
+    visible = {str(p) for p in (visible_periods or ())}
+    if period in closed:
+        return _decision(allowed=False, reason="already_closed",
+                         code="period_already_closed",
+                         message="该期间已结账，无需重复操作")
+    if period > _today_period(today):
+        return _decision(allowed=False, reason="future_period",
+                         code="period_not_started",
+                         message="该期间尚未开始，不能对未来期间结账")
+    earlier = sorted(p for p in visible if p < period and p not in closed)
+    if earlier:
+        return _decision(
+            allowed=False, reason="earlier_period_open",
+            code="earlier_period_open", periods=earlier,
+            message="请先结账更早期间：" + "、".join(earlier),
+        )
+    later = sorted(p for p in closed if p > period)
+    if later:
+        return _decision(
+            allowed=False, reason="later_period_closed",
+            code="later_period_closed", periods=later,
+            message="存在更晚的已结账期间，请先按逆序反结账：" + "、".join(later),
+        )
+    return _decision(allowed=True, reason="allowed", code=None)
+
+
+def evaluate_reopen_order(period: str, closed_periods: Collection[str],
+                          visible_periods: Collection[str]) -> dict:
+    """判定某期间能否反结账（架构 §13.5.3）：只允许撤销最后一个已结账可见期间。"""
+    parse_period(period)
+    closed = {str(p) for p in (closed_periods or ())}
+    visible = {str(p) for p in (visible_periods or ())}
+    if period not in closed:
+        return _decision(allowed=False, reason="not_closed",
+                         code="period_not_closed",
+                         message="该期间尚未结账")
+    later = sorted(p for p in closed if p > period and p in visible)
+    if later:
+        return _decision(
+            allowed=False, reason="later_period_closed",
+            code="later_period_closed", periods=later,
+            message="请先反结账更晚期间：" + "、".join(later),
+        )
+    return _decision(allowed=True, reason="allowed", code=None)
+
+
+def preview_token(snapshot: Mapping, closed_periods: Collection[str] = ()) -> str:
+    """由同一份预览快照生成 canonical JSON + SHA-256 令牌（架构 §13.6.3）。
+
+    令牌只用于拒绝「确认了旧数据」，不参与金额计算。输入字段固定为
+    :data:`PREVIEW_TOKEN_FIELDS`，再加排序后的 ``closedPeriods``。
+    """
+    payload = {field: snapshot.get(field) for field in PREVIEW_TOKEN_FIELDS}
+    swept = payload.get("sweptPeriods") or []
+    payload["sweptPeriods"] = sorted(str(p) for p in swept)
+    payload["closedPeriods"] = sorted(str(p) for p in (closed_periods or ()))
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":"), allow_nan=False)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 # ------------------------------------------------------------------

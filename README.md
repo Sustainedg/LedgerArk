@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 139 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 511 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 141 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 511 断言 |
 
 <br>
 
@@ -243,7 +243,7 @@ docker compose -f deploy/docker-compose.yml down -v
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 140 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 141 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -365,7 +365,7 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 139 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 141 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（405 行）
 │   │   ├── actions.js      动作表（158 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表

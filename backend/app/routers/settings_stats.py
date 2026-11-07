@@ -196,12 +196,12 @@ def preview_closing(
 @closing_router.post("", status_code=201, summary="执行月末结账（封存期间 + 结转损益）")
 def close_period(payload: PeriodClosingIn,
                  repos: Repositories = Depends(get_repos)) -> dict:
-    return closing_service.close(repos, payload.period, payload.note)
+    return closing_service.close(
+        repos, payload.period, payload.note, payload.preview_token)
 
 
 @closing_router.delete("/{period}", summary="反结账（撤销结转并解除封存）")
 def reopen_period(period: str,
                   repos: Repositories = Depends(get_repos)) -> dict:
     return closing_service.reopen(repos, period)
-
 

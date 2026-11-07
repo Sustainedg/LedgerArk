@@ -94,6 +94,7 @@ const loadDepreciations = lazy('./views/depreciations.js');
 const loadRecurring = lazy('./views/recurring.js');
 const loadIncomeShare = lazy('./views/income_share/index.js');
 const loadInvoices = lazy('./views/invoices.js');
+const loadClosings = lazy('./views/closings.js');
 const loadTodo = lazy('./views/todo.js');
 const loadWardrobe = lazy('./views/wardrobe.js');
 const loadAssetDetail = lazy('./views/asset-detail.js');
@@ -717,6 +718,17 @@ export const VIEW_RENDERERS = {
     fallback: 'dashboard',
     load: async () => setINCOMESHARES(await API.incomeShares()),
     render: async (v) => (await loadIncomeShare()).renderIncomeShare(v),
+  },
+  closings: {
+    /* 月末结账（企业 / 团队账本专属）。guard 在取数前判账本类型：
+       个人账本直接粘 #/closings 时退回总览，且不会发出任何 closings 请求。 */
+    guard: () => {
+      const lid = getUser()?.defaultLedgerId || '';
+      const ledger = (LEDGERS || []).find(l => l.id === lid);
+      return !ledger || ledger.kind === 'enterprise' || ledger.kind === 'team';
+    },
+    fallback: 'dashboard',
+    render: async (v) => (await loadClosings()).renderClosings(v),
   },
   invoices: {
     /* 发票管理（企业账本专属）：销项 / 进项 / 费用小票。

@@ -333,7 +333,7 @@
 | PATCH | `/api/transactions/{id}` | 修改 |
 | DELETE | `/api/transactions/{id}` | 删除（**软删除**：置 `deleted_at` 进回收站） |
 | GET | `/api/transactions/export` | **导出筛选结果**（`format=json` 默认 / `csv`）。**筛选参数与列表接口同一套**（`type` / `accountId` / `tagIds` / `partyId` / `currency` / `category` / **`userId`** / `q` / **`from`** / **`to`**）⇒ 导出「当前看到的」而不是「全部」。**CSV 末尾两列是 `userId` / `actorName`**（id + 人看的名字；`actorName` 的降级链见 `serializers.actor_label`）—— **加在末尾**是为了不把已有脚本的列序号错位 |⚠️ 区间两端是 `?from=` / `?to=`，**不是** `dateFrom` / `dateTo`（列表接口用后者，这里是 `Query(alias="from"/"to")`）——两处口径不一致，别照抄 |
-| POST | `/api/transactions/import` | **导入流水**（`format=json` / `csv`，请求体 `{items: [...]}` 或直接数组）。⚠️ **逐条独立处理、允许部分失败**：返回 `{created, errors[]}`，**不会因为一条坏数据回滚整批** |
+| POST | `/api/transactions/import` | **导入流水**（`format=json` / `csv`，请求体 `{items: [...]}` 或直接数组）。业务入口下沉到 `services/transactions.import_transactions`：先整批解析日期并调用 `assert_period_open` 预检，全部通过后才逐条写入；任一行失败（含封存命中）整批回滚，不再返回「部分成功」。成功返回 `{created, errors: []}` |
 
 > ⚠️ `/trash`、`/batch-*`、`/export`、`/import` **必须声明在 `/{tx_id}` 之前**，否则
 > `trash` 会被当成流水 id 匹配到详情路由，静默返回 404。
@@ -656,17 +656,18 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/closings` | 结账计划：`{items[], closedPeriods[], suggestedPeriod, today, summary}`。`items` **同时含未结账的期间**（`closed=false`），前端一次画齐「哪些月有账、哪些已封存」 |
-| GET | `/api/closings/preview?period=YYYY-MM` | 结账预览（**不落库**）：结转额 + 期末净资产 + `closable` / `alreadyClosed` / `earlierOpenPeriods`。与真正结账走同一段代码，不会「预览一个数、结账另一个数」 |
-| POST | `/api/closings` | 执行结账（入参 `{period, note}`，201）：封存期间 + 生成结转损益凭证。响应里的 `alreadyClosed` 语义是**调用之前就已结账**，故成功时为 `false` |
-| DELETE | `/api/closings/{period}` | 反结账：删除结账记录并重建分录（结转凭证随之撤销），不阻止，永远留回头路 |
+| GET | `/api/closings` | 结账计划：`{items[], closedPeriods[], suggestedPeriod, nextClosablePeriod, selectableRange, permissions, today, summary}`。`items` 同时含未结账期间与已结账空月份，并逐项给出 `closeBlock` / `reopenBlock` / `canClose` / `canReopen`；仅企业 / 团队账本可用，个人账本 `404 closing_not_supported` |
+| GET | `/api/closings/preview?period=YYYY-MM` | 结账预览（**不落库**）：结转额 + 期末净资产 + `closable` / `alreadyClosed` / `closeBlock` / `previewToken`。与真正结账走同一段 `_schedule` / `_snapshot`，不会「预览一个数、结账另一个数」 |
+| POST | `/api/closings` | 执行结账（入参 `{period, note?, previewToken?}`，201）：仅 owner / admin；在账本锁内判定强制顺序后封存期间并生成结转损益凭证。传了 `previewToken` 但数据已变化 ⇒ `409 preview_stale`；重复结账 ⇒ `409 period_already_closed` |
+| DELETE | `/api/closings/{period}` | 反结账：仅 owner / admin，只允许从最晚已结期间开始逆序撤销；删记录并通过 `scope_from_periods` 重算后续期间（结转凭证随之撤销） |
 
 > ⚠️ `/preview` **必须声明在 `/{period}` 之前**，否则 `preview` 会被当成期间去解析
 > （与 transactions 的 `/trash` 是同一个坑）。
 >
 > 结账的**封存**是拦在写路径上的：`services/closing.assert_period_open()` 是唯一入口，
-> 任何会改动某一天账务的写操作都必须先调它。漏掉一处，用户就能改到已封存的月份，
-> 结账单与分录会悄悄分叉且不报错。
+> 任何会改动某一天账务的写操作都必须先调它；整本账导入 / 重置 / 清空走
+> `assert_ledger_open()`。角色判据唯一出口是 `domain/ledger_roles.py`，顺序判据唯一出口是
+> `domain/closing.py::evaluate_close_order / evaluate_reopen_order`。路由只解析参数与调 service。
 
 ### fx_rates · 每日汇率中间价
 

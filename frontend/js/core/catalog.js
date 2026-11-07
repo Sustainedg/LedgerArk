@@ -12,6 +12,9 @@ export const VIEWS = [
      与「分类与标签」设置标签平级：个人账本用 taxonomy（分类+标签+交易对象），
      企业账本用 chart（五要素科目树管理）。 */
   { v: 'chart', lbl: '科目管理', svg: '<path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/>' },
+  /* 月末结账：企业 / 团队账本的一级菜单。不是可关停模块（无 module 字段），
+     个人账本由 ledger-kind 白名单与路由 guard 双重拦截。 */
+  { v: 'closings', lbl: '月末结账', svg: '<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/>' },
   /* 投资：**取代**原来的「持仓」页。差别不只是改名 —— 它按「设置里选中的分组」
      圈定一个范围，只有范围内的账户与经由它们买入的标的才进来，并在这一个页面里
      同时给出 持仓数据 / 现金 / 投资分析 / 收益率 / 年度分析 / 已实现 / 待实现 七个视角。
@@ -163,7 +166,7 @@ export const PERSONAL_ONLY_VIEWS = new Set(['wardrobe', 'liabilities', 'accounts
 
 /** 仅企业 / 团队账本可见的视图 id（与 config.py 的 `enterprise_only` 口径一致）。
  *  科目管理（chart）是企业账本的专属页面，替代个人账本的「账户管理」+「分类与标签」。 */
-export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share', 'chart', 'invoices']);
+export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_share', 'chart', 'invoices', 'closings']);
 
 /* ------------------------------------------------------------
  * 企业账本菜单白名单（2026-10-31）
@@ -181,7 +184,7 @@ export const ENTERPRISE_ONLY_VIEWS = new Set(['financial_statements', 'income_sh
  * ------------------------------------------------------------ */
 export const ENTERPRISE_ALLOWED_VIEWS = new Set([
   'dashboard', 'chart', 'financial_statements', 'income_share', 'invoices',
-  'journal', 'trial_balance', 'audit',
+  'closings', 'journal', 'trial_balance', 'audit',
   'settings', 'api_test', 'mcp',
 ]);
 

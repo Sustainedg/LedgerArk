@@ -43,8 +43,9 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | 文档 | 内容 |
 | --- | --- |
 | [../coding-standards.md](../coding-standards.md) | **编码规范（工程级法则）**：功能分层（Controller / Service / Repository / Domain）、扩展点与抽象、DRY / 单一真相源、API 与 Schema 防腐、事务与一致性、禁止清单 |
-| [../system-architecture.md](../system-architecture.md) | **系统架构 · 增量重算**：触发条件、影响范围判定、边界快照、段重放、一致性校验、失败回退、已结账保护、范围提示、API / Schema 契约。⚠️ **设计基线（尚未落地）**——落地前照本文找代码会扑空 |
-| [../增量重算任务拆解.md](../增量重算任务拆解.md) | **任务拆解（交付 SDE）**：依赖顺序 + 每个任务的**可验证完成标准**。⚠️ 同上，设计阶段产物 |
+| [../system-architecture.md](../system-architecture.md) | **系统架构 · 增量重算 + 企业账本月末结账 / 反结账**：增量重算基线（触发、影响范围、快照、段重放、一致性校验、失败回退）+ 月末结账 §13（入口可见性与权限、账期顺序、预览 / 结账一致性、封存覆盖矩阵、反结账重算、审计、API / Schema 契约）。§13 已落地，代码入口见 `backend/app/services/closing.py` 与 `frontend/js/views/closings.js` |
+| [../增量重算任务拆解.md](../增量重算任务拆解.md) | **任务拆解（交付 SDE）**：依赖顺序 + 每个任务的**可验证完成标准**。已随 NIH-111 落地 |
+| [../月末结账任务拆解.md](../月末结账任务拆解.md) | **月末结账 / 反结账任务拆解（交付 SDE）**：T1–T9 依赖顺序、封存旁路矩阵、AC-1…AC-8 覆盖与 DoD。已随 NIH-118 落地，验收证据见任务交付摘要 |
 | [../ai编码规范.md](../ai编码规范.md) | 面向 AI 编码代理的仓库级守则：机器护栏（`check_doc_counts` / `lint-imports` / 测试分层）与已发生事故的清单 |
 
 ## 核心（`核心/`）
@@ -199,7 +200,7 @@ git show <commit>^:docs/归档/文档漂移复查-2026-09-29.md        # 取回�
 前端是**纯渲染层**，无构建步骤（浏览器原生 ES Module），由后端按 `server.serve_static` 同源托管。
 
 原来是一个 2598 行的 `js/app.js`，**已按层拆分**为 `js/{core,ui,views,forms}/` + `registry.js` /
-`actions.js` / `app.js`（140 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
+`actions.js` / `app.js`（141 个模块，依赖方向 `app → registry/actions → views → forms → ui → core`）。
 细节与「加视图 / 加动作改哪里」见 [../frontend/README.md](../frontend/README.md)。
 
 | 文档 | 内容 |

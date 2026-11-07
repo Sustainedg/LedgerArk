@@ -73,7 +73,13 @@ def _enter(c: TestClient) -> tuple[dict, str, str]:
     user_id = me.json()["id"]
     ledgers = c.get("/api/ledgers", headers=headers).json()["ledgers"]
     assert ledgers, "注册后应当有一本默认账本"
-    ledger_id = ledgers[0]["id"]
+    # 结账只适用于企业 / 团队账本；差分套件使用独立企业账本。
+    created = c.post("/api/ledgers", headers=headers, json={
+        "name": f"差分企业 {tag}", "kind": "enterprise", "baseCurrency": "CNY",
+    })
+    assert created.status_code in (200, 201), created.text[:300]
+    ledger_id = created.json()["ledger"]["id"]
+    headers["X-Ledger-Id"] = ledger_id
     return headers, user_id, ledger_id
 
 
@@ -148,8 +154,9 @@ def _build_dataset(c: TestClient, headers: dict) -> dict:
     txs["sell"] = _tx(c, headers, date="2026-06-10", type="sell",
                       accountId=cny["id"], amount="5200.00", qty="400",
                       price="13", instrument="600519", instrumentKind="stock")
-    # 结账：3 月与 5 月（结转损益 + 空月份承接）
-    for period in ("2026-03", "2026-05"):
+    # 结账：按强制自然月顺序结到 5 月（覆盖结转损益 + 跨月承接）
+    for month in range(1, 6):
+        period = f"2026-{month:02d}"
         r = c.post("/api/closings", headers=headers, json={"period": period})
         assert r.status_code in (200, 201), (period, r.status_code, r.text[:300])
     return {"txs": txs, "cny": cny, "usd": usd,

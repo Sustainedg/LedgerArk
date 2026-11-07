@@ -24,7 +24,10 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
+from sqlalchemy.exc import IntegrityError
+
 from ..domain import closing as closing_domain
+from ..domain.ledger_roles import can_manage_closing
 from ..domain.money import from_minor
 from ..repositories.base import NotFound, RepositoryError
 from ..repositories.repos import Repositories
@@ -40,6 +43,38 @@ def closed_periods(repos: Repositories) -> set[str]:
     return set(repos.closings.periods())
 
 
+def _error(code: str, message: str,
+           periods: list[str] | None = None) -> RepositoryError:
+    """构造带稳定 ``code`` 的业务错误（状态码来自 domain 的唯一闭集）。"""
+    extra: dict = {"code": code}
+    if periods:
+        extra["periods"] = list(periods)
+    return RepositoryError(
+        message,
+        closing_domain.CLOSING_ERROR_CODES[code],
+        extra=extra,
+    )
+
+
+def _current_ledger(repos: Repositories):
+    """校验当前账本类型：仅 enterprise / team 支持月末结账。"""
+    if not repos.ledger_id:
+        raise _error("closing_not_supported", "月末结账仅适用于企业 / 团队账本")
+    ledger = repos.ledgers.get(repos.ledger_id)
+    if ledger is None or ledger.kind not in ("enterprise", "team"):
+        raise _error("closing_not_supported", "月末结账仅适用于企业 / 团队账本")
+    return ledger
+
+
+def _role(repos: Repositories) -> str | None:
+    return repos.ledger_members.role_of(repos.ledger_id, repos.user_id)
+
+
+def _permissions(role: str | None) -> dict:
+    can = can_manage_closing(role)
+    return {"role": role, "canClose": can, "canReopen": can}
+
+
 def assert_period_open(repos: Repositories, *dates: dt.date | None) -> None:
     """校验这些日期所属期间均未结账，否则抛 400。
 
@@ -53,8 +88,20 @@ def assert_period_open(repos: Repositories, *dates: dt.date | None) -> None:
                   if d is not None and closing_domain.period_of(d) in closed})
     if hit:
         raise RepositoryError(
-            f"期间 {'、'.join(hit)} 已结账，该期间的流水不能再新增 / 修改 / 删除 / 恢复。"
-            "如需改动，请先在「设置 · 月末结账」中反结账。"
+            f"该期间已结账（{'、'.join(hit)}），该期间的流水不能再新增 / 修改 / 删除 / 恢复。"
+            "请先反结账：侧栏「月末结账」（#/closings）。"
+        )
+
+
+def assert_ledger_open(repos: Repositories) -> None:
+    """整本账替换 / 清空前检查是否存在任何已结账期间（架构 §13.7-7）。"""
+    closed = sorted(closed_periods(repos))
+    if closed:
+        raise RepositoryError(
+            f"账本仍有已结账期间（{'、'.join(closed)}），不能整体覆盖。"
+            "请先在「月末结账」（#/closings）按逆序反结账。",
+            closing_domain.CLOSING_ERROR_CODES["ledger_has_closed_periods"],
+            extra={"code": "ledger_has_closed_periods", "periods": closed},
         )
 
 
@@ -134,16 +181,34 @@ def _row_map(repos: Repositories) -> dict:
 # 对外：列表
 # ------------------------------------------------------------------
 def list_closings(repos: Repositories) -> dict:
-    """已结账期间列表 + 待结账期间建议 + 汇总。
-
-    ``items`` 同时包含**未结账**的期间（``closed=false``），因为前端要把
-    「哪些月份有账、哪些已封存」一次画齐 —— 但接口不会给出未来的空月份。
-    """
+    """结账列表 + 汇总 + 权限 + 下一步可结期间（架构 §13.8.3）。"""
+    _current_ledger(repos)
+    role = _role(repos)
+    permissions = _permissions(role)
     closed = closed_periods(repos)
-    rows = _row_map(repos)
-    items = [_snapshot(repos, item, rows) for item in _schedule(repos, closed)]
+    row_map = _row_map(repos)
+    schedule_rows, visible_periods, current_period, today = _period_context(repos, closed)
 
-    today = dt.date.today()
+    items: list[dict] = []
+    for scheduled in schedule_rows:
+        period = scheduled["period"]
+        if period > current_period:
+            continue
+        data = _snapshot(repos, scheduled, row_map)
+        close_decision = closing_domain.evaluate_close_order(
+            period, closed, visible_periods, today)
+        reopen_decision = closing_domain.evaluate_reopen_order(
+            period, closed, visible_periods)
+        data["closeBlock"] = _block(close_decision)
+        data["reopenBlock"] = _block(reopen_decision)
+        data["canClose"] = bool(permissions["canClose"]
+                                and not data["closed"]
+                                and data["closeBlock"] is None)
+        data["canReopen"] = bool(permissions["canReopen"]
+                                 and data["closed"]
+                                 and data["reopenBlock"] is None)
+        items.append(data)
+
     open_items = [i for i in items if not i["closed"]]
     # 建议结账的期间：最后一个「已结束的月份」里有账、且还没结账的那个
     suggested = None
@@ -154,11 +219,28 @@ def list_closings(repos: Repositories) -> dict:
     if suggested is None and open_items:
         suggested = open_items[-1]["period"]
 
+    next_closable = None
+    for item in items:
+        if item["closed"]:
+            continue
+        decision = closing_domain.evaluate_close_order(
+            item["period"], closed, visible_periods, today)
+        if decision["allowed"]:
+            next_closable = item["period"]
+            break
+
     closed_items = [i for i in items if i["closed"]]
+    earliest_visible = min(visible_periods) if visible_periods else current_period
     return {
         "items": items,
         "closedPeriods": sorted(closed),
         "suggestedPeriod": suggested,
+        "nextClosablePeriod": next_closable,
+        "selectableRange": {
+            "fromPeriod": earliest_visible,
+            "toPeriod": current_period,
+        },
+        "permissions": permissions,
         "today": today.isoformat(),
         "summary": {
             "closedCount": len(closed_items),
@@ -182,9 +264,140 @@ def preview(repos: Repositories, period: str) -> dict:
     因此预览与真正结账用的是同一段代码，不会出现「预览一个数、结账另一个数」。
     """
     _validate_period(period)
+    _current_ledger(repos)
+    role = _role(repos)
     closed = closed_periods(repos)
-    already = period in closed
-    item = closing_domain.find(_schedule(repos, closed | {period}), period)
+    _rows, visible_periods, _current_period, today = _period_context(repos, closed)
+    return _preview_data(repos, period, closed, visible_periods, today, role)
+
+
+# ------------------------------------------------------------------
+# 对外：结账 / 反结账
+# ------------------------------------------------------------------
+def close(repos: Repositories, period: str, note: str = "",
+          preview_token: str | None = None) -> dict:
+    """执行月末结账：封存期间 + 生成结转损益凭证。"""
+    from . import journaling
+
+    _validate_period(period)
+    _current_ledger(repos)
+    role = _role(repos)
+    if not can_manage_closing(role):
+        raise _error("closing_role_required", "仅账本 owner / admin 可结账 / 反结账")
+
+    clean_note = (note or "").strip()
+    if len(clean_note) > 200:
+        raise RepositoryError("结账备注最长 200 字", 400)
+
+    # 先取账本写锁，再在锁内重新读取已结账集合做顺序判定。
+    repos.ledgers.lock_for_closing(repos.ledger_id)
+    closed = closed_periods(repos)
+    _rows, visible_periods, _current_period, today = _period_context(repos, closed)
+    decision = closing_domain.evaluate_close_order(
+        period, closed, visible_periods, today)
+    if not decision["allowed"]:
+        raise _error(decision["code"], decision["message"],
+                     decision.get("periods"))
+
+    if preview_token:
+        before = _preview_data(repos, period, closed, visible_periods, today, role)
+        if before["previewToken"] != preview_token:
+            raise _error("preview_stale", "账务数据已变化，请重新预览")
+
+    try:
+        repos.closings.create({"period": period, "note": clean_note})
+    except IntegrityError as exc:
+        raise _error("period_already_closed", "该期间已结账") from exc
+
+    # 分录是派生数据：新增一行结账记录后重算，结转凭证随之出现。
+    # 影响范围 = 该期间起至最新（PRD AC-6）：本期结转出现后，其后每一期的
+    # 余额承接都要跟着更新；它之前的期间一个字节都不动。
+    scope = recompute_service.scope_from_periods(
+        repos, (period,),
+        trigger="closing.close",
+        reason=recompute_service.resolve_domain.CLOSING_CHANGED,
+        kind=recompute_service.resolve_domain.CLOSE,
+    )
+    report = journaling.rebuild_journal(repos, scope)
+
+    data = _snapshot_for_period(repos, period, closed | {period})
+    data["closed"] = True
+    # 返回字段语义 = 调用之前是否已结账；本次是首次结账，故恒为 False。
+    data["alreadyClosed"] = False
+    data["closable"] = False
+    data["closeBlock"] = None
+    data["permissions"] = _permissions(role)
+    return {**data, **recompute_service.envelope(report)}
+
+
+def reopen(repos: Repositories, period: str) -> dict:
+    """反结账：解除期间封存并撤销该期间的结转凭证。
+
+    不阻止反结账 —— 结账是「封存」不是「销毁」，必须留一条回头路。
+    """
+    from . import journaling
+
+    _validate_period(period)
+    _current_ledger(repos)
+    role = _role(repos)
+    if not can_manage_closing(role):
+        raise _error("closing_role_required", "仅账本 owner / admin 可结账 / 反结账")
+
+    repos.ledgers.lock_for_closing(repos.ledger_id)
+    closed = closed_periods(repos)
+    _rows, visible_periods, _current_period, _today = _period_context(repos, closed)
+    decision = closing_domain.evaluate_reopen_order(period, closed, visible_periods)
+    if not decision["allowed"]:
+        raise _error(decision["code"], decision["message"],
+                     decision.get("periods"))
+
+    row = repos.closings.by_period(period)
+    if row is None:
+        raise _error("period_not_closed", "该期间尚未结账")
+    repos.closings.delete(row)
+    # 反结账 ⇒ fromPeriod = 被反结账期间（架构 §4.6）：该期结转凭证被撤销，
+    # 其后期间逐期承接（PRD AC-6）。
+    scope = recompute_service.scope_from_periods(
+        repos, (period,),
+        trigger="closing.reopen",
+        reason=recompute_service.resolve_domain.CLOSING_CHANGED,
+        kind=recompute_service.resolve_domain.REOPEN,
+    )
+    report = journaling.rebuild_journal(repos, scope)
+    return {
+        "period": period,
+        "closed": False,
+        "closedPeriods": sorted(closed_periods(repos)),
+        "permissions": _permissions(role),
+        **recompute_service.envelope(report),
+    }
+
+
+# ------------------------------------------------------------------
+# 内部工具
+# ------------------------------------------------------------------
+def _period_context(repos: Repositories, closed: set[str]):
+    """读取 P_visible（唯一口径，架构 §13.5.1）与当前自然月。"""
+    rows = _schedule(repos, closed)
+    today = dt.date.today()
+    current_period = closing_domain.period_of(today)
+    visible = {row["period"] for row in rows if row["period"] <= current_period}
+    return rows, visible, current_period, today
+
+
+def _block(decision: dict) -> dict | None:
+    if decision.get("allowed"):
+        return None
+    return {
+        "code": decision.get("code"),
+        "message": decision.get("message") or "",
+        "periods": list(decision.get("periods") or []),
+    }
+
+
+def _snapshot_for_period(repos: Repositories, period: str,
+                         closed_for_calc: set[str]) -> dict:
+    item = closing_domain.find(_schedule(repos, closed_for_calc), period)
     if item is None:
         # 期间内既没有流水也没有结账记录：给一份全 0 的账单，让用户能「封存空月份」
         start, end = closing_domain.period_bounds(period)
@@ -200,91 +413,31 @@ def preview(repos: Repositories, period: str) -> dict:
             "sweepsEarlier": False,
             "sweptPeriods": [],
         }
-    data = _snapshot(repos, item, _row_map(repos))
-    # 预览时该期间被临时当成「已结账」才能算出结转额，但展示上要还原真实状态，
-    # 否则前端会把「正在预览」误显示成「已结账」。
+    return _snapshot(repos, item, _row_map(repos))
+
+
+def _preview_data(repos: Repositories, period: str, closed: set[str],
+                  visible_periods: set[str], today: dt.date,
+                  role: str | None) -> dict:
+    decision = closing_domain.evaluate_close_order(
+        period, closed, visible_periods, today)
+    already = period in closed
+    data = _snapshot_for_period(repos, period, closed | {period})
     data["closed"] = already
     data["alreadyClosed"] = already
-    data["closable"] = not already
-    #: 该期间之后（含该期间末）还没结账的更早月份 —— 决定要不要提醒用户
-    data["earlierOpenPeriods"] = sorted(
-        p for p in _open_periods_before(repos, closed, period) if p != period
+    data["closable"] = decision["allowed"]
+    data["closeBlock"] = _block(decision)
+    data["earlierOpenPeriods"] = (
+        list(decision["periods"])
+        if decision["reason"] == "earlier_period_open" else []
     )
+    data["permissions"] = _permissions(role)
+    data["previewToken"] = closing_domain.preview_token(data, closed)
     return data
 
 
-def _open_periods_before(repos: Repositories, closed: set[str], period: str) -> list[str]:
-    rows = _schedule(repos, closed)
-    return [r["period"] for r in rows if r["period"] <= period and not r["closed"]]
-
-
-# ------------------------------------------------------------------
-# 对外：结账 / 反结账
-# ------------------------------------------------------------------
-def close(repos: Repositories, period: str, note: str = "") -> dict:
-    """执行月末结账：封存期间 + 生成结转损益凭证。"""
-    from . import journaling
-
-    _validate_period(period)
-    if repos.closings.is_closed(period):
-        raise RepositoryError(f"{period} 已经结账，无需重复操作")
-    start, _end = closing_domain.period_bounds(period)
-    if start > dt.date.today():
-        raise RepositoryError(f"{period} 尚未开始，不能对未来的期间结账")
-
-    repos.closings.create({"period": period, "note": (note or "").strip()})
-    # 分录是派生数据：新增一行结账记录后重算，结转凭证随之出现。
-    # 影响范围 = 该期间起至最新（PRD AC-6）：本期结转出现后，其后每一期的
-    # 余额承接都要跟着更新；它之前的期间一个字节都不动。
-    scope = recompute_service.scope_from_periods(
-        repos, (period,),
-        trigger="closing.close",
-        reason=recompute_service.resolve_domain.CLOSING_CHANGED,
-        kind=recompute_service.resolve_domain.CLOSE,
-    )
-    report = journaling.rebuild_journal(repos, scope)
-
-    data = preview(repos, period)
-    # preview 是按「调用后」的状态算的，此刻该期间必然已在已结账集合里，
-    # 于是会报 alreadyClosed=True —— 读起来像「本次调用什么也没做」。
-    # 结账结果里这个字段的语义必须是「调用**之前**就已结账」，故显式还原。
-    data["alreadyClosed"] = False
-    return {**data, **recompute_service.envelope(report)}
-
-
-def reopen(repos: Repositories, period: str) -> dict:
-    """反结账：解除期间封存并撤销该期间的结转凭证。
-
-    不阻止反结账 —— 结账是「封存」不是「销毁」，必须留一条回头路。
-    """
-    from . import journaling
-
-    row = repos.closings.by_period(period)
-    if row is None:
-        raise NotFound(f"{period} 尚未结账，无法反结账")
-    repos.closings.delete(row)
-    # 反结账 ⇒ fromPeriod = 被反结账期间（架构 §4.6）：该期结转凭证被撤销，
-    # 其后期间逐期承接（PRD AC-6）。
-    scope = recompute_service.scope_from_periods(
-        repos, (period,),
-        trigger="closing.reopen",
-        reason=recompute_service.resolve_domain.CLOSING_CHANGED,
-        kind=recompute_service.resolve_domain.REOPEN,
-    )
-    report = journaling.rebuild_journal(repos, scope)
-    return {
-        "period": period,
-        "closed": False,
-        "closedPeriods": sorted(closed_periods(repos)),
-        **recompute_service.envelope(report),
-    }
-
-
-# ------------------------------------------------------------------
-# 内部工具
-# ------------------------------------------------------------------
 def _validate_period(period: str) -> None:
     try:
         closing_domain.parse_period(period)
     except ValueError as exc:
-        raise RepositoryError(str(exc)) from exc
+        raise _error("invalid_period", "期间格式应为 YYYY-MM") from exc
