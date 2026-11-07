@@ -43,9 +43,10 @@ LedgerArk 的文档索引。**架构总览看 `docs/`，功能层细节看该层
 | 文档 | 内容 |
 | --- | --- |
 | [../coding-standards.md](../coding-standards.md) | **编码规范（工程级法则）**：功能分层（Controller / Service / Repository / Domain）、扩展点与抽象、DRY / 单一真相源、API 与 Schema 防腐、事务与一致性、禁止清单 |
-| [../system-architecture.md](../system-architecture.md) | **系统架构 · 增量重算 + 企业账本月末结账 / 反结账**：增量重算基线（触发、影响范围、快照、段重放、一致性校验、失败回退）+ 月末结账 §13（入口可见性与权限、账期顺序、预览 / 结账一致性、封存覆盖矩阵、反结账重算、审计、API / Schema 契约）。§13 已落地，代码入口见 `backend/app/services/closing.py` 与 `frontend/js/views/closings.js` |
+| [../system-architecture.md](../system-architecture.md) | **系统架构 · 增量重算 + 企业账本月末结账 / 反结账 + 系统架构查看页**：增量重算基线（触发、影响范围、快照、段重放、一致性校验、失败回退）+ 月末结账 §13（入口可见性与权限、账期顺序、预览 / 结账一致性、封存覆盖矩阵、反结账重算、审计、API / Schema 契约）。§13 已落地，代码入口见 `backend/app/services/closing.py` 与 `frontend/js/views/closings.js`；§14 为设置「系统架构」只读页设计（同源读取 / 安全边界 / API / 移动端 / 部署） |
 | [../增量重算任务拆解.md](../增量重算任务拆解.md) | **任务拆解（交付 SDE）**：依赖顺序 + 每个任务的**可验证完成标准**。已随 NIH-111 落地 |
 | [../月末结账任务拆解.md](../月末结账任务拆解.md) | **月末结账 / 反结账任务拆解（交付 SDE）**：T1–T9 依赖顺序、封存旁路矩阵、AC-1…AC-8 覆盖与 DoD。已随 NIH-118 落地，验收证据见任务交付摘要 |
+| [../系统架构查看页任务拆解.md](../系统架构查看页任务拆解.md) | **系统架构查看页任务拆解（交付 SDE）**：T1–T7 依赖顺序、单写入者、五份文档清单、AC-1…AC-9 覆盖与 DoD；含部署镜像与缺失 / XSS / 鉴权验收点 |
 | [../ai编码规范.md](../ai编码规范.md) | 面向 AI 编码代理的仓库级守则：机器护栏（`check_doc_counts` / `lint-imports` / 测试分层）与已发生事故的清单 |
 
 ## 核心（`核心/`）

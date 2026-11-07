@@ -1,13 +1,13 @@
-# 系统架构：增量重算 + 企业账本月末结账 / 反结账
+# 系统架构：增量重算 + 企业账本月末结账 / 反结账 + 设置「系统架构」查看页
 
 | 项 | 内容 |
 | --- | --- |
 | 文档状态 | 已定稿（技术设计基线） |
-| 依据 | PRD《历史数据变动后的增量重算》v1.0（`prd-增量重算-v1.0.md`）+ PRD《企业账本按月结账 / 反结账》v1.0（`prd.md`，2026-11-07 定稿） |
-| 跟踪事项 | NIH-109 / NIH-110（增量重算）；NIH-114 / NIH-115（月末结账 / 反结账） |
+| 依据 | PRD《历史数据变动后的增量重算》v1.0（`prd-增量重算-v1.0.md`）+ PRD《企业账本按月结账 / 反结账》v1.0（`prd-企业账本按月结账-v1.0.md`）+ PRD《设置 ·「系统信息」→「系统架构」查看页》v1.0（`prd.md`，2026-11-07 定稿，commit `f54b6c0`） |
+| 跟踪事项 | NIH-109 / NIH-110（增量重算）；NIH-114 / NIH-115（月末结账 / 反结账）；NIH-219 / NIH-225（系统架构查看页） |
 | 负责 | 首席架构师（CTO） |
 | 更新日期 | 2026-11-07 |
-| 适用范围 | 后端账务内核（`backend/app/{core,db,domain,repositories,services,schemas,routers}`）、企业账本前端入口与展示口径 |
+| 适用范围 | 后端账务内核（`backend/app/{core,db,domain,repositories,services,schemas,routers}`）、企业账本前端入口与展示口径；设置「系统架构」只读页（桌面 / 移动 / 部署） |
 
 > **本文只做技术设计，不含业务代码。** 业务规则以已定稿 PRD 为准；本文任何一处与 PRD
 > 冲突，以 PRD 为准并回退本文。需要改动业务规则的，先反馈 CEO（coco-CEO）由老板拍板。
@@ -19,8 +19,8 @@
 > 2. 同一份业务数据下，结账预览金额与实际结账金额**逐项一致**；
 > 3. 已结账月份没有任何绕过路径的流水写操作；反结账后自动重算该月及以后各月。
 >
-> **第 1–12 章是增量重算基线与既有账务内核；第 13 章是本轮企业账本月末结账 / 反结账的
-> 技术设计。两章共用同一条重算入口、同一个封存守卫，不新建第二套算法。**
+> **第 1–12 章是增量重算基线与既有账务内核；第 13 章是企业账本月末结账 / 反结账；
+> 第 14 章是设置「系统架构」只读查看页。三者共用既有分层与契约纪律，不新建第二套架构。**
 
 ---
 
@@ -1164,15 +1164,503 @@ P_visible = {存在至少一笔未删除流水的自然月}
 | AC-7 留痕与失败安全 | `AuditMiddleware` 结构化 + 单事务回滚 | 日志含 user / time / period / note；注入重算异常后无「半结账」；并发只成功一次 |
 | AC-8 空月份与未来月份 | 月份选择器 + `P_visible` + `period_not_started` | 空月份可结账且金额为 0；结账后出现在列表；未来月份不可结账且提示明确 |
 
+
 ---
 
-## 十四、变更记录
+## 十四、设置 ·「系统架构」只读查看页（NIH-219 / NIH-225）
+
+| 项 | 内容 |
+| --- | --- |
+| 文档状态 | 已定稿（技术设计基线） |
+| 依据 | `prd.md` v1.0（2026-11-07 定稿，commit `f54b6c0`）§3 用户故事 / §4 AC-1…AC-9 / §6 五项已拍板决策 |
+| 跟踪事项 | NIH-219（父）/ NIH-225（本设计）/ 后续 SDE 任务见 `系统架构查看页任务拆解.md` |
+| 负责 | 首席架构师（CTO） |
+| 更新日期 | 2026-11-07 |
+| 适用范围 | 设置卡片入口（桌面 / 移动）、架构只读页、`docs/架构/` 读取与渲染、部署打包、测试与文档同步 |
+
+> **本章只做技术设计，不含业务代码。** 内容范围、入口可见性、独立二级页、同源读取、
+> 移动端覆盖五项业务口径均以 PRD §6 / §7 为准，本章不改变任何一条。
+>
+> **不可让步的底线：**
+>
+> 1. **单一真相源**：页面展示的内容必须来自 `docs/架构/` 的当前文件，不存副本、不在前端硬编码；
+> 2. **只读**：只新增 `GET` 端点，页面无任何写接口调用；
+> 3. **不可越权**：只允许读取清单内的五个文件，任何路径参数、目录穿越、清单外文件一律拒绝；
+> 4. **不破坏原架构**：不新增可关停模块、不新增数据表、不改变账务内核与分层依赖方向；
+> 5. **失败可见**：单份文件缺失 / 超限 / 渲染失败只降级该份，不白屏；不能拿旧副本冒充新内容。
+
+### 14.1 设计结论（先看这一张表）
+
+| 问题 | 结论 | 理由 |
+| --- | --- | --- |
+| `docs/` 如何被页面取到 | **新增只读元数据 + 正文接口，读服务端磁盘上的 `docs/架构/` 原文件**；不做 `/docs` 静态目录托管，不做构建期复制 | 单一真相源成立且不产生第二份内容；目录托管会把整个 `docs/` 暴露成可枚举 URL |
+| 哪些文件可读 | 服务端**固定清单**（5 项，`id` 稳定、路径写死）；请求只接受 `id`，不接受路径 | 关闭路径穿越 / 任意文件读取；将来改名只改清单并显式报「暂缺」，不靠猜 |
+| 正文返回格式 | Markdown 返回**已消毒的 HTML 片段 + 目录**；架构图返回**已消毒的完整 HTML 文档**（同为 JSON 字段） | 桌面 / 移动共用一套服务端渲染结果，避免两份解析器漂移；前端不直接渲染源文件 |
+| 架构图如何展示 | 前端把 `overview.html` 赋给 `<iframe sandbox="" srcdoc=...>`；服务端预先消毒并在文档头注入 CSP | iframe 隔离原图自带 CSS / 页内锚点，不污染产品页面；不需要让 iframe 携带 Bearer 令牌 |
+| 权限 | 登录用户可读（与「能打开设置页」一致）；`get_current_user` 必须显式注入 | PRD 决策 1 已拍板所有设置页用户可见；只读内容仍不能匿名暴露 |
+| 缓存 | 两个接口均 `Cache-Control: no-store`；前端不持久缓存，每次进入 / 切换重新取 | 落实 AC-4「改 docs 后刷新即新」；现有 `/api` 默认不进 SW 缓存 |
+| 缺文件 / 失败 | 200 + 清单逐项状态；某份 `missing` / `unavailable` 显示「该文档暂不可用」，其余照常 | 落实 AC-5，杜绝整页 500 / 静默留白 |
+| 部署 | 镜像必须按清单精确打包 `docs/架构/` 五份文件（当前镜像完全未带 `docs/`） | 否则本地通过、生产 100% 缺失；这是本期交付的一部分 |
+| 新增模块 / 表 | **不新增**。挂在现有 `routers/meta.py` 的 `/api/meta` 前缀下（新文件 `services/architecture_docs.py` + `services/architecture_render.py`） | 它是只读静态元数据，与 `version-history` 同族；不构成可关停业务模块，不需要迁移 |
+
+### 14.2 方案取舍：为什么不选另外两条路
+
+| 方案 | 单一真相源 | 安全边界 | 失败可见 | 结论 |
+| --- | --- | --- | --- | --- |
+| A. `app.mount("/docs", StaticFiles(...))` 静态托管整目录 | 是 | **差**：目录可枚举、任意 `.md` 可读；HTML 与应用同源可执行；无法按文件返回结构化缺失状态 | 中（404 无上下文） | **否决** |
+| B. 构建期把内容嵌入前端 bundle / 复制进 `frontend/` | 否（生成副本） | 中 | 差（发版才更新，必然漂移） | **否决**（直接违反 PRD 决策 4） |
+| C. 只读 API + 服务端白名单读取、渲染与消毒 | **是**（每请求现读） | **好**（只能按 id 取五份，正文消毒、图隔离） | **好**（逐份状态） | **采纳** |
+
+> **CTO 否决记录：** 方案 A / B 均不得由 SDE 以「实现更简单」为由改回。若将来要改成静态托管，
+> 必须重新设计白名单、鉴权、CSP / frame 隔离与缺失语义，另开评审，不能夹带。
+
+### 14.3 分层落点与依赖方向
+
+```
+frontend/js/views/architecture.js ─┐
+frontend-mobile/src/views/ArchitectureView.vue ─┤
+                                                ▼
+                     GET /api/meta/architecture        （清单）
+                     GET /api/meta/architecture/{docId} （单份正文）
+                                                ▼
+                     routers/meta.py（薄：参数 + 鉴权 + 响应头）
+                                                ▼
+                     services/architecture_docs.py
+                     services/architecture_render.py
+                       ├─ 固定清单 / 路径校验 / 大小上限
+                       ├─ 读取 docs/架构/ 当前文件
+                       ├─ kind → renderer 注册表
+                       │    ├─ markdown：解析 → 消毒 → outline
+                       │    └─ html：消毒 → CSP 注入
+                       └─ 逐份状态（available / missing / unavailable / too_large）
+```
+
+| 层 | 落点 | 允许 | 禁止 |
+| --- | --- | --- | --- |
+| Controller | `backend/app/routers/meta.py`（新增两个 `GET`） | 接 `docId`、注入 `get_current_user`、设置 `Cache-Control`、选择 DTO | 拼文件路径、读文件、解析 Markdown、判断缺文件 |
+| Contract | `backend/app/schemas/contracts.py` + `schemas/__init__.py` | 清单项 / 文档出参 / 状态枚举；字段用 camelCase | 把 `Path` / 文件系统细节暴露成 API 字段 |
+| Service（文档） | `backend/app/services/architecture_docs.py`（**新文件**） | 固定清单、根目录注入、读取、路径 / 大小 / UTF-8 校验、逐份状态 | 发 HTTP、返回 `FileResponse`、依赖 `Request`；把 5 份文档拆成 5 个 service |
+| Service（渲染） | `backend/app/services/architecture_render.py`（**新文件**） | `DocumentRenderer` 协议 + 注册表；`markdown` / `html` 各一个实现；消毒、outline、CSP 注入 | 在 router 或前端写 `if kind == ...` 的第二套分支；把渲染逻辑塞回 docs service |
+| Frontend desktop | `frontend/js/views/architecture.js`（新视图）+ `core/api.js` | 取清单 / 取正文 / 目录跳转 / 安全 iframe / 返回系统设置 | 直接 `fetch('/docs/...')`、前端解析 Markdown、复制正文、写任何接口 |
+| Frontend mobile | `frontend-mobile/src/views/ArchitectureView.vue` + `src/api/index.js` + 路由 | 复用同一 API 契约，只做可读布局与横向滚动 | 复制桌面渲染实现、把完整 HTML 图塞进主页面、白屏 |
+| Deploy | `deploy/Dockerfile` + `.dockerignore` | 按清单精确复制 5 份文件 | 把整个 `docs/` 或真实 `data/` 打进镜像 |
+| Tests | `backend/tests/architecture_docs_test.py` / `frontend/tests/e2e_test.py` / `frontend-mobile/tests/mobile_e2e_test.py` | 清单完整性、鉴权、缺失、穿越、同源刷新、只读、移动端不破版 | 用真实 `config.yaml` / 真实账本做写入测试 |
+
+**依赖方向不变：** 新 service 只依赖标准库、渲染库与 `core/config.py` 的目录常量；不 import `routers`、
+不 import `modules`、不 import `db`。`routers/meta.py` 已经属于核心路由，**不新增可关停模块**，
+因此 `setup.cfg` 的 `core-no-modules` / `modules-no-cross` 契约无需放宽。
+
+### 14.4 同源读取方案与安全边界
+
+#### 14.4.1 唯一清单（服务端常量，不允许前端传路径）
+
+| 顺序 | `id` | 源文件（相对仓库根） | 标题 | `kind` | 页面呈现 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `overview` | `docs/架构/前后端架构图.html` | 可视化架构图 | `html` | 沙箱 iframe |
+| 2 | `frontend` | `docs/架构/前端架构.md` | 前端架构 | `markdown` | 正文标签 |
+| 3 | `backend` | `docs/架构/后端架构.md` | 后端架构 | `markdown` | 正文标签 |
+| 4 | `modules` | `docs/架构/模块化架构.md` | 模块化架构 | `markdown` | 正文标签 |
+| 5 | `checklist` | `docs/架构/新增模块清单.md` | 新增模块清单 | `markdown` | 正文标签 |
+
+> 清单是**唯一真相源**：页面标签、缺失提示、测试断言都从这一份派生。SDE 不得在前端再写一份
+> 文件名列表；前端只消费接口返回的 `documents[]`（含 `id` / `title` / `kind` / `status`）。
+>
+> 文件改名 / 删除时：清单保留该 `id`，该份返回 `status: "missing"` + 明确提示；**不得**改为
+> 「自动扫描目录发现新文件」。自动扫描会引入未审阅内容，违反 AC-8 的敏感性边界。
+
+#### 14.4.2 根目录定位与路径校验
+
+- 根目录由 `core/config.py` 的 `PROJECT_DIR / "docs" / "架构"` 派生。新增
+  `Settings.architecture_docs_dir` 只读 property（与 `frontend_dir` / `frontend_mobile_dir` 同款）；
+  **不允许**通过请求参数改目录。
+- service 函数接受 `root: Path` 参数（router 传 `settings.architecture_docs_dir`），便于测试用临时目录，
+  但 `root` 不得来自 HTTP 入参。
+- 每个文件用 `root / 固定文件名` 拼接后 `resolve()`，再断言
+  `resolved.is_relative_to(root.resolve())`；符号链接指向目录外、非普通文件、读取异常一律
+  `unavailable`。
+- 只接受清单内 `id` 的枚举校验；未知 id 返回 `404`，**不**把它拼进任何路径再尝试读。
+- 大小上限按单文件设置（`MAX_DOC_BYTES`，以现有最大文件 `119787` 字节为基线留合理余量，
+  具体值由测试钉住）；超限返回 `too_large`，不得把整个文件读进内存后再报错。
+- 只允许 UTF-8；`UnicodeDecodeError` 归一为 `unavailable`，响应里不回显文件系统路径、异常堆栈或
+  绝对目录（防止部署路径泄露）。
+
+#### 14.4.3 敏感信息防线（AC-8）
+
+- **源头**：本期不改 `docs/架构/` 内容；SDE 上线前必须对这五份文件跑凭据模式扫描
+  （`password` / `secret` / `token` / `连接串` / `postgresql://` 等），命中项逐个确认是「讲概念」
+  还是「真实凭据」。真实凭据必须先由文档 owner 改为占位符，**不得**在渲染层用正则偷偷替换正文
+  （那会造成「页面与 docs 不再同源」，违反 AC-4）。
+- **出口**：Markdown 渲染只输出白名单标签 / 属性；禁止 `<script>`、`<style>`、`<iframe>`、
+  `<object>`、`<embed>`、`<form>`、`<input>`、事件属性（`on*`）、`javascript:` / `data:` 链接。
+  架构图可保留自身 `<style>` / `style=`（它是自包含可视化文档），但只在沙箱 iframe 中生效。
+- **禁止**接口返回源文件绝对路径、环境变量值或 `.env` 内容；`updatedAt` 只返回规范化 ISO 时间，
+  且不作为缓存依据。
+
+### 14.5 架构图的处理方式（同源、隔离、无脚本）
+
+`前后端架构图.html` 是一份完整独立 HTML 文档（含自带 `<style>`、页内锚点、无脚本）。若直接
+`innerHTML` 塞进应用页面，会与产品主题 CSS 互相污染，页内 `#anchor` 还会被 hash 路由当成换页
+（同 `views/changelog.js` 已记录的坑）。因此采用：
+
+1. **同一内容接口**返回 `overview` 的 `html` 字段：服务端读取源文件 → 消毒 → 在 `<head>` 顶部
+   注入 CSP meta → 作为 JSON 字符串返回。
+2. **前端用 `iframe.srcdoc`**，属性固定为
+   `sandbox=""`、`referrerpolicy="no-referrer"`、`loading="lazy"`，并设置 `title="可视化架构图"`。
+   沙箱为空 = 禁止脚本 / 表单 / 弹窗 / 顶层导航，但保留样式与同文档锚点。
+3. **注入的 CSP meta**：
+   `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; script-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'`。
+   `frame-ancestors` 在 meta 中不生效，由服务端响应头 / 部署层的同源策略承担；当前 nginx
+   `X-Frame-Options: SAMEORIGIN` 不阻碍本页自身 iframe。
+4. **消毒规则（`overview`）**：允许 `html/head/title/body/style/div/span/section/nav/main/header/footer/
+   h1-h6/p/br/hr/strong/em/b/i/u/s/code/pre/blockquote/table/thead/tbody/tr/th/td/ul/ol/li/a`；
+   允许 `id`（安全字符集）、`class`、`style`、`href`（**仅 `#...` 页内锚点**）；删除其余属性与标签。
+   内联 `<style>` / `style=` 必须先移除 `@import`、`url(...)`（除 `data:` 图片外）与 `expression(...)`；
+   即使 CSP 已兜底，消毒层也不得依赖「浏览器会拦住」。
+5. **不允许**把未消毒的图 HTML 直接交给前端，也不使用 `allow-scripts` / `allow-same-origin`。
+   前端只允许把服务端返回的 `html` 赋给 `iframe.srcdoc`，不得改写或拼接。
+6. 若 `iframe.srcdoc` 中的同文档锚点在目标浏览器不可用，**不得**为此开启脚本；SDE 必须在
+   Chromium / Safari / Firefox 实测后，选择「保留页内滚动」或由前端在 iframe 外提供图目录，
+   并在任务验收中记录结论。
+7. 移动端同一接口 + 同款 iframe；容器允许横向滚动 / 缩放，不设固定像素宽度导致破版。
+
+#### 14.5.1 Markdown 内的相对链接与图片
+
+四份 Markdown 里有大量 `../../backend/...` / `../核心/...` 相对链接（指向仓库文件和别的文档），
+本期**不托管** `/docs` 与仓库源码，因此这些链接不能原样点开。处理规则固定如下，
+**不得**因为「看起来能点」而放开目录托管：
+
+| 链接类型 | 处理 | 理由 |
+| --- | --- | --- |
+| `#页内锚点` | 保留；点击 `scrollIntoView` | 同文档导航，不离开页面 |
+| `http(s)://` 外链 | 保留，`rel="noopener noreferrer"`，新标签打开 | 不是仓库内部路径，不涉及目录暴露 |
+| 相对路径（`.md` / 源码 / 目录） | **降级为不可点文本 + `title="该链接指向仓库内文件，请在仓库中查看"`** | 页面不托管仓库文件；强行改写 URL 会 404 或误入前端路由 |
+| 图片 `![](...)` 相对路径 | 不渲染图片，显示 alt 文本 + 「图片见仓库」 | 不暴露本机路径，不让页面发额外文件请求 |
+
+服务端渲染器据此改写链接与图片属性；前端**不得**再用 `href` 正则二次加工（否则桌面 / 移动
+各一套规则）。AC-3 要求的是「五份内容齐全」，不是「所有跨文档链接都可点」；SDE 不得为了
+让链接可点而新增 `/docs` 静态托管或任意文件代理接口。
+
+> **为什么不是把图转成 SVG / PNG**：那会产生派生副本，文档一改就要重新生成，违反单一真相源；
+> 且会丢掉图里的文字说明与页内导航，违反 AC-3 / AC-7。
+
+### 14.6 API 契约（技术防腐）
+
+两个接口都挂在 `routers/meta.py` 的 `/api/meta` 前缀下，显式 `Depends(get_current_user)`，只读 `GET`。
+响应使用 `schemas/contracts.py` 的 DTO（`CamelModel`），错误沿用项目现有 `detail` + HTTP 状态码；
+**不新造第二套信封**。
+
+#### 14.6.1 清单接口
+
+```http
+GET /api/meta/architecture
+Authorization: Bearer <token>
+Cache-Control: no-store
+```
+
+```json
+{
+  "schemaVersion": 1,
+  "documents": [
+    {
+      "id": "overview",
+      "title": "可视化架构图",
+      "kind": "html",
+      "status": "available",
+      "updatedAt": "2026-11-07T08:12:34Z",
+      "size": 119787,
+      "message": null
+    },
+    {
+      "id": "frontend",
+      "title": "前端架构",
+      "kind": "markdown",
+      "status": "available",
+      "updatedAt": "2026-11-07T08:12:34Z",
+      "size": 26468,
+      "message": null
+    },
+    {
+      "id": "backend",
+      "title": "后端架构",
+      "kind": "markdown",
+      "status": "missing",
+      "updatedAt": null,
+      "size": null,
+      "message": "该文档暂不可用"
+    },
+    {
+      "id": "modules",
+      "title": "模块化架构",
+      "kind": "markdown",
+      "status": "available",
+      "updatedAt": "2026-11-07T08:12:34Z",
+      "size": 55929,
+      "message": null
+    },
+    {
+      "id": "checklist",
+      "title": "新增模块清单",
+      "kind": "markdown",
+      "status": "available",
+      "updatedAt": "2026-11-07T08:12:34Z",
+      "size": 16211,
+      "message": null
+    }
+  ]
+}
+```
+
+- `schemaVersion`：契约版本；结构变更必须升版并保留旧前端兼容，**不得**静默改字段语义。
+- `documents`：**必须恰好 5 项、顺序固定**；缺文件不删项，而以 `status` 表达。
+- `status` 闭集：`available` / `missing` / `unavailable` / `too_large`。
+- `kind` 闭集：`markdown` / `html`。
+- `message`：面向用户的中文短句；不得含绝对路径、异常类名、堆栈或真实凭据。
+- `updatedAt`：可为 `null`；前端只用于辅助说明，**不作为缓存依据**。
+
+#### 14.6.2 正文接口
+
+```http
+GET /api/meta/architecture/{docId}
+Authorization: Bearer <token>
+Cache-Control: no-store
+```
+
+`docId` 只允许上表五个 id。成功响应：
+
+```json
+{
+  "id": "backend",
+  "title": "后端架构",
+  "kind": "markdown",
+  "status": "available",
+  "html": "<h1 id=\"arch-backend-1\">后端架构</h1>...",
+  "outline": [
+    { "level": 2, "text": "一、后端全景", "anchor": "arch-backend-2" },
+    { "level": 3, "text": "三条不变式", "anchor": "arch-backend-3" }
+  ],
+  "message": null
+}
+```
+
+- `html`：**只来自服务端对当前源文件的渲染与消毒结果**。Markdown 文档为片段；`overview` 为完整
+  文档（含注入的 CSP meta）。前端使用 `innerHTML` 时只渲染该字段，禁止再拼接用户输入。
+- `outline`：由渲染器生成，锚点稳定、页内可用 `scrollIntoView`；不得用裸 `#anchor` 链接
+  （会触发外层 hash 路由换页，沿用 `views/changelog.js` 的做法）。`overview` 的 `outline` 可为空数组。
+- 缺失 / 超限 / 读取失败仍返回 `200` 且 `status != available`、`html: null`、`outline: []`，
+  便于页面只降级这一份；未知 `docId` 返回 `404`（`detail` 用稳定英文码
+  `architecture_doc_not_found`）。
+- **不得**在 `html` 里回显源文件的绝对路径链接或本机目录结构。
+
+#### 14.6.3 契约纪律
+
+- 前端只消费 `documents[]` 与上述字段，**不得**自行推导文件名或标题顺序；新增第 6 份文档必须
+  同时改服务端清单、测试与本文，不能只在前端加标签。
+- API 字段一律 camelCase（沿用全站契约）；Python 内部可用 snake_case，但出参必须转换。
+- 前端按 `kind` / `status` / HTTP 状态分支，禁止匹配中文 `message`。
+- 新增端点必须同步 `backend/app/routers/README.md` 的接口计数与 `check_doc_counts.py` 期望值；
+  不新增数据库表，故无 Alembic 迁移。
+
+### 14.7 入口与路由归属（桌面 / 移动）
+
+#### 14.7.1 桌面端
+
+- 「系统信息」卡片头部右侧新增**真链接** `<a class="btn sm" href="#/architecture">系统架构</a>`，
+  与「版本历史」并排；不改成 `data-act` 按钮，保证中键新标签 / 右键复制（AC-2）。
+- 新视图 `architecture` 加入 `frontend/js/core/catalog.js::VIEWS`，标 `hidden: true`（不进主菜单，
+  只为页面标题 / 面包屑查表）；不设置 `module` 闸，因为「所有能打开设置页的用户可见」。
+- `frontend/js/registry.js` 新增 `lazy()` + `VIEW_RENDERERS.architecture`：
+  - 无账本类型 `guard`（个人 / 企业 / 团队均可看）；
+  - `load` 只取清单；正文按标签按需取，避免一次下载五份大文档；
+  - `render` 交给 `views/architecture.js`。
+- 页面默认标签为 `overview`；标签状态只放模块内，**不写 URL 查询参数**（避免 `VIEW_ROUTES` 单边
+  漂移；PRD 未要求分享某个标签）。刷新后回默认标签是可接受的。
+- 返回按钮落回 `#/settings/storage`（系统设置标签），文案「← 返回系统设置」；页面标题 / 面包屑
+  由 `VIEWS` 的 `lbl: '系统架构'` 自动生成，不另写一套。
+
+#### 14.7.2 移动端（Vue + Vant）
+
+- `frontend-mobile/src/views/SettingsView.vue` 的「关于」分组新增
+  `van-cell title="系统架构" is-link @click="router.push({ name: 'architecture' })"`；
+  不隐藏入口，不依赖管理员标记（决策 1）。
+- `frontend-mobile/src/router/index.js` 新增 `/architecture` 路由（懒加载 `ArchitectureView.vue`），
+  在未登录守卫下与设置页同权；返回按钮优先 `router.back()`，无历史时回 `settings`。
+- 移动端布局：顶部标题 + 返回；横向可滚动标签条（5 份）；正文区域允许横向滚动；架构图 iframe
+  `width:100%`、高度基于视口，内部允许横向滚动。**不得**隐藏架构图或只显示「请用桌面端」
+  （违反 AC-9）。
+- Tabbar：架构页不属于 `accounts` / `reports` / `settings`，`App.vue` 的 `showTabbar` 自然不显示；
+  返回设置后恢复。不要为了保留 tabbar 把架构页硬算进设置 tab。
+
+#### 14.7.3 路由归属与不变量
+
+| 视图 | 归属 | URL | 是否进菜单 | 守卫 |
+| --- | --- | --- | --- | --- |
+| 系统架构（桌面） | 设置二级页 | `#/architecture` | 否（`hidden`） | 登录态 + 无账本类型限制 |
+| 系统架构（移动） | 设置二级页 | `/m/#/architecture` | 否 | 登录态 + 无账本类型限制 |
+| 系统设置 | 现有设置标签 | `#/settings/storage` | 设置页标签 | 现有 |
+| 架构内容 | 只读 API | `/api/meta/architecture` | 无 | `get_current_user` |
+
+> **不允许**把架构页注册成可关停模块、业务路由或新的侧栏一级菜单；它没有「关停」语义，
+> 也不是账本业务。把它注册成模块会触发 `MODULES` / 模块卡片 / 契约清单的连锁改动，
+> 属于架构劣化。
+
+### 14.8 只读渲染与页面结构
+
+页面结构（桌面 / 移动同构）：
+
+```
+返回系统设置
+系统架构（标题 + 说明：内容直接来自 docs/架构，文档更新后刷新即最新）
+
+[可视化架构图] [前端架构] [后端架构] [模块化架构] [新增模块清单]   ← 标签条
+┌────────────────────────────────────────────────────────────┐
+│ 当前文档标题 + 状态徽标（可用 / 暂缺 / 不可用 / 过大）      │
+│ 目录（仅 Markdown）：分节列表，点击 scrollIntoView          │
+│ 正文（服务端返回的消毒 HTML；表格 / 代码块可横向滚动）      │
+│   或 架构图 sandbox="" iframe（srcdoc，CSP meta）            │
+└────────────────────────────────────────────────────────────┘
+```
+
+- **标签**：从 `documents[]` 渲染，不硬编码；桌面用按钮 + 切换状态，移动用横向滚动按钮；默认
+  `overview`。
+- **目录**：只取 `outline` 中 `level <= 3` 的条目；点击用 `scrollIntoView({block:'start'})`，
+  不写裸 `#anchor`，避免 SPA hash 路由误判。
+- **视觉**：沿用 `card` / `muted` / `btn` / `md-body` 等既有类；暗色主题跟随 `data-theme`；
+  不引入新的全局 CSS 框架。Markdown 正文使用现有 `.md-body` 排版规则（可扩展 `md-h1..h6`
+  字号，但不重写一套）；移动端用 scoped CSS 复刻同等排版，不 import 桌面 CSS。
+- **只读**：不渲染任何保存、上传、删除、编辑按钮；不调用 `PATCH` / `POST` / `PUT` / `DELETE`。
+- **错误**：清单接口失败 → 页面级错误卡片 + 重试按钮（仍是只读 GET）；单份正文失败 → 该标签
+  显示状态与提示，其他标签可继续切换。
+
+### 14.9 失败 / 缺失文件的降级表现（AC-5）
+
+| 情形 | 服务端 | 页面 | 不允许 |
+| --- | --- | --- | --- |
+| 文件存在且可读 | `200`，`status: available` | 正常渲染 | — |
+| 文件被删 / 改名 | `200`，`status: missing`，`message: 该文档暂不可用` | 该标签显示明确提示；标签保留位置，可切走 | 静默空白、把标签删掉、拿上一次内容顶上 |
+| 文件不可读 / 非普通文件 / 符号链接越界 | `200`，`status: unavailable` | 同「暂缺」；不显示内部异常 | 500、堆栈、绝对路径 |
+| 文件超限 | `200`，`status: too_large`，提示「文档过大，暂不可展示」 | 该份降级，其余正常 | 把超限文件截断后冒充全文 |
+| 渲染 / 消毒失败 | `200`，`status: unavailable`，提示「该文档暂不可用」 | 该份降级，不输出半成品 HTML | 回退到原文 / 关闭消毒 |
+| 清单接口本身失败（网络 / 500） | — | 页面级错误 + 重试；不白屏 | 只画一个空壳 |
+| 图消毒后 HTML 为空 | `status: unavailable` | iframe 不创建，显示该标签的文本提示 | 空白 iframe |
+| 5 份全缺 | 清单仍返回 5 项，均 `missing` | 页面显示逐项提示，不整页报错 | 404 页面 |
+
+- 前端**不做**「服务端没返回就自己读 `/docs/...`」的兜底；那会绕过鉴权与消毒。
+- 前端**不做**本地持久缓存（localStorage / IndexedDB）；每次切标签重新取，刷新必新。SW 已明确
+  不缓存 `/api/**`，不需要改其规则。
+- 失败提示文案统一由服务端 `message` 或前端固定短句提供，不拼接技术细节。
+
+### 14.10 权限与可见性判定
+
+- **入口可见性**：所有登录用户可见（PRD §6 决策 1）。桌面端不设 `adminOnly`，移动端不设 `isAdmin` 判断；
+  不得因为「架构」听起来像管理员功能而自行加门槛。
+- **读取权限**：两个端点都显式 `Depends(get_current_user)`；匿名请求 `401`，禁用用户 `401`，
+  与现有鉴权守卫一致。不要仅依赖 `get_repos` 的软隔离。
+  ⚠️ 现有 `auth_guard_test.py` 把整个 `/api/meta` 前缀列为免检，**不会**替本页拦住漏鉴权；
+  因此专用测试必须直接断言匿名 `401`，并做「去掉 `Depends(get_current_user)` ⇒ 红」的反向验证。
+- **数据范围**：架构文档不含账本数据，不按 `ledger_id` 过滤；但仍要求登录，不能做成公开静态。
+- **敏感信息**：AC-8 是硬约束；服务端只返回白名单内容，前端不展示源码绝对路径。若扫描发现
+  源文档含真实凭据，**阻断交付**并回 PM / 文档 owner 修订源文件，不在页面里做「打码副本」。
+- **权限测试**：匿名 `401`、普通用户 `200`、管理员 `200`、禁用用户 `401`；入口在个人 / 企业 / 团队
+  三种账本下均可见；移动端同样。鉴权证据以专用测试为准，不得只引用 `/api/meta` 的既有豁免。
+
+### 14.11 数据库 Schema 契约
+
+**本期无数据库结构变更。**
+
+- 不新增表、不新增列、不新增索引、不改枚举；不需要 Alembic 迁移。
+- 架构文档清单是**代码内不可变常量**（`ARCHITECTURE_DOCUMENTS`），不落库、不可由用户配置；
+  这样不会出现「数据库里说有一份、磁盘上没有」的第二真相源。
+- `updatedAt` / `size` 是读取时的文件事实，不持久化；页面不把它们当缓存键。
+- 若将来要求「后台维护架构文档清单」，必须另开需求，先设计权限、审计与数据库 Schema
+  （至少需要 `id` / `file_name` / `title` / `kind` / `sort_order` / `enabled` / `updated_at`），
+  不得在本期偷偷把常量改成表。
+
+### 14.12 部署、打包与缓存
+
+- **Dockerfile**：当前只 `COPY backend/` 与 `frontend/`，`.dockerignore` 还整目录排除 `docs/`；
+  本期必须新增精确 `COPY docs/架构/前后端架构图.html ... /app/docs/架构/`（路径与 `PROJECT_DIR`
+  推导一致），并在 `.dockerignore` 中为这五份文件加例外。不得为了省事把整个 `docs/` 打进镜像。
+  ⚠️ Docker 不能在被排除的父目录下直接 `!` 反选文件（`docs/` 被排除时，
+  `!docs/架构/前端架构.md` **不会生效**）；因此 `.dockerignore` 必须写成
+  `docs/**` + `!docs/` + `!docs/架构/` + 逐份 `!docs/架构/<文件名>`，
+  再由 Dockerfile 显式 COPY 五个文件。构建测试必须验证镜像内确实只有这五份。
+- **本地开发**：`PROJECT_DIR` 已指向仓库根，`docs/架构/` 可直接读取；不需要配置项。
+- **nginx / 反代**：架构接口都是 `/api/**`，沿用现有鉴权与 gzip；iframe 使用 `srcdoc`，不产生
+  额外 URL，也不需要放宽 nginx 的 `X-Frame-Options: SAMEORIGIN`。若未来改成真实 iframe URL，
+  必须重新评估跨域 `frame-ancestors`，不得改为 `*`。
+- **缓存**：清单 / 正文均 `Cache-Control: no-store`；前端不使用 SW 缓存；
+  `StaticCacheControlMiddleware` 只覆盖静态路径，不受影响。图随正文返回，不单独缓存。
+- **自更新**：应用内「一键更新」走 `git pull`，只在**代码绑定挂载**的 Docker 形态或裸机仓库成立。
+  **代码烤进镜像**的默认 Compose 形态没有 `.git`，一键更新会按既有行为返回「部署目录不是 git 仓库」；
+  此时必须 `docker compose up -d --build` 重建镜像，`docs/架构/` 才会随新镜像更新。
+  两条路径下页面都不需要额外迁移或单独构建；但 SDE 不得把「重建镜像」写成「点按钮即可」。
+
+### 14.13 扩展性：以后新增一份架构文档
+
+扩展点固定为**服务端清单 + kind 渲染注册表 + 前端消费清单**，不散落在硬编码里：
+
+1. 服务端 `ARCHITECTURE_DOCUMENTS` 加一项（`id` / 文件名 / 标题 / `kind`）；
+2. 若 `kind` 已存在，只加数据；若新增格式，实现并注册新的 `DocumentRenderer`；
+3. `routers/meta.py` 的 `docId` 闭集与 DTO 同步；
+4. 部署 COPY 清单加该文件；
+5. 前端**不用改**：标签从 `documents[]` 渲染，正文按 `id` 取；
+6. 测试增加「清单数 / 每个 id 可读 / 缺失语义」；文档计数与 API 计数同步。
+
+> 若新增文档是 PDF / 图片等格式，先评审是否允许嵌入、如何消毒与降级；不要把它塞进 Markdown
+> 渲染器，也不要新增第二套页面。当前 `kind` 闭集为 `markdown` / `html`，扩展前必须升
+> `schemaVersion` 并保留旧前端兼容。
+
+### 14.14 PRD 验收标准 → 设计与机器验证映射
+
+| PRD | 设计落点 | 机器验证（最低要求） |
+| --- | --- | --- |
+| AC-1 入口存在且位置正确 | `views/settings/storage.js` 系统信息卡片头部 `<a href="#/architecture">`；移动端 `SettingsView.vue` 关于分组 | 桌面 / 移动断言入口文本与相邻「版本历史」；点击后 URL 与标题为系统架构；无 404 / 空白 |
+| AC-2 打开方式与返回语义 | `catalog.js` `VIEWS` + `registry.js`；真链接；返回 `#/settings/storage` | `href` 可复制 / 中键；直接打开 `#/architecture` 可用；返回落系统设置；前进后退可用；`document.title` 含「系统架构」 |
+| AC-3 内容齐全 | 服务端清单 5 项；标签渲染 `documents[]`；图 + 四份 Markdown | 清单固定 5 项、顺序固定；每份 `available` 且标题对应；五个标签均可打开 |
+| AC-4 内容与 docs 同源 | 每请求现读；`no-store`；无前端副本 / 无 localStorage | 修改临时 docs 源文件后重取，正文包含新字符串；镜像构建后端点仍能读到；前端源码无硬编码正文 |
+| AC-5 缺失与失败可见 | 逐份 `status` + `message`；渲染失败降级 | 删除 / 改名 / 置不可读 / 超限分别断言状态；其余四份仍可读；页面不白屏；响应无堆栈 / 绝对路径 |
+| AC-6 只读、无写操作 | 仅两个 `GET`；页面无写按钮 | 路由测试枚举 `/api/meta/architecture**` 仅 GET；浏览器点击 / 切换标签不产生非 GET 请求；页面无 save / edit / delete 控件 |
+| AC-7 视觉与可读性 | 复用 `card` / `md-body` / `.btn`；目录 `outline`；图 iframe | 暗色 / 浅色主题下正文对比可读；目录可跳转；图非空白、非代码文本；桌面截图检查（可选） |
+| AC-8 权限与敏感信息 | `get_current_user`；白名单 / 消毒；源文档凭据扫描 | 匿名 401、普通 / 管理员 200、禁用 401；正文无 `script` / `on*` / `javascript:`；源文档扫描无真实凭据；接口响应无绝对路径 |
+| AC-9 移动端 | 移动路由 + `ArchitectureView.vue` + 同 API | 390×844 视口可打开五份；iframe 可横向滚动；无 JS 异常；无横向溢出破版；返回设置 |
+
+### 14.15 架构风险自评与 CTO 否决记录
+
+#### 14.15.1 被否决的实现路线
+
+| 路线 | 违反 | 结论 |
+| --- | --- | --- |
+| 直接挂 `/docs` 静态目录 | 目录可枚举、可执行 HTML、无法逐份降级，安全边界不可控 | **否决** |
+| 构建期复制正文进 `frontend/` | 产生第二真相源，违反 PRD 决策 4 / AC-4 | **否决** |
+| 前端用 `fetch('/docs/...')` 自行解析 Markdown | 绕过鉴权 / 白名单 / 消毒；桌面与移动两份解析器漂移 | **否决** |
+| 把未消毒的图 HTML 直接塞进主页面 | 样式污染、事件属性 / 未来脚本执行、页内锚点干扰路由 | **否决** |
+| 给 iframe 加 `allow-scripts` 或 `allow-same-origin` | 放大 XSS 与越权面，且没有必要 | **否决** |
+| 把架构页做成可关停模块或新一级菜单 | 触发模块四道闸与契约清单连锁改动，语义也不对 | **否决** |
+| 为「避免重复请求」把正文复制进前端常量 / localStorage | 文档更新后旧内容冒充新内容，违反 AC-4 / AC-5 | **否决** |
+| 发现源文档含真实凭据时用正则替换后展示 | 页面与 docs 不再同源，且掩盖了源头问题 | **否决**（改为阻断并修订源文件） |
+
+#### 14.15.2 遗留风险与边界
+
+| 风险 | 影响 | 本期处理 | 建议 |
+| --- | --- | --- | --- |
+| 新增 Markdown 渲染 / 消毒依赖 | 供应链面与 XSS 风险 | 只允许维护活跃、可锁版本的库；必须配置标签 / 属性白名单；测试含恶意样例 | 推荐 `markdown-it-py` + `nh3`；替换必须 CTO 评审并记录理由 |
+| Mermaid 代码块 | 页面显示为代码块而非图 | 本期**只做代码块展示**，不引入 Mermaid 运行库；已有 HTML 图承载可视化 | 若 PM 要求 Mermaid 渲染，另开需求评估安全与性能 |
+| 架构图 HTML 未来引用外部资源 | CSP 会阻断，图显示不全 | 当前图自包含；文档 owner 保持自包含 | 文档评审：新增外链先评估，不得放宽 CSP |
+| `srcdoc` 内页内锚点兼容性 | 个别浏览器可能不滚动 | 任务中实测 Chromium / Firefox / Safari；失败时保留滚动，不开脚本 | 不接受「开 allow-scripts 换锚点」 |
+| 文档体积增长 | 正文 / 图加载变慢 | 单文件上限 + 逐份按需加载 | 超过上限时拆分文档，而不是截断 |
+| 并发更新与读取 | 读到的文件可能正在被写 | 只读场景可接受；读取失败按 `unavailable` 降级 | 编辑器应原子替换文件；不做文件锁 |
+| 部署遗漏 `docs/架构/` | 生产全缺失 | Dockerfile + 构建后镜像内请求清单验证 | 上线检查清单固定包含「生产镜像请求清单接口」 |
+
+---
+
+## 十五、变更记录
 
 | 日期 | 版本 | 变更 | 依据 |
 | --- | --- | --- | --- |
 | 2026-11-06 | v1.0 | 首版：增量重算的触发、影响范围判定、执行与一致性校验、失败回退、已结账保护、范围提示、API / Schema 契约与风险自评 | PRD v1.0（NIH-109 / NIH-110） |
 | 2026-11-07 | v1.1 | 新增 §13：企业账本月末结账 / 反结账 —— 可见性与权限、账期顺序、预览 / 结账一致性、封存覆盖矩阵、反结账重算、失败回退、审计留痕、API / Schema 契约与前端闭环 | PRD v1.0（NIH-113 / NIH-114 / NIH-115） |
 | 2026-11-07 | v1.2 | 维护补充（QA 打回 B1 修复）：`views/closings.js` 的 `preview_stale` 分支由「只刷新列表」改为「刷新列表 → 自动重新拉预览（新令牌）→ 重新弹确认」，落实 §13.13.3「`preview_stale` 后自动重新拉预览」；同分支加 `retryOnStale` 防环（一次自动重试）。测试侧把 `assert \"preview_stale\" in view` 的弱断言升级为 node 真跑的行为断言（注入 409 ⇒ 断言重新 `GET /api/closings/preview` 且重弹确认） | QA 打回（NIH-139，B1） |
+| 2026-11-07 | v1.3 | 新增 §14：设置「系统架构」只读页 —— 同源读取与安全边界、入口 / 路由、只读渲染、图隔离、失败降级、权限、部署、扩展点、AC 映射与风险自评 | PRD v1.0（NIH-219 / NIH-225） |
 
 > 维护纪律：PM 每新增一条需求，**先改本文**再进入开发；改完必须回读 `prd.md` 确认业务规则
 > 未被改写。本文的数字类断言（函数行号、调用点数）以 `check_doc_counts.py` 与实测为准，

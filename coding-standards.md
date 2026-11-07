@@ -6,7 +6,7 @@
 | 适用范围 | 前端、后端、测试、文档的所有代码与契约改动 |
 | 负责 | 首席架构师（CTO） |
 | 更新日期 | 2026-11-07 |
-| 配套文档 | `ai编码规范.md`（本仓 AI 编码代理的机器护栏与事故清单）、`system-architecture.md`（架构蓝图，§13 为月末结账专项）、`月末结账任务拆解.md`（SDE 交付拆解）、`docs/架构/后端架构.md`（分层总览） |
+| 配套文档 | `ai编码规范.md`（本仓 AI 编码代理的机器护栏与事故清单）、`system-architecture.md`（架构蓝图，§13 为月末结账专项、§14 为系统架构查看页专项）、`月末结账任务拆解.md` / `系统架构查看页任务拆解.md`（SDE 交付拆解）、`docs/架构/后端架构.md`（分层总览） |
 
 ---
 
@@ -416,11 +416,169 @@ modules ✗ modules（禁止横穿）
 | `period_closings` 存结转金额 | 第二个真相源，改账后分叉 | 表里出现可推导金额列 |
 | 审计靠中文 detail 匹配 | 文案一改，日志筛选静默失灵 | 代码里匹配 `detail` 文本 |
 
+
 ---
 
-## 十三、变更记录
+## 十三、系统架构只读查看页专项法则（NIH-225）
 
+> 本节只写「设置 → 系统信息 → 系统架构」本次新增的、容易写错且一错就越权 / 泄密 / 双源头的
+> 工程法则。通用分层、DRY、契约与事务纪律仍以第〇～十二节为准；本节与
+> `system-architecture.md` §14 配套阅读，冲突时以架构文档为准。
+
+### 13.1 适用边界与三条底线
+
+**适用：** `backend/app/routers/meta.py` 的两个只读端点、`services/architecture_docs.py` /
+`services/architecture_render.py`、桌面 `frontend/js/views/architecture.js` 及注册点、
+移动 `frontend-mobile/src/views/ArchitectureView.vue` 及路由、`deploy/Dockerfile` 与
+`.dockerignore` 的相关改动。
+
+**不适用：** 架构内容本身的改写（`docs/架构/` 是文档 owner 的真相源）、账务内核、可关停模块清单。
+
+三条底线：
+
+1. **文档内容只有一个真相源**：`docs/架构/` 当前文件。页面、API、测试不得保存第二份正文。
+2. **只读且不可越权**：只新增 `GET`；只读清单内五份文件；不接受路径参数；不得匿名读取。
+3. **安全渲染**：Markdown 服务端消毒；架构图沙箱隔离；禁止把未消毒 HTML 交给主页面。
+
+### 13.2 分层与扩展点（SOLID / DRY 落点）
+
+| 层 | 唯一职责 | 必须 | 禁止 |
+| --- | --- | --- | --- |
+| `routers/meta.py` | HTTP 边界 | 参数校验、`Depends(get_current_user)`、`Cache-Control`、调 service | 拼路径、读文件、解析 Markdown、`if` 文件状态分支 |
+| `schemas/contracts.py` | 出参契约 | `CamelModel`、`kind` / `status` 闭集、字段注释 | 暴露 `Path`、异常对象、绝对目录 |
+| `services/architecture_docs.py` | 清单 + 读取 + 状态 | 唯一清单、根目录注入、路径 / 大小 / UTF-8 校验、逐份状态 | 发 HTTP、返回 `FileResponse`、依赖 `Request` |
+| `services/architecture_render.py` | 渲染 + 消毒 | 注册表 `DocumentRenderer` 协议；`markdown` / `html` 两个实现 | 在 router / 前端写第二套 `if kind` |
+| desktop view | 展示 | 消费 API、目录跳转、安全 iframe、返回设置 | 直接 `fetch('/docs/...')`、前端解析 Markdown、复制正文 |
+| mobile view | 展示 | 同 API 契约、可读布局、横向滚动 | 复制桌面实现、导入桌面 CSS、白屏 |
+
+**扩展点必须用抽象而不是散落分支：**
+
+- `DocumentRenderer` 是**协议 / 抽象类**，方法固定 `render(source: str, doc_id: str) -> RenderedDocument`
+  （含 `html` / `outline`）；新增格式 = 新增实现并注册，**不允许**在 `meta.py` 或前端加
+  `if doc.kind == "pdf"` 之类分支。
+- 清单 `ARCHITECTURE_DOCUMENTS` 是 tuple / 不可变序列，顺序即页面顺序；`docId → 条目` 的查表在
+  service 内只建一次，**不允许**每个请求重新写一遍映射。
+- 前端标签从 `documents[]` 渲染，**禁止**在前端维护文件名 / 标题数组；否则加一份文档要改三处，
+  正是本仓反复出现的「多落点静默漂移」。
+
+**文件职责：** 不允许把清单、读取、消毒、API 都塞进 `meta.py`；也不允许为五份文档各建一个
+service / view 文件。一个扩展点、一个实现注册表、一套页面。
+
+### 13.3 同源读取与路径安全
+
+- **只接受 id，不接受路径。** 路由参数 `docId` 必须是清单内 id；未知 id 直接 `404`，绝不能
+  把它拼进 `root / doc_id` 再尝试读。
+- **根目录是受控事实。** `settings.architecture_docs_dir` 只由 `PROJECT_DIR` 派生；service 接收
+  `root: Path` 仅为测试注入，不得来自请求体 / 查询参数 / 请求头。
+- **每次请求现读。** 禁止模块级缓存文件正文、禁止进程级 `lru_cache` 缓存内容、禁止前端
+  localStorage / IndexedDB 持久化正文。AC-4 要求「改 docs 后刷新即新」。
+- **路径收敛。** 拼接后 `resolve()`，断言仍在 `root.resolve()` 下；符号链接逃逸、目录、设备文件、
+  非普通文件一律 `unavailable`。
+- **大小与编码。** 单文件先 `stat()` 看大小再读；超限 `too_large`；只接受 UTF-8，解码失败
+  `unavailable`。不得先读入内存再判断上限。
+- **错误不回显内部信息。** 响应 / 日志里不得出现源文件绝对路径、异常堆栈、真实配置值；
+  `message` 是面向用户的中文短句。日志只记录 `docId` + `status`（可选耗时），不记录正文。
+- **失败按份隔离。** 某份缺失 / 超限 / 渲染失败不能抛到整页；清单接口仍 `200` 并逐项表达状态。
+  只有「未知 id」是客户端错误 `404`。
+
+### 13.4 渲染与 XSS 防线
+
+- **服务端渲染是唯一出口。** 前端不得使用 `renderMarkdown` / 第三方 Markdown 解析器直接处理
+  源文件；只消费服务端 `html`。桌面 / 移动必须得到同一份消毒结果，避免两套解析器漂移。
+- **链接按目标改写。** 页内 `#anchor` 保留；`http(s)` 外链保留并 `rel="noopener noreferrer"`；
+  相对路径（源码 / 其他文档 / 图片）一律降级为不可点文本或 alt 说明，**不得**为了可点开而
+  新增 `/docs` 目录托管、任意文件代理或前端路径重写。
+- **先消毒、后输出。** 推荐 `markdown-it-py`（解析） + `nh3`（HTML 消毒）；禁止 `markdown` +
+  自行正则清洗。消毒配置必须显式白名单，不得依赖库默认值后「以后再补」。
+- **Markdown 白名单：** 允许结构标签与 `h1-h6` / `p` / `br` / `hr` / `strong` / `em` / `del` /
+  `code` / `pre` / `blockquote` / `table` 系列 / `ul` / `ol` / `li` / `a` / `img`（仅 http(s)
+  或站内相对路径，图片可选）；**禁止** `script` / `style` / `iframe` / `object` / `embed` /
+  `form` / `input` / `button` / `svg` / `math` / 所有 `on*` 事件属性 / `javascript:` / `data:`。
+- **架构图白名单：** 允许其自带 `style` / `class` / 页内 `#anchor`；删除脚本、外链资源、表单、
+  顶层导航；CSS 中禁止 `@import`、非 `data:` 的 `url(...)`、`expression(...)`（消毒层先删，
+  CSP 只是第二道防线）；在 `<head>` 注入 CSP meta（`default-src 'none'; style-src 'unsafe-inline'; img-src data:
+  …; script-src 'none'`）。图 HTML 只在 `sandbox=""` 的 iframe 中渲染，不开 `allow-scripts` /
+  `allow-same-origin`。
+- **不得用正则修复正文。** 发现源文档含真实凭据时，阻断交付并要求文档 owner 改源文件；
+  渲染层「打码」会造成页面与 docs 不同源，违反 AC-4。
+- **恶意样例必须进测试：** 至少覆盖 `<script>`、`<img onerror>`、`javascript:` 链接、
+  `<iframe>`、`style` / `srcdoc` 注入、HTML 实体绕过；断言输出中不出现可执行属性 / 协议。
+
+### 13.5 API 契约纪律（技术防腐）
+
+- 端点固定为 `GET /api/meta/architecture` 与 `GET /api/meta/architecture/{docId}`；**不得**新增
+  `POST` / `PATCH` / `PUT` / `DELETE`，也不得为图单独开一个需要 iframe 携带令牌的 URL。
+- 两个端点都必须显式 `Depends(get_current_user)`。不得只靠 `get_repos` 的软隔离通过测试。
+  ⚠️ `backend/tests/auth_guard_test.py` 当前把整个 `/api/meta` 前缀列为免检，**不会**自动拦住
+  新端点漏鉴权；专用测试必须直接断言匿名 `401`，并做「去掉依赖 ⇒ 红」的反向验证。
+- 出参字段 camelCase、`schemaVersion` / `documents` / `status` / `kind` / `html` / `outline` /
+  `message` 的语义固定；新增字段可加，旧字段语义不得静默改写。`documents` 固定 5 项、顺序固定。
+- `status` 是闭集：`available` / `missing` / `unavailable` / `too_large`。前端按闭集分支，
+  **禁止**匹配中文 `message`。
+- 错误码用稳定英文 `detail`（如 `architecture_doc_not_found`），不得把内部异常类名、路径、
+  堆栈回给前端。
+- 缓存头由 router 显式设置 `Cache-Control: no-store`；不要指望全局中间件或浏览器默认行为。
+- 不得把「缺失」表现成 `500`；不得把「未知 id」表现成 `200 + available:false` 掩盖请求错误。
+
+### 13.6 入口、路由与权限法则
+
+- **入口可见性 = 登录态**，不是管理员。PRD 决策 1 已拍板所有能打开设置页的用户可见；桌面不得
+  加 `adminOnly`，移动不得加 `isAdmin`。
+- **入口必须真链接**（桌面 `<a href="#/architecture">`），与「版本历史」并排；不得做成纯 JS 按钮，
+  否则中键 / 复制链接失效（AC-2）。
+- 架构页是**隐藏二级视图**（`VIEWS` 里 `hidden: true`），不是可关停模块、不是侧栏一级菜单；
+  不得设置 `module` 闸，也不得为了让菜单高亮而把它塞进设置标签。
+- 返回落 `#/settings/storage`；移动端回 `settings` 路由。不得回首页 / 总览。
+- 页面不提供下载、编辑、上传、删除入口；不得调用任何写接口。
+- 移动端必须覆盖，不得隐藏入口或只显示「请用桌面端」；iframe 允许横向滚动，不能固定宽度破版。
+
+### 13.7 部署与缓存法则
+
+- 镜像必须**按清单精确打包**五份 `docs/架构/` 文件；不得把整个 `docs/` 打进镜像，也不得只靠
+  本地 `PROJECT_DIR` 命中。当前 `.dockerignore` 整目录排除 `docs/`，必须加精确例外。
+- 部署测试必须从**构建后的镜像 / 临时实例**请求清单接口，断言五份 `available`；只在宿主机跑单测
+  不算通过。
+- `Cache-Control: no-store` 覆盖清单 / 正文；不得在 SW 里加 `/api/meta/architecture` 的缓存。
+- 不得把架构图改成独立公开静态目录来绕开鉴权；iframe 使用 `srcdoc`，不产生额外可枚举 URL。
+
+### 13.8 测试与验收法则
+
+| 测试类型 | 必测内容 | 判定 |
+| --- | --- | --- |
+| 单元（service） | 清单固定 5 项 / 顺序；未知 id；路径穿越；符号链接逃逸；非普通文件；超限；非 UTF-8；缺失状态 | 每个分支一条用例；不得只测 happy path |
+| 单元（render） | 恶意 HTML / Markdown；白名单标签；CSP 注入；outline 锚点唯一；`javascript:` / `on*` 清除 | 断言输出不含危险片段；恶意样例不得通过 |
+| API | 匿名 401 / 普通用户 200 / 管理员 200 / 禁用 401；仅 GET；`no-store`；逐份缺失仍 200；未知 id 404 | 起临时实例或 TestClient；禁止只做静态 grep |
+| 同源 | 临时 docs 改内容 → 再请求 → 新内容出现；刷新页面出现新字符串 | 必须能反向验证：不改文件则旧内容，改后必须变 |
+| 桌面 e2e | 入口位置 / 真链接 / 返回设置 / 标题 / 五标签 / 图渲染 / 无写请求 / 暗色可读 | 至少一个浏览器真跑；静态断言不能替代点击与渲染 |
+| 移动 e2e | 390×844 打开 / 入口 / 五标签 / 图横向滚动 / 无 JS 异常 / 返回设置 | 复用现有 CDP 测试；不得只测 API |
+| 部署 | 构建镜像后请求清单，五份 available；`.dockerignore` 未误排除 | 构建验证命令写进任务验收点 |
+
+- **AC 映射：** 每个任务必须标明覆盖 AC-1…AC-9 中哪几条；测试名称或注释写明 AC 编号，便于评审
+  逐条核对。
+- **反向验证：** 新加的路径 / XSS / 鉴权护栏必须做一次「改错 ⇒ 测试红 ⇒ 还原 ⇒ 绿」，不得只写
+  正向断言。
+- 不在本专项引入数据库迁移、账务测试或模块开关测试；这些不是本页面的职责。
+
+### 13.9 本专项反模式清单
+
+| 反模式 | 后果（多为静默） | 判据 |
+| --- | --- | --- |
+| 直接 `StaticFiles` 托管 `/docs` | 任意文档可枚举、HTML 同源执行 | 存在 `mount("/docs"` 或等价目录托管 |
+| 请求携带 `path` / `file` 参数 | 路径穿越 / 任意文件读取 | 路由签名出现路径参数或 `Path` 入参 |
+| 模块级缓存正文 | 文档更新后仍返回旧内容，违反 AC-4 | 存在全局 `CACHE` / `lru_cache` 存正文 |
+| 前端 `localStorage` 存正文 | 刷新不新、跨用户泄漏 | 前端出现 `localStorage.*architecture` |
+| 前端自己解析 Markdown | 桌面 / 移动渲染漂移 + XSS 面扩大 | 前端 import Markdown 解析器处理 docs |
+| 架构图未消毒 / 开 `allow-scripts` | XSS / 越权 / 破坏路由 | iframe 无 `sandbox=""` 或含 `allow-scripts` |
+| 缺失文件时静默空白 | 用户以为文档就是空的 | `status` 没进页面 / 没提示 |
+| 缺失当 500 | 整页打不开，违反 AC-5 | 文件不存在分支抛未捕获异常 |
+| 把架构页做成可关停模块 | 模块四道闸与契约清单连锁改动 | `MODULES` / `catalog.js` 出现 `architecture` 模块项 |
+| 入口加管理员限制 | 违反 PRD 决策 1 | 出现 `adminOnly` / `isAdmin` 判断 |
+| 只在本地测试、镜像不带 docs | 生产全缺失 | `.dockerignore` 仍排除且 Dockerfile 未 COPY |
+| 只做静态 grep 当验收 | 渲染 / 路由 / iframe 实际坏掉也不知道 | 无浏览器 e2e、无镜像验证 |
+
+## 十四、变更记录
 | 日期 | 版本 | 变更 |
 | --- | --- | --- |
 | 2026-11-06 | v1.0 | 首版：分层法则、扩展点与抽象纪律、DRY / SSOT、API 与 Schema 防腐、事务与一致性、测试与文档纪律、禁止清单 |
 | 2026-11-07 | v1.1 | 新增 §十二：月末结账专项法则 —— 五个唯一出口、分层、权限与可见性、顺序、预览 / 结账一致性、封存保护、事务并发、前端、测试与反模式 |
+| 2026-11-07 | v1.2 | 新增 §十三：系统架构只读查看页专项法则 —— 分层与扩展点、同源读取与路径安全、渲染 / XSS 防线、API 契约、入口路由权限、部署缓存、测试与反模式 |
