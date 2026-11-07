@@ -929,6 +929,9 @@
   }
   .filter-bar .field{min-width:120px}
   .filter-bar .field.compact{min-width:90px}
+  /* LA-UI-03：关键词 field 设了 flex:1，末尾「重置」按钮会被挤成一条竖字并被裁掉。
+     按钮不参与收缩、不换行，空间不够时由 flex-wrap 换到下一行。 */
+  .filter-bar > .btn{flex:none;white-space:nowrap}
 
   /* 操作日志：筛选工具栏（折叠按钮 + 计数徽标） */
   .audit-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:10px}
@@ -957,10 +960,11 @@
   .audit-dl-row:last-child{border-bottom:0}
   .audit-dl-label{flex:0 0 80px;color:var(--muted);font-size:12.5px;font-weight:500;line-height:1.5}
   .audit-dl-value{flex:1;min-width:0;font-size:13px;word-break:break-all;line-height:1.5}
-  /* 流水页筛选栏：宽屏一行排开（nowrap + 横滑兜底），窄屏放回 wrap 自然换行
-     —— nowrap 在手机上会让日期 / 关键词等宽控件溢出后因滚动条不可见而看起来重叠。 */
-  #flt-bar{flex-wrap:nowrap;overflow-x:auto}
-  @media (max-width:680px){#flt-bar{flex-wrap:wrap;overflow-x:visible}}
+  /* 流水页筛选栏：一律自然换行。
+     原先是「宽屏 nowrap + 横滑兜底」，但 9 个筛选控件在 1280 下总宽仍超过内容区，
+     「重置」被推到横向滚动区外、滚动条又不明显 —— 看起来像按钮丢了（LA-UI-03 实测）。
+     换行后每个控件都在可视区内，窄屏也不再依赖横滑。 */
+  #flt-bar{flex-wrap:wrap;overflow-x:visible}
 
   .type-tabs{display:inline-flex;border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--panel-2);padding:3px;gap:2px}
   .type-tabs button{padding:7px 14px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:13px;border-radius:8px;font-weight:500;transition:var(--t1)}
@@ -5730,4 +5734,20 @@ html.boot-auth #boot{
   #btn-theme{display:none}
   .topbar{padding:12px 10px;gap:8px}
   .topbar .actions{gap:4px}
+}
+
+/* LA-UI-03：768 档（680–1000px）顶部栏收口。
+   该区间侧栏仍是 220px 常驻，内容区只剩 ~548px；完整操作区会把标题挤成竖排、
+   「记一笔」文字折行。这里只压缩顶栏（不改 Atlas D6 的 680 侧栏断点）：
+   隐藏面包屑与本位币、收窄账本切换、记一笔只留图标、标题单行显示。 */
+@media (min-width:681px) and (max-width:1000px){
+  .topbar{padding:12px 16px;gap:10px}
+  .topbar-title{flex:1 1 auto;overflow:hidden}
+  .topbar-title h1{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .crumbs{display:none}
+  .topbar .actions{gap:6px}
+  #base-cur{display:none}
+  #ledger-switcher{width:104px !important;max-width:30vw}
+  .quick-add-btn{padding:10px 12px}
+  .qa-text{display:none}
 }
