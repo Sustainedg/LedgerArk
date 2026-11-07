@@ -1636,3 +1636,54 @@ class RecomputeReport(CamelModel):
     checkpoint: RecomputeCheckpointRef = Field(default_factory=RecomputeCheckpointRef)
     #: 失败时才有值；成功为 ``None``
     failed_at: RecomputeFailedAt | None = None
+
+
+# ==================================================================
+# 设置 ·「系统架构」只读查看页（NIH-219 / NIH-225）
+# ==================================================================
+#: 文档种类闭集。值由服务端固定清单决定，前端只按它选择渲染方式。
+ArchitectureDocKind = Literal["markdown", "html"]
+#: 逐份文档状态闭集。缺文件不删项，以状态表达（AC-5）。
+ArchitectureDocStatus = Literal["available", "missing", "unavailable", "too_large"]
+
+
+class ArchitectureOutlineItem(CamelModel):
+    """Markdown 文档的目录项。``anchor`` 是服务端生成的稳定 HTML id。"""
+
+    level: int = Field(ge=1, le=6)
+    text: str
+    anchor: str
+
+
+class ArchitectureDocument(CamelModel):
+    """清单里的一份文档。**不暴露文件路径**，只暴露 id 与状态。"""
+
+    id: str
+    title: str
+    kind: ArchitectureDocKind
+    status: ArchitectureDocStatus
+    updated_at: dt.datetime | None = None
+    size: int | None = None
+    message: str | None = None
+
+
+class ArchitectureDocumentList(CamelModel):
+    """``GET /api/meta/architecture`` 的出参。``documents`` 固定 5 项、顺序固定。"""
+
+    schema_version: int = 1
+    documents: list[ArchitectureDocument]
+
+
+class ArchitectureDocumentDetail(CamelModel):
+    """``GET /api/meta/architecture/{docId}`` 的出参。
+
+    ``html`` 只来自服务端对当前源文件的渲染与消毒结果；非 available 时为 ``None``。
+    """
+
+    id: str
+    title: str
+    kind: ArchitectureDocKind
+    status: ArchitectureDocStatus
+    html: str | None = None
+    outline: list[ArchitectureOutlineItem] = Field(default_factory=list)
+    message: str | None = None

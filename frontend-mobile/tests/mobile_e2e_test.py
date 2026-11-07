@@ -251,6 +251,78 @@ async def run_tests(base):
             check("设置页有退出按钮", "退出" in text, f"text={text[:80]!r}")
             check("设置页有账务/外观设置", "外观" in text or "账务" in text or "本位币" in text, f"text={text[:100]!r}")
 
+            # 7b. 系统架构（AC-1/2/3/6/7/9）
+            entry = await cdp.eval("""
+            (()=>{
+              const cells=[...document.querySelectorAll('.van-cell')];
+              const c=cells.find(x=>(x.textContent||'').includes('系统架构'));
+              return JSON.stringify({has:!!c, cls:c?c.className:'', txt:c?(c.textContent||'').trim():''});
+            })()
+            """)
+            entry = json.loads(entry or '{}')
+            check("AC-1 设置「关于」分组有系统架构入口",
+                  entry.get('has') and '系统架构' in entry.get('txt',''), str(entry))
+            await cdp.eval("""
+            (()=>{
+              const c=[...document.querySelectorAll('.van-cell')]
+                .find(x=>(x.textContent||'').includes('系统架构'));
+              if(c) c.click();
+              return !!c;
+            })()
+            """)
+            await asyncio.sleep(2.0)
+            arch = json.loads(await cdp.eval("""
+            JSON.stringify((()=>{
+              const tabs=[...document.querySelectorAll('.arch-tabs button')];
+              const f=document.querySelector('iframe.arch-frame');
+              const wrap=f?f.parentElement:null;
+              return {hash:location.hash, errs:(window.__feErrs||[]).slice(),
+                tabs:tabs.map(t=>(t.textContent||'').trim().replace(/\s+/g,' ')),
+                active:(tabs.find(t=>t.className.includes('active'))||{}).textContent||'',
+                frame:!!f, sandbox:f?f.getAttribute('sandbox'):null,
+                srcdoc:f?(f.getAttribute('srcdoc')||'').length:0,
+                scrollable:!!(wrap && wrap.scrollWidth>wrap.clientWidth)};
+            })())
+            """) or '{}')
+            check("AC-2/9 390×844 可打开系统架构页且无 JS 异常",
+                  arch.get('hash') == '#/architecture' and not arch.get('errs'), str(arch)[:260])
+            check("AC-3 移动端五个标签齐全并默认架构图",
+                  len(arch.get('tabs', [])) == 5 and '可视化架构图' in arch.get('active',''), str(arch.get('tabs'))[:200])
+            check("AC-9 架构图在移动端可横向滚动（不是隐藏 / 破版）",
+                  arch.get('frame') and arch.get('sandbox') == '' and arch.get('srcdoc',0) > 10000
+                  and arch.get('scrollable'), str(arch)[:260])
+
+            await cdp.eval("""
+            (()=>{
+              const b=[...document.querySelectorAll('.arch-tabs button')]
+                .find(x=>(x.textContent||'').includes('前端架构'));
+              if(b) b.click(); return !!b;
+            })()
+            """)
+            await asyncio.sleep(2.0)
+            md = json.loads(await cdp.eval("""
+            JSON.stringify((()=>{
+              const body=document.querySelector('.arch-md');
+              return {errs:(window.__feErrs||[]).slice(),
+                headings:body?body.querySelectorAll('h1,h2,h3').length:0,
+                text:body?(body.textContent||'').slice(0,60):'',
+                outline:document.querySelectorAll('.arch-outline-item').length,
+                overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth+2};
+            })())
+            """) or '{}')
+            check("AC-3/7 前端架构在移动端渲染正文与目录",
+                  md.get('headings',0)>0 and len(md.get('text',''))>10 and md.get('outline',0)>0, str(md)[:220])
+            check("AC-9 正文不横向溢出破版且无 JS 异常",
+                  not md.get('overflow') and not md.get('errs'), str(md)[:220])
+
+            await cdp.eval("""
+            (()=>{const b=document.querySelector('.tb-back'); if(b) b.click(); return !!b;})()
+            """)
+            await asyncio.sleep(1.2)
+            back = json.loads(await cdp.eval("JSON.stringify({hash:location.hash, errs:(window.__feErrs||[]).slice()})"))
+            check("AC-2/9 返回落回移动端设置页",
+                  back.get('hash','').startswith('#/settings') and not back.get('errs'), str(back))
+
             # 8. 企业账本提示
             ledgers = api_get("/api/ledgers", token)
             ent = next((l for l in ledgers.get("ledgers", []) if l.get("kind") == "enterprise"), None)

@@ -8,9 +8,11 @@ import datetime as dt
 from decimal import Decimal
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..core.changelog import changelog
+from ..core.config import settings
+from ..core.deps import get_current_user
 from ..core.modules_runtime import module_runtime
 from ..services.module_states import compute_module_states, effective_module_states
 from ..db.engine import db
@@ -36,7 +38,15 @@ from ..domain.money import to_micro, to_minor
 from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from ..services import fx as fx_service
+from ..services import architecture_docs
+from ..services.architecture_docs import MESSAGE_UNAVAILABLE
+from ..services.architecture_render import RenderError, render_document
 from ..services.state import STATE_VERSION, json_safe
+from ..schemas.contracts import (
+    ArchitectureDocumentDetail,
+    ArchitectureDocumentList,
+    ArchitectureOutlineItem,
+)
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
@@ -162,6 +172,73 @@ def version_history() -> dict:
     而提交信息写的是给贡献者看的工程黑话，这一页的读者是用户。
     """
     return changelog()
+
+
+@router.get("/meta/architecture", summary="系统架构文档清单（设置 → 系统信息 → 系统架构）")
+def architecture_documents(
+    response: Response,
+    _user=Depends(get_current_user),
+) -> ArchitectureDocumentList:
+    """固定五份文档的清单与逐份状态。
+
+    正文不在这里下发；前端按标签再取 ``/api/meta/architecture/{docId}``。
+    只读、登录可读、不缓存（AC-4：改 docs/架构 后刷新即新）。
+    """
+    response.headers["Cache-Control"] = "no-store"
+    return ArchitectureDocumentList(
+        schema_version=1,
+        documents=architecture_docs.list_documents(settings.architecture_docs_dir),
+    )
+
+
+@router.get(
+    "/meta/architecture/{doc_id}",
+    summary="系统架构单份正文（服务端渲染并消毒）",
+)
+def architecture_document(
+    doc_id: str,
+    response: Response,
+    _user=Depends(get_current_user),
+) -> ArchitectureDocumentDetail:
+    """按清单 id 读取并渲染一份文档。
+
+    未知 id → 404（稳定英文码）；文件缺失 / 超限 / 读取或渲染失败仍 200，
+    以 ``status`` 表达降级，页面只降这一份、不白屏。
+    """
+    response.headers["Cache-Control"] = "no-store"
+    spec = architecture_docs.get_spec(doc_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail="architecture_doc_not_found")
+
+    read = architecture_docs.read_document(settings.architecture_docs_dir, spec)
+    status = read.status
+    message = read.message
+    html: str | None = None
+    outline: list[ArchitectureOutlineItem] = []
+
+    if status == "available" and read.source is not None:
+        try:
+            rendered = render_document(spec.kind, read.source, spec.id)
+        except RenderError:
+            # 单份渲染失败只降级该份；绝不回退到原文或跳过消毒。
+            status = "unavailable"
+            message = MESSAGE_UNAVAILABLE
+        else:
+            html = rendered.html
+            outline = [
+                ArchitectureOutlineItem(level=i.level, text=i.text, anchor=i.anchor)
+                for i in rendered.outline
+            ]
+
+    return ArchitectureDocumentDetail(
+        id=spec.id,
+        title=spec.title,
+        kind=spec.kind,
+        status=status,
+        html=html,
+        outline=outline,
+        message=message,
+    )
 
 
 @router.get("/meta/cycle-preview", summary="账单周期预览（用于账户表单即时反馈）")

@@ -104,6 +104,8 @@
 
 | 增量重算（**核心常驻**） | `RecomputeScope`（范围判定：`kind`（local / global）+ `fromPeriod` / `toPeriod` + `reason`（12 个原因码）+ `triggers` + `affectedPeriods` + `checkpoint`）、`RecomputeReport`（所有触发重算的写接口统一追加的出参信封，**不改变原有字段**）、`RecomputeFailedAt`（失败位置：`period` + `reason` + `seam`）、`RecomputeCheckpointRef`（本次实际使用的快照 `period` + `status`（valid / rebuilt / absent）） | — |
 
+| 系统架构只读页（设置 · 系统信息） | 出参契约（不是请求体）：`ArchitectureDocumentList`（`schemaVersion` + 固定 5 项 `documents`）、`ArchitectureDocument`（`id` / `title` / `kind` / `status` / `updatedAt` / `size` / `message`）、`ArchitectureDocumentDetail`（单份 `html` + `outline`）、`ArchitectureOutlineItem`（`level` / `text` / `anchor`）；闭集 `ArchitectureDocKind`（markdown / html）与 `ArchitectureDocStatus`（available / missing / unavailable / too_large）。⚠️ **不暴露文件路径**，未知 `docId` 由路由返回 404 | — |
+
 ### 账户契约的两种姿势
 
 同一个 `AccountIn` 有两种写法，**带不带 `currencies` 决定走哪条路**：

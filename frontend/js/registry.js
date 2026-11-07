@@ -102,6 +102,7 @@ const loadAssets = lazy('./views/assets.js');
 const loadAssetAdmin = lazy('./views/assets-admin.js');
 const loadReports = lazy('./views/reports/index.js');
 const loadChangelog = lazy('./views/changelog.js');
+const loadArchitecture = lazy('./views/architecture.js');
 const loadInvestment = lazy('./views/investment/index.js');
 const loadRecon = lazy('./views/recon.js');
 const loadClouddrive = lazy('./views/clouddrive.js');
@@ -617,6 +618,13 @@ export const VIEW_RENDERERS = {
   changelog: {
     load: async () => (await loadChangelog()).loadChangelog(),
     render: async (v) => (await loadChangelog()).renderChangelog(v),
+  },
+  /* 系统架构：只读二级页，无参数、无 guard。
+     入口是「系统信息」卡片上的真链接；正文按标签按需取（不一次拉五份大文档）。
+     清单失败时页面自己显示重试卡片，所以这里不抛错覆盖成通用兜底。 */
+  architecture: {
+    load: async () => (await loadArchitecture()).loadArchitectureList(),
+    render: async (v) => (await loadArchitecture()).renderArchitecture(v),
   },
   /* 操作日志（审计）：列表 + 汇总两个只读接口，**只认当前账本**
      （没有范围档位，见 `views/audit.js` 抬头）。

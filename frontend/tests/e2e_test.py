@@ -4637,6 +4637,91 @@ async def run(args) -> None:
                 check("跑完把 aiFramework 还原（环境不留痕）", st_restore == 200,
                       f"HTTP {st_restore}")
 
+            # ---- 6f. 设置 · 系统架构只读页（NIH-219 / AC-1/2/3/4/6/7/8）----
+            section("6f. 设置 · 系统架构（入口 / 五标签 / iframe / 返回）")
+            await visit(cdp, base, "#/settings/storage", "设置")
+            entry = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const a = document.querySelector('a[href="#/architecture"]');
+              const v = document.querySelector('a[href="#/changelog"]');
+              const heads = Array.from(document.querySelectorAll('.card-h a'));
+              return { text: a ? a.textContent.trim() : '',
+                       tag: a ? a.tagName : '', href: a ? a.getAttribute('href') : '',
+                       versionNext: !!(a && v),
+                       order: heads.map(x => x.textContent.trim()).filter(t => t === '版本历史' || t === '系统架构') };
+            })())"""))
+            check("AC-1 系统信息卡片有「系统架构」入口", entry["text"] == "系统架构", str(entry))
+            check("AC-2 入口是**真链接**（可中键 / 右键复制）",
+                  entry["tag"] == "A" and entry["href"] == "#/architecture", str(entry))
+            check("AC-1 入口与「版本历史」并排且位于其后",
+                  entry["versionNext"] and entry["order"] == ["版本历史", "系统架构"], str(entry))
+
+            await cdp.eval("document.querySelector('a[href=\"#/architecture\"]').click()")
+            await asyncio.sleep(2.2)
+            arch = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const tabs = Array.from(document.querySelectorAll('[data-arch-tab]'));
+              const frame = document.querySelector('iframe.arch-frame');
+              const src = frame ? (frame.getAttribute('srcdoc') || '') : '';
+              return { hash: location.hash, errs: (window.__feErrs || []).slice(),
+                       tabs: tabs.map(t => t.textContent.trim().replace(/\s+/g, ' ')),
+                       active: (tabs.find(t => t.className.includes('active')) || {}).dataset?.archTab || '',
+                       frame: !!frame, sandbox: frame ? frame.getAttribute('sandbox') : null,
+                       srcdoc: src.length, csp: src.includes('Content-Security-Policy'),
+                       svg: src.includes('LedgerArk'),
+                       writes: Array.from(document.querySelectorAll('#view input[type=file], #view button, #view a'))
+                         .map(x => (x.textContent || '').trim())
+                         .filter(t => /保存|删除|上传|编辑/.test(t)) };
+            })())"""))
+            check("AC-2 直接打开 #/architecture 且无 JS 异常",
+                  arch["hash"] == "#/architecture" and not arch["errs"], str(arch)[:300])
+            check("AC-3 五个标签齐全且默认架构图",
+                  len(arch["tabs"]) == 5 and arch["active"] == "overview", str(arch["tabs"]))
+            check("AC-7 架构图进入 sandbox iframe（无 allow-scripts）",
+                  arch["frame"] and arch["sandbox"] == "", f"sandbox={arch['sandbox']!r}")
+            check("AC-3/8 架构图非空白且带 CSP（服务端消毒文档）",
+                  arch["srcdoc"] > 10000 and arch["csp"] and arch["svg"],
+                  f"len={arch['srcdoc']} csp={arch['csp']}")
+            check("AC-6 页面无保存 / 删除 / 上传 / 编辑控件", arch["writes"] == [], str(arch["writes"]))
+
+            await cdp.eval("document.querySelector('[data-arch-tab=\"frontend\"]').click()")
+            await asyncio.sleep(2.2)
+            md = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const body = document.querySelector('[data-arch-content]');
+              const outline = document.querySelectorAll('[data-arch-jump]');
+              return { errs: (window.__feErrs || []).slice(),
+                       h1: body ? body.querySelectorAll('h1,h2,h3').length : 0,
+                       text: body ? body.textContent.slice(0, 80) : '',
+                       outline: outline.length, iframe: !!document.querySelector('iframe.arch-frame') };
+            })())"""))
+            check("AC-3 前端架构已渲染标题与正文（服务端 HTML）",
+                  md["h1"] > 0 and len(md["text"]) > 10, str(md)[:200])
+            check("AC-7 Markdown 目录可跳转，且不残留架构图 iframe",
+                  md["outline"] > 0 and not md["iframe"], str(md)[:200])
+            check("AC-6 切换标签无 JS 异常", not md["errs"], str(md["errs"][:2]))
+
+            dark = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const html = document.documentElement;
+              const old = html.getAttribute('data-theme');
+              html.setAttribute('data-theme', 'dark');
+              const body = document.querySelector('[data-arch-content]');
+              const cs = body ? getComputedStyle(body) : null;
+              const n = (s) => (s.match(/\d+/g) || ['0','0','0']).slice(0, 3).map(Number);
+              const lum = (rgb) => Math.round(0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2]);
+              const r = { theme: html.getAttribute('data-theme'),
+                          fg: cs ? cs.color : '', bg: cs ? cs.backgroundColor : '',
+                          fgLum: cs ? lum(n(cs.color)) : 0,
+                          bgLum: cs ? lum(n(cs.backgroundColor)) : 0 };
+              html.setAttribute('data-theme', old || 'light');
+              return r;
+            })())"""))
+            check("AC-7 暗色主题下正文与背景对比可读（非白底黑字翻转失败）",
+                  dark["theme"] == "dark" and abs(dark["fgLum"] - dark["bgLum"]) >= 80, str(dark))
+
+            await cdp.eval("document.querySelector('[data-arch-back]').click()")
+            await asyncio.sleep(1.2)
+            back = json.loads(await cdp.eval("JSON.stringify({hash: location.hash, errs: (window.__feErrs||[]).slice()})"))
+            check("AC-2 返回落回系统设置标签 #/settings/storage",
+                  back["hash"].startswith("#/settings/storage"), str(back))
+
             section("7. PWA（清单 / Service Worker / 离线自举）")
 
             st, hdrs, body = http_get(base + "/manifest.webmanifest")

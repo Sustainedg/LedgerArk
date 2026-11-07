@@ -10,11 +10,23 @@
 .git
 .gitignore
 
-# ---- 文档（运行时一个字都不读；注释里提到的 README 只是给开发者看的）----
+# ---- 文档 ----
+# 运行时只读 `docs/架构/` 的五份架构资料（设置 → 系统信息 → 系统架构）。
+# 其余 docs/ 一律不进镜像；不做 `/docs` 静态托管，也不在构建期复制正文。
+#
+# ⚠️ 父目录被排除时，`!docs/架构/...` 反选**必须先把父目录放回来**：
+#   只写 `docs/` + `!docs/架构/x.md` 是无效的（Docker 不会走进被排除的目录）。
+docs/**
+!docs/
+!docs/架构/
+!docs/架构/前后端架构图.html
+!docs/架构/前端架构.md
+!docs/架构/后端架构.md
+!docs/架构/模块化架构.md
+!docs/架构/新增模块清单.md
 # ⚠️ Docker 的匹配是**递归**的：「README.md」会命中任意层级同名文件，
 #   连 backend/app/modules/*/README.md 一起挡掉 —— 这是有意为之
 #   （镜像不需要 33 份开发文档），不是漏写 'docs/' 造成的巧合。
-docs/
 README.md
 
 # ⚠️ deploy/ 整目录**不能**排除：Dockerfile 与 entrypoint.sh 都在里面。

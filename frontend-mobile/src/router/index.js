@@ -12,6 +12,7 @@ const routes = [
   { path: '/reports', name: 'reports', component: () => import('@/views/ReportsView.vue') },
   { path: '/reports/:id', name: 'reportDetail', component: () => import('@/views/ReportDetailView.vue') },
   { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+  { path: '/architecture', name: 'architecture', component: () => import('@/views/ArchitectureView.vue') },
   { path: '/', redirect: '/accounts' },
 ]
 

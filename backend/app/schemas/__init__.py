@@ -236,3 +236,21 @@ __all__ = [
     "AssetLinkRulePatch",
     "AssetItemPatch",
 ]
+
+from .contracts import (
+    ArchitectureDocKind,
+    ArchitectureDocStatus,
+    ArchitectureDocument,
+    ArchitectureDocumentDetail,
+    ArchitectureDocumentList,
+    ArchitectureOutlineItem,
+)
+
+__all__ += [
+    "ArchitectureDocKind",
+    "ArchitectureDocStatus",
+    "ArchitectureDocument",
+    "ArchitectureDocumentDetail",
+    "ArchitectureDocumentList",
+    "ArchitectureOutlineItem",
+]

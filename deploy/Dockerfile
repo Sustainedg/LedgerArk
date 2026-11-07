@@ -71,6 +71,14 @@ RUN pip install --no-cache-dir \
 # frontend/ 必须进来：serve_static 时前端由本进程托管。
 COPY backend/ /app/backend/
 COPY frontend/ /app/frontend/
+# 设置 → 系统信息 →「系统架构」读取的**同源**文档。只带清单内五份，
+# 不把整个 docs/ 打进镜像；`.dockerignore` 里先 `!docs/` + `!docs/架构/`
+# 放回父目录，再逐份反选（父目录被排除时反选无效）。
+COPY docs/架构/前后端架构图.html /app/docs/架构/前后端架构图.html
+COPY docs/架构/前端架构.md /app/docs/架构/前端架构.md
+COPY docs/架构/后端架构.md /app/docs/架构/后端架构.md
+COPY docs/架构/模块化架构.md /app/docs/架构/模块化架构.md
+COPY docs/架构/新增模块清单.md /app/docs/架构/新增模块清单.md
 COPY deploy/entrypoint.sh /app/deploy/entrypoint.sh
 # 配置模板单独放在 /app（不是 /app/config）—— 后者是卷的挂载点，
 # 卷一挂上去镜像里的内容就被盖住了。entrypoint 首次启动时从它生成 config.yaml。

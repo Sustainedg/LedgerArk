@@ -222,6 +222,7 @@ export function mountSetStorage(body) {
         <h3>系统信息</h3>
         <span class="muted small">当前版本</span>
         <a class="btn sm ml" href="#/changelog" title="看看每一版改了什么">版本历史</a>
+        <a class="btn sm" href="#/architecture" title="查看系统架构文档">系统架构</a>
       </div>
       <div class="sheet">
         ${sheetRow('版本', `<strong style="font-size:15px">${escapeHtml(sys.label || 'V—')}</strong>`)}

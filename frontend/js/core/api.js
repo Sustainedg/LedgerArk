@@ -186,6 +186,10 @@ export const API = (() => {
        数据源是后端 core/changelog.py，与版本号同处一个目录 —— 前端**不存副本**，
        否则「当前版本」与「最新一条记录」会各自漂移（见该模块开头说明）。 */
     versionHistory: () => get('/api/meta/version-history'),
+    /* 系统架构（设置 → 系统信息 →「系统架构」）。清单固定五份；正文服务端渲染
+       并消毒，前端只消费返回的 html / outline，不读 /docs、不解析 Markdown。 */
+    architectureDocs: () => get('/api/meta/architecture'),
+    architectureDoc: (id) => get(`/api/meta/architecture/${encodeURIComponent(id)}`),
     /* 数据库设定总览：当前后端 / 待生效驱动 / 可切换项（设置页「数据库」标签） */
     dbInfo: () => get('/api/db/info'),
     /* 系统更新：检测远程是否有新版本 + 一键更新（管理员） */

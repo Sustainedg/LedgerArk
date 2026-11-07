@@ -64,6 +64,9 @@ export const api = {
 
   // ---- 元信息 + 状态 ----
   meta: () => get('/api/meta'),
+  /* 系统架构（设置 → 关于 → 系统架构）：清单固定五份；正文服务端渲染并消毒。 */
+  architectureDocs: () => get('/api/meta/architecture'),
+  architectureDoc: (id) => get(`/api/meta/architecture/${encodeURIComponent(id)}`),
   state: () => get('/api/state'),
   settings: () => get('/api/settings'),
   updateSettings: (body) => patch('/api/settings', body),

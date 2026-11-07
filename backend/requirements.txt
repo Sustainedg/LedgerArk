@@ -188,3 +188,10 @@ pytest>=8.0
 #    **整个 pip install -r 全部失败** —— 不是忽略这一行，是全文件装不上。
 #    （2026-10-13 实测：修复前 `pip install -r requirements.txt` 就是这么全灭的。）
 # ======================================================================
+
+# ---- 设置 ·「系统架构」只读页（NIH-219 / NIH-225）----
+# 服务端渲染 Markdown + HTML 消毒。两者都只在 architecture_render.py 使用；
+# 版本下限锁在「支持 clean_content_tags / attribute_filter」的 API 上，
+# 不允许用不消毒的解析器替代（CTO 方案 §14.4 / coding-standards §13.4）。
+markdown-it-py>=3.0
+nh3>=0.2.17

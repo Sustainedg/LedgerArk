@@ -625,6 +625,14 @@ class Settings:
         return PROJECT_DIR / "frontend-mobile" / "dist"
 
     @property
+    def architecture_docs_dir(self) -> Path:
+        """「系统架构」只读页的同源目录（``docs/架构/``）。
+
+        只由 ``PROJECT_DIR`` 派生，**不接受请求参数**；service 接收它仅为测试注入。
+        """
+        return PROJECT_DIR / "docs" / "架构"
+
+    @property
     def avatar_storage_dir(self) -> Path:
         raw = self.raw.get("avatar", {}).get("storage_dir", "../data/avatars")
         p = Path(raw)

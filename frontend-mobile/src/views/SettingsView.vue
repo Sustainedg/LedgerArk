@@ -109,6 +109,7 @@ function logout() {
     </van-cell-group>
 
     <van-cell-group inset title="关于">
+      <van-cell title="系统架构" is-link @click="$router.push({ name: 'architecture' })" />
       <van-cell title="版本" :value="String(version)" />
       <van-cell title="切换到桌面版" is-link @click="location.href = '/'" />
     </van-cell-group>

@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 141 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 511 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 142 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 526 断言 |
 
 <br>
 
@@ -243,7 +243,7 @@ docker compose -f deploy/docker-compose.yml down -v
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 141 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 142 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -331,7 +331,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 177 路径 / 258 操作
+│   │   ├── routers/        HTTP 边界        → 179 路径 / 260 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -365,11 +365,11 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 141 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 142 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（405 行）
 │   │   ├── actions.js      动作表（158 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，511 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，526 项）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -427,7 +427,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1305 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 511 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 526 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。
@@ -491,6 +491,7 @@ python frontend/tests/e2e_test.py                        # 预期：通过 511 �
 | `docs/架构/后端架构.md` | 后端架构总览 |
 | `docs/架构/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
 | `docs/架构/前端架构.md` | 前端分层架构 |
+| `system-architecture.md` §14 / `系统架构查看页任务拆解.md` | 设置「系统架构」只读页：同源读取 / 安全边界 / API 契约 / 入口路由 / 移动端 / 部署；实现与验收见 NIH-242 |
 | `docs/核心/README.md` | 核心层总览：与模块层的边界、判据唯一出口清单 |
 | `docs/核心/PWA 与离线策略.md` | **PWA**：应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | `docs/核心/标的与持仓模型.md` | 统一标的 / 持仓模型 |

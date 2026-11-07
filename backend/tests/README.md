@@ -122,7 +122,7 @@ cd backend && pytest        # 唯一入口；pythonpath=. 由 pytest.ini 提供
 
 ## 文档计数断言 · check_doc_counts.py
 
-各层 README 里有一批「写死的数字」（接口 **177/258**、冒烟 **1305**、前端 e2e **513**、
+各层 README 里有一批「写死的数字」（接口 **177/258**、冒烟 **1305**、前端 e2e **526**、
 js 模块 **140**、动作表 **158**、业务表 **38**（+7 张关联表 = 45）、仓储 **34**、
 `get_singleton()` **26** 处、`parse_date` **24** 处……）。
 这些数字全靠人肉数，而数的人很容易「按旧值加上这次新增」而不是重新数 ——
@@ -407,7 +407,7 @@ python tests/smoke_test.py --keep    # 保留临时目录（默认跑完删掉�
 > `frontend/tests/e2e_test.py` 是**自起临时实例**的独立脚本（前两者已被闸门挡在 pytest 之外），
 > 它们之间**不得并行** —— 撞在一起就是「90 秒内没起来」的假红。
 > 一次跑完整回归用：`python tests/check_doc_counts.py --suites`
-> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 513）。
+> （它串行实跑 smoke 与 e2e，并核对文档里的断言数 1305 / 526）。
 
 🚨 **对 `auth_guard_test.py` 用 `python tests/auth_guard_test.py` 会「静默通过、一条断言都不跑」**
 （模块导入成功、没人调函数）。2026-10-08 实测 `2 passed`。

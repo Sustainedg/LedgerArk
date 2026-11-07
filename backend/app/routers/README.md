@@ -63,11 +63,11 @@
 
 ---
 
-## 接口总览（路径 177 条 / 操作 258 个）
+## 接口总览（路径 179 条 / 操作 260 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-11-06，实测 177 / 258**。这一段的**逐轮账**（每一行是当轮写进文档、
+> **最近复核：2026-11-07，实测 179 / 260**。这一段的**逐轮账**（每一行是当轮写进文档、
 > 登记进 `check_doc_counts.py` 的那个数；其中 163 / 236 那一行是**修正**，见该行说明）：
 >
 > | 轮次 | 全站接口面 | 变量 |
@@ -78,6 +78,7 @@
 > | 2026-10-19 | 165 / 239 | **企业记账模块**：新增 `routers/vouchers.py` 的 2 条路径 / 3 个操作 —— `POST /api/vouchers`、`PATCH` / `DELETE /api/vouchers/{tx_id}`。凭证头是 `type="voucher"` 的流水，读取复用 `/api/transactions`，所以列表不新增路径 |
 > | 2026-10-19 | 167 / 241 | **往来转账 + 负债管理页**：+2 条路径 / +2 个操作 |
 > | 2026-10-20 | 164 / 238 | **报表中心化**：`ai_panel.py` → `reports.py` 去 AI 化，删 `/chat` 与两条组件池端点（−3 / −3） |
+> | 2026-11-07 | 179 / 260 | **系统架构只读页**：新增 `GET /api/meta/architecture` 与 `GET /api/meta/architecture/{docId}`（+2 路径 / +2 操作，均显式 `get_current_user` + `no-store`）。绝对值另外包含 2026-10-20 之后其它模块的增量（本表未逐轮登记），不是上一行的直接累加 |
 >
 > ⚠️ **操作日志那 2 条路径 / 2 个操作不属于上面任何一轮增量** —— `routers/audit.py` 的
 > `GET /api/audit/logs` 与 `GET /api/audit/overview` 在 2026-10-15 就已计入 **160 / 232 这个基准**
@@ -203,7 +204,7 @@
 > | AI 助手（5 条 / 7 个） | 167 / 243 |
 > | **十个全关** | 101 / 136 |
 >
-> 📌 **口径**：上表 = 2026-10-31 的全开态 **177 / 258** 减去该模块的自述计数
+> 📌 **口径**：上表 = 2026-11-07 的全开态 **179 / 260** 减去该模块的自述计数
 > （模块计数见文件清单，十个可关停模块合计 71 条路径 / 114 个操作）。
 > ⚠️ 它是**推算值，不是逐组合重测值** —— 本轮没有逐组合起实例；上一次逐组合实测
 > 是 **2026-10-17**，那一列以 160 / 232 为基准，已随报表中心化整列失效。
@@ -270,6 +271,8 @@
 | GET | `/api/meta/fx-preview` | 兑币折算预览（入参 `amount`/`toAmount`；返回折本位币与 `fxGain`，正=收益负=损失；汇率与落库口径同一批函数） |
 | GET | `/api/meta/plan-preview` | 分期还款计划试算（不落库；调的是 `domain.plans` 那**一个**算法实现，前端不另写一份公式） |
 | GET | `/api/meta/version-history` | 版本历史（逐版本列出改了什么，由新到旧）。数据源 `core/changelog.py`；额外回一个 `currentReleased`：最新一条记录的版本号是否就是当前版本，对不上时页面**显式提示**而不是静默 |
+| GET | `/api/meta/architecture` | 系统架构清单（设置 → 系统信息 →「系统架构」）：固定 5 项 `documents[]`（id / title / kind / status / updatedAt / size / message）；显式 `get_current_user`、`Cache-Control: no-store`；缺文件不删项，以 `missing` 表达 |
+| GET | `/api/meta/architecture/{docId}` | 单份正文：服务端读取 `docs/架构/` 当前文件并渲染消毒，返回 `html` + `outline`；未知 id → **404** `architecture_doc_not_found`；缺失 / 超限 / 渲染失败仍 200 + `status` 降级；`no-store` |
 | GET | `/api/health` | 健康检查（含数据库方言信息） |
 
 > `GET /api/db/info` **不在**本组：数据库设定相关接口已迁到 `database.py`

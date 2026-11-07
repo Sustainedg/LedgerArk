@@ -284,3 +284,19 @@ docker compose -f deploy/docker-compose.yml up -d --build
 去掉 `tests/` 与 `__pycache__`）真起了一次服务 —— 能建库并迁移到 `schema=0037`、
 `/` 与 `/sw.js` 返回 200、`/api/mcp` 无令牌返回 401、重启后密钥与账本库都还在。
 构建镜像时若遇到问题，优先怀疑：基础镜像 tag、pip 源可达性、卷属主。
+
+## 系统架构只读页与 `docs/架构/` 打包（NIH-219 / NIH-225）
+
+- **为什么五份必须进镜像**：设置 → 系统信息 →「系统架构」的正文来自
+  `docs/架构/` 的当前文件（`PROJECT_DIR / "docs" / "架构"`）。生产环境如果没有
+  这五份文件，页面五份全部显示「暂缺」——本地测试通过、线上 100% 不可用。
+- **为什么其余 `docs/` 不进镜像**：运行时只读固定清单内的五份；把整个目录打进去
+  既增大镜像，也会扩大敏感文档面。`.dockerignore` 的写法是
+  `docs/**` → `!docs/` → `!docs/架构/` → 逐份 `!docs/架构/<文件名>`；
+  父目录被排除时，直接反选子文件**不生效**。
+- **更新方式**：这些文件是**烤入镜像**的。修改 `docs/架构/` 后必须重新构建镜像
+  （`docker compose -f deploy/docker-compose.yml up -d --build`），
+  不要期待应用内一键更新会刷新它们。
+- **验证**：构建后 `docker run --rm ledgerark:latest ls /app/docs/架构` 应恰好是
+  五份文件；登录后请求 `GET /api/meta/architecture`，五份 `status` 均为
+  `available`。
