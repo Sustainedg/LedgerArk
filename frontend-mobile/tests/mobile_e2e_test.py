@@ -323,6 +323,14 @@ async def run_tests(base):
             check("AC-2/9 返回落回移动端设置页",
                   back.get('hash','').startswith('#/settings') and not back.get('errs'), str(back))
 
+            # B1 回归：返回用 router.back()，不是再 push 一条设置页历史。
+            # 旧实现 push 后浏览器后退会重新进入 #/architecture。
+            await cdp.eval("history.back()")
+            await asyncio.sleep(1.2)
+            back2 = json.loads(await cdp.eval("JSON.stringify({hash:location.hash, errs:(window.__feErrs||[]).slice()})"))
+            check("AC-2/9 返回后浏览器再后退不会回到架构页",
+                  not back2.get('hash','').startswith('#/architecture') and not back2.get('errs'), str(back2))
+
             # 8. 企业账本提示
             ledgers = api_get("/api/ledgers", token)
             ent = next((l for l in ledgers.get("ledgers", []) if l.get("kind") == "enterprise"), None)

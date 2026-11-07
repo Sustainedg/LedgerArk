@@ -39,7 +39,7 @@ _MD_ATTRS = {
 
 #: 架构图白名单：允许保留自带的 style / 页内锚点；仍不允许脚本与外部资源。
 _HTML_TAGS = {
-    "html", "head", "title", "body", "meta", "style", "div", "span", "section",
+    "html", "head", "title", "body", "style", "div", "span", "section",
     "nav", "main", "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
     "p", "br", "hr", "strong", "em", "b", "i", "u", "s", "code", "pre",
     "blockquote", "table", "thead", "tbody", "tr", "th", "td", "ul", "ol",
@@ -47,7 +47,6 @@ _HTML_TAGS = {
 }
 _HTML_ATTRS = {
     "a": {"href", "title"},
-    "meta": {"charset", "name", "content", "http-equiv"},
     "div": {"id", "class", "style"},
     "span": {"id", "class", "style"},
     "section": {"id", "class", "style"},
@@ -70,11 +69,16 @@ _CSS_IMPORT_RE = re.compile(r"@import\s+[^;{}]+;?", re.IGNORECASE)
 _CSS_EXPRESSION_RE = re.compile(r"expression\s*\([^)]*\)", re.IGNORECASE)
 _CSS_URL_RE = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE | re.DOTALL)
 _STYLE_BLOCK_RE = re.compile(r"(<style\b[^>]*>)(.*?)(</style>)", re.IGNORECASE | re.DOTALL)
-_STYLE_ATTR_RE = re.compile(r'(style\s*=\s*")(.*?)(")', re.IGNORECASE | re.DOTALL)
+_STYLE_ATTR_RE = re.compile(r'(style\s*=\s*")([^"]*)(")', re.IGNORECASE | re.DOTALL)
+_STYLE_ATTR_SINGLE_RE = re.compile(r"(style\s*=\s*')([^']*)(')", re.IGNORECASE | re.DOTALL)
 _HREF_ATTR_RE = re.compile(r'\s+href\s*=\s*"[^"]*"', re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 _HEAD_RE = re.compile(r"<head\b[^>]*>", re.IGNORECASE)
 _TITLE_RE = re.compile(r"<title\b[^>]*>.*?</title>", re.IGNORECASE | re.DOTALL)
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_INVISIBLE_RE = re.compile(
+    r"<(head|title|style|script)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+)
 
 
 class RenderError(RuntimeError):
@@ -101,13 +105,19 @@ class DocumentRenderer(Protocol):
 
 
 def _scrub_css(css: str) -> str:
-    """移除会加载外部资源 / 执行表达式的 CSS；``data:`` 图片保留。"""
+    """移除会加载外部资源 / 执行表达式的 CSS；仅保留 ``data:image/``。
+
+    含反斜杠转义（如 ``u\\72l(...)``）的 CSS 整段丢弃：正则无法可靠地把转义
+    还原成原字符，宁可降级为无样式，也不让消毒层被绕过。
+    """
+    if "\\" in css:
+        return ""
     css = _CSS_IMPORT_RE.sub("", css)
     css = _CSS_EXPRESSION_RE.sub("none", css)
 
     def _url(match: re.Match[str]) -> str:
-        target = match.group(2).strip()
-        if target.lower().startswith("data:"):
+        target = match.group(2).strip().lower()
+        if target.startswith("data:image/"):
             return match.group(0)
         return "none"
 
@@ -118,7 +128,10 @@ def _scrub_styles(markup: str) -> str:
     markup = _STYLE_BLOCK_RE.sub(
         lambda m: m.group(1) + _scrub_css(m.group(2)) + m.group(3), markup
     )
-    return _STYLE_ATTR_RE.sub(
+    markup = _STYLE_ATTR_RE.sub(
+        lambda m: m.group(1) + _scrub_css(m.group(2)) + m.group(3), markup
+    )
+    return _STYLE_ATTR_SINGLE_RE.sub(
         lambda m: m.group(1) + _scrub_css(m.group(2)) + m.group(3), markup
     )
 
@@ -135,6 +148,9 @@ def _only_fragment_links(markup: str) -> str:
 
 
 def _has_visible_text(markup: str) -> bool:
+    """只把正文标签里的文字当内容；head / title / style / script / 注释不算。"""
+    markup = _COMMENT_RE.sub(" ", markup)
+    markup = _INVISIBLE_RE.sub(" ", markup)
     text = html_lib.unescape(_TAG_RE.sub(" ", markup))
     return bool(text.replace("\xa0", " ").strip())
 

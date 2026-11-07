@@ -192,6 +192,49 @@ def test_render_diagram_csp_and_isolation():
     assert 'href="#top"' in low and 'href="https://evil"' not in low
 
 
+def test_render_diagram_removes_top_level_navigation_meta():
+    """B2：源文档的 meta 一律清掉，只留服务端注入的 CSP / charset。"""
+    source = (
+        "<html><head>"
+        "<meta http-equiv=\"refresh\" content=\"0;url=https://evil.example/\">"
+        "<meta name=\"referrer\" content=\"unsafe-url\">"
+        "</head><body><h1>图</h1></body></html>"
+    )
+    out = render.render_document("html", source, "overview").html
+    low = out.lower()
+    assert "http-equiv=\"refresh\"" not in low and "evil.example" not in low
+    assert "name=\"referrer\"" not in low
+    assert low.count("<meta") == 2  # 服务端自己的 charset + CSP
+
+
+def test_render_diagram_css_escapes_are_dropped():
+    """B3：CSS 反斜杠转义可绕过 url() 正则，含转义的 style 整段降级。"""
+    source = (
+        "<html><head><style>div{background:u\\72l(http://evil.example/x)}</style></head>"
+        "<body><h1>图</h1>"
+        "<div style=\"background:u\\72l(http://evil.example/y)\">块</div>"
+        "<div style=\"background:url('http://evil.example/z')\">引号</div>"
+        "<div style=\"background:url(data:image/png;base64,AAAA)\">图</div>"
+        "<div style=\"background:url(data:text/html,<script>alert(1)</script>)\">坏图</div>"
+        "</body></html>"
+    )
+    out = render.render_document("html", source, "overview").html
+    assert "u\\72l" not in out
+    assert "evil.example" not in out
+    assert "data:text/html" not in out
+    assert "data:image/png;base64,AAAA" in out
+
+
+@pytest.mark.parametrize("source", [
+    "<html><head><title>只有标题</title></head><body></body></html>",
+    "<html><head><style>body{color:red}</style></head><body> </body></html>",
+])
+def test_render_diagram_without_visible_body_text_is_unavailable(source):
+    """B4：清理 head/title/style 后没有正文 → RenderError，不生成空白 iframe。"""
+    with pytest.raises(render.RenderError):
+        render.render_document("html", source, "overview")
+
+
 # ------------------------------------------------------------------
 # API：鉴权 / no-store / 契约 / 同源 / 降级
 # ------------------------------------------------------------------
@@ -259,10 +302,10 @@ def test_openapi_only_two_gets_and_path_is_id_only():
     """AC-6：只新增两个 GET；路径参数名是 id 语义，不接受文件路径。"""
     paths = app.openapi()["paths"]
     assert set(paths["/api/meta/architecture"]) == {"get"}
-    detail = paths["/api/meta/architecture/{doc_id}"]
+    detail = paths["/api/meta/architecture/{docId}"]
     assert set(detail) == {"get"}
     params = detail["get"].get("parameters", [])
-    assert [p["name"] for p in params] == ["doc_id"]
+    assert [p["name"] for p in params] == ["docId"]
 
 
 if __name__ == "__main__":

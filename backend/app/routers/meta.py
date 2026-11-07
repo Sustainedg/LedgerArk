@@ -8,7 +8,7 @@ import datetime as dt
 from decimal import Decimal
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 
 from ..core.changelog import changelog
 from ..core.config import settings
@@ -192,12 +192,12 @@ def architecture_documents(
 
 
 @router.get(
-    "/meta/architecture/{doc_id}",
+    "/meta/architecture/{docId}",
     summary="系统架构单份正文（服务端渲染并消毒）",
 )
 def architecture_document(
-    doc_id: str,
     response: Response,
+    doc_id: str = Path(..., alias="docId"),
     _user=Depends(get_current_user),
 ) -> ArchitectureDocumentDetail:
     """按清单 id 读取并渲染一份文档。

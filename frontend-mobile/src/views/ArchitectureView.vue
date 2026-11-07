@@ -23,7 +23,13 @@ const STATUS_LABEL = {
 }
 
 function goBack() {
-  router.push({ name: 'settings' })
+  // 优先真实后退，避免「返回」再 push 一条设置页历史：
+  // 否则浏览器后退又会回到架构页（system-architecture.md §14）。
+  if (window.history.state && window.history.state.back) {
+    router.back()
+  } else {
+    router.push({ name: 'settings' })
+  }
 }
 
 async function loadList() {
