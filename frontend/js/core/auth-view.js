@@ -115,18 +115,18 @@ async function fetchLedgerCards() {
   return ledgers.map(l => {
     const kindLabel = l.kind === 'personal' ? '个人' : (l.kind === 'team' ? '团队' : '企业');
     const roleLabel = { owner: '所有者', admin: '管理员', write: '可编辑', read: '只读' }[l.role] || l.role || '';
-    return `<div class="ledger-pick-card" data-id="${l.id}">
-      <div class="ledger-pick-icon">📓</div>
-      <div class="ledger-pick-info">
-        <div class="ledger-pick-name">${escapeHtml(l.name)}</div>
-        <div class="ledger-pick-meta">
+    return `<button type="button" class="ledger-pick-card" data-id="${l.id}">
+      <span class="ledger-pick-icon" aria-hidden="true">📓</span>
+      <span class="ledger-pick-info">
+        <span class="ledger-pick-name">${escapeHtml(l.name)}</span>
+        <span class="ledger-pick-meta">
           <span class="badge">${kindLabel}</span>
           <span class="badge">${roleLabel}</span>
           ${l.baseCurrency ? `<span class="muted small">${escapeHtml(l.baseCurrency)}</span>` : ''}
-        </div>
-        ${l.description ? `<div class="muted small">${escapeHtml(l.description)}</div>` : ''}
-      </div>
-    </div>`;
+        </span>
+        ${l.description ? `<span class="muted small">${escapeHtml(l.description)}</span>` : ''}
+      </span>
+    </button>`;
   }).join('');
 }
 
@@ -222,7 +222,7 @@ function renderSetupAdmin(app) {
           <label class="auth-field">
             <span>用户名</span>
             <input type="text" id="setup-username" autocomplete="username" required
-                   minlength="2" maxlength="64" pattern="[A-Za-z0-9_-]+"
+                   minlength="2" maxlength="64" pattern="[A-Za-z0-9_\\-]+"
                    placeholder="字母、数字、下划线、短横线">
           </label>
           <label class="auth-field">
@@ -370,8 +370,19 @@ async function renderSetupDatabase(app) {
   form.addEventListener('submit', async e => {
     e.preventDefault();
     const selected = app.querySelector('input[name="db-driver"]:checked').value;
+    const form = e.currentTarget;
     const submitBtn = app.querySelector('.auth-submit');
+    const errEl = app.querySelector('#auth-error');
+    const showError = (msg) => {
+      if (!errEl) return;
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    };
+    errEl.hidden = true;
+    errEl.textContent = '';
+    form.setAttribute('aria-busy', 'true');
     submitBtn.disabled = true;
+    submitBtn.setAttribute('aria-busy', 'true');
     submitBtn.textContent = '处理中…';
 
     try {
@@ -528,14 +539,19 @@ function render() {
           <div class="brand-sub">多币种 · 分期 · 对账</div>
         </div>
         <form id="auth-form" class="auth-form">
-          <div class="auth-tabs">
-            <button type="button" class="auth-tab ${isLogin ? 'active' : ''}" data-mode="login">登录</button>
-            <button type="button" class="auth-tab ${!isLogin ? 'active' : ''}" data-mode="register">注册</button>
+          <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+            <button type="button" role="tab" id="auth-tab-login"
+                    aria-selected="${isLogin ? 'true' : 'false'}" tabindex="${isLogin ? '0' : '-1'}"
+                    class="auth-tab ${isLogin ? 'active' : ''}" data-mode="login">登录</button>
+            <button type="button" role="tab" id="auth-tab-register"
+                    aria-selected="${!isLogin ? 'true' : 'false'}" tabindex="${!isLogin ? '0' : '-1'}"
+                    class="auth-tab ${!isLogin ? 'active' : ''}" data-mode="register">注册</button>
           </div>
+          <div id="auth-error" class="auth-alert" role="alert" aria-live="assertive" hidden></div>
           <label class="auth-field">
             <span>用户名</span>
             <input type="text" id="auth-username" autocomplete="username" required
-                   minlength="2" maxlength="64" pattern="[A-Za-z0-9_-]+"
+                   minlength="2" maxlength="64" pattern="[A-Za-z0-9_\\-]+"
                    placeholder="字母、数字、下划线、短横线">
           </label>
           <label class="auth-field">
@@ -557,11 +573,27 @@ function render() {
       </div>
     </div>`);
 
-  /* tab 切换 */
-  app.querySelectorAll('.auth-tab').forEach(btn => {
-    btn.addEventListener('click', () => {
-      mode = btn.dataset.mode;
-      render();
+  /* tab 切换：点击 + 左右方向键（WAI-ARIA tabs 的最小键盘路径）。
+     切换后当前 tab 重新渲染并拿到焦点，Tab 继续进入用户名输入框。 */
+  const tabs = [...app.querySelectorAll('.auth-tab')];
+  const activateTab = (btn) => {
+    if (!btn || btn.dataset.mode === mode) return;
+    mode = btn.dataset.mode;
+    render();
+    const next = app.querySelector(`.auth-tab[data-mode="${mode}"]`);
+    next?.focus();
+  };
+  tabs.forEach((btn, i) => {
+    btn.addEventListener('click', () => activateTab(btn));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      let idx = i;
+      if (e.key === 'ArrowLeft') idx = (i - 1 + tabs.length) % tabs.length;
+      if (e.key === 'ArrowRight') idx = (i + 1) % tabs.length;
+      if (e.key === 'Home') idx = 0;
+      if (e.key === 'End') idx = tabs.length - 1;
+      activateTab(tabs[idx]);
     });
   });
 
@@ -574,8 +606,19 @@ function render() {
     e.preventDefault();
     const username = app.querySelector('#auth-username').value.trim();
     const password = app.querySelector('#auth-password').value;
+    const form = e.currentTarget;
     const submitBtn = app.querySelector('.auth-submit');
+    const errEl = app.querySelector('#auth-error');
+    const showError = (msg) => {
+      if (!errEl) return;
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    };
+    errEl.hidden = true;
+    errEl.textContent = '';
+    form.setAttribute('aria-busy', 'true');
     submitBtn.disabled = true;
+    submitBtn.setAttribute('aria-busy', 'true');
     submitBtn.textContent = '处理中…';
 
     try {
@@ -591,9 +634,14 @@ function render() {
       /* 登录/注册后先选账本，再进入应用 */
       await showLedgerPicker();
     } catch (err) {
-      toast(err.message || '操作失败', 'error');
+      /* 登录页的错误就近显示在表单内：toast 2.6 秒后消失，用户回看时
+         已经找不到失败原因。role=alert 保证读屏立即播报。 */
+      showError(err.message || '操作失败，请稍后重试');
       submitBtn.disabled = false;
-      submitBtn.textContent = isLogin ? '登录' : '注册';
+      submitBtn.removeAttribute('aria-busy');
+      submitBtn.textContent = mode === 'login' ? '登录' : '注册';
+    } finally {
+      form.removeAttribute('aria-busy');
     }
   });
 

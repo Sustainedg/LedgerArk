@@ -19,8 +19,24 @@ import {
 import { catOptHTML, optAccounts, optParties } from '../ui/form-controls.js';
 import { selBarHTML, syncSelUi } from '../ui/selection.js';
 import { txRow } from '../ui/tx-common.js';
+import {
+  emptyStateHTML,
+  errorStateHTML,
+  loadingStateHTML,
+  partialBannerHTML,
+  refreshingHTML,
+  stateActionHTML,
+} from '../ui/state.js';
+import { installModalFocus } from '../ui/focus.js';
 
 export const TX_PAGE_SIZE = 20;
+
+/* 列表刷新状态。初版由 registry 负责取数，本页只接管「筛选/翻页/重试」的刷新：
+   - 失败时保留旧列表（partial），不把已看到的数据抹掉；
+   - 首次进入且没有任何数据时给完整错误态 + 重试；
+   - 刷新过程用 aria-busy + 轻量提示条，不整页闪「加载中」。 */
+let txLoading = false;
+let txError = null;
 
 export function txQuery() {
   return {
@@ -97,13 +113,18 @@ export function paintTxActors() {
 }
 
 export function renderTx(view) {
+  installModalFocus();
   TX_SEL.clear();
+  txError = null;
+  const filtersOpen = hasActiveFilter();
   view.innerHTML = `
-    <div class="between" style="margin-bottom:10px">
+    <div class="between tx-toolbar" style="margin-bottom:10px">
       <div class="row" style="gap:8px;align-items:center">
-        <button class="btn sm" id="flt-toggle">筛选 ▸</button>
+        <button class="btn sm" id="flt-toggle" aria-expanded="${filtersOpen ? 'true' : 'false'}"
+                aria-controls="flt-bar">筛选 ${filtersOpen ? '▾' : '▸'}</button>
       </div>
       <div class="row" style="gap:6px">
+        <label class="sr-only" for="tx-export-fmt">导出格式</label>
         <select class="select sm" id="tx-export-fmt" style="width:auto">
           <option value="csv">CSV</option>
           <option value="json">JSON</option>
@@ -112,28 +133,28 @@ export function renderTx(view) {
         <button class="btn" data-act="tx-import" title="导入流水">导入</button>
       </div>
     </div>
-    <div class="filter-bar" id="flt-bar" style="display:none">
+    <div class="filter-bar" id="flt-bar" style="display:${filtersOpen ? '' : 'none'}">
       <div class="field compact">
-        <label>类型</label>
+        <label for="flt-type">类型</label>
         <select class="select" id="flt-type">
           <option value="">全部</option>
           ${txTypeOptions().map(t => `<option value="${escapeHtml(t.v)}">${escapeHtml(t.lbl)}</option>`).join('')}
         </select>
       </div>
       <div class="field compact">
-        <label>账户</label>
+        <label for="flt-acc">账户</label>
         <select class="select" id="flt-acc"><option value="">全部</option>${optAccounts('')}</select>
       </div>
       <div class="field compact">
-        <label>币种</label>
+        <label for="flt-cur">币种</label>
         <select class="select" id="flt-cur"><option value="">全部</option>${DB.currencies.map(c => `<option value="${c.code}">${c.symbol} ${c.code}</option>`).join('')}</select>
       </div>
       <div class="field compact">
-        <label>交易对象</label>
+        <label for="flt-party">交易对象</label>
         <select class="select" id="flt-party"><option value="">全部</option>${optParties('')}</select>
       </div>
       <div class="field compact">
-        <label>分类</label>
+        <label for="flt-cat">分类</label>
         <select class="select" id="flt-cat">
           <option value="">全部</option>
           ${META.categories.expense.map(c => catOptHTML(c)).join('')}
@@ -141,29 +162,30 @@ export function renderTx(view) {
         </select>
       </div>
       <div class="field compact">
-        <label>记账人</label>
+        <label for="flt-user">记账人</label>
         <!-- 选项由 paintTxActors() 从后端下发的取值域填 —— 见那个函数的注释：
              不能用 DB.members（记账人可能已被移出账本）。 -->
         <select class="select" id="flt-user"><option value="">全部</option></select>
       </div>
       <div class="field" style="min-width:200px">
-        <label>日期</label>
+        <label for="flt-from">日期</label>
         <div class="row" style="gap:6px;align-items:center">
-          <input class="input" id="flt-from" type="date" style="flex:1;min-width:0">
-          <span class="muted" style="flex:none">-</span>
-          <input class="input" id="flt-to" type="date" style="flex:1;min-width:0">
+          <input class="input" id="flt-from" type="date" aria-label="开始日期" style="flex:1;min-width:0">
+          <span class="muted" style="flex:none" aria-hidden="true">-</span>
+          <input class="input" id="flt-to" type="date" aria-label="结束日期" style="flex:1;min-width:0">
         </div>
       </div>
       <div class="field" style="flex:1;min-width:140px">
-        <label>关键词</label>
+        <label for="flt-q">关键词</label>
         <input class="input" id="flt-q" placeholder="备注 / 标签 / 交易对象">
       </div>
       <button class="btn" id="flt-reset">重置</button>
     </div>
 
     <div id="tx-summary"></div>
+    <div id="tx-status" class="sr-only" role="status" aria-live="polite"></div>
 
-    <div id="tx-list" class="card" style="padding:0"></div>
+    <div id="tx-list" class="card" style="padding:0" aria-busy="false"></div>
   `;
   /* 先填「记账人」的选项、再把状态灌回控件 —— 顺序反了的话，select 会在选项
      还是空的时候被赋值，随即被 `paintTxActors` 重建 innerHTML 重置回「全部」。 */
@@ -172,13 +194,10 @@ export function renderTx(view) {
 
   const fltToggle = $('#flt-toggle');
   const fltBar = $('#flt-bar');
-  if (hasActiveFilter()) {
-    fltBar.style.display = '';
-    fltToggle.textContent = '筛选 ▾';
-  }
   fltToggle.addEventListener('click', () => {
     const shown = fltBar.style.display !== 'none';
     fltBar.style.display = shown ? 'none' : '';
+    fltToggle.setAttribute('aria-expanded', shown ? 'false' : 'true');
     fltToggle.textContent = shown ? '筛选 ▸' : '筛选 ▾';
   });
 
@@ -199,12 +218,13 @@ export function renderTx(view) {
       await refreshTxList();
     }, 220));
   });
-  $('#flt-reset').addEventListener('click', async () => {
+  const clearFilters = async () => {
     resetTxFilter();
     syncTxFilterUi();   // 状态复位了、控件也得跟着复位（否则界面与列表对不上）
     TX_SEL.clear();
     await refreshTxList();
-  });
+  };
+  $('#flt-reset').addEventListener('click', clearFilters);
 
   paintTxSummary();
   paintTxList();
@@ -213,15 +233,38 @@ export function renderTx(view) {
 /** 只刷新列表区，避免整页重绘 */
 
 export async function refreshTxList() {
+  const list = $('#tx-list');
+  const status = $('#tx-status');
+  txLoading = true;
+  txError = null;
+  if (list) {
+    list.setAttribute('aria-busy', 'true');
+    /* 首屏/无数据时给骨架；已有数据时只显示轻量刷新条，保留内容。 */
+    if (!TXPAGE || !(TXPAGE.items || []).length) list.innerHTML = loadingStateHTML('正在加载流水…', 4);
+    else paintTxList();
+  }
+  if (status) status.textContent = '正在刷新流水…';
   try {
-    setTXPAGE(await API.transactions(txQuery()));
+    const data = await API.transactions(txQuery());
+    txLoading = false;
+    setTXPAGE(data);
     // 「记账人」的取值域与列表**同一次请求**下发（后端保证同一个口径），
     // 所以每次刷新都要跟着重填 —— 筛选一变，可选的记账人也在变。
     paintTxActors();
     paintTxSummary();
     paintTxList();
     syncRoute(true);
-  } catch (err) { handleError(err); }
+    if (status) status.textContent = '流水已更新';
+  } catch (err) {
+    txLoading = false;
+    txError = err || new Error('加载失败');
+    paintTxList();
+    if (status) status.textContent = '流水刷新失败，可重试';
+    handleError(err);
+  } finally {
+    txLoading = false;
+    if (list) list.setAttribute('aria-busy', 'false');
+  }
 }
 
 export function paintTxSummary() {
@@ -237,16 +280,72 @@ export function paintTxSummary() {
 
 export function paintTxList() {
   const list = $('#tx-list');
-  if (!list || !TXPAGE) return;
+  if (!list) return;
+  /* registry 首屏取数失败时 TXPAGE 可能为空；这里单独兜住，避免空指针白屏。 */
+  if (!TXPAGE) {
+    if (txError) {
+      list.innerHTML = errorStateHTML(
+        txError.message || '流水加载失败',
+        stateActionHTML('重试', 'id="tx-retry"'),
+      );
+      list.querySelector('#tx-retry')?.addEventListener('click', refreshTxList);
+    } else {
+      list.innerHTML = loadingStateHTML('正在加载流水…', 4);
+    }
+    return;
+  }
   const items = TXPAGE.items || [];
   PAGE_IDS.tx = items.map(t => t.id);
 
-  if (!items.length) {
-    PAGE_IDS.tx = [];
-    list.innerHTML = '<div class="empty" style="border:0;background:transparent">没有匹配的交易</div>';
+  if (txError) {
+    /* 有旧数据时保留列表并明确标注部分数据；没有数据时给完整错误态。
+       两种情况都提供重试，不把用户留在 toast 消失后的空白里。 */
+    if (!items.length) {
+      list.innerHTML = errorStateHTML(
+        txError.message || '流水加载失败',
+        stateActionHTML('重试', 'id="tx-retry"'),
+      );
+    } else {
+      let h = partialBannerHTML(
+        '这次刷新没有成功，下面是上一次成功加载的流水。',
+        stateActionHTML('重试', 'id="tx-retry"'),
+      );
+      h += '<div class="list-card">' + items.map(t => txRow(t, { selectable: true })).join('') + '</div>';
+      list.innerHTML = h;
+      syncSelUi('tx');
+    }
+    list.querySelector('#tx-retry')?.addEventListener('click', refreshTxList);
     return;
   }
-  let h = selBarHTML('tx', `全选本页（${PAGE_IDS.tx.length}）`);
+
+  if (!items.length) {
+    PAGE_IDS.tx = [];
+    const filtered = hasActiveFilter();
+    list.innerHTML = emptyStateHTML(
+      filtered ? '没有匹配的交易' : '还没有流水',
+      filtered
+        ? '当前筛选条件下没有结果，可以清除筛选或换个关键词再试。'
+        : '记下第一笔交易后，这里会显示全部流水与汇总。',
+      filtered
+        ? stateActionHTML('清除筛选', 'id="tx-empty-reset"')
+        : stateActionHTML('记一笔', 'id="tx-empty-new"'),
+    );
+    if (filtered) {
+      list.querySelector('#tx-empty-reset')?.addEventListener('click', () => {
+        resetTxFilter();
+        syncTxFilterUi();
+        TX_SEL.clear();
+        refreshTxList();
+      });
+    } else {
+      list.querySelector('#tx-empty-new')?.addEventListener('click', () => {
+        document.getElementById('btn-quick-add')?.click();
+      });
+    }
+    return;
+  }
+  let h = txLoading ? refreshingHTML('正在刷新流水…') : '';
+  h += selBarHTML('tx', `全选本页（${PAGE_IDS.tx.length}）`);
   h += '<div class="list-card">' + items.map(t => txRow(t, { selectable: true })).join('') + '</div>';
   if (TXPAGE.pages > 1) {
     h += `<div class="between" style="padding:10px;border-top:1px solid var(--border)">

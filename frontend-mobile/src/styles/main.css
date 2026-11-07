@@ -6,13 +6,16 @@
   --panel: #ffffff;
   --panel-2: #f8fafc;
   --text: #1e293b;
-  --muted: #94a3b8;
+  /* LA-UI-03：正文对比度 ≥4.5:1（原 #94a3b8 在浅色底仅 2.37:1）。
+     保留蓝灰色相，压暗一档；深色主题单独覆盖为 #94a3b8。 */
+  --muted: #5b6b82;
   --border: #e2e8f0;
   --radius: 12px;
   /* 语义色对齐项目桌面基线（NIH-260 / Atlas D3） */
-  --inc: #1f9d63;
-  --exp: #e04a4a;
-  --warn: #d98520;
+  /* 语义色用于正文/金额时同样需 ≥4.5:1（原 inc 3.46 / exp 4.00 / warn 2.87）。 */
+  --inc: #157a4d;
+  --exp: #c93b3b;
+  --warn: #b45309;
   --danger: var(--exp);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -36,7 +39,7 @@
   --panel: #1e293b;
   --panel-2: #16213a;
   --text: #e2e8f0;
-  --muted: #64748b;
+  --muted: #94a3b8;
   --border: #334155;
   --inc: #3ed598;
   --exp: #ff7b7b;
@@ -50,6 +53,58 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* 键盘焦点：移动端此前完全没有 :focus-visible（审计 P0）。统一用强调色 2px 环，
+   触控点击不会出现，仅键盘/辅助设备可见。 */
+:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.inline-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: var(--sp-3) var(--sp-4) 0;
+  padding: 10px 12px;
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  color: var(--c-error);
+  background: var(--c-error-soft);
+  border: 1px solid var(--c-error);
+  border-radius: var(--r-sm);
+}
+.inline-alert > span { flex: 1; min-width: 0; }
+.inline-alert-close {
+  flex: none;
+  width: 40px; height: 40px;
+  margin: -10px -8px -10px 0;
+  display: grid; place-items: center;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--c-error);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+.inline-alert-close:active { background: var(--c-error-soft); }
 body {
   font-family: var(--font-sans);
   background: var(--c-bg);
@@ -80,13 +135,19 @@ body {
 .topbar .tb-back, .topbar .tb-ledger {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 40px;
+  min-height: 40px;
   color: var(--c-text);
   flex-shrink: 0;
   background: none;
   border: none;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
+.topbar .tb-back { padding: 0; }
+.topbar .tb-back:active, .topbar .tb-ledger:active { background: var(--accent-soft); }
 .topbar .tb-ledger span {
   max-width: 120px;
   overflow: hidden;
@@ -150,3 +211,8 @@ body {
 }
 @keyframes ltSpin { to { transform: rotate(360deg); } }
 .lt-text { font-size: var(--fs-lg); color: var(--c-text-muted); font-weight: 500; }
+/* 动效降级：账本切换遮罩此前没有 prefers-reduced-motion 兜底（审计 P2）。 */
+@media (prefers-reduced-motion: reduce) {
+  .ledger-transition-overlay { animation: none; }
+  .lt-spinner { animation-duration: 3s; }
+}

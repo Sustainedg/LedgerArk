@@ -1,8 +1,8 @@
 <!-- AI生成 — 账户列表：双层顶栏 + 分组折叠 + 编辑模式 + 金额隐藏 + 分组颜色 -->
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showSuccessToast, showFailToast, showConfirmDialog } from 'vant'
+import { showSuccessToast, showConfirmDialog } from 'vant'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
@@ -11,6 +11,7 @@ import { haptic } from '@/utils/haptic'
 import LedgerSwitcher from '@/components/LedgerSwitcher.vue'
 import GroupEditDialog from '@/components/GroupEditDialog.vue'
 import AccountAddDialog from '@/components/AccountAddDialog.vue'
+import StatePanel from '@/components/StatePanel.vue'
 
 const router = useRouter()
 const app = useAppStore()
@@ -27,6 +28,41 @@ const movingAccountId = ref('')
 
 // 默认全部折叠：只记「已展开」的分组，空集合 = 全部收起（新建的分组也自动收起）
 const expandedGroups = ref(new Set())
+
+/* 页面级状态：App.vue 的首次启动遮罩结束后，视图仍可能拿到空快照
+   （加载失败、企业账本回退等）。这里单独兜住，不让用户看到一张空页面。 */
+const pageLoading = ref(false)
+const pageError = ref('')
+const actionError = ref('')
+const unsupported = computed(() => app.ledgerKind === 'enterprise' || app.ledgerKind === 'team')
+
+async function loadPage() {
+  if (app.db) return
+  pageLoading.value = true
+  pageError.value = ''
+  try {
+    await app.loadMeta()
+    await app.loadState()
+  } catch (err) {
+    pageError.value = err?.message || '账户数据加载失败'
+  } finally {
+    pageLoading.value = false
+  }
+}
+
+function goDesktop() {
+  window.location.href = '/'
+}
+
+function setActionError(err, fallback) {
+  actionError.value = err?.message || fallback
+}
+
+function clearActionError() {
+  actionError.value = ''
+}
+
+onMounted(loadPage)
 
 const ledgerName = computed(() => {
   const l = app.ledgers.find(x => x.id === auth.defaultLedgerId)
@@ -126,6 +162,7 @@ function openGroupEdit(group) {
 }
 
 async function saveGroup({ id, name, color }) {
+  clearActionError()
   try {
     if (id) {
       await api.updateGroup(id, { name, color })
@@ -135,17 +172,18 @@ async function saveGroup({ id, name, color }) {
       showSuccessToast('已创建分组')
     }
     await app.loadState()
-  } catch (err) { showFailToast(err?.message || '操作失败') }
+  } catch (err) { setActionError(err, '保存分组失败') }
 }
 
 async function deleteGroup(id) {
   showConfirmDialog({ title: '删除分组', message: '确认删除此分组？账户将变为未分组。' })
     .then(async () => {
+      clearActionError()
       try {
         await api.deleteGroup(id)
         showSuccessToast('已删除')
         await app.loadState()
-      } catch (err) { showFailToast(err?.message || '删除失败') }
+      } catch (err) { setActionError(err, '删除分组失败') }
     })
     .catch(() => {})
 }
@@ -154,11 +192,12 @@ async function deleteGroup(id) {
 function deleteAccount(id, name) {
   showConfirmDialog({ title: '删除账户', message: `确认删除「${name}」？关联流水将保留但解除关联。` })
     .then(async () => {
+      clearActionError()
       try {
         await api.deleteAccount(id)
         showSuccessToast('已删除')
         await app.loadState()
-      } catch (err) { showFailToast(err?.message || '删除失败') }
+      } catch (err) { setActionError(err, '删除账户失败') }
     })
     .catch(() => {})
 }
@@ -173,33 +212,52 @@ async function moveAccount(groupId) {
   showMoveSheet.value = false
   const id = movingAccountId.value
   if (!id) return
+  clearActionError()
   try {
     await api.updateAccount(id, { groupId: groupId || null })
     showSuccessToast('已移动')
     await app.loadState()
-  } catch (err) { showFailToast(err?.message || '移动失败') }
+  } catch (err) { setActionError(err, '移动账户失败') }
 }
 
 // ---- 添加账户 ----
 async function saveAccount(body) {
+  clearActionError()
   try {
     await api.createAccount(body)
     showSuccessToast('已创建账户')
     await app.loadState()
-  } catch (err) { showFailToast(err?.message || '创建失败') }
+  } catch (err) { setActionError(err, '创建账户失败') }
 }
 </script>
 
 <template>
   <div class="page">
-    <!-- 企业账本不支持（通常已被 App.vue 自动切换到个人账本，此处仅兜底） -->
-    <template v-if="app.ledgerKind === 'enterprise' || app.ledgerKind === 'team'">
+    <!-- 页面级加载：App.vue 启动遮罩已结束但本视图还没有快照时使用 -->
+    <template v-if="pageLoading && !app.db">
       <header class="topbar"><h1 class="tb-title">账户</h1></header>
-      <van-empty description="移动端暂不支持企业账本，请在桌面端使用">
-        <van-button round type="primary" size="small" @click="location.href = '/'">
-          切换到桌面版
-        </van-button>
-      </van-empty>
+      <StatePanel kind="loading" title="正在加载账户…" description="正在获取账本、分组与余额数据。" />
+    </template>
+
+    <!-- 页面级错误：与空态分开，提供明确重试路径 -->
+    <template v-else-if="pageError && !app.db">
+      <header class="topbar"><h1 class="tb-title">账户</h1></header>
+      <StatePanel kind="error" title="账户加载失败" :description="pageError"
+        action-label="重试" secondary-label="返回登录" @action="loadPage" @secondary="$router.push({ name: 'login' })" />
+    </template>
+
+    <template v-else>
+    <div v-if="actionError" class="inline-alert" role="alert" aria-live="assertive">
+      <span>{{ actionError }}</span>
+      <button type="button" class="inline-alert-close" aria-label="关闭错误提示" @click="clearActionError">×</button>
+    </div>
+
+    <!-- 企业账本不支持（通常已被 App.vue 自动切换到个人账本，此处仅兜底） -->
+    <template v-if="unsupported">
+      <header class="topbar"><h1 class="tb-title">账户</h1></header>
+      <StatePanel kind="disabled" title="移动端暂不支持企业账本"
+        description="企业 / 团队账本请在桌面端使用；当前没有可切换的个人账本。"
+        action-label="切换到桌面版" @action="goDesktop" />
     </template>
 
     <template v-else>
@@ -210,14 +268,24 @@ async function saveAccount(body) {
         <div class="tb-logo"></div>
         <div class="tb-spacer"></div>
         <template v-if="editMode">
-          <van-button type="primary" size="small" @click="exitEdit">完成</van-button>
+          <van-button type="primary" size="normal" class="tb-done-btn" @click="exitEdit">完成</van-button>
         </template>
         <template v-else>
           <div class="tb-actions">
-            <van-icon :name="hideAmounts ? 'closed-eye' : 'eye-o'" :size="20" @click="hideAmounts = !hideAmounts" />
-            <van-icon name="edit" :size="20" @click="enterEdit" />
-            <van-icon name="cluster-o" :size="20" @click="openGroupEdit(null)" />
-            <van-icon name="add-o" :size="20" @click="showAccountAdd = true" />
+            <button type="button" class="tb-icon-btn" :aria-label="hideAmounts ? '显示金额' : '隐藏金额'"
+              :aria-pressed="hideAmounts" :title="hideAmounts ? '显示金额' : '隐藏金额'"
+              @click="hideAmounts = !hideAmounts">
+              <van-icon :name="hideAmounts ? 'closed-eye' : 'eye-o'" :size="20" aria-hidden="true" />
+            </button>
+            <button type="button" class="tb-icon-btn" aria-label="编辑账户" title="编辑账户" @click="enterEdit">
+              <van-icon name="edit" :size="20" aria-hidden="true" />
+            </button>
+            <button type="button" class="tb-icon-btn" aria-label="新建分组" title="新建分组" @click="openGroupEdit(null)">
+              <van-icon name="cluster-o" :size="20" aria-hidden="true" />
+            </button>
+            <button type="button" class="tb-icon-btn" aria-label="添加账户" title="添加账户" @click="showAccountAdd = true">
+              <van-icon name="add-o" :size="20" aria-hidden="true" />
+            </button>
           </div>
         </template>
       </div>
@@ -246,12 +314,21 @@ async function saveAccount(body) {
       全部交易
     </van-button>
 
+    <!-- 空态：有账户列表结构但没有可展示账户时，给「为什么空 + 下一步」 -->
+    <StatePanel v-if="!displayAccounts.length" kind="empty" title="还没有账户"
+      description="添加一个账户后，这里会显示分组、余额和分组小计。"
+      action-label="添加账户" secondary-label="新建分组"
+      @action="showAccountAdd = true" @secondary="openGroupEdit(null)" />
+
+    <template v-else>
     <!-- 分组列表 -->
     <van-cell-group v-for="g in app.groups" :key="g.id" inset style="margin-bottom: 12px;">
       <!-- 分组头 -->
       <van-cell class="group-head" @click="editMode ? openGroupEdit(g) : toggleGroup(g.id)">
         <template #title>
-          <span v-if="editMode" class="del-circle" @click.stop="deleteGroup(g.id)"></span>
+          <button v-if="editMode" type="button" class="del-circle"
+                :aria-label="`删除分组「${g.name}」`" title="删除分组"
+                @click.stop="deleteGroup(g.id)"></button>
           <!-- 折叠/展开图标：两种状态都有（收起→右箭头，展开→下箭头） -->
           <van-icon :name="expandedGroups.has(g.id) ? 'arrow-down' : 'arrow'" />
           <span style="margin-left: 8px; font-weight: 600;">{{ g.name }}</span>
@@ -266,9 +343,12 @@ async function saveAccount(body) {
               minWidth: maxAmountWidth + 'em',
             }">
             <span class="gt-amount">{{ amountText(groupTotal(grouped.map[g.id])) }}</span>
-            <van-icon v-if="!editMode" name="eye-o" :size="16" class="gt-eye"
-              :color="g.color ? '#fff' : 'var(--muted)'"
-              @click.stop="goGroupTransactions(g.id)" />
+            <button v-if="!editMode" type="button" class="gt-eye"
+              :aria-label="`查看分组「${g.name}」的流水`" title="查看分组流水"
+              :style="{ color: g.color ? '#fff' : 'var(--muted)' }"
+              @click.stop="goGroupTransactions(g.id)">
+              <van-icon name="eye-o" :size="16" aria-hidden="true" />
+            </button>
           </span>
         </template>
       </van-cell>
@@ -277,9 +357,13 @@ async function saveAccount(body) {
         <van-cell v-for="a in (grouped.map[g.id] || [])" :key="a.id"
           @click="goAccount(a.id)" clickable>
           <template #title>
-            <span v-if="editMode" class="del-circle" @click.stop="deleteAccount(a.id, a.name)"></span>
-            <van-icon v-if="editMode" name="exchange" :size="16"
-              style="margin-right: 4px;" @click.stop="openMoveSheet(a.id)" />
+            <button v-if="editMode" type="button" class="del-circle"
+              :aria-label="`删除账户「${a.name}」`" title="删除账户"
+              @click.stop="deleteAccount(a.id, a.name)"></button>
+            <button v-if="editMode" type="button" class="tb-mini-btn" aria-label="移动账户到分组"
+              title="移动账户到分组" @click.stop="openMoveSheet(a.id)">
+              <van-icon name="exchange" :size="16" aria-hidden="true" />
+            </button>
             <span style="margin-right: 8px;">{{ accIcon(a.type) }}</span>
             <span>{{ a.code ? a.code + ' ' : '' }}{{ a.name }}</span>
           </template>
@@ -307,9 +391,11 @@ async function saveAccount(body) {
               minWidth: maxAmountWidth + 'em',
             }">
             <span class="gt-amount">{{ amountText(groupTotal(grouped.ungrouped)) }}</span>
-            <van-icon v-if="!editMode" name="eye-o" :size="16" class="gt-eye"
-              color="var(--muted)"
-              @click.stop="goGroupTransactions('_ungrouped')" />
+            <button v-if="!editMode" type="button" class="gt-eye"
+              aria-label="查看未分组账户的流水" title="查看分组流水" style="color: var(--muted)"
+              @click.stop="goGroupTransactions('_ungrouped')">
+              <van-icon name="eye-o" :size="16" aria-hidden="true" />
+            </button>
           </span>
         </template>
       </van-cell>
@@ -317,9 +403,13 @@ async function saveAccount(body) {
         <van-cell v-for="a in grouped.ungrouped" :key="a.id"
           @click="goAccount(a.id)" clickable>
           <template #title>
-            <span v-if="editMode" class="del-circle" @click.stop="deleteAccount(a.id, a.name)"></span>
-            <van-icon v-if="editMode" name="exchange" :size="16"
-              style="margin-right: 4px;" @click.stop="openMoveSheet(a.id)" />
+            <button v-if="editMode" type="button" class="del-circle"
+              :aria-label="`删除账户「${a.name}」`" title="删除账户"
+              @click.stop="deleteAccount(a.id, a.name)"></button>
+            <button v-if="editMode" type="button" class="tb-mini-btn" aria-label="移动账户到分组"
+              title="移动账户到分组" @click.stop="openMoveSheet(a.id)">
+              <van-icon name="exchange" :size="16" aria-hidden="true" />
+            </button>
             <span style="margin-right: 8px;">{{ accIcon(a.type) }}</span>
             <span>{{ a.code ? a.code + ' ' : '' }}{{ a.name }}</span>
           </template>
@@ -331,6 +421,8 @@ async function saveAccount(body) {
         </van-cell>
       </template>
     </van-cell-group>
+
+    </template><!-- /displayAccounts -->
 
     <!-- 弹窗 -->
     <LedgerSwitcher v-model:show="showSwitcher" />
@@ -347,6 +439,7 @@ async function saveAccount(body) {
         </van-cell>
       </div>
     </van-action-sheet>
+    </template>
     </template>
   </div>
 </template>
@@ -423,10 +516,35 @@ async function saveAccount(body) {
 }
 .tb-actions {
   display: flex;
-  gap: 14px;
+  gap: 2px;
   align-items: center;
   flex-shrink: 0;
 }
+.tb-icon-btn {
+  width: 40px; height: 40px;
+  display: grid; place-items: center;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.tb-icon-btn:active { background: var(--accent-soft); }
+.tb-icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tb-done-btn { min-height: 40px; }
+.tb-mini-btn {
+  width: 40px; height: 40px;
+  display: inline-grid; place-items: center;
+  margin-right: 0;
+  color: var(--text-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  vertical-align: middle;
+}
+.tb-mini-btn:active { background: var(--accent-soft); }
+.tb-mini-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* 净资产卡片 · 资产/负债行：间距跟随 --nw-scale，字号跟随 --nw-font-scale */
 .nw-sub {
@@ -461,9 +579,15 @@ async function saveAccount(body) {
 }
 .gt-eye {
   flex-shrink: 0;
-  margin-left: 8px;
+  width: 40px; height: 40px;
+  margin-left: 2px;
+  display: grid; place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
+.gt-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .group-total-default {
   background: var(--panel-2);
 }
@@ -472,18 +596,26 @@ async function saveAccount(body) {
 .group-head { transition: background-color .12s ease; }
 .group-head:active { background: var(--accent-soft); }
 
-/* 删除图标：红色小圆圈 + 白色横线 */
+/* 删除按钮：40×40 触控区 + 内部红色小圆圈 + 白色横线 */
 .del-circle {
-  display: inline-block;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--exp);
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: transparent;
   position: relative;
   cursor: pointer;
   flex-shrink: 0;
-  margin-right: 6px;
+  margin-right: 0;
   vertical-align: middle;
+}
+.del-circle::before {
+  content: '';
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background: var(--exp);
 }
 .del-circle::after {
   content: '';
@@ -496,4 +628,5 @@ async function saveAccount(body) {
   background: #fff;
   border-radius: 1px;
 }
+.del-circle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
 </style>

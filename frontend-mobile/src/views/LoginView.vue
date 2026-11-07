@@ -1,6 +1,6 @@
 <!-- AI生成 — 登录 / 初始化页 -->
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { showFailToast, showSuccessToast } from 'vant'
 import { useAuthStore } from '@/stores/auth'
@@ -17,6 +17,10 @@ const password = ref('')
 const displayName = ref('')
 const showPassword = ref(false)
 const loading = ref(false)
+const formError = ref('')
+const invalidFields = ref([])
+const usernameInput = ref(null)
+const passwordInput = ref(null)
 
 onMounted(async () => {
   /* 登录页拿不到后端用户设置，主题按「上次选择 → 系统偏好」兜底，
@@ -38,25 +42,40 @@ onMounted(async () => {
   } catch { /* 后端没起 */ }
 })
 
+function clearError() {
+  formError.value = ''
+  invalidFields.value = []
+}
+
 async function submit() {
   if (loading.value) return
-  if (!username.value || !password.value) {
-    showFailToast('请输入用户名和密码')
+  clearError()
+  const missing = []
+  if (!username.value.trim()) missing.push('username')
+  if (!password.value) missing.push('password')
+  if (missing.length) {
+    invalidFields.value = missing
+    formError.value = '请输入用户名和密码'
+    await nextTick()
+    ;(missing[0] === 'username' ? usernameInput.value : passwordInput.value)?.focus()
     return
   }
+
   loading.value = true
   try {
     if (mode.value === 'setup') {
-      await api.register(username.value, password.value, displayName.value || username.value)
+      await api.register(username.value.trim(), password.value, displayName.value.trim() || username.value.trim())
     }
-    const { token, user } = await api.login(username.value, password.value)
+    const { token, user } = await api.login(username.value.trim(), password.value)
     auth.setAuth(token, user)
     await app.loadMeta()
     await app.loadState()
     showSuccessToast('登录成功')
     router.push({ name: 'accounts' })
   } catch (err) {
-    showFailToast(err?.message || '登录失败')
+    /* 登录失败原因就近留在表单里：Vant toast 会消失，回看时只剩空表单。
+       role=alert 由模板上的 #auth-error 承担，读屏会立即播报。 */
+    formError.value = err?.message || '登录失败，请稍后重试'
   } finally {
     loading.value = false
   }
@@ -67,7 +86,7 @@ async function submit() {
   <div class="auth-page">
     <div class="auth-glow" aria-hidden="true"></div>
 
-    <form class="auth-card" novalidate @submit.prevent="submit">
+    <form class="auth-card" novalidate :aria-busy="loading" @submit.prevent="submit">
       <header class="auth-brand">
         <div class="auth-logo"></div>
         <h1 class="auth-title">{{ mode === 'setup' ? '初始化 LedgerArk' : 'LedgerArk' }}</h1>
@@ -79,9 +98,10 @@ async function submit() {
       <div class="auth-fields">
         <div class="auth-field">
           <label class="auth-label" for="auth-username">用户名</label>
-          <input id="auth-username" v-model="username" class="auth-input" type="text" name="username"
+          <input id="auth-username" ref="usernameInput" v-model="username" class="auth-input" type="text" name="username"
                  autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"
-                 placeholder="请输入用户名">
+                 placeholder="请输入用户名" :disabled="loading" :aria-invalid="invalidFields.includes('username')"
+                 aria-describedby="auth-error" @input="clearError">
         </div>
 
         <div v-if="mode === 'setup'" class="auth-field">
@@ -89,19 +109,20 @@ async function submit() {
             显示名称<span class="auth-optional">可选</span>
           </label>
           <input id="auth-display-name" v-model="displayName" class="auth-input" type="text" name="displayName"
-                 autocomplete="nickname" placeholder="留空则用用户名">
+                 autocomplete="nickname" placeholder="留空则用用户名" :disabled="loading">
         </div>
 
         <div class="auth-field">
           <label class="auth-label" for="auth-password">密码</label>
           <div class="auth-pw">
-            <input id="auth-password" v-model="password" class="auth-input"
+            <input id="auth-password" ref="passwordInput" v-model="password" class="auth-input"
                    :type="showPassword ? 'text' : 'password'" name="password"
                    :autocomplete="mode === 'setup' ? 'new-password' : 'current-password'"
-                   placeholder="请输入密码">
+                   placeholder="请输入密码" :disabled="loading" :aria-invalid="invalidFields.includes('password')"
+                   aria-describedby="auth-error" @input="clearError">
             <button type="button" class="auth-pw-toggle" :class="{ shown: showPassword }"
                     :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-                    :title="showPassword ? '隐藏密码' : '显示密码'"
+                    :title="showPassword ? '隐藏密码' : '显示密码'" :disabled="loading"
                     @click="showPassword = !showPassword">
               <svg class="ico-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               <svg class="ico-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -110,9 +131,14 @@ async function submit() {
         </div>
       </div>
 
-      <button type="submit" class="auth-submit" :disabled="loading">
+      <div v-if="formError" id="auth-error" class="auth-alert" role="alert" aria-live="assertive">
+        {{ formError }}
+      </div>
+      <div v-else id="auth-error" class="sr-only" aria-live="polite"></div>
+
+      <button type="submit" class="auth-submit" :disabled="loading" :aria-busy="loading">
         <span v-if="loading" class="auth-spinner" aria-hidden="true"></span>
-        {{ mode === 'setup' ? '创建管理员' : '登录' }}
+        {{ loading ? (mode === 'setup' ? '创建中…' : '登录中…') : (mode === 'setup' ? '创建管理员' : '登录') }}
       </button>
     </form>
   </div>
@@ -247,6 +273,17 @@ async function submit() {
 .auth-pw-toggle.shown .ico-eye { display: none; }
 .auth-pw-toggle.shown .ico-eye-off { display: block; }
 
+.auth-alert {
+  margin: 2px 0 14px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--c-error);
+  background: var(--c-error-soft);
+  border: 1px solid var(--c-error);
+  border-radius: var(--r-sm);
+}
+.auth-input:disabled { opacity: .7; cursor: not-allowed; }
 .auth-submit {
   display: flex;
   align-items: center;

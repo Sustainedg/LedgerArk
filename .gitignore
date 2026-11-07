@@ -79,3 +79,7 @@ test_*.txt
 
 # ---- 构建产物（部署传输用压缩包，不入库）----
 backend.zip
+
+# ---- 崩溃转储（EL1F core dump，体积大且含运行时内存）----
+core
+core.*
