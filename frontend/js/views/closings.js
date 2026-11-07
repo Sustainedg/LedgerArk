@@ -148,13 +148,25 @@ export async function renderClosings(view) {
   });
 }
 
-async function openPreview(view, period) {
+/* ============================================================
+ * 预览 → 结账确认闭环（`coding-standards.md` §12.8 / 架构 §13.13.3）
+ * ------------------------------------------------------------
+ * 🚨 `preview_stale` **必须重新拉预览**，不能只关掉弹层让用户自己再点一次：
+ *    结账令牌是「预览时那一版数据」的摘要，服务端一旦判定陈旧，旧弹层里的金额
+ *    与令牌**同时作废**。只刷新列表（`renderClosings`）不会带上新令牌 ——
+ *    用户照旧点确认，只会再吃一次 `preview_stale`。所以在这里**自动重开预览**：
+ *    刷新列表（金额 / 阻塞字段）→ 重新 `GET /api/closings/preview` 拿新令牌 → 重新弹确认。
+ *
+ * `retryOnStale` 是**防环开关**：一次自动重试足够覆盖「确认期间恰好有人改账」的真实
+ * 竞争；连续两次陈旧说明数据仍在飞速变动，此时停在列表页给出可执行提示，由用户重试，
+ * 绝不无限递归拉预览。
+ * ============================================================ */
+export async function openPreview(view, period, retryOnStale = true) {
   let preview;
   try {
     preview = await API.closingPreview(period);
   } catch (err) {
     toast(reasonOf(err), 'error');
-    if (err?.code === 'preview_stale') await renderClosings(view);
     return;
   }
 
@@ -201,9 +213,12 @@ async function openPreview(view, period) {
           await renderClosings(view);
         } catch (err) {
           if (err?.code === 'preview_stale') {
+            /* 令牌作废：刷新列表 → 重新拉预览并重新弹确认（同 §12.8「preview_stale 必须
+             * 重新拉预览」）。这里 reset 掉令牌持有者，绝不静默按旧值结账。 */
             closeModal();
             toast(reasonOf(err), 'warn');
             await renderClosings(view);
+            if (retryOnStale) await openPreview(view, period, false);
             return;
           }
           toast(reasonOf(err), 'error');

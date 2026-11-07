@@ -29,7 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from ..domain import closing as closing_domain
 from ..domain.ledger_roles import can_manage_closing
 from ..domain.money import from_minor
-from ..repositories.base import NotFound, RepositoryError
+from ..repositories.base import RepositoryError
 from ..repositories.repos import Repositories
 from . import fx as fx_service
 from . import recompute as recompute_service
