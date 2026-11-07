@@ -9,10 +9,11 @@
   --muted: #94a3b8;
   --border: #e2e8f0;
   --radius: 12px;
-  --inc: #22c55e;
-  --exp: #ef4444;
-  --warn: #f59e0b;
-  --danger: #ef4444;
+  /* 语义色对齐项目桌面基线（NIH-260 / Atlas D3） */
+  --inc: #1f9d63;
+  --exp: #e04a4a;
+  --warn: #d98520;
+  --danger: var(--exp);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
@@ -28,7 +29,8 @@
 }
 
 [data-theme="dark"] {
-  --accent: #6b8aff;
+  /* Atlas D3：深色强调色对齐桌面 #7b8df8 */
+  --accent: #7b8df8;
   --accent-soft: #1e2540;
   --bg: #0f172a;
   --panel: #1e293b;
@@ -36,8 +38,9 @@
   --text: #e2e8f0;
   --muted: #64748b;
   --border: #334155;
-  --inc: #4ade80;
-  --exp: #f87171;
+  --inc: #3ed598;
+  --exp: #ff7b7b;
+  --warn: #ffc266;
   --van-background: var(--bg);
   --van-background-2: var(--panel);
   --van-text-color: var(--text);
@@ -48,10 +51,10 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 15px;
+  font-family: var(--font-sans);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-size: var(--fs-lg);
   line-height: 1.5;
 }
 
@@ -67,9 +70,9 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(12px + var(--safe-top)) 16px 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  padding: calc(var(--sp-3) + var(--safe-top)) var(--sp-4) var(--sp-3);
+  background: var(--c-surface);
+  border-bottom: 1px solid var(--c-border);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -78,7 +81,7 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text);
+  color: var(--c-text);
   flex-shrink: 0;
   background: none;
   border: none;
@@ -89,11 +92,11 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  color: var(--muted);
+  font-size: var(--fs-base);
+  color: var(--c-text-muted);
 }
 .topbar .tb-title {
-  font-size: 17px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   flex: 1;
   overflow: hidden;
@@ -108,37 +111,42 @@ body {
   --nw-scale: .7;
   --nw-font-scale: .8;
   background: linear-gradient(135deg, var(--accent), #7c3aed);
-  border-radius: var(--radius);
-  padding: calc(20px * var(--nw-scale)) calc(18px * var(--nw-scale));
+  border-radius: var(--r-sm);
+  padding: calc(var(--sp-5) * var(--nw-scale)) calc(18px * var(--nw-scale));
   display: flex;
   flex-direction: column;
-  gap: calc(4px * var(--nw-scale));
+  gap: calc(var(--sp-1) * var(--nw-scale));
   color: #fff;
-  margin: 12px;
+  margin: var(--sp-3);
 }
-.net-worth-card .nw-label { font-size: calc(13px * var(--nw-font-scale)); opacity: .85; }
-.net-worth-card .nw-value { font-size: calc(26px * var(--nw-font-scale)); font-weight: 700; font-variant-numeric: tabular-nums; }
+.net-worth-card .nw-label { font-size: calc(var(--fs-md) * var(--nw-font-scale)); opacity: .85; }
+.net-worth-card .nw-value {
+  font-family: var(--font-mono);
+  font-size: calc(26px * var(--nw-font-scale));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
 /* 账本切换过渡动画 */
 .ledger-transition-overlay {
   position: fixed;
   inset: 0;
-  background: var(--bg);
+  background: var(--c-bg);
   z-index: 500;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  animation: ltFadeIn .3s ease;
+  gap: var(--sp-5);
+  animation: ltFadeIn var(--dur-slow) ease;
 }
 @keyframes ltFadeIn { from { opacity: 0; } to { opacity: 1; } }
 .lt-spinner {
   width: 40px; height: 40px;
-  border: 3px solid var(--border);
-  border-top-color: var(--accent);
+  border: 3px solid var(--c-border);
+  border-top-color: var(--c-accent);
   border-radius: 50%;
   animation: ltSpin .8s linear infinite;
 }
 @keyframes ltSpin { to { transform: rotate(360deg); } }
-.lt-text { font-size: 15px; color: var(--muted); font-weight: 500; }
+.lt-text { font-size: var(--fs-lg); color: var(--c-text-muted); font-weight: 500; }
