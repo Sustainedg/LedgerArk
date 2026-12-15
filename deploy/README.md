@@ -260,12 +260,12 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 | # | 改什么 | 内容 |
 |---|---|---|
-| 1 | `Dockerfile` | pip 层**之后**单独加 `RUN apt-get install -y --no-install-recommends git`（不击穿 pip 缓存层）；`USER ledgerark` 后加 `RUN git config --global credential.helper '!f() { echo username=oauth2; echo "password=$GIT_TOKEN"; }; f'` |
+| 1 | `Dockerfile` | pip 层**之后**单独加 `RUN apt-get install -y --no-install-recommends git`（不击穿 pip 缓存层）；`USER ledgerark` 后加 `RUN git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f'` |
 | 2 | `docker-compose.yml` | volumes 加代码目录挂载成 `/app`（如 `- ./main:/app`，含 `.git`）+ `- ./config/config.example.yaml:/app/config.example.yaml:ro`（entrypoint 首启要模板）；environment 加 `GIT_TOKEN`（PAT，从 `.env` 读）+ `PIP_INDEX_URL`（运行时 pip 走国内源） |
-| 3 | 宿主机 | 部署目录是 `git clone` 出来的仓库；`chown -R 10001:10001`（容器 uid 10001 要能写才能 git pull）；`.env` 放 `GIT_TOKEN=<PAT>`（chmod 600） |
+| 3 | 宿主机 | 部署目录是 `git clone` 出来的仓库（`git clone https://github.com/Sustainedg/LedgerArk.git`）；`chown -R 10001:10001`（容器 uid 10001 要能写才能 git pull）；`.env` 放 `GIT_TOKEN=<PAT>`（chmod 600） |
 | 4 | 宿主机 git | `git config core.fileMode false`——防止 `git pull` 把 `entrypoint.sh` 执行位重置成 100644 导致容器起不来 |
 
-> ⚠️ `GIT_TOKEN` 是 codeup 个人访问令牌，格式 `oauth2:<token>`（token 作 password、username=oauth2）。
+> ⚠️ `GIT_TOKEN` 是 GitHub 个人访问令牌（PAT），裸 token 即可（作 password、username=`x-access-token`）。
 > ⚠️ 绑定挂载后镜像里的 `chmod +x entrypoint.sh` 被宿主机文件权限盖掉，必须靠第 4 步的 `core.fileMode false` + 手动 `chmod +x entrypoint.sh` 保住执行位。
 
 #### 两条更新路径
