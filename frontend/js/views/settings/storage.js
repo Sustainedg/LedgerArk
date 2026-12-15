@@ -243,8 +243,7 @@ export function mountSetStorage(body) {
           <span class="muted small" id="update-status"></span>
         </div>
         <div id="update-detail"></div>
-      </div>
-    </div>
+      </div>    </div>
 
     <div class="grid grid-2">
       <div class="card">

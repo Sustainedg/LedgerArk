@@ -55,7 +55,7 @@
 | `api_tokens.py` | `router` | `/api/auth/api-token` · auth（**个人 API Token**：`GET` 查询状态（含**明文找回**）/ `POST` 生成或重置 / `DELETE` 撤销，共 **1 条路径 / 3 个操作**。⚠️ 走 `require_admin`？不 —— 它按**当前登录用户**签发，`user_id` 取自令牌；除 SHA-256 哈希（鉴权唯一依据）外另存一份 Fernet **可逆密文**，故 `GET` 能再给出明文（`token` / `readable`；解不开时为 null，不 500），密文 `None` 时按未设置处理） |
 | `ledgers.py` | `router` | `/api/ledgers` · ledgers（**多账本体系**：账本 CRUD 6 条 + 归档 / 级联删除 / 切换默认 3 条 + 成员管理 2 条（4 个操作）+ 增量重算诊断 2 条（全量重算 / 范围预览），共 **8 条路径 / 13 个操作**。**核心常驻、不可关停** —— 它是所有 per-ledger 表的隔离边界载体）。设计见 [`docs/核心/多账本与企业级用户体系设计.md`](../../../docs/核心/多账本与企业级用户体系设计.md) |
 | `audit.py` | `router` | `/api/audit` · audit（**操作日志（审计）**，共 **2 条路径 / 2 个操作**：`GET /api/audit/logs` 列表 + `GET /api/audit/overview` 概览。🚨 **全库唯一一组「只有读、没有写」的路由** —— 日志由 `services/audit.py::AuditMiddleware` 在每次成功的写请求之后自动落库，应用层**不提供**写入端点（那等于允许伪造审计记录）。**没有任何「账本 id」查询参数**：账本一律取自令牌的 `default_ledger_id`，跨账本读取只经 `scope=all` 且由服务层用 `is_admin` 把关（**日志页不发 `scope`**，只走缺省的「当前账本」；另两档留给 `?scope=` 直连排查）。**核心常驻、不可关停** —— 审计是基础设施，关掉投资模块操作照样要被记下来） |
-| `system.py` | `router` | `/api/system` · system（**系统更新**：`GET /check-update` 检测远程是否有新版本（任何登录用户可调）+ `POST /update` 执行一键更新（仅管理员），共 **2 条路径 / 2 个操作**。更新流程：备份数据库 → git pull → pip install → `os._exit(0)`（靠 systemd `Restart=always` 拉起）。⚠️ 与 `database.py` 分开 —— 后者讲「数据存在哪里」，本模块讲「代码本身怎么换新版本」） |
+| `system.py` | `router` | `/api/system` · system（**系统更新**：`GET /check-update` 检测 GitHub 上有没有新版本（任何登录用户可调）+ `POST /update` 安装新版本（仅管理员）+ `POST /rollback` 回滚到旧版本（仅管理员），共 **3 条路径 / 3 个操作**。⚠️ **判据是 GitHub Release**：只有**发布出去的版本**才算更新，main 分支上的日常提交不触发（旧的「落后 N 个提交」口径会把每个开发中的提交都当成新版本推给用户）。更新流程：备份数据库 → 下载产物包（校验 SHA256）→ 安全解压到 `releases/<版本>/` → 原子切 `current` 指针 → `os.execv` 原地重启（**同 PID**，容器不退出）。**回滚本地优先、缺失则网络**：本地有旧版本目录就直接切指针（离线可用），本地没有才从 GitHub 下载。机制本体在 `core/selfupdate*.py`。⚠️ 与 `database.py` 分开 —— 后者讲「数据存在哪里」，本模块讲「代码本身怎么换新版本」） |
 
 > ⚠️ `taxonomy.py` 与 `settings_stats.py` **没有 `router` 变量**，`main.py` 里必须逐个
 > `include_router`，否则这些接口静默消失（不报错）。`settings_stats.py` 现在导出 **3 个**
@@ -63,11 +63,11 @@
 
 ---
 
-## 接口总览（路径 179 条 / 操作 260 个）
+## 接口总览（路径 180 条 / 操作 261 个）
 
 > 数字随代码变动：用 `python3 -c "from app.main import app; s=app.openapi()['paths']; print(len(s), sum(len([m for m in v if m in ('get','post','put','patch','delete')]) for v in s.values()))"`
 > 复核，`app.routes` 不可靠（嵌套路由是 `_IncludedRouter`）。
-> **最近复核：2026-11-07，实测 179 / 260**。这一段的**逐轮账**（每一行是当轮写进文档、
+> **最近复核：2026-12-15，实测 180 / 261**。这一段的**逐轮账**（每一行是当轮写进文档、
 > 登记进 `check_doc_counts.py` 的那个数；其中 163 / 236 那一行是**修正**，见该行说明）：
 >
 > | 轮次 | 全站接口面 | 变量 |
@@ -78,6 +78,7 @@
 > | 2026-10-19 | 165 / 239 | **企业记账模块**：新增 `routers/vouchers.py` 的 2 条路径 / 3 个操作 —— `POST /api/vouchers`、`PATCH` / `DELETE /api/vouchers/{tx_id}`。凭证头是 `type="voucher"` 的流水，读取复用 `/api/transactions`，所以列表不新增路径 |
 > | 2026-10-19 | 167 / 241 | **往来转账 + 负债管理页**：+2 条路径 / +2 个操作 |
 > | 2026-10-20 | 164 / 238 | **报表中心化**：`ai_panel.py` → `reports.py` 去 AI 化，删 `/chat` 与两条组件池端点（−3 / −3） |
+> | 2026-12-15 | 180 / 261 | **系统更新机制改版**：新增 `POST /api/system/rollback`（+1 路径 / +1 操作）。同轮的 `GET /api/system/check-update` 与 `POST /api/system/update` **路径与操作数不变**，只是判据从「origin/main 落后几个提交」换成「GitHub Release 发布了新版本」 |
 > | 2026-11-07 | 179 / 260 | **系统架构只读页**：新增 `GET /api/meta/architecture` 与 `GET /api/meta/architecture/{docId}`（+2 路径 / +2 操作，均显式 `get_current_user` + `no-store`）。绝对值另外包含 2026-10-20 之后其它模块的增量（本表未逐轮登记），不是上一行的直接累加 |
 >
 > ⚠️ **操作日志那 2 条路径 / 2 个操作不属于上面任何一轮增量** —— `routers/audit.py` 的
@@ -204,7 +205,7 @@
 > | AI 助手（5 条 / 7 个） | 167 / 243 |
 > | **十个全关** | 101 / 136 |
 >
-> 📌 **口径**：上表 = 2026-11-07 的全开态 **179 / 260** 减去该模块的自述计数
+> 📌 **口径**：上表 = 2026-12-15 的全开态 **180 / 261** 减去该模块的自述计数
 > （模块计数见文件清单，十个可关停模块合计 71 条路径 / 114 个操作）。
 > ⚠️ 它是**推算值，不是逐组合重测值** —— 本轮没有逐组合起实例；上一次逐组合实测
 > 是 **2026-10-17**，那一列以 160 / 232 为基准，已随报表中心化整列失效。

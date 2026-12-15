@@ -38,6 +38,25 @@ PROJECT_DIR = BACKEND_DIR.parent
 CONFIG_DIR = PROJECT_DIR / "config"
 
 
+def relative_base() -> Path:
+    """配置里**相对路径**的解析基准。
+
+    默认是 ``BACKEND_DIR``（``<仓库>/backend``）—— ``../data/ledger.db`` 由此
+    解析成 ``<仓库>/data/ledger.db``。
+
+    托管模式（版本目录布局 ``/app/releases/<Vx.y>/backend``）下必须由
+    ``LEDGER_APP_ROOT=/app`` 接管，否则同一个相对路径会被解析到**版本目录里面**
+    （``/app/releases/V0.06/data/ledger.db``）—— 那是另一个空库：
+    现有部署升级后账本数据会「凭空消失」，且不报任何错。
+    入口脚本 ``deploy/entrypoint.sh`` 负责导出这个环境变量；
+    源码模式（没有它）行为与历史完全一致。
+    """
+    root = os.getenv("LEDGER_APP_ROOT")
+    if root and root.strip():
+        return Path(root.strip()).expanduser().resolve() / "backend"
+    return BACKEND_DIR
+
+
 def resolve_config_path() -> Path:
     """定位配置文件。
 
@@ -47,7 +66,7 @@ def resolve_config_path() -> Path:
 
     ⚠️ 本函数只决定「**读哪个文件**」。而配置文件里的相对路径
     （``database.sqlite.path`` / ``avatar.storage_dir``）一律仍按
-    ``BACKEND_DIR`` 解析 —— 见 ``build_url_for``。两件事刻意不联动：
+    ``relative_base()`` 解析 —— 见 ``build_url_for``。两件事刻意不联动：
     临时配置被换位置时，只有显式改写 ``sqlite.path`` 才会真的换库，
     不会因为「配置文件搬了个家」就静默连到别处去。
     """
@@ -502,7 +521,8 @@ class Settings:
         raw_path = str(cfg.get("path") or "../data/ledger.db")
         db_path = Path(raw_path)
         if not db_path.is_absolute():
-            # ⚠️ 基准是 **BACKEND_DIR**（仓库的 backend/），**不是**配置文件所在目录。
+            # ⚠️ 基准是 relative_base()（默认 BACKEND_DIR，托管模式由 LEDGER_APP_ROOT
+            # 接管），**不是**配置文件所在目录。
             # 配置搬到了 config/ 也没改这里 —— 相对路径的基准只有这一个。
             #
             # 为什么不能跟着配置文件走：冒烟/e2e 会把配置复制到临时目录再改这一行
@@ -510,7 +530,7 @@ class Settings:
             # 临时配置就会把 `../data/ledger.db` 解析到系统 temp 旁边 —— 看似隔离，
             # 实际造出一个谁也认不出的库；更糟的是漏改时它会**碰巧**仍指向真实账本。
             # 固定基准 + 显式改写，是唯一不会静默弄错库的组合。
-            db_path = (BACKEND_DIR / db_path).resolve()
+            db_path = (relative_base() / db_path).resolve()
         return f"sqlite+pysqlite:///{db_path}"
 
     # ---------- 服务 ----------
@@ -637,7 +657,7 @@ class Settings:
         raw = self.raw.get("avatar", {}).get("storage_dir", "../data/avatars")
         p = Path(raw)
         if not p.is_absolute():
-            p = (BACKEND_DIR / p).resolve()
+            p = (relative_base() / p).resolve()
         return p
 
     # ---------- 对象存储（附件机制） ----------
@@ -651,7 +671,7 @@ class Settings:
         raw = self.storage.get("local", {}).get("storage_dir", "../data/attachments")
         p = Path(raw or "../data/attachments")
         if not p.is_absolute():
-            p = (BACKEND_DIR / p).resolve()
+            p = (relative_base() / p).resolve()
         return p
 
     @property
@@ -665,7 +685,7 @@ class Settings:
         raw = self.storage.get("cache_dir", "../data/attachments-cache")
         p = Path(raw or "../data/attachments-cache")
         if not p.is_absolute():
-            p = (BACKEND_DIR / p).resolve()
+            p = (relative_base() / p).resolve()
         return p
 
     @property

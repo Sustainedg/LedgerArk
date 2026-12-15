@@ -4722,6 +4722,44 @@ async def run(args) -> None:
             check("AC-2 返回落回系统设置标签 #/settings/storage",
                   back["hash"].startswith("#/settings/storage"), str(back))
 
+            # ---- 6g. 设置 · 系统更新面板（Release 判据）----
+            section("6g. 设置 · 系统更新（面板渲染 / 开发模式口径）")
+            await visit(cdp, base, "#/settings/storage", "设置")
+            await asyncio.sleep(0.6)
+            panel = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const sec = document.querySelector('#update-section');
+              const btn = sec ? sec.querySelector('[data-act="check-update"]') : null;
+              return { exists: !!sec, hasBtn: !!btn,
+                       act: btn ? btn.dataset.act : '',
+                       text: sec ? sec.textContent.replace(/\\s+/g, ' ').trim().slice(0, 120) : '' };
+            })())"""))
+            check("系统信息卡片里有「检查更新」区块与按钮",
+                  panel["exists"] and panel["hasBtn"] and panel["act"] == "check-update",
+                  str(panel))
+
+            # 点「检查更新」：后端在**开发模式**（没有 releases/current）下会返回
+            # mode=source，界面必须**如实说明「请用 git 更新」**，
+            # 而不是显示成「已是最新」—— 那会让用户以为更新功能坏了。
+            await cdp.eval("document.querySelector('#update-section [data-act=\"check-update\"]').click()")
+            await asyncio.sleep(2.0)
+            after = json.loads(await cdp.eval("""JSON.stringify((() => {
+              const sec = document.querySelector('#update-section');
+              const status = document.getElementById('update-status');
+              const detail = document.getElementById('update-detail');
+              return { status: status ? status.textContent.trim() : '',
+                       detail: detail ? detail.textContent.replace(/\\s+/g, ' ').trim().slice(0, 200) : '',
+                       errs: (window.__feErrs || []).slice() };
+            })())"""))
+            check("点「检查更新」后有明确状态文案（不是空白）",
+                  len(after["status"]) > 0, str(after))
+            check("更新面板未抛 JS 异常",
+                  len(after["errs"]) == 0, str(after["errs"]))
+            # 开发模式（测试实例没有 releases/current）应显示 git 提示
+            check("开发模式如实说明「用 git 更新」，不假装已是最新",
+                  ("git" in after["detail"]) or ("开发" in after["detail"])
+                  or ("git" in after["status"]) or ("开发" in after["status"]),
+                  f"status={after['status']!r} detail={after['detail']!r}")
+
             section("7. PWA（清单 / Service Worker / 离线自举）")
 
             st, hdrs, body = http_get(base + "/manifest.webmanifest")

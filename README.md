@@ -10,7 +10,7 @@
 
 | 🐍 后端 | ⚡ 前端 | 🗄️ 数据库 | 🧪 测试 |
 | :---: | :---: | :---: | :---: |
-| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 142 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 526 断言 |
+| FastAPI + SQLAlchemy 2.0 | 原生 ESM · 零构建 · 144 模块 | SQLite ⇄ PostgreSQL | 后端 1305 + 前端 530 断言 |
 
 <br>
 
@@ -211,10 +211,11 @@ docker compose -f deploy/docker-compose.yml logs -f
 # 停掉（数据卷保留，随时能再起来）
 docker compose -f deploy/docker-compose.yml down
 
-# 升级到新版本：拉代码后重建
+# 升级到新版本：应用内「设置 → 系统设置 → 系统信息 → 检查更新 / 一键更新」
+# （走 GitHub Release，旧版本保留可回滚，见 deploy/README.md「更新机制」）
+# 也可以拉代码后重建镜像（含系统包 / Dockerfile 变更时）
 git pull
 docker compose -f deploy/docker-compose.yml up -d --build
-# （绑定挂载模式也可在应用内「设置→系统设置→一键更新」直接更新，见 deploy/README.md「更新机制」）
 
 # ⚠️⚠️ 连数据一起删（会清空账本！除非你确认已备份）
 docker compose -f deploy/docker-compose.yml down -v
@@ -243,7 +244,7 @@ docker compose -f deploy/docker-compose.yml down -v
 ┌────────────────────────────────────────────────────────────────┐
 │  浏览器                                                          │
 │  ┌──────────────────────────────────────────────────────────┐  │
-│  │  前端  frontend/      原生 ESM · 零构建 · 142 个模块         │  │
+│  │  前端  frontend/      原生 ESM · 零构建 · 144 个模块         │  │
 │  │  app → registry/actions → views → forms → ui → core        │  │
 │  │  ↓ 只负责画，不负责算                                       │  │
 │  └──────────────────────────────────────────────────────────┘  │
@@ -331,7 +332,7 @@ LedgerArk/
 ├── backend/                后端服务（FastAPI）
 │   ├── app/
 │   │   ├── main.py         装配根：Alembic 升库 → 播种 → 挂路由
-│   │   ├── routers/        HTTP 边界        → 179 路径 / 260 操作
+│   │   ├── routers/        HTTP 边界        → 180 路径 / 261 操作
 │   │   ├── services/       业务逻辑（规则只在这）
 │   │   ├── domain/         纯函数（不碰数据库，可独立单测）
 │   │   ├── repositories/   数据访问 + 软删除过滤
@@ -365,11 +366,11 @@ LedgerArk/
 │   ├── sw.js                Service Worker：离线外壳缓存策略
 │   ├── icons/               图标源 SVG + 光栅化脚本 + 四个尺寸 PNG
 │   ├── css/
-│   ├── js/                 142 个模块（core / ui / views / forms / actions），按层依赖
+│   ├── js/                 144 个模块（core / ui / views / forms / actions），按层依赖
 │   │   ├── app.js          入口（405 行）
-│   │   ├── actions.js      动作表（158 条）· 按域拆在 actions/ 子目录
+│   │   ├── actions.js      动作表（159 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
-│   └── tests/              渲染冒烟测试（无头浏览器，526 项）
+│   └── tests/              渲染冒烟测试（无头浏览器，530 项）
 ├── frontend-mobile/        移动端（Vue 3 + Vite + Vant，独立全前端，见 frontend-mobile/ai编码规范.md）
 │   ├── src/                视图 / 组件 / 路由（页面级组件化）
 │   ├── tests/              移动端 e2e
@@ -435,7 +436,7 @@ cd backend
 python tests/smoke_test.py                               # 预期：通过 1305 项 / 失败 0 项
 
 # 前端：无头 Chrome 真跑一遍界面（同样自起临时后端）
-python frontend/tests/e2e_test.py                        # 预期：通过 526 项 / 失败 0 项
+python frontend/tests/e2e_test.py                        # 预期：通过 530 项 / 失败 0 项
 ```
 
 ⚠️ 后端冒烟脚本末尾会 `clear` + `purge`（**不可逆**），所以它**默认自起临时实例**。

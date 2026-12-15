@@ -61,6 +61,30 @@ CHANGE_TYPE_LABELS: dict[str, str] = dict(CHANGE_TYPES)
 #:   ``changes`` 变更条目 ``{"type": <CHANGE_TYPES 里的键>, "text": "..."}``
 RELEASES: list[dict] = [
     {
+        "version": "0.06",
+        "date": "2026-12-15",
+        "title": "更新机制改为 GitHub Release · 版本目录与一键回滚",
+        "summary": (
+            "系统更新不再跟随 main 分支：只有 GitHub Release 发布出去的版本才构成更新。"
+            "部署改为 releases/<版本>/ + current 软链，更新变成「解压新目录 + 切指针」，"
+            "旧版本原地保留 —— 回滚只是把软链切回去，瞬时且离线可用（本地没有该版本时才联网下载）。"
+            "产物包带 SHA256 双源校验与路径穿越 / 符号链接防护，重启用 os.execv 原地替换（同 PID）。"
+        ),
+        "changes": [
+            {"type": "feat", "text": "系统更新判据改为 GitHub Release：只有发布出去的版本才提示更新，main 分支上的日常提交不再触发"},
+            {"type": "feat", "text": "版本目录部署（releases/<版本>/ + current 软链）：更新 = 解压新目录 + 原子切指针，旧版本原地保留"},
+            {"type": "feat", "text": "一键回滚：本地有旧版本目录时直接切指针（离线可用），本地没有才从 GitHub 下载该版本产物"},
+            {"type": "feat", "text": "更新安全：产物包 SHA256 双源校验（.sha256 资产 + Release 正文）、拒绝路径穿越 / 符号链接、限文件数与体积、标志文件完整性校验"},
+            {"type": "feat", "text": "原地重启改为 os.execv：同 PID 替换进程映像，容器不退出、新装的依赖不丢（旧版 os._exit 会触发容器重启）"},
+            {"type": "improve", "text": "移除 GIT_TOKEN / credential helper 那套凭据配置：公开仓库匿名可读，更新不再依赖 git 与运行目录 .git"},
+            {"type": "improve", "text": "设置 · 系统信息面板展示最新版本号 / 发布说明 / 产物大小 / 是否已校验，并提供回滚入口"},
+            {"type": "docs", "text": "重写 docs/核心/系统更新机制.md 与 deploy/README.md 的更新机制章节；新增 scripts/release.sh（curl 版发版脚本，发版零外部依赖）"},
+            {"type": "feat", "text": "Docker entrypoint 支持 releases 布局：current 缺失时自动选版本 / 下载最新 Release / 镜像自带代码兜底"},
+            {"type": "fix", "text": "配置相对路径基准支持 LEDGER_APP_ROOT：托管模式下 ../data 仍解析到 <app_root>/data，不会跑进版本目录"},
+            {"type": "docs", "text": "同步全部文档计数抄写点（接口 180/261、动作表 159、e2e 530 等）"},
+        ],
+    },
+    {
         "version": "0.05",
         "date": "2026-10-26",
         "title": "AI 助手 · MCP 接入 · 个人 API Token · Docker 部署 · 检测更新",

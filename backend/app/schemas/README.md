@@ -180,3 +180,4 @@
 | 加一个新的写接口的入参 | `contracts.py` 加 `XxxIn` → 登记 `__init__.py` → 路由引用 |
 | 加一层格式校验 | 用 `Annotated[str, Field(pattern=...)]` 或类型别名，**不要**在这里写业务规则 |
 | 前端传的字段名对不上 | 检查 `alias_generator=to_camel`，或前端字段是否真的是 camelCase |
+| 系统更新 | 请求体契约：`UpdateIn`（`confirm` —— 安装新版本前的显式确认）、`RollbackIn`（`confirm` + `version`，`version` 省略表示回滚到 `releases/` 里的上一个版本；本地有该版本目录时直接切指针、不联网，本地没有则从 GitHub Release 下载） | — |

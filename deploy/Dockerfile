@@ -85,8 +85,13 @@ COPY deploy/entrypoint.sh /app/deploy/entrypoint.sh
 COPY config/config.example.yaml /app/config.example.yaml
 
 # 运行时目录（真正持久化靠 compose 的卷）
+#
+# ⚠️ `/app/releases` 是**版本目录 + current 软链**的存放处（见 deploy/entrypoint.sh
+# 与 backend/app/core/selfupdate.py）：应用内一键更新 = 下载 Release 产物包 →
+# 解压成 releases/<版本>/ → 原子切 current → execv 原地重启。
+# 它必须是**卷**，否则容器重建后版本目录全丢，更新成果归零。
 RUN mkdir -p /app/config /app/data/attachments /app/data/avatars \
-             /app/data/attachments-cache /app/data/backups \
+             /app/data/attachments-cache /app/data/backups /app/releases \
  && chmod +x /app/deploy/entrypoint.sh \
  && useradd --create-home --uid 10001 --shell /usr/sbin/nologin ledgerark \
  && chown -R ledgerark:ledgerark /app
@@ -97,6 +102,10 @@ RUN mkdir -p /app/config /app/data/attachments /app/data/avatars \
 USER ledgerark
 
 EXPOSE 8000
+
+# 版本目录与 current 指针随卷持久化 —— 容器重建不丢已安装的版本，
+# 回滚（切软链）也才有意义。
+VOLUME ["/app/releases"]
 
 # 健康检查不依赖 curl（slim 里没有），直接打**公开**的 /api/health
 # （它在 auth_guard 的公开白名单里，不需要令牌）。

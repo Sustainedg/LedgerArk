@@ -35,7 +35,12 @@ from __future__ import annotations
 #:   用户个人 API Token + API 测试页、报表中心收支日历图、
 #:   检测更新 / 一键更新、Docker 容器化部署、主题三态 + 移动端优化、
 #:   全库文档对齐。
-VERSION = "0.05"
+#: 2026-12-15：V0.05 → V0.06 正式发布。**更新机制改为 GitHub Release**：
+#:   只有发布出去的版本才算更新（不再按 origin/main 的提交数）；
+#:   版本目录 releases/ + current 软链，更新=解压新目录+切指针，
+#:   回滚=切指针（本地优先，缺失则网络）；SHA256 双源校验 + 安全解压；
+#:   os.execv 原地重启（同 PID，容器不退出）；发版脚本 scripts/release.sh（curl 版）。
+VERSION = "0.06"
 
 #: 版本号的展示前缀。刻意留空调用处的拼装空间 —— 界面里通常写「V0.03」。
 VERSION_PREFIX = "V"

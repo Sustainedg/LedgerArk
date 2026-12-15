@@ -254,3 +254,13 @@ __all__ += [
     "ArchitectureDocumentList",
     "ArchitectureOutlineItem",
 ]
+
+from .contracts import (
+    RollbackIn,
+    UpdateIn,
+)
+
+__all__ += [
+    "RollbackIn",
+    "UpdateIn",
+]

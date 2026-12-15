@@ -27,6 +27,99 @@ async function withBusyButton(act, guard, fn) {
   });
 }
 
+/**
+ * 渲染系统更新面板（检测结果 → 一块可读的对照 + 可点的动作）。
+ *
+ * 为什么单独抽出来：更新面板要同时表达四件事 ——
+ * 当前版本、最新版本、这次更新改了什么、以及**能做什么动作**。
+ * 塞在动作处理函数里会让那个函数既做 IO 又做渲染，没法单独测。
+ *
+ * 口径（判据来自后端，前端不自己判断）：
+ *   · `mode === 'source'` = 开发模式：只检测不安装，明确提示用 git。
+ *   · `updateAvailable` = 有比当前更新的版本（后端按**数值**版本号比好了）。
+ *   · `rollbackAvailable` = releases/ 里还有别的版本可回滚。
+ * 前端**不做任何版本比较** —— 那是后端 domain 层的唯一出口。
+ */
+function renderUpdatePanel(statusEl, detailEl, r) {
+  if (!statusEl || !detailEl) return;
+
+  const current = r.currentLabel || r.currentVersion || '—';
+  const latest = r.latest || null;
+
+  // 开发模式：没有 releases/current 结构，装不了 —— 如实说明，别装成「已是最新」
+  if (r.mode === 'source') {
+    statusEl.textContent = `当前 ${current} · 开发模式`;
+    detailEl.innerHTML = `
+      <div class="notice" style="padding:8px 12px">
+        <div class="small">
+          当前是<strong>开发模式</strong>（没有 releases/current 结构），
+          一键更新不可用 —— 请用 <code>git pull</code> 更新。
+        </div>
+        <div class="muted small" style="margin-top:6px">
+          托管模式（Docker / 安装包）下这里会显示可安装的新版本与回滚入口。
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (!latest) {
+    statusEl.textContent = `当前 ${current} · 没有已发布的版本`;
+    detailEl.innerHTML = `
+      <div class="notice" style="padding:8px 12px">
+        <div class="small">发布仓库里还没有可安装的 Release。</div>
+      </div>
+    `;
+    return;
+  }
+
+  if (!r.updateAvailable) {
+    statusEl.textContent = `已是最新版本（${current}）`;
+    detailEl.innerHTML = `
+      <div class="notice" style="padding:8px 12px">
+        <div class="small">
+          <strong>当前：</strong>${escapeHtml(current)}
+          <span class="muted">· 最新发布版 ${escapeHtml(latest.version)}</span>
+        </div>
+        ${r.rollbackAvailable ? rollbackHint(r) : ''}
+      </div>
+    `;
+    return;
+  }
+
+  // 有新版本
+  statusEl.textContent = `发现新版本 ${latest.version}`;
+  const notes = (latest.notes || '').trim();
+  detailEl.innerHTML = `
+    <div class="notice" style="padding:8px 12px;margin-bottom:10px">
+      <div class="small"><strong>当前：</strong>${escapeHtml(current)}</div>
+      <div class="small"><strong>最新：</strong>${escapeHtml(latest.version)}${latest.title && latest.title !== latest.version ? ` · ${escapeHtml(latest.title)}` : ''}</div>
+      ${latest.publishedAt ? `<div class="small muted">发布于 ${escapeHtml(latest.publishedAt.slice(0, 10))}</div>` : ''}
+      ${latest.assetSize ? `<div class="small muted">产物 ${(latest.assetSize / 1024 / 1024).toFixed(1)} MB${latest.hasSha256 ? ' · 已校验 SHA256' : ' · 无校验值'}</div>` : ''}
+    </div>
+    ${notes ? `
+      <div class="muted small" style="margin-bottom:6px">更新内容：</div>
+      <div class="small" style="margin-bottom:10px;max-height:200px;overflow-y:auto;white-space:pre-wrap">${escapeHtml(notes)}</div>
+    ` : ''}
+    <div class="row" style="gap:8px">
+      <button class="btn primary sm" data-act="perform-update">立即更新</button>
+      ${r.rollbackAvailable ? '<button class="btn sm" data-act="perform-rollback">回滚到上一版本</button>' : ''}
+    </div>
+    ${r.rollbackAvailable ? rollbackHint(r) : ''}
+  `;
+}
+
+/** 回滚提示：说明「本地优先、缺失则网络」，让用户知道会发生什么。 */
+function rollbackHint(r) {
+  const target = r.rollbackTarget || '上一版本';
+  return `
+    <div class="muted small" style="margin-top:8px">
+      可回滚到 <strong>${escapeHtml(target)}</strong>：本地已有该版本目录时直接切换（不联网），
+      本地没有则从 GitHub 下载。
+    </div>
+  `;
+}
+
 /* WebDAV 密码的脱敏回显处理：用户没改输入框时不能把脱敏值传回去，
    否则会把真实密码覆盖成 "xxxx****"。做法：输入框值等于脱敏显示值时
    传 undefined（省略 = 不动），与后端 write_storage 的 None 语义对齐。 */
@@ -198,6 +291,9 @@ export function buildStorageActions({ act, id, guard }) {
     'drive-upload-close': async () => handleDriveAction(act, id),
 
     /* ---------- 系统更新（设置页「系统信息」卡片） ---------- */
+    /* 判据是 **GitHub Release**：只有发布出去的版本才算更新，
+       main 分支上的日常提交不触发（见 backend/app/core/selfupdate.py）。
+       旧的「落后 N 个提交」口径会把每个开发中的提交都当成新版本推给用户。 */
     'check-update': async () => {
       const btn = act;
       const statusEl = document.getElementById('update-status');
@@ -207,41 +303,16 @@ export function buildStorageActions({ act, id, guard }) {
       if (detailEl) { detailEl.innerHTML = ''; }
       try {
         const r = await API.checkUpdate();
-        if (!r.available) {
-          if (statusEl) { statusEl.textContent = r.reason || '无法检查更新'; }
-          if (btn) { btn.disabled = false; }
-          return;
-        }
-        if (!r.hasUpdate) {
-          if (statusEl) { statusEl.textContent = `已是最新版本（${r.currentLabel || r.currentVersion}）`; }
-          if (btn) { btn.disabled = false; }
-          return;
-        }
-        // 有更新
-        if (statusEl) { statusEl.textContent = `发现新版本，落后 ${r.behind} 个提交`; }
-        if (detailEl) {
-          const commits = (r.commits || []).map(c =>
-            `<div class="row" style="gap:8px;align-items:flex-start;margin-bottom:4px">
-              <code class="muted small" style="flex-shrink:0">${escapeHtml(c.hash)}</code>
-              <span class="small">${escapeHtml(c.message)}</span>
-            </div>`
-          ).join('');
-          detailEl.innerHTML = `
-            <div class="notice" style="margin-bottom:10px;padding:8px 12px">
-              <div class="small"><strong>当前：</strong>${escapeHtml(r.currentLabel || r.currentVersion)}（${escapeHtml(r.currentCommit || '')}）</div>
-              <div class="small"><strong>远程：</strong>${escapeHtml(r.remoteCommit || '')}</div>
-            </div>
-            <div class="muted small" style="margin-bottom:6px">更新内容：</div>
-            <div style="margin-bottom:10px;max-height:200px;overflow-y:auto">${commits}</div>
-            <button class="btn primary sm" data-act="perform-update">立即更新</button>
-          `;
-        }
-        if (btn) { btn.disabled = false; }
+        renderUpdatePanel(statusEl, detailEl, r);
       } catch (err) {
         const msg = err?.message || String(err);
         if (statusEl) { statusEl.textContent = `检查失败：${msg}`; }
-        if (btn) { btn.disabled = false; }
+        if (detailEl) {
+          detailEl.innerHTML = `<div class="notice warn">检查失败：${escapeHtml(msg)}</div>`;
+        }
         handleError(err);
+      } finally {
+        if (btn) { btn.disabled = false; }
       }
     },
     'perform-update': async () => {
@@ -252,14 +323,17 @@ export function buildStorageActions({ act, id, guard }) {
             <strong>更新将执行以下操作：</strong>
             <ol style="margin:6px 0 0 16px;padding:0">
               <li>备份当前数据库到 data/backups/</li>
-              <li>从远程仓库拉取最新代码（git pull）</li>
-              <li>安装 / 更新 Python 依赖</li>
-              <li>重启后端服务（systemd 自动重启）</li>
+              <li>从 GitHub Release 下载新版本产物包（校验 SHA256）</li>
+              <li>解压到 releases/&lt;新版本&gt;/ 目录</li>
+              <li>切换运行版本并原地重启服务（PID 不变）</li>
             </ol>
           </div>
           <div class="muted small" style="margin-top:10px">
             更新期间服务会短暂不可用（通常几秒），完成后请刷新页面。
             数据库结构由 Alembic 自动迁移，无需手动操作。
+            <br>
+            旧版本目录会保留在 releases/ 下 —— 更新失败时当前版本不受影响，
+            也可以随时回滚。
           </div>
           <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
             <input type="checkbox" id="update-ack" style="margin-top:2px">
@@ -277,40 +351,98 @@ export function buildStorageActions({ act, id, guard }) {
             const detailEl = document.getElementById('update-detail');
             if (statusEl) { statusEl.textContent = '正在更新…'; }
             if (detailEl) {
-              detailEl.innerHTML = '<div class="notice" style="padding:8px 12px"><span class="small">正在更新，请稍候…</span></div>';
+              detailEl.innerHTML = '<div class="notice" style="padding:8px 12px"><span class="small">正在下载并安装新版本，请稍候…</span></div>';
             }
             try {
-              const r = await API.performUpdate(true);
-              if (r.ok) {
-                if (detailEl) {
-                  detailEl.innerHTML = `
-                    <div class="notice" style="padding:8px 12px;border-color:var(--accent)">
-                      <strong>更新完成！</strong> 服务正在重启，请稍后刷新页面。
-                    </div>
-                  `;
-                }
-                if (statusEl) { statusEl.textContent = '更新完成，等待重启…'; }
-                // 5 秒后自动刷新
-                setTimeout(() => window.location.reload(), 5000);
-              } else {
-                const steps = (r.steps || []).map(s =>
-                  `<div class="small">${s.status === 'ok' ? '✅' : s.status === 'fail' ? '❌' : s.status === 'warn' ? '⚠️' : '⏭️'} ${escapeHtml(s.name)}：${escapeHtml(s.detail || '')}</div>`
-                ).join('');
-                if (detailEl) {
-                  detailEl.innerHTML = `
-                    <div class="notice danger" style="padding:8px 12px;margin-bottom:8px">
-                      <strong>更新失败：</strong>${escapeHtml(r.error || '未知错误')}
-                    </div>
-                    ${steps}
-                  `;
-                }
-                if (statusEl) { statusEl.textContent = '更新失败'; }
-              }
-            } catch (err) {
-              if (statusEl) { statusEl.textContent = '更新请求失败'; }
+              await API.performUpdate(true);
               if (detailEl) {
-                detailEl.innerHTML = `<div class="notice danger" style="padding:8px 12px"><strong>请求失败：</strong>${escapeHtml(err.message || '未知错误')}</div>`;
+                detailEl.innerHTML = `
+                  <div class="notice" style="padding:8px 12px;border-color:var(--accent)">
+                    <strong>更新完成！</strong> 服务正在重启，请稍后刷新页面。
+                  </div>
+                `;
               }
+              if (statusEl) { statusEl.textContent = '更新完成，等待重启…'; }
+              // 服务会原地重启（PID 不变），页面连接会短暂断开；给足时间再刷新
+              setTimeout(() => window.location.reload(), 5000);
+            } catch (err) {
+              const msg = err?.message || String(err);
+              if (statusEl) { statusEl.textContent = '更新失败'; }
+              if (detailEl) {
+                detailEl.innerHTML = `
+                  <div class="notice danger" style="padding:8px 12px;margin-bottom:8px">
+                    <strong>更新失败：</strong>${escapeHtml(msg)}
+                  </div>
+                  <div class="muted small">
+                    更新失败时当前版本**不受影响** —— 新版本装在独立目录里，
+                    只有全部步骤成功才会切换运行版本。
+                  </div>
+                `;
+              }
+              toast(`更新失败：${msg}`, 'error');
+            }
+          });
+        },
+      });
+    },
+    /* 回滚：本地有该版本目录时直接切指针（离线可用）；
+       本地没有则从 GitHub 下载那个 tag 的产物。 */
+    'perform-rollback': async () => {
+      openModal({
+        title: '确认回滚',
+        body: `
+          <div class="notice warn">
+            <strong>回滚会执行以下操作：</strong>
+            <ol style="margin:6px 0 0 16px;padding:0">
+              <li>切回 releases/ 下的旧版本目录（本地有则直接切换，不联网）</li>
+              <li>本地没有该版本时，从 GitHub Release 下载并安装</li>
+              <li>原地重启服务（PID 不变）</li>
+            </ol>
+          </div>
+          <div class="muted small" style="margin-top:10px">
+            回滚只切换**代码版本**，不触碰账本数据。
+            数据库结构由 Alembic 自动迁移（旧版本不认识新字段时会保持原样）。
+          </div>
+          <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px;cursor:pointer">
+            <input type="checkbox" id="rollback-ack" style="margin-top:2px">
+            <span>我已了解回滚过程，并确认执行。</span>
+          </label>`,
+        footer: `<button class="btn" data-close>取消</button>
+                 <button class="btn primary" id="rollback-go" disabled>确认回滚</button>`,
+        onMount(bg) {
+          const ack = bg.querySelector('#rollback-ack');
+          const go = bg.querySelector('#rollback-go');
+          ack.addEventListener('change', () => { go.disabled = !ack.checked; });
+          go.addEventListener('click', async () => {
+            closeModal();
+            const statusEl = document.getElementById('update-status');
+            const detailEl = document.getElementById('update-detail');
+            if (statusEl) { statusEl.textContent = '正在回滚…'; }
+            if (detailEl) {
+              detailEl.innerHTML = '<div class="notice" style="padding:8px 12px"><span class="small">正在回滚，请稍候…</span></div>';
+            }
+            try {
+              await API.performRollback(null);
+              if (detailEl) {
+                detailEl.innerHTML = `
+                  <div class="notice" style="padding:8px 12px;border-color:var(--accent)">
+                    <strong>回滚完成！</strong> 服务正在重启，请稍后刷新页面。
+                  </div>
+                `;
+              }
+              if (statusEl) { statusEl.textContent = '回滚完成，等待重启…'; }
+              setTimeout(() => window.location.reload(), 5000);
+            } catch (err) {
+              const msg = err?.message || String(err);
+              if (statusEl) { statusEl.textContent = '回滚失败'; }
+              if (detailEl) {
+                detailEl.innerHTML = `
+                  <div class="notice danger" style="padding:8px 12px">
+                    <strong>回滚失败：</strong>${escapeHtml(msg)}
+                  </div>
+                `;
+              }
+              toast(`回滚失败：${msg}`, 'error');
             }
           });
         },

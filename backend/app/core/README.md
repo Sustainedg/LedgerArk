@@ -22,7 +22,7 @@
 
 | 文件 | 关键符号 | 职责 |
 | --- | --- | --- |
-| `config.py` | `Settings`、`settings`、`MODULES`、`module_ids()`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、`write_driver()`、`write_module()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 `database.driver` 与 `modules.<name>`** + 可关停模块的**唯一清单** |
+| `config.py` | `Settings`、`settings`、`MODULES`、`module_ids()`、`BACKEND_DIR`、`PROJECT_DIR`、`resolve_config_path()`、**`relative_base()`**（配置里相对路径的解析基准：源码模式 `BACKEND_DIR`，托管模式由 `LEDGER_APP_ROOT` 接管）、`write_driver()`、`write_module()` | 三层合并式配置加载 + 连接串构造 + 路径推导 + **回写 `database.driver` 与 `modules.<name>`** + 可关停模块的**唯一清单** |
 | `modules_runtime.py` | `ModuleRuntime`、`module_runtime` | **可关停模块的运行期开关**：把模块路由从运行期路由表里热摘掉 / 装回（设置页「模块管理」标签的执行者，见下） |
 | `deps.py` | `get_session`、`get_repos`、`get_current_user`、`require_admin`、`patch_payload`、`parse_date` | FastAPI `Depends` 依赖工厂 + **日期解析唯一出口** + **认证 / 管理员两道闸** |
 | `session_commit.py` | `SessionCommitMiddleware`、`finish_session`、`SESSION_KEY` | **把请求级会话的提交提前到响应体发出之前**（见下） |
@@ -30,6 +30,9 @@
 | `scheduler.py` | `start_scheduler()`、`shutdown_scheduler()`、`add_job(job_id, func, trigger)`、`remove_job(job_id)`、`run_module_job(module_id, func)` | **全局调度器单例**（APScheduler `BackgroundScheduler`）：`recurring` / `todo` / `income_share` 等模块通过 `add_job` 注册自己的定时任务，**不再各自持有独立实例**。`run_module_job` 是模块 job 的统一执行壳：先查 `settings.module_enabled` 开关、再在事务里跑 func，单点失败不拖垮整批 |
 | `version.py` | `VERSION`、`VERSION_PREFIX`、`version_label()`、`version_info()` | **系统版本号的唯一真相源**（当前 `V0.03`）。`main.py` 的 `FastAPI(version=)` 与设置页「系统信息」卡片都从这里读 —— 版本号过去硬编码在 `main.py` 两处，改一处漏一处**不报错**，只是界面与接口各说各话 |
 | `changelog.py` | `CHANGE_TYPES`、`RELEASES`、`release_list()`、`changelog()` | **版本历史的唯一真相源**（设置页「系统信息 → 版本历史」那一页）。刻意与 `version.py` 同目录：版本号与「逐条挂在版本号下的记录」分开两处必然各自漂移。`changelog()` 顺手核对「最新一条 == 当前版本」并以 `currentReleased` 回报 —— 发版时忘了补记录，页面会**显式提示**，不是静默地少一版 |
+| `selfupdate_release.py` | `ASSET_NAME`、`Release`、`ReleaseAsset`、`parse_release(data)`、`find_asset(data)`、`extract_sha256_from_notes(notes)`、`is_version_tag(tag)` | **GitHub Release 协议适配**：把 Release JSON 翻成本项目能用的结构（纯函数，不发请求）。与 `selfupdate.py` 分开是因为「解析」无 IO 而「安装」全是 IO —— 混在一起就说不清哪一段会被网络拖垮。⚠️ **产物缺失 ≠ 没有新版本**：tag 是版本号但没带产物包 = 一次没发完的发布，必须报错，不能静默返回「已是最新」（把发布事故伪装成好消息） |
+| `selfupdate_github.py` | `DEFAULT_REPO`、`DEFAULT_API_BASE`、`MAX_ARCHIVE_BYTES`、`repo_slug()`、`api_base()`、`check_latest()`、`previous_release_version(current)`、`_fetch_release_by_tag(tag)`、`_resolve_sha256(release)`、`_download_asset(url, sha)` | **GitHub 交互**（网络那一侧）：查最新 Release、按 tag 取某个 Release、解析 SHA256、下载产物包。与 `selfupdate.py` 分开是因为两者是两种外部依赖：网络会超时 / 被限流 / 返回 404，文件系统会写坏 / 被填满。公开仓库**匿名可读**，默认不带 token；设 `LEDGER_UPDATE_TOKEN` 才带（提额 + 支持私有库） |
+| `selfupdate.py` | `SelfUpdateError`、`KEEP_VERSIONS`、`deployment_mode()`、`managed_root()`、`releases_root()`、`current_link()`、`installed_versions()`、`current_version()`、`install_release(release)`、`rollback(version)`、`rollback_target()`、`rollback_target_any()`、`schedule_restart(delay)`、`restart_command()`、`read_restart_marker()`、`status(release)` | **自更新机制**（文件系统那一侧）：下载 → SHA256 双源校验 → 安全解压 → 原子改名 → 切 `current` 指针 → `os.execv` 原地重启。两种部署形态共用一套代码：有 `releases/current` 指针 = **托管模式**（可一键更新），没有 = **开发模式**（只检测不安装，提示用 git）。**回滚本地优先、缺失则网络**：本地有版本目录就直接切指针（瞬时、原子、离线可用），本地没有才从 GitHub 下载。重启用 `os.execv` 而非 `os._exit` —— 保持**同 PID**，容器不退出、新装的依赖不丢 |
 | `__init__.py` | — | 层说明 |
 
 ### scheduler.py · 全局调度器

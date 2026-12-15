@@ -1687,3 +1687,28 @@ class ArchitectureDocumentDetail(CamelModel):
     html: str | None = None
     outline: list[ArchitectureOutlineItem] = Field(default_factory=list)
     message: str | None = None
+
+
+# ==================================================================
+# 系统更新
+# ==================================================================
+class UpdateIn(CamelModel):
+    """``POST /api/system/update`` 的入参（安装新版本）。
+
+    ``confirm`` 是显式确认位：更新会替换运行中的代码并重启进程，
+    必须是**一次有意的动作**，不能由误触或重放触发。
+    """
+
+    confirm: bool = False
+
+
+class RollbackIn(CamelModel):
+    """``POST /api/system/rollback`` 的入参（回滚到旧版本）。
+
+    ``version`` 省略时回滚到 ``releases/`` 里的上一个版本；
+    指定时回滚到该版本 —— **本地有该目录就直接切指针（离线可用）**，
+    本地没有则从 GitHub 下载那个 tag 的产物。
+    """
+
+    confirm: bool = False
+    version: str | None = Field(default=None, max_length=32)

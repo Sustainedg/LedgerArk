@@ -81,5 +81,8 @@ test_*.txt
 backend.zip
 
 # ---- 崩溃转储（EL1F core dump，体积大且含运行时内存）----
-core
+# ⚠️ 必须写前导 `/`：不带斜杠的 `core` 会匹配**任意层级**名为 core 的目录，
+#    把 backend/app/core/ 下**新增**的源码文件静默忽略掉（已跟踪的老文件不受影响，
+#    所以这个坑潜了很久直到新增 selfupdate*.py 才暴露）。
+/core
 core.*

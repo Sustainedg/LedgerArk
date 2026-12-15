@@ -235,44 +235,68 @@ docker compose -f deploy/docker-compose.yml exec ledgerark cat /app/config/confi
 
 ### 更新机制
 
-应用里的「**设置 → 系统设置 → 检测更新 / 一键更新**」走 `git pull`
-（`backend/app/routers/system.py`：`git fetch` 对比远端 → `git pull` → `pip install`
-→ `os._exit(0)` 靠重启拉起）。能不能在 Docker 下用，取决于**部署模式**。
+应用里的「**设置 → 系统设置 → 系统信息 → 检查更新 / 一键更新 / 回滚**」走
+**GitHub Release**（`backend/app/core/selfupdate*.py`）：查最新 Release →
+下载产物包 → 校验 SHA256 → 解压成 `releases/<版本>/` → 原子切 `current` 指针 →
+`os.execv` 原地重启（**同 PID**，容器不退出）。
 
-#### 模式一：代码烤进镜像（本文件默认的 compose）
+**判据是 Release，不是 main 分支** —— 只有真正发布出去的版本才算更新，
+main 上的日常提交不触发（旧口径「落后 N 个提交」会把每个开发中的提交都当成新版本）。
 
-用 `deploy/docker-compose.yml` + 命名卷，代码由 Dockerfile `COPY` 进镜像。
-镜像**不包含 .git**（见 `.dockerignore`），按钮会返回
-「部署目录不是 git 仓库，无法检测更新」—— 这是**预期行为**，不是 bug。
-升级方式：在宿主机拉代码后重建镜像。
+> 📌 完整机制、字段口径、安全约束与故障排查见
+> [`docs/核心/系统更新机制.md`](../docs/核心/系统更新机制.md)。
 
-```bash
-git pull
-docker compose -f deploy/docker-compose.yml up -d --build
+#### 目录布局
+
+```
+/app/
+├── releases/          ← 版本目录 + current 软链（**命名卷**，容器重建不丢）
+│   ├── V0.1.5/  V0.1.6/
+│   └── current -> V0.1.6
+├── data/              ← 命名卷
+└── config/            ← 命名卷
 ```
 
-#### 模式二：代码从宿主机绑定挂载（让按钮可用）
+**更新不是覆盖文件，是「解压成新目录 + 切指针」。** 所以：
 
-把宿主机的 git 仓库挂载成容器的 `/app`，容器里的代码和 `.git` 就是宿主机那份，
-`git pull` 直接更新宿主机代码。Docker 容器 **restart（非 recreate）时文件系统改动保留**，
-所以 `git pull → pip install → os._exit(0) → restart` 这条链路在容器里跑得通，
-**不用改应用一行代码**。需要改 4 处：
+- **回滚 = 切软链**回旧版本目录 —— 瞬时、原子、离线可用（旧版本原封不动还在）；
+- 更新失败时**当前版本不受影响**（新版本装在独立目录，全部成功才切指针）；
+- `releases/` 最多留 **3 个版本**（含当前运行的那个），超出清理。
 
-| # | 改什么 | 内容 |
+#### 启动时的版本准备
+
+`deploy/entrypoint.sh` 按这个顺序决定跑哪份代码：
+
+```
+current 指向的版本完整        → 直接用
+current 指向的版本不完整      → 重新选 releases/ 里版本号最高的完整目录
+releases/ 里有完整版本        → 选最高的，建 current 软链
+releases/ 是空的              → 从 GitHub 下载最新 Release 装进去
+                              └─ 装不上（离线 / 没有 Release）→ 用镜像自带代码兜底
+```
+
+**镜像自带的代码只是兜底**，运行主体是 `releases/current`。
+所以 `releases/` **必须是卷**（compose 里已配 `ledger-releases`），
+否则容器重建后版本目录全丢，更新成果归零。
+
+#### 凭据：默认不需要
+
+公开仓库**匿名可读** ⇒ 不配任何 token 也能检测与下载。
+
+| 变量 | 何时需要 | 作用 |
 |---|---|---|
-| 1 | `Dockerfile` | pip 层**之后**单独加 `RUN apt-get install -y --no-install-recommends git`（不击穿 pip 缓存层）；`USER ledgerark` 后加 `RUN git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f'` |
-| 2 | `docker-compose.yml` | volumes 加代码目录挂载成 `/app`（如 `- ./main:/app`，含 `.git`）+ `- ./config/config.example.yaml:/app/config.example.yaml:ro`（entrypoint 首启要模板）；environment 加 `GIT_TOKEN`（PAT，从 `.env` 读）+ `PIP_INDEX_URL`（运行时 pip 走国内源） |
-| 3 | 宿主机 | 部署目录是 `git clone` 出来的仓库（`git clone https://github.com/Sustainedg/LedgerArk.git`）；`chown -R 10001:10001`（容器 uid 10001 要能写才能 git pull）；`.env` 放 `GIT_TOKEN=<PAT>`（chmod 600） |
-| 4 | 宿主机 git | `git config core.fileMode false`——防止 `git pull` 把 `entrypoint.sh` 执行位重置成 100644 导致容器起不来 |
+| `LEDGER_UPDATE_REPO` | 用自己的 fork 时 | 更新源仓库（`owner/repo`） |
+| `LEDGER_UPDATE_TOKEN` | 要提高额度 / 用私有仓库 | GitHub token（匿名 60 次/小时；带 token 5000 次/小时） |
+| `HTTP_PROXY` / `HTTPS_PROXY` | 容器内访问 GitHub 不通时 | httpx 默认采信这两个环境变量 |
 
-> ⚠️ `GIT_TOKEN` 是 GitHub 个人访问令牌（PAT），裸 token 即可（作 password、username=`x-access-token`）。
-> ⚠️ 绑定挂载后镜像里的 `chmod +x entrypoint.sh` 被宿主机文件权限盖掉，必须靠第 4 步的 `core.fileMode false` + 手动 `chmod +x entrypoint.sh` 保住执行位。
+> ⚠️ 旧的 `GIT_TOKEN` + credential helper 那套**整套删掉了** —— 现在不依赖 git，
+> 那套配置是为了绕开「容器里没有 .git」而堆出来的，没有存在理由。
 
 #### 两条更新路径
 
 | 路径 | 管什么 | 怎么触发 |
 |---|---|---|
-| **应用内按钮**（模式二） | 代码 + Python 依赖 | 网页「设置 → 系统设置 → 检测更新 / 一键更新」 |
+| **应用内按钮** | 代码 + Python 依赖 | 网页「设置 → 系统设置 → 系统信息」 |
 | **宿主机 `docker compose up -d --build`** | 一切（含系统包 / Python 版本 / Dockerfile） | SSH 命令行 |
 
 按钮搞不定的（系统包、Python 版本、Dockerfile 本身）仍需重建镜像。
@@ -294,9 +318,10 @@ docker compose -f deploy/docker-compose.yml up -d --build
   既增大镜像，也会扩大敏感文档面。`.dockerignore` 的写法是
   `docs/**` → `!docs/` → `!docs/架构/` → 逐份 `!docs/架构/<文件名>`；
   父目录被排除时，直接反选子文件**不生效**。
-- **更新方式**：这些文件是**烤入镜像**的。修改 `docs/架构/` 后必须重新构建镜像
-  （`docker compose -f deploy/docker-compose.yml up -d --build`），
-  不要期待应用内一键更新会刷新它们。
+- **更新方式**：`docs/架构/` 五份随发布包（`ledgerark.tar.gz`）一起打包，
+  因此应用内一键更新会刷新它们 —— 改完 `docs/架构/` 重新发版即可。
+  仅当改动的是 Dockerfile / 基础镜像 / 系统包时，才需要重新构建镜像
+  （`docker compose -f deploy/docker-compose.yml up -d --build`）。
 - **验证**：构建后 `docker run --rm ledgerark:latest ls /app/docs/架构` 应恰好是
   五份文件；登录后请求 `GET /api/meta/architecture`，五份 `status` 均为
   `available`。

@@ -34,6 +34,12 @@ services:
     environment:
       # 定时任务按本地时区算（见 Dockerfile 的 tzdata）。
       TZ: Asia/Shanghai
+      # 更新源仓库（GitHub Releases）。私有部署改成自己的 fork。
+      LEDGER_UPDATE_REPO: "Sustainedg/LedgerArk"
+      # ⚠️ **可选**：公开仓库匿名可读，不配也能检测/下载；
+      #    配了可提高 API 速率限制额度（匿名 60 次/小时），或支持私有仓库。
+      #    生产环境用 .env 注入，不要写死在这里。
+      # LEDGER_UPDATE_TOKEN: "${LEDGER_UPDATE_TOKEN:-}"
       # 也可在这里覆盖数据库，但更推荐直接编辑卷里的 config/config.yaml：
       #   LEDGER_DB_URL: postgresql+psycopg://user:pass@db:5432/ledger
       # 注意：一旦设了 LEDGER_DB_URL / LEDGER_DB_DRIVER，设置页的「切换数据库」
@@ -47,6 +53,12 @@ services:
       # ⚠️ 相对路径的基准是**本 compose 文件所在的 deploy/**，不是仓库根 ——
       #    所以是 ../config（仓库根的 config/）。写 ./config 会指到 deploy/config。
       - ledger-config:/app/config
+      # 版本目录 + current 软链（应用内一键更新的地基，见 deploy/entrypoint.sh）。
+      # ⚠️ **必须是卷**：否则容器重建后 releases/ 全丢 —— 已安装的版本没了、
+      #    回滚（切软链）也没了。镜像里的 /app 代码只是**兜底**：
+      #    releases/ 为空时 entrypoint 优先从 GitHub 装最新 Release，
+      #    装不上才用镜像自带的那份。
+      - ledger-releases:/app/releases
 
     # 让 SQLite 的 WAL 收尾更干净：先给 SIGTERM 留 30 秒再 SIGKILL。
     stop_grace_period: 30s
@@ -74,3 +86,7 @@ volumes:
     name: ledgerark-data
   ledger-config:
     name: ledgerark-config
+  # 版本目录 + current 软链。**容器重建不丢已安装的版本** ——
+  # 回滚（切软链到旧版本目录）才有意义，否则每次重建都得重新下载。
+  ledger-releases:
+    name: ledgerark-releases
