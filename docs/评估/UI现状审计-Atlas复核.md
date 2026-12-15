@@ -36,7 +36,7 @@
 ## 二、写集与流程合规
 
 1. `53d2737` 的 `--stat` 仅包含 `docs/评估/UI现状审计-LedgerArk.md`，**没有**改动 `frontend/**`、`frontend-mobile/**`、`backend/**`、API/Schema、依赖清单或 `dist/**`。符合 LA-UI-01 写集。
-2. 当前工作区另有并发改动（`backend/**`、`coding-standards.md`、`system-architecture.md`、`docs/核心/**`、`frontend-mobile/src/views/ArchitectureView.vue` 等），来自其他运行，**不属于**本审计交付，也未包含在 `53d2737` 中。本复核不据此判定 LA-UI-01 越界。
+2. 当前工作区另有并发改动（`backend/**`、`docs/规范/coding-standards.md`、`docs/架构/system-architecture.md`、`docs/核心/**`、`frontend-mobile/src/views/ArchitectureView.vue` 等），来自其他运行，**不属于**本审计交付，也未包含在 `53d2737` 中。本复核不据此判定 LA-UI-01 越界。
 3. 审计正文的 7 项交付物齐全：
 
 | 验收项 | 对应章节 | 判定 |
@@ -81,7 +81,7 @@
 
 ### D4　前端金额汇总：架构违规，必须由后端权威字段替代
 
-依据 `coding-standards.md` §12.8 与 `system-architecture.md` §13.13.3：**前端不得相加、相减、汇总金额**。审计 §七 #7 列出的位置确认为真实金额聚合（如 `accounts.js:121/141` 的 `reduce`、`invoices.js:38-40` 的三项求和、移动 `AccountsView.vue:70` / `GroupTransactionsView.vue:46`、`donut_chart.js:62` 的占比总计），维持 **P0**。
+依据 `docs/规范/coding-standards.md` §12.8 与 `docs/架构/system-architecture.md` §13.13.3：**前端不得相加、相减、汇总金额**。审计 §七 #7 列出的位置确认为真实金额聚合（如 `accounts.js:121/141` 的 `reduce`、`invoices.js:38-40` 的三项求和、移动 `AccountsView.vue:70` / `GroupTransactionsView.vue:46`、`donut_chart.js:62` 的占比总计），维持 **P0**。
 
 裁定如下：
 
@@ -107,7 +107,7 @@
 ### D7　审计口径：31 个桌面顶层视图为准
 
 - 以 `catalog.js` 的 `VIEWS` 与 `views/*.js` 实际数量为准，**31** 是本轮及后续的权威口径。
-- `docs/架构/前端UI设计系统.md` 中“28 个顶层视图”为历史值，必须随 D8 一并更正；`system-architecture.md` 若仍写 28，同样由文档维护任务同步，不在本任务改。
+- `docs/架构/前端UI设计系统.md` 中“28 个顶层视图”为历史值，必须随 D8 一并更正；`docs/架构/system-architecture.md` 若仍写 28，同样由文档维护任务同步，不在本任务改。
 
 ### D8　版本化前置条件：项目映射文档必须先入库
 

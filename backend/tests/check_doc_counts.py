@@ -37,9 +37,9 @@
     - 另有 **33 份零覆盖**（既不在 `CHECKS` 也不在 `FORBIDDEN`，只能靠人肉数），
       逐份清单见 `docs/README.md` 的「文档纪律」一节。
       📌 2026-11-06 实测重算（增量重算三件套入库后）：三档由 18 + 22 + 33 = **73** 份。
-      相对上一版（18 + 20 + 28 = 66）的差额 = 新增的三件套（`system-architecture.md` /
-      `coding-standards.md` / `增量重算任务拆解.md`，全落零覆盖）+ 此前遗留漏统计的
-      `ai编码规范.md` 与 `frontend-mobile/{index.html, ai编码规范.md}`。
+      相对上一版（18 + 20 + 28 = 66）的差额 = 新增的三件套（`docs/架构/system-architecture.md` /
+      `docs/规范/coding-standards.md` / `docs/拆解/增量重算任务拆解.md`，全落零覆盖）+ 此前遗留漏统计的
+      `docs/规范/ai编码规范.md` 与 `frontend-mobile/{index.html, ai编码规范.md}`。
       📌 2026-10-21 实测重算（此前长期写 17 / 12 / 20，2026-10-20 改成 18 / 20 / 24）：
       三档由 18 + 20 + 28 = **66** 份（版本库跟踪的 `.md`/`.html`，不含 `frontend/index.html`；
       其中 `backend/app/modules/{enterprise, financial_statements}/README.md` 是本轮新补的两份），
@@ -1910,7 +1910,7 @@ FORBIDDEN = [
     ("docs/核心/核心账务系统.md", r"\| 前端 e2e 断言 \| \*\*511\*\*", "旧 e2e 断言数 511（核心账务系统）"),
     ("backend/tests/README.md", r"前端 e2e \*\*511\*\*|1305 / 511）|接口 \*\*172/250\*\*",
      "旧 e2e 断言数 511 / 旧接口面 172/250（tests README）"),
-    ("ai编码规范.md", r"e2e 断言数（当前 511）", "旧 e2e 断言数 511（编码规范）"),
+    ("docs/规范/ai编码规范.md", r"e2e 断言数（当前 511）", "旧 e2e 断言数 511（编码规范）"),
     ("frontend/README.md", r"共 101 个模块|处理函数（140 条）|点不到全部 140 个动作",
      "旧 js 模块数 101 / 旧动作表 140"),
     ("docs/README.md", r"（101 个模块", "旧 js 模块数 101"),

@@ -8,7 +8,7 @@
 
 重建派生结果，然后逐项 diff。任何一项不同，本测试立刻变红。
 
-逐项比对清单（``system-architecture.md`` §6.2）
+逐项比对清单（``docs/架构/system-architecture.md`` §6.2）
 ----------------------------------------------
 ``journal_entries`` / ``journal_lines``（含 ``account_id`` / ``direction`` /
 ``amount_minor`` / ``base_amount_minor`` / ``rate_micro`` / ``currency`` / ``category``）、

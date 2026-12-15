@@ -370,6 +370,10 @@ LedgerArk/
 │   │   ├── actions.js      动作表（158 条）· 按域拆在 actions/ 子目录
 │   │   └── registry.js     视图注册表
 │   └── tests/              渲染冒烟测试（无头浏览器，526 项）
+├── frontend-mobile/        移动端（Vue 3 + Vite + Vant，独立全前端，见 frontend-mobile/ai编码规范.md）
+│   ├── src/                视图 / 组件 / 路由（页面级组件化）
+│   ├── tests/              移动端 e2e
+│   └── ai编码规范.md        移动端专属的 AI 编码守则（与 docs/规范/ai编码规范.md 分开）
 ├── config/                 配置（跑的东西与配的东西分开）
 │   ├── config.yaml         本机真实值（可被环境变量覆盖；含凭据，不入库）
 │   └── config.example.yaml 模板（入库；新部署复制它）
@@ -387,15 +391,19 @@ LedgerArk/
 ├── .dockerignore           构建上下文过滤（挡掉 .git / 真实账本 data/ / 测试 / 文档）
 ├── docs/                   文档中心（索引见 docs/README.md）
 │   ├── README.md           总索引
-│   ├── 架构/                架构设计 + 可视化架构图
+│   ├── 架构/                架构设计 + 可视化架构图 + 系统架构
 │   ├── 核心/                领域模型与账务规则
 │   ├── 模块/                各功能模块细则
+│   ├── 规范/                编码规范 + AI 编码代理守则
+│   ├── 需求/                PRD（业务要做什么）
+│   ├── 拆解/                交付拆解（怎么落地）
 │   └── 评估/                可行性 / 方案评估（带写作日期，不承诺与代码一致）
 └── run_server.sh            自重启启动包装脚本（**本地脚本，`.gitignore` 排除、不随仓库分发**）
 ```
 
-> 根目录只有六个区：**`backend/` 后端 · `frontend/` 前端 · `data/` 数据 ·
-> `config/` 配置 · `deploy/` 部署样例 · `docs/` 文档**。配置独立成目录后，`backend/` 里只剩代码与测试。
+> 根目录只有七个区：**`backend/` 后端 · `frontend/` 桌面前端 · `frontend-mobile/` 移动端 ·
+> `data/` 数据 · `config/` 配置 · `deploy/` 部署样例 · `docs/` 文档**。配置独立成目录后，`backend/` 里只剩代码与测试。
+> 根目录**只留一份文档**（本文件），其余文档全在 `docs/` 下按层归位。
 > （另有 `run_server.sh` 一个本地启动包装脚本，被 `.gitignore` 排除。）
 > 📌 **`docs/待开发/` 当前不存在**（空目录 git 不跟踪）—— 未实施的设计稿请另建该目录，
 > 约定见 [`docs/README.md`](docs/README.md) 的「待开发」一节。
@@ -491,7 +499,12 @@ python frontend/tests/e2e_test.py                        # 预期：通过 526 �
 | `docs/架构/后端架构.md` | 后端架构总览 |
 | `docs/架构/模块化架构.md` | 三层模块化拆分（核心层 / 个人模块层 / 未来扩展层） |
 | `docs/架构/前端架构.md` | 前端分层架构 |
-| `system-architecture.md` §14 / `系统架构查看页任务拆解.md` | 设置「系统架构」只读页：同源读取 / 安全边界 / API 契约 / 入口路由 / 移动端 / 部署；实现与验收见 NIH-242 |
+| `docs/架构/system-architecture.md` | **系统架构**：增量重算基线 + 月末结账 §13 + 系统架构查看页 §14 + UI 架构基线 §15 |
+| `docs/规范/coding-standards.md` | **编码规范（工程级法则）**：分层、DRY、契约、事务、禁止清单 |
+| `docs/规范/ai编码规范.md` | 面向 AI 编码代理的仓库级守则：机器护栏与事故清单 |
+| `docs/需求/prd.md` | **PRD（当前生效）**：业务需求口径 |
+| `docs/拆解/增量重算任务拆解.md` / `docs/拆解/月末结账任务拆解.md` / `docs/拆解/系统架构查看页任务拆解.md` | **交付拆解**：任务依赖顺序 + 可验证完成标准 |
+| `docs/架构/system-architecture.md` §14 / `docs/拆解/系统架构查看页任务拆解.md` | 设置「系统架构」只读页：同源读取 / 安全边界 / API 契约 / 入口路由 / 移动端 / 部署；实现与验收见 NIH-242 |
 | `docs/核心/README.md` | 核心层总览：与模块层的边界、判据唯一出口清单 |
 | `docs/核心/PWA 与离线策略.md` | **PWA**：应用清单 / Service Worker 缓存纪律 / 图标生成 / 离线边界 |
 | `docs/核心/标的与持仓模型.md` | 统一标的 / 持仓模型 |

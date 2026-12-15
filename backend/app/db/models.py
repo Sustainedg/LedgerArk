@@ -1150,7 +1150,7 @@ class RecomputeCheckpoint(TimestampMixin, Base):
     """增量重算的**边界快照**（可再生的派生缓存，不是第二真相源）。
 
     一行 = 某个账本某个期间**期末**的累计状态，供重算自该期间之后恢复时使用
-    （见 ``system-architecture.md`` §5.1 / §11.1）。没有它，「从 6 月开始重算」
+    （见 ``docs/架构/system-architecture.md`` §5.1 / §11.1）。没有它，「从 6 月开始重算」
     在数学上不成立 —— 中间期间的结果依赖它之前全部期间的累计量。
 
     为什么它不会变成第二个真相源（与 ``PeriodClosing`` 同一哲学）：

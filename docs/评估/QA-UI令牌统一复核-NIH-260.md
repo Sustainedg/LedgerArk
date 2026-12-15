@@ -10,14 +10,14 @@
 | 前置 | Atlas 边界复核已接受（interaction `0cccd536-cbdd-4daf-bc5e-842a592d84b9`） |
 | **最终结论** | **通过（PASS）**，附 4 项非阻断遗留/建议，见 §5 |
 
-> 说明：工作区中 `coding-standards.md`、`docs/README.md`、`system-architecture.md` 的未提交改动属于并发任务 NIH-285，未计入本单。本复核只针对 `b7a76ef` 与其父提交的差异。
+> 说明：工作区中 `docs/规范/coding-standards.md`、`docs/README.md`、`docs/架构/system-architecture.md` 的未提交改动属于并发任务 NIH-285，未计入本单。本复核只针对 `b7a76ef` 与其父提交的差异。
 
 ---
 
 ## 1. 复核范围与方法
 
 1. **静态差异**：`git diff 2418172 b7a76ef --stat` / 逐个文件 diff；核对写集、旧变量保留、token 名与值。
-2. **基准对照**：`docs/架构/前端UI设计系统.md` §三（token 映射）、§五（状态/可访问性）、§七（写集）、§八（验收清单）；`coding-standards.md` §十评审 checklist 第 8 条。
+2. **基准对照**：`docs/架构/前端UI设计系统.md` §三（token 映射）、§五（状态/可访问性）、§七（写集）、§八（验收清单）；`docs/规范/coding-standards.md` §十评审 checklist 第 8 条。
 3. **独立运行**（非复用开发截图）：
    - 因共享工作区存在并发任务 NIH-285 的未提交改动，运行验证在 `git worktree add --detach /tmp/qa261/wt b7a76ef` 的**干净工作树**中完成，确保验证的是 `b7a76ef` 本身，而非工作区混合状态。
    - 移动构建：`cd /tmp/qa261/wt/frontend-mobile && ESBUILD_BINARY_PATH=/tmp/esbuild-qa261 npm run build -- --outDir /tmp/qa261/wt-mobile-build --emptyOutDir`
@@ -116,6 +116,6 @@ LEDGER_CONFIG_PATH=/tmp/qa261/run2/config.yaml /tmp/arkvenv/bin/python backend/r
 
 ## 6. 最终结论
 
-**通过（PASS）。** `b7a76ef` 在写集、token 命名与取值、浅/深色视觉、构建与运行、回归抽查、业务边界六个维度均满足 `docs/架构/前端UI设计系统.md` §三/§五/§七/§八 与 `coding-standards.md` §十 checklist 第 8 条；无 FAIL 项。§5 的 4 项均为非阻断遗留/改进建议，其中移动深色 plain 按钮对比度为既有缺陷，建议另立任务处理。
+**通过（PASS）。** `b7a76ef` 在写集、token 命名与取值、浅/深色视觉、构建与运行、回归抽查、业务边界六个维度均满足 `docs/架构/前端UI设计系统.md` §三/§五/§七/§八 与 `docs/规范/coding-standards.md` §十 checklist 第 8 条；无 FAIL 项。§5 的 4 项均为非阻断遗留/改进建议，其中移动深色 plain 按钮对比度为既有缺陷，建议另立任务处理。
 
 LA-UI-02 是否关闭由 Atlas 决定；本 QA 结论独立保留。

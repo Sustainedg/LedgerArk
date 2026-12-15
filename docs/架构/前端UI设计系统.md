@@ -9,7 +9,7 @@
 | 上级规范 | 全团队 `ui-design-system` v1.0（NIH-258 文档） |
 | 更新日期 | 2026-11-07 |
 
-> 本文只覆盖 UI 展示层：令牌、组件、状态、响应式、可访问性与写集边界。金额、余额、权限、结账顺序等业务口径仍以 `system-architecture.md` 与 `coding-standards.md` 为准；前端不得自算。
+> 本文只覆盖 UI 展示层：令牌、组件、状态、响应式、可访问性与写集边界。金额、余额、权限、结账顺序等业务口径仍以 `docs/架构/system-architecture.md` 与 `docs/规范/coding-standards.md` 为准；前端不得自算。
 
 ---
 
@@ -155,7 +155,7 @@ views → components / ui → core store / api adapter → core/api.js → 后�
 - 金额、余额、净利润、结转额、净资产、权限、可结账期间全部直接渲染后端字段；前端不得相加、相减、汇总或推断。
 - 前端只通过 `core/api.js` / `src/api/index.js` 访问后端；不得在 view 内直接 `fetch` 或拼 URL。
 - 错误码按后端信封解析；不得靠匹配中文 `detail` 判断错误类型。
-- 新增字段/错误码/接口必须由 Atlas 先更新 `system-architecture.md` 与契约，再派 SDE；设计师不得自行改契约或 mock 绕过。
+- 新增字段/错误码/接口必须由 Atlas 先更新 `docs/架构/system-architecture.md` 与契约，再派 SDE；设计师不得自行改契约或 mock 绕过。
 
 ---
 

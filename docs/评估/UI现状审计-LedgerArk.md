@@ -3,7 +3,7 @@
 > 任务：NIH-259 / LA-UI-01　审计人：UI-前端设计师　日期：2026-11-07
 > 状态：**待 Atlas 边界复核**（无产品代码变更；不改前端、后端、契约、依赖）
 > 写集：`docs/评估/**`　审计对象：桌面 `frontend/`、移动 `frontend-mobile/src/`
-> 上级口径：NIH-258 `ui-design-system` v1.0、`ui-collaboration` v1.0；项目级 `docs/架构/前端UI设计系统.md`、`system-architecture.md` §15、`coding-standards.md` §12.8
+> 上级口径：NIH-258 `ui-design-system` v1.0、`ui-collaboration` v1.0；项目级 `docs/架构/前端UI设计系统.md`、`docs/架构/system-architecture.md` §15、`docs/规范/coding-standards.md` §12.8
 
 ---
 
@@ -35,7 +35,7 @@
 ### 1.1 已读文档
 
 1. NIH-258 `ui-design-system`（UI 设计系统基线 v1.0）与 `ui-collaboration`（协作/写集/评审规则）。
-2. `system-architecture.md` §15、`coding-standards.md` §12.8。
+2. `docs/架构/system-architecture.md` §15、`docs/规范/coding-standards.md` §12.8。
 3. `docs/架构/前端UI设计系统.md`、`docs/架构/前端架构.md`。
 4. `frontend/README.md`、`frontend-mobile/package.json`、`frontend-mobile/vite.config.js`。
 
@@ -384,7 +384,7 @@
 4. **移动 Vue 3 + Vant + Vite**（`frontend-mobile/package.json`、`main.css:19-27`）。保留 Vant 组件与主题变量，不替换组件库、不新增依赖。
 5. **等宽数字能力** `--font-num` 与 `tabular-nums`（`style.css:82/475`）。应推广而不是删除。
 6. **收支/涨跌颜色语义切换**（`style.css:120-135`）。`--amt-*` 与 `--gain/--loss` 的双语义设计是对的，token 统一时必须保留。
-7. **桌面 AI 形象/全屏聊天/图库灯箱/架构 iframe 沙箱**（`mascots/**`、`ui/gallery.js`、`views/architecture.js`、`system-architecture.md` §14）。不属于本次视觉统一范围。
+7. **桌面 AI 形象/全屏聊天/图库灯箱/架构 iframe 沙箱**（`mascots/**`、`ui/gallery.js`、`views/architecture.js`、`docs/架构/system-architecture.md` §14）。不属于本次视觉统一范围。
 8. **桌面 680px 窄屏断点**：现有规则大量依赖它（`style.css:469` 等 31 处）。第一阶段保留，不强行改成 768px；只补 360/768/1280 验收证据。
 9. **移动个人账本范围**：企业/团队账本提示是已登记产品限制（`AccountsView.vue:198-202`），不按“缺失功能”处理。
 10. **错误码/recompute 信封消费**：桌面 `core/api.js:57-68` 的 `code`/`recompute` 解析是正确的，不要为了移动端统一而退化成匹配中文 `detail`。

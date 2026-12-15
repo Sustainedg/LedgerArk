@@ -2,7 +2,7 @@
 """增量重算的边界快照表（2026-11-06）
 
 ``recompute_checkpoints``：某账本某期间**期末**的累计状态快照，供增量重算
-自该期间之后恢复时使用（``system-architecture.md`` §5.1 / §11.1）。
+自该期间之后恢复时使用（``docs/架构/system-architecture.md`` §5.1 / §11.1）。
 
 * 主键 ``(user_id, ledger_id, period)`` —— 天然去重，读快照即主键点查；
 * ``payload`` / ``watermark`` 是 JSON 文本，金额一律最小单位整数；

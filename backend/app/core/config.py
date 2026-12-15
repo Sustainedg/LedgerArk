@@ -266,7 +266,7 @@ _DEFAULTS: dict[str, Any] = {
     "avatar": {
         "storage_dir": "../data/avatars",
     },
-    #: 增量重算（见 ``system-architecture.md``）。``diagnostic`` 默认 False：
+    #: 增量重算（见 ``docs/架构/system-architecture.md``）。``diagnostic`` 默认 False：
     #: 打开只影响日志详细度，**不改变任何业务结果**；关着时写路径无额外开销。
     "recompute": {
         "diagnostic": False,
@@ -532,7 +532,7 @@ class Settings:
     # ---------- 增量重算 ----------
     @property
     def recompute_diagnostic(self) -> bool:
-        """增量重算诊断模式开关（**默认关**，见 ``system-architecture.md`` §6.3）。
+        """增量重算诊断模式开关（**默认关**，见 ``docs/架构/system-architecture.md`` §6.3）。
 
         关闭时写路径只在「校验失败」这一条异常分支上多打一行日志，成功路径
         零额外开销；打开后额外输出快照比对明细，供排查「为什么这次重算算错了」

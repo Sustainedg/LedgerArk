@@ -24,7 +24,7 @@ const STATUS_LABEL = {
 
 function goBack() {
   // 优先真实后退，避免「返回」再 push 一条设置页历史：
-  // 否则浏览器后退又会回到架构页（system-architecture.md §14）。
+  // 否则浏览器后退又会回到架构页（docs/架构/system-architecture.md §14）。
   if (window.history.state && window.history.state.back) {
     router.back()
   } else {
