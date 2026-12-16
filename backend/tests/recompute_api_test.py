@@ -10,6 +10,7 @@
 * T9  AC-1/AC-2/AC-3：流水增删改 / 日期移动 / 批量删除恢复 ⇒ ``local`` 且起点正确；
       且「起点之前的派生行**一个字节未改**」；
 * T11 AC-5：期初 / 科目结构 / 基准币种 / 成本方法 ⇒ ``global`` + 正确原因码；
+* 架构 §3.2：纯展示偏好（侧栏折叠 / 主题）**不触发**重算，也不返回信封；
 * T12 AC-6：结账 / 反结账 ⇒ ``local``，起点 = 目标期间；结账月份改流水被拒 400；
 * T10 AC-4：关联组整组范围（服务层，用与写路径同一个判定口）；
 * T13：失败出参含 ``failedAt.period`` + 原因码，且默认关闭诊断模式；
@@ -227,6 +228,41 @@ def run_scenarios() -> int:
         assert r.status_code == 200, r.text[:300]
         _expect_env("AC-5 基准币种", _env(r), kind="global", from_period="2026-01",
                     reason=resolve_domain.BASE_CURRENCY_CHANGED)
+
+        # ---- 纯展示偏好不触发重算（架构 §3.2）：侧栏折叠 / 主题 ----
+        with db.session() as session:
+            repos = Repositories(session, db, user_id, ledger_id)
+            digest_before = [_month_digest(repos, m) for m in MONTHS]
+
+        original_recompute = recompute_service.recompute
+
+        def _forbid_recompute(*args, **kwargs):
+            raise RuntimeError("纯展示偏好设置不应触发重算")
+
+        # 把重算入口临时换成哨兵：真被调用会当场失败，而不是只靠「信封没出现」
+        # 或「摘要恰好相同」（重算的结果与原来一样时摘要仍是相等的）来猜。
+        recompute_service.recompute = _forbid_recompute
+        try:
+            r = c.patch("/api/settings", headers=headers, json={"sidebarCollapsed": True})
+            assert r.status_code == 200, r.text[:300]
+            check("纯偏好 sidebarCollapsed 不带 recompute 信封",
+                  "recompute" not in r.json(), r.text[:300])
+            r = c.patch("/api/settings", headers=headers, json={"theme": "dark"})  # theme 是账本级键
+            assert r.status_code == 200, r.text[:300]
+            check("纯偏好 theme 不带 recompute 信封",
+                  "recompute" not in r.json(), r.text[:300])
+        finally:
+            recompute_service.recompute = original_recompute
+
+        with db.session() as session:
+            repos = Repositories(session, db, user_id, ledger_id)
+            digest_after = [_month_digest(repos, m) for m in MONTHS]
+        check("纯偏好不改动任何期间的派生行", digest_before == digest_after)
+        r = c.get("/api/settings", headers=headers)
+        body = r.json()
+        check("纯偏好设置照常落库（sidebarCollapsed / theme）",
+              body.get("sidebarCollapsed") is True and body.get("theme") == "dark",
+              str(body)[:300])
 
         # ---- T8：历史汇率改写 ⇒ 全局 + fx_rate_changed ----
         r = c.put("/api/fx-rates/USD/2026-03-15", headers=headers,

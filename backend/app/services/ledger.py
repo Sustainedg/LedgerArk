@@ -866,17 +866,19 @@ def update_settings(repos: Repositories, payload: dict) -> dict:
     row = repos.settings.update(row, core_payload)
     if module_payload:
         module_settings.patch(repos, module_payload)
-    # 会计口径变更必然全量（架构 §3.2 / 4.5）：基准币种改了 ⇒ 全部历史折算基准变了；
-    # 成本结转方法改了 ⇒ 全体卖出损益变了。其余设置（主题 / 壁纸 / 通知…）与账务
-    # 无关，但它与老代码一样仍会重建一次分录 —— 只是不声称一个骗人的局部范围。
+    # 只有改变派生物入参的会计口径字段才触发重算（架构 §3.2 / 4.5）：
+    # 基准币种 / 成本结转方法。纯展示偏好（侧栏折叠 / 主题 / 壁纸 / 通知…）
+    # **不重算** —— 不能把 scope=None 交给失败安全判定，那会被升级为
+    # GLOBAL（boundary_unresolvable），每次切换界面都清空并重建全部历史。
     reason = None
     if "base_currency" in payload:
         reason = recompute_service.resolve_domain.BASE_CURRENCY_CHANGED
     elif "cost_method" in payload:
         reason = recompute_service.resolve_domain.COST_METHOD_CHANGED
-    scope = (recompute_service.scope_global(repos, reason, "settings.update")
-             if reason else None)
-    report = _rebuild_journal(repos, scope)
+    report = None
+    if reason:
+        scope = recompute_service.scope_global(repos, reason, "settings.update")
+        report = _rebuild_journal(repos, scope)
     return {**S.settings_out(module_settings.view(repos)),
             **recompute_service.envelope(report)}
 
