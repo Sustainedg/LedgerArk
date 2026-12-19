@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2ec">
+  <meta name="description" content="LedgerArk AI 记账搭子 · 20 款移动端主界面设计演示：会动的小动物、聊天记账、预算进度。">
+  <title>20 款 AI 记账搭子 · LedgerArk 移动端主界面选型</title>
+  <link rel="stylesheet" href="assets/gallery.css">
+</head>
+<body>
+  <div class="page-noise" aria-hidden="true"></div>
+
+  <header class="site-head">
+    <a class="logo" href="#top" aria-label="回到顶部">
+      <span class="logo-mark" aria-hidden="true">🐾</span>
+      <span class="logo-word">LedgerArk</span>
+      <span class="logo-tag">LABS</span>
+    </a>
+    <div class="head-meta">
+      <span class="head-pill">20 CONCEPTS</span>
+      <span class="head-date">2026 · MOBILE</span>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">AI MONEY BUDDY · 移动端主界面</p>
+        <h1>把记账，<br>变成和一只<br><em>小动物</em>聊天。</h1>
+        <p class="lede">
+          20 款移动端 AI 记账搭子：会眨眼、会撒娇、会帮你记下每一笔。
+          从奶油橘猫到波普章鱼，先挑一款顺眼的，再谈落地。
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#gallery">开始挑选 <span aria-hidden="true">↓</span></a>
+          <button class="btn btn-ghost" type="button" id="random">随机逛一款 <span aria-hidden="true">✦</span></button>
+        </div>
+
+        <dl class="hero-stats">
+          <div><dt>20</dt><dd>款主界面</dd></div>
+          <div><dt>20</dt><dd>只小动物</dd></div>
+          <div><dt>5</dt><dd>种布局</dd></div>
+          <div><dt>0</dt><dd>外部依赖</dd></div>
+        </dl>
+      </div>
+
+      <div class="hero-stage">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="hero-phone">
+          <div class="hero-phone-inner">
+            <iframe src="demo-01-cream-cat.html?preview=1" title="奶油橘猫 demo 实时预览" loading="eager"></iframe>
+          </div>
+          <span class="float-badge badge-top">01 · 奶油橘猫</span>
+          <span class="float-badge badge-bottom">会动 · 可交互 →</span>
+        </div>
+        <p class="hero-caption">↑ 真实 HTML 预览，不是截图</p>
+      </div>
+    </section>
+
+    <section class="toolbar" id="gallery">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">THE COLLECTION</p>
+          <h2>20 款，慢慢挑</h2>
+        </div>
+        <p class="section-note">纯静态设计演示 · 账目只存在于浏览器内存 · 未接后端</p>
+      </div>
+
+      <div class="toolbar-row">
+        <div class="filters" id="filters" role="group" aria-label="按风格筛选"></div>
+        <div class="search-wrap">
+          <span class="search-ico" aria-hidden="true">⌕</span>
+          <input id="search" type="search" placeholder="搜动物 / 风格 / 关键词" aria-label="搜索 demo">
+        </div>
+      </div>
+
+      <p class="result-count" id="count">共 20 款</p>
+    </section>
+
+    <section class="grid" id="grid" aria-live="polite"></section>
+    <p class="empty" id="empty" hidden>没有找到匹配的款。换个关键词，或者点「全部」看看。</p>
+
+    <section class="notes">
+      <article class="note-card note-a">
+        <span class="note-index">01 / WHY ANIMAL</span>
+        <h3>为什么是动物，而不是机器人？</h3>
+        <p>记账是反人性的。机器人提醒你「超支 23%」只会让人想关掉 App；一只会眨眼的橘猫说「预算还剩 114 块，要不要少喝一杯？」——你更愿意回它一句。</p>
+      </article>
+      <article class="note-card note-b">
+        <span class="note-index">02 / THE SYSTEM</span>
+        <h3>20 款不是 20 次重画</h3>
+        <p>5 种信息布局（舞台 / 对话 / 数据台 / 便当盒 / 宠物主场）× 20 套主题令牌。颜色、圆角、阴影、字体全部走 CSS 变量，后续换皮只改一行 <code>data-theme</code>。</p>
+      </article>
+      <article class="note-card note-c">
+        <span class="note-index">03 / NEXT STEP</span>
+        <h3>Demo 到这里，落地怎么接</h3>
+        <p>聊天与记账目前是本地模拟：输入「午饭 32」会真的生成一笔流水、更新预算环。选定方案后，把 <code>respond()</code> 与 <code>record()</code> 换成 LedgerArk 的 <code>/api/**</code>，动物与布局可以原样保留。</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div>
+      <strong>LedgerArk</strong>
+      <span>AI 记账搭子 · 移动端主界面选型展</span>
+    </div>
+    <div class="foot-meta">
+      <span>20 demos</span><span>·</span><span>zero dependencies</span><span>·</span><span>2026.12</span>
+    </div>
+  </footer>
+
+  <script src="assets/demos.js"></script>
+  <script src="assets/gallery.js"></script>
+</body>
+</html>

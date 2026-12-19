@@ -325,3 +325,35 @@ releases/ 是空的              → 从 GitHub 下载最新 Release 装进去
 - **验证**：构建后 `docker run --rm ledgerark:latest ls /app/docs/架构` 应恰好是
   五份文件；登录后请求 `GET /api/meta/architecture`，五份 `status` 均为
   `available`。
+
+---
+
+## 附：设计稿演示站（`demo-station.py`）
+
+`docs/待开发/` 里的**未实施设计稿**（当前：AI 记账搭子 20 款移动端主界面）
+需要一个独立于线上账本的静态站点来展示与选型，用的就是这个包装器。
+
+| 项 | 值 |
+| --- | --- |
+| 脚本 | [`deploy/demo-station.py`](demo-station.py)（**零第三方依赖**，只用标准库） |
+| 静态根 | `docs/待开发/ai-assistant` |
+| 端口 | `8100`（避开 `8000/8002/8003/8004` 等业务端口） |
+| pypanel 服务名 | `LedgerArk-AI记账搭子20款`（分组「LedgerArk」，随面板自启） |
+| 访问 | `http://<服务器内网 IP>:8100/` |
+
+```bash
+# 手动起（仓库根执行）
+python3 deploy/demo-station.py --root docs/待开发/ai-assistant --port 8100 --host 0.0.0.0
+```
+
+为什么要自己包一层而不是 `python3 -m http.server`：
+
+1. **可选 Basic Auth**：设计稿是**未选定的方案**，默认免认证仅限局域网；
+   设 `DEMO_PASSWORD=xxx` 即开启（`127.0.0.1` 仍免认证，方便自查）。
+2. **MIME 正确**：`.js` / `.css` / `.svg` 的 Content-Type 不对时浏览器会拒绝加载。
+3. **防路径穿越**：解析后的路径必须仍在 root 内，并阻断 `.git` 等内部目录。
+4. **适配 pypanel**：日志走标准 logging（stdout），收到 `SIGTERM` 优雅退出
+   （`server.shutdown()` 必须在**另一个线程**调用，否则与 `serve_forever()` 死锁）。
+
+> 这套东西**不参与线上账本**：不读数据库、不碰 `/api/**`、不写 `localStorage`；
+> 演示页里的金额全是浏览器内存里的假数据。

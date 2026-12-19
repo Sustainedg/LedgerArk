@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>自测 · AI 记账搭子 demo 交互</title>
+  <link rel="stylesheet" href="../assets/demo.css">
+</head>
+<body data-theme="cream-cat" data-layout="hero" data-mascot="cat"
+      data-name="奶油" data-full-name="奶油橘猫" data-emoji="🐱"
+      data-initial-spent="86" data-initial-budget="200">
+  <div class="app" id="app"></div>
+
+  <!--
+    无头自测页：加载真实 demo.js，模拟「用户输入午饭花了 32 → 提交」，
+    等待 AI 回复落定后，把结果写进 #autotest。
+    用法（仓库根）：
+      python3 deploy/demo-station.py --root docs/待开发/ai-assistant --port 8101
+      chromium --headless --dump-dom --virtual-time-budget=6000 http://127.0.0.1:8101/tests/autotest.html
+  -->
+  <script src="../assets/mascots.js"></script>
+  <script src="../assets/demo.js"></script>
+  <script>
+    setTimeout(function () {
+      const input = document.getElementById('chat-input');
+      const form = document.getElementById('composer');
+      input.value = '午饭花了 32';
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+      setTimeout(function () {
+        const pre = document.createElement('pre');
+        pre.id = 'autotest';
+        const spent = document.querySelector('#app [data-spent]').textContent.trim();
+        const msgs = Array.prototype.map.call(
+          document.querySelectorAll('#app #feed .msg'),
+          m => m.textContent.replace(/\s+/g, ' ').trim()
+        );
+        pre.textContent = JSON.stringify({
+          spent_after_auto_record: spent,
+          message_count: msgs.length,
+          last_two: msgs.slice(-2)
+        }, null, 1);
+        document.body.appendChild(pre);
+      }, 1800);
+    }, 400);
+  </script>
+</body>
+</html>
